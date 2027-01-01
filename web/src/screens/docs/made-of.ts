@@ -172,6 +172,8 @@ export interface OldVersions {
   /** The newest first. That one is the page as it is now. */
   versions: readonly PageVersion[] | undefined
   compare: PageCompare | undefined
+  /** The saved text the owner saw beside the older version. */
+  from?: string | undefined
   problem?: string | undefined
 }
 
@@ -193,13 +195,13 @@ export interface PageChanges {
   onCheck: (page: number, until: string | null, how: string) => Promise<void>
   /** Keeps what is wrong with it beside the page, which still needs a fresh look. */
   onKeepWords: (page: number, words: string) => Promise<void>
-  /** Opens "New issue" with these words. It ends once that is closed: `true` if there is an issue. */
-  onIssue: (page: number, words: string) => Promise<boolean>
+  /** New issue handles the result, or the gallery returns it here. */
+  onIssue: (page: number, words: string) => undefined | Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
   /** What the agents of the project can do with the page from now on. */
   onAccess: (page: number, access: Access) => Promise<void>
   /** Makes a new version that is like this old one. */
-  onPutBack: (page: number, version: number) => Promise<void>
+  onPutBack: (page: number, version: number, from: string | undefined) => Promise<void>
   /** With all pages inside it. */
   onTrash: (page: number) => Promise<void>
 }

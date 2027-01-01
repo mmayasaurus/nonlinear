@@ -82,7 +82,11 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
     id: 1, issue: 'TST-1', crew: 'agent-a', question: 'Blue or green?', choices: [], pick: null,
     reason: null, meanwhile: null, asked_at: 1, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
   }
-  server.answers['ask_list'] = () => [ask]
+  const hidden = { ...ask, id: 2, issue: 'TST-2' }
+  const relayed = { ...ask, id: 3, answer: 'Blue', answered_at: 2, reported_by: 'agent-a' }
+  server.answers['ask_list'] = () => [ask, hidden]
+  server.answers['waiting'] = () => ({ asks: [ask, relayed, { ...ask, id: 4, answer: 'Green', answered_at: Date.now() }, { ...ask, id: 5, issue: null, crew: null, answer: 'Closed', answered_at: Date.now() }], checks: [] })
+  server.answers['snoozed'] = () => [['TST-2', null]]
   server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })
   const store = new Store(server, { first: 2, longest: 5, typing: 5 })
   stores.push(store)
@@ -98,6 +102,7 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
     return state.props?.about('TST-1') !== undefined
   })
 
+  expect(state.props?.asks.map(({ id }) => id)).toEqual([1, 3, 4, 5])
   expect(state.props?.about('TST-1')).toEqual({
     title: 'Dye the wool',
     hasProject: false,
@@ -135,6 +140,8 @@ test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, 
   }
   const server = new Listed([waiting])
   server.answers['ask_list'] = () => []
+  server.answers['waiting'] = () => ({ asks: [], checks: [check] })
+  server.answers['snoozed'] = () => []
   server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })
   server.answers['view'] = () => check
   const store = new Store(server, { first: 2, longest: 5, typing: 5 })

@@ -9,13 +9,17 @@ pub fn breaks_line(c: char) -> bool {
     )
 }
 
+/// The same line breaks a reader sees in a quotation.
+pub fn normalized_lines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace(breaks_line, "\n")
+}
+
 /// Text on lines that each start with `> `, whatever kind of line break it has,
 /// so that none of it can pass for what Nonlinear says. `first` goes before the
 /// first line's text.
 pub fn quoted(first: &str, text: &str) -> String {
-    let text = text.replace("\r\n", "\n");
-    let text = text.trim_end_matches(breaks_line);
-    let lines: Vec<&str> = text.split(breaks_line).collect();
+    let text = normalized_lines(text);
+    let lines: Vec<&str> = text.trim_end_matches('\n').split('\n').collect();
     format!("> {first}{}", lines.join("\n> "))
 }
 

@@ -22,6 +22,7 @@ mod git;
 mod github;
 mod hooks;
 mod inside;
+mod inventory;
 mod jobs;
 mod keyring;
 mod keys;
@@ -81,6 +82,7 @@ pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
 // A second server in this program, for a backup or for Practice.
 pub use inside::{Looked, open as look_into};
+pub use inventory::skills;
 pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
@@ -211,6 +213,7 @@ pub async fn serve_until(
                 inside::take_away_what_was_left(&app);
             }
             app.clear_copies(When::Start);
+            code::save::resume(&app);
         })
     };
     // A program that is told to sign out can take its time, and nobody waits for that.

@@ -3,6 +3,7 @@
 mod choices;
 pub(crate) use choices::take_back;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
@@ -25,6 +26,7 @@ pub struct WorkClone {
     pub quiet_hours: Option<u32>,
     pub extra: Vec<String>,
     pub busy: Vec<(PathBuf, String)>,
+    pub drafts: BTreeSet<String>,
     pub pulls: Vec<WorkPull>,
 }
 
@@ -462,6 +464,9 @@ impl Store {
 
     pub fn work_clones(&self) -> Result<Vec<WorkClone>, CoreError> {
         self.read(|conn| {
+            let drafts = conn.prepare("SELECT DISTINCT draft ->> '$.folder' FROM code_drafts")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<BTreeSet<String>, _>>()?;
             let mut busy = Vec::new();
             let mut q = conn.prepare(
                 "SELECT s.folder,c.name FROM sessions s JOIN crew c ON c.id=s.crew_id WHERE s.ended_at IS NULL
@@ -510,6 +515,7 @@ impl Store {
                     quiet_hours: row.get(3)?,
                     extra: serde_json::from_str(&row.get::<_, String>(5)?)?,
                     busy: busy.clone(),
+                    drafts: drafts.clone(),
                     pulls,
                 });
             }

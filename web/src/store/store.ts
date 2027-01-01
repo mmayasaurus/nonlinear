@@ -1,5 +1,6 @@
 import { onClock } from '../parts/clock.ts'
-import { leftOf, type DraftKind } from '../parts/drafts.ts'
+import { draftFrom, leftOf, type DraftKind } from '../parts/drafts.ts'
+import { CODE_QUOTES_DRAFT, quotesIn } from '../parts/side-tabs/code-quote.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
@@ -107,7 +108,7 @@ export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: 
 export type SavedEdits = (events: readonly number[], saved: readonly Edit[]) => void
 
 /** A change that a screen keeps by itself until it can be sent, or since it was refused. */
-export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'>
+export type Beside = Pick<Unsaved, 'op' | 'state' | 'says' | 'needsYou' | 'canDrop' | 'mayBeDone' | 'again' | 'drop'> & { canAgain?: boolean }
 /** A text of the owner's that the window put away, because they chose to keep what somebody
     else wrote into the field. */
 export interface PutAway {
@@ -204,6 +205,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
   | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'orchestrator_face' | 'orchestrator_model' | 'orchestrator_tuning'
   | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body' | 'picked' | 'look' | 'links'
@@ -371,6 +373,8 @@ export class Store {
   #wordChats = ''
   #wordStream: AbortController | undefined
   #wordAgain: ReturnType<typeof setTimeout> | undefined
+  #wordEnd: ReturnType<typeof setTimeout> | undefined
+  #wordBusy = new Set<number>()
   #lastWordsHeard = Date.now()
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
@@ -527,7 +531,8 @@ export class Store {
     this.#saveForClose()
     this.#line.send()
     const isDraft = (op: Op) => isDraftKey(prefOf(op)?.key ?? '')
-    return this.#canSend() && this.#line.hasOnItsWay(isDraft) ? 'saving' : 'done'
+    const savingCode = [...this.#beside.values()].some((one) => callName(one.op) === 'code_draft' && !one.needsYou)
+    return this.#canSend() && (savingCode || this.#line.hasOnItsWay(isDraft)) ? 'saving' : 'done'
   }
 
   /** The app asks with an event, and reads the answer from what it gave: a page can't call the
@@ -556,6 +561,7 @@ export class Store {
     for (const end of this.#ends.splice(0)) end()
     clearTimeout(this.#again)
     clearTimeout(this.#wordAgain)
+    clearTimeout(this.#wordEnd)
     this.#stream?.abort()
     this.#wordStream?.abort()
     this.#wake?.()
@@ -576,11 +582,17 @@ export class Store {
       if (!current) return
       current.delete(heard)
       if (current.size === 0) this.#wordWatchers.delete(chat)
-      this.#syncWords(false)
+      // Plan, the issue panel and Chats can show the same conversation in turn.
+      // Give the next view time to take over a quiet stream. Mid-answer it needs
+      // a fresh stream that starts with the whole text, not just the next piece.
+      if (this.#wordWatchers.size === 0 && this.#wordBusy.size === 0 && this.#wordStream && !this.#wordStream.signal.aborted) {
+        this.#wordEnd = setTimeout(() => { this.#syncWords(false) }, 2_000)
+      } else this.#syncWords(false)
     }
   }
 
   #syncWords(restart: boolean) {
+    clearTimeout(this.#wordEnd)
     const ids = [...this.#wordWatchers.keys()].filter((id) => Number.isInteger(id) && id > 0).sort((a, b) => a - b)
     const key = ids.join(',')
     if (!restart && key === this.#wordChats) return
@@ -598,6 +610,7 @@ export class Store {
     if (!follow || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
     const stream = new AbortController()
     this.#wordStream = stream
+    this.#wordBusy = new Set(ids)
     this.#lastWordsHeard = Date.now()
     let gotAny = false
     follow(
@@ -612,8 +625,13 @@ export class Store {
           return
         }
         const news = said.ok as unknown as ChatNews
+        if ('state' in news && news.state === 'quiet') this.#wordBusy.delete(news.chat)
+        else this.#wordBusy.add(news.chat)
         const listeners = this.#wordWatchers.get(news.chat)
-        if (!listeners) return
+        if (!listeners) {
+          if (this.#wordBusy.size > 0) this.#syncWords(false)
+          return
+        }
         for (const tell of [...listeners]) tell(news)
       },
       stream.signal,
@@ -634,6 +652,10 @@ export class Store {
   #afterWords(stream: AbortController, ids: readonly number[], key: string, tries: number) {
     if (this.#wordStream === stream) this.#wordStream = undefined
     if (stream.signal.aborted || this.#closed || this.#standing.is === 'over' || this.#wordChats !== key) return
+    if (this.#wordWatchers.size === 0) {
+      this.#syncWords(false)
+      return
+    }
     clearTimeout(this.#wordAgain)
     this.#wordAgain = setTimeout(() => {
       this.#wordAgain = undefined
@@ -1409,7 +1431,7 @@ export class Store {
     else if (isDraftKept(there, draft, name)) return
     else if (there.chosen !== undefined || draft.chosen !== undefined) this.#setDraft(key, draft)
     else {
-      const text = bothTexts(there.text, draft.text, name)
+      const text = joinedDraftText(there.text, draft.text, name)
       this.#setDraft(key, { from: there.from, text })
       this.#joined.set(key, { text, mine: draft.text, theirs: there.text })
     }
@@ -1758,7 +1780,7 @@ export class Store {
       if (!here || !theirs || theirs.text.trim() === '' || isOwn) return here
       if (isDraftKept(theirs, here)) return undefined
       if (isDraftKept(here, theirs)) return here
-      return { from: theirs.from, text: bothTexts(theirs.text, here.text, draftPlace(key).name) }
+      return { from: theirs.from, text: joinedDraftText(theirs.text, here.text, draftPlace(key).name) }
     }
     const kept = both()
     clearTimeout(typing?.timer)
@@ -1787,7 +1809,7 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     this.#joined.delete(key)
     const previous = name === this.pageDraft ? this.#typedHere.get(key) : this.#draftNow(key)
-    const draft: Draft | null = text === null ? null : { from: previous?.from ?? shown, text, ...(kind === 'choice' && { chosen: Date.now() }) }
+    const draft: Draft | null = text === null ? null : { from: draftFrom(previous, shown, kind), text, ...(kind === 'choice' && { chosen: Date.now() }) }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
     this.#setDraft(key, draft)
@@ -1919,6 +1941,9 @@ export class Store {
   }
 
   #saveForClose() {
+    for (const one of this.#beside.values()) {
+      if (callName(one.op) === 'code_draft' && one.canAgain && !one.needsYou) one.again()
+    }
     if (this.#previous) this.#finishDrafts()
     else this.saveDrafts()
   }
@@ -2086,7 +2111,7 @@ export class Store {
       is: (one) => {
         if (!one && !this.#beside.has(key)) return
         if (one?.needsYou === true && this.#beside.get(key)?.needsYou !== true) this.#noesBeside++
-        if (one) this.#beside.set(key, { ...one, key, first: key, canAgain: true, answer: () => undefined })
+        if (one) this.#beside.set(key, { canAgain: true, ...one, key, first: key, answer: () => undefined })
         else this.#beside.delete(key)
         this.#draw()
       },
@@ -2135,6 +2160,7 @@ export class Store {
     this.#previous = undefined
     this.#line.hold()
     clearTimeout(this.#wordAgain)
+    clearTimeout(this.#wordEnd)
     this.#stream?.abort()
     this.#wordStream?.abort()
     this.#wake?.()
@@ -2185,6 +2211,14 @@ export class Store {
     for (const asked of this.#asked.values()) this.#makeSeen(asked, there)
     for (const tell of [...this.#listeners]) tell()
   }
+}
+
+/** Two lists of quotes have to stay one readable list. Both windows may have begun with the same quotes. */
+function joinedDraftText(there: string, mine: string, name: string) {
+  if (name !== CODE_QUOTES_DRAFT) return bothTexts(there, mine, name)
+  const saved = quotesIn(there)
+  const keys = new Set(saved.map(({ key }) => key))
+  return JSON.stringify([...saved, ...quotesIn(mine).filter(({ key }) => !keys.has(key))])
 }
 
 const isSameList = (some: readonly OnTop[], others: readonly OnTop[]) =>

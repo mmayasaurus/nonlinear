@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { useAnswer, useIssue } from '../../store/hooks.tsx'
@@ -92,17 +93,21 @@ function Order({ issue, shared, anchor, close }: {
               </div>
             ))}
           </div>
-          <table>
-            <thead><tr><th>Both touch</th><th>{name(issue)}</th><th>{name(other)}</th></tr></thead>
-            <tbody>{shared.files.map((file) => (
-              <tr key={file.path}>
-                <th scope="row"><FolderPath>{file.path}</FolderPath></th>
-                {[file.here, file.there].map((changed, index) => (
-                  <td key={index === 0 ? issue.id : other.id}>{changed ? <strong>Has changed it</strong> : 'Plans to'}</td>
-                ))}
-              </tr>
-            ))}</tbody>
-          </table>
+          <LongList label="Shared files" rows={shared.files} active={(file) => file.here || file.there}>
+            {(shown) => (
+              <table>
+                <thead><tr><th>Both touch</th><th>{name(issue)}</th><th>{name(other)}</th></tr></thead>
+                <tbody>{shown.map((file) => (
+                  <tr key={file.path} data-key={file.path}>
+                    <th scope="row"><FolderPath>{file.path}</FolderPath></th>
+                    {[file.here, file.there].map((changed, index) => (
+                      <td key={index === 0 ? issue.id : other.id}>{changed ? <strong>Has changed it</strong> : 'Plans to'}</td>
+                    ))}
+                  </tr>
+                ))}</tbody>
+              </table>
+            )}
+          </LongList>
           {blocked ? <p>One issue already blocks the other. You can change that link on the issue.</p> : (
             <Choices label="Who goes first?" look="steps" value={selection} onChange={setChosen} off={off}
               choices={[...(current ? [current] : options),

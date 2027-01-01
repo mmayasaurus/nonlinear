@@ -1,4 +1,4 @@
-//! Read-only comparisons. Git supplies names and committed blobs. The only
+//! Worktree comparisons and edits. Git supplies names and committed blobs. The only
 //! working files we read ourselves come through the issue's fence.
 
 use std::collections::{BTreeMap, HashSet};
@@ -36,6 +36,8 @@ fn unavailable() -> Refusal {
     )
 }
 
+const LINKED: &str = "This file has more than one name. Saving here would leave the other names pointing to the old version.";
+
 fn missing() -> Refusal {
     Refusal::invalid("This file isn’t available. Choose another file or check the work folder.")
 }
@@ -67,7 +69,10 @@ pub(crate) fn read(app: &App, op: WindowOp) -> Result<Value, Refusal> {
             anyway,
         } => {
             let root = folder(app, &id, &n)?;
-            let mut file = Folder::at(app, &root)?.file(against, &path, was.as_deref(), anyway)?;
+            // A rename may have changed since the window listed the files. Place notes by
+            // the same two names that we used to read the text.
+            let (mut file, was) =
+                Folder::at(app, &root)?.file(against, &path, was.as_deref(), anyway)?;
             file.notes = in_file(app, &id, &n, &root, [Some(&*path), was.as_deref()], &file)?;
             Ok(json!(file))
         }
@@ -225,6 +230,7 @@ impl<'a> Folder<'a> {
         let files = files.collect();
         self.still_there()?;
         Ok(json!(CodeLook {
+            head: self.head.clone(),
             branch,
             compared_with,
             files,
@@ -240,7 +246,7 @@ impl<'a> Folder<'a> {
         path: &str,
         was: Option<&str>,
         anyway: bool,
-    ) -> Result<CodeFile, Refusal> {
+    ) -> Result<(CodeFile, Option<String>), Refusal> {
         let (base, _) = self.base(against)?;
         let mut said = Said::default();
         // Whatever the page names: only what git calls changed here is opened.
@@ -249,7 +255,7 @@ impl<'a> Folder<'a> {
         let changes = self.changes(&base, &of, &mut said)?;
         let (was, how) = *changes.files.get(path).ok_or_else(missing)?;
         if !anyway && changes.hidden.contains(path) {
-            return Ok(empty(CodeKind::Hidden));
+            return Ok((empty(CodeKind::Hidden), None));
         }
         let old = was.unwrap_or(path);
         let before = self.saved_text(&base, old)?;
@@ -262,16 +268,22 @@ impl<'a> Folder<'a> {
                 Some(bytes)
             }
             Err(e) if e.kind() == ErrorKind::NotFound && how == CodeHow::Gone => None,
+            Err(e) if e.kind() == ErrorKind::TooManyLinks => {
+                return Err(Refusal {
+                    detail: json!("multiple_links"),
+                    ..Refusal::forbidden(LINKED)
+                });
+            }
             Err(_) => return Err(missing()),
         };
         let text = |side: &Option<Vec<u8>>| holds_passwords(path, side.as_deref().unwrap_or(&[]));
         if !anyway && (text(&before) || text(&now)) {
-            return Ok(empty(CodeKind::Hidden));
+            return Ok((empty(CodeKind::Hidden), None));
         }
         let mark = self.ask(&["check-attr", "-z", "linguist-generated", "--", path])?;
         self.still_there()?;
         let marked = mark.ends_with(b"\0set\0") || mark.ends_with(b"\0true\0");
-        Ok(show(path, old, before, now, marked))
+        Ok((show(path, old, before, now, marked), was.map(str::to_owned)))
     }
 
     /// Everything that differs from `base`, saved in git or not. With `of`, only check these files on disk.
@@ -578,3 +590,6 @@ pub(crate) use notes::{find_all, lines_of};
 
 mod live;
 pub(crate) use live::follow;
+
+pub(crate) mod find;
+pub(crate) mod save;

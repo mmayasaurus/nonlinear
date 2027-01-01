@@ -216,6 +216,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
         folder: "/work".into(),
         quiet_hours: None,
         busy: vec![],
+        drafts: Default::default(),
         extra: vec![],
         pulls: vec![],
     };

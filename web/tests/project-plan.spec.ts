@@ -31,7 +31,7 @@ test('the plan is a tab of the project, and its views show only if there is more
 test('each line says at its end in words what it is, and stands as high as its number', async ({ page }) => {
   await open(page, 'ProjectPlan')
   await expect(page.locator('.graph-name')).toHaveText(['44 in all', '6 begun', '27 done'])
-  await expect(page.locator('.graph-dates span')).toHaveText(['Oct 19', 'Nov 2', 'Nov 16', 'Nov 30', 'Today'])
+  await expect(page.locator('.graph-dates span')).toHaveText(['Oct 19', 'Today', 'Jan 29'])
   await expect(page.locator('.graph-behind text')).toHaveText(['0', '20', '40'])
   const at = await page.locator('.graph-area').evaluate((area) => {
     const heights = (selector: string) => [...area.querySelectorAll(selector)].map((one) => one.getBoundingClientRect())
@@ -43,7 +43,7 @@ test('each line says at its end in words what it is, and stands as high as its n
   // The names begin right behind the end of the lines, and "Today" stands under it.
   const beside = await page.locator('.graph').evaluate((graph) => {
     const box = (selector: string) => [...graph.querySelectorAll(selector)].at(-1)?.getBoundingClientRect()
-    const [plot, name, day] = [box('.graph-plot'), box('.graph-name'), box('.graph-dates span')]
+    const [plot, name, day] = [box('.graph-line[data-line=all]'), box('.graph-name'), box('.graph-dates span:nth-child(2)')]
     return [(name?.left ?? 0) - (plot?.right ?? 0), ((day?.left ?? 0) + (day?.right ?? 0)) / 2 - (plot?.right ?? 0)]
   })
   expect(beside[0]).toBeCloseTo(5, 0)
@@ -103,8 +103,8 @@ test('a pointer that only passes by leaves the keys at their day', async ({ page
   await graph(page).focus()
   const box = await graph(page).boundingBox()
   if (!box) throw new Error('There is no graph.')
-  // October 25 is six days of the 58 from its left edge.
-  const x = box.x + (box.width * 6) / 58
+  // The plot runs from October 19 to the January 29 deadline.
+  const x = box.x + (box.width * 6) / 102
   await page.mouse.move(x, box.y - 30)
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowLeft')
@@ -302,7 +302,14 @@ test('a milestone is added, changed and moved right there, and a month means its
 
   // The grip takes it, the arrows lead to the place, and Enter puts it there.
   await button(page, 'Move One agent for each issue').focus()
-  for (const key of ['Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key)
+  const place = page.locator(':focus')
+  await page.keyboard.press('Enter')
+  await expect(place).toHaveAttribute('aria-label', /^Insert /)
+  const began = await place.getAttribute('aria-label')
+  await page.keyboard.press('ArrowDown')
+  await expect(place).not.toHaveAttribute('aria-label', began ?? '')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
   expect((await called(page)).slice(0, 2)).toEqual(['onSaveMilestone new Bring old comments across  2027-02-28 month', 'onSaveMilestone 3 Undo that holds  2027-01-08 day'])
   expect((await called(page)).at(-1)).toMatch(/^onMoveMilestone 1 /)
 })
@@ -483,11 +490,12 @@ test('the forecast gives the focus to Milestones when the project goes back to p
   await enter(page, /^More options/)
   await page.getByRole('radio', { name: '3 weeks' }).focus()
   // Try the key in the page itself, before the pause can end on a busy Mac.
+  const next: object = { ...planned, project: { ...planned.project, state: 'planned' } }
   const heard = await page.evaluate(async (planned) => {
     window.dispatchEvent(new CustomEvent('gallery-others', { detail: { planned } }))
     while (document.querySelector('.course-more')) await new Promise((go) => { setTimeout(go) })
     return document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
-  }, { ...planned, project: { ...planned.project, state: 'planned' } })
+  }, next)
   await expect(steps(page)).toBeFocused()
   expect(heard).toBe(false)
 })
@@ -506,7 +514,7 @@ test('when the numbers go, the forecast and its open question give the focus to 
   }
 })
 
-test('the added issues and the first update leave the focus in their sections', async ({ page }) => {
+test('the added issues leave the focus in their section, and a planned project still takes an update', async ({ page }) => {
   await open(page, 'ProjectGrows')
   await button(page, 'Show 24 added issues').focus()
   await others(page, { sayAfter: null })
@@ -514,7 +522,8 @@ test('the added issues and the first update leave the focus in their sections', 
   const planned = await shown(page)
   await button(page, 'Write update…').focus()
   await others(page, { planned: { ...planned, project: { ...planned.project, state: 'planned' } } })
-  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeFocused()
+  await expect(page.getByText('Planned', { exact: true }).first()).toBeVisible()
+  await expect(button(page, 'Write update…')).toBeFocused()
 })
 
 test('Add a milestone leaves the focus at Milestones when the last one goes or the first arrives', async ({ page }) => {

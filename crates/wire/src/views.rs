@@ -423,6 +423,9 @@ pub struct Notice {
     pub rooms: Vec<i64>,
     #[serde(default)]
     pub from_owner: bool,
+    // Saved changes in the work folder, acknowledged with the rest of this notice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code: Vec<i64>,
 }
 
 /// One thing in a notice that is about a claim of the agent's.

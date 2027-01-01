@@ -13,6 +13,7 @@ import type { PracticeProgress } from '../../wire/PracticeProgress.ts'
 import type { PracticeTeam } from '../../wire/PracticeTeam.ts'
 import type { WindowOp } from '../../wire/WindowOp.ts'
 import { copyLater } from '../copying.ts'
+import { useRestsForNewWords } from '../crew/rests.ts'
 import { AsNamed } from '../said/folder-name.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -39,7 +40,7 @@ export interface PracticeProps extends Snapshot {
   pending: boolean
   error?: { message: string; theirs?: string } | undefined
   report?: AnswerTo<{ window: 'practice_report' }> | undefined
-  missingUrls?: Readonly<Record<string, string>> | undefined
+  missingUrl?: ((id: string) => Promise<string | null>) | undefined
   send: (action: Action, then?: (cancelled: boolean) => void) => void
   teams: (then: (teams: PracticeTeam[]) => void) => void
 }
@@ -88,11 +89,12 @@ export function Loss({ look, again, close, act, off, pending, saved, error }: Pi
   act: (forget: boolean) => void
 }) {
   const [forget, setForget] = useState(false)
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([look.since, look.issues, look.changes, look.comments]))
   return (
-    <Dialog isOpen title={again ? 'Replace practice copy?' : 'Discard practice copy?'} onClose={close}
+    <Dialog isOpen title={again ? 'Replace practice copy?' : 'Discard practice copy?'} onClose={() => { if (!pending) close() }}
       actions={<>
-        <Button autoFocus onPress={close}>Cancel</Button>
-        <Button look="danger" off={off} isPending={pending} onPress={() => { act(forget && saved !== null) }}>
+        <Button autoFocus isDisabled={pending} onPress={close}>Cancel</Button>
+        <Button look="danger" off={off} isPending={pending} onPressStart={begins} onPress={() => { if (isStill()) act(forget && saved !== null) }}>
           {again ? 'Replace practice copy' : 'Discard copy'}
         </Button>
       </>}>
@@ -107,7 +109,7 @@ export function Loss({ look, again, close, act, off, pending, saved, error }: Pi
           'The Practice folder moves to your Mac’s Trash. You can restore it until you empty Trash.'}</p>
         <p>Your comparison marks and notes go with the copy. Nothing changes in Linear or on your real board.</p>
         {!again && saved && <>
-          <Tick label="Also forget the Linear key from this Mac’s Keychain" isSelected={forget} onChange={setForget} />
+          <Tick label="Also forget the Linear key from this Mac’s Keychain" isSelected={forget} onChange={setForget} isDisabled={pending} />
           <p>The key stays in Linear until you remove it there.</p>
           <Button look="text" href={security}>Open Linear’s Security &amp; Access</Button>
         </>}

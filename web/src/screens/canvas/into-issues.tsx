@@ -12,6 +12,7 @@ import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
+import { beginningOf } from './said.ts'
 import { usePicture } from './sketch.tsx'
 
 /** One issue that somebody asks for here. `note`: `null` is the design that was picked. */
@@ -38,7 +39,7 @@ const TITLE = 90
 export function titleOf(body: string): string {
   const [first = ''] = body.trim().split('\n')
   const [sentence = first] = first.split(/(?<=[.!?])\s/)
-  const line = (sentence.length > TITLE ? `${sentence.slice(0, TITLE - 1).trimEnd()}…` : sentence).replace(/\.$/, '')
+  const line = (sentence.length > TITLE ? `${beginningOf(sentence, TITLE - 1).trimEnd()}…` : sentence).replace(/\.$/, '')
   return line.charAt(0).toUpperCase() + line.slice(1)
 }
 

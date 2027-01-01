@@ -207,7 +207,8 @@ test('on any page the marks change nothing but themselves', () => {
     marks += all(html, 'mark').length
     // Without what is gone, what only VoiceOver hears, the marks and their numbers it is the same page.
     const bare = html.replace(/<del class="changed-gone">.*?<\/del> ?/g, '').replace(/<span class="unseen">(?:Place|New)[^<]*<\/span>/g, '').replace(/<\/?mark[^>]*>/g, '').replace(/ data-changed="\d+"/g, '')
-    const same = (one: string) => one.replace(/\s+/g, ' ')
+    // Moving a code block under a mark changes the ID React Aria gives its copy button.
+    const same = (one: string) => one.replace(/(aria-label="Copy code") id="react-aria-[^"]+"/g, '$1').replace(/\s+/g, ' ')
     expect(same(bare), JSON.stringify({ page, its })).toBe(same(plain))
   }
   expect(marks).toBeGreaterThan(80)

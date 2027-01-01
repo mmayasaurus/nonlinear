@@ -31,8 +31,8 @@ import type { IssueYours } from '../yours/of-issue.ts'
     one that is written while that is on its way is `new line 2`. */
 export type Place = string
 
-/** The place of one line, one comment, or a trashed proof file. A question has `answerDraft` of the parts. */
-export function placeOf(kind: 'line' | 'tick' | 'comment' | 'file', id: number): Place {
+/** The place of one line, one comment, one link, or a trashed proof file. A question has `answerDraft` of the parts. */
+export function placeOf(kind: 'line' | 'tick' | 'comment' | 'file' | 'link', id: number): Place {
   return `${kind} ${String(id)}`
 }
 
@@ -164,6 +164,7 @@ export interface CrewNow extends Pick<CrewView, 'name' | 'portrait'> {
 /** Where everything leads: pages of the window. */
 export interface To {
   room?: string
+  reply?: (comment: number) => void
   issue: (id: string) => string
   /** Without a version it is the newest. */
   file: (id: number, version: number | null) => string
@@ -190,9 +191,9 @@ export type MeansChange =
   | { do: 'untick'; id: number }
 
 /** How this issue belongs to the other one, in the window's own words. */
-export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'duplicate_of' | 'related'
+export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'child' | 'duplicate_of' | 'related'
 
-export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'>
+export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'> & Partial<Pick<IssueRow, 'parent'>>
 
 /** Which detail picker a keyboard shortcut opens on an issue’s page (`S`, `P`, `L`, `A`). */
 export type OpenFact = 'status' | 'priority' | 'labels' | 'owners'
@@ -264,9 +265,12 @@ export interface IssuePageProps {
   /** Where the room of such a talk is. */
   talkHref?: (talk: PairView) => string
   /** Below a comment: its player, or how far it got for whoever is named in it. */
+  underReport?: (ask: IssueView['asks'][number]) => ReactNode
+  question?: string | undefined
   underComment?: (comment: CommentView) => ReactNode
   /** The canvases of the issue. */
   canvases?: ReactNode
+  webLinks?: ReactNode
   /** Thumbnail image URL for an attached file when shown in large proof cards. */
   filePicture?: ((file: FileView) => string | undefined) | undefined
   /** Inline video/audio player for an attached file when shown in large proof cards. */
@@ -302,6 +306,7 @@ export interface IssuePageProps {
   onAddSubIssue?: (() => void) | undefined
   onSearch: (typed: string) => void
   onTie: (kind: TieKind, other: string) => void
+  onDuplicate?: (other: string, status: Change) => void
   onUntie: (link: Link) => void
   onNotRelated: (from: string) => void
   onAllMentions?: (() => void) | undefined
@@ -310,6 +315,7 @@ export interface IssuePageProps {
   onMoveTeam?: (() => void) | undefined
   onSaveTemplate?: ((name: string) => Promise<unknown>) | undefined
   onCopyMarkdown: () => void
+  onCopyBrief?: () => void
   onCopyBranch: () => void
   onTrash: () => void
   /** In the head: `AskAbout`, which opens the chat with the project's orchestrator. */

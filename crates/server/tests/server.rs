@@ -570,6 +570,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             before: None,
         },
         // The one that the calls of the agents left there.
+        OwnerOp::DiscardUpdate { project: 1, draft: 0 },
         OwnerOp::PublishUpdate {
             project: 1,
             draft: None,
@@ -887,6 +888,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let text = || "Some words.".to_owned();
     let notice = Notice {
         overlaps: Vec::new(),
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -1322,6 +1324,8 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::PageVersions { page: 1 }, true),
         (
             Op::IssuesBlock {
+                offset: 0,
+                extra: None,
                 text: "priority: urgent".into(),
             },
             true,
@@ -1647,7 +1651,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::MayMerge { .. } => 400,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // Cycles are off.
-            OwnerOp::CycleDates { .. } => 400,
+            OwnerOp::CycleDates { .. } | OwnerOp::DiscardUpdate { .. } => 400,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
@@ -3861,6 +3865,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PickKeyModel { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. }
+            | WindowOp::CodeSave { .. }
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. }
             | WindowOp::ShowKeptCopies
@@ -3899,6 +3906,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::MacKey { .. },
             ) => 404,
             WindowOp::Chats(ChatOp::MacAdd { .. }) => 400,
+            // A window still needs this project’s current orchestrator.
+            WindowOp::Chats(ChatOp::Lead { .. }) => 403,
+            WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
             _ => 200,
@@ -3923,7 +3933,10 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacEngines
             | ChatOp::MacModels
             | ChatOp::MacBefore { .. }
+            | ChatOp::Plan { .. }
+            | ChatOp::Offers { .. }
             | ChatOp::MacKey { .. } => false,
+            ChatOp::Lead { .. } | ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. } => true,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
@@ -3939,7 +3952,9 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. } => true,
         },
-        WindowOp::StopRunning { .. }
+        WindowOp::CodeDraft { .. }
+        | WindowOp::CodeSave { .. }
+        | WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
         | WindowOp::CanvasWasSent { .. }
@@ -3977,6 +3992,7 @@ fn sets_something(op: &WindowOp) -> bool {
         )
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
+        | WindowOp::SameTool { .. }
         | WindowOp::CountTokens { .. }
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
@@ -4077,6 +4093,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
         | WindowOp::CodeFile { .. }
+        | WindowOp::CodeFind { .. }
+        | WindowOp::CodeOpen { .. }
+        | WindowOp::CodeDrafts { .. }
         | WindowOp::CodeTree { .. }
         | WindowOp::OpenTool { .. }
         | WindowOp::Drafts
@@ -4102,6 +4121,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ReadList { .. }
         | WindowOp::WhoWaits { .. }
         | WindowOp::Lately => false,
+        WindowOp::Tools => false,
     }
 }
 
@@ -4319,7 +4339,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             // The folders of today have nothing to do with a copy from another day.
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
-            | WindowOp::CodeTree { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink
             | WindowOp::ShowFolder { .. }
@@ -4335,7 +4356,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
-                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },
+                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. },
             ) => 404,
             _ => 200,
         };

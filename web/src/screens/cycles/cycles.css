@@ -1,4 +1,8 @@
 @layer screens {
+  .cycle .page-head-right {
+    flex-basis: auto;
+  }
+
   .cycle .issues-bar {
     border-bottom: 1px solid var(--line);
   }
@@ -64,24 +68,20 @@
       }
     }
   }
-  .cycle-none {
-    flex: 1;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    padding: 150px 40px 24px;
-    overflow: auto;
-
-    @container screen (max-width: 860px) {
-      padding-top: 84px;
-    }
-  }
 
   /* What moved on. It stands above the list, with a place of its own to scroll if it is much. */
   .cycle-moved {
     flex: none;
     max-height: 45%;
     overflow: auto;
+
+    &:has(.long-list) {
+      display: flex;
+      flex-direction: column;
+    }
+    .long-controls {
+      padding: 4px 18px;
+    }
     border-bottom: 1px solid var(--line);
 
     h2 {
@@ -124,7 +124,7 @@
     .button {
       flex: none;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       padding: 2px 18px 10px;
     }
   }
@@ -219,7 +219,7 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
-  .cycle-past + .button {
+  .cycle-part .long-controls {
     margin-top: 8px;
   }
 

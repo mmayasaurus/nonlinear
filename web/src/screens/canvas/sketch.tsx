@@ -4,7 +4,7 @@ import { around } from './marks.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { cssOf, isPhone, pictureOfHtml } from './frames.ts'
-import { boxOf, nameOf, typeOf, wordsOf } from './said.ts'
+import { boxOf, insideOf, nameOf, typeOf, wordsOf } from './said.ts'
 
 // A small picture of a canvas, for the lists of canvases. Drawn from what the server has, so it is always
 // as new as the canvas. Excalidraw stays out of it: it is big, and only an open canvas needs it.
@@ -152,15 +152,11 @@ export function usePicture(sha: string | null, getPicture: (sha: string) => Prom
 /** `picked`: the number of the design that was picked. The others are paler then. */
 export function Sketch({ things, picked, ...fills }: { things: readonly CanvasThing[]; picked?: number | undefined } & Fills) {
   const all = things.map(placeOf)
-  const boxes = new Set(all.map(({ thing }) => thing.id))
   /** Words that stand in a box are drawn with it. */
-  const inside = new Map(things.flatMap((thing) => {
-    const box = boxOf(thing)
-    return box !== undefined && boxes.has(box) ? [[box, wordsOf(thing)] as const] : []
-  }))
+  const inside = insideOf(things)
   const shown = all.filter(({ thing }) => {
     const box = boxOf(thing)
-    return box === undefined || !boxes.has(box)
+    return box === undefined || !inside.has(box)
   })
   if (shown.length === 0) return null
   const edge = 24

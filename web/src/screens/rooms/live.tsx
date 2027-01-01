@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { textOf } from '../../parts/drafts.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { anId } from '../../parts/pieces.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
@@ -9,7 +10,7 @@ import type { ChangesContext } from '../../parts/side-tabs/code-tabs.tsx'
 import { activeRunningCount, taskName, useRunningNow } from '../../parts/side-tabs/running.ts'
 import { useSidebarState } from '../../parts/side-tabs/state.ts'
 import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
-import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { checkQuoteWith, type TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import { TasksView } from '../../parts/side-tabs/tasks.tsx'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
@@ -23,17 +24,20 @@ import { allEmoji, marksOn, Reactions } from '../yours/reactions.tsx'
 import { useMedia } from '../appearance/wear.ts'
 import { copyLater } from '../copying.ts'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
+import { doingNow } from '../crew/words.ts'
+import { FactInFull } from '../find/fact.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useOlder, useOlderRows } from '../history/titles.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
+import { useIsBuilt } from '../shell/around.ts'
 import { ProjectPlace } from '../project/place.tsx'
 import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
-import { Become } from './become.tsx'
+import { Become, withProject } from './become.tsx'
 import { RoomTools } from './find.tsx'
 import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
 import type { RoomsProps } from './props.ts'
@@ -119,7 +123,16 @@ function usePage(room: RoomId, sameRoom: string) {
     for (const line of latest.lines) if (!('said' in line)) lines.push(line)
     return { unread: latest.unread, participants: latest.participants, lines: lines.sort((a, b) => lineAt(a) - lineAt(b)), more: now.hasMore }
   }, [now])
-  return { page, isLoading: now.isLoading, problem: now.problem, onEarlier: () => { if (!now.problem) show(count + STEP) } }
+  const onEarlier = (byHand = false) => {
+    if (now.problem === undefined) show(count + STEP)
+    // A jump can ask again after every render. Only a press retries a failed page.
+    else if (byHand) for (const part of now.parts) {
+      if (store.answered(part).problem !== undefined) store.askAgain(part).catch(() => {
+        // The page shows the error.
+      })
+    }
+  }
+  return { page, isLoading: now.isLoading, problem: now.problem, onEarlier }
 }
 
 function CommentReactions({ issue, comment }: { issue: IssueView; comment: number }) {
@@ -129,6 +142,10 @@ function CommentReactions({ issue, comment }: { issue: IssueView; comment: numbe
   }
   return <Reactions about={`comment c${String(comment)}`} marks={marksOn(issue.reactions, comment, () => sending.isSaving)}
     all={allEmoji} onReact={react(true)} onTakeBack={react(false)} refused={sending.refused} />
+}
+
+export function useRoomSidebar(room: RoomId, open: boolean, tasks: boolean) {
+  return useSidebarState(`room-${roomKey(room)}`, { open, width: 340 }, tasks)
 }
 
 function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
@@ -144,12 +161,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
   const oneMember = oneAgentId !== undefined ? members.find((m) => m.crew.id === oneAgentId) : undefined
   const who = oneAgentId !== undefined ? { agent: oneAgentId } : id ? { issue: id } : undefined
-  const sidebarController = useSidebarState(
-    `room-${key}`,
-    { open: !isSmall, width: 340 },
-    who !== undefined,
-  )
-  const running = useRunningNow(who, sidebarController.state)
+  const sidebarController = useRoomSidebar(room, !isSmall, who !== undefined)
+  const running = useRunningNow(who)
   const { answer: detail } = useAnswer(id ? { view: { id } } : undefined, { issues: id ? [id] : [] })
   const availableFiles = useMemo<AvailableFile[]>(() => detail?.attachments.map((file) => ({
     issue: detail.id, fileId: file.id, name: file.name, version: file.versions[0]?.version,
@@ -161,25 +174,14 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     if (typeof room === 'object' && 'project' in room) return { mode: 'pick', projectId: room.project }
     return { mode: 'pick' }
   }, [id, oneMember, room, oneAgentId, name, currentIssueId])
-  const quoteIssue = useMemo(() => {
-    const active = sidebarController.state.tabs.find((tab) => tab.id === sidebarController.state.active)
-    if (active?.kind === 'diff') return active.issue
-    if (active?.kind === 'changes' && active.issue) return active.issue
-    if (id !== undefined) return id
-    if (currentIssueId) return currentIssueId
-    const anyChanges = sidebarController.state.tabs.find((tab) => tab.kind === 'changes' && tab.issue)
-    if (anyChanges?.kind === 'changes') return anyChanges.issue
-    const anyDiff = sidebarController.state.tabs.find((tab) => tab.kind === 'diff')
-    return anyDiff?.kind === 'diff' ? anyDiff.issue : undefined
-  }, [sidebarController.state.tabs, sidebarController.state.active, id, currentIssueId])
   const sidebar: TalkSidebar = {
     controller: sidebarController,
+    checkQuote: checkQuoteWith(store),
     defaultWidth: 340,
     isActiveSurface: true,
     supportsTasks: who !== undefined,
     runningCount: activeRunningCount(running.data),
     availableFiles,
-    quoteIssue,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
       switch (tab.kind) {
         case 'overview':
@@ -241,6 +243,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     !team || teams.includes(team) || project?.partner_teams?.some((other) => teams.includes(other)) === true || teams.length + teams_in_trash.length === 0 || name === row?.claim?.crew)
   const all = available.map(({ crew, work }): AgentNow => ({
     id: crew.id, name: crew.name, family: crew.family, portrait: crew.portrait,
+    doing: { ...doingNow(work, crew.on_shift), questions: work.waiting_on_you },
     shift: !crew.on_shift ? 'off' : work.has.length ? { working: work.has.map(({ id }) => id) } : 'free',
     waiting_on_you: work.waiting_on_you > 0, checks: work.checks[0]?.id ?? null,
     leads: projects.find(({ lead }) => lead === crew.name)?.name ?? null,
@@ -273,7 +276,9 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       return
     }
     // The issue page can open before the upload finishes. Keep Send off there too.
-    const waiting = `waiting ${bytes.name}`
+    // On returning to the room the owner can remove this upload and choose another file
+    // with the same name before the first one arrives.
+    const waiting = `waiting-${crypto.randomUUID()} ${bytes.name}`
     setUpload(bytes.name)
     writing.write('room file', waiting)
     onTheirWay(store).addOne(bytes, toIssue(id)).then((added) => {
@@ -290,6 +295,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const go = useGo()
   const listing = useSend()
   const [post] = useWords('post')
+  const [resume, setResume] = useWords('decision')
   // Check an old link with one row before loading the pages leading up to it.
   const before = Number(post.slice(1)) + 1
   const valid = /^[cm][1-9][0-9]*$/.test(post) && Number.isSafeInteger(before) && post[0] === (id ? 'c' : 'm')
@@ -299,15 +305,25 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   } } } : undefined, byRoom)
   const found = loaded || probe.answer?.lines.some((line) => 'said' in line && saidKey(line.said.id) === post)
   const linked = useMemo(() => found ? { key: post } : undefined, [post, found])
-  const [result, setMatch] = useState<{ key: string }>()
-  const [making, decide] = useState<SaidView>()
+  // Closing a search leaves the reader at its match. A new link in the same room
+  // takes precedence over the old search, even before the new message has loaded.
+  const [search, setSearch] = useState<{ post: string; hit: { key: string } | undefined }>()
+  const setMatch = useCallback((hit: { key: string } | undefined) => {
+    setSearch((last) => hit || last?.post === post ? { post, hit } : undefined)
+  }, [post])
+  const [chosen, decide] = useState<SaidView>()
+  const resuming = resume === 'resume' && valid && writing.drafts[`become ${post}`] !== undefined
+  const original = resuming && page ? [...page.lines, ...probe.answer?.lines ?? []].find((line) => 'said' in line && saidKey(line.said.id) === post) : undefined
+  const making = chosen ?? (original && 'said' in original ? original.said : resuming && page && (!page.more || probe.answer)
+    ? { id: id ? { comment: before - 1 } : { message: before - 1 } } : undefined)
   const saving = useSend()
-  const dialog = making && (
-    <Become kind="decision" said={making} face={all.find((agent) => agent.name === making.by)?.portrait}
+  const [decision, showDecision] = useState<number>()
+  const dialog = decision !== undefined ? <FactInFull hit={{ id: String(decision) }} onClose={() => { showDecision(undefined) }} /> : making && (
+    <Become kind="decision" said={making} face={'by' in making ? all.find((agent) => agent.name === making.by)?.portrait : undefined}
       owner={owner_name ?? 'You'} project={project?.id ?? row?.project ?? null}
       projects={projects} decisions={[]} writing={writing} saving={saving} off={off}
       returnTo={() => document.querySelector<HTMLElement>('.room-write textarea')}
-      onClose={() => { decide(undefined); saving.forget() }}
+      onClose={() => { decide(undefined); if (resume) setResume(''); saving.forget() }}
       onSave={(what, then) => {
         if ('decision' in what) {
           const { text, from, project } = what.decision
@@ -323,8 +339,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const newest = useMemo(() => page?.lines.reduce<SaidView | undefined>((last, line) =>
     'said' in line && (!last || numberOf(line.said) > numberOf(last)) ? line.said : last, undefined), [page])
   const props: RoomProps = {
-    jump: result ?? linked, markedAll: markedThrough > 0, onDecide: decide, hidesSettled,
-    tools: <RoomTools room={room} href={roomHref} off={off} onJump={setMatch}
+    jump: search?.post === post ? search.hit : linked, markedAll: markedThrough > 0, onDecide: decide, onOpenDecision: showDecision, hidesSettled,
+    tools: <RoomTools key={post} room={room} href={roomHref} off={off} onJump={setMatch}
       hidesSettled={hidesSettled} onSettled={anySettled ? () => { hideSettled(!hidesSettled) } : undefined}
       onMark={newest && page?.unread ? () => {
         listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(numberOf(newest)) })
@@ -344,7 +360,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       const files = chosen ? [{ id: chosen.id, version: chosen.version }] : []
       return saying.send({ say: { ...say, files } }, () => {
         if (chosen) writing.putAway('room file', chosen.key)
-        then()
+        then(textOf(store.drafts(key), WORDS))
       })
     },
     onTrash: (post) => {
@@ -361,7 +377,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     fileHref: ({ id: file, version }) => `${addressOf('/issue/:issue/file/:file', { issue: key, file })}?version=${String(version)}`,
     files: attached ? [{ key: attached.key, name: attached.name, state: 'here' }]
       : upload ? [{ key: upload, name: upload, state: 'sending' }]
-      : file ? [{ key: file, name: file.replace(/^waiting /, ''), state: { refused: 'Wait for the upload or remove the file and attach it again.' } }] : [],
+      : file ? [{ key: file, name: file.replace(/^waiting(?:-[a-f0-9-]+)? /, ''), state: { refused: 'Wait for the upload or remove the file and attach it again.' } }] : [],
     ...(id && !file && !upload && { onAddFiles: attach }),
     ...(file && !upload && { onLeaveOut: () => { writing.putAway('room file', file) } }),
     circle: null, settling: {}, leaving: { isSaving: false, refused: undefined },
@@ -396,10 +412,12 @@ export function ProjectRoom({ project }: { project: ProjectView }) {
 
 export function RoomDraft({ about }: { about: string }) {
   const writing = useDrafts(about)
-  return <YouWereWriting {...writing} gone={(name) => name === WORDS || name.startsWith('become ') ? 'in a room that’s no longer available' : null} />
+  const drop = useThrowAway(writing)
+  return <YouWereWriting {...writing} drop={(name) => { drop(withProject(name)) }} gone={(name) => name === WORDS || (name.startsWith('become ') && !name.endsWith(' project')) ? 'in a room that’s no longer available' : null} />
 }
 
 export function LiveRooms() {
+  const isBuilt = useIsBuilt()
   const [key] = useWords('room')
   const { answer, problem } = useAnswer('rooms', byRoom)
   const called = useCalledNow(key)
@@ -419,10 +437,14 @@ export function LiveRooms() {
   const go = useGo()
   const listing = useSend()
   const [search, setSearch] = useState('')
+  const [name, onName] = useState('')
+  const [unread, onUnread] = useState(false)
   const typed = search.trim().toLowerCase()
   if (!answer) return <Screen title="Rooms"><Problem>{problem}</Problem></Screen>
   const list: RoomsProps = {
     rooms: answer, open: selected?.room ?? null, crew, hrefOf: roomHref, off,
+    filter: { name, unread, onName, onUnread },
+    ...(isBuilt('/chats') && { chatsHref: addressOf('/chats') }),
     projectColor: (id) => projects.find((p) => p.id === id)?.color ?? null,
     statusOf: (id) => store.row(id)?.status_kind,
     found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),

@@ -197,7 +197,7 @@ impl Store {
             let at = change_time(tx, row.ask)?;
             // Nobody has to be told: whoever waits asks again at its next step.
             tx.conn.execute(
-                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2,
+                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2, tell_reporter = NULL,
                      closed_itself = 0
                  WHERE id = ?3",
                 params![if counts { YES } else { NO }, at, row.ask],

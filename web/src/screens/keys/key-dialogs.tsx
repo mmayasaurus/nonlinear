@@ -1,3 +1,4 @@
+import { RestOf } from '../../parts/long-list.tsx'
 import { useId, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -149,6 +150,7 @@ export function KeyRemoveDialog({
               <strong>{keyNeedsSecret(row) ? 'Nonlinear removes the key from Keychain' : 'Nonlinear disconnects this service'}</strong>
               <span>Choose another model to send new messages in these chats. Any replies in progress will stop.</span>
               {chats && chats.length > 0 && <span>Recent chats using it · <Words>{few(chats)}</Words></span>}
+              {chats && <RestOf names={chats} label="Recent chats" />}
             </div>
           </li>
           <li>
@@ -220,6 +222,7 @@ export function AllKeysLimitDialog({
     >
       <form
         id={formId}
+        inert={isSaving}
         className="key-form"
         onSubmit={(event) => {
           event.preventDefault()

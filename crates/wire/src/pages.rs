@@ -137,8 +137,13 @@ pub struct PageOnMap {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssuesBlock {
-    /// The most urgent first, and 50 at most.
+    /// Those waiting for the owner first, then work in progress, by urgency within each group.
+    /// The first 50 unless the window asks for more or more need the owner.
     pub rows: Vec<crate::IssueRow>,
+    /// All matches, including earlier parts.
+    pub total: u32,
+    /// How many at the top need the owner.
+    pub waiting: u32,
     /// So many more fit.
     pub more: u32,
     /// Its lines that say nothing here, or name something that isn't there any more.
@@ -213,6 +218,9 @@ pub struct PageNamedIn {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct PageCompare {
     pub version: u32,
+    /// The checksum of the present text in it. Putting the older one back goes by this, so
+    /// that nothing newer is written over unseen.
+    pub sha: String,
     pub stretches: Vec<PageStretch>,
 }
 

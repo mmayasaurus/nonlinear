@@ -60,6 +60,7 @@ export function GiveMenu({ issue, others, onPick, returnTo, button }: GiveMenuPr
   return (
     <Menu
       label={`Assign claim on ${issue} to`}
+      side="bottom start"
       width={330}
       {...(returnTo && { returnTo })}
       button={button}

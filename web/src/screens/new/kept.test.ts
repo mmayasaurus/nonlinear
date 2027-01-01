@@ -14,7 +14,7 @@ const full: IssueDraft = {
 const empty: Texts = { title: '', description: '', done_means: '', picks: '' }
 
 test('a draft comes back as it was written, spaces and empty lines and all', () => {
-  const planned = { ...full, cycle: 8 }
+  const planned = { ...full, cycle: 8, fields: ['Notes=First word ', 'Size=Small'] }
   expect(draftIn('a', textsOf(planned), begins, full.doneMeans)).toEqual(planned)
   const texts = textsOf(full)
   expect(texts.picks.match(/^(kind|type) .+$/gm)).toEqual(['kind Defect'])

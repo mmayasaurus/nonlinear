@@ -42,11 +42,13 @@ pub(crate) enum Way {
     Called,
     View,
     Favorites,
+    SameTool,
     Snooze,
     SaveField,
     Fill,
     Pause,
     GitWork,
+    OfferChoice,
     WaitsForMe,
     /// The window looks as it did before.
     Wear,
@@ -60,6 +62,7 @@ pub(crate) enum Way {
     Template,
     HouseRule,
     Milestone,
+    DiscardUpdate,
     Triage,
     // Removing a reason must also undo the decision that came with it.
     Reason,
@@ -80,6 +83,9 @@ impl Way {
         matches!(self, Way::PutBack | Way::Trash)
     }
 }
+
+const END_CLAIM: &str = "The end of a claim can't be undone, because an agent has already acted on it. Give \
+     the issue to somebody instead.";
 
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
@@ -126,6 +132,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("call_owner", Ok(())),
     ("save_view", Ok(())),
     ("set_favorites", Ok(())),
+    ("same_tool", Ok(())),
     ("snooze", Ok(())),
     ("save_field", Ok(())),
     ("judge", Ok(())),
@@ -144,6 +151,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
+    ("discard_update", Ok(())),
     (
         "draft_update",
         Err("You can’t undo a draft update. Edit the draft instead."),
@@ -173,6 +181,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
     ("create_many", Ok(())),
+    ("take_offer", Ok(())),
+    ("leave_offer", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("move_crew", Ok(())),
@@ -217,13 +227,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              Give the issue another status instead.",
         ),
     ),
-    (
-        "end_claim",
-        Err(
-            "The end of a claim can't be undone, because an agent has already acted on it. Give \
-             the issue to somebody instead.",
-        ),
-    ),
+    ("end_claim", Err(END_CLAIM)),
     (
         "handoff",
         Err("A handoff can't be undone, because an agent has already acted on it."),
@@ -326,6 +330,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("pick_key_model", Err(SETTING)),
     ("chat_new", Err(NEW)),
     (
+        "chat_lead",
+        Err("To change the orchestrator’s chat, open the project’s plan."),
+    ),
+    (
         "chat_say",
         Err(
             "You can't undo sending a chat message, because a model may have read it. \
@@ -371,6 +379,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("ask_about_folders", Err(SETTING)),
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
+    (
+        "code_save",
+        Err("Open Earlier versions in the Code tab to put this file back."),
+    ),
     (
         "set_draft",
         Err("A draft can't be undone. Edit the draft instead."),
@@ -447,6 +459,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "owner.name" => Way::Called,
         "view.save" => Way::View,
         "owner.favorites" => Way::Favorites,
+        "owner.tools" => Way::SameTool,
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
         "own_field.save" => Way::SaveField,
         "issue.own" => Way::Fill,
@@ -464,6 +477,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
+        "update.discard" => Way::DiscardUpdate,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
@@ -474,6 +488,7 @@ pub(crate) fn way(kind: &str) -> Way {
         | "repo.merge_approval"
         | "repo.trust"
         | "pull.link" => Way::GitWork,
+        "chat.offer_choice" => Way::OfferChoice,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
         "font.name" | "look.name" => Way::Renamed,
@@ -512,7 +527,7 @@ pub(crate) fn way(kind: &str) -> Way {
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
         "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
-        | "label.create" | "note.issue" | "session.end" => Way::None,
+        | "label.create" | "note.issue" | "session.end" | "chat.took_offer" => Way::None,
         // The old history has no destination to check before restoring a yes.
         "repo.approve" => Way::Never,
         _ => Way::Never,
@@ -663,6 +678,9 @@ impl Verdict {
                         Some(Refusal::Other("Starting a cycle early can’t be undone."))
                     }
                     Some(("remove_account", _)) => Some(Refusal::Account),
+                    Some(("take_offer", _)) if kind == "claim.end" => {
+                        Some(Refusal::Other(END_CLAIM))
+                    }
                     Some((_, Err(why))) => Some(Refusal::Other(why)),
                     Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),
                     Some(_) if way == Way::Never => Some(Refusal::Other(UNKNOWN)),
@@ -678,7 +696,7 @@ impl Verdict {
             issues.extend(issue);
             if kind == "issue.create" {
                 // A list answers only with IDs. Its one Undo lives in the history.
-                list = op.as_deref() == Some("create_many");
+                list = matches!(op.as_deref(), Some("create_many" | "take_offer"));
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
@@ -754,7 +772,8 @@ impl Verdict {
             && undone_by.is_none()
             && let Some(first) = original_step(conn, step)?
             && conn.query_row(
-                "SELECT op IN ('create_issue', 'create_many') FROM events WHERE id = ?1",
+                "SELECT op IN ('create_issue', 'create_many') OR (op='take_offer' AND kind='issue.create')
+                 FROM events WHERE id = ?1",
                 [first],
                 |r| r.get::<_, bool>(0),
             )?

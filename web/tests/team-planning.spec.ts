@@ -44,7 +44,7 @@ for (const { size, ...look } of smallLooks) {
 
 test('all that planning brings stands there, and what hardly anybody needs is folded', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await expect(part(page, 'Triage').getByRole('switch', { name: 'On' })).toBeChecked()
+  await expect(part(page, 'Triage').getByRole('switch', { name: 'Triage' })).toBeChecked()
   await expect(page.getByRole('radio', { name: '1 2 3 5 8' })).toBeChecked()
   await expect(part(page, 'Cycles')).toContainText('Cycle length')
   await expect(page.getByRole('link', { name: /Templates/ })).toHaveCount(0)
@@ -59,19 +59,21 @@ test('all that planning brings stands there, and what hardly anybody needs is fo
 
 test('what is off takes no room, and comes with one press', async ({ page }) => {
   await open(page, 'TeamPlanningOff')
-  await expect(page.getByRole('switch')).toHaveCount(2)
+  await expect(part(page, 'Triage').locator('.switch').first()).toHaveText('Off')
+  await expect(part(page, 'Cycles').locator('.switch').first()).toHaveText('Off')
   await expect(page.locator('main')).not.toContainText('Split an issue')
-  await part(page, 'Cycles').getByRole('switch', { name: 'On' }).focus()
+  await part(page, 'Cycles').getByRole('switch', { name: 'Cycles' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Cycles')).toContainText('Starts on')
-  await expect(part(page, 'Cycles').getByRole('switch', { name: 'On' })).toBeFocused()
+  await expect(part(page, 'Cycles').locator('.switch').first()).toHaveText('On')
+  await expect(part(page, 'Cycles').getByRole('switch', { name: 'Cycles' })).toBeFocused()
   expect(await saved(page)).toMatchObject([['cycles', { on: true, weeks: 2, weekday: 1 }]])
 })
 
 for (const { what, is, on, then } of [
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'What agents find waits there first'], then: ['switch', 'On'] },
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'On'] },
-  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'On'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'What agents find waits there first'], then: ['switch', 'Triage'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'Triage'] },
+  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'Cycles'] },
   { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Off'] },
   { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Any number'] },
 ] as const) {
@@ -140,15 +142,15 @@ test('an issue is too big above a step of the scale, above any number, or never'
 
 test('a no of the server stands below the line, and what was there comes back', async ({ page }) => {
   await open(page, 'TeamPlanning', { answers: 'no' })
-  await part(page, 'Triage').getByRole('switch', { name: 'On' }).focus()
+  await part(page, 'Triage').getByRole('switch', { name: 'Triage' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Triage')).toContainText('Couldn’t confirm this change. The server said no.')
-  await expect(part(page, 'Triage').getByRole('switch', { name: 'On' })).toBeChecked()
+  await expect(part(page, 'Triage').getByRole('switch', { name: 'Triage' })).toBeChecked()
 })
 
 test('nothing can be changed while Nonlinear doesn’t answer', async ({ page }) => {
   await open(page, 'TeamPlanning', { off: '1' })
-  await part(page, 'Cycles').getByRole('switch', { name: 'On' }).focus()
+  await part(page, 'Cycles').getByRole('switch', { name: 'Cycles' }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('radio', { name: 'Off' }).focus()
   await page.keyboard.press('Space')

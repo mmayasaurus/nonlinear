@@ -17,6 +17,24 @@ export type WaitingThing =
   | { kind: 'over'; key: string; ask: AskView }
 
 export type WaitingKind = WaitingThing['kind']
+export const waitingOrder = ['notice', 'question', 'check', 'said', 'over'] as const
+export type WaitingFilter = { agent: string } | { team: string } | { project: number }
+
+/** Filter only the list. Draft recovery and the limit still use every team. */
+export function visibleWaiting(asks: readonly AskView[], checks: readonly IssueView[], filter: WaitingFilter | undefined,
+  rowOf: (id: string) => Pick<IssueView, 'team' | 'project'> | undefined) {
+  if (!filter) return sortWaiting(asks, checks)
+  if ('agent' in filter) {
+    const { agent } = filter
+    return sortWaiting(
+      asks.filter((ask) => ask.crew === agent || ask.reported_by === agent || ask.folder?.name === agent),
+      checks.filter((issue) => finished(issue).by === agent),
+    )
+  }
+  const matches = (row: Pick<IssueView, 'team' | 'project'> | undefined) =>
+    'team' in filter ? row?.team === filter.team : row?.project === filter.project
+  return sortWaiting(asks.filter(({ issue }) => issue !== null && matches(rowOf(issue))), checks.filter(matches))
+}
 
 export const proofKey = ({ id, version }: Pick<AttachmentView, 'id' | 'version'>) => `${String(id)}:${String(version)}`
 
@@ -46,8 +64,9 @@ export function sortWaiting(asks: readonly AskView[], checks: readonly IssueView
 }
 
 /** Zero pauses new work even when nothing waits. */
-export function onHold({ waiting, waits_for_me }: WaitingOnYou): boolean {
-  return waits_for_me !== null && waiting >= waits_for_me
+export function onHold({ waiting, waits_for_me, held_agents }: WaitingOnYou): boolean {
+  // A snooze hides an item from the owner, but it still counts towards the limit.
+  return held_agents > 0 || (waits_for_me !== null && waiting >= waits_for_me)
 }
 
 /** What still waits in this list. The window gets its total from the core. */
@@ -108,7 +127,7 @@ export function noticeOf(notice: string): { what: string; advice: string } {
   return { what: text.slice(0, end.index + (end[0] === '.' ? 0 : 1)), advice: text.slice(end.index + 1).trim() }
 }
 
-/** Which agent wrote the lines of "Done means", as `non show` says it: the owner accepts work by
+/** Which agent wrote the lines of "Done means", as `non view` says it: the owner accepts work by
     them, so nobody may take an agent's words for the owner's. `all` wrote every one of them.
     Else `of` says it of one line. Nothing is said of the owner's own lines, nor of an issue from
     outside, which says that of all of its words. */

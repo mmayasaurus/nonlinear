@@ -53,9 +53,11 @@ function isKnownText(name: string): boolean {
     way hasn't met the core yet. */
 const turning = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
 
-/** The last part of the name, as in the core's file_name, compared as in name_key. */
-const alike = (name: string) => (name.split(/[/\\]/).at(-1) ?? '').normalize('NFC').toLowerCase().toUpperCase()
+/** How the core compares names, as in name_key. */
+export const nameKey = (name: string) => name.normalize('NFC').toLowerCase().toUpperCase()
   .replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\p{White_Space}+/gu, ' ').trim().normalize('NFC')
+/** Only the last part of a file name counts, as in the core's file_name. */
+const alike = (name: string) => nameKey(name.split(/[/\\]/).at(-1) ?? '')
 
 /** A proof still shows the version that was seen, even after another was added. */
 export function proofVersion(files: readonly FileView[], { id, version }: AttachmentView) {

@@ -578,6 +578,10 @@ fn an_option_is_never_guessed_in_the_middle_of_a_text() {
             reads(&[start, words].concat());
         }
     }
+    let update = ["update", "3", "--health", "on-track"];
+    reads(&[&update[..], &["Fix", "the", "flag"]].concat());
+    let why = wrong(&[&update[..], &["Fix", "--agent=agent-b", "first"]].concat());
+    assert!(why.ends_with(IN_QUOTES), "{why}");
     // JSON is asked for all the same, so that is how it is refused.
     assert!(wants_json(&given(&[
         "create", "Fix", "the", "--json", "flag"

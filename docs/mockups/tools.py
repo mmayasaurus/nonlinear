@@ -74,7 +74,7 @@ def toolrow(p, tool, first, small=False):
              "only": f'{where}. <span style="{MUT}">A plug-in works only in the program it was made for.</span>'}[kind]
     act = {"part": f'<button aria-haspopup="dialog" aria-label="Use {name} everywhere" style="{SEC}">Use it everywhere</button>',
            "out": f'<button aria-label="Sign in to {name} on {CODEX}" style="{SEC}">Sign in…</button>'}.get(kind, "")
-    to = 'href="ToolOpen.dc.html"' if tool is OPEN else 'href="ToolKey.dc.html"' if tool[4] == "gh" else 'role="link" tabindex="0"'
+    to = 'href="ToolOpenTwoGroups.dc.html"' if tool is OPEN else 'href="ToolKey.dc.html"' if tool[4] == "gh" else 'role="link" tabindex="0"'
     does = "" if small else f'<span style="{MUT}">{what}</span>'
     return f'<li style="display: flex; align-items: center; gap: 12px; padding-right: 14px{"" if first else "; border-top: 1px solid var(--line)"}"><a {to} style="flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 13px; padding: {"9px 0 10px" if small else "11px 0 12px"} 16px; line-height: 1.45"><span style="display: flex; padding-top: 1px">{mark}</span><span style="flex: 1; min-width: 0"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span>{does}</span><span style="display: block">{says_}</span></span></a>{act}{far(p)}</li>'
 def suggestrow(p, s, first, small=False):
@@ -188,7 +188,7 @@ def SkillsFirst():
     return page("Skills, at the first look", p, toolspage(p, column(top(p, "Skills") + skillstext() + card(rows, "Skills that were found") + kept)))
 
 # ------------------------------------------------ One tool, opened
-def pageof(p, name): return f'<div style="display: flex; align-items: center; gap: 9px"><a href="Tools.dc.html" style="{B}; color: var(--acc)">Tools and skills</a><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span><h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">{name}</h2></div>'
+def pageof(p, name): return f'<div style="display: flex; align-items: center; gap: 9px"><a href="ToolsUpdated.dc.html" style="{B}; color: var(--acc)">Tools and skills</a><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span><h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">{name}</h2></div>'
 # For each account where it is missing: what is missing, and why
 MISSING = {TWO: ("Not connected", "What is connected in one account at Anthropic isn’t in the other."), KEY: ("Not set up", "This account has a folder of its own."),
            GEMINI: ("Not set up", "Nobody has added it to Antigravity."), GLM: ("Not set up", "Nobody has added it there.")}

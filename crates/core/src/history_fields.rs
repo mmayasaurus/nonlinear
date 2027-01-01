@@ -41,6 +41,8 @@ pub(crate) fn field_words(
         | Field::Health
         | Field::Agreement
         | Field::ShownName
+        | Field::OrchestratorFace
+        | Field::OrchestratorModel
         | Field::State
         | Field::Group
         | Field::Portrait
@@ -50,6 +52,19 @@ pub(crate) fn field_words(
         | Field::Text
         | Field::CheckAgainOn
         | Field::Body => text().filter(|text| !text.trim().is_empty()),
+        Field::OrchestratorTuning => value
+            .as_object()
+            .filter(|settings| !settings.is_empty())
+            .map(|settings| {
+                settings
+                    .iter()
+                    .map(|(name, value)| match value.as_str() {
+                        Some(text) => format!("{name}: {text}"),
+                        None => format!("{name}: {value}"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }),
         Field::Priority => value.as_u64().map(|priority| {
             let words = match priority {
                 1 => "Urgent",

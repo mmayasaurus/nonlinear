@@ -74,7 +74,7 @@ impl Store {
             Ok(Trash {
                 items,
                 in_backups_until,
-                backup_folder_unreadable: made.first_unreadable || made.is_silent,
+                backup_folder_unreadable: made.first_unreadable || made.is_silent || made.is_away,
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,

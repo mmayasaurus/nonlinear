@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { dayAt } from '../../parts/days.ts'
-import { inGroups, KEPT, sharingADay } from './groups.ts'
+import { backupAt, inGroups, KEPT, sharingADay } from './groups.ts'
 
 /** Half past seven in the evening of December 26, here. */
 const now = new Date(2026, 11, 26, 19, 30).getTime()
@@ -70,6 +70,14 @@ describe('the backups in groups', () => {
     expect(inGroups([], now)).toEqual([])
     expect(shape([made(90)])).toEqual([['hour', 1]])
   })
+})
+
+test('the restore question never guesses which backup from the same second was previewed', () => {
+  const one = made(1)
+  const other = { ...one, dir: one.dir + '-2' }
+  const asked = String(one.at)
+  expect(backupAt([other, one], asked)).toBe('several')
+  expect(backupAt([made(0), one], asked)).toBe(one)
 })
 
 test('which backups share their day with another one is known, so that those get their time', () => {

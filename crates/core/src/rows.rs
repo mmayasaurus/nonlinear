@@ -527,7 +527,8 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
     }
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
-             health, agreement, boss.name, shown_name, state, priority, look
+             health, agreement, boss.name, shown_name, state, priority, look,
+             project_roles.face, project_roles.model, project_roles.tuning
          FROM projects
          JOIN teams ON teams.id = projects.team_id
          LEFT JOIN crew lead ON lead.id = lead_crew_id
@@ -553,6 +554,13 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
                 agreement: r.get(9)?,
                 orchestrator: r.get(10)?,
                 shown_name: r.get(11)?,
+                orchestrator_face: r.get(15)?,
+                orchestrator_model: r.get(16)?,
+                orchestrator_tuning: r
+                    .get::<_, Option<String>>(17)?
+                    .as_deref()
+                    .map(crate::chat_tuning::from_text)
+                    .filter(|tuning| !tuning.0.is_empty()),
                 state: r.get(12)?,
                 priority: r.get(13)?,
                 labels: labels.remove(&id).unwrap_or_default(),

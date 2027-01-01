@@ -1,3 +1,4 @@
+import { RestOf } from '../../parts/long-list.tsx'
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -75,6 +76,7 @@ export function BeforeBigStart({ big, onStart, onUseOther, onUnload, onClose, sa
             <Words>{few(agents)}</Words> may be building and testing. What they run may get slow, or fail.
           </Line>
         )}
+        <RestOf names={agents} label="Working agents" />
         {stops !== undefined && (
           <Line icon="moon" title={`${stops} stops.`}>
             One model runs at a time on this Mac. Its chats stay, and it can start again.

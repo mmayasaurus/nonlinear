@@ -31,6 +31,8 @@ import { chatName, placeIcon } from './words.ts'
 export type Standing = Required<Pick<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>> & { isActiveSurface: boolean }
 
 export interface ManyChatsRef {
+  next: () => void
+  open: (chat: number) => void
   /** What the command menu can do with the chat that was used last. Nothing if none shows. */
   commands: () => CommandGroup | undefined
 }
@@ -43,8 +45,6 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
   /** Opens a window at `/chat/<number>`: `WindowOp::NewWindow`. `then` once it is there. */
   onOwnWindow: (chat: number, then: () => void) => void
   opening: Sending
-  /** Those that ask somebody something, such as whether they may run a command. */
-  asks?: ReadonlySet<number> | undefined
   /** Draws a chat, with what it gets from the page. */
   children: (chat: number, standing: Standing) => ReactNode
   ref?: Ref<ManyChatsRef>
@@ -52,9 +52,14 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
 
 /** The page of the chats, with as many of them as somebody likes: beside each other, floating,
     in the tabs, or in windows of their own. */
-export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, ref, ...chats }: ManyChatsProps) {
+export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ...chats }: ManyChatsProps) {
   const { list, more = {}, models, off } = chats
-  const { page, change } = useKeptPage(kept)
+  const saved = useKeptPage(kept)
+  // Opening a chat in a backup or while offline mustn't queue a layout change for later.
+  const [local, setLocal] = useState<typeof saved.page>()
+  if (local && off === undefined) setLocal(undefined)
+  const page = local ?? saved.page
+  const change = off === undefined ? saved.change : (by: Change) => { setLocal((before) => by(before ?? saved.page)) }
   const [placesBox, places] = useRoom()
   const { room } = places
   const root = useRef<HTMLDivElement>(null)
@@ -149,7 +154,21 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     onOwnWindow(chat, () => { goesAway(chat, intoWindow(chat), false) })
   }
   const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(staying(still, [chat])); leadTo(chat) }, onOwnWindow: ownWindow, off }
-  useImperativeHandle(ref, () => ({ commands: () => (now === null ? undefined : onChat(now, around)) }))
+  const tabHere = (chat: number): TabHere[] => {
+    const row = rows.get(chat)
+    if (!row) return []
+    const runs = more[models.find(({ name }) => name === row.model)?.id ?? -1]?.runs
+    return [{ chat: row, runs, says: saysOf(row.state, row.has_open_ask, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
+  }
+  const next = () => {
+    const tabs = view.page.tabs.flatMap(tabHere)
+    const at = tabs.findIndex((one) => one.chat.id === now)
+    const target = [...tabs.slice(at + 1), ...tabs.slice(0, Math.max(0, at))].find((one) => one.says === 'asks' || one.says === 'waits')
+    if (target?.hasWindow) onOwnWindow(target.chat.id, () => {})
+    else if (target) press(target.chat.id)
+    else toast({ text: 'No other open chat needs you.' })
+  }
+  useImperativeHandle(ref, () => ({ next, open: press, commands: () => (now === null ? undefined : onChat(now, around)) }))
 
   // If the chat goes away with the keyboard in it, to the trash or in another window, what is typed
   // on goes nowhere. What is done here with a chat's place leads the keyboard somewhere by itself.
@@ -165,12 +184,6 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   }, [room, view, places.box, leadToPage, isLeading])
   useEffect(() => () => { held.current?.() }, [])
 
-  const tabHere = (chat: number): TabHere[] => {
-    const row = rows.get(chat)
-    if (!row) return []
-    const runs = more[models.find(({ name }) => name === row.model)?.id ?? -1]?.runs
-    return [{ chat: row, runs, says: saysOf(row.state, asks?.has(chat) ?? false, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
-  }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (now === null || !isKeyFor('fill-page', event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return
     // The line to write in would take it for a new line.
@@ -246,6 +259,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
       <Chats
         {...chats}
         open={open}
+        onNext={next}
         tabs={
           <Tabs
             ref={tabs}

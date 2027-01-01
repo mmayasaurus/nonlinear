@@ -24,8 +24,8 @@ import { Asked, askTitle, Left, OneFile } from '../issue/activity.tsx'
 import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
-import { becomeDraft } from './become.tsx'
-import { MOST, seenUpTo, useInSight } from './in-sight.ts'
+import { becomeDraft, withProject } from './become.tsx'
+import { MOST, seenUpTo, unreadFrom, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
 import { newsOf } from './news.ts'
@@ -80,9 +80,9 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
         onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
-          return props.onSay({ room: here.room, text, names: all, answers }, going, () => {
+          return props.onSay({ room: here.room, text, names: all, answers }, going, (current) => {
             if (reply) writing.putAway('room reply', reply)
-            then()
+            then(current)
           })
         }}
       />
@@ -97,6 +97,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   const shown = useMemo(() => (hidesSettled ? entries.filter((one) => !isSettled(one)) : entries), [entries, hidesSettled])
   const unread = page?.unread
   const first = unread && saidKey(unread[0])
+  const inOrder = useMemo(() => first ? unreadFrom(page.lines, first) : undefined, [first, page])
   // Keep the separator in place while the messages below it are being read.
   const [divider, setDivider] = useState(first)
   if (first && !divider) setDivider(first)
@@ -112,7 +113,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     onVisible: (at) => {
       setOutOfSight(!!first && !isShownIn(at, first))
       if (off !== undefined || (!first && (hasLater || page?.unread === null))) return
-      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded), first ?? undefined)
+      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded), inOrder)
       if (!seen) return
       reported.current = { key: saidKey(seen.id), at: seen.at }
       props.onSeen(seen.id)
@@ -128,7 +129,8 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     const frame = requestAnimationFrame(() => {
       const line = messageIn(box.current, target.key)
       if (line) {
-        reached.current = target
+        // Once the local jump ends, the link or search result behind it mustn't take us back.
+        reached.current = props.jump
         line.scrollIntoView({ block: 'center' })
         if (jump) {
           box.current?.focus({ preventScroll: true })
@@ -143,7 +145,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
         goTo(Math.max(0, index - 20))
       } else if (index < 0 && page.more) props.onEarlier()
       else {
-        reached.current = target
+        reached.current = props.jump
         if (jump) setJump(undefined)
       }
     })
@@ -160,7 +162,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       where the room is that of a project. */
   const gone = (about: string, name: string, { text }: Draft) => {
     if (page === null) return null
-    if (name.startsWith('become ')) return about === roomKey(here.room) && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null
+    if (name.startsWith('become ') && !name.endsWith(' project')) return about === roomKey(here.room) && !keys.has(name.slice(7)) ? 'about a message that isn’t on this page' : null
     const id = askOfDraft(name)
     if (id === null) return null
     const line = page.lines.find((one) => 'asks' in one && one.asks.id === id)
@@ -175,7 +177,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       <div ref={box} className="room-scrolls" role="group" aria-label={`Messages in ${here.name}`} tabIndex={0}>
         <div>
           {(hasEarlier || page?.more === true) && (
-            <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { leave(); if (!earlier()) props.onEarlier() }}>Show earlier messages</Further>
+            <Further isPending={isLoading && !hasEarlier} returnTo={toBox} onPress={() => { leave(); if (!earlier()) props.onEarlier(true) }}>Show earlier messages</Further>
           )}
           <ol ref={list} className="room-lines">
             {page?.lines.length === 0 && circle === null && <NothingYet name={here.name} isEveryone={here.room === 'everyone'} />}
@@ -207,7 +209,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
       </Ask>}
       <KeepsPlace box={box} isAtEnd={isAtEnd} lookUp={lookUp} lookDown={lookDown} of={shown} />
       <div className="room-lost">
-        <LostAmongAll useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
+        <LostAmongAll together={withProject} useAllDrafts={props.useAllDrafts} write={props.write} gone={gone} />
       </div>
     </>
   )
@@ -529,7 +531,10 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   )
   const made = became.map((one) => madeHref
     ? <Made key={JSON.stringify(one)} made={one} isOwn={own} issue={issue} href={madeHref(one)} />
-    : 'decision' in one && <Note key={one.decision} icon="seal">Saved as a decision in Shared brain.</Note>)
+    : 'decision' in one && <Note key={one.decision} icon="seal">
+      Saved as a decision in Shared brain.{' '}
+      {props.onOpenDecision && <Button look="text" label="Open decision" onPress={() => { props.onOpenDecision?.(one.decision) }}>Open</Button>}
+    </Note>)
   const marks = 'comment' in said.id && props.underComment?.(said.id.comment)
   const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
   if (own) {
@@ -575,17 +580,20 @@ function Readers({ agents, read }: { agents: readonly AgentNow[]; read: Map<numb
   const label = `Read by ${String(count)} of ${String(agents.length)}`
   return (
     <Popup label={label} button={<Button look="quiet" size="small" icon="check" again>{label}</Button>}>
-      <strong>{label}</strong>
-      <ul className="room-readers">
-        {agents.map(({ id, name, portrait }) => {
-          const at = read.get(id)
-          return <li key={id}>
-            <Portrait name={name} face={portrait} size={24} silent />
-            <strong><Words>{name}</Words></strong>
-            {at === undefined ? 'Unread' : <When at={at} form="near" />}
-          </li>
-        })}
-      </ul>
+      <div className="room-readers">
+        <strong>{label}</strong>
+        <ul>
+          {agents.map(({ id, name, portrait }) => {
+            const at = read.get(id)
+            return <li key={id}>
+              <Portrait name={name} face={portrait} size={24} silent />
+              <strong><Words>{name}</Words></strong>
+              <Icon name={at === undefined ? 'away' : 'check'} size={16} color={at === undefined ? 'mut' : 'done'} />
+              {at === undefined ? 'Unread' : <When at={at} form="near" />}
+            </li>
+          })}
+        </ul>
+      </div>
     </Popup>
   )
 }
@@ -605,7 +613,7 @@ function More({ said, settle, returnTo, toBox, toField, off, writing, remove, on
       <IconButton icon="undo" label={`Reply to ${whose}`} size={28} onPress={reply} />
       <Menu label="This message" width={316} returnTo={back} button={<IconButton ref={anchor} icon="more" label={`More about ${whose}`} size={28} />}>
         <MenuItem icon="undo" onAction={reply}>Reply</MenuItem>
-        {onDecide && <MenuItem icon="seal" off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
+        {onDecide && <MenuItem icon="seal" note={isWritten ? 'Resume draft' : undefined} off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
         {onMake && <MenuSection title="Create from message">
           <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>Create issue…</MenuItem>
           <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Resume draft' : 'Applies to everyone from now on'} off={off} onAction={() => { onMake('decision', said) }}>Make a decision…</MenuItem>

@@ -22,6 +22,36 @@ use crate::programs::ask;
 /// A busy Mac can take seconds for it.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The server has the file open throughout this question. No answer,
+/// an incomplete answer, or even an empty list cannot establish that
+/// everybody else closed it. Ask for process numbers only.
+#[cfg(target_os = "macos")]
+pub(crate) fn only_our_handle(program: &Path, path: &Path) -> bool {
+    let mut command = Command::new(program);
+    command
+        .args(["-nP", "-w", "-Fp", "--"])
+        .arg(path)
+        .env_clear();
+    // A hanging network disk can hold up lsof even for a local file,
+    // including while it exits. After ten seconds treat the copy as in use.
+    let Some(Ok(said)) = nonlinear_core::ask_disk_for(program, PATIENCE, move || {
+        ask(command, PATIENCE, &AtomicBool::new(false))
+    }) else {
+        return false;
+    };
+    // Even with -Fp, some versions include each open file descriptor
+    // after its process. No second process or unknown record is safe.
+    let mut records = said.out.lines();
+    let ours = format!("p{}", std::process::id());
+    said.code == Some(0)
+        && said.err.is_empty()
+        && records.next() == Some(ours.as_str())
+        && records.all(|line| {
+            line.strip_prefix('f')
+                .is_some_and(|fd| fd.parse::<u32>().is_ok())
+        })
+}
+
 /// A child can keep the note open after its group's leader has gone. Nothing if the Mac gave no
 /// answer in time: that is no word about it, and never a no.
 pub(super) fn group_has_note(group: Pid, path: &Path) -> Option<bool> {

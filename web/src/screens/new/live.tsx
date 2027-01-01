@@ -1,8 +1,10 @@
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { toast } from '../../parts/toast.tsx'
 import { MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { GoingFiles } from '../files/files.tsx'
 import { useSending } from '../files/live.ts'
@@ -24,6 +26,32 @@ import { NewIssue, type ReadListAnswer } from './new-issue.tsx'
 
 export function useNewIssues(): NewIssues {
   return newIssuesOf(useStore())
+}
+
+export function useNewAt(teams: readonly TeamView[], team?: string, project: number | null = null, cycle?: number) {
+  const drafts = useNewIssues()
+  const go = useGo()
+  if (!useIsBuilt()('/new')) return {}
+  const preferred = () => teams.find(({ prefix }) => prefix === (team ?? drafts.now().begins.team)) ?? teams[0]
+  return {
+    newInStatus: (statuses: number[]) => {
+      const own = (one: TeamView) => one.statuses.find(({ id, hidden }) => !hidden && statuses.includes(id))
+      const first = preferred()
+      const group = first && own(first) ? first : teams.find(own)
+      const status = group && own(group)
+      if (!group || !status) return undefined
+      return () => {
+        drafts.beginAt({ team: group.prefix, project, status: status.id, cycle })
+        go.to(cycle ? `/new?cycle=${String(cycle)}` : '/new')
+      }
+    },
+    onNewDay: (dueOn: string) => {
+      const group = preferred()
+      if (!group) return
+      drafts.beginAt({ team: group.prefix, project, dueOn })
+      go.to('/new')
+    },
+  }
 }
 
 const none: readonly IssueRow[] = []
@@ -80,7 +108,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
     close()
   }
   const onFiled = useEffectEvent(shut)
+  const openedCycle = useRef<string>(undefined)
   useLayoutEffect(() => {
+    // Strict Mode repeats this effect for the same opening, including its starting choices.
+    if (parent === '' && openedCycle.current === cycle) return
+    openedCycle.current = parent === '' ? cycle : undefined
     const place = parentTeam !== undefined ? { team: parentTeam, project: parentProject ?? null } : undefined
     its.opens(parent === '' ? null : parent, place, Number(cycle))
     if (parent !== '') {
@@ -108,10 +140,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const templates = useTemplates(saved.team).answer
   const applied = useRef<ReturnType<typeof withTemplate>>(undefined)
   const [switched, setSwitched] = useState<string>()
+  const [blank, setBlank] = useState<string>()
   // Show the default without writing a draft. Only an edit or filing accepts it.
   const untouched = saved.template === undefined && !saved.list && isEmpty(saved)
     && Object.keys(drafts).every((key) => key === 'picks' && switched === id)
-  const first = untouched && template !== 'choose' && creating !== id
+  const first = untouched && blank !== id && template !== 'choose' && creating !== id
     ? templates?.find(({ shape }) => shape.default_for === 'owner' || shape.default_for === 'both')
     : undefined
   const preview = first && withTemplate(saved, first, basics)
@@ -151,7 +184,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
     () => [...new Set([...teamRows.map(({ area }) => area), draft.area ?? null])].filter((one): one is string => one !== null).sort(),
     [teamRows, draft.area],
   )
-  const more = (
+  const more = (newArea: () => void) => (
     <>
       <SubMenu
         icon="shape"
@@ -179,7 +212,6 @@ export function LiveNewIssue({ close }: ScreenProps) {
         label="Area"
         right={draft.area ?? undefined}
         {...(areas.length > 8 && { search: 'Find an area' })}
-        foot={areas.length === 0 ? 'No issues on this team have an area yet.' : undefined}
       >
         <MenuSection
           label="Area"
@@ -195,6 +227,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
             </MenuItem>
           ))}
         </MenuSection>
+        <MenuItem icon="plus" onAction={newArea}>New area…</MenuItem>
       </SubMenu>
     </>
   )
@@ -257,10 +290,16 @@ export function LiveNewIssue({ close }: ScreenProps) {
   return (
     <NewIssue
       isOpen={isOpen}
-      onClose={shut}
+      onClose={() => {
+        if (saved.feedback && creating !== id && !(id in unsure) && !(id in unclear)) {
+          toast({ text: 'No issue was created. Your feedback is still on the page.' })
+        }
+        shut()
+      }}
       own={<NewFields fields={fields} draft={draft} change={(next) => { change({ ...draft, fields: next }, draft) }} />}
       beginWithTemplate={template === 'choose'}
       previewingTemplate={preview !== undefined}
+      onBlank={() => { setBlank(id) }}
       templates={templates}
       onTemplate={apply}
       draft={draft}
@@ -343,6 +382,9 @@ export function SaysFiled() {
   const its = useNewIssues()
   useLayoutEffect(() => store.showsItself(its.isBeside), [its, store])
   const undoing = useUndoing()
-  useLayoutEffect(() => its.onFiled(undoing), [its, undoing])
+  const go = useGo()
+  useLayoutEffect(() => its.onFiled({
+    ...undoing, openIssue: (issue) => { go.to(addressOf('/issue/:issue', { issue })) },
+  }), [its, undoing, go])
   return null
 }

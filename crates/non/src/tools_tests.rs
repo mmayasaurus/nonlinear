@@ -198,8 +198,15 @@ fn the_line_is_what_a_shell_would_need() {
 
 #[test]
 fn a_text_that_looks_like_an_option_goes_behind_dashes_in_the_line() {
-    let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": "--json" })), None);
-    assert_eq!(typed.unwrap().line.unwrap(), "non comment -- TST-1 --json");
+    for text in ["--json", "help"] {
+        let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": text })), None);
+        assert_eq!(
+            typed.unwrap().line.unwrap(),
+            format!("non comment -- TST-1 {text}")
+        );
+    }
+    let page = tool("page").typed(given(json!({ "page": "new" })), None);
+    assert_eq!(page.unwrap().line.unwrap(), "non page -- new");
 }
 
 #[test]

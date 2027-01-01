@@ -192,6 +192,9 @@
     height: 184px;
     font-family: var(--font-app);
   }
+  .canvas-faces:has(button) {
+    position: relative;
+  }
   .canvas-faces {
     flex: none;
     display: flex;

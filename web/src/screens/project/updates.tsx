@@ -56,9 +56,10 @@ export interface UpdatesProps {
   /** What the owner is writing here, under `update` and `update health`. */
   writing: DraftsOver
   /** What was sent from here before somebody looked at something else and came back. */
-  onItsWay?: 'publish' | 'keep' | undefined
+  onItsWay?: 'publish' | 'keep' | 'discard' | undefined
   /** Both give back what ends with the server's answer, with a yes or a no. */
   onPublish: (update: WrittenUpdate) => Promise<unknown>
+  onDiscard?: (draft: number) => Promise<unknown>
   onKeep: (update: WrittenUpdate) => Promise<unknown>
   /** Puts it where ⌘V finds it, and says so. */
   onCopy: (markdown: string) => void
@@ -87,11 +88,12 @@ function Inside(props: UpdatesProps) {
   const lastDay = last ? dayAt(last.at) : null
   const field = useRef<HTMLTextAreaElement>(null)
   const publish = useRef<HTMLButtonElement>(null)
-  const [sending, setSending] = useState<'publish' | 'keep' | null>(null)
+  const discardButton = useRef<HTMLButtonElement>(null)
+  const [sending, setSending] = useState<'publish' | 'keep' | 'discard' | null>(null)
   const going = sending ?? onItsWay ?? null
   /** One that is out, and that somebody reads again. */
   const [reading, setReading] = useState<ProjectUpdate | null>(null)
-  const [refused, setRefused] = useState<{ how: 'publish' | 'keep'; why: string } | null>(null)
+  const [refused, setRefused] = useState<{ how: 'publish' | 'keep' | 'discard'; why: string } | null>(null)
   const { before, isJustNow, onSeen, onSent } = useAnew(draft)
   const drop = useThrowAway({ ...writing, write: writing.writeOver, isOnItsWay: () => going !== null })
   const shown = draft?.text ?? ''
@@ -128,6 +130,23 @@ function Inside(props: UpdatesProps) {
         setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.' })
         over()
       })
+  }
+  const discard = () => {
+    if (!props.onDiscard || !draft || going !== null || isJustNow() || unsure) return
+    setSending('discard')
+    setRefused(null)
+    const finish = onSent(null)
+    props.onDiscard(draft.id).then(() => {
+      if (document.activeElement === discardButton.current) field.current?.focus()
+      writing.putAway(WORDS, text, '')
+      writing.putAway(HEALTH, written ?? '', '')
+      finish(true)
+      setSending(null)
+    }, (why: unknown) => {
+      finish(false)
+      setSending(null)
+      setRefused({ how: 'discard', why: why instanceof Error ? why.message : 'Couldn’t discard the draft.' })
+    })
   }
   const copy = () => {
     if (since) onCopy(asMarkdown({ project: project.name, day: today, since: lastDay, health, behind: health === 'on_track' ? behind : [], text, facts: since }))
@@ -183,12 +202,12 @@ function Inside(props: UpdatesProps) {
               }}
             />
             <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
-            {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop(WORDS) }} returnTo={() => field.current} />}
+            {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop([WORDS, HEALTH]) }} returnTo={() => field.current} />}
             {isOther && !draft && (
               <WhileHere role="status" className="update-changed" returnTo={() => field.current}>
-                <p>This draft was published without your local edits. Your text is still here.</p>
+                <p>The saved draft is gone. Your text is still here.</p>
                 <Button look="text" onPress={() => { writing.throwAway(WORDS); writing.writeOver(WORDS, text, '') }}>Use text for next update</Button>
-                <Button look="text" onPress={() => { drop(WORDS) }}>Discard edited text</Button>
+                <Button look="text" onPress={() => { drop([WORDS, HEALTH]) }}>Discard edited text</Button>
               </WhileHere>
             )}
           </section>
@@ -196,10 +215,13 @@ function Inside(props: UpdatesProps) {
           <div className="update-send">
             <div className="update-ways">
               <Button ref={publish} look="primary" size="tall" off={unsure} isPending={going === 'publish'} isDisabled={!isReady && going === null} onPress={() => { send('publish') }}>Publish</Button>
+              {draft && props.onDiscard && <WhileHere returnTo={() => field.current}>
+                <Button ref={discardButton} size="tall" look="quiet" off={unsure} isPending={going === 'discard'} onPress={discard}>Discard draft</Button>
+              </WhileHere>}
               <Button size="tall" off={unsure} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
               <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
             </div>
-            <Refused what={refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
+            <Refused what={refused?.how === 'discard' ? 'Draft not discarded.' : refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
           </div>
           {every && onEvery && <MoreLine count={1} about={`${everyWords(every)} Change the schedule.`} off={off} onPress={onEvery} />}
         </div>
@@ -219,7 +241,8 @@ function Inside(props: UpdatesProps) {
         </aside>
       </div>
       {reading && (
-        <Dialog title={`Update for ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}>
+        <Dialog title={`Update for ${dayInWords(dayAt(reading.at), today, 'plain')}`} isOpen onClose={() => { setReading(null) }} close="Close" width={560}
+          actions={<Button look="quiet" icon="docs" onPress={() => { onCopy(reading.text) }}>Copy update</Button>}>
           <div className="update-whole"><Said update={reading} {...{ today, crew, onShowIssues }} /></div>
         </Dialog>
       )}

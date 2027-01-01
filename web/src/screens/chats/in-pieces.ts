@@ -9,7 +9,7 @@ const listItem = /^(?:[-*+]|\d{1,9}[.)])(?:\s|$)/
 const definition = /^ {0,3}\[[^\]\n]+\]:/
 
 /** What code is in after this line, by the signs that began it. Nothing: in none. */
-function fenceAfter(fence: string | undefined, line: string): string | undefined {
+export function fenceAfter(fence: string | undefined, line: string): string | undefined {
   const [, signs, rest = ''] = /^\s*(`{3,}|~{3,})(.*)$/.exec(line) ?? []
   if (signs === undefined) return fence
   if (fence === undefined) return signs.startsWith('~') || !rest.includes('`') ? signs : undefined

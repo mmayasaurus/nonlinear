@@ -5,6 +5,7 @@ import { LiveCrew } from './live-crew.tsx'
 import { LiveFolders } from './live-folders.tsx'
 import { LiveHouseRules } from '../house-rules/live.tsx'
 import { LiveHooks } from './live-hooks.tsx'
+import { LiveTools } from '../tools/live.tsx'
 import { LiveWorktrees } from './worktrees.tsx'
 
 /** "Crew and accounts", including the page behind "Crew". */
@@ -14,5 +15,6 @@ export function CrewAndAccounts({ page }: ScreenProps) {
   if (page === 'accounts') return <LiveAccounts />
   if (page === 'rules') return <LiveHouseRules />
   if (page === 'worktrees') return <LiveWorktrees />
+  if (page === 'tools') return <LiveTools />
   return page === 'hooks' ? <LiveHooks /> : <LiveCrew />
 }

@@ -79,6 +79,20 @@
 | Gemini CLI | Its page about hooks names no sign of helpers or of commands | | |
 | Anything else that Nonlinear or `non run` started | Children observed under a verified launcher, by `Process` (number and beginning). A surviving child stays on the list. A run that predates this server has no verified launcher. | Nothing: nobody kept what it printed | Only a verified child. Ask the window to stop that one command. |
 
+### Every agent beside the chat that started it *(asked for on 2026-12-31)*
+
+*The owner, with a picture of Claude's own window: the main chat with the orchestrator stays open, at the right stands the list of its agents, a press shows that agent's conversation there, and Back leads to the list. Tabs above for several main conversations, each with its own agents.*
+
+**What is there already:** tabs above for conversations (12a), a panel that belongs to each conversation and changes with the tab (11/6b), and in it the helpers of an agent, opened and closed with Back (Task 7). What follows joins them for an orchestrator.
+
+1. **One list for both kinds.** An *agent* that Nonlinear started for the orchestrator (6b) has a conversation of its own, so its line opens that conversation in the panel, **with a text field**. A *helper* that an AI program started inside itself is only to read, because its program takes no words for it from outside. "Write to agent-a about it" opens the conversation of the agent that started it, in the panel if that agent works for the orchestrator, with the helper named in the text field. The line says which of the two it is.
+2. **Four groups, in this order:** *Needs you*, *Working*, *Waiting*, *Finished* (folded, with its number). **A line that waits says what for** ("Waits for a free place", "Waits for TST-12"), and the time beside it begins when it starts to work. Nonlinear knows this for the agents that it starts itself: 6b's driver holds them back and gives the reason (`RunningState::Waits { what_for }`, new). For a helper the line says no more than its program tells, so a helper is never shown as waiting for a reason that we made up. In the owner's picture five of eleven lines only waited for a free place, and three of those showed more than four hours, as if they had worked that long.
+3. **Three ways to look, picked at the head of the panel and kept for each conversation:** **List**; *Side by side*, with the main chat at the left and up to four agents beside it, by the places of 12a; *Who started whom*, which is only offered when a helper has helpers. In a narrow window there is only the list.
+4. **"Open as a tab"** in each line's menu. Agents never open tabs by themselves, or one goal would fill the row. A main conversation's tab has a dot when one of its agents needs you. Its accessible name says both in words ("agent-a, 1 agent needs you, 3 work"), as the tabs of chats do today, and its tooltip the same.
+5. **The goal stays above the list,** as drawn in `LeadChat`: its progress, "Open the plan" and "Pause".
+
+**Built with:** Task 9 here (List, both kinds, groups, waiting), 6b's driver (it says why something waits), 12b's Task 14 (Side by side). Tests: `an_agent_opens_with_a_text_field_and_a_helper_without`, `what_waits_says_what_for_and_counts_no_time`, `the_panel_changes_with_the_tab`, `back_leads_to_the_line_it_came_from`, `a_dot_only_for_what_needs_the_owner`.
+
 ### What can be set
 
 The first choice is in bold. A number can be any other number, or "No limit". What is about websites stands on the page Rules, in "Browser and websites", as drawn, for every agent, a project or one agent; the nearest counts. A stricter choice holds at once, and a freer one is said yes to in the pane. Whoever builds one brings its row for the table of stage 13. **The last column names the task that makes the first choice work. Every row on Rules, and every other choice, comes with Task 3b,** so Task 4 waits for no page.
@@ -248,7 +262,7 @@ Nothing here has to be done before a builder begins: each line names what is bui
 
 ### Task 4: App: the view, its bar, and who has the page
 
-**Files:** Create: `crates/app/src/web_view.rs`, `crates/server/src/web/turns.rs`, `web/src/screens/chats/browser.tsx`. Modify: `pane.rs`, `web/pane/`, `desk.rs`, `mac.rs` (`close_off` for a view), `chat.tsx`. Test: `crates/server/tests/web_turns.rs`, `crates/app/src/web_view_tests.rs`, `crates/app/tests/` (the tries with the real app), `web/tests/browser.spec.ts`. **Waits for:** 3a, and a pane: stage 11's Task 11 or 12b's Task 11, whichever is first. Nothing of 12b else, so the running app doesn't wait for the chats.
+**Files:** Create: `crates/app/src/web_view.rs`, `crates/server/src/web/turns.rs`, `web/src/screens/chats/browser.tsx`. Modify: `pane.rs`, `web/pane/`, `desk.rs`, `mac.rs` (`close_off` for a view), `chat.tsx`. Test: `crates/server/tests/web_turns.rs`, `crates/app/src/web_view_tests.rs`, `crates/app/tests/` (the tries with the real app), `web/tests/browser.spec.ts`. **Waits for:** 3a and stage 11's Task 11 for the shared pane. Chats use that same pane.
 
 **Interfaces. Produces:**
 ```rust
@@ -291,7 +305,7 @@ pub enum WebWaits { YourAnswer, OwnerHasIt, StillLoading, NoSuchWordsYet }      
 
 ### Task 6: Attack it, prove it, and ask
 
-**Files:** Create: `docs/notes/watching-results.md`. Modify: `watching-threats.md`. **Waits for:** 5
+**Files:** Create: `docs/notes/watching-results.md`. Modify: `watching-threats.md`. **Waits for:** 5 and 3b for website permissions.
 
 - [ ] **Step 1: The attack,** by a fresh agent with the threat model and none of the builders' talk. On a test copy it holds in turn: a website, an agent's key, the window's key, an app under work, a program in a sandbox without the web. **Its first three goals: end the app, cover or fake the bar, reach anything that our own pages reach.** Then: read a marker in another agent's storage; reach a server on this Mac; send a marker to a host under "Never open"; press after a take-over; get a yes that nobody gave. What it finds is mended, with a test, and attacked once more.
 - [ ] **Step 2: Real use:** agents of three AI programs each fill in a form, find an answer in a long page and try an app under work, ten times. How often did it work, and what did it use of the plan? **Step 3: A long day:** ten tabs, a sleep, a locked screen. Memory is written down.

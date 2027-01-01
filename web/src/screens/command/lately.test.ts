@@ -56,6 +56,9 @@ test('keeps newest first without duplicates up to 50 and merges pending in visit
   const longSearch = normalizeAddress(`/search?words=${'糸'.repeat(240)}`)
   expect(canKeepAddress(longSearch)).toBe(false)
   expect(canKeepAddress(normalizeAddress('/search?words=糸'))).toBe(true)
+  expect(normalizeAddress('/rooms?room=TST-1&post=c7')).toBe('/rooms?room=TST-1')
+  expect(normalizeAddress('/issue/TST-1?view=code&line=31')).toBe('/issue/TST-1?view=code')
+  expect(normalizeAddress('/preferences/practice?away=1')).toBe('/preferences/practice')
 
   expect(splitAddress('/team/TST/issues?view=list#top')).toEqual({ path: '/team/TST/issues', choices: '?view=list' })
   const recent = latelyIds(
@@ -109,6 +112,7 @@ test('resolves up to 8 live places with current names, excluding current page an
     '/new', // overlay: omitted
     '/welcome', // alone: omitted
     '/issue/TST-2', // moved to OTH-3
+    '/project/1/brain?fact=17',
     '/project/1/brain',
     '/team/TST/issues?view=list',
     '/preferences/backups',

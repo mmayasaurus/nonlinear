@@ -5,7 +5,16 @@ import { named } from '../../guide/names.ts'
 import { matches, normalize } from '../../parts/find-words.ts'
 import { elsewhere } from '../../words/elsewhere.ts'
 
-export function articleFor(address: string, page: string | undefined, all: readonly Article[]) {
+export function articleFor(address: string, page: string | undefined, all: readonly Article[], choices = '', local = true) {
+  // Code and the pages and folders in Docs share their screen’s address.
+  if (choices && (address === '/issue/:issue' || address === '/docs')) {
+    const params = new URLSearchParams(choices)
+    if (address === '/docs') {
+      const number = /^[1-9]\d{0,15}$/
+      if (number.test(params.get('doc') ?? '')) return all.find(({ id }) => id === 'pages')
+      if (local && number.test(params.get('folder') ?? '')) return all.find(({ id }) => id === 'mac-folders')
+    } else if (local && params.get('view') === 'code') return all.find(({ id }) => id === 'code-tab')
+  }
   const here = page ? address.replace(/:page\??$/, page) : address
   return all.find(({ screens }) => screens.includes(here))
 }

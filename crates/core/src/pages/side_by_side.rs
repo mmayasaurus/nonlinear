@@ -220,6 +220,7 @@ impl Store {
             Ok(PageCompare {
                 version: number,
                 stretches: stretches(&plain_ends(&was.text), &plain_ends(&now.text), &writers),
+                sha: now.sha,
             })
         })
     }

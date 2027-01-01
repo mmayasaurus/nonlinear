@@ -232,6 +232,38 @@ impl Git<'_> {
         command
     }
 
+    /// Ask for every value so hooks stay disabled even for this question.
+    /// The last value is our own override from guarded().
+    pub(crate) fn in_hooks(&self, target: &Path, until: Instant) -> Option<bool> {
+        let mut command = self.guarded();
+        command.args([
+            "--no-pager",
+            "config",
+            "--null",
+            "--path",
+            "--get-all",
+            "core.hooksPath",
+        ]);
+        let values = self.run(command, None, Limit::Whole(65536), until).ok()?;
+        let configured = values.strip_suffix(b"/dev/null\0")?;
+        if configured.is_empty() {
+            return Some(false);
+        }
+        let last = configured.strip_suffix(b"\0")?.rsplit(|b| *b == 0).next()?;
+        let hooks = self.worktree.join(OsStr::from_bytes(last));
+        if target.starts_with(&hooks) {
+            return Some(true);
+        }
+        // The configured directory may itself be a link, or use another spelling.
+        nonlinear_core::ask_disk(&hooks.clone(), move || hooks.canonicalize()).and_then(|result| {
+            match result {
+                Ok(dir) => Some(target.starts_with(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+                Err(_) => None,
+            }
+        })
+    }
+
     fn reading(&self) -> Command {
         let mut command = self.guarded();
         command

@@ -45,10 +45,10 @@ test('marked lines become a note, and a note stands under its lines however far 
     box.current = { querySelector: () => null, focus: () => undefined }
     for (const run of effects) run()
   }
-  const draw = (now: string, more: Partial<NotesHere> = {}, before = lines.join('')) => {
+  const draw = (now: string, more: Partial<NotesHere> = {}, before = lines.join(''), kind: 'text' | 'other' = 'text') => {
     page = (
       <Changes path="a.rs" summary={null} writer={undefined} comparedWith="" head={(more) => more} side={wide.is ? 'two' : 'one'} onSide={() => undefined} stay={() => undefined}
-        file={{ kind: 'text', before, now, cut: false, notes: [] }}
+        file={{ kind, before, now, cut: false, notes: [] }}
         notes={{ places: [], sign: (n) => <Tag name={`sign-${String(n)}`} />, open: null, lost: null, writing: null, act: 'Add note', boxes: new Boxes(), onMark: (spot) => { marked = spot }, off: undefined, ...more }} />
     )
     stage.rerender?.()
@@ -95,12 +95,18 @@ test('marked lines become a note, and a note stands under its lines however far 
   // In a part that is folded otherwise.
   draw(changed.join(''), { places: [{ note: 4, side: 'now', from: 900, to: 901, found: 'sure' }], open: { note: 4, thread: <Tag name="thread" /> } })
   expect(order().slice(-4)).toEqual(['900', 'sign-4', '901', 'thread'])
+  buttons.get('Show lines')?.onPress()
+  expect(order()).toContain('1000')
+  buttons.get('Collapse unchanged lines')?.onPress()
+  expect(order().slice(-4)).toEqual(['900', 'sign-4', '901', 'thread'])
   // Lines come above while somebody writes, and then the marked ones go. What is written stays.
   const spot: Marked = { side: 'now', from: 500, to: 500, quote: { lines: 'changed', above: '', below: '' } }
   const writing = { spot, form: <Tag name="form" /> }
   draw(['new\n', 'new\n', ...changed].join(''), { writing })
   expect(order()[order().indexOf('form') - 1]).toBe('502')
   draw(`${lines.join('')}x\n`, { writing })
+  expect(order()).toContain('form')
+  draw('', { writing }, '', 'other')
   expect(order()).toContain('form')
   // Below what is drawn of a long file at first.
   draw(lines.join(''), { places: [{ note: 7, side: 'now', from: 950, to: 950, found: 'guess' }], open: { note: 7, thread: <Tag name="thread" /> } }, '')

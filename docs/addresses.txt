@@ -66,6 +66,7 @@ https://linear.app/test/issue/* | only text, never called (crates/linear/tests/t
 https://linear.app/test/profiles/captain | only text, never called (crates/linear/tests/translate.rs: an invented mention)
 https://linear.app/test/profiles/guest | only text, never called (crates/linear/tests/translate.rs: an invented outside mention)
 https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
+https://openrouter.ai/ | only text, never called (web/src/screens/keys/model-price.tsx: opens the selected model’s page in the browser on request)
 https://openrouter.ai/settings/credits | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://openrouter.ai/settings/keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://platform.claude.com/keys/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
@@ -175,6 +176,12 @@ http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd* | only text, never called (html5ev
 # Libraries: urlpattern (only text, never called)
 
 http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)
+
+# Libraries: CodeMirror (only text, never called)
+
+POOO1G.i1G.iO | only text, never called (Lezer’s Rust parser table in web/dist)
+SOOQO1G.i1G.iO | only text, never called (Lezer’s Java parser table in web/dist)
+vOOQO-E9Y-E9YOOQS1G.i1G.iO | only text, never called (Lezer’s CSS parser table in web/dist)
 
 # Adjacent strings in non and nonlinear-server
 

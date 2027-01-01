@@ -650,6 +650,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
     };
     let too_many = Notice {
         overlaps: Vec::new(),
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),

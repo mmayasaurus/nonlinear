@@ -6,6 +6,7 @@ import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/m
 import { Portrait } from '../../icons/portraits.tsx'
 import { Overdue, When } from '../../parts/ago.tsx'
 import { AgentPortrait } from '../../parts/agent-portrait.tsx'
+import { Tick } from '../../parts/tick.tsx'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -16,6 +17,7 @@ import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -34,6 +36,7 @@ import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneG
 import type { FromStore } from '../panes/store.ts'
 import type { CircleView } from '../rooms/made-of.ts'
 import { useSentOnce } from '../rooms/taken.ts'
+import { roomExtras } from '../rooms/write.tsx'
 import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
 import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
@@ -91,8 +94,27 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
 /** "Inbox": what happened. Nothing in it needs an answer. */
 export function Inbox(props: InboxProps) {
   const { lines, since, began, open, onOpen, onRead, onReadAll, unreadCount, hasMore = false, onMore, isLoading = false, problem, off } = props
-  const { look, well, before } = sortInbox(lines, began)
-  const all = [...look, ...well, ...before]
+  const [onlyUnread, setOnlyUnread] = useState(false)
+  const sorted = sortInbox(lines, began)
+  // Keep the message open after reading it, even when it leaves the filtered list.
+  const all = [...sorted.look, ...sorted.well, ...sorted.before]
+  const unreadOnly = (line: NewsLine) => line.read_at === null
+  const unread = all.filter(unreadOnly).map(({ id }) => id)
+  const earlierUnread = hasMore && (unreadCount === undefined || unreadCount > unread.length)
+  const reading = useRef(new Set<number>())
+  const filtering = useRef(false)
+  useLayoutEffect(() => {
+    filtering.current = false
+    if (reading.current.size) reading.current = new Set(unread.filter((id) => reading.current.has(id)))
+  })
+  const read = (ids: number[]) => {
+    if (off !== undefined || !ids.length) return
+    if (onlyUnread) for (const id of ids) reading.current.add(id)
+    onRead(ids)
+  }
+  const look = onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
+  const well = onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
+  const before = onlyUnread ? [] : sorted.before
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
   const shown = all.find(({ id }) => String(id) === isOpen)
   const sub = 'Recent activity. No reply needed.'
@@ -133,21 +155,31 @@ export function Inbox(props: InboxProps) {
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
-  const unread = all.filter(({ read_at: at }) => at === null).map(({ id }) => id)
   const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore)
   return (
     <Screen
       title="Inbox"
       sub={sub}
-      right={
+      right={<>
+        <Tick label="Unread only" isSelected={onlyUnread}
+          off={!onlyUnread && earlierUnread ? 'Show earlier activity to load the remaining unread items.' : undefined}
+          onChange={(on) => {
+            filtering.current = true
+            setOnlyUnread(on)
+            const first = unread[0]
+            if (on && first !== undefined && shown?.read_at !== null) onOpen(first)
+          }} />
         <Button
           icon="check"
           off={off ?? (hasUnread ? undefined : 'No unread activity')}
-          onPress={onReadAll}
+          onPress={() => {
+            if (onlyUnread) reading.current = new Set(unread)
+            onReadAll()
+          }}
         >
           Mark all as read
         </Button>
-      }
+      </>}
     >
       {lost}
       <Panes>
@@ -156,22 +188,26 @@ export function Inbox(props: InboxProps) {
             ref={list}
             label="What happened"
             groups={groups}
-            open={shown ? String(shown.id) : null}
+            isOwn={(key) => filtering.current || reading.current.has(Number(key))}
+            open={shown && (!onlyUnread || shown.read_at === null) ? String(shown.id) : null}
             // A press or Enter reads a line, also the one that is open already: the first one
             // of a visit opens by itself, and would stay new otherwise.
             onPress={(key) => {
-              if (off === undefined && unread.includes(Number(key))) onRead([Number(key)])
+              const id = Number(key)
+              if ((!onlyUnread || id === shown?.id) && unread.includes(id)) read([id])
             }}
             onOpen={(key) => {
               const next = Number(key)
               onOpen(next)
-              // Whoever goes on has read the one before, also the first, which opened by itself.
-              const read = all.filter(({ id, read_at: at }) => at === null && (id === next || id === shown?.id)).map(({ id }) => id)
-              if (read.length > 0 && off === undefined) onRead(read)
+              // Keep the new selection under the arrow keys until the reader moves on.
+              read(unread.filter((id) => id === next ? !onlyUnread : id === shown?.id))
             }}
           />
+          {onlyUnread && unread.length === 0 && !problem && (
+            <p className="inbox-more" role="status">{earlierUnread ? 'Show earlier activity to look for unread items.' : 'No unread activity.'}</p>
+          )}
           {problem !== undefined && <Refused what="Couldn’t load Inbox just now.">{problem}</Refused>}
-          {hasMore && onMore && <More onMore={onMore} isLoading={isLoading} />}
+          {hasMore && (!onlyUnread || earlierUnread) && onMore && <More onMore={onMore} isLoading={isLoading} />}
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet><Empty title="This item is no longer available.">Select another item in the sidebar.</Empty></Quiet>
@@ -286,7 +322,7 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
           : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
+      about={line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
@@ -308,9 +344,9 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
           })}
         </div>
       )}
-      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open project</Button></div>}
+      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}?way=updates`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
-      {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
+      {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts, messageHref }} />}
       {issue !== null && <div className="opened-acts">
         <Button icon="mine" href={hrefOf(issue)}>{`Open ${issue}`}</Button>
         {onGive && row && row.status_kind !== 'triage' && row.finished_at === null && row.status_kind !== 'needs_check' && (
@@ -399,8 +435,14 @@ function GiveIssue({ row, crew, statuses, onGive, off }: {
 }
 
 /** The field for a comment, if somebody would read it or something is written there already. */
-function Comment({ id, useDrafts, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts'> & { id: string }) {
+function Comment({ id, useDrafts, messageHref, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts' | 'messageHref'> & { id: string }) {
   const writing = useDrafts(id)
+  const extras = Object.entries(roomExtras).flatMap(([name, label]) => writing.drafts[name]?.text ? [label] : [])
+  if (extras.length) return (
+    <p className="opened-note" role="status">
+      Your draft includes {listed(extras)}. {messageHref && <TextLink href={messageHref({ issue: id })}>Finish it in the room</TextLink>}
+    </p>
+  )
   return (rest.has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={id} writing={writing} {...rest} />
 }
 

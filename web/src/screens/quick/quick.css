@@ -112,9 +112,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 20px;
-    min-height: 21px;
-    padding: 11px 20px 12px;
+    gap: 8px 10px;
+    min-height: 28px;
+    padding: 7px 14px 8px;
     border-top: 1px solid var(--line);
     color: var(--mut);
     font-size: 13px;
@@ -123,6 +123,15 @@
       display: inline-flex;
       align-items: center;
       gap: 7px;
+    }
+    .button {
+      padding: 0 5px;
+      font-weight: 400;
+    }
+    /* Keep a button under the pointer while the title loses focus. */
+    &:not([data-in-words]) [data-words-only] .keys,
+    &:not([data-in-words]) [data-words-only]:not(:has(button)) {
+      visibility: hidden;
     }
     > [data-last] {
       margin-left: auto;

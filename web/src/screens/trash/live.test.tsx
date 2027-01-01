@@ -8,6 +8,7 @@ import { TrashScreen } from './live.tsx'
 import type { TrashEmptyProps, TrashProps } from './trash.tsx'
 
 const send = vi.fn<(op: Op, then: (done: Emptied) => void) => void>()
+const askAgain = vi.fn(() => Promise.resolve())
 let data = 1
 const forget = () => {
   delete removing.refused
@@ -17,11 +18,12 @@ const removing: { send: typeof send; forget: typeof forget; refused?: string; sh
 beforeEach(() => {
   data = 1
   send.mockClear()
+  askAgain.mockClear()
   vi.mocked(toast).mockClear()
   forget()
 })
 vi.mock('../../store/hooks.tsx', () => ({
-  useStore: () => ({ whichData: () => data }),
+  useStore: () => ({ whichData: () => data, askAgain }),
   useWhichData: () => data,
   useNotNow: () => undefined,
   useAnswer: () => ({ answer: { items: [] } }),
@@ -119,6 +121,7 @@ test('each yes sends the mark beside the words on the screen, even if the words 
     return null
   }
   renderToStaticMarkup(<Window />)
+  expect(askAgain).toHaveBeenCalledExactlyOnceWith({ window: 'trash' })
   expect(send.mock.calls.map(([op]) => op)).toEqual([
     { owner: { empty_trash: these } },
     { owner: { empty_trash: { these, anyway: 'first' } } },

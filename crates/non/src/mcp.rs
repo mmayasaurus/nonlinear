@@ -400,7 +400,8 @@ fn asked(
         Run::NotKnown => None,
         _ => who(command, agent, &place, nobody_by_a_tool)?,
     };
-    let (ready, only_reads) = Ready::signed_in(command, client, place, named)?;
+    let non = crate::words::command_for(named.as_ref(), false);
+    let (ready, only_reads) = Ready::signed_in(command, client, place, named, non)?;
     let mut ready =
         ready.by_a_tool((run == Run::NotKnown).then(|| type_instead(typed.line.as_deref())));
     let Answer {

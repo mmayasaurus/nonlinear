@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom'
 import { ReactFlow, type FinalConnectionState, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useLines } from '../../parts/lines.ts'
@@ -12,6 +13,7 @@ import { toast } from '../../parts/toast.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { Op } from '../../wire/Op.ts'
 import { NoMatches, useViewSearch, ViewSearch, type SearchHere } from '../issues/view-search.tsx'
+import { leavingHere, useRowMenu, type RowActions } from '../issues/row-menu.tsx'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
@@ -39,7 +41,7 @@ import './map.css'
 /** What the map sends, in the server's own words. Each is one step, so one undo takes it back. */
 export type MapOp = Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }>
 
-export interface IssueMapProps extends SearchHere {
+export interface IssueMapProps extends RowActions, SearchHere {
   /** All that the place has. The view decides which of them show. */
   rows: readonly LinkedRow[]
   /** All issues that the window knows, those of the place too. A chain goes through any of them. */
@@ -59,6 +61,7 @@ export interface IssueMapProps extends SearchHere {
   onLongestBy: (measure: Measure) => void
   /** The other ways to look at the same issues, at the left of the bar. */
   ways?: ReactNode
+  saveView?: ReactNode
   onOpen: (id: string) => void
   /** Every change goes out here. The map sends nothing by itself: whoever shows it does, and tells
       ⌘Z of it (`undoing.sent`). */
@@ -148,7 +151,25 @@ export function IssueMap(props: IssueMapProps) {
   const ownEnds = useRef(new Set<string>())
   const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
   const placed = useMemo(() => new Set(order), [order])
-  const beside = useMemo(() => word && !isAwaited && !failed ? inView.filter(({ id }) => !placed.has(id)) : [], [word, isAwaited, failed, inView, placed])
+  const [expanded, expand] = useState({ word, extra: 0 })
+  if (expanded.word !== word) expand({ word, extra: 0 })
+  const { beside, total, more, extra } = useMemo(() => {
+    const waiting = [], working = [], others = []
+    if (word && !isAwaited && !failed) {
+      for (const row of inView) {
+        if (placed.has(row.id)) continue
+        if (row.flags.some((flag) => flag === 'waiting_on_you' || flag === 'needs_your_check' || flag === 'needs_owner')) waiting.push(row)
+        else if (row.claim || row.status_kind === 'progress') working.push(row)
+        else others.push(row)
+      }
+    }
+    const found = [...waiting, ...working, ...others]
+    const first = Math.max(15, waiting.length)
+    const beside = found.slice(0, first + expanded.extra)
+    const extra = Math.max(0, beside.length - first)
+    return { beside, extra, total: found.length, more: Math.min(100, found.length - beside.length) }
+  }, [word, isAwaited, failed, inView, placed, expanded.extra])
+  const backToList = (parent: HTMLElement) => parent.querySelector<HTMLElement>('.map-step button') ?? parent
   const lists = useMemo(() => [{ id: 'map', keys: order }, { id: 'beside', keys: beside.map(({ id }) => id) }], [order, beside])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
@@ -359,10 +380,12 @@ export function IssueMap(props: IssueMapProps) {
   // ---------- The keys ----------
 
   const boxRows = useMemo(() => order.flatMap((id) => byId.get(id) ?? []), [order, byId])
+  const shown = useMemo(() => [...boxRows, ...beside], [boxRows, beside])
+  const menu = useRowMenu({ ...props, ...leavingHere(props, own.noteTrashed), known, shown, line, returnTo, isDragging: from !== null })
   const { around: keys } = useRows({
     known, today, show: view.show, onEdit: (edits: Edit[]) => { handOn({ edit: edits }) }, onOpen,
     groups: useMemo(() => [{ id: 'map', of: { by: 'nothing' as const }, rows: boxRows }], [boxRows]),
-    chosen: nobody, onChoose: () => undefined,
+    chosen: nobody,
     onChange: (what, { id }) => {
       if (what === 'snooze') return
       reveal(id)
@@ -559,7 +582,7 @@ export function IssueMap(props: IssueMapProps) {
   const button = () => opener.current?.querySelector('button') ?? returnTo()
   const single = open !== null && 'id' in open && open.what !== 'lines' && open.what !== 'pick' ? { what: open.what, row: byId.get(open.id) } : null
   return (
-    <ClaimQuestion {...{ rows: all, shown: boxRows, known, returnTo, off }} onEdit={(edits) => { handOn({ edit: edits }) }}>
+    <ClaimQuestion {...{ rows: all, shown, known, returnTo, off }} onEdit={(edits) => { handOn({ edit: edits }) }}>
       <div className="issues map" ref={around}>
         <div className="issues-bar">
           {ways}
@@ -579,9 +602,9 @@ export function IssueMap(props: IssueMapProps) {
             </Popup>
           </span>
         </div>
-        <FilterBar {...filtering} found={count} of={inPlace} />
+        <FilterBar {...filtering} saveView={props.saveView} found={count} of={inPlace} />
         {note}
-        <div className="issues-place" ref={ground}>
+        <div className="issues-place" ref={ground} {...menu.events}>
           {instead ? <div className="issues-empty">{instead}</div> : (
             <div
               className="map-ground"
@@ -609,7 +632,9 @@ export function IssueMap(props: IssueMapProps) {
               }}
             >
               <p id="map-how" className="unseen">The arrow to the right goes to what waits, and the one to the left to what holds it up. Down and up go through all of them.</p>
-              {map && (
+              {map && (map.measure !== longestBy ? (
+                <section className="map-note" role="status"><h2>Finding the longest chain…</h2></section>
+              ) : (
                 <Note
                   map={map}
                   first={byId.get(map.begins?.id ?? '')}
@@ -632,7 +657,7 @@ export function IssueMap(props: IssueMapProps) {
                     if (target !== null) setLanding({ id: target })
                   }}
                 />
-              )}
+              ))}
               {!map && <p className="map-wait">Working out the map…</p>}
               {map && (
                 <Around value={boxes}>
@@ -690,8 +715,8 @@ export function IssueMap(props: IssueMapProps) {
             </div>
           )}
           {beside.length > 0 && (
-            <div className="issues-strip">
-              <h2 className="map-beside">Not on the map</h2>
+            <div className="issues-strip" tabIndex={-1}>
+              <h2 className="map-beside">Not on the map ({total})</h2>
               <IssueList
                 label="Not on the map"
                 groups={[{ id: 'beside', of: { by: 'nothing' }, rows: beside }]}
@@ -699,14 +724,20 @@ export function IssueMap(props: IssueMapProps) {
                 words={word}
                 show={['number']}
                 chosen={nobody}
-                onChoose={() => undefined}
                 onEdit={(edits) => { handOn({ edit: edits }) }}
               />
+              {more > 0 && <WhileHere className="map-step" returnTo={backToList}>
+                <Button again look="quiet" size="small" onPress={() => { expand({ word, extra: extra + more }) }}>Show {more} more</Button>
+              </WhileHere>}
+              {extra > 0 && <WhileHere className="map-step" returnTo={backToList}>
+                <Button look="quiet" size="small" onPress={() => { expand({ word, extra: 0 }) }}>Show fewer</Button>
+              </WhileHere>}
             </div>
           )}
           <span ref={spot} className="map-spot" style={spotAt} />
         </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
+        {menu.menu}
         {open?.what === 'lines' && map && (
           <LinesMenu
             {...hung}

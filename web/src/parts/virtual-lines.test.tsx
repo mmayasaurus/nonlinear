@@ -22,9 +22,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// Both events come from the list itself, outside any menu hanging on a result.
+const currentTarget = { contains: () => true }
 type Box = ReactElement<{
-  onFocusCapture?: (event: { target: Line }) => void
-  onKeyDownCapture?: (event: { key: string; target: EventTarget; nativeEvent: Event; preventDefault: () => void; stopPropagation: () => void }) => void
+  onFocusCapture?: (event: { currentTarget: typeof currentTarget; target: Line }) => void
+  onKeyDownCapture?: (event: { currentTarget: typeof currentTarget; key: string; target: EventTarget; nativeEvent: Event; preventDefault: () => void; stopPropagation: () => void }) => void
 }>
 
 const nothing = () => undefined
@@ -54,7 +56,7 @@ for (const screen of ['search', 'command menu']) {
       // its own only hears of what was done to that one.
       const own = { isPrevented: false, isStopped: false }
       box.props.onKeyDownCapture?.({
-        key: 'Enter', target: field, nativeEvent,
+        key: 'Enter', target: field, currentTarget, nativeEvent,
         preventDefault: () => { own.isPrevented = true },
         stopPropagation: () => { own.isStopped = true },
       })
@@ -69,7 +71,7 @@ for (const screen of ['search', 'command menu']) {
         ? Search({ words: 'marker', found: { words: 'marker', hits: hits.slice(remaining, 2) }, crew: [], onOpen: nothing, onWords: nothing, onLeave: nothing, onNewIssue: nothing })
         : Open({ ...command, groups: groups.map((group) => ({ ...group, commands: group.commands.slice(remaining) })) })
       const key = screen === 'search' ? keys[remaining] : first ? 'first' : 'second'
-      box.props.onFocusCapture?.({ target: new Line(key ?? '') })
+      box.props.onFocusCapture?.({ target: new Line(key ?? ''), currentTarget })
       if (first) {
         expect(enter(box)).toBe(false)
         setFirst(false)

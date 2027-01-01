@@ -16,13 +16,16 @@ const needs: Partial<Record<Does, readonly string[]>> = {
   status: issues, priority: issues, label: issues, owner: issues,
   send: ['/issue/:issue', '/new'],
   'fill-page': ['/chats'],
+  'new-chat': ['/chats'], 'next-chat': ['/chats'], 'chat-model': ['/chats'],
+  'chat-effort': ['/chats'], 'chat-find': ['/chats'], 'chat-end': ['/chats'],
 }
 /** These count everywhere. */
 const always: readonly Does[] = ['command', 'shortcuts', 'guide', 'undo', 'back']
 
 /** The list of shortcuts, with the keys of the screens that are there. */
-export function LiveShortcuts({ isOpen, onClose, reach, openGuide }: AlwaysProps) {
+export function LiveShortcuts({ isOpen, onClose, reach, openGuide, sidebarAction }: AlwaysProps) {
   const isBuilt = useIsBuilt()
-  const isThere = (does: Does) => always.includes(does) || (needs[does]?.some((address) => isBuilt(address)) ?? reach.some(({ line }) => line.key === does))
-  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} onGuide={() => { openGuide() }} />
+  const isThere = (does: Does) => does === 'main-sidebar' ? sidebarAction !== undefined
+    : always.includes(does) || (needs[does]?.some((address) => isBuilt(address)) ?? reach.some(({ line }) => line.key === does))
+  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} hasIssue={isBuilt('/issue/:issue')} onGuide={() => { openGuide() }} />
 }

@@ -2,7 +2,7 @@
 title: "Crew and accounts: Crew"
 chapter: Working with agents
 screens: [/crew/crew]
-does: [add-an-agent, retire-an-agent, read-what-crew-did]
+does: [add-an-agent, read-what-crew-did, pause-an-agent, retire-an-agent]
 related: [agents-and-non, ai-accounts, claims]
 words: [agents, members, shift, retired, roster, work strip, background tasks, helpers]
 files: [web/src/screens/crew/live-crew.tsx, web/src/screens/crew/crew-page.tsx, web/src/screens/crew/work-strip.tsx, web/src/screens/crew/agent-menu.tsx]

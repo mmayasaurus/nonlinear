@@ -9,6 +9,7 @@
 /crew/folders
 /crew/hooks
 /crew/rules
+/crew/tools
 /crew/worktrees
 /docs
 /drafts
@@ -45,6 +46,7 @@
 /project/9007199254740991/plan
 /project/9007199254740991/room
 /project/9007199254740991/settings
+/projects
 /projects/new
 /quick
 /roadmap

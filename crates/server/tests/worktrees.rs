@@ -75,6 +75,7 @@ impl Bench {
             quiet_hours: None,
             extra: Vec::new(),
             busy: Vec::new(),
+            drafts: Default::default(),
             pulls: vec![WorkPull {
                 number: 1,
                 branch: "tst-1".into(),
@@ -122,10 +123,15 @@ impl Bench {
 
 #[test]
 fn only_a_linked_unlocked_worktree_with_a_branch_can_go() {
-    let b = Bench::new();
+    let mut b = Bench::new();
     let rows = b.rows(true, SystemClock.now());
     assert_eq!(rows[0].verdict, WorktreeVerdict::Stays(vec![Stay::Main]));
     assert_eq!(rows[1].verdict, WorktreeVerdict::CanGo);
+    b.copy
+        .drafts
+        .insert(nonlinear_core::code::folder_id(b.tree.to_str().unwrap()));
+    b.stays(Stay::Unfinished("an unsaved draft in the Code tab".into()));
+    b.copy.drafts.clear();
     git(
         &b.copy.folder,
         &[

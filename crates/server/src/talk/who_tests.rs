@@ -6,6 +6,13 @@ use std::time::Instant;
 
 use super::*;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn lsof_finds_our_open_file() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert!(only_our_handle(Path::new("/usr/sbin/lsof"), file.path()));
+}
+
 #[test]
 fn our_own_open_note_never_counts() {
     let note = tempfile::NamedTempFile::new().unwrap();

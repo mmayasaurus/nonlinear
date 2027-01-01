@@ -176,7 +176,7 @@ test('if the draft is published elsewhere while the owner writes, their words ar
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
   await others(page, { draft: null })
-  await expect(page.getByText('This draft was published without your local edits. Your text is still here.')).toBeVisible()
+  await expect(page.getByText('The saved draft is gone. Your text is still here.')).toBeVisible()
   await expect(button(page, 'Publish')).toBeDisabled()
   // Right after a change the page takes no press.
   await page.waitForTimeout(500)
@@ -401,7 +401,7 @@ test('a project that would begin too early says so, with both ways out', async (
   await expect(page.getByRole('link', { name: 'Open the timeline' })).toHaveAttribute('href', '#timeline')
   // The first unfinished milestone is current even before the first update.
   await expect(page.getByText('Now', { exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Latest update' })).toHaveText('No updates yetUpdate requests start when the project starts.')
+  await expect(page.getByRole('region', { name: 'Latest update' }).getByRole('button', { name: 'Write update…' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Milestones' })).toContainText('This project depends on Claims and status. Agents see its issues last in each group, urgent and non-urgent.')
   await expect(page.getByRole('slider')).toHaveCount(0)
 

@@ -4,7 +4,7 @@ import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Field } from '../../parts/field.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -127,13 +127,19 @@ function Repository({ repo, team }: { repo: WorkRepo; team: string }) {
         <SettingsLine name="People you trust" state={repo.trusted.length ? undefined : 'Nobody yet'}>
           You can trust an author on a linked pull request. Their pull requests can move issues. Anyone who takes over their account can do that too.
         </SettingsLine>
-        {repo.trusted.map(({ author_id, login }) => (
-          <li key={author_id} data-key={author_id} className="settings-line">
-            <div className="settings-words"><AsNamed>{login}</AsNamed></div>
-            <Button label={`Stop trusting ${login}`} off={off}
-              onPress={() => { change({ trust_author: { repo: repo.name, author_id, pull: null } }) }}>Stop trusting</Button>
-          </li>
-        ))}
+        {repo.trusted.length > 0 && <li>
+          <LongList label="People you trust" rows={repo.trusted}>
+            {(shown) => <ul className="settings-list">
+              {shown.map(({ author_id, login }) => (
+                <li key={author_id} data-key={author_id} className="settings-line">
+                  <div className="settings-words"><AsNamed>{login}</AsNamed></div>
+                  <Button label={`Stop trusting ${login}`} off={off}
+                    onPress={() => { change({ trust_author: { repo: repo.name, author_id, pull: null } }) }}>Stop trusting</Button>
+                </li>
+              ))}
+            </ul>}
+          </LongList>
+        </li>}
         <SettingsLine name="Whose pull requests count here" action={
           <Segments
             label="Whose pull requests count here" off={off} value={trust_push ? 'push' : 'mine'}
@@ -187,18 +193,22 @@ function Folders({ repo }: { repo: WorkRepo }) {
         <SettingsLine name="Folders on this Mac" action={<Button off={off} onPress={pick}>Add a folder…</Button>}>
           Nonlinear checks <TextLink href={addressOf('/crew/:page?', { page: 'worktrees' })}>Worktrees</TextLink> here. If you stop checking a folder, its files stay on this Mac.
         </SettingsLine>
-        {repo.folders.map((folder) => (
-          <li key={folder} data-key={folder} className="settings-line">
-            <div className="settings-words"><FolderPath>{folder}</FolderPath></div>
-            <Button look="quiet" label={`Stop checking ${folder}`} off={off} onPress={() => { setFolder(folder, false) }}>Stop checking</Button>
-          </li>
-        ))}
-        {repo.suggestions.map((folder) => (
-          <li key={folder} data-key={folder} className="settings-line">
-            <div className="settings-words">Used by an agent<FolderPath>{folder}</FolderPath></div>
-            <Button label={`Check ${folder}`} off={off} onPress={() => { setFolder(folder, true) }}>Check this folder</Button>
-          </li>
-        ))}
+        {(repo.folders.length > 0 || repo.suggestions.length > 0) && <li>
+          <LongList label="Folders on this Mac" rows={[...repo.folders, ...repo.suggestions]}>
+            {(shown) => <ul className="settings-list">
+              {shown.map((folder) => {
+                const add = !repo.folders.includes(folder)
+                return (
+                  <li key={folder} data-key={folder} className="settings-line">
+                    <div className="settings-words">{add && 'Used by an agent'}<FolderPath>{folder}</FolderPath></div>
+                    <Button look={add ? 'secondary' : 'quiet'} label={add ? `Check ${folder}` : `Stop checking ${folder}`} off={off}
+                      onPress={() => { setFolder(folder, add) }}>{add ? 'Check this folder' : 'Stop checking'}</Button>
+                  </li>
+                )
+              })}
+            </ul>}
+          </LongList>
+        </li>}
       </ul>
       <Problem>{problem ?? refused}</Problem>
     </div>
@@ -219,36 +229,12 @@ const nameLists = [
 /** Keep spaces in a name. Trimming it could let a different file go. */
 const namesIn = (text: string) => [...new Set(text.split('\n').filter((name) => name.trim() !== ''))]
 
-function SavedNames({ saved, from, back }: { saved: string; from: string; back: ReturnTo }) {
-  const first = 5
-  const [limit, setLimit] = useState(first)
+function SavedNames({ saved, from }: { saved: string; from: string }) {
   const previous = new Set(namesIn(from))
-  const names = namesIn(saved).sort((a, b) => Number(previous.has(a)) - Number(previous.has(b)))
-  const more = Math.min(100, names.length - limit)
-  const primary = useRef<HTMLButtonElement>(null)
-  const collapse = () => {
-    primary.current?.focus()
-    setLimit(first)
-  }
   return (
-    <>
-      <div className="git-saved-names">
-        {names.slice(0, limit).map((one) => <FolderPath key={one}>{one}</FolderPath>)}
-      </div>
-      {names.length > first && (
-        <WhileHere returnTo={back}>
-          {String(names.length)} saved names
-          <Button ref={primary} size="small" look="quiet" again={more > 0} onPress={more > 0 ? () => { setLimit(limit + more) } : collapse}>
-            {more > 0 ? 'Show ' + String(more) + ' more' : 'Show fewer'}
-          </Button>
-          {more > 0 && limit > first && (
-            <WhileHere className="git-collapse-names" returnTo={() => primary.current ?? back()}>
-              <Button size="small" look="quiet" onPress={collapse}>Show fewer</Button>
-            </WhileHere>
-          )}
-        </WhileHere>
-      )}
-    </>
+    <LongList label="Saved names" rows={namesIn(saved)} active={(name) => !previous.has(name)}>
+      {(shown) => shown.map((one) => <div key={one} data-key={one}><FolderPath>{one}</FolderPath></div>)}
+    </LongList>
   )
 }
 
@@ -288,10 +274,8 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
           <div key={name}>
             {draft && draft.from !== saved && (
               <WhileHere role="status" returnTo={(area) => area.querySelector('textarea')}>
-                {(backToField) => <>
-                  <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
-                  {saved ? <SavedNames saved={saved} from={draft.from} back={backToField} /> : <p>No names are saved.</p>}
-                </>}
+                <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
+                {saved ? <SavedNames saved={saved} from={draft.from} /> : <p>No names are saved.</p>}
               </WhileHere>
             )}
             <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={whileAway(off)}

@@ -199,7 +199,7 @@ In Excalidraw 0.18.1, by its source, there are `isCollaborating`, `onPointerUpda
 "a thing that somebody took away while another holds it stays with the hand, and both are told"
 "⌘Z is each one's own"      "a note says who is writing in it, and the later one waits"
 "the home sleeps, three draw 300 changes, it wakes: the same canvas for all, and every state is in the list"
-"Can look moves something with a changed app: nobody sees it move"
+"someone with Can read moves something with a changed app: nobody sees it move"
 "ten pointers with 2,000 things: no frame over 32 ms"
 "a card in somebody's hand has their color, and two who move it end with the later one and both are told"    // list and board, 200 issues
 ```
@@ -212,7 +212,7 @@ In Excalidraw 0.18.1, by its source, there are `isCollaborating`, `onPointerUpda
 
 ### Task 6: The attack, the proof, the yes
 - [ ] **Step 1: The long proofs with the real programs:** `cargo test --release -p nonlinear-proof --locked -- --ignored`, with a case of this stage in it: two real servers and `non`, a page that both change, hard stops. **Then a long day** with stand-ins: 2, 5 and 25 people, 8 hours in fast motion, 3 rooms, 50 broken lines, the home asleep twice, everything stopped hard at random. The requests, seconds awake and bytes stand beside the tables. The slowest letter is printed.
-- [ ] **Step 2: A fresh agent,** then one of another model family, against copies on this Mac: change something with "Can look"; go on after being taken out or paused; send an old message again; make a live text endless or slow; a pointer with a name of 10,000 letters; a page with a script; write as somebody else; get a made-up key out by pasting it, by typing it in pieces, or with an agent; put a mark on a move that beats all others; use up the day by sending; as the carrier: hold back, turn round, begin twice, show two people different texts.
+- [ ] **Step 2: A fresh agent,** then one of another model family, against copies on this Mac: change something with "Can read"; go on after being taken out or paused; send an old message again; make a live text endless or slow; a pointer with a name of 10,000 letters; a page with a script; write as somebody else; get a made-up key out by pasting it, by typing it in pieces, or with an agent; put a mark on a move that beats all others; use up the day by sending; as the carrier: hold back, turn round, begin twice, show two people different texts.
 - [ ] **Step 3:** Each finding gets a failing test, its repair, and the same attack again. **Step 4 (owner):** one line more on the page of 9f's Task 13, and a yes to it. Then an hour with real people in one page and one canvas. **Commit:** `git commit -m "docs: record what working at the same time proved"`
 
 ## What this plan leaves for later

@@ -59,6 +59,11 @@
     }
     .refused {
       font-size: 0.88rem;
+
+      .icon-button {
+        min-width: 44px;
+        min-height: 44px;
+      }
     }
     .markdown {
       font-size: 1rem;

@@ -783,7 +783,7 @@ fn words(
         }
         "house_rule.save" => return its(text("words"), Text::Own),
         // The words are on the project's page.
-        "update.draft" | "update.publish" => {
+        "update.draft" | "update.publish" | "update.discard" => {
             let name = match number("project") {
                 Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,
                 None => None,
@@ -881,6 +881,14 @@ fn words(
             }
             .into(),
         ),
+        "owner.tools" => Some(
+            match side["same"].as_bool() {
+                Some(true) => "Same tool",
+                Some(false) => "Separate tools",
+                None => "No answer",
+            }
+            .into(),
+        ),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
@@ -942,7 +950,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "crew.key" => crew()?,
+        | "code.heard" | "crew.key" => crew()?,
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(
@@ -1061,9 +1069,8 @@ fn words(
         "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }
-        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
-            number("chat").map(chat_number)
-        }
+        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
+        | "chat.offer_choice" | "chat.took_offer" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {
             let how = match side["state"].as_str() {
                 Some("whole") => "the answer is there",
@@ -1080,6 +1087,7 @@ fn words(
             .zip(text("opens"))
             .map(|(model, opens)| format!("{} {opens}", own_model_number(model))),
         "mac_engine.change" => text("engine"),
+        "code.save" => text("lines"),
         // Which model stays out: its name can be anything.
         "tuning.usual" => side
             .as_object()

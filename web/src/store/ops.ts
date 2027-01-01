@@ -219,6 +219,10 @@ export function choiceOf(op: Op): string | undefined {
     if ('answer_name_folder' in op.window) return `folder ${String(op.window.answer_name_folder.id)}`
     if ('ask_about_folders' in op.window) return 'ask about folders'
     if ('count_tokens' in op.window) return 'count tokens'
+    if ('same_tool' in op.window) {
+      const { one, other } = op.window.same_tool.pair
+      return `tools ${one} ${other}`
+    }
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
@@ -245,6 +249,7 @@ export function savedForm(op: Op): {
   if ('draft_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.draft_update.project}`, checks: true }
   if (!('owner' in op) || typeof op.owner === 'string') return
   const { owner } = op
+  if ('discard_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.discard_update.project)}`, checks: true }
   if ('publish_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.publish_update.project)}`, checks: true }
   if ('merge_rules' in owner) return { part: 'teams', read: 'git_work', thing: 'merging ' + owner.merge_rules.team, checks: true }
   if ('work_repo' in owner) return { part: 'teams', read: 'git_work', thing: 'repository ' + owner.work_repo.repo.toLowerCase(), checks: true }
@@ -343,6 +348,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
     if ('change_hooks' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'
+    if ('same_tool' in op.window) return 'prefs'
     // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.
     if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
   }
@@ -502,7 +508,12 @@ export function writtenIn(op: Op): Written[] {
   if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
   // The editor already kept the whole draft, including anything typed after this send.
   if (typeof op === 'object') {
+    if ('window' in op && typeof op.window === 'object' && 'code_draft' in op.window) {
+      const { draft } = op.window.code_draft
+      return draft ? [{ key: 'text', text: draft.edit.to }] : []
+    }
     if ('write_page' in op) return []
+    if ('window' in op && typeof op.window === 'object' && 'same_tool' in op.window) return []
     // The lines of a file or the spot on a canvas were marked, and only the note was written.
     if ('add_note' in op) return textsIn('body', op.add_note.body, picked)
     if ('owner' in op && typeof op.owner === 'object') {

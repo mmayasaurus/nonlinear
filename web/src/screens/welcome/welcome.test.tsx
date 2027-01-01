@@ -48,6 +48,8 @@ test('the first agent can try an unknown sign-in, but a paid key has to be chose
   const onlyPaid = show([paid])
   expect(onlyPaid).toContain('Choose an account')
   expect(onlyPaid).toContain('Choose one, or do this later.')
+  expect(show([{ ...one, signed_in: 'no' }])).toContain('Choose an account')
+  expect(show([{ ...unknown, folder_problem: true }])).toContain('Choose an account')
   // On a new Mac each usual sign-in is in the list before its program is there.
   const missing = show([{ ...one, id: null, installed: false }])
   expect(missing).toContain('Choose an account')

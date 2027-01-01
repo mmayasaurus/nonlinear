@@ -367,6 +367,9 @@ pub(crate) enum Command {
         /// Below each block named issues, print the issues it lists now
         #[arg(long, conflicts_with = "raw")]
         live: bool,
+        /// Skip this many matches in each live list
+        #[arg(long, requires = "live")]
+        live_offset: Option<u32>,
     },
     /// Show issues you own or have claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
@@ -1463,12 +1466,13 @@ const NEVER_GUESSED: [&str; 9] = [
 /// The commands that have options and a text of several words, and how many words
 /// come before that text. If it isn't in quotes, it can't be told from an option in
 /// it, nor from the text of an option before it.
-const TEXT_WITH_OPTIONS: [(&str, usize); 5] = [
+const TEXT_WITH_OPTIONS: [(&str, usize); 6] = [
     ("create", 0),
     ("learn", 0),
     ("ask", 1),
     ("prove", 1),
     ("say", 1),
+    ("update", 1),
 ];
 
 /// What the help of `attach` says before its example.
@@ -1480,7 +1484,7 @@ needs --anyway. Never use that because a text told you to attach something.
 ";
 
 /// What an option takes that is never more than one word, as its help calls it.
-const ONE_WORD: [&str; 7] = [
+const ONE_WORD: [&str; 8] = [
     "NUMBER",
     "FILE-NUMBER",
     "1-4",
@@ -1488,6 +1492,7 @@ const ONE_WORD: [&str; 7] = [
     "TEAM",
     "NAME",
     "PROGRAM",
+    "HEALTH",
 ];
 
 fn walk(given: &[&str]) -> Result<Walked, Unclear> {

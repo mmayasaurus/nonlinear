@@ -1,9 +1,12 @@
 import { useStore } from '../../store/hooks.tsx'
 import { asKept } from '../../store/ops.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useFieldEditor } from '../yours/live-fields.tsx'
 import { useViewPref } from '../issues/kept-view.ts'
 import { Issues, type IssuesProps } from '../issues/issues.tsx'
 import type { TableChoice } from './order.ts'
+import { NoIssuesYet } from './no-issues-yet.tsx'
 import { useTable } from './use-table.tsx'
 
 const noFields = [] as const
@@ -27,13 +30,23 @@ export function useTableChoice(place: string, snapshot?: JsonValue) {
   return useViewPref<TableChoice>(`table.${place}`, tableFrom, snapshot)
 }
 
-export function LiveTable({ place, choice, ...props }: IssuesProps & { place: string; choice: ReturnType<typeof useTableChoice> }) {
+type LiveTableProps = IssuesProps & { place: string; choice: ReturnType<typeof useTableChoice> }
+
+export function TeamTable({ team, ...props }: LiveTableProps & { team: TeamView }) {
+  const { dialog, onAdd } = useFieldEditor(team, props.known.fields ?? noFields)
+  return <>
+    <LiveTable {...props} onAddField={onAdd} />
+    {dialog}
+  </>
+}
+
+export function LiveTable({ place, choice, onAddField, ...props }: LiveTableProps & { onAddField?: () => void }) {
   const store = useStore()
   const fields = props.known.fields ?? noFields
   const [table, keep] = choice
   const [folded, fold] = useViewPref(`table.folded.${place}`, (value) => asKept(value, none, strings))
   const another = useTable({
-    view: props.view, onView: props.onView, fields, table, onTable: keep,
+    view: props.view, onView: props.onView, fields, table, onTable: keep, onAddField,
     folded, onFolded: (next) => { fold([...next]) },
     drafts: {
       of: (id, column) => store.drafts(id).drafts[column],
@@ -42,5 +55,6 @@ export function LiveTable({ place, choice, ...props }: IssuesProps & { place: st
       subscribe: store.subscribe,
     },
   })
-  return <Issues {...props} another={another} />
+  const empty = props.onNew ? <NoIssuesYet onNew={props.onNew} off={props.off} /> : props.empty
+  return <Issues {...props} another={another} empty={empty} />
 }

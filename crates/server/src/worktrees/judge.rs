@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use nonlinear_core::WorkClone;
-use nonlinear_core::code::{Fenced, inside};
+use nonlinear_core::code::{Fenced, folder_id, inside};
 use nonlinear_wire::{Ms, Stay, Worktree, WorktreeVerdict, object_id, repository_at};
 use rustix::fs::{AtFlags, Dir, FileType, statat};
 use sha2::{Digest, Sha256};
@@ -77,6 +77,13 @@ pub fn judge(how: &Watching, copy: &WorkClone, fresh: bool, now: Ms) -> Vec<Work
         } else {
             if entry.locked {
                 reasons.push(Stay::Locked);
+            }
+            if entry
+                .folder
+                .to_str()
+                .is_some_and(|path| copy.drafts.contains(&folder_id(path)))
+            {
+                reasons.push(Stay::Unfinished("an unsaved draft in the Code tab".into()));
             }
             if row.branch.is_none() {
                 reasons.push(Stay::NoBranch);

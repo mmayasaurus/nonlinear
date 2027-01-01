@@ -1,3 +1,4 @@
+import { Counted } from '../../parts/counted.tsx'
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
@@ -112,9 +113,15 @@ function Seen({ only, id, change, picked, useThings, getScreen, ...fills }: { on
   return shown.length === 0 ? <span>This part was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getScreen={(thing) => getScreen(id, thing)} {...fills} />
 }
 
-const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => (
+const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => who.length > 4 ? (
+  <span className="canvas-faces">
+    <Counted label="Canvas editors" count={who.length} preview={who.slice(0, 2).map((one) => <Face key={one} who={one} people={people} size={18} />)}>
+      <ul>{who.map((one) => <li key={one} className="counted-person"><Face who={one} people={people} size={size} /><Words>{one === 'owner' ? 'You' : one}</Words></li>)}</ul>
+    </Counted>
+  </span>
+) : (
   <span className="canvas-faces" role="img" aria-label={`Edited by ${who.map((one) => (one === 'owner' ? 'you' : one)).join(', ')}`}>
-    {who.slice(0, 4).map((one) => <Face key={one} who={one} people={people} size={size} />)}
+    {who.map((one) => <Face key={one} who={one} people={people} size={size} />)}
   </span>
 )
 const Dot = () => <span className="canvas-dot" aria-hidden="true" />
@@ -160,7 +167,7 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
     <div className="canvas-all" data-place="canvases">
       <Problem>{problem}</Problem>
       {canvases.length === 0
-        ? <div className="canvas-all-none"><Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button look="primary" icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty></div>
+        ? <div className="canvas-all-none"><Empty icon="shape" title="Sketch with your agents" actions={add((open) => <Button icon="plus" off={off} onPress={open}>New canvas</Button>)}>Sketch an idea and leave notes on the drawing. Your agents can reply and draw with you.</Empty></div>
         : (
           <>
             <div className="canvas-all-head">

@@ -4,4 +4,9 @@ import type { PageStretch } from "./PageStretch.ts";
 /**
  * An older version beside the page as it is now.
  */
-export type PageCompare = { version: number, stretches: Array<PageStretch>, };
+export type PageCompare = { version: number, 
+/**
+ * The checksum of the present text in it. Putting the older one back goes by this, so
+ * that nothing newer is written over unseen.
+ */
+sha: string, stretches: Array<PageStretch>, };

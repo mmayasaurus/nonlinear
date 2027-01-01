@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconButton, Lead } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -175,17 +175,24 @@ function OneKind(props: FilterProps & { by: FilterBy }) {
   return <SubMenu label={name} icon={icon} {...useKind(props)} />
 }
 
+export function filtersOn(view: View, canSnooze = false) {
+  const on = view.filter.filter(({ any }) => any.length > 0)
+  const away = canSnooze ? snoozed.find(({ id }) => id === view.snoozed && id !== 'hide') : undefined
+  return on.length > 0 || away ? { on, away } : null
+}
+
 /** The conditions that are on, below the bar of the view. Each can be changed there, or
     taken off. Nothing at all as long as there is none. */
-export function FilterBar({ found, of, ...props }: FilterProps & {
+export function FilterBar({ found, of, saveView, ...props }: FilterProps & {
+  saveView?: ReactNode
   /** How many issues are left, and how many there are without a filter. */
   found: number
   of: number
 }) {
   const { view, onView } = props
-  const on = view.filter.filter(({ any }) => any.length > 0)
-  const away = props.canSnooze ? snoozed.find(({ id }) => id === view.snoozed && id !== 'hide') : undefined
-  if (on.length === 0 && !away) return null
+  const conditions = filtersOn(view, props.canSnooze)
+  if (!conditions) return null
+  const { on, away } = conditions
   return (
     <div className="issue-filters" role="group" aria-label="Filters">
       {away && (
@@ -215,6 +222,7 @@ export function FilterBar({ found, of, ...props }: FilterProps & {
       {on.map(({ by, any }) => by === 'in_status' ? (
         <DaysCondition key={by} view={view} onView={onView} days={Number(any[0])} />
       ) : <OneCondition key={by} by={by} {...props} />)}
+      {saveView}
       <Button
         look="text"
         onPress={() => {

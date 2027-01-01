@@ -6,7 +6,7 @@ import type { ChatSetting } from '../../wire/ChatSetting.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import { keyPickerSection } from '../keys/chat-keys.ts'
 import {
-  asNumber, besidesMoney, inPicker, inSmallWindow, issueFrom, modelOf, numberTrouble, onlyMoney, setOf, stepOf, tuningWords, whatIsLeft, whereItRuns, withNews,
+  asNumber, besidesMoney, inPicker, inSmallWindow, issueFrom, modelOf, numberTrouble, onlyMoney, setOf, stepOf, tuningWords, whatIsLeft, whereItRuns, withEarlier, withNews,
   type ChatAccount,
 } from './words.ts'
 
@@ -102,6 +102,7 @@ test('nobody says that a model costs nothing unless that is known', () => {
 test('a chat finds its model by its name and its place', () => {
   expect(modelOf({ place: at('claude', 7), model: 'Model A' }, models)?.id).toBe(2)
   expect(modelOf({ place: { mac: { model: 9 } }, model: 'Small One' }, models)).toBeUndefined()
+  expect(modelOf({ place: { mac: { model: 1 } }, model: 'Before renaming' }, models)?.id).toBe(4)
 })
 
 const step = (value: string) => ({ value, label: value })
@@ -141,6 +142,7 @@ test('a number outside of its limits says what they are', () => {
   expect(numberTrouble('3', { from: 0, to: 2 })).toBe('A number from 0 to 2.')
   expect(numberTrouble('', { from: 0, to: 48_000 })).toBe('A number from 0 to 48,000.')
   expect(numberTrouble('1.2', { from: 0, to: 2 })).toBeUndefined()
+  expect(asNumber('0,5')).toBe(0.5)
   expect([asNumber('48,000'), asNumber('-1.5'), asNumber('1e3'), asNumber('a')]).toEqual([48_000, -1.5, undefined, undefined])
   expect([asNumber('12.'), asNumber('.5'), asNumber('.'), asNumber('1.2.3')]).toEqual([12, 0.5, undefined, undefined])
   expect(stepOf({ from: 0, to: 1, usual: 0.95 })).toBe(0.01)
@@ -168,7 +170,7 @@ test('a paid switch is told from the other settings, and so is one of which nobo
 })
 
 const page: ChatPage = {
-  chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: 'writes', found: null },
+  chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: 'writes', found: null, has_open_ask: false },
   tuning: {}, instructions: '', more: false, limit: null,
   said: [
     { id: 1, by: 'owner', words: 'One?\nTwo?', files: [], state: 'whole', model: null, at: 0 },
@@ -190,7 +192,26 @@ test('news go behind what is there, and a gap is noticed', () => {
   expect(withNews(page, { chat: 1, state: 'quiet' }, undefined)?.chat.state).toBe('quiet')
 })
 
+test('new replies keep the middle of an expanded chat, but a gap still offers earlier messages', () => {
+  const whole = (id: number): ChatPage['said'][number] => ({ id, by: 'model', words: 'Yes', files: [], state: 'whole', model: 'Model B', at: 0 })
+  const next = { ...page, more: true, said: [whole(2), whole(4)] }
+  const expanded = withEarlier(page, next)
+  expect(expanded.said).toEqual([page.said[0], ...next.said])
+  expect(expanded.more).toBe(false)
+  const later = { ...next, said: [whole(4), whole(7)] }
+  expect(withEarlier(expanded, later).said.map(({ id }) => id)).toEqual([1, 2, 4, 7])
+  expect(withEarlier(page, later)).toEqual(later)
+})
+
 test('an issue from a chat begins with the last question and its answer', () => {
   expect(issueFrom(page)).toEqual({ title: 'A chat', description: '> One?\n> Two?\n\nModel B:\n\nYes' })
+  const waiting: ChatPage['said'][number] = { id: 2, by: 'owner', words: 'Next?', files: [], state: 'waits', model: null, at: 0 }
+  const queued = page.said.flatMap((one) => one.by === 'model' ? [waiting, { ...one, id: 3 }] : [one])
+  expect(issueFrom({ ...page, said: queued })).toEqual(issueFrom(page))
+  const begun: ChatPage['said'] = [
+    ...queued.map((one) => ({ ...one, state: 'whole' as const })),
+    { id: 4, by: 'model', words: '', files: [], state: 'coming', model: 'Model B', at: 0 },
+  ]
+  expect(issueFrom({ ...page, said: begun }).description).toBe('> Next?')
   expect(issueFrom({ ...page, said: [] })).toEqual({ title: 'A chat', description: '' })
 })

@@ -1038,10 +1038,10 @@ def YoursStates():
         f'<div role="menu" aria-label="Folder Every morning" style="{POP}; box-shadow: none; margin-top: 10px; padding: 5px">'
         f'{menuline(p.ic("write", 15), "Rename", on=True, extra="min-height: 28px; font-size: 13px")}'
         f'{menuline(p.ic("trash", 15), "Remove folder", extra="min-height: 28px; font-size: 13px")}'
-        f'<p style="margin: 5px 8px 3px; padding-top: 6px; border-top: 1px solid var(--line); {SMALL}; {MUT}">Its favorites stay in the sidebar.</p></div>'
+        f'<p style="margin: 5px 8px 3px; padding-top: 6px; border-top: 1px solid var(--line); {SMALL}; {MUT}">Its items stay pinned.</p></div>'
     )
     no_favs = quietbox(
-        f'<p style="margin: 0; {SMALL}; line-height: 1.45"><strong>No favorites yet:</strong> the Favorites group stays hidden and “On shift now” keeps full lines until you press the star or {kbd("⌥", "F")}.</p>',
+        f'<p style="margin: 0; {SMALL}; line-height: 1.45"><strong>Nothing pinned yet.</strong> Pinned appears when you choose “Pin to sidebar” or press {kbd("⌥", "F")}.</p>',
         pad="9px 11px",
         extra="margin-top: 10px",
     )
@@ -1096,7 +1096,7 @@ def YoursStates():
     panels = [
         ("Snooze: several, and empty", "claim warning, none snoozed", p1),
         ("Own fields: menu and link", "field menu and link pencil", p2),
-        ("Favorites: folders and empty", "new, menu, empty sidebar", p3),
+        ("Pinned: folders and empty", "new, menu, empty sidebar", p3),
         ("Quick-Add: sending, 2nd, Add", "pointer button, arrow hint", p4),
         ("Shortcut: VoiceOver and taken", "buttons inside the dialog", p5),
         ("Shortcut: retry and works", "buttons inside the dialog", p6),

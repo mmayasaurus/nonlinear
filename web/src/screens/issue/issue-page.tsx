@@ -6,6 +6,7 @@ import { When } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -71,6 +72,13 @@ function OneIssue(props: IssuePageProps) {
   const aside = useRef<HTMLElement>(null)
   const more = useRef<HTMLSpanElement>(null)
   const commentField = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (props.question && /^\d+$/.test(props.question)) {
+      const line = all.current?.querySelector<HTMLElement>(`[data-key="ask ${props.question}"]`)
+      line?.scrollIntoView({ block: 'center' })
+      line?.focus({ preventScroll: true })
+    }
+  }, [props.question, all])
   const pendingCaret = useRef<{ text: string; caret: number } | null>(null)
   const commentDraft = writing.drafts.comment?.text ?? ''
   const [isTrashAsked, setTrashAsked] = useState(false)
@@ -120,14 +128,15 @@ function OneIssue(props: IssuePageProps) {
 
   const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
-  const ties = { onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
+  const ties = { onDuplicate: props.onDuplicate, onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
+  const openPulls = issue.pulls.filter(inProgress)
   const attach = (files: File[]) => {
     if (mayAttach(files, 0, off)) uploads.onAttach(files)
   }
   return (
     <AllOff value={off}>
-      <ThrowAway value={throwAway}>
+      <ThrowAway value={(place) => { throwAway(place === 'web link' ? ['web link', 'link title'] : place) }}>
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
             <header className="issue-head">
@@ -158,10 +167,12 @@ function OneIssue(props: IssuePageProps) {
                     isFlagged={isFlagged}
                     onFlag={flag}
                     onSnooze={snooze.open}
+                    onWake={snooze.wake}
                     off={off}
                     onMoveTeam={props.onMoveTeam}
                     onSaveTemplate={props.onSaveTemplate}
                     onCopyMarkdown={props.onCopyMarkdown}
+                    onCopyBrief={props.onCopyBrief}
                     onCopyBranch={props.onCopyBranch}
                     asksTrash={issue.claim !== null}
                     onTrash={() => {
@@ -184,6 +195,16 @@ function OneIssue(props: IssuePageProps) {
               />
             </header>
             <SavingNote place="trash" writing={writing} />
+            <ClaimQuestion
+              rows={rows}
+              shown={rows}
+              known={known}
+              off={off}
+              returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
+              onEdit={(edits) => {
+                for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
+              }}
+            >
             <Beside panel={props.panel && <AllOff value={undefined}>{props.panel}</AllOff>}>
               <div className="issue-both">
                 <div className="issue-main">
@@ -243,13 +264,14 @@ function OneIssue(props: IssuePageProps) {
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {props.git?.where}
-                    {issue.pulls.filter(({ state }) => state === 'open' || state === 'draft').map((pull) => (
-                      <PullPanel key={pull.url} pull={pull} actions={props.git?.actions} />
-                    ))}
+                    {openPulls.length > 0 && <LongList label="Open pull requests" rows={openPulls} keep={needsOwner} active={(pull) => pull.state === 'open'}>
+                      {(shown) => shown.map((pull) => <PullPanel key={pull.url} pull={pull} actions={props.git?.actions} />)}
+                    </LongList>}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />
                     <Ties {...ties} />
+                    {props.webLinks}
                     <Files
                       {...uploads}
                       files={issue.attachments}
@@ -270,6 +292,7 @@ function OneIssue(props: IssuePageProps) {
                       writing={writing}
                       commentField={commentField}
                       talkHref={props.talkHref}
+                      {...(props.underReport && { underReport: props.underReport })}
                       underComment={props.underComment}
                       onOlder={props.onOlder}
                       onShowTexts={props.onShowTexts}
@@ -300,23 +323,13 @@ function OneIssue(props: IssuePageProps) {
                 <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
                   {planning?.beside}
                   <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} start={props.git ? props.git.start : null} />
-                  <ClaimQuestion
-                    rows={rows}
-                    shown={rows}
-                    known={known}
-                    off={off}
-                    returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
-                    onEdit={(edits) => {
-                      for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
-                    }}
-                  >
-                    <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
-                  </ClaimQuestion>
+                  <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
                   <PullCards pulls={issue.pulls} git={props.git} />
                   {props.git?.link}
                 </aside>
               </div>
             </Beside>
+            </ClaimQuestion>
             {snooze.hanging}
           </div>
         </DropFiles>
@@ -368,27 +381,40 @@ const pullStateNames: Record<PullView['state'], string> = {
   closed: 'Closed',
 }
 
+function inProgress({ state }: PullView) {
+  return state === 'open' || state === 'draft'
+}
+
+function needsOwner({ state, status, work }: PullView) {
+  return state === 'open' && (status?.verdict === 'blocked' || !!work?.approved ||
+    (status?.verdict === 'clean' && work?.who === 'after_yes' && work.into_default && work.counts && !work.waiting))
+}
+
 /** Pull requests linked to this issue, at the bottom of the right sidebar. */
 function PullCards({ pulls, git }: { pulls: readonly PullView[]; git: IssuePageProps['git'] }) {
   const list = useNextLine()
   if (pulls.length === 0) return null
   return (
-    <ul ref={list} className="issue-pulls" aria-label="Pull requests">
-      {pulls.map((pull) => (
-        <li key={pull.url} data-key={pull.url}>
-          <Leads href={pull.url} className="issue-pull-card">
-            <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
-            <span className="issue-pull-label">
-              <strong>Pull request {pull.number}</strong>
-              <Words>{pull.repo}</Words>
-              {pull.from_outside && <FromOutside />}
-            </span>
-            <span className="issue-pull-state">{pullStateNames[pull.state]}</span>
-          </Leads>
-          {git?.unlink(pull)}
-        </li>
-      ))}
-    </ul>
+    <LongList label="Pull requests" rows={pulls} keep={needsOwner} active={inProgress}>
+      {(shown) => (
+        <ul ref={list} className="issue-pulls" aria-label="Pull requests">
+          {shown.map((pull) => (
+            <li key={pull.url} data-key={pull.url}>
+              <Leads href={pull.url} className="issue-pull-card">
+                <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
+                <span className="issue-pull-label">
+                  <strong>Pull request {pull.number}</strong>
+                  <Words>{pull.repo}</Words>
+                  {pull.from_outside && <FromOutside />}
+                </span>
+                <span className="issue-pull-state">{pullStateNames[pull.state]}</span>
+              </Leads>
+              {git?.unlink(pull)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </LongList>
   )
 }
 

@@ -49,9 +49,10 @@ export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): b
 }
 
 /** What becomes of the next update of a project right now, if it was sent and has no answer yet. */
-export function updateOnItsWay(unsaved: readonly UnsavedOp[], project: number): 'publish' | 'keep' | undefined {
+export function updateOnItsWay(unsaved: readonly UnsavedOp[], project: number): 'publish' | 'keep' | 'discard' | undefined {
   for (const op of going(unsaved)) {
     if (typeof op !== 'object') continue
+    if ('owner' in op && typeof op.owner === 'object' && 'discard_update' in op.owner && op.owner.discard_update.project === project) return 'discard'
     if ('draft_update' in op && op.draft_update.project === String(project)) return 'keep'
     if ('owner' in op && typeof op.owner === 'object' && 'publish_update' in op.owner && op.owner.publish_update.project === project) return 'publish'
   }

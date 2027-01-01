@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Ago, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { LongList, PageRows } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { WaitHours } from '../team/wait-hours.tsx'
@@ -43,7 +44,9 @@ export function LiveWorktrees() {
   const repos = [...new Set(answer?.map(({ repo }) => repo))]
   return (
     <WorktreesPage answer={answer} problem={problem} check={() => { askAgain(store, worktrees) }}>
-      {repos.map((repo) => <QuietFor key={repo} name={repo} />)}
+      {repos.length > 0 && <LongList label="Repositories" rows={repos}>
+        {(shown) => shown.map((repo) => <div key={repo} data-key={repo}><QuietFor name={repo} /></div>)}
+      </LongList>}
     </WorktreesPage>
   )
 }
@@ -78,7 +81,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
             ) : (
               <div ref={list}>
                 <div className="worktree-options">
-                  <p>A worktree is a separate folder for a branch. Checking these folders leaves them all in place.</p>
+                  <p>{counted(answer.length, 'worktree')}. Checking these folders leaves them all in place.</p>
                   {children && <MoreOptions count={1} about="How long a worktree waits before it counts as quiet">{children}</MoreOptions>}
                 </div>
                 {groups.map(({ name, icon, color }) => {
@@ -88,7 +91,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
                     <section key={name}>
                       <h2><Icon name={icon} color={color} size={16} />{name} <span>{rows.length}</span></h2>
                       <ul aria-label={name}>
-                        {rows.map((row) => <Tree key={row.folder} tree={row} />)}
+                        <PageRows rows={rows} root=".worktrees">{(row) => <Tree key={row.folder} tree={row} />}</PageRows>
                       </ul>
                     </section>
                   )
@@ -159,21 +162,7 @@ function Reason({ why }: { why: Stay }) {
   const [label, files] = 'uncommitted' in why ? ['Uncommitted files', why.uncommitted] as const
     : 'hidden' in why ? ['Files hidden from Git', why.hidden] as const
       : ['Files Git ignores', why.left_out] as const
-  return <>{label}<Paths files={files} /></>
-}
-
-function Paths({ files }: { files: readonly string[] }) {
-  const [offset, setOffset] = useState(0)
-  const start = offset < files.length ? offset : 0
-  const end = start + 10
-  return (
-    <>
-      {files.slice(start, end).map((path) => <FolderPath key={path}>{path}</FolderPath>)}
-      {files.length > 10 && (
-        <Button look="quiet" size="small" again onPress={() => { setOffset(end < files.length ? end : 0) }}>
-          {end < files.length ? 'Show next files (' + String(files.length - end) + ' left)' : 'Back to the first files'}
-        </Button>
-      )}
-    </>
-  )
+  return <>{label}<LongList label={label} rows={files} first={10}>
+    {(shown) => shown.map((path) => <div key={path} data-key={path}><FolderPath>{path}</FolderPath></div>)}
+  </LongList></>
 }

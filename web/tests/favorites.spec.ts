@@ -146,6 +146,27 @@ test('a line that goes in another window leaves the focus on the next one', asyn
   await expectFocusKept(page)
 })
 
+test('a folder is renamed from the menu beside the list, and the menu goes with the folder', async ({ page }) => {
+  await openYours(page, 'favorites')
+  const more = page.getByRole('button', { name: 'More about Ideas for later' })
+  // The button shows while the pointer is on its line.
+  await line(page, 'folder 2').hover()
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Rename folder' }).press('Enter')
+  const name = list(page).getByRole('textbox')
+  await expect(name).toBeFocused()
+  await name.fill('Someday')
+  await name.press('Enter')
+  await expectSent(page, ['rename', 2, 'Someday'])
+  await expect(line(page, 'folder 2')).toBeFocused()
+  await line(page, 'folder 2').hover()
+  await page.getByRole('button', { name: 'More about Someday' }).click()
+  await expect(page.getByRole('menu', { name: 'Someday' })).toBeVisible()
+  await others(page, 'dropFolder', 2)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expectFocusKept(page)
+})
+
 test('the star and ⌥F put a page here', async ({ page }) => {
   await openYours(page, 'favorites')
   const star = page.getByRole('button', { name: 'Remove from Favorites', exact: true })

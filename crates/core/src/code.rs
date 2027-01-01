@@ -13,8 +13,12 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::{CoreError, Store, issues::find_issue};
 
+mod find;
 mod lines;
+mod saves;
+pub use find::CodePattern;
 pub use lines::{find_lines, may_be_quoted, quote, side};
+pub use saves::{CodeSave, PendingCode, join_code};
 
 impl Store {
     /// Where an issue was worked on, the newest work first.
@@ -25,9 +29,10 @@ impl Store {
             // recorded with that folder before the claim ended. Never guess a parent.
             let mut places = conn.prepare(
                 "SELECT CASE
-                   WHEN c.id IS NOT NULL AND c.ended_at IS NULL THEN coalesce(s.worktree, s.folder)
+                   WHEN c.folder IS NOT NULL AND p.folder = c.folder THEN c.folder
+                   WHEN c.id IS NOT NULL AND c.ended_at IS NULL AND c.folder IS NULL THEN coalesce(s.worktree, s.folder)
                    WHEN p.folder IS NULL THEN NULL
-                   WHEN c.quiet_worktree IS NOT NULL THEN c.quiet_worktree
+                   WHEN c.folder IS NULL AND c.quiet_worktree IS NOT NULL THEN c.quiet_worktree
                    WHEN p.folder = s.folder THEN coalesce(s.worktree, s.folder)
                    ELSE coalesce((SELECT after ->> 'worktree' FROM events
                                   WHERE id <= c.ended_event AND kind IN ('session.start', 'session.continue')
@@ -37,7 +42,8 @@ impl Store {
                  FROM work_places p JOIN sessions s ON s.id = p.session_id
                  JOIN crew a ON a.id = s.crew_id LEFT JOIN claims c ON c.id = p.claim_id
                  WHERE p.issue_id = ?1
-                 ORDER BY c.ended_at IS NULL AND c.id IS NOT NULL DESC, p.id DESC",
+                 ORDER BY c.ended_at IS NULL AND c.id IS NOT NULL DESC,
+                          c.ended_at IS NULL AND c.folder IS NOT NULL AND p.folder = c.folder DESC, p.id DESC",
             )?;
             let mut rows = places.query([issue.id])?;
             let mut folders: Vec<CodeFolder> = Vec::new();
@@ -54,7 +60,7 @@ impl Store {
                         folder.crew.push(who)
                     }
                 } else {
-                    let n = nonlinear_wire::hex(&Sha256::digest(path.as_bytes()));
+                    let n = folder_id(&path);
                     folders.push(CodeFolder {
                         n,
                         path,
@@ -74,6 +80,11 @@ impl Store {
             .ok_or_else(|| CoreError::Invalid("Choose a work folder for this issue.".into()))?;
         Ok(CodeRoot(PathBuf::from(folder.path)))
     }
+}
+
+/// The editor and worktree checks use the same key, including after a claim ends.
+pub fn folder_id(path: &str) -> String {
+    nonlinear_wire::hex(&Sha256::digest(path.as_bytes()))
 }
 
 /// The database is already free by the time we ask the disk.
@@ -123,7 +134,7 @@ impl CodeRoot {
 
 // The device number can change each time the Mac mounts a volume.
 #[cfg(target_os = "macos")]
-pub(crate) fn volume(path: &Path) -> Option<String> {
+pub fn volume(path: &Path) -> Option<String> {
     use objc2_foundation::{NSArray, NSString, NSURL};
     let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path.to_str()?), true);
     let key = NSString::from_str("NSURLVolumeUUIDStringKey");
@@ -136,11 +147,43 @@ pub(crate) fn volume(path: &Path) -> Option<String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn volume(_: &Path) -> Option<String> {
+pub fn volume(_: &Path) -> Option<String> {
     None
 }
 
 impl Fenced {
+    /// Reopen only a directory recorded at save time, without following links.
+    /// An absent name counts as gone only while its disk is still there.
+    pub fn recorded_directory(
+        path: &Path,
+        identity: (u64, u64),
+        saved_volume: Option<&str>,
+    ) -> io::Result<Option<File>> {
+        match Self::docs(path, identity, saved_volume) {
+            Ok(root) => Ok(Some(root.dir)),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => {
+                for parent in path.ancestors().skip(1) {
+                    match parent.symlink_metadata() {
+                        Ok(info) if info.is_dir() => {
+                            let same = match saved_volume {
+                                Some(id) => volume(parent).as_deref() == Some(id),
+                                None => !cfg!(target_os = "macos") && info.dev() == identity.0,
+                            };
+                            if same {
+                                return Ok(None);
+                            }
+                            break;
+                        }
+                        Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+                        _ => break,
+                    }
+                }
+                Err(why)
+            }
+            Err(why) => Err(why),
+        }
+    }
+
     pub(crate) fn docs(
         path: &Path,
         identity: (u64, u64),
@@ -202,6 +245,16 @@ impl Fenced {
     /// Open each name from the directory we already hold. A link put in
     /// after the list was drawn cannot take the next read elsewhere.
     pub fn file(&self, path: &str) -> io::Result<File> {
+        let file = self.file_for_app(path)?;
+        if file.metadata()?.nlink() != 1 {
+            return Err(io::ErrorKind::TooManyLinks.into());
+        }
+        Ok(file)
+    }
+
+    /// A worktree file with another name can be handed to the app the
+    /// owner chooses. Never read its contents into Nonlinear.
+    pub fn file_for_app(&self, path: &str) -> io::Result<File> {
         self.below(path, false)
     }
 
@@ -244,7 +297,7 @@ impl Fenced {
             dir = File::from(openat(dir, name, flags, Mode::empty())?);
         }
         let info = dir.metadata()?;
-        if (!directory && (!info.is_file() || info.nlink() != 1))
+        if (!directory && (!info.is_file() || (!self.repository && info.nlink() != 1)))
             || (!self.repository && info.dev() != self.dir.metadata()?.dev())
         {
             return Err(io::ErrorKind::PermissionDenied.into());

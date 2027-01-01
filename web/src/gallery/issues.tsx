@@ -80,6 +80,7 @@ export function Issues() {
     layout: from.get('layout') === 'board' ? 'board' : 'list',
     ...(from.get('finished') === 'none' && { finished: 'none' }),
   })
+  const folds = useState<string[]>([])
   const [who, setWho] = useState<string | null>(null)
   const [known, setKnown] = useState<Known>(usuallyKnown)
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : null)
@@ -113,6 +114,7 @@ export function Issues() {
           today={today}
           view={view}
           onView={setView}
+          {...(from.has('folds') && { folds })}
           usual={usualView}
           showsProject={from.has('all')}
           {...(off !== null && { off })}

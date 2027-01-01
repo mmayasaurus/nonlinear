@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { PageRows } from '../../parts/long-list.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
@@ -84,7 +85,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
       <Settings
         label={`Repositories of ${team.name}`}
         place="team-github"
-        intro="Nonlinear checks these repositories for pull requests. A pull request that finishes an issue can move it to In review, then Done or Needs a check."
+        intro={gh !== 'off' && <>{team.repos.length > 0 && counted(team.repos.length, 'repository', 'repositories') + '. '}Nonlinear normally checks these repositories once a minute. A pull request that finishes an issue can move it to In review. Merging into the default branch can move it to Done or Needs a check.</>}
         foot={`An issue is found by its ID, such as ${team.prefix}-21: in the name of the branch, in the title, or after “Fixes” in the text.`}
       >
         {gh === 'off' && <SettingsLine name="GitHub isn’t asked here" state="This copy of Nonlinear asks GitHub nothing." />}
@@ -95,7 +96,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
           <SettingsLine name="Merging" state="Who may merge, how, and what counts if there are no checks."
             action={<Button href={settingHref('merging')}>Merging</Button>} />
         )}
-        {team.repos.map((name) => (
+        <PageRows rows={team.repos} root=".settings">{(name) => (
           <Repo
             key={name}
             name={name}
@@ -105,7 +106,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
             onChoose={() => { onChoosing(true) }}
             onUnlink={() => { onRepos(team.repos.filter((one) => one !== name)) }}
           />
-        ))}
+        )}</PageRows>
         <li className="team-list-more">
           <Button look="quiet" size="medium" icon="plus" off={off ?? (gh === 'off' ? 'This copy of Nonlinear asks GitHub nothing' : undefined)} onPress={() => { onChoosing(true) }}>Add a repository</Button>
         </li>

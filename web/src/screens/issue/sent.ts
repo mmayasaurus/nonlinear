@@ -216,7 +216,10 @@ export function useSendsFrom(issue: string, comments: readonly CommentView[]): S
     const had = place === 'comment' || checkOfDraft(place)
       ? comments.filter(({ body }) => body.trim() === words?.trim()).map(({ id }) => id)
       : undefined
-    const isOver = noteWords(issue, place, words, had)
+    // The comment goes out trimmed. After a reload, take out the same prefix as the
+    // field would on a normal reply, including the spaces around it.
+    const written = place === 'comment' ? store.drafts(issue).drafts.comment?.text : undefined
+    const isOver = noteWords(issue, place, written !== undefined && written.trim() === words ? written : words, had)
     const { key, answer } = store.send(op, (said) => {
       isOver()
       note({ is: 'saved' })
