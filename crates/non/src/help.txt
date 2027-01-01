@@ -37,6 +37,7 @@ Find and work on issues:
   page         Read, write, extend, create or check a page, attach files or list versions
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
+  edit-folder  Edit a file in a folder of Docs
   mine         Show issues you own or have claimed
   search       Search issues, comments, pages, filenames, decisions and facts
   brief        Get a one-page overview to start work
