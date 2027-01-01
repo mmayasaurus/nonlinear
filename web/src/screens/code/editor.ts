@@ -31,7 +31,8 @@ const supplied = StateEffect.define<string>()
 const raw = StateField.define<ReturnType<typeof separators>>({
   create: (state) => separators(state.doc.toString()),
   update(previous, tr) {
-    const given = tr.effects.find((effect) => effect.is(supplied))
+    // After an undo it fits only if nobody else has changed the text meanwhile.
+    const given = tr.effects.filter((effect) => effect.is(supplied)).findLast(({ value }) => shown(value) === tr.newDoc.toString())
     if (!tr.docChanged && !given) return previous
     const restore = tr.effects.find((effect) => effect.is(endings))?.value
     const doc = tr.startState.doc
@@ -74,7 +75,9 @@ export function fileHistory(initial: string) {
     history({ joinToEvent: (tr, adjacent) => adjacent && !tr.state.field(raw).removed }),
     invertedEffects.of((tr) => {
       const removed = tr.docChanged && tr.state.field(raw).removed
-      return removed ? [endings.of(removed)] : []
+      // A version put back can differ only in what isn't shown: its line ends or the mark at its start.
+      const before = tr.effects.some((effect) => effect.is(supplied)) ? [supplied.of(fileText(tr.startState))] : []
+      return removed ? [endings.of(removed), ...before] : before
     }),
   ]
 }
@@ -145,7 +148,7 @@ export function openText(element: HTMLElement, path: string, initial: string, li
         syntaxHighlighting(defaultHighlightStyle), search({ top: true }), highlightSelectionMatches(),
         keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged || applying) return
+          if (update.startState.field(raw) === update.state.field(raw) || applying) return
           onChange(fileText(update.state), update.state.selection.main.head)
         }),
       ],

@@ -46,6 +46,23 @@ test('undo and redo restore each line ending, also after a save joins another wr
   expect(fileText(state)).toBe('\uFEFFfirst\na\r\nb\nc\rd\r')
 })
 
+test('a version put back that differs only in its line ends and its mark is undone like any other', () => {
+  let state = EditorState.create({ doc: 'a\nb', extensions: fileHistory('\uFEFFa\r\nb') })
+  const run = (command: typeof undo) => {
+    expect(command({ state, dispatch: (tr) => { state = tr.state } })).toBe(true)
+  }
+  state = state.update(showText(state.doc.toString(), 'a\nb', true)).state
+  expect(fileText(state)).toBe('a\nb')
+  run(undo)
+  expect(fileText(state)).toBe('\uFEFFa\r\nb')
+  run(redo)
+  expect(fileText(state)).toBe('a\nb')
+  // Another writer adds a line. Undo leaves that one as it is.
+  state = state.update(showText(state.doc.toString(), 'new\na\nb', false)).state
+  run(undo)
+  expect(fileText(state)).toBe('new\na\nb')
+})
+
 test('several carets leave the byte order mark and other line ends alone', () => {
   const state = EditorState.create({ doc: 'one\ntwo\nthree', extensions: fileHistory('\uFEFFone\r\ntwo\nthree') })
   const changed = state.update({ changes: [{ from: 2, to: 3, insert: 'E\n' }, { from: 8, to: 13, insert: 'last' }] }).state
