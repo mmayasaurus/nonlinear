@@ -2645,6 +2645,26 @@ fn rest_keeps_the_claim_and_sleep_starts_the_grace_period_again() {
     assert!(held(&b, &issue));
     assert!(!held(&b, &second));
     assert_eq!(b.store.open_asks().unwrap().len(), 1);
+    // The Waiting notice changes with the threshold, including on Undo and Redo.
+    let from = b.store.crew_talk().unwrap().settings;
+    let mut never = from;
+    never.numbers.out_after = None;
+    let mut event = b.store.set_crew_talk(&owner_ctx(), from, never).unwrap()[0];
+    for out in [false, true, false] {
+        assert_eq!(
+            b.store
+                .member_at_work(a.id)
+                .unwrap()
+                .plan
+                .unwrap()
+                .out_of_plan,
+            out
+        );
+        assert_eq!(b.store.open_asks().unwrap().len(), usize::from(out));
+        assert_eq!(view(&b, &issue).claim.unwrap().ends_at, reset + QUIET);
+        event = b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
+    }
+    assert_eq!(b.store.open_asks().unwrap().len(), 1);
     b.sleep(8 * HOUR);
     b.store.tick().unwrap();
     assert!(b.store.open_asks().unwrap().is_empty());

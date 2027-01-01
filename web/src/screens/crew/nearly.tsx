@@ -10,6 +10,7 @@ import type { Ms, NearlyUsed } from '../rooms/made-of.ts'
 import { useNow } from '../rooms/use-now.ts'
 import { atTime, untilDay } from '../rooms/words.ts'
 import { around, percent } from '../usage/words.ts'
+import { allowanceWords } from './there.ts'
 
 /** Behind "full again" or "waits until": the time for today, and the day for later. */
 const again = (at: Ms, now: Ms) => (when(at, now, 'day') === 'Today' ? atTime(at, now) : `${/^tomorrow/.test(untilDay(at, now)) ? '' : 'on '}${untilDay(at, now)}`)
@@ -29,7 +30,7 @@ interface NearlyProps {
   off: string | undefined
 }
 
-/** "Codex is nearly used up": whose issue would wait, and who could take it over. */
+/** Whose issue would wait, and who could take it over. */
 export function Nearly({ one, crew, give, onTakeOver, onSomebodyElse, onLeave, off }: NearlyProps) {
   const now = useNow()
   const card = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.crew-list'))
@@ -42,7 +43,7 @@ export function Nearly({ one, crew, give, onTakeOver, onSomebodyElse, onLeave, o
     full_again === null ? '' : `It is full again ${again(full_again, now)}.`,
   ].filter(Boolean).join(' ')
   const move = other && `Give ${has.issue} to ${other.name}…`
-  const title = `${account} is nearly used up`
+  const title = allowanceWords(one.allowance, account).nearly
   return (
     <section className="nearly" aria-label={title} ref={card}>
       <header>
@@ -62,7 +63,7 @@ export function Nearly({ one, crew, give, onTakeOver, onSomebodyElse, onLeave, o
           <div>
             <h3><Words>{`${name} has ${has.issue}, ${has.title}`}</Words></h3>
             <p>
-              <Words>{full_again === null ? `If ${account} runs out first, the issue waits.` : `If ${account} runs out first, the issue waits until ${untilDay(full_again, now)}.`}</Words>
+              <Words>{full_again === null ? `If it runs out first, the issue waits.` : `If it runs out first, the issue waits until ${untilDay(full_again, now)}.`}</Words>
             </p>
           </div>
         </div>
@@ -71,7 +72,7 @@ export function Nearly({ one, crew, give, onTakeOver, onSomebodyElse, onLeave, o
             <Portrait name={other.name} face={other.portrait} size={34} silent />
             <div>
               <h3><Words>{`${other.name} could take it over`}</Words></h3>
-              <p><Words>{`Is free, and ${could.account} has room: ${percent(could.used)} used.`}</Words></p>
+              <p><Words>{`Is free, and has used ${percent(could.used).toLowerCase()} of ${allowanceWords(could.allowance).share}.`}</Words></p>
             </div>
           </div>
         )}

@@ -697,6 +697,13 @@ impl Verdict {
                 {
                     Way::Reason
                 }
+                // Changing the threshold recalculates Waiting, also on Undo and Redo.
+                (_, "ask.new" | "ask.answer")
+                    if matches!(ways.first(), Some((_, Way::CrewTalk)))
+                        && (kind == "ask.new" || row.get(8)?) =>
+                {
+                    Way::None
+                }
                 // Restoring a team can turn off access to Mac folders. Keep its notice.
                 (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
                 (Some("check"), "comment.add") => Way::None,

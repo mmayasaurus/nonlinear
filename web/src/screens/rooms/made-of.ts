@@ -144,8 +144,8 @@ export type TalkView = CrewTalk & Pick<CrewTalkView, 'heard'>
 
 /** An allowance that is nearly used up, and who has something there. */
 export interface NearlyUsed {
-  /** What the account is called. */
   account: string
+  allowance: string
   /** In percent. */
   used: number
   /** When it is used up if it goes on like this. */
@@ -154,7 +154,7 @@ export interface NearlyUsed {
   /** Who has an issue there. */
   has: { crew: number; issue: string; title: string }
   /** Who could take it over: is free, may work there, and has room. */
-  could: { crew: number; account: string; used: number } | null
+  could: { crew: number; allowance: string; used: number } | null
 }
 
 /** The part of the preview shown in the dialog. */

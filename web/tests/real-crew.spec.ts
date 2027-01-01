@@ -40,6 +40,14 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const dialog = (page: Page) => page.locator('.dialog-frame').getByRole('dialog')
 const row = (page: Page, name: string) => page.locator('.crew-row').filter({ has: page.getByText(name, { exact: true }) })
 const strip = (page: Page, name: string) => page.getByRole('complementary', { name: `What ${name} is working on` })
+const profileStrengths = (page: Page) => page.locator('.agent-profile header strong')
+async function expectStrengths(page: Page, name: string, expected: string) {
+  await row(page, name).getByRole('link').click()
+  await expect(strip(page, name)).toBeVisible()
+  await expect(profileStrengths(page)).toHaveText(expected)
+  await page.goBack()
+  await expect(row(page, name)).toBeVisible()
+}
 const line = (page: Page, name: string) => page.locator('.settings-line').filter({ has: page.getByRole('heading', { name, exact: true }) })
 const menu = async (page: Page, agent: string | RegExp, item: string | RegExp) => {
   // One that is just closing would be closed by the press, and a hand moves between two presses.
@@ -150,7 +158,8 @@ test.describe('the crew', () => {
     await nonlinear.call({ window: { move_crew: { crew: [b.id], account: { program: 'claude', id: null } } } })
     const page = await openWindow({ path: '/crew' })
     await nonlinear.call({ window: 'limits' })
-    const card = page.getByRole('region', { name: /Included.*nearly used up/ })
+    const card = page.getByRole('region', { name: 'This week’s usage of Antigravity is nearly used up', exact: true })
+    await expect(card).toContainText('Is free, and has used 15% of its 5 hours.')
     await expect(card).toContainText('agent-b could take it over')
     await card.getByRole('button', { name: `Give ${id} to agent-b…` }).click()
     await expect(row(page, 'agent-a')).toContainText(id)
@@ -164,7 +173,10 @@ test.describe('the crew', () => {
     const page = await openWindow({ path: '/crew' })
     await nonlinear.call({ window: 'limits' })
     const out = page.getByRole('heading', { name: 'Out of plan, 1' })
+    const side = page.getByRole('list', { name: 'Agents on shift' }).getByRole('link', { name: /agent-a/ })
     await expect(out).toBeVisible()
+    await expect(out.locator('..')).toContainText('This week’s usage is used up.')
+    await expect(side).toHaveAccessibleName(/agent-a.*Out of plan/)
     await row(page, 'agent-a').getByRole('button', { name: /^Give it to/ }).click()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expect(button(page, 'Reassign to agent-b')).toBeVisible()
@@ -178,8 +190,10 @@ test.describe('the crew', () => {
     await expect.poll(async () => (await nonlinear.call({ window: 'crew_talk' })).settings.numbers.out_after).toBeNull()
     await page.getByRole('link', { name: 'Who is there' }).last().click()
     await expect(page.getByRole('heading', { name: 'Resting, 1' })).toBeVisible()
+    await expect(side).toHaveAccessibleName(/agent-a.*Resting/)
     await page.keyboard.press('Meta+z')
     await expect(out).toBeVisible()
+    await expect(side).toHaveAccessibleName(/agent-a.*Out of plan/)
     await expect(row(page, 'agent-a')).toContainText(id)
   })
 
@@ -330,7 +344,7 @@ test.describe('the crew', () => {
     await expect(row(page, 'agent-n').getByRole('link')).toBeFocused()
     expect(sent.count('add_crew')).toBe(1)
     expect(await agentNamed(nonlinear, 'agent-n')).toMatchObject({ strengths: 'Knots and more', account: 'Claude', family: 'Claude', teams: [] })
-    await expect(row(other, 'agent-n')).toContainText('Knots and more')
+    await expectStrengths(other, 'agent-n', 'Knots and more')
     // Nothing of it is left as a draft.
     await expect(button(page, 'Add an agent')).toBeVisible()
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
@@ -358,7 +372,7 @@ test.describe('the crew', () => {
     await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Mine')
     const edit = sent.all.find((op) => callName(op) === 'edit') as { edit: { changes: unknown[] }[] }
     expect(edit.edit[0]?.changes).toEqual([{ field: 'strengths', from: 'Theirs', to: 'Mine' }])
-    await expect(row(page, 'agent-a')).toContainText('Mine')
+    await expectStrengths(page, 'agent-a', 'Mine')
 
     // The other answer keeps what is there, and nothing is left written.
     await menu(page, 'agent-a', 'Edit')
@@ -383,7 +397,7 @@ test.describe('the crew', () => {
     await rested(page)
     await expect(page.locator('.not-saved-bar, .dialog-frame')).toHaveCount(0)
     await page.goForward()
-    await expect(row(page, 'agent-a')).toContainText('Theirs again')
+    await expectStrengths(page, 'agent-a', 'Theirs again')
     await button(page, 'More about agent-a').click()
     await expect(page.getByRole('menuitem', { name: 'Edit' })).toBeVisible()
     expect((await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Theirs again')
@@ -636,7 +650,7 @@ test.describe('the crew', () => {
     await expect(goodAt(page)).toHaveValue('Meanwhile')
     await button(page, 'Save').click()
     await expect(dialog(page)).toHaveCount(0)
-    await expect(row(page, 'agent-a')).toContainText('Meanwhile')
+    await expectStrengths(page, 'agent-a', 'Meanwhile')
     expect((await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Meanwhile')
   })
 
@@ -700,9 +714,11 @@ test.describe('the crew', () => {
     await late.go()
     await late.end()
     await expect(dialog(page)).toHaveCount(0)
-    await expect(row(page, 'agent-a')).toContainText('Mine')
+    await row(page, 'agent-a').getByRole('link').click()
+    await expect(profileStrengths(page)).toHaveText('Mine')
     await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: 'Mine', to: 'Theirs' }] }] })
-    await expect(row(page, 'agent-a')).toContainText('Theirs')
+    await expect(profileStrengths(page)).toHaveText('Theirs')
+    await page.goBack()
     await menu(page, 'agent-a', 'Resume draft')
     await expect(goodAt(page)).toHaveValue('Mine and more')
     await expect(nameField(page)).toHaveValue('agent-z')
@@ -714,7 +730,7 @@ test.describe('the crew', () => {
     await both.getByRole('button', { name: 'Keep “Theirs”' }).click()
     await expect(goodAt(page)).toHaveValue('Theirs')
     await button(page, 'Save').click()
-    await expect(row(page, 'agent-z')).toContainText('Theirs')
+    await expectStrengths(page, 'agent-z', 'Theirs')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(0)
   })
 
@@ -904,7 +920,7 @@ test.describe('the crew', () => {
     const deaf = await hold(page, 'set_draft')
     await nonlinear.startAgain()
     await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
-    await expect(row(other, 'agent-a')).toContainText('Theirs')
+    await expectStrengths(other, 'agent-a', 'Theirs')
     await menu(other, 'agent-a', 'Edit')
     await nameField(other).fill('agent-z')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBeGreaterThan(0)
@@ -1027,7 +1043,7 @@ test.describe('the crew', () => {
     expect((await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Theirs')
   })
 
-  test('the list and the form show what was saved at once, also while the work of all is still asked for', async ({ nonlinear, openWindow }) => {
+  test('the agent’s page and the form show what was saved at once, also while the work of all is still asked for', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/crew', mayComplain: true })
     await expect(row(page, 'agent-a')).toBeVisible()
     const slow = await hold(page, 'crew')
@@ -1037,7 +1053,7 @@ test.describe('the crew', () => {
     await expect.poll(async () => (await agentNamed(nonlinear, 'agent-a'))?.strengths).toBe('Mine')
     await expect.poll(() => slow.held.length).toBeGreaterThan(0)
     await expect(dialog(page)).toHaveCount(0)
-    await expect(row(page, 'agent-a')).toContainText('Mine')
+    await expectStrengths(page, 'agent-a', 'Mine')
     await menu(page, 'agent-a', 'Edit')
     await expect(goodAt(page)).toHaveValue('Mine')
     await slow.endAll()

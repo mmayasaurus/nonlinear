@@ -3,12 +3,13 @@ import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { AgentNow, Ms, PauseView, StoppedView } from '../rooms/made-of.ts'
 import { atTime, holdsOf, nowSaid } from '../rooms/words.ts'
-import { doingNow } from './words.ts'
+import { doingFor } from './words.ts'
 
 // Who stands where in "Who is there", and what is said about each. The page only draws it.
 
-export function agentNow({ crew, work, plan }: CrewMember, projects: readonly { lead: string | null; name: string }[]): AgentNow {
-  const doing = doingNow(work, crew.on_shift)
+export function agentNow(member: CrewMember, projects: readonly { lead: string | null; name: string }[]): AgentNow {
+  const { crew, work, plan } = member
+  const doing = doingFor(member)
   const holds = work.has.map(({ id }) => id)
   const out = plan?.resting && 'out' in plan.left ? plan.left.out : null
   const until = out?.starts_anew ?? null
@@ -34,6 +35,8 @@ export interface There {
   member: CrewMember
   /** Nothing if the server hasn't said it yet. */
   now: AgentNow | undefined
+  /** Shown in the row when a single allowance can’t describe the group. */
+  usedUp?: string
 }
 
 export interface Group {
@@ -57,27 +60,40 @@ function groupOf({ member, now }: There): GroupId {
   return 'out_of_plan' in shift ? 'out' : 'shift'
 }
 
-/** "Its 5 hours are used up.", for all in a group whose allowance has the same name. */
-function usedUp(rows: readonly There[]): string {
-  const names = new Set(rows.map(({ now }) => now?.used_up ?? ''))
-  const [name = ''] = names
-  if (names.size !== 1 || name === '') return ''
-  const its = rows.length === 1 ? 'Its' : 'Their'
-  if (/^week$/i.test(name)) return 'The week is used up.'
-  return /^\d+ hours$/.test(name) ? `${its} ${name} are used up.` : `“${name}” is used up.`
+// A provider can put the model before the period or after it. Keep the
+// account separate, since its name can have commas of its own.
+export function allowanceWords(name: string, account?: string, several = false) {
+  const match = /^(?:(.+), )?((?:This )?week|\d+ (?:hours|minutes|days))(?:, (.+))?$/i.exec(name)
+  const [, before, period, after] = match ?? []
+  const scope = after ?? before
+  const which = !scope || scope === 'Included' ? '' : ` for ${scope}`
+  const on = account ? ` on ${account}` : ''
+  if (period && /week/i.test(period)) {
+    const usage = `This week’s usage${account ? ` of ${account}` : ''}${which}`
+    return { nearly: `${usage} is nearly used up`, used: `${usage} is used up.`, share: `its weekly allowance${which}` }
+  }
+  if (period) {
+    const length = period.replace(' ', '-').replace(/s$/, '')
+    return {
+      nearly: `The ${length} allowance${on}${which} is nearly used up`,
+      used: `${several ? 'Their' : 'Its'} ${period}${which} are used up.`,
+      share: `its ${period}${which}`,
+    }
+  }
+  return { nearly: `The “${name}” allowance${on} is nearly used up`, used: `“${name}” is used up.`, share: `its “${name}” allowance` }
 }
 
-function noteOf(id: GroupId, rows: readonly There[]): string {
+function noteOf(id: GroupId, rows: readonly There[], used: string): string {
   if (id === 'ended') return 'They keep their issues, and what they wrote is kept.'
   if (id === 'asked') return `You opened ${rows.length === 1 ? 'this one' : 'these'} yourself, so Nonlinear can only ask.`
-  if (id === 'out') return usedUp(rows)
-  if (id !== 'resting') return ''
+  if (id !== 'resting' && id !== 'out') return ''
   const [one] = rows
+  if (id === 'out') return used
   const has = rows.length === 1 && one?.now ? holdsOf(one.now.shift).length : 0
   const comes = rows.length > 1 ? 'They keep their issues and come back by themselves.'
     : has === 0 ? 'It comes back by itself.'
       : `It keeps its ${has === 1 ? 'issue' : 'issues'} and comes back by itself.`
-  return `${usedUp(rows)} ${comes}`.trim()
+  return `${used} ${comes}`.trim()
 }
 
 /** The groups, and in each the crew in the order in which it stands. None is empty. */
@@ -93,7 +109,12 @@ export function groupsThere(members: readonly CrewMember[], there: readonly Agen
   }
   return order.flatMap((id) => {
     const its = rows.filter((row) => of(row) === id)
-    return its.length === 0 ? [] : [{ id, title: `${titles[id]}, ${String(its.length)}`, note: noteOf(id, its), rows: its }]
+    if (!its.length) return []
+    const name = its[0]?.now?.used_up
+    const mixed = (id === 'resting' || id === 'out') && its.some(({ now }) => now?.used_up !== name)
+    const used = !mixed && name ? allowanceWords(name, undefined, its.length > 1).used : ''
+    const show = (row: There) => row.now?.used_up ? { ...row, usedUp: allowanceWords(row.now.used_up).used } : row
+    return [{ id, title: `${titles[id]}, ${String(its.length)}`, note: noteOf(id, its, used), rows: mixed ? its.map(show) : its }]
   })
 }
 
@@ -128,7 +149,7 @@ export function whatNow({ member, now }: There, isOnHold: boolean, at: Ms): Now 
   const says = (words: string, color: Color = 'ink', waits: readonly string[] = []): Now => ({ words, color, waits })
   const nothing = (words: string) => says(isOnHold ? 'Paused, takes nothing new' : words)
   if (!now) {
-    const { words, color } = doingNow(member.work, member.crew.on_shift)
+    const { words, color } = doingFor(member)
     return says(words, color)
   }
   const holds = holdsOf(now.shift)

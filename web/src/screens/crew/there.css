@@ -121,7 +121,8 @@
      link. A press on its words is one on the line. */
   .there-give {
     position: absolute;
-    inset: 0 45% 0 calc(24% + 7px);
+    /* Leave the middle of the link clear even with a wide font. */
+    inset: 0 calc(50% + 12px) 0 calc(24% + 7px);
     display: flex;
     align-items: center;
     gap: 9px;
@@ -132,6 +133,7 @@
       overflow-wrap: anywhere;
     }
     .button {
+      flex-shrink: 0;
       pointer-events: auto;
     }
   }

@@ -26,7 +26,7 @@ import { PausedList, type CanPause } from './pause.tsx'
 import { StopMark } from './stop-mark.tsx'
 import { StoppedBar } from './stop-all.tsx'
 import { stepNames } from './talk-numbers.ts'
-import { groupsThere, isPaused, whatNow, whatStopped, type Group, type GroupId, type There } from './there.ts'
+import { allowanceWords, groupsThere, isPaused, whatNow, whatStopped, type Group, type GroupId, type There } from './there.ts'
 import './there.css'
 
 export interface WhoIsThereProps extends CrewPageProps, Pick<CanPause, 'projects' | 'teams'> {
@@ -139,8 +139,6 @@ export function WhoIsThere(props: PageProps) {
                 props.onBringBack(one)
               }}
             />
-            {props.contextSettings}
-            {folders && <FoldersCard {...folders} />}
             {!stopped && talk && talkHref && (
               <section className="there-card there-talk" data-setting="talk" aria-label="Talk between agents">
                 <Icon name="rooms" size={19} color="acc" />
@@ -149,6 +147,8 @@ export function WhoIsThere(props: PageProps) {
                 <Button href={talkHref} label="Change… how much agents talk with each other">Change…</Button>
               </section>
             )}
+            {folders && <FoldersCard {...folders} />}
+            {props.contextSettings}
           </div>
           {selection.toolbar}
         </section>
@@ -220,12 +220,12 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
   const info = left && 'out' in left && left.out.allowance === null
     ? `${maker ?? 'The provider'} says that a limit is reached. It didn’t say which.`
     : left && 'unknown' in left ? 'Plan: Not known'
-      : left && 'nearly' in left ? `${left.nearly.name} is nearly used up` : ''
+      : left && 'nearly' in left ? allowanceWords(left.nearly.name).nearly : row.usedUp
   const giveIssue = (id: string) => props.give ? props.give(id, 'Give it to…') : (
     <Button look="text" off={off} label={`Give it to… somebody else: ${id}`} onPress={() => { props.onGive?.([id], crew.id) }}>Give it to…</Button>
   )
   return (
-    <li ref={place} tabIndex={-1} className="crew-row there-row" data-key={crew.id} data-actions data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selection.has(crew.id) || undefined}>
+    <li ref={place} tabIndex={stopped ? -1 : undefined} className="crew-row there-row" data-key={crew.id} data-actions data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selection.has(crew.id) || undefined}>
       <Leads href={links.agent(crew.id)} className="crew-line there-columns" current={isChosen}>
         <span className="crew-who there-who">
           <Portrait name={crew.name} face={crew.portrait} size={32} silent />
@@ -286,7 +286,7 @@ function Right({ row: { member: { last_heard }, now }, group, said, since }: Rig
   if (since !== null) return <>Since <When at={since} /></>
   const heard = last_heard === null ? null : <small><HeardAt at={last_heard} begins /></small>
   if (group === 'resting') return <><strong>{back || 'Back: Not known'}</strong>{heard}</>
-  if (group === 'out' && typeof shift === 'object' && 'out_of_plan' in shift) return <><strong>Back <When at={shift.out_of_plan.until} form="line" /></strong>{heard}</>
+  if (group === 'out' && typeof shift === 'object' && 'out_of_plan' in shift) return <><strong>Back <When at={shift.out_of_plan.until} form="at" /></strong>{heard}</>
   if (last_heard === null) return 'Not yet'
   return <HeardAt at={last_heard} begins />
 }

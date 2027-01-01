@@ -130,7 +130,7 @@ test('each group has its title and what is so for all in it, and each agent says
   await expect(line(page, 9)).toContainText('Leads the move from the old tracker')
   await expect(line(page, 5)).toContainText('Checking TST-28')
   await expect(line(page, 6)).toContainText(/Has TST-33, half done.*Back at 4:10 PM/)
-  await expect(line(page, 7)).toContainText(/Has TST-34.*Friday, 7:00 PM/)
+  await expect(line(page, 7)).toContainText(/Has TST-34.*Back Friday at 7:00 PM/)
   await expect(line(page, 8)).toContainText('Can take something')
   await row(page, 7).getByRole('button', { name: /^Give it to/ }).click()
   await expect(page.getByText('This would open who gets TST-34')).toBeVisible()
@@ -401,11 +401,11 @@ test.describe('pausing', () => {
 
 test('a plan that is nearly used up: who has what, who could take over, and nothing moves by itself', async ({ page }) => {
   await open(page, 'who', { nearly: '1', free: '1' })
-  const card = page.getByRole('region', { name: 'Codex is nearly used up' })
+  const card = page.getByRole('region', { name: 'This week’s usage of Codex is nearly used up', exact: true })
   await expect(card).toContainText('At this speed it runs out today around 5 PM. It is full again on January 9.')
   await expect(card).toContainText('91% used')
-  await expect(card).toContainText('If Codex runs out first, the issue waits until January 9.')
-  await expect(card).toContainText('Is free, and Claude, account 2 has room: 33% used.')
+  await expect(card).toContainText('If it runs out first, the issue waits until January 9.')
+  await expect(card).toContainText('Is free, and has used 33% of its 5 hours.')
   await card.getByRole('button', { name: 'Give TST-21 to agent-h…' }).click()
   await expect(page.getByText('This would ask before TST-21 goes to somebody else')).toBeVisible()
   await expect(sent(page)).toHaveCount(0)

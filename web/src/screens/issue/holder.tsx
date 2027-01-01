@@ -12,7 +12,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { StartPlace } from '../../wire/StartPlace.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
-import { doingNow } from '../crew/words.ts'
+import { doingFor } from '../crew/words.ts'
 import { FolderPath } from '../said/folder-name.tsx'
 import { EndClaimQuestion } from './end-claim.tsx'
 import { called } from './happened.ts'
@@ -40,9 +40,8 @@ export function crewNowOf(crew: readonly CrewView[], members: readonly CrewMembe
     .map(({ id: number, name, portrait, on_shift }): CrewNow => {
       const its = members?.find((one) => one.crew.id === number)
       const onShift = its?.crew.on_shift ?? on_shift
-      const now = its?.plan?.resting ? (its.plan.out_of_plan ? 'Out of plan' : 'Resting') : its && onShift
-        ? (its.work.waiting_on_you === 0 && its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).words)
-        : onShift ? 'On shift' : 'Not on shift'
+      const doing = its && doingFor(its)
+      const now = doing ? (doing.word === 'On shift' ? 'Free' : doing.words) : onShift ? 'On shift' : 'Not on shift'
       return { name, portrait, onShift, now }
     })
 }
