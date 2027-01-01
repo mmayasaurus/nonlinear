@@ -506,6 +506,16 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     store
         .add_docs_folder(&owner_ctx(), &notes, Some(project), false, false)
         .unwrap();
+    // A save in there asks the Mac's own window first, which isn't here.
+    let saved = "INSERT INTO docs_changes(id, folder_id, device, inode, path, original, replacement, restored)
+                 VALUES(last_insert_rowid(), (SELECT id FROM docs_folders), 1, 2, 'a.md', 'shut', 'open', 0)";
+    store
+        .write(&owner_ctx(), "seed", &saved, |tx| {
+            tx.event("seed", None, Value::Null, Value::Null)?;
+            tx.conn.execute(saved, [])?;
+            Ok(())
+        })
+        .unwrap();
     let look = json!({"v":1,"theme":"fleece","mode":"mac","rows":"roomy","icons":"pencil"});
     store
         .save_look(

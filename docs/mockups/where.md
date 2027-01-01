@@ -545,7 +545,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |
-| `DocsFolderStates` | Folder file actions, password notices, Docs filter, table | `begun` | folders/live.tsx, preview.tsx, home.tsx, docs-table.tsx | New, rename and Trash dialogs, trashed-file preview and table editing are missing. |
+| `DocsFolderStates` | Folder file actions, password notices, Docs filter, table | `begun` | folders/live.tsx, preview.tsx, docs-table.tsx, keys-file.tsx, add-folder.tsx, home.tsx, grid.tsx, file-actions.tsx, write-file.tsx | Mac Trash window trial, Docs home Folders & Filter cards, and table column sort/add/remove & multi-cell copy |
 | `DocsListSmall` | Small-window Pages dropdown button and tree drawer | `begun` | article.tsx, pages.tsx | The Pages drawer still opens from an icon instead of a labeled button. |
 | `WatchBrowser`, `WatchBrowserDark` | Built-in agent browser beside chat with activity log | `not built` | | Entire agent browser pane, tabs, press marker, Take over, and activity strip |
 | `WatchAsks` | Native pane asking before opening a new website | `not built` | | Website permission prompt pane |
@@ -618,7 +618,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PageFootWords` | Word count window | not built | Docs, Stage 7 Task 7 | Selection, reading time and about how many tokens the whole page takes. |
 | `PageFootLong` | Long page | not built | Docs, Stage 7 Task 7 | A one-time hint when agents get headings first. |
 | `PageWrite`, `PageWriteDark`, `PageWriteSmall` | Project page tree and rich block editor | `built` | `/project/:project/pages`, pages.tsx, article.tsx, page-tree.tsx | The edit time opens Versions. The writer links to a profile. This line, Canvases and New canvas are missing in the app. |
-| `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagrams and mockups are missing. |
+| `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagram is under More. Mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
 | `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `page ready` | change-strip.tsx, changed-text.tsx, docs.tsx | Hardcoded `changed: null` in live live.tsx; only shown with gallery data. |
@@ -630,14 +630,14 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PageCheck` | "Is this page still right?" review card | `built` | `/project/:project/pages`, check.tsx, live.tsx | |
 | `PageWrong` | "What is wrong with it?" feedback card | `built` | `/project/:project/pages`, check.tsx, live.tsx | "Make an issue of it…" opens `/new` but always resolves `false`, leaving the draft open instead of clearing it after filing. |
 | `PagePrivate` | Private page banner with Share access bar | `built` | only-me.tsx, article.tsx, share.tsx | No Can suggest choice or sharing with other people. |
-| `DocsFolderAdd`, `DocsFolderAddDark`, `DocsFolderAddSmall` | Add Mac folder with two permission questions | `begun` | `/docs`, add-folder.tsx, folders/live.tsx | Agents can read folders with permission. Writing is missing. |
+| `DocsFolderAdd`, `DocsFolderAddDark`, `DocsFolderAddSmall` | Add Mac folder with two permission questions | `built` | `/docs`, folders/live.tsx, add-folder.tsx, folders.tsx | Folder settings and Mac confirmation use live data. Editing by agents needs its own grant. |
 | `DocsFolder`, `DocsFolderSmall` | Folder tree and file listing table | `built` | `/docs`, folders/live.tsx, folders.tsx, listing.tsx | |
 | `DocsFolderKeys` | Password-file warning sheet before opening | `built` | `/docs`, folders/live.tsx, preview.tsx | |
-| `DocsFolderNote` | Markdown note in folder with properties | `begun` | `/docs`, folders/preview.tsx | Notes show properties and Markdown. Inline editing is missing. |
-| `DocsFolderText`, `DocsFolderTextDark` | Plain-text code file editor with Save | `begun` | `/docs`, folders/live.tsx, preview.tsx | Text files open read-only. No Save or app picker. |
-| `DocsFolderBack` | Nonlinear's folder changes with Put back | `page ready` | way-back.tsx, folders.tsx | Not connected to live app/server. |
-| `DocsFolderGrid` | Table/CSV file grid editor with Save | `begun` | `/docs`, folders/live.tsx, preview.tsx, grid.tsx | Tables open read-only. No Save or app picker. |
-| `DocsFolderOutside` | Note edited outside Nonlinear, without a byline | `page ready` | note.tsx, left-out.tsx, folders.tsx | Not connected to live app/server. |
+| `DocsFolderNote` | Markdown note in folder with properties | `begun` | note.tsx, folders.tsx | The live view uses PageText with Save. The full page sidebar remains in the gallery. |
+| `DocsFolderText`, `DocsFolderTextDark` | Plain-text code file editor with Save | `begun` | text-file.tsx, file-frame.tsx, folders.tsx | Editing and Save use real files. Open in uses the Mac handoff. |
+| `DocsFolderBack` | Nonlinear's folder changes with Put back | `built` | way-back.tsx, folders.tsx | The window previews and restores one version at a time. |
+| `DocsFolderGrid` | Table/CSV file grid editor with Save | `begun` | table-file.tsx, grid.tsx, folders.tsx | Rectangular CSV and TSV files use the grid and Save. Other tables open as text. |
+| `DocsFolderOutside` | Note edited outside showing removed lines | `begun` | note.tsx, left-out.tsx, write-file.tsx | Latest save only. Separate changes can be recovered into a draft. |
 | `DocsFolderAway` | Unmounted disk banner over cached listing | `built` | `/docs`, folders/live.tsx, listing.tsx | |
 | `FindHits`, `FindHitsDark`, `FindHitsSmall` | Split-pane search by words and meaning | `not built` | — | Missing split preview pane with highlighted passage, "Means nearly the same" / "Same words" tags, "By words and by meaning" indicator, and collapsed author hits ("Show them"). |
 | `FindNothing`, `FindNothingDark` | No meaning hit, showing closest word match | `not built` | — | Missing "Nothing fits" view with "Closest by words" card ("Only 1 word matched"). |
@@ -647,7 +647,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `FindingBefore`, `FindingBeforeDark` | Preferences > Finding before model setup | `not built` | — | Entire Preferences > Finding tab and model setup card ("Get it ready" / "Use an engine on this Mac…"). |
 | `FindingReady`, `FindingReadyDark`, `FindingReadySmall` | Preferences > Finding ready with 13 options | `not built` | — | Entire Preferences > Finding ready banner, "Make it all anew", and all 13 Finding options. |
 | `FindingTrouble`, `FindingTroubleDark` | Preferences > Finding when model can't run | `not built` | — | Entire Finding trouble alert ("Try again", "Copy details") and "What works right now" status list. |
-| `FolderFound`, `FolderFoundDark` | Folder settings with "Found by me" switch | `not built` | — | Entire folder settings page ("May agents see it?", "Found by me, too", "May Nonlinear write here?", "Remove from Nonlinear"). |
+| `FolderFound`, `FolderFoundDark` | Folder settings with "Found by me" switch | `not built` | — | Entire folder settings page ("May agents see it?", "Found by me, too", "Nonlinear’s access to this folder", "Remove from Nonlinear"). |
 | `RepoMapSwitch`, `RepoMapSwitchDark` | Repository settings with map and code meaning | `not built` | — | Entire "Finding in this repository" section ("The map", "Code by meaning" with `(i)` tooltip). |
 | `CodeMapBeside`, `CodeMapBesideDark`, `CodeMapBesideSmall` | Code map panel beside issue Code tab | `not built` | `/issue/:issue?view=code`, code.tsx | The Code tab has no map of files, symbols, agents and linked issues. |
 | `CommandCode`, `CommandCodeDark` | Command menu showing code definitions and uses | `not built` | — | Missing "Made in the code" and "Used in the code" groups with file/line jumps and "Show N more places" in `⌘K`. |

@@ -1044,9 +1044,13 @@ impl Show {
         );
         let label = match hit.kind.as_str() {
             "folder_note" => "Note in a shared folder".into(),
-            "code_note" => {
+            "code_note" | "page_note" => {
                 let number = found.map(|f| format!(" {}", f.at.id)).unwrap_or_default();
-                format!("Note{number} on code for {id}, by {by}. The issue is called")
+                if hit.kind == "page_note" {
+                    format!("Note{number} on page {id}, by {by}. The page is called")
+                } else {
+                    format!("Note{number} on code for {id}, by {by}. The issue is called")
+                }
             }
             "chat" => format!("Chat {id}, by {by}"),
             "page" => {
@@ -1080,7 +1084,11 @@ impl Show {
         // Of an issue, a comment and a file that is only the issue's title. A fact begins
         // there.
         let is_file = hit.kind == "file";
-        let is_title = is_file || matches!(hit.kind.as_str(), "issue" | "comment" | "code_note");
+        let is_title = is_file
+            || matches!(
+                hit.kind.as_str(),
+                "issue" | "comment" | "code_note" | "page_note"
+            );
         let by = if is_title { "owner" } else { &hit.by };
         let mut lines = self.said(&label, &hit.title, hit.outside, by);
         let question = hit.kind == "decision" && hit.authors.iter().any(|author| author != &hit.by);

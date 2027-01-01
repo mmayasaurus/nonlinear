@@ -7,7 +7,8 @@ import { Icon } from '../icons/icon.tsx'
 import { Button, IconButton } from './button.tsx'
 import { copyText } from './copy-button.tsx'
 import { AllOff } from './off.tsx'
-import { BlocksAround, ISSUES } from './page/blocks.ts'
+import { Diagram } from './page/diagram.tsx'
+import { BlocksAround, DIAGRAM, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
 import { costOf, endOfPart } from './in-parts.ts'
@@ -1169,6 +1170,7 @@ const components: Components = {
     const text = wordsOf(code).replace(/\n$/, '')
     if (Array.isArray(names)) {
       if (names.includes(`language-${ISSUES}`)) return Issues ? <Issues text={text} /> : <pre>{children}</pre>
+      if (Issues && names.includes(`language-${DIAGRAM}`)) return <Diagram text={text} />
       if (names.some((name) => /^language-(?:mermaid|diagram)$/i.test(name))) return <pre>{children}</pre>
     }
     if (isCopiedAround) return <pre>{children}</pre>

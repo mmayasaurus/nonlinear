@@ -30,6 +30,8 @@ export function plainEntry<E extends { name: string }>(entry: E): E {
 /** What Nonlinear did to a file, and who had it done. */
 export function changeInWords({ by, did }: OutsideChange): string {
   const who = whoIs(by)
+  if (did === 'edited') return `${who} edited it`
+  if (did === 'unconfirmed') return 'Nonlinear couldn’t confirm the save. Check the file before restoring.'
   if (did === 'made') return `${who} made it`
   if (did === 'trashed') return `${who} moved it to your Mac’s Trash`
   if (did === 'put_back') return `${who} restored it`

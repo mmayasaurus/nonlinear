@@ -172,7 +172,7 @@ pub(crate) fn note(
     finding_off(&tx, now, reset)?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
     pause_chats(&tx)?;
-    tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
+    tx.execute("UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE agents OR write_allowed", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
     tx.execute(
@@ -579,7 +579,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         pause_chats(step_tx.conn)?;
         step_tx
             .conn
-            .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
+            .execute("UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE agents OR write_allowed", [])?;
         // The program's conversation can go further than the backup. Keep the list of copies,
         // but never resume one of them. (In `ByHand` with a recorded `Pending`, `note` already
         // cleared these before any post-start work could begin.)

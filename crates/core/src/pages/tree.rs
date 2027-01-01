@@ -30,7 +30,7 @@ pub(crate) fn allowed_projects() -> String {
 
 // Rights sort from none through read to write. The lesser of the two wins.
 // Hiding a parent hides its descendants. Each keeps its own access and trash date.
-pub(super) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
+pub(crate) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
     SELECT p.id,p.access FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
     WHERE p.parent_id IS NULL AND p.trashed_at IS NULL AND j.trashed_at IS NULL AND t.trashed_at IS NULL
     UNION ALL
@@ -101,6 +101,22 @@ fn today(now: i64) -> String {
     days::day_of(now, &TimeZone::system()).map_or_else(String::new, |d| d.to_string())
 }
 
+/// Every use of a page, including its notes, observes its current access and its parents.
+fn with_page<T>(
+    c: &Connection,
+    actor: Actor,
+    id: i64,
+    read: impl FnOnce(&rusqlite::Row) -> Result<T, CoreError>,
+) -> Result<T, CoreError> {
+    let mut statement = c.prepare_cached(&format!("{LIVE} {} AND p.id=?1", lines(false)))?;
+    let mut rows = statement.query(params![id, crew(actor), actor == Actor::Owner])?;
+    read(rows.next()?.ok_or_else(missing)?)
+}
+
+pub(crate) fn for_note(c: &Connection, actor: Actor, id: i64) -> Result<Option<String>, CoreError> {
+    with_page(c, actor, id, |row| Ok(row.get(4)?))
+}
+
 /// Use the same tree and rights as Docs, without recording a read. A caller
 /// with no known team gets only pages that belong to no project.
 pub(crate) fn visit(
@@ -153,9 +169,7 @@ pub(super) fn find(
     now: i64,
     writing: bool,
 ) -> Result<PageLine, CoreError> {
-    let mut statement = c.prepare_cached(&format!("{LIVE} {} AND p.id=?1", lines(false)))?;
-    let mut rows = statement.query(params![id, crew(ctx.actor), ctx.actor == Actor::Owner])?;
-    let page = line(c, rows.next()?.ok_or_else(missing)?, &today(now))?;
+    let page = with_page(c, ctx.actor, id, |row| line(c, row, &today(now)))?;
     if writing
         && ctx.actor != Actor::Owner
         && (page.only_owner_writes || !matches!(ctx.actor, Actor::Crew(_)))

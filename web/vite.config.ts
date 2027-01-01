@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { Plugin, ViteDevServer } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { diagram } from './scripts/diagram.ts'
 import { canvasParts } from './scripts/canvas-parts.ts'
 import { guide } from './scripts/guide/plugin.ts'
 import { FRAME_POLICY, POLICY } from './scripts/policy.ts'
@@ -70,7 +71,7 @@ const frame = (): Plugin => {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), guide(), noteParts(), canvasParts((part) => parts.add(part)), writeParts(), frame()],
+  plugins: [react(), guide(), noteParts(), canvasParts((part) => parts.add(part)), writeParts(), frame(), diagram(noteParts)],
   worker: { plugins: () => [noteParts()] },
   build: {
     // A small file stays a file. Put into the code as text, it would be in no list.

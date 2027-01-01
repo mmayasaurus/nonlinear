@@ -62,7 +62,9 @@ test.describe('adding a folder', () => {
   test('agents start with no access and files stay read-only', async ({ page }) => {
     await open(page, { add: '' })
     await expect(answer(page, 'No')).toBeChecked()
-    await expect(answer(page, 'Read and write')).toHaveCount(0)
+    await expect(answer(page, 'Read only')).toBeChecked()
+    await expect(answer(page, 'Read and write')).not.toBeChecked()
+    await expect(answer(page, 'Agents can read and write')).toBeDisabled()
     await meanwhile(page, 'holds')
     await button(page, 'Add this folder').focus()
     await page.keyboard.press('Enter')
@@ -73,7 +75,11 @@ test.describe('adding a folder', () => {
 
   test('sharing a folder never shares password files', async ({ page }) => {
     await open(page, { add: '' })
-    await answer(page, 'Agents can read').press('Space')
+    await answer(page, 'Read and write').press('Space')
+    await answer(page, 'Agents can read and write').press('Space')
+    await expect(answer(page, 'Agents can read and write')).toBeChecked()
+    await answer(page, 'Read only').press('Space')
+    await expect(answer(page, 'Agents can read Agents')).toBeChecked()
     await expect(page.getByRole('switch', { name: 'Include files that may contain passwords' })).toHaveCount(0)
     await button(page, 'Add this folder').click()
     await expect(sent(page)).toHaveText(['{"add_folder":{"write":false,"agents":"read","agents_see_keys":false,"project":null,"hidden":false}}'])
@@ -92,7 +98,7 @@ test.describe('adding a folder', () => {
 
   test('another folder begins with “no” again', async ({ page }) => {
     await open(page, { add: '' })
-    await answer(page, 'Agents can read').press('Space')
+    await answer(page, 'Agents can read Agents').press('Space')
     await button(page, 'Choose another…').press('Enter')
     await expect(page.getByRole('heading', { name: 'Diary' })).toBeVisible()
     await expect(answer(page, 'No')).toBeChecked()
@@ -104,10 +110,10 @@ test.describe('adding a folder', () => {
 
   test('a no keeps the answers, and says why', async ({ page }) => {
     await open(page, { add: '', fails: '' })
-    await answer(page, 'Agents can read').press('Space')
+    await answer(page, 'Agents can read Agents').press('Space')
     await button(page, 'Add this folder').click()
     await expect(page.getByRole('alert')).toContainText('Couldn’t save the folder settings.')
-    await expect(answer(page, 'Agents can read')).toBeChecked()
+    await expect(answer(page, 'Agents can read Agents')).toBeChecked()
   })
 })
 
@@ -302,7 +308,7 @@ test.describe('looking through a folder', () => {
   test('where Nonlinear only looks, nothing can be written, and it says what to do', async ({ page }) => {
     await open(page, { open: IDEAS, look: '' })
     await enter(page, 'New note')
-    await expect(page.getByRole('tooltip')).toHaveText('Allow Nonlinear to write to this folder in its settings first')
+    await expect(page.getByRole('tooltip')).toHaveText('Choose Read and write in Folder settings first.')
     await enter(page, 'Ideas for the phone')
     await expect(page.getByRole('textbox', { name: 'Page name' })).toHaveCount(0)
     await expect(page.locator('.docs-page-facts')).toContainText('Read only')
@@ -1184,7 +1190,7 @@ test.describe('a table', () => {
 
   for (const [when, goes, why, comes] of [
     ['while Nonlinear doesn’t answer', 'away', 'Unavailable while Nonlinear isn’t responding', 'back'],
-    ['when Nonlinear may only look', 'only-look', 'Allow Nonlinear to write to this folder in its settings first', 'may-write'],
+    ['when Nonlinear may only look', 'only-look', 'Choose Read and write in Folder settings first.', 'may-write'],
   ] as const) {
     test(`an open cell turns read-only ${when}, keeps what was typed, and can be copied`, async ({ page }) => {
       await open(page, { open: COSTS })

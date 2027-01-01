@@ -1,4 +1,8 @@
-//! Saved choices, never the files in a folder. Ask the disk outside the transaction.
+//! Saved choices. Ask the disk outside the transaction.
+mod writing;
+pub(crate) use writing::Grant;
+
+pub const TEXT: u64 = 1024 * 1024;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -9,6 +13,14 @@ use serde_json::{Value, json};
 
 use crate::{Actor, CoreError, Ctx, Store, Tx, code::Fenced, home, pages::allowed_projects};
 
+/// Displaced files are private recovery copies, even with hidden files shown.
+pub fn inside(path: &str) -> bool {
+    crate::code::inside(path)
+        && !path
+            .split('/')
+            .any(|part| name_key(part).starts_with(".NONLINEAR-"))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocsFolder {
     pub id: i64,
@@ -16,10 +28,21 @@ pub struct DocsFolder {
     pub path: String,
     pub project: Option<i64>,
     pub agents: bool,
+    pub agent_write: bool,
+    pub write: bool,
     pub hidden: bool,
     pub revision: i64,
     identity: (u64, u64),
     volume: Option<String>,
+}
+
+#[derive(Default)]
+pub struct DocsSettings {
+    pub project: Option<i64>,
+    pub agents: bool,
+    pub agent_write: bool,
+    pub hidden: bool,
+    pub write: bool,
 }
 
 impl DocsFolder {
@@ -194,6 +217,8 @@ impl Store {
                 path: path.into(),
                 project: None,
                 agents: false,
+                agent_write: false,
+                write: false,
                 hidden: false,
                 revision: 0,
                 identity: home::number(&info),
@@ -217,7 +242,7 @@ impl Store {
         };
         self.read(|c| {
             let mut all = c.prepare(&format!(
-                "SELECT id, name, path, project_id, agents, hidden, device, inode, volume, revision
+                "SELECT id, name, path, project_id, agents, hidden, device, inode, volume, revision, write_allowed, agents=2
                  FROM docs_folders
                  WHERE trashed_at IS NULL AND (?1 OR agents)
                    AND (project_id IS NULL OR project_id IN ({}))
@@ -231,9 +256,11 @@ impl Store {
                     path: r.get(2)?,
                     project: r.get(3)?,
                     agents: r.get(4)?,
+                    agent_write: r.get(11)?,
                     hidden: r.get(5)?,
                     volume: r.get(8)?,
                     revision: r.get(9)?,
+                    write: r.get(10)?,
                     identity: (r.get::<_, i64>(6)? as u64, r.get::<_, i64>(7)? as u64),
                 })
             })?;
@@ -250,19 +277,48 @@ impl Store {
         hidden: bool,
     ) -> Result<i64, CoreError> {
         let choice = (folder.id, &folder.path, project, agents, hidden);
-        self.save_docs_folder(ctx, folder, (project, agents, hidden), false, &choice)
+        self.save_docs_folder(
+            ctx,
+            folder,
+            DocsSettings {
+                project,
+                agents,
+                hidden,
+                ..Default::default()
+            },
+            false,
+            &choice,
+        )
     }
 
     pub fn save_docs_folder(
         &self,
         ctx: &Ctx,
         folder: &DocsFolder,
-        settings: (Option<i64>, bool, bool),
+        settings: DocsSettings,
         replacing: bool,
         input: &impl Serialize,
     ) -> Result<i64, CoreError> {
-        let (project, agents, hidden) = settings;
-        if replacing || folder.id == 0 || folder.increases_access(project, agents, hidden) {
+        let DocsSettings {
+            project,
+            agents,
+            agent_write,
+            hidden,
+            write,
+        } = settings;
+        if agent_write && !(agents && write) {
+            return Err(CoreError::Invalid(
+                "In Folder settings, choose Read and write for Nonlinear first.".into(),
+            ));
+        }
+        // Existing grants are 0 or 1. Only an explicit grant stores 2.
+        let access = i64::from(agents) + i64::from(agent_write);
+        if (write && !folder.write)
+            || (agent_write && !folder.agent_write)
+            || replacing
+            || folder.id == 0
+            || folder.increases_access(project, agents, hidden)
+        {
             let choice = folder.clone();
             if crate::ask_disk(Path::new(&folder.path), move || choice.open().is_ok()) != Some(true)
             {
@@ -292,9 +348,9 @@ impl Store {
                 check_place(c, 0, &folder.path, &folder.name)?;
                 let (device, inode) = folder.identity;
                 c.execute(
-                    "INSERT INTO docs_folders(name,path,device,inode,project_id,agents,hidden,volume)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-                    params![folder.name, folder.path, device as i64, inode as i64, project, agents, hidden, folder.volume],
+                    "INSERT INTO docs_folders(name,path,device,inode,project_id,agents,hidden,volume,write_allowed)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![folder.name, folder.path, device as i64, inode as i64, project, access, hidden, folder.volume, write],
                 )?;
                 (c.last_insert_rowid(), Value::Null)
             } else {
@@ -305,10 +361,10 @@ impl Store {
                 let (device, inode) = folder.identity;
                 let changed = c.execute(
                     "UPDATE docs_folders SET project_id=?2, agents=?3, hidden=?4,
-                     path=?5, device=?6, inode=?7, volume=?8, revision=revision+1
+                     path=?5, device=?6, inode=?7, volume=?8, write_allowed=?11, revision=revision+1
                      WHERE id=?1 AND trashed_at IS NULL AND revision=?9 AND agents=?10",
-                    params![folder.id, project, agents, hidden, folder.path, device as i64,
-                            inode as i64, folder.volume, folder.revision, folder.agents],
+                    params![folder.id, project, access, hidden, folder.path, device as i64,
+                            inode as i64, folder.volume, folder.revision, i64::from(folder.agents) + i64::from(folder.agent_write), write],
                 )?;
                 if changed != 1 {
                     return Err(CoreError::Invalid("This folder changed. Open its settings again.".into()));
@@ -319,6 +375,11 @@ impl Store {
             };
             let kind = if adding { "docs_folder.add" } else { "docs_folder.change" };
             tx.event(kind, None, before, json!({"docs_folder":id,"project":project,"agents":agents,"hidden":hidden}))?;
+            if folder.write != write || folder.agent_write != agent_write {
+                tx.event("docs_folder.permission", None,
+                    json!({"docs_folder":id,"write":folder.write,"agent_write":folder.agent_write}),
+                    json!({"docs_folder":id,"write":write,"agent_write":agent_write}))?;
+            }
             Ok(id)
         })
     }

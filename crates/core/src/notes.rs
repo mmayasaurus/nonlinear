@@ -29,6 +29,7 @@ pub(crate) enum Place {
     Canvas(Box<canvas::Canvas>),
     /// On lines of the code of this issue.
     Code(crate::issues::Found),
+    Page(i64),
 }
 
 impl Place {
@@ -39,6 +40,11 @@ impl Place {
                 crate::access::in_team_or_holds(conn, id, issue)
             }
             (Place::Code(_), _) => Ok(true),
+            (Place::Page(id), _) => match crate::pages::for_note(conn, actor, *id) {
+                Ok(_) => Ok(true),
+                Err(CoreError::NotFound(_)) => Ok(false),
+                Err(error) => Err(error),
+            },
         }
     }
 
@@ -46,6 +52,7 @@ impl Place {
         match self {
             Place::Canvas(canvas) => canvas.issue,
             Place::Code(issue) => Some(issue.id),
+            Place::Page(_) => None,
         }
     }
 
@@ -53,6 +60,8 @@ impl Place {
     pub(crate) fn outside(&self, conn: &Connection) -> Result<bool, CoreError> {
         Ok(match self {
             Place::Canvas(canvas) => canvas.row.outside,
+            // A passage may have been copied from another program.
+            Place::Page(_) => true,
             Place::Code(issue) => conn
                 .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
                 .query_row([issue.id], |r| r.get(0))?,
@@ -63,6 +72,9 @@ impl Place {
     fn event(&self, mut about: Value) -> Value {
         if let Place::Canvas(canvas) = self {
             about["canvas"] = json!(canvas.row.id);
+        }
+        if let Place::Page(page) = self {
+            about["page"] = json!(page);
         }
         about
     }
@@ -155,6 +167,7 @@ pub(crate) fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Pla
     match kind.as_str() {
         "canvas" => Ok(Place::Canvas(Box::new(canvas::get(conn, actor, at)?))),
         "lines" => code_of(conn, actor, at),
+        "page" => crate::pages::for_note(conn, actor, at).map(|_| Place::Page(at)),
         _ => Err(missing()),
     }
 }
@@ -192,15 +205,31 @@ pub(crate) fn add_for(
     body: &str,
     who: Option<&str>,
 ) -> Result<i64, CoreError> {
+    add_pinned(tx, Some(place), pin, body, who)
+}
+
+fn add_pinned(
+    tx: &Tx,
+    canvas: Option<&canvas::Canvas>,
+    pin: &PinnedTo,
+    body: &str,
+    who: Option<&str>,
+) -> Result<i64, CoreError> {
     words(body)?;
-    let canvas = place.row.id;
+    let (kind, target) = match (canvas, pin) {
+        (Some(place), PinnedTo::Canvas { .. }) => ("canvas", place.row.id),
+        (None, PinnedTo::Page { page, .. }) => ("page", *page),
+        _ => return Err(missing()),
+    };
+    let issue = canvas.and_then(|c| c.issue);
     tx.conn.execute(
         "INSERT INTO notes(issue_id,project_id,pin_kind,pin_ref,pin,body,author,for_who,state,at)
-        VALUES(?1,?2,'canvas',?3,?4,?5,?6,?7,'open',?8)",
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'open',?9)",
         params![
-            place.issue,
-            place.project.filter(|_| place.issue.is_none()),
-            canvas,
+            issue,
+            canvas.and_then(|c| c.project).filter(|_| issue.is_none()),
+            kind,
+            target,
             serde_json::to_string(pin)?,
             body,
             tx.ctx.actor.author()?,
@@ -212,11 +241,28 @@ pub(crate) fn add_for(
     crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Note(id), body)?;
     tx.event(
         "note.add",
-        place.issue,
+        issue,
         Value::Null,
-        json!({"note":id,"canvas":canvas}),
+        json!({"note":id,(kind):target}),
     )?;
+    if kind == "page" && who == Some("owner") {
+        tell_page_note(tx, target)?;
+    }
     Ok(id)
+}
+
+fn tell_page_note(tx: &Tx, page: i64) -> Result<(), CoreError> {
+    let project: Option<i64> =
+        tx.conn
+            .query_row("SELECT project_id FROM pages WHERE id=?1", [page], |r| {
+                r.get(0)
+            })?;
+    let about = crate::inbox::About::default();
+    crate::inbox::tell(
+        tx,
+        nonlinear_wire::InboxKind::PageNote,
+        project.map_or(about, |id| about.project(id)),
+    )
 }
 
 /// What stands in `pin` for a note on code. The issue is the row's own, because its ID can change.
@@ -415,6 +461,30 @@ impl Store {
         self.write_naming(ctx, "add_note", &new, &hashes, |tx| {
             let author = ctx.actor.author()?;
             let mut pin = new.pin.clone();
+            if let PinnedTo::Page {
+                page,
+                version,
+                from,
+                to,
+                quote,
+                seen,
+            } = &mut pin
+            {
+                let page = *page;
+                let owner = crate::pages::for_note(tx.conn, ctx.actor, page)?;
+                if !hashes.is_empty() {
+                    return Err(CoreError::Invalid(
+                        "Add the picture to the page, then write your note.".into(),
+                    ));
+                }
+                let text = crate::pages::note_text(tx.conn, page, Some(*version))?;
+                *quote = code::quote(&text, *from, *to)?;
+                *seen = None;
+                let place = Place::Page(page);
+                let who = recipient(tx.conn, &place, new.for_who.as_deref(), owner, &author)?
+                    .or_else(|| (author != "owner").then(|| "owner".to_owned()));
+                return add_pinned(tx, None, &pin, &new.body, who.as_deref());
+            }
             let PinnedTo::Canvas { canvas, spot } = &mut pin else {
                 return Err(CoreError::Invalid(
                     "Specify the file and line numbers for this note.".into(),
@@ -448,12 +518,31 @@ impl Store {
     /// The lines of a note on code are those of the day it was written. Only whoever may read the disk
     /// can say where they are now.
     pub fn notes(&self, actor: Actor, of: NotesOf) -> Result<Vec<NoteView>, CoreError> {
+        Ok(self.notes_part(actor, of)?.lines)
+    }
+
+    pub fn notes_part(
+        &self,
+        actor: Actor,
+        of: NotesOf,
+    ) -> Result<nonlinear_wire::NotesPart, CoreError> {
         self.read(|conn| {
             let mut canvas = None;
+            let mut page = None;
             let mut issue = None;
             let mut who = None;
+            let mut part = None;
             match of {
+                NotesOf::PagePart { page: id, before, limit, selected } => {
+                    crate::pages::for_note(conn, actor, id)?;
+                    page = Some(id);
+                    part = Some((before, limit, selected));
+                }
                 NotesOf::All => (),
+                NotesOf::Page(id) => {
+                    crate::pages::for_note(conn, actor, id)?;
+                    page = Some(id);
+                }
                 NotesOf::Canvas(id) => {
                     canvas::get(conn, actor, id)?;
                     canvas = Some(id);
@@ -463,9 +552,11 @@ impl Store {
             }
             let mut stmt = conn.prepare(
                 "SELECT id,pin,state,body,author,at,for_who,picture,plain FROM notes WHERE trashed_at IS NULL
-                AND (?1 IS NULL OR (pin_kind='canvas' AND pin_ref=?1)) AND (?2 IS NULL OR issue_id=?2) AND (?3 IS NULL OR for_who=?3) ORDER BY id",
+                AND (?1 IS NULL OR (pin_kind='canvas' AND pin_ref=?1)) AND (?2 IS NULL OR issue_id=?2) AND (?3 IS NULL OR for_who=?3)
+                AND (?4 IS NULL OR (pin_kind='page' AND pin_ref=?4)) ORDER BY id",
             )?;
-            let mut rows = stmt.query(params![canvas, issue, who])?;
+            let mut rows = stmt.query(params![canvas, issue, who, page])?;
+            let mut texts = std::collections::HashMap::new();
             let mut result = Vec::new();
             while let Some(r) = rows.next()? {
                 let id = r.get(0)?;
@@ -476,7 +567,24 @@ impl Store {
                 };
                 let outside = place.outside(conn)?;
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
+                let mut now = None;
                 let (found, to_fill, part_by, versions) = match &mut pin {
+                    PinnedTo::Page { page, from, to, quote, seen, .. } => {
+                        use std::collections::hash_map::Entry;
+                        let text = match texts.entry(*page) {
+                            Entry::Occupied(known) => known.into_mut(),
+                            Entry::Vacant(new) => new.insert(crate::pages::note_text(conn, *page, None)?),
+                        };
+                        let (at, found) = code::find_lines(quote, seen.as_ref(), text, *from);
+                        if let Some((first, last)) = at {
+                            *from = first;
+                            *to = last;
+                            if found == nonlinear_wire::Found::Guess {
+                                now = code::quote(text, first, last).ok();
+                            }
+                        }
+                        (found, vec![], None, None)
+                    }
                     PinnedTo::Canvas { canvas, spot } => {
                         // First: what is found again below names the HTML of today.
                         let versions = canvas::versions(conn, *canvas, spot)?;
@@ -502,7 +610,7 @@ impl Store {
                 };
                 let mut note = NoteView {
                     outside,
-                    now: None,
+                    now,
                     part_by,
                     id,
                     pin,
@@ -543,7 +651,36 @@ impl Store {
                 }
                 result.push(note);
             }
-            Ok(result)
+            let total = result.len();
+            let mut needed = 0;
+            let mut through = 0;
+            let mut attention = Vec::new();
+            let mut more = false;
+            if let Some((before, limit, selected)) = part {
+                // A reply or a moved passage can change priority between two
+                // requests. Keep the cursor independent of that priority.
+                let needs = |n: &NoteView| n.state != NoteState::Settled
+                    && (n.state == NoteState::Did || n.found != nonlinear_wire::Found::Sure
+                        || n.for_who.as_deref() == Some("owner")
+                        || n.replies.last().is_some_and(|r| r.author != "owner"));
+                result.sort_by_key(|n| (Some(n.id) != selected, std::cmp::Reverse(n.id)));
+                for (index, note) in result.iter().enumerate() {
+                    if needs(note) {
+                        needed += 1;
+                        through = index + 1;
+                    }
+                }
+                if let Some(id) = before {
+                    let at = result.iter().position(|n| n.id == id).ok_or_else(|| {
+                        CoreError::Invalid(format!("Note {id} is no longer on this page. Open the page again."))
+                    })?;
+                    result.drain(..=at);
+                }
+                more = result.len() > limit as usize;
+                result.truncate(limit as usize);
+                attention.extend(result.iter().filter(|n| needs(n)).map(|n| n.id));
+            }
+            Ok(nonlinear_wire::NotesPart { total, needed, through, attention, more, lines: result })
         })
     }
 
@@ -563,6 +700,10 @@ impl Store {
                     Place::Canvas(canvas) if reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= canvas.row.change) => (),
                     Place::Canvas(_) => return Err(CoreError::Invalid("Use a change number from this canvas.".into())),
                     Place::Code(_) => return Err(CoreError::Invalid("Only canvas notes use change numbers. Send your reply without one.".into())),
+                    Place::Page(page) => {
+                        let number = reference.parse::<u32>().map_err(|_| CoreError::Invalid("Use a version number from this page.".into()))?;
+                        crate::pages::note_text(tx.conn, *page, Some(number))?;
+                    }
                 }
             }
             tx.conn.execute(
@@ -573,6 +714,12 @@ impl Store {
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
             crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
             tx.event("note.answer", place.issue(), Value::Null, place.event(json!({"note":note,"reply":id})))?;
+            if let Place::Page(page) = place && tx.conn.prepare_cached(
+                "SELECT 1 FROM notes WHERE id=?1 AND (author='owner' OR for_who='owner'
+                    OR EXISTS(SELECT 1 FROM note_replies WHERE note_id=?1 AND author='owner'))"
+            )?.exists([note])? {
+                tell_page_note(tx, page)?;
+            }
             Ok(id)
         })
     }
@@ -615,6 +762,7 @@ impl Store {
             let at = crate::store::newest_event(conn)?;
             let mut news = CanvasNews {
                 at,
+                page: None,
                 canvas: None,
                 note: None,
                 change: None,
@@ -626,6 +774,7 @@ impl Store {
                 news.note = Some(first.note);
                 match first.on {
                     On::Canvas(id) => news.canvas = Some(id),
+                    On::Page(id) => news.page = Some(id),
                     On::Lines(spot) => news.issue = Some(spot.issue),
                 }
                 return Ok(news);
@@ -645,6 +794,12 @@ impl Store {
                 let Some(id) = r.get(1)? else {
                     let note = r.get(2)?;
                     match place_of(conn, actor, note) {
+                        Ok(Place::Page(page)) if concerns(conn, actor, note)? => {
+                            news.at = r.get(0)?;
+                            news.note = Some(note);
+                            news.page = Some(page);
+                            break;
+                        }
                         Ok(Place::Code(issue)) if concerns(conn, actor, note)? => {
                             news.at = r.get(0)?;
                             news.note = Some(note);
@@ -683,6 +838,7 @@ pub(crate) struct Due {
 pub(crate) enum On {
     Canvas(i64),
     Lines(Box<CodeSpot>),
+    Page(i64),
 }
 
 /// Whom a note on code is for besides its author: whoever works on the issue now, and whoever it was
@@ -725,12 +881,13 @@ pub(crate) fn waiting(
         let note = r.get(0)?;
         let on = match place_of(conn, Actor::Crew(crew), note) {
             Ok(Place::Canvas(canvas)) => On::Canvas(canvas.row.id),
+            Ok(Place::Page(page)) => On::Page(page),
             Ok(Place::Code(issue)) => match serde_json::from_str(&r.get::<_, String>(2)?)? {
                 PinnedTo::Lines(spot) => On::Lines(Box::new(CodeSpot {
                     issue: issue.name,
                     ..spot
                 })),
-                PinnedTo::Canvas { .. } => continue,
+                PinnedTo::Canvas { .. } | PinnedTo::Page { .. } => continue,
             },
             Err(CoreError::NotFound(_)) => continue,
             Err(err) => return Err(err),

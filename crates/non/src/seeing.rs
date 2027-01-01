@@ -198,7 +198,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
 fn asked_by(show: &Show, notes: Vec<NoteView>, thing: u32, named: Option<i64>) -> Option<NoteView> {
     let is_on = |note: &NoteView| match &note.pin {
         PinnedTo::Canvas { spot, .. } => spot.on.iter().any(|on| on.thing == thing),
-        PinnedTo::Lines(_) => false,
+        PinnedTo::Lines(_) | PinnedTo::Page { .. } => false,
     };
     let for_me = |note: &NoteView| note.for_who.as_deref().is_some_and(|who| show.is_me(who));
     notes.into_iter().rev().find(|note| match named {
@@ -415,7 +415,7 @@ impl Ready {
             .map_err(|error| crate::words::failed_for(&non, error, command))?;
         let change = match &note.pin {
             PinnedTo::Canvas { spot, .. } => spot.change,
-            PinnedTo::Lines(_) => 0,
+            PinnedTo::Lines(_) | PinnedTo::Page { .. } => 0,
         };
         let mut done = Done {
             ok: json!({ "canvas": canvas, "note": id, "change": change }),

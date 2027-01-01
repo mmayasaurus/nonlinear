@@ -68,7 +68,11 @@ pub struct DocsPlace {
     pub name: String,
     pub project: Option<i64>,
     pub agents: bool,
+    #[serde(default)]
+    pub agent_write: bool,
     pub hidden: bool,
+    #[serde(default)]
+    pub write: bool,
     pub path: Option<String>,
 }
 
@@ -116,6 +120,9 @@ pub enum DocsRead {
         media: Option<String>,
         stamp: String,
         links: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        recovery: Option<DocsRecovery>,
     },
     /// Name, date for the listing and stamp for the open file.
     Times(Vec<(String, Ms, String)>),
@@ -123,4 +130,91 @@ pub enum DocsRead {
     Different,
     Away,
     Protected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DocsEdit {
+    Text {
+        path: String,
+        base: String,
+        text: String,
+    },
+    Restore {
+        change: i64,
+    },
+    /// Only for a text edit, after reviewing a saved version in the window.
+    /// Without a current text this can only recreate a missing file.
+    RestoreOver {
+        change: i64,
+        version: DocsVersion,
+        current: Option<String>,
+    },
+    Create {
+        path: String,
+    },
+    /// Only at a vacant name. Keep line endings from the last open file.
+    Recreate {
+        path: String,
+        base: String,
+        text: String,
+    },
+    Rename {
+        path: String,
+        base: String,
+        to: String,
+    },
+    Trash {
+        path: String,
+        base: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum DocsVersion {
+    Before,
+    After,
+    /// Bytes read from a program that still had the old file open.
+    Outside(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum DocsAction {
+    Edit,
+    Create,
+    Rename { to: String },
+    Trash,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DocsChange {
+    pub by: String,
+    pub id: i64,
+    pub path: String,
+    pub at: Ms,
+    pub action: DocsAction,
+    pub restored: bool,
+    pub confirmed: bool,
+    // Only returned when the owner previews this particular change.
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub outside: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub oversized_copy: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DocsRecovery {
+    pub change: i64,
+    pub through_old_file: bool,
+    // Present only when the outside edit and ours can be combined.
+    pub draft: Option<String>,
 }
