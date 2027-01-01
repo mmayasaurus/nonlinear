@@ -172,8 +172,9 @@ impl<'a> GitHub<'a> {
         const VERIFY: &str = r#"
         query Verify($owner:String!, $name:String!, $number:Int!) {
           repository(owner:$owner, name:$name) {
-            databaseId
+            databaseId defaultBranchRef { name }
             pullRequest(number:$number) {
+              title body stack { baseRefName }
               number state isDraft mergeable mergeStateStatus isInMergeQueue
               reviewDecision
               latestOpinionatedReviews(first:20) { totalCount nodes { state } }
@@ -202,7 +203,14 @@ impl<'a> GitHub<'a> {
         let repo = &value["data"]["repository"];
         let current = &repo["pullRequest"];
         let status = nonlinear_wire::pull_facts::facts(current, &merge.commit).status(false, 0);
-        Ok(status.total == merge.checks
+        let (Some(title), Some(body)) = (current["title"].as_str(), current["body"].as_str())
+        else {
+            return Ok(false);
+        };
+        Ok(nonlinear_wire::text_mark(title, body) == merge.text_mark
+            && current.get("stack") == Some(&Value::Null)
+            && repo["defaultBranchRef"]["name"] == base
+            && status.total == merge.checks
             && (status.verdict == nonlinear_wire::PullVerdict::Clean
                 || (merge.checks == 0 && status.only_missing_checks()))
             && repo["databaseId"] == merge.github_id
@@ -226,6 +234,7 @@ impl<'a> GitHub<'a> {
         Ok(pull["merged"] == true
             && pull["number"] == allowed.number
             && pull["base"]["repo"]["id"] == allowed.github_id
+            && pull["base"]["ref"] == allowed.default_branch
             && pull["head"]["sha"] == allowed.commit)
     }
 }
@@ -284,7 +293,9 @@ fn api(
     let (success, out) = run(&args, input.map(|(_, body)| body), wait)?;
     GhOutput::read(&out)
         .filter(|answer| success || answer.status >= 400)
-        .ok_or_else(|| Failed::new(UNREADABLE))
+        .ok_or_else(|| Failed::new(if success { UNREADABLE } else {
+            "gh couldn’t complete the request. Check your connection, sign-in and repository access before trying again."
+        }))
 }
 
 /// As in the server, never interrupt gh while it may be renewing the sign-in.
@@ -314,6 +325,11 @@ fn run(args: &[&str], input: Option<&str>, wait: Duration) -> Result<(bool, Vec<
     let status = within(wait, move || gh.status())
         .ok_or_else(|| Failed::new(UNREADABLE))?
         .map_err(|_| Failed::new(NO_GH))?;
+    if status.code() == Some(2) {
+        return Err(Failed::new(
+            "gh canceled the request. Check GitHub before trying again.",
+        ));
+    }
     if status.code() == Some(4) {
         return Err(Failed::new("Sign in to GitHub with gh before continuing."));
     }

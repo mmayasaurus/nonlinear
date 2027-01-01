@@ -30,6 +30,7 @@ pub(crate) struct Heard {
 pub(crate) struct Look {
     // Until the owner links a pull request its words stay out of the database.
     pub title: String,
+    text_mark: [u8; 32],
     pub branch: String,
     pub files: Option<Vec<String>>,
     commit: String,
@@ -159,6 +160,7 @@ impl Store {
                 key,
                 Look {
                     title: crate::pulls::clean(&pull.title),
+                    text_mark: nonlinear_wire::text_mark(&pull.title, &pull.body),
                     branch: crate::pulls::clean(&pull.branch),
                     files: pull.work.files.clone(),
                     commit: pull.commit.clone(),
@@ -242,16 +244,16 @@ impl Look {
 }
 
 impl Store {
-    pub(crate) fn clean_check_count(
+    pub(crate) fn checked_head(
         &self,
         github: i64,
         number: u32,
         commit: &str,
         no_checks: bool,
-    ) -> Option<u32> {
+    ) -> Option<(u32, [u8; 32])> {
         let looks = self.pull_looks();
         let look = looks.get(github, number, commit, PullState::Open)?;
         let status = look.for_team(self.now(), self.elapsed().1, no_checks);
-        (status.verdict == PullVerdict::Clean).then_some(status.total)
+        (status.verdict == PullVerdict::Clean).then_some((status.total, look.text_mark))
     }
 }

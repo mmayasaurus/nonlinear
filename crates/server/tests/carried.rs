@@ -4276,7 +4276,10 @@ async fn what_is_linked_to_github() {
     let work: nonlinear_wire::GitWork = ask(
         &s,
         &window,
-        Op::Window(WindowOp::GitWork { team: "TST".into() }),
+        Op::Window(WindowOp::GitWork {
+            team: "TST".into(),
+            page: None,
+        }),
     )
     .await;
     assert!(work.repos.is_empty());

@@ -83,28 +83,41 @@ pub(crate) fn merge(
 fn send(gh: &GitHub<'_>, allowed: &MergeView) -> Result<MergeSays, Failed> {
     let until = Instant::now() + WAIT;
     let number = allowed.number;
-    let mut result = gh.ask(allowed, WAIT);
+    let result = gh.ask(allowed, WAIT);
+    let conflict = result.as_ref().is_ok_and(|answer| answer.status == 409);
+    let mut answer = result
+        .ok()
+        .and_then(|one| read_answer(one.status, &one.body).ok());
+    // Only a 409 with a request ID refers to a merge already under way.
+    // It needn't be for our commit. A plain refusal still says what went wrong.
+    let another = conflict && matches!(answer, Some(MergeSays::Waits { .. }));
     loop {
-        let answer =
-            result.and_then(|answer| read_answer(answer.status, &answer.body).map_err(Failed::new));
         match answer {
-            Ok(MergeSays::Waits { uuid }) => {
+            Some(MergeSays::Waits { uuid }) => {
                 if Instant::now() + BETWEEN >= until {
                     return Ok(MergeSays::Waits { uuid });
                 }
                 let id = uuid::Uuid::parse_str(&uuid)
                     .map_err(|_| Failed::new("GitHub didn’t identify the merge request."))?;
                 thread::sleep(BETWEEN);
-                result = gh.poll(number, &id, until.saturating_duration_since(Instant::now()));
+                // An error reading the status isn't a refusal of the original write.
+                answer = gh
+                    .poll(number, &id, until.saturating_duration_since(Instant::now()))
+                    .ok()
+                    .filter(|one| one.status < 400)
+                    .and_then(|one| read_answer(one.status, &one.body).ok());
             }
+            Some(done) if !another => return Ok(done),
             // If the answer was lost, never submit a second merge automatically.
-            Err(why) if Instant::now() < until => {
-                return match gh.merged(allowed, until.saturating_duration_since(Instant::now())) {
-                    Ok(true) => Ok(MergeSays::Merged),
-                    _ => Err(why),
-                };
+            _ => {
+                let left = until.saturating_duration_since(Instant::now());
+                if !left.is_zero() && matches!(gh.merged(allowed, left), Ok(true)) {
+                    return Ok(MergeSays::Merged);
+                }
+                return Err(Failed::new(format!(
+                    "Nonlinear couldn’t confirm whether pull request {number} merged. Check it on GitHub before trying again."
+                )));
             }
-            other => return other,
         }
     }
 }

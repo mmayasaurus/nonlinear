@@ -612,7 +612,7 @@ pub(crate) async fn answer(
         }
 
         WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
-        WindowOp::GitWork {team} => at_the_store(app,move |app|value(app.store.git_work(&team))).await,
+        WindowOp::GitWork {team,page} => at_the_store(app,move |app|value(app.store.git_work_page(&team, page.as_ref()))).await,
         WindowOp::SharedWork {issue} => at_the_store(app,move |app|value(app.store.shared_work(&issue))).await,
         WindowOp::WhereItWouldStart {issue} => {
             if app.is_only_looked_at() || app.is_practice() {return Ok(Value::Null)}

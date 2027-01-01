@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
-    GitWork, MergeHow, MergeRules, MergeView, MergeWho, PullChoice, RepoView, StartPlace, WorkRepo,
+    GitPage, GitWork, MergeHow, MergeRules, MergeView, MergeWho, PullChoice, RepoView, StartPlace,
+    WorkRepo,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -61,6 +62,22 @@ pub(crate) fn approval_key(p: &str) -> String {
           AND {p}.into_default AND NOT {p}.stacked AND r.default_branch<>''
           AND {p}.commit_id<>'' HAVING count(*)>0)"
     )
+}
+
+pub(crate) fn approval_mark(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    nonlinear_wire::hex(&Sha256::digest(key))
+}
+
+fn observed_target(target: Option<String>, observed: &str) -> Result<String, CoreError> {
+    target
+        .filter(|key| approval_mark(key) == observed)
+        .ok_or_else(|| {
+            CoreError::Invalid(
+                "The pull request or its linked issues changed. Check them before deciding again."
+                    .into(),
+            )
+        })
 }
 
 pub(crate) fn approved(p: &str) -> String {
@@ -248,42 +265,103 @@ pub(crate) fn claimed_place(
 
 impl Store {
     pub fn git_work(&self, team: &str) -> Result<GitWork, CoreError> {
+        self.git_work_page(team, None)
+    }
+
+    pub fn git_work_page(&self, team: &str, page: Option<&GitPage>) -> Result<GitWork, CoreError> {
         self.read(|conn| {
             let team = team_id(conn, team)?;
             let mut result = GitWork {
                 rules: rules(conn, team)?,
                 repos: vec![],
                 pulls: vec![],
+                links: vec![],
+                total: 0,
             };
+            if let Some(page) = page {
+                let issue = find_issue(conn, &page.issue)?;
+                if issue.team != team {
+                    return Err(changed());
+                }
+                let limit = page.limit.clamp(1, 1000);
+                let search = page.search.trim();
+                if let Some((pull, mark)) = &page.preview {
+                    let target = conn
+                        .query_row(
+                            &format!(
+                                "SELECT {} FROM pull_requests p WHERE p.id=?1",
+                                approval_key("p")
+                            ),
+                            [pull],
+                            |r| r.get::<_, Option<String>>(0),
+                        )
+                        .optional()?
+                        .flatten();
+                    let key = observed_target(target, mark)?;
+                    // Read the very links covered by the mark, including how each is linked.
+                    let links = "FROM json_each(?1, '$[3]') link
+                        JOIN issues i ON i.id=(link.value ->> 0) JOIN teams t ON t.id=i.team_id
+                        WHERE instr(lower(t.prefix || '-' || i.number), lower(?2))>0";
+                    result.total = conn
+                        .prepare_cached(&format!("SELECT count(*) {links}"))?
+                        .query_row(params![key, search], |r| r.get(0))?;
+                    let mut q = conn.prepare_cached(&format!(
+                        "SELECT i.id, t.prefix || '-' || i.number, link.value ->> 3
+                         {links} ORDER BY i.id DESC LIMIT ?3 OFFSET ?4"
+                    ))?;
+                    let mut rows = q.query(params![key, search, limit, page.offset])?;
+                    while let Some(row) = rows.next()? {
+                        let kind = match row.get::<_, String>(2)?.as_str() {
+                            "finishes" => nonlinear_wire::PullKind::Finishes,
+                            "part" => nonlinear_wire::PullKind::Part,
+                            _ => return Err(changed()),
+                        };
+                        result.links.push((row.get(0)?, row.get(1)?, kind));
+                    }
+                } else {
+                    let choices = "FROM repo_teams rt JOIN repos r ON r.id=rt.repo_id
+                        JOIN pull_requests p ON p.repo_id=r.id
+                        WHERE rt.team_id=?1 AND rt.linked_at IS NOT NULL AND r.github_id IS NOT NULL
+                          AND p.state IN ('open','draft')
+                          AND NOT EXISTS(SELECT 1 FROM issue_pulls ip
+                              WHERE ip.pull_id=p.id AND ip.issue_id=?2 AND ip.kind<>'not')
+                          AND instr(lower(r.name || ' #' || p.number),lower(?3))>0";
+                    result.total = conn
+                        .prepare_cached(&format!("SELECT count(*) {choices}"))?
+                        .query_row(params![team, issue.id, search], |r| r.get(0))?;
+                    let mut q = conn.prepare_cached(&format!(
+                        "SELECT p.number,p.title,p.state,p.commit_id,r.github_id,r.name
+                         {choices} ORDER BY r.name,p.number DESC LIMIT ?4 OFFSET ?5"
+                    ))?;
+                    let mut rows = q.query(params![team, issue.id, search, limit, page.offset])?;
+                    let looks = self.pull_looks();
+                    while let Some(row) = rows.next()? {
+                        let number = row.get(0)?;
+                        let state = crate::pulls::state_of(&row.get::<_, String>(2)?)?;
+                        let title = match looks.get(
+                            row.get(4)?,
+                            number,
+                            &row.get::<_, String>(3)?,
+                            state,
+                        ) {
+                            Some(look) => look.title.clone(),
+                            None => row.get(1)?,
+                        };
+                        result.pulls.push(PullChoice {
+                            repo: row.get(5)?,
+                            number,
+                            title,
+                        });
+                    }
+                }
+                return Ok(result);
+            }
             let mut q = conn.prepare(
                 "SELECT repo_id FROM repo_teams JOIN repos ON id=repo_id
                 WHERE team_id=?1 AND linked_at IS NOT NULL AND github_id IS NOT NULL ORDER BY name",
             )?;
             for id in q.query_map([team], |r| r.get(0))? {
-                let id = id?;
-                let repo = work_repo(conn, id)?;
-                let mut pulls = conn.prepare_cached(
-                    "SELECT p.number,p.title,p.state,p.commit_id,r.github_id
-                     FROM pull_requests p JOIN repos r ON r.id=p.repo_id
-                     WHERE p.repo_id=?1 AND p.state IN ('open','draft') ORDER BY p.number DESC",
-                )?;
-                let mut rows = pulls.query([id])?;
-                let looks = self.pull_looks();
-                while let Some(row) = rows.next()? {
-                    let number = row.get(0)?;
-                    let state = crate::pulls::state_of(&row.get::<_, String>(2)?)?;
-                    let title =
-                        match looks.get(row.get(4)?, number, &row.get::<_, String>(3)?, state) {
-                            Some(look) => look.title.clone(),
-                            None => row.get(1)?,
-                        };
-                    result.pulls.push(PullChoice {
-                        repo: repo.name.clone(),
-                        number,
-                        title,
-                    });
-                }
-                result.repos.push(repo);
+                result.repos.push(work_repo(conn, id?)?);
             }
             Ok(result)
         })
@@ -416,7 +494,7 @@ impl Store {
             ))?;
             let mut rows = links.query([id])?;
             let mut how = None;
-            let mut checks = None;
+            let mut allow_empty = true;
             while let Some(link) = rows.next()? {
                 if link.get::<_, Option<String>>(1)?.as_deref() != Some(session)
                     || link.get::<_, String>(2)? != "work"
@@ -439,23 +517,24 @@ impl Store {
                 if how.replace(rule.how).is_some_and(|first| first != rule.how) {
                     return Err(blocked("The teams chose different ways to merge. Ask the owner to review the rules."));
                 }
-                checks = self.clean_check_count(github, number, &commit, rule.no_checks);
-                if checks.is_none() {
-                    return Err(blocked("The latest commit doesn’t have two clean results. Check the pull request on the issue and wait for GitHub."));
-                }
+                allow_empty &= rule.no_checks;
             }
             let how = match how {
                 None => return Err(blocked("Link this pull request to the issue it works on before merging.")),
                 Some(MergeHow::Merge) => "merge",
                 Some(MergeHow::Squash) => "squash",
             };
+            // Take the checks and the words that named these issues from one reading.
+            let (checks, text_mark) = self.checked_head(github, number, &commit, allow_empty)
+                .ok_or_else(|| blocked("The latest commit doesn’t have two clean results. Check the pull request on the issue and wait for GitHub."))?;
             Ok(MergeView {
                 default_branch,
                 number,
                 commit,
                 github_id: github,
                 how: how.into(),
-                checks: checks.ok_or_else(changed)?,
+                checks,
+                text_mark,
                 // A pre-merge check cannot grant permission to remove a branch later.
                 branch_after: None,
             })

@@ -39,10 +39,24 @@ printf '%s\n' "$*" >> "$TOOLS/git.calls"
 shift 4
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 case "$1" in
-    fetch) exit 1 ;;
+    fetch)
+        [ -n "$LOCAL_FETCH" ] || exit 1
+        # Only the fixture itself can supply the ref. Never contact origin.
+        for arg do
+            case "$arg" in
+                --no-write-fetch-head) keep=$arg ;;
+                refs/heads/*) ref=$arg ;;
+            esac
+        done
+        exec /usr/bin/git fetch $keep . "$ref" ;;
     push) [ -z "$REFUSE" ] || exit 1
+          if [ -n "$NEWER" ]; then
+              /usr/bin/git update-ref HEAD "$NEWER" || exit 1
+              for arg do last=$arg; done
+              /usr/bin/git rev-parse --verify "${last%%:*}" > "$TOOLS/sent" || exit 1
+          fi
           printf '%s\n' "$*" >> "$TOOLS/pushed" ;;
-    check-ignore|remote|show-ref|status|symbolic-ref|worktree) exec /usr/bin/git "$@" ;;
+    check-ignore|remote|rev-parse|show-ref|status|symbolic-ref|worktree) exec /usr/bin/git "$@" ;;
     *) exit 91 ;;
 esac
 "#;
@@ -63,10 +77,11 @@ case "$4 $9" in
         data=$(/bin/cat)
         case "$data" in
             *"query Verify"*)
-                printf 'HTTP/2.0 200 OK\n\n{"data":{"repository":{"databaseId":%s,"pullRequest":{"number":7,"state":"OPEN","isDraft":false,"reviewDecision":null,"latestOpinionatedReviews":{"totalCount":0,"nodes":[]},"reviewThreads":{"totalCount":1,"nodes":[{"isResolved":%s}]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"totalCount":1,"nodes":[{"__typename":"StatusContext","context":"build","state":"%s"}]}}}}]},"mergeable":"%s","mergeStateStatus":"%s","isInMergeQueue":false,"headRefName":"%s","headRefOid":"%s","headRepository":{"databaseId":%s},"baseRefName":"main"}}}}' "$RID" "${RESOLVED:-true}" "$HEAD_ID" "${CHECK:-SUCCESS}" "${MERGEABLE:-MERGEABLE}" "${LIVE_STATE:-CLEAN}" "$BRANCH" "$HEAD_ID" "$RID" ;;
+                printf 'HTTP/2.0 200 OK\n\n{"data":{"repository":{"databaseId":%s,"defaultBranchRef":{"name":"%s"},"pullRequest":{"number":7,"title":"Work","body":"%s","stack":%s,"state":"OPEN","isDraft":false,"reviewDecision":null,"latestOpinionatedReviews":{"totalCount":0,"nodes":[]},"reviewThreads":{"totalCount":1,"nodes":[{"isResolved":%s}]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"totalCount":1,"nodes":[{"__typename":"StatusContext","context":"build","state":"%s"}]}}}}]},"mergeable":"%s","mergeStateStatus":"%s","isInMergeQueue":false,"headRefName":"%s","headRefOid":"%s","headRepository":{"databaseId":%s},"baseRefName":"main"}}}}' "$RID" "${TRUNK:-main}" "$BODY" "${STACK:-null}" "${RESOLVED:-true}" "$HEAD_ID" "${CHECK:-SUCCESS}" "${MERGEABLE:-MERGEABLE}" "${LIVE_STATE:-CLEAN}" "$BRANCH" "$HEAD_ID" "$RID" ;;
             *) exit 92 ;;
         esac ;;
     "GET repos/$REPO")
+        if [ -n "$GH_FAIL" ]; then echo "private diagnostic" >&2; exit 1; fi
         printf 'HTTP/2.0 200 OK\r\n\r\n{"id":%s,"full_name":"%s","private":%s,"default_branch":"main"}' "$RID" "$REPO" "$PRIVATE" ;;
     "GET repos/$REPO/pulls")
         printf 'HTTP/2.0 200 OK\n\n'
@@ -80,12 +95,25 @@ case "$4 $9" in
         /bin/cat > "$TOOLS/merge"
         [ -z "$LOST" ] || exit 1
         if [ -n "$PENDING" ]; then
+            if [ "$PENDING" = refused ]; then
+                printf 'HTTP/2.0 409 Conflict\n\n{"message":"The commit changed."}'
+                exit 1
+            fi
+            if [ "$PENDING" = other ]; then
+                printf 'HTTP/2.0 409 Conflict\n\n{"details":{"uuid":"630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"}}'
+                exit 0
+            fi
             printf 'HTTP/2.0 202 Accepted\n\n{"status":"pending","details":{"uuid":"630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42"}}'
         else printf 'HTTP/2.0 200 OK\n\n{"status":"enqueued"}'; fi ;;
     "GET repos/$REPO/pulls/7/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42")
+        case "$PENDING" in
+            other) printf 'HTTP/2.0 200 OK\n\n{"status":"merged"}'; exit 0 ;;
+            gone) printf 'HTTP/2.0 404 Not Found\n\n{"message":"Not found"}'; exit 1 ;;
+        esac
         printf 'HTTP/2.0 200 OK\n\n{"status":"failed","details":{"message":"The branch changed."}}' ;;
     "GET repos/$REPO/pulls/7")
-        printf 'HTTP/2.0 200 OK\n\n{"merged":true,"number":7,"base":{"repo":{"id":%s}},"head":{"sha":"%s"}}' "$RID" "${MERGED_HEAD:-$HEAD_ID}" ;;
+        [ -z "$NO_ANSWER" ] || exit 1
+        printf 'HTTP/2.0 200 OK\n\n{"merged":true,"number":7,"base":{"ref":"%s","repo":{"id":%s}},"head":{"sha":"%s"}}' "${MERGED_INTO:-main}" "$RID" "${MERGED_HEAD:-$HEAD_ID}" ;;
     *) exit 90 ;;
 esac
 "#;
@@ -165,10 +193,16 @@ fn the_claim_follows_the_folder_and_a_repeat_keeps_its_files() {
     let (a, _, branch) = setup(&team, true);
     fs::write(a.folder.join(".gitignore"), ".worktrees/\n").unwrap();
     let tree = a.folder.join(".worktrees").join(&branch);
-    let answer = a.ok(&["start", "TST-1"]);
+    let fetch_head = a.folder.join(".git/FETCH_HEAD");
+    fs::write(&fetch_head, "the owner's pending fetch").unwrap();
+    let answer = a.with("LOCAL_FETCH", "1").ok(&["start", "TST-1"]);
+    assert_eq!(
+        fs::read_to_string(fetch_head).unwrap(),
+        "the owner's pending fetch"
+    );
     assert_eq!(answer["branch"], branch);
     assert_eq!(answer["made"], true);
-    assert_eq!(answer["offline"], true);
+    assert_eq!(answer["offline"], false);
     assert_eq!(
         git(&a.folder, &["symbolic-ref", "--short", "HEAD"]),
         "main\n"
@@ -234,6 +268,15 @@ fn a_public_pull_contains_only_the_agent_text_the_issue_id_and_the_board_mark() 
     let before = git(&tree, &["rev-parse", "HEAD"]);
     assert!(here.fails(1, &["pr"]).contains("--title"));
     assert!(!tools.join("pushed").exists());
+    let failed = here
+        .with("GH_FAIL", "1")
+        .fails(1, &["pr", "--title", "Work"]);
+    assert!(
+        failed.contains("gh")
+            && failed.contains("connection")
+            && !failed.contains("private diagnostic"),
+        "{failed}"
+    );
     let title = "Quotes ' and $(nothing)";
     let text = "First line\n$(nothing)\n\"Second\"";
     let said = here.does(&["pr", "--draft", "--title", title, "--text", text]);
@@ -252,7 +295,8 @@ fn a_public_pull_contains_only_the_agent_text_the_issue_id_and_the_board_mark() 
     assert_eq!(fs::read_to_string(tools.join("title")).unwrap(), title);
     let pushed = fs::read_to_string(tools.join("pushed")).unwrap();
     assert!(
-        pushed.contains(&format!("HEAD:refs/heads/{branch}")) && !pushed.contains("force"),
+        pushed.contains(&format!("{}:refs/heads/{branch}", before.trim()))
+            && !pushed.contains("force"),
         "{pushed}"
     );
     let open = here.with("OPEN", "1");
@@ -276,6 +320,21 @@ fn a_public_pull_contains_only_the_agent_text_the_issue_id_and_the_board_mark() 
         "keep"
     );
     assert_eq!(git(&tree, &["rev-parse", "HEAD"]), before);
+    // Another writer commits after the command's last check, as Git takes the refspec.
+    let newer = git(
+        &tree,
+        &[
+            "commit-tree",
+            "HEAD^{tree}",
+            "-p",
+            "HEAD",
+            "-m",
+            "Not offered",
+        ],
+    );
+    open.with("NEWER", newer.trim()).does(&["pr"]);
+    assert_eq!(fs::read_to_string(tools.join("sent")).unwrap(), before);
+    assert_eq!(git(&tree, &["rev-parse", "HEAD"]), newer);
     assert_eq!(
         fs::read_to_string(tools.join("gh.calls"))
             .unwrap()
@@ -312,7 +371,9 @@ fn an_unexpected_push_destination_and_a_refused_push_never_open_a_pull_request()
             "HEAD",
         ],
     );
-    assert_eq!(a.ok(&["start", "TST-1"])["made"], false);
+    let start = a.ok(&["start", "TST-1"]);
+    assert_eq!(start["made"], false);
+    assert_eq!(start["offline"], true);
     let here = a.at(&nonlinear_wire::work_folder(&a.folder, &branch, false));
     // The repository became public since the board last looked.
     here.with("PRIVATE", "false")
@@ -355,7 +416,7 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
     fs::write(data.join("read.key"), "read").unwrap();
     let github_id: i64 = team.real("TST")[3..].parse().unwrap();
     let sha = "1".repeat(40);
-    let answer = json!({"github_id": github_id, "commit": sha, "how":"merge", "default_branch":"main", "number":7,"checks":1});
+    let answer = json!({"github_id": github_id, "commit": sha, "how":"merge", "default_branch":"main", "number":7,"checks":1,"text_mark":nonlinear_wire::text_mark("Work","")});
     let _server = Fake::on(&data, move |seen| {
         let op = &seen.json()["op"]["to_merge"];
         assert_eq!(op["branch"], branch);
@@ -392,8 +453,44 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
     assert_eq!(calls.matches("--method PUT").count(), 3, "{calls}");
     assert!(calls.lines().last().unwrap().ends_with("/pulls/7"));
     assert!(!calls.contains("DELETE"));
+    let unknown = allowed
+        .with("LOST", "1")
+        .with("NO_ANSWER", "1")
+        .fails(1, &["merge", "7"]);
+    assert!(
+        unknown.contains("couldn’t confirm") && unknown.contains("on GitHub"),
+        "{unknown}"
+    );
     allowed
         .with("LOST", "1")
         .with("MERGED_HEAD", &"2".repeat(40))
         .fails(1, &["merge", "7"]);
+    let changed = [
+        allowed.with("BODY", "Fixes TST-2"),
+        allowed.with("TRUNK", "release"),
+        allowed.with("STACK", r#"{"baseRefName":"main"}"#),
+        allowed.with("LOST", "1").with("MERGED_INTO", "elsewhere"),
+    ];
+    assert_eq!(
+        changed.map(|a| a.non(&["merge", "7"]).code),
+        [Some(2), Some(2), Some(2), Some(1)]
+    );
+    let refused = allowed
+        .with("PENDING", "refused")
+        .with("NO_ANSWER", "1")
+        .fails(1, &["merge", "7"]);
+    assert!(refused.contains("The commit changed."), "{refused}");
+    // The request already under way may belong to somebody else.
+    let other = allowed
+        .with("PENDING", "other")
+        .with("MERGED_HEAD", &"2".repeat(40))
+        .non(&["merge", "7"]);
+    let gone = allowed
+        .with("PENDING", "gone")
+        .with("NO_ANSWER", "1")
+        .non(&["merge", "7"]);
+    assert_eq!(
+        [other, gone].map(|reply| (reply.code, reply.err.contains("couldn’t confirm"))),
+        [(Some(1), true); 2]
+    );
 }

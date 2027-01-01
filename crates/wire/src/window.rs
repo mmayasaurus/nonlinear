@@ -773,6 +773,9 @@ pub enum WindowOp {
     },
     GitWork {
         team: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        page: Option<crate::GitPage>,
     },
     WhereItWouldStart {
         issue: String,

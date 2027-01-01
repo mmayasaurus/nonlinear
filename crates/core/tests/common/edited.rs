@@ -986,6 +986,13 @@ pub fn git_choices(b: &Bench, repo: &str, mut each: impl FnMut(&dyn Fn())) {
                     work.id,
                     &work.commit,
                     &work.default_branch,
+                    b.store.view_issue(&issue).unwrap().pulls[0]
+                        .work
+                        .as_ref()
+                        .unwrap()
+                        .target
+                        .as_deref()
+                        .unwrap(),
                     true,
                 )
                 .unwrap(),

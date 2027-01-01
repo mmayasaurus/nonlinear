@@ -358,16 +358,18 @@ impl Store {
         pull: i64,
         commit: &str,
         default_branch: &str,
+        observed: &str,
         yes: bool,
     ) -> Result<Vec<i64>, CoreError> {
         owner(ctx)?;
-        self.write(ctx, "may_merge", &(pull, commit, default_branch, yes), |tx| {
+        self.write(ctx, "may_merge", &(pull, commit, default_branch, observed, yes), |tx| {
             let (repo, target) = tx.conn.query_row(
                 &format!("SELECT p.repo_id,{} FROM pull_requests p JOIN repos r ON r.id=p.repo_id
                     WHERE p.id=?1 AND p.commit_id=?2 AND r.default_branch=?3", super::approval_key("p")),
                 params![pull,commit,default_branch], |r| Ok((r.get(0)?, r.get::<_,Option<String>>(1)?))
             ).optional()?.ok_or_else(changed)?;
-            Choice::Approval { repo, pull, target: target.ok_or_else(changed)? }.set(tx, json!(!yes), json!(yes))
+            let target = super::observed_target(target, observed)?;
+            Choice::Approval { repo, pull, target }.set(tx, json!(!yes), json!(yes))
         })
     }
 

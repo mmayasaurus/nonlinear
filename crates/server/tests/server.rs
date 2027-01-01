@@ -556,7 +556,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::WorkRepo {repo:"a/b".into(),was:nonlinear_wire::WorkRepo{name:"a/b".into(),public_title:false,trust_push:false,remove_branch:false,folders:vec![],suggestions:vec![],trusted:vec![],quiet_hours:Some(24),disposable:vec![],lock_files:vec![]},public_title:false,trust_push:false,remove_branch:false,quiet_hours:None,disposable:vec![],lock_files:vec![]},
         OwnerOp::WorkFolder {repo:"a/b".into(),folder:"/missing".into(),add:false},
-        OwnerOp::MayMerge {default_branch:"main".into(),pull:1,commit:"1".into(),yes:true},
+        OwnerOp::MayMerge {target:"test".into(),default_branch:"main".into(),pull:1,commit:"1".into(),yes:true},
         OwnerOp::TrustAuthor {repo:"a/b".into(),author_id:"1".into(),pull:Some(1)},
         OwnerOp::GoesFirst {first:id(),then:"TST-999".into(),pull:Some(1)},
         OwnerOp::LinkPull {issue:id(),repo:"a/b".into(),number:1,kind:nonlinear_wire::PullKind::Not},

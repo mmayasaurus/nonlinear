@@ -1632,8 +1632,13 @@ pub(crate) const LIVE_REPO: &str = "repos.id IN (
 /// The pull requests of an issue, apart from those of which somebody said that they aren't
 /// about it. `these` is a list of the numbers of issues. Anybody can open as many as they
 /// like, so those of the repository itself come first.
-fn shown() -> String {
+fn shown(details: bool) -> String {
     use crate::relations::WAITING_FOR_PULL;
+    let target = if details {
+        crate::git_work::approval_key("pull_requests")
+    } else {
+        "NULL".into()
+    };
     let approved = crate::git_work::approved("pull_requests");
     let linked = crate::git_work::team_links_repo("pull_requests");
     format!(
@@ -1646,7 +1651,7 @@ fn shown() -> String {
         (SELECT merge_rules FROM teams t WHERE t.id=i.team_id) AS merge_rules,
         pull_requests.into_default AND NOT pull_requests.stacked,
         (SELECT c.id FROM claims c WHERE c.issue_id=issue_pulls.issue_id AND c.ended_at IS NULL AND c.kind='work'),
-        issue_pulls.issue_id IN ({WAITING_FOR_PULL}), repos.default_branch, {linked}
+        issue_pulls.issue_id IN ({WAITING_FOR_PULL}), repos.default_branch, {linked}, {target}
     FROM json_each(?2) these
     CROSS JOIN issues i ON i.id=these.value
     CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
@@ -1668,7 +1673,8 @@ pub(crate) fn pulls_of(
 ) -> Result<Marks, CoreError> {
     marks(
         store,
-        conn.prepare_cached(&shown())?.query(params![crew, these])?,
+        conn.prepare_cached(&shown(false))?
+            .query(params![crew, these])?,
     )
 }
 
@@ -1731,7 +1737,7 @@ pub(crate) fn pulls_on(
     issue: i64,
     crew: Option<i64>,
 ) -> Result<Vec<PullView>, CoreError> {
-    let mut statement = conn.prepare_cached(&shown())?;
+    let mut statement = conn.prepare_cached(&shown(crew.is_none()))?;
     let mut rows = statement.query(params![crew, json!([issue]).to_string()])?;
     let looks = store.pull_looks();
     let (now, elapsed) = (store.now(), store.elapsed().1);
@@ -1755,6 +1761,10 @@ pub(crate) fn pulls_on(
         });
         let linked: bool = row.get(22)?;
         let work = nonlinear_wire::PullWork {
+            target: row
+                .get::<_, Option<String>>(23)?
+                .as_deref()
+                .map(crate::git_work::approval_mark),
             told_at,
             into_default: linked && row.get(18)?,
             default_branch: row.get::<_, Option<String>>(21)?.unwrap_or_default(),

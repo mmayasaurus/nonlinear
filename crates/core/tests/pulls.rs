@@ -885,11 +885,17 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     // Approval to do part of the work doesn’t cover finishing it in the merge poll.
     let pull = b.store.view_issue(&done).unwrap().pulls[0]
         .work
-        .as_ref()
-        .unwrap()
-        .id;
+        .clone()
+        .unwrap();
     b.store
-        .may_merge(&owner_ctx(), pull, &one.commit, "main", true)
+        .may_merge(
+            &owner_ctx(),
+            pull.id,
+            &one.commit,
+            "main",
+            pull.target.as_deref().unwrap(),
+            true,
+        )
         .unwrap();
     one.body = format!("Fixes {done}");
     let seen = [now(&one, Merged, later(&b)), now(&two, Merged, later(&b))];
@@ -4483,29 +4489,55 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
         .merge_rules(&owner_ctx(), "TST", &rule, &ask)
         .unwrap();
     assert!(merge().is_err());
+    let target = work.target.as_deref().unwrap();
+    let approve = || {
+        b.store
+            .may_merge(&owner_ctx(), work.id, &one.commit, "main", target, true)
+    };
     assert!(
         b.store
-            .may_merge(&agent.ctx(), work.id, &one.commit, "main", true)
+            .may_merge(&agent.ctx(), work.id, &one.commit, "main", target, true)
             .is_err()
     );
+    let preview = nonlinear_wire::GitPage {
+        issue: id.clone(),
+        preview: Some((work.id, work.target.clone().unwrap())),
+        search: String::new(),
+        offset: 0,
+        limit: 5,
+    };
+    let linked = b.store.git_work_page("TST", Some(&preview)).unwrap();
+    assert_eq!(linked.links[0].1, id);
+    assert_eq!(linked.links[0].2, nonlinear_wire::PullKind::Finishes);
     b.store
-        .may_merge(&owner_ctx(), work.id, &one.commit, "main", true)
+        .link_pull(&owner_ctx(), &id, REPO, 7, nonlinear_wire::PullKind::Part)
         .unwrap();
+    assert!(b.store.git_work_page("TST", Some(&preview)).is_err());
+    assert!(
+        approve().is_err(),
+        "The owner saw a different set of finishing links"
+    );
+    b.store
+        .link_pull(
+            &owner_ctx(),
+            &id,
+            REPO,
+            7,
+            nonlinear_wire::PullKind::Finishes,
+        )
+        .unwrap();
+    approve().unwrap();
     assert_eq!(merge().unwrap().commit, one.commit);
     let mut retargeted = one.clone();
     retargeted.base = "experiment".into();
     look(&b, slice::from_ref(&retargeted));
-    let approve = || {
-        b.store
-            .may_merge(&owner_ctx(), work.id, &one.commit, "main", true)
-    };
     assert!(approve().is_err());
     look(&b, slice::from_ref(&one));
     assert!(merge().is_err());
     approve().unwrap();
     let withdrawn = b
         .store
-        .may_merge(&owner_ctx(), work.id, &one.commit, "main", false)
+        .may_merge(&owner_ctx(), work.id, &one.commit, "main", target, false)
         .unwrap();
     let trunk = RepoFacts {
         default_branch: "experiment".into(),
@@ -4522,17 +4554,26 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     link(&b, "TST", &[], &[REPO]);
     look(&b, slice::from_ref(&one));
     assert!(merge().is_err());
-    approve().unwrap();
+    let again = b.store.view_issue(&id).unwrap().pulls[0]
+        .work
+        .clone()
+        .unwrap();
+    b.store
+        .may_merge(
+            &owner_ctx(),
+            work.id,
+            &one.commit,
+            "main",
+            again.target.as_deref().unwrap(),
+            true,
+        )
+        .unwrap();
     let mut pushed = one.clone();
     pushed.commit = "another".into();
     look(&b, slice::from_ref(&pushed));
     assert!(!brief().contains("Ready to merge"));
     assert!(merge().is_err());
-    assert!(
-        b.store
-            .may_merge(&owner_ctx(), work.id, &one.commit, "main", true)
-            .is_err()
-    );
+    assert!(approve().is_err());
     assert!(
         !b.store.view_issue(&id).unwrap().pulls[0]
             .work
@@ -4778,7 +4819,30 @@ fn an_unclaimed_pull_warns_about_real_files_and_a_draft_keeps_the_plan() {
             [(4, nonlinear_core::PullFacts::default())].into(),
         )
         .unwrap();
-    assert_eq!(b.store.git_work("TST").unwrap().pulls[0].title, p.title);
+    assert!(
+        b.store.git_work("TST").unwrap().pulls.is_empty(),
+        "Team settings loaded the picker"
+    );
+    look(&b, &[pull(5, "another-branch", 3)]);
+    let choices = |offset, search: &str| {
+        b.store
+            .git_work_page(
+                "TST",
+                Some(&nonlinear_wire::GitPage {
+                    issue: theirs.clone(),
+                    preview: None,
+                    search: search.into(),
+                    offset,
+                    limit: 1,
+                }),
+            )
+            .unwrap()
+    };
+    let top = choices(0, "");
+    assert_eq!((top.total, top.pulls.len(), top.pulls[0].number), (2, 1, 5));
+    assert_eq!(choices(1, "").pulls[0].title, p.title);
+    assert_eq!(choices(2, "").total, 2);
+    assert_eq!(choices(0, "#4").pulls[0].title, p.title);
     b.store
         .link_pull(
             &owner_ctx(),
@@ -4792,6 +4856,7 @@ fn an_unclaimed_pull_warns_about_real_files_and_a_draft_keeps_the_plan() {
         b.store.view_issue(&theirs).unwrap().pulls[0].branch,
         p.branch
     );
+    assert_eq!(choices(0, "").total, 1);
     p.branch = theirs.clone();
     let claim = || b.store.claim(&a.ctx(), &mine, false, &[]).unwrap().overlaps;
     assert_eq!(claim()[0].files, ["actual", "planned"]);
@@ -4868,7 +4933,20 @@ fn a_merge_releases_only_the_block_the_owner_made_for_that_pull() {
             b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
             choose();
             b.store
-                .may_merge(&owner_ctx(), id, &one.commit, "main", true)
+                .may_merge(
+                    &owner_ctx(),
+                    id,
+                    &one.commit,
+                    "main",
+                    b.store.view_issue(&first).unwrap().pulls[0]
+                        .work
+                        .as_ref()
+                        .unwrap()
+                        .target
+                        .as_deref()
+                        .unwrap(),
+                    true,
+                )
                 .unwrap();
             trash(&b, TrashKind::Team, "TST");
             assert_eq!(

@@ -417,6 +417,10 @@ pub enum MergedMove {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct PullWork {
+    // The owner returns this mark of the exact merge shown in the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub target: Option<String>,
     /// When the current claimant acknowledged this verdict in this run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
@@ -453,6 +457,17 @@ pub struct WorkRepo {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct GitPage {
+    pub issue: String,
+    // A pull and the mark of its links when opening the approval question.
+    pub preview: Option<(i64, String)>,
+    pub search: String,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct PullChoice {
     pub repo: String,
     pub number: u32,
@@ -465,6 +480,8 @@ pub struct GitWork {
     pub rules: MergeRules,
     pub repos: Vec<WorkRepo>,
     pub pulls: Vec<PullChoice>,
+    pub links: Vec<(i64, String, PullKind)>,
+    pub total: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

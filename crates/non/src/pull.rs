@@ -29,6 +29,7 @@ pub(crate) fn open(ready: Option<&mut Ready>, command: &Command) -> Result<Done,
         ));
     };
     let id = issue.id();
+    let commit = git.commit()?;
     let (known, view, notice) = if let Some(ready) = ready {
         let repo: RepoView = ready.before(
             command,
@@ -89,7 +90,7 @@ pub(crate) fn open(ready: Option<&mut Ready>, command: &Command) -> Result<Done,
         known.as_ref().map(|repo| repo.board_word.as_str()),
     );
     let uncommitted = git.uncommitted()?;
-    git.push(&branch)?;
+    git.push(&branch, &commit)?;
     if old.is_none() || title.is_some() || text.is_some() {
         crate::github::between_writes();
     }

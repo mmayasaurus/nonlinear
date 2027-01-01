@@ -136,7 +136,7 @@ pub use rows::{
     UndoReason, WhoChecks, WhoChecksLine,
 };
 pub use running::*;
-pub use seen::number_of;
+pub use seen::{number_of, text_mark};
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
     FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile,

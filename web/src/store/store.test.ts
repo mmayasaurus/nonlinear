@@ -6773,7 +6773,7 @@ const withExpectations: [string, Op][] = [
   ['merge_rules', { owner: { merge_rules: { team: 'TST', from: mergeRules, rules: { ...mergeRules, wait_hours: 12 } } } }],
   ['work_repo', { owner: { work_repo: { repo: 'a/b', was: { ...repoSettings, name: 'a/b', folders: [], trusted: [], suggestions: [] }, ...repoSettings, quiet_hours: 12 } } }],
   ['work_folder', { owner: { work_folder: { repo: 'a/b', folder: '/test', add: true } } }],
-  ['may_merge', { owner: { may_merge: { pull: 1, commit: 'a'.repeat(40), default_branch: 'main', yes: true } } }],
+  ['may_merge', { owner: { may_merge: { target: 'test', pull: 1, commit: 'a'.repeat(40), default_branch: 'main', yes: true } } }],
   ['trust_author', { owner: { trust_author: { repo: 'a/b', author_id: '1', pull: 1 } } }],
   ['goes_first', { owner: { goes_first: { first: 'TST-1', then: 'TST-2', pull: 1 } } }],
   ['link_pull', { owner: { link_pull: { issue: 'TST-1', repo: 'a/b', number: 1, kind: 'part' } } }],

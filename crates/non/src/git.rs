@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use nonlinear_wire::{
-    GH_TAKEN_OUT, Place, WorktreeEntry, github_origin, repository_at, worktree_entries,
+    GH_TAKEN_OUT, Place, WorktreeEntry, github_origin, object_id, repository_at, worktree_entries,
 };
 
 use crate::ending::Failed;
@@ -43,6 +43,20 @@ impl Git {
         branch.map(str::to_owned).ok_or_else(|| {
             Failed::new("This worktree has no branch. Go to the issue’s worktree first.")
         })
+    }
+
+    pub fn commit(&self) -> Result<String, Failed> {
+        let said = run(&self.top, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        said.stdout
+            .strip_suffix(b"\n")
+            .and_then(object_id)
+            .filter(|_| said.status.success())
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                Failed::new(
+                    "Git couldn’t confirm the current commit. Check the branch before pushing.",
+                )
+            })
     }
 
     fn check_origin(&self, pushing: bool) -> Result<(), Failed> {
@@ -98,6 +112,7 @@ impl Git {
             &[
                 "fetch",
                 "--no-auto-maintenance",
+                "--no-write-fetch-head",
                 "--no-prune",
                 "--no-tags",
                 "--no-recurse-submodules",
@@ -163,17 +178,17 @@ impl Git {
             .collect())
     }
 
-    pub fn push(&self, branch: &str) -> Result<(), Failed> {
+    pub fn push(&self, branch: &str, commit: &str) -> Result<(), Failed> {
         self.check_origin(true)?;
-        if self.branch()? != branch {
+        if self.branch()? != branch || self.commit()? != commit {
             return Err(Failed::new(CHANGED));
         }
-        let heads = format!("HEAD:refs/heads/{branch}");
+        // A commit or branch switch after this check must not change what goes out.
+        let heads = format!("{commit}:refs/heads/{branch}");
         if !run(
             &self.top,
             &[
                 "push",
-                "-u",
                 "--no-follow-tags",
                 "--recurse-submodules=no",
                 "origin",

@@ -27,6 +27,7 @@ pub struct MergeView {
     pub commit: String,
     pub how: String,
     pub checks: u32,
+    pub text_mark: [u8; 32],
     #[serde(default)]
     pub branch_after: Option<BranchReview>,
 }

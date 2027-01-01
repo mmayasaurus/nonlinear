@@ -2,11 +2,15 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import { Field } from '../../parts/field.tsx'
+import { LongList, More } from '../../parts/long-list.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { useAnswer, useStore } from '../../store/hooks.tsx'
+import type { GitWork } from '../../wire/GitWork.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { PullChoice } from '../../wire/PullChoice.ts'
 import type { PullKind } from '../../wire/PullKind.ts'
@@ -16,7 +20,7 @@ import type { StartPlace } from '../../wire/StartPlace.ts'
 import { copyLater } from '../copying.ts'
 import { Problem } from '../panes/sending.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { useGitChange, useGitWork } from '../team/git-work.ts'
+import { useGitChange, useGitPage } from '../team/git-work.ts'
 import { SameFiles } from './same-files.tsx'
 import type { IssuePageProps } from './props.ts'
 
@@ -60,52 +64,59 @@ function Unlink({ issue, pull }: { issue: string; pull: PullView }) {
   )
 }
 
+const choicesOf = (answer: GitWork) => answer.pulls
+const linksOf = (answer: GitWork) => answer.links
+
 /** The choices come from the team's linked repositories. A title from GitHub is never a command. */
 function LinkPull({ issue }: { issue: IssueView }) {
-  const { answer, problem } = useGitWork(issue.team)
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [count, setCount] = useState(100)
+  const { lines, total, isLoading, problem } = useGitPage(issue.team, issue.id, null, search, open ? count : 0, choicesOf)
   const { off, change, refused, isSaving } = useGitChange(issue.id)
   const sent = useSentIt(isSaving)
-  const [which, setWhich] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<PullChoice>()
   const [kind, setKind] = useState<Exclude<PullKind, 'not'>>('part')
-  const linked = new Set(issue.pulls.map(pullName))
-  const choices = answer?.pulls.filter((one) => !linked.has(pullName(one))) ?? []
-  const chosen = choices.find((one) => pullName(one) === which)
+  if (chosen && issue.pulls.some((pull) => pullName(pull) === pullName(chosen))) setChosen(undefined)
   const add = () => {
     if (!chosen) return
     const { repo, number } = chosen
     sent.sent()
     change({ link_pull: { issue: issue.id, repo, number, kind } }, () => {
       sent.taken()
-      setWhich(null)
+      setChosen(undefined)
     })
   }
   return (
     <section className="issue-pull-link" tabIndex={-1}>
       <h2>Link a pull request by hand</h2>
-      {problem ? <Problem>{problem}</Problem> : !answer ? <p role="status">Looking for pull requests…</p>
-        : choices.length === 0 ? <p>No other pull requests to link.</p>
-          : (
-            <>
-              <Picker
-                label="Pull request" none="Choose a pull request" look="field" size="medium" search="Repository or number"
-                choices={choices.map((one) => ({ id: pullName(one), name: pullName(one) }))}
-                value={chosen ? which : null} off={off} onChange={(value) => { sent.typed(); setWhich(value) }}
-              />
-              {chosen && (
-                <>
-                  <div className="pull-outside"><AsNamed>{chosen.title || 'Title unavailable'}</AsNamed><p>Outside text from GitHub</p></div>
-                  <WhileHere className="issue-pull-change" isOwn={sent.isOwn}
-                    returnTo={(section) => choices.length > 1 ? section.querySelector('button') ?? section : section}>
-                    <Picker
-                      label="How it’s linked" none="Choose a link" value={kind} off={off} onChange={setKind}
-                      choices={[{ id: 'finishes', name: 'Finishes it' }, { id: 'part', name: 'Part of it' }, { id: 'related', name: 'Related' }]}
-                    />
-                    <Button look="primary" off={off} onPress={add}>Link</Button>
-                  </WhileHere>
-                </>
-              )}
-            </>
-          )}
+      <Menu
+        label="Pull request" search="Repository or number" width={360}
+        button={<Button off={off} icon="chevron">{chosen ? pullName(chosen) : 'Choose a pull request'}</Button>}
+        isOpen={open} onOpenChange={(next) => { setOpen(next); setCount(100); setSearch('') }}
+        filter={false} onSearch={(text) => { setSearch(text); setCount(100) }}
+        nothing={problem ?? (isLoading ? 'Looking for pull requests…' : search ? 'No matches.' : 'No other pull requests to link.')}
+        searchNote={total > 0 && `${String(lines.length)} of ${String(total)}`}
+        foot={lines.length < total && <More count={Math.min(100, total - lines.length)} isLoading={isLoading}
+          onPress={() => { setCount(lines.length + 100) }} />}
+      >
+        {lines.map((one) => (
+          <MenuItem key={pullName(one)} text={pullName(one)} onAction={() => { sent.typed(); setChosen(one) }}>{pullName(one)}</MenuItem>
+        ))}
+      </Menu>
+      {chosen && (
+        <>
+          <div className="pull-outside"><AsNamed>{chosen.title || 'Title unavailable'}</AsNamed><p>Outside text from GitHub</p></div>
+          <WhileHere className="issue-pull-change" isOwn={sent.isOwn} returnTo={(section) => section.querySelector('button') ?? section}>
+            <Picker
+              label="How it’s linked" none="Choose a link" value={kind} off={off} onChange={setKind}
+              choices={[{ id: 'finishes', name: 'Finishes it' }, { id: 'part', name: 'Part of it' }, { id: 'related', name: 'Related' }]}
+            />
+            <Button look="primary" off={off} onPress={add}>Link</Button>
+          </WhileHere>
+        </>
+      )}
+      <Problem>{problem}</Problem>
       <Problem>{refused}</Problem>
       {issue.pulls.length > 0 && <p>Unlinking keeps a pull request off this issue even if its text still names {issue.id}.</p>}
     </section>
@@ -139,8 +150,8 @@ function Decisions({ issue, pull, work, clean }: OnPull) {
       )}
       {work.waiting && counts && <p>Another pull request goes first. See the blocking issue.</p>}
       {!work.waiting && clean && counts && who === 'owner' && <p>Your team’s rules leave this merge to you on GitHub.</p>}
-      {pull.state === 'open' && work.into_default && !pull.from_outside && (work.kind === 'finishes' || work.kind === 'part') && counts && who === 'after_yes' && (approved || (!work.waiting && clean && crew)) && (
-        <Permit issue={issue} pull={pull} work={work} crew={crew} />
+      {pull.state === 'open' && work.target && work.into_default && !pull.from_outside && (work.kind === 'finishes' || work.kind === 'part') && counts && who === 'after_yes' && (approved || (!work.waiting && clean && crew)) && (
+        <Permit target={work.target} issue={issue} pull={pull} work={work} crew={crew} />
       )}
     </>
   )
@@ -195,22 +206,42 @@ function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: str
   )
 }
 
-function Permit({ issue, pull, work, crew }: Omit<OnPull, 'clean'> & { crew: string | undefined }) {
+function Permit({ issue, pull, work, crew, target }: Omit<OnPull, 'clean'> & { crew: string | undefined; target: string }) {
   const { off, change, refused } = useGitChange(issue.id)
-  const { open, ask, close } = useConfirmation(!work.approved && crew
-    ? JSON.stringify([work.id, work.commit, work.default_branch, crew]) : undefined)
+  const { open, ask, close: dismiss } = useConfirmation(!work.approved && crew
+    ? JSON.stringify([work.id, target, crew]) : undefined)
+  const [count, setCount] = useState(5)
+  const [search, setSearch] = useState('')
+  const links = useGitPage(issue.team, issue.id, [work.id, target], search, open ? count : 0, linksOf)
+  const beforeApproval = search ? 'Clear the search to review all linked issues before approving.'
+    : links.lines.length < links.total ? 'Show all linked issues before approving.' : undefined
+  const asking = useRef(false)
+  const close = () => {
+    asking.current = false
+    dismiss()
+  }
+  // A new commit can replace this whole panel before the next render.
+  useLayoutEffect(() => {
+    asking.current = open
+    return () => {
+      if (asking.current) {
+        restKeys()
+        toast({ text: 'The pull request or its linked issues changed.', note: 'Check the latest details before approving the merge.' })
+      }
+    }
+  }, [open])
   const anchor = useRef<HTMLSpanElement>(null)
   const box = useGoesAway<HTMLDivElement>()
   const decide = (yes: boolean) => {
     close()
-    change({ may_merge: { pull: work.id, commit: work.commit, default_branch: work.default_branch, yes } })
+    change({ may_merge: { target, pull: work.id, commit: work.commit, default_branch: work.default_branch, yes } })
   }
   return (
     <div ref={box} className="pull-decision">
       {work.approved && <span>You approved commit <code><AsNamed>{work.commit}</AsNamed></code>.</span>}
       <span ref={anchor}>
         <Button size={work.approved ? 'small' : 'medium'} look={work.approved ? 'secondary' : 'primary'} off={off}
-          onPress={() => { if (work.approved) decide(false); else ask() }}>
+          onPress={() => { if (work.approved) decide(false); else { setCount(5); setSearch(''); ask() } }}>
           {work.approved ? 'Withdraw approval' : <>Let {crew} merge it…</>}
         </Button>
       </span>
@@ -220,12 +251,20 @@ function Permit({ issue, pull, work, crew }: Omit<OnPull, 'clean'> & { crew: str
         isOpen={open} onClose={close}
         answers={<>
           <Button onPress={close}>Not yet</Button>
-          <Button look="primary" off={off} onPress={() => { decide(true) }}>Yes, merge it</Button>
+          <Button look="primary" off={off ?? beforeApproval} isDisabled={links.isLoading || !!links.problem || !links.total} onPress={() => { decide(true) }}>Yes, merge it</Button>
         </>}
       >
-        <p>{crew} can merge this commit into the branch below. A different commit or branch needs your approval again.</p>
+        <p>{crew} can merge this commit into the branch below. A change to the commit, branch or linked issues needs your approval again.</p>
         <FolderPath>{work.commit}</FolderPath>
         <FolderPath>{work.default_branch}</FolderPath>
+        {(links.total > 12 || search) && <Field label="Find a linked issue" value={search} onChange={(text) => { setSearch(text); setCount(5) }} />}
+        {links.lines.length > 0 ? (
+          <LongList label="Linked issues" rows={links.lines} total={links.total} onMore={setCount} isLoading={links.isLoading}>
+            {(shown) => shown.map(([id, name, kind]) => <div key={id} data-key={id}>{name} · {meaning[kind]}</div>)}
+          </LongList>
+        ) : <p role="status">{links.isLoading ? 'Checking linked issues…' : 'No matching issues.'}</p>}
+        {beforeApproval && <p>{beforeApproval}</p>}
+        <Problem>{links.problem}</Problem>
         {issue.proof_level !== 'checks' && <p>{issue.id} still needs a review after the merge.</p>}
         <p>GitHub records the merge under the account the agent uses. Undo can’t reverse a merge on GitHub.</p>
       </Ask>

@@ -2,7 +2,7 @@
 import type { MergeWho } from "./MergeWho.ts";
 import type { PullKind } from "./PullKind.ts";
 
-export type PullWork = { 
+export type PullWork = { target?: string, 
 /**
  * When the current claimant acknowledged this verdict in this run.
  */
