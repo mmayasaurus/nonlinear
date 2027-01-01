@@ -23,6 +23,7 @@ export type Takes = (op: Op) => string | undefined
 /** What a made-up store gives: all that the screens take from the store of the window, and
     what the gallery itself shows and sets. */
 export interface MadeUp extends FromStore {
+  drafts: (about: string) => Pick<Drafting, 'drafts'>
   /** Says what the server does from now on. The screen of the gallery sets it: it knows what is there. */
   serve: (takes: Takes) => void
   /** Whether the server says no to everything from now on. */
@@ -254,6 +255,7 @@ export function madeUp(): MadeUp {
     edit,
     useSend,
     useDrafts,
+    drafts: (about) => ({ drafts: drafts[about] ?? none }),
     useField,
     useUnsaved,
     useAllDrafts: () => useSyncExternalStore(listen, () => all),

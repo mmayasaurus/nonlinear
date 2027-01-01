@@ -1,11 +1,11 @@
 // The only part of the Code tab that knows CodeMirror. Keep a byte-faithful
 // copy alongside its LF-only document, also for files with mixed line ends.
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap, indentWithTab, undo } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, invertedEffects, undo } from '@codemirror/commands'
 import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { gotoLine, highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, Transaction, type ChangeSpec } from '@codemirror/state'
+import { Compartment, EditorState, StateEffect, StateField, Transaction, type ChangeSpec } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { diffArrays } from 'diff'
 import { isKeyFor } from '../../keys.ts'
@@ -15,26 +15,71 @@ import { nameOf } from './files.ts'
 
 const shown = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
 
-/** Offsets in a document are UTF-16, but a CRLF is just one character. */
-export function withChanges(text: string, changes: { from: number; to: number; insert: string }[]) {
-  const end = /\r\n?|\n/.exec(text)?.[0] ?? '\n'
-  let at = text.startsWith('\uFEFF') ? 1 : 0
-  let position = 0
-  const through = (to: number) => {
-    const start = at
-    while (position < to) {
-      if (text[at] === '\r' && text[at + 1] === '\n') at++
-      position++
-      at++
-    }
-    return text.slice(start, at)
+// One character per break, indexed by CodeMirror line. Even when deleting
+// the text between a CR and an LF, they remain two separate breaks.
+const both = '2'
+function separators(text: string) {
+  return {
+    mark: text.startsWith('\uFEFF') ? '\uFEFF' : '',
+    ends: text.replace(/\r\n|[^\r\n]+/g, (part) => part === '\r\n' ? both : ''),
+    removed: '',
   }
-  let out = text.slice(0, at)
-  for (const change of changes) {
-    out += through(change.from) + change.insert.replaceAll('\n', end)
-    through(change.to)
-  }
-  return out + text.slice(at)
+}
+
+const endings = StateEffect.define<string>()
+const supplied = StateEffect.define<string>()
+const raw = StateField.define<ReturnType<typeof separators>>({
+  create: (state) => separators(state.doc.toString()),
+  update(previous, tr) {
+    // After an undo it fits only if nobody else has changed the text meanwhile.
+    const given = tr.effects.filter((effect) => effect.is(supplied)).findLast(({ value }) => shown(value) === tr.newDoc.toString())
+    if (!tr.docChanged && !given) return previous
+    const restore = tr.effects.find((effect) => effect.is(endings))?.value
+    const doc = tr.startState.doc
+    const { mark, ends } = previous
+    let kept = '', removed = '', at = 0, used = 0
+    tr.changes.iterChanges((from, to, _a, _b, insert) => {
+      const first = doc.lineAt(from).number - 1
+      const after = doc.lineAt(to).number - 1
+      const added = insert.lines - 1
+      // Split a line with its own ending, or the preceding one at EOF.
+      const end = ends[first] ?? ends[first - 1] ?? '\n'
+      kept += ends.slice(at, first) + (restore?.slice(used, used + added) ?? end.repeat(added))
+      removed += ends.slice(first, after)
+      at = after
+      used += added
+    })
+    if (given) return { ...separators(given.value), removed }
+    return { mark, ends: kept + ends.slice(at), removed }
+  },
+})
+
+export function fileText(state: EditorState) {
+  const { mark, ends } = state.field(raw)
+  const text = state.doc.toString()
+  if (!/[^\n]/.test(ends)) return mark + text
+  let at = 0
+  return mark + text.replaceAll('\n', (_, offset: number) => {
+    const end = ends[at++]
+    // CR followed immediately by LF would read back as just one break.
+    if (end === both || (end === '\r' && text[offset + 1] === '\n' && ends[at] === '\n')) return '\r\n'
+    return end ?? '\n'
+  })
+}
+
+export function fileHistory(initial: string) {
+  return [
+    raw.init(() => separators(initial)),
+    // History reinserts LF-only text. Keep the removed endings with their
+    // change in insertion order, even if another writer adds lines above.
+    history({ joinToEvent: (tr, adjacent) => adjacent && !tr.state.field(raw).removed }),
+    invertedEffects.of((tr) => {
+      const removed = tr.docChanged && tr.state.field(raw).removed
+      // A version put back can differ only in what isn't shown: its line ends or the mark at its start.
+      const before = tr.effects.some((effect) => effect.is(supplied)) ? [supplied.of(fileText(tr.startState))] : []
+      return removed ? [endings.of(removed), ...before] : before
+    }),
+  ]
 }
 
 /** Map selections and undo over only the lines that actually moved. */
@@ -55,7 +100,7 @@ function edits(was: string, now: string): ChangeSpec {
 }
 
 export function showText(was: string, now: string, own: boolean) {
-  return { changes: edits(was, shown(now)), annotations: Transaction.addToHistory.of(own) }
+  return { changes: edits(was, shown(now)), effects: supplied.of(now), annotations: Transaction.addToHistory.of(own) }
 }
 
 const theme = EditorView.theme({
@@ -90,25 +135,21 @@ export function openText(element: HTMLElement, path: string, initial: string, li
     EditorState.readOnly.of(on), EditorView.editable.of(!on),
     EditorView.contentAttributes.of({ 'aria-label': 'File contents', 'aria-readonly': String(on), tabindex: '0', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
   ]
-  let raw = initial
   let applying = false
   let closed = false
   const view = new EditorView({
     root, parent: root,
     state: EditorState.create({
-      doc: shown(raw),
+      doc: shown(initial),
       extensions: [
         theme, language.of([]), access.of(mode(readOnly)),
         lineNumbers(), foldGutter(), drawSelection(), rectangularSelection(), highlightActiveLine(), highlightSpecialChars(),
-        EditorState.allowMultipleSelections.of(true), history(), bracketMatching(), closeBrackets(),
+        EditorState.allowMultipleSelections.of(true), fileHistory(initial), bracketMatching(), closeBrackets(),
         syntaxHighlighting(defaultHighlightStyle), search({ top: true }), highlightSelectionMatches(),
         keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, indentWithTab]),
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged || applying) return
-          const changes: { from: number; to: number; insert: string }[] = []
-          update.changes.iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }))
-          raw = withChanges(raw, changes)
-          onChange(raw, update.state.selection.main.head)
+          if (update.startState.field(raw) === update.state.field(raw) || applying) return
+          onChange(fileText(update.state), update.state.selection.main.head)
         }),
       ],
     }),
@@ -139,12 +180,11 @@ export function openText(element: HTMLElement, path: string, initial: string, li
     line: () => { gotoLine(view) },
     focus: () => { view.focus() },
     show: (text, own) => {
-      if (text === raw) return
+      if (text === fileText(view.state)) return
       const change = showText(view.state.doc.toString(), text, own)
       applying = true
       try {
         view.dispatch(change)
-        raw = text
       } finally {
         applying = false
       }

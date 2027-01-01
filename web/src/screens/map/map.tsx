@@ -169,7 +169,7 @@ export function IssueMap(props: IssueMapProps) {
     const extra = Math.max(0, beside.length - first)
     return { beside, extra, total: found.length, more: Math.min(100, found.length - beside.length) }
   }, [word, isAwaited, failed, inView, placed, expanded.extra])
-  const backToList = (parent: HTMLElement) => parent.querySelector<HTMLElement>('.map-step button') ?? parent
+  const backToList = (parent: HTMLElement) => parent.querySelector<HTMLElement>('.map-list-step button') ?? parent
   const lists = useMemo(() => [{ id: 'map', keys: order }, { id: 'beside', keys: beside.map(({ id }) => id) }], [order, beside])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
@@ -726,10 +726,10 @@ export function IssueMap(props: IssueMapProps) {
                 chosen={nobody}
                 onEdit={(edits) => { handOn({ edit: edits }) }}
               />
-              {more > 0 && <WhileHere className="map-step" returnTo={backToList}>
+              {more > 0 && <WhileHere className="map-list-step" returnTo={backToList}>
                 <Button again look="quiet" size="small" onPress={() => { expand({ word, extra: extra + more }) }}>Show {more} more</Button>
               </WhileHere>}
-              {extra > 0 && <WhileHere className="map-step" returnTo={backToList}>
+              {extra > 0 && <WhileHere className="map-list-step" returnTo={backToList}>
                 <Button look="quiet" size="small" onPress={() => { expand({ word, extra: 0 }) }}>Show fewer</Button>
               </WhileHere>}
             </div>

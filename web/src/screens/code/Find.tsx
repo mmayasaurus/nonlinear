@@ -17,12 +17,14 @@ import { AsNamed } from '../said/folder-name.tsx'
 import { asOneLine } from '../said/folders.ts'
 import { message } from './drafts.ts'
 
-function Marked({ hit: { text, at } }: { hit: CodeHit }) {
+function Marked({ hit: { text, at, line } }: { hit: CodeHit }) {
+  // Match offsets refer to the original name, before hidden characters are made visible.
+  const Piece = line === null ? AsNamed : Words
   const pieces = at.map(([from, to], index) => {
     const before = text.slice(at[index - 1]?.[1] ?? 0, from)
-    return <span key={from}><Words>{before}</Words><mark className="found"><Words>{text.slice(from, to)}</Words></mark></span>
+    return <span key={from}><Piece>{before}</Piece><mark className="found"><Piece>{text.slice(from, to)}</Piece></mark></span>
   })
-  return <bdi className="code-hit">{pieces}<Words>{text.slice(at.at(-1)?.[1] ?? 0)}</Words></bdi>
+  return <bdi className="code-hit">{pieces}<Piece>{text.slice(at.at(-1)?.[1] ?? 0)}</Piece></bdi>
 }
 
 interface Results {

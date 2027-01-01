@@ -183,6 +183,24 @@ fn clear_is_an_option_only_where_nothing_else_is() {
 
 #[test]
 fn the_other_commands_take_options_anywhere() {
+    let page = reads(&[
+        "page",
+        "--live-list",
+        "2",
+        "Notes",
+        "--live",
+        "--live-offset",
+        "25",
+    ]);
+    assert!(matches!(
+        page.cli.command,
+        Command::Page {
+            live_list: Some(2),
+            live_offset: Some(25),
+            ..
+        }
+    ));
+    wrong(&["page", "Notes", "--live-list", "2"]);
     for words in [
         &[
             "claim", "TST-1", "--json", "TST-2", "--anyway", "--agent", "agent-a",

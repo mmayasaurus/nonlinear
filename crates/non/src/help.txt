@@ -35,6 +35,7 @@ Find and work on issues:
   update       Draft a project update. Only the owner can publish it
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions
+               Continue the second list: non page TITLE --live --live-list 2 --live-offset 50
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
   mine         Show issues you own or have claimed
