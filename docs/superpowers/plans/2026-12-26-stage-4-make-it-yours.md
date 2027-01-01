@@ -498,7 +498,7 @@ Tests: `every_kind_has_one_list` (a new kind of thing without one fails), `the_b
 8. **What it doesn't do.** Dialogs, settings, the first start and the protected pane don't pop out. No agent opens, moves or keeps a window in front; it can only offer a link. In a web browser and on the phone there is "Keep in view" where it fits, and no small windows.
 9. **No limit of our own on how many.** What each one needs is measured in Step 1, and said there.
 
-10. **"When Nonlinear opens"** is one line in Preferences > General: **As I left it** (first setting), or one of the saved layouts. Under it stand the saved layouts with "Open", "Rename…" and "Delete". *(The owner: "perhaps set custom configurations in their settings?")*
+10. **"When Nonlinear opens"** is one line in Preferences > General: **As I left it** (first setting), or one of the saved layouts. With a layout, the other tabs are in the row as they were left, with their drafts and their way back: a layout arranges, and it never closes anything. Under it stand the saved layouts with "Open", "Rename…" and "Delete". *(The owner: "perhaps set custom configurations in their settings?")*
 11. **A layout is made by arranging real tabs,** and then "Save this layout…". There is no form in the settings where one puts boxes together: that would be a second way to the same thing, without seeing what it does. ⌘K opens a layout by its name, and it can be pinned to the sidebar, as now.
 12. **It isn't called a pin.** "Pin tab" keeps a tab in the row and "Pin to sidebar" puts a link there. A third thing by that name couldn't be told apart.
 
@@ -506,9 +506,10 @@ Tests: `every_kind_has_one_list` (a new kind of thing without one fails), `the_b
 
 - [ ] **Step 1. Try it on a real Mac,** with the trial form: (a) a window that stays over our own windows only. `parent` of Tauri makes a child window, and the Mac moves that along with its parent, so compare it with changing the level when Nonlinear becomes active and inactive; (b) a main window in full screen, and two Spaces; (c) a second screen that is unplugged; (d) memory and work of five small windows for an hour. Write down what was seen.
 - [ ] **Step 2. Draw it:** `PopOutChats`, `PopOutMenu`, `PopOutWaiting`, `KeepInView`, `KeepInViewSmall`, `LayoutsSet`.
-- [ ] **Step 3. Keep in view** in `web/src/screens/tabs`: one tab of the row can have it. `opens_beside_what_is_kept`, `a_second_one_takes_its_place`, `the_smallest_window_has_a_button_for_it`, `its_draft_stays`, `it_is_there_again_after_quitting`. And "When Nonlinear opens": `as_i_left_it_is_the_first_setting`, `a_deleted_layout_opens_as_i_left_it`.
+- [ ] **Step 3. Keep in view** in `web/src/screens/tabs`: one tab of the row can have it. `opens_beside_what_is_kept`, `a_second_one_takes_its_place`, `the_smallest_window_has_a_button_for_it`, `its_draft_stays`, `it_is_there_again_after_quitting`.
 - [ ] **Step 4. Pop out:** `OwnWindow` of Chats made general, sizes for each kind of screen in `windows.rs`. `popping_out_moves_and_never_copies`, `back_in_its_old_place`, `opening_it_again_brings_its_window_forward`, `dialogs_and_settings_stay`, `a_closed_one_comes_back_with_its_draft`.
 - [ ] **Step 5. In front, and back after a restart,** as Step 1 found it works. `comes_back_inside_a_screen_that_changed`, in `windows.rs` with made-up screens.
+- [ ] **Step 6. "When Nonlinear opens"** in `web/src/screens/preferences`, on the page General, kept with the other preferences: `as_i_left_it_is_the_first_setting`, `a_layout_at_the_start_keeps_the_other_tabs_and_drafts`, `a_deleted_layout_opens_as_i_left_it`.
 
 ### Task 15: The menu bar's list
 
