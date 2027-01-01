@@ -166,6 +166,8 @@ test('a rename draft stays with the original section', async ({ openWindow }) =>
     await expect(folder(page, 'Daily')).toBeVisible()
   }
   const rename = async () => {
+    // A menu that opens under a resting pointer takes no press at first.
+    await page.mouse.move(700, 400)
     await folder(page, 'Daily').press('Shift+F10')
     await action(page, 'Rename').click()
   }
@@ -178,6 +180,7 @@ test('a rename draft stays with the original section', async ({ openWindow }) =>
   await expect(name).toHaveValue('Unfinished')
   await page.keyboard.press('Escape')
   await expect(name).toHaveCount(0)
+  await page.mouse.move(700, 400)
   await folder(page, 'Daily').press('Shift+F10')
   await action(page, 'Remove section').click()
   await expect(folder(page, 'Daily')).toHaveCount(0)
