@@ -27,6 +27,9 @@ pub(crate) const SCRATCH: &str = "scratch";
 /// How the name of every copy begins that was made before an upgrade.
 pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 
+/// Decisions made in the Mac pane, never included in database backups.
+pub const PROJECT_RULES: &str = "project-rules.json";
+
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
@@ -45,6 +48,7 @@ const ONCE_THERE_IS_ONE: [&str; 14] = [
     OWNER_FILE,
     READ_FILE,
     LATELY_FILE,
+    PROJECT_RULES,
     // Written when a server takes calls, and taken away when it stops.
     SERVER_FILE,
 ];

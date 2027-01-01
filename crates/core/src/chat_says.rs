@@ -596,25 +596,28 @@ impl Store {
         &self,
         chat: i64,
         id: Option<&str>,
-        answer: Option<(i64, &str)>,
+        answer: Option<(i64, &str, nonlinear_wire::AiProgram)>,
     ) -> Result<(), CoreError> {
         at_most_if_any(PATH, id, "A program's name for a conversation", SHORTER)?;
         // What Nonlinear notes for itself.
         self.without_history(|tx| {
             kept(tx.conn, chat)?;
-            if let Some((said, model)) = answer {
+            if let Some((said, model, _)) = answer {
                 let name = crate::chats::model_name(model)?;
                 tx.conn.execute(
                     "UPDATE chat_said SET model=?1 WHERE chat_id=?2 AND id=?3 AND state='coming'",
                     params![name, chat, said],
                 )?;
             }
+            // A program can keep a copy we must never resume. Use the one
+            // that answered, even if the owner already chose another model.
+            let source = answer.map(|(_, _, p)| crate::chat_tuning::program_name(p));
             let sql = "UPDATE chats SET their_id = ?1, copies = iif(
-                           ?1 IS NULL OR program IS NULL OR EXISTS(
-                               SELECT 1 FROM json_each(copies) WHERE value = program),
-                           copies, json_insert(copies, '$[#]', program))
+                           (?1 IS NULL AND ?3 IS NULL) OR coalesce(?3, program) IS NULL OR EXISTS(
+                               SELECT 1 FROM json_each(copies) WHERE value = coalesce(?3, program)),
+                           copies, json_insert(copies, '$[#]', coalesce(?3, program)))
                        WHERE id = ?2";
-            tx.conn.execute(sql, params![id, chat])?;
+            tx.conn.execute(sql, params![id, chat, source])?;
             Ok(())
         })
     }
@@ -960,6 +963,7 @@ pub(crate) fn said_before(
             None
         };
         said.push(ChatSaid {
+            memory: None,
             ask,
             bill: if let Some(key_id) = row.get(7)? {
                 use nonlinear_wire::{ChatBill, KeyCost};

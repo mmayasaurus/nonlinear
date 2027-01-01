@@ -6244,7 +6244,8 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The shared “For” picker is used for memory and tools.
 - Done: Memory, rule files, skills, MCP servers, hooks, helpers and web each have a setting for all agents, for a project, for an agent and for a chat, and begin with "As in its own app" where the chat works in a project.
 - Done: What isn't open in Nonlinear yet says so.
-- Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
+- Done: A program saves a memory in its own folder without a question, unless the owner wants to be asked, and nothing beside that folder.
+- Done: "Ask before saving memories" is a setting of its own, at the same levels and by AI: follow the chat's permissions, always or never. The nearest choice that isn't "Default" counts.
 - Done: An attack on each of them has been tried before it is opened.
 - Done: Where memory is set, it says that Codex shares one memory across all projects, with an "i" for the rest.
 

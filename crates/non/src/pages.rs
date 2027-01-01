@@ -213,7 +213,8 @@ impl Ready {
                     } = &mut first
                     {
                         let all: Vec<PageVersion> = self.before(cmd, Op::PageVersions { page })?;
-                        *number = all.iter().map(|one| one.version).max();
+                        // The present one comes first. A higher number can be an edit that was turned down.
+                        *number = all.first().map(|one| one.version);
                     }
                     let view: PageView = self.before(cmd, first)?;
                     let blocks = issues_blocks(&view.text);

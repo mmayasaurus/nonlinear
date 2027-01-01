@@ -177,7 +177,7 @@ pub use backup_let_go::{LetGoStep, Meddle};
 pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use canvas::find_again;
-pub use chats::ChatToRun;
+pub use chats::{ChatContext, ChatToRun};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
@@ -253,7 +253,7 @@ pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
 pub use prices::{
     BESIDE_FAST, Priced, highest_message_price, message_cost, message_price, plain_word, rate_of,
 };
-pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
+pub use remains::{ENGINES, FOR_OTHERS, PROJECT_RULES, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};
 pub use scratch::{clear_scratch, folder_for_terminal, scratch_file, scratch_folder};

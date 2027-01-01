@@ -10,6 +10,7 @@ use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -77,7 +78,7 @@ pub(crate) fn object_id(id: &[u8]) -> Option<&str> {
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
     pub(crate) fn answers(&self) -> bool {
-        self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
+        self.ask(By::RulesAndIndex, b"./a\0".to_vec(), None).is_ok()
     }
 
     pub(crate) fn can_start(&self) -> bool {
@@ -105,6 +106,16 @@ impl Git<'_> {
         files: &[PathBuf],
         folders: &BTreeSet<PathBuf>,
     ) -> Result<Ignored, NoAnswer> {
+        self.ignored_while(by, files, folders, None)
+    }
+
+    pub(crate) fn ignored_while(
+        &self,
+        by: By,
+        files: &[PathBuf],
+        folders: &BTreeSet<PathBuf>,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Ignored, NoAnswer> {
         let mut question = Vec::new();
         let mut add = |path: &Path, end: &[u8]| {
             // With this in front, no name passes for one of git's own signs.
@@ -120,7 +131,7 @@ impl Git<'_> {
             add(folder, b"/\0");
         }
         let mut ignored = Ignored::default();
-        for name in self.ask(by, question)?.split(|byte| *byte == 0) {
+        for name in self.ask(by, question, stop)?.split(|byte| *byte == 0) {
             let name = name.strip_prefix(b"./").unwrap_or(name);
             match name.strip_suffix(b"/") {
                 Some(folder) => ignored.folders.insert(OsStr::from_bytes(folder).into()),
@@ -185,7 +196,9 @@ impl Git<'_> {
             "--get-all",
             "core.hooksPath",
         ]);
-        let values = self.run(command, None, Limit::Whole(65536), until).ok()?;
+        let values = self
+            .run(command, None, Limit::Whole(65536), until, None)
+            .ok()?;
         let configured = values.strip_suffix(b"/dev/null\0")?;
         if configured.is_empty() {
             return Some(false);
@@ -218,14 +231,16 @@ impl Git<'_> {
     pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
         let mut command = self.reading();
         command.args(args);
-        self.run(command, None, Limit::Whole(limit), until).ok()
+        self.run(command, None, Limit::Whole(limit), until, None)
+            .ok()
     }
 
     /// Like a read from disk, keep one extra byte to tell whether the file was cut short.
     pub(crate) fn blob(&self, id: &str, limit: u64, until: Instant) -> Option<Vec<u8>> {
         let mut command = self.reading();
         command.args(["cat-file", "blob", id]);
-        self.run(command, None, Limit::Preview(limit), until).ok()
+        self.run(command, None, Limit::Preview(limit), until, None)
+            .ok()
     }
 
     /// Names of files, by the rules for what git ignores. The owner has some of those in settings of
@@ -241,7 +256,8 @@ impl Git<'_> {
                 "--exclude-standard",
             ])
             .args(args);
-        self.run(command, None, Limit::Whole(limit), until).ok()
+        self.run(command, None, Limit::Whole(limit), until, None)
+            .ok()
     }
 
     /// Makes an empty repository for `unstaged`, in a folder that nobody else can write to: git starts
@@ -276,7 +292,8 @@ impl Git<'_> {
                 .env("GIT_INDEX_FILE", index)
                 .arg("--literal-pathspecs")
                 .args(args);
-            self.run(command, None, Limit::Whole(limit), until).ok()
+            self.run(command, None, Limit::Whole(limit), until, None)
+                .ok()
         };
         let mut list = vec![
             "diff-files",
@@ -321,10 +338,16 @@ impl Git<'_> {
 
     /// Gives git a list of names, each with a zero behind it, and gives back those that
     /// it ignores.
-    fn ask(&self, by: By, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
+    fn ask(
+        &self,
+        by: By,
+        question: Vec<u8>,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Vec<u8>, NoAnswer> {
         self.ask_with(
             by,
             question,
+            stop,
             #[cfg(target_os = "macos")]
             Path::new(FINDS_TOOLS),
         )
@@ -334,6 +357,7 @@ impl Git<'_> {
         &self,
         by: By,
         question: Vec<u8>,
+        stop: Option<&AtomicBool>,
         #[cfg(target_os = "macos")] finds_tools: &Path,
     ) -> Result<Vec<u8>, NoAnswer> {
         #[cfg(target_os = "macos")]
@@ -345,6 +369,7 @@ impl Git<'_> {
             Some(question),
             Limit::Whole(u64::MAX),
             Instant::now() + self.patience,
+            stop,
         )
     }
 
@@ -354,9 +379,11 @@ impl Git<'_> {
         question: Option<Vec<u8>>,
         limit: Limit,
         until: Instant,
+        stop: Option<&AtomicBool>,
     ) -> Result<Vec<u8>, NoAnswer> {
         let silent = |_| NoAnswer::Silent;
-        if Instant::now() >= until {
+        let ended = || Instant::now() >= until || stop.is_some_and(|s| s.load(Ordering::SeqCst));
+        if ended() {
             return Err(NoAnswer::Silent);
         }
         let mut git = Running(command.spawn().map_err(silent)?);
@@ -382,9 +409,21 @@ impl Git<'_> {
             let _ = said.send(from.read_to_end(&mut all).map(|_| all));
         };
         named().spawn(take).map_err(silent)?;
-        let Ok(Ok(answer)) = answer.recv_timeout(until.saturating_duration_since(Instant::now()))
-        else {
-            return Err(NoAnswer::Silent);
+        let answer = loop {
+            if ended() {
+                return Err(NoAnswer::Silent);
+            }
+            let wait = until.saturating_duration_since(Instant::now());
+            let wait = if stop.is_some() {
+                wait.min(Duration::from_millis(100))
+            } else {
+                wait
+            };
+            match answer.recv_timeout(wait) {
+                Ok(Ok(bytes)) => break bytes,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => return Err(NoAnswer::Silent),
+            }
         };
         if answer.len() as u64 > max {
             return match limit {
@@ -397,7 +436,7 @@ impl Git<'_> {
             if let Some(ended) = git.0.try_wait().map_err(silent)? {
                 break ended;
             }
-            if Instant::now() >= until {
+            if ended() {
                 return Err(NoAnswer::Silent);
             }
             thread::sleep(PAUSE);
