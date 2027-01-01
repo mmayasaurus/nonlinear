@@ -30,7 +30,7 @@ test('while you were away: what may need a look first, and what went well in one
           - link /agent-c sent work back .* TST-28, .* New/
         - listitem:
           - link /An issue was left unclaimed .* TST-9, Draw the pencil icon set New/
-      - button "4 went well 3 finished, 1 pull request merged"
+      - button "4 went well 3 completed, 1 pull request merged"
   `)
   await expect(button(page, /went well/)).toHaveAttribute('aria-expanded', 'false')
   await tap(page, button(page, /went well/))
@@ -49,7 +49,7 @@ test('what matters and the rest are two parts', async ({ page }) => {
   await expect(page.getByRole('tabpanel')).toContainText('agent-c answered you')
   await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Before that' })).toBeVisible()
   await tap(page, page.getByRole('tab', { name: 'The rest 2' }))
-  await expect(page.getByRole('tabpanel')).toContainText('agent-b finished an issue')
+  await expect(page.getByRole('tabpanel')).toContainText('agent-b completed an issue')
 })
 
 test('a line leads to its issue, and has been read then', async ({ page }) => {

@@ -235,7 +235,9 @@ fn marking_what_is_not_due_writes_nothing() {
     let (b, a, z) = two();
     let id = ask(&b, &a, "TST-1", "Which one?");
     owner_says(&b, id, "Yes");
-    let notice = due(&b, &a).unwrap();
+    let mut notice = due(&b, &a).unwrap();
+    // A receipt can also refer to a screen that no longer needs acknowledgment.
+    notice.screens.push(17);
     // Another agent can't mark what it didn't ask.
     let before = (last_tick(&b), history(&b));
     b.sleep(1000);
@@ -499,6 +501,7 @@ fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -563,6 +566,7 @@ fn an_agent_hears_once_that_the_owner_commented_on_an_issue_that_it_has() {
     // Nobody marks comments that aren't there yet: only what there is by then.
     owner_comments(&b, "TST-1", "One more thing.");
     let far = Notice {
+        votes: Vec::new(),
         news: vec![commented(1000)],
         ..notice
     };

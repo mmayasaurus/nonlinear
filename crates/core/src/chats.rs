@@ -266,8 +266,8 @@ impl Store {
                 // nothing is found, and not everything.
                 return Ok(ChatList {
                     chats: Vec::new(),
-                    total: 0,
-                    in_trash: 0,
+                    total: find.after.is_none().then_some(0),
+                    in_trash: find.after.is_none().then_some(0),
                 });
             }
             if !typed.is_empty() {
@@ -284,21 +284,25 @@ impl Store {
                     Ok(row)
                 });
                 let chats = rows.collect::<Result<_, CoreError>>()?;
-                return with_questions(conn, chats, in_trash, total);
+                let counts = find.after.is_none().then_some((in_trash, total));
+                return with_questions(conn, chats, counts);
             }
-            let total = conn.query_row(
-                "SELECT count(*) FROM chats WHERE trashed_at IS NULL",
-                [],
-                |r| r.get(0),
-            )?;
+            let counts = if find.after.is_none() {
+                Some(conn.query_row(
+                    "SELECT count(trashed_at), count(*) - count(trashed_at)
+                     FROM chats WHERE emptied_at IS NULL",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            } else {
+                None
+            };
+            let (used, id) = find.after.unwrap_or((i64::MAX, i64::MAX));
             let mut statement = conn.prepare(&listed())?;
             let chats = statement
-                .query_map((limit, find.after), row_of)?
+                .query_map((limit, used, id), row_of)?
                 .collect::<Result<_, _>>()?;
-            let sql = "SELECT count(*) FROM chats
-                       WHERE trashed_at IS NOT NULL AND emptied_at IS NULL";
-            let in_trash = conn.query_row(sql, [], |r| r.get(0))?;
-            with_questions(conn, chats, in_trash, total)
+            with_questions(conn, chats, counts)
         })
     }
 
@@ -561,8 +565,7 @@ pub(crate) const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS N
 fn with_questions(
     conn: &Connection,
     mut chats: Vec<ChatRow>,
-    in_trash: u32,
-    total: i64,
+    counts: Option<(u32, i64)>,
 ) -> Result<ChatList, CoreError> {
     let ids: Vec<_> = chats
         .iter()
@@ -585,6 +588,7 @@ fn with_questions(
             row.has_open_ask = asking.contains(&row.id);
         }
     }
+    let (in_trash, total) = counts.unzip();
     Ok(ChatList {
         chats,
         in_trash,
@@ -597,9 +601,7 @@ fn with_questions(
 pub(crate) fn listed() -> String {
     format!(
         "SELECT {SHOWN} FROM chats WHERE trashed_at IS NULL
-         AND (used_at, id) < (CASE WHEN ?2 IS NULL THEN 9223372036854775807
-                                   ELSE (SELECT used_at FROM chats WHERE id=?2) END,
-                               coalesce(?2, 9223372036854775807))
+         AND (used_at, id) < (?2, ?3)
          ORDER BY used_at DESC, id DESC LIMIT ?1"
     )
 }

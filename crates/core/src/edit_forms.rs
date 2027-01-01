@@ -224,6 +224,15 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
             "a number from 0 up, or null for none",
         ),
+        Field::Estimates => (
+            object::<nonlinear_wire::Estimates>(value).is_some_and(|estimates| {
+                estimates
+                    .split_above
+                    .is_none_or(|most| most.is_finite() && most > 0.0)
+            }),
+            "written as {\"scale\": \"fibonacci\", \"longer\": false, \"zero\": false, \
+             \"split_above\": null}, with off, any, fibonacci, doubling, even or shirts",
+        ),
         Field::DueOn | Field::StartsOn | Field::CheckAgainOn => (
             none || is_day(value),
             "a day such as 2026-12-31, or null for none",

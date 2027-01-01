@@ -15,6 +15,7 @@ interface FileFrameProps {
   onOpenIn: () => void
   onSave: () => void
   off?: string | undefined
+  actions?: ReactNode
   children: ReactNode
   /** Below, in small words: at the left and at the right. */
   foot: ReactNode
@@ -24,7 +25,7 @@ interface FileFrameProps {
 }
 
 /** A file that waits for ⌘S: its name and whether it is saved, the file itself, and what to know. */
-export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn, onSave, off, children, foot, footRight, toField }: FileFrameProps) {
+export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn, onSave, off, children, actions, foot, footRight, toField }: FileFrameProps) {
   const box = useGoesAway<HTMLElement>(toOpen)
   const acts = useTurnsOff<HTMLDivElement>(toField)
   const save = () => {
@@ -47,6 +48,7 @@ export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn
         <span className="file-frame-state" role="status">
           {isUnsaved && <><span className="file-unsaved" aria-hidden="true" />Not saved yet</>}
         </span>
+        {actions}
         <Button look="quiet" size="snug" icon="undo" again isDisabled={!canUndo} off={off} onPress={onUndo}>Undo</Button>
         <Button size="snug" onPress={onOpenIn}>Open in…</Button>
         <Button look="primary" size="snug" keys="⌘S" off={off} isPending={isSaving} isDisabled={!isUnsaved && !isSaving} onPress={save}>Save</Button>

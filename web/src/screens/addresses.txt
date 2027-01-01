@@ -12,6 +12,7 @@
 /crew/models
 /crew/rules
 /crew/tools
+/crew/worktrees
 /docs
 /drafts
 /file/A-b_9
@@ -29,6 +30,7 @@
 /preferences
 /preferences/backups
 /preferences/chats
+/preferences/finding
 /preferences/general
 /preferences/look
 /preferences/practice

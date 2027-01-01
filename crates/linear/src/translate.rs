@@ -9,12 +9,33 @@ use nonlinear_core::{
     Actor, Batch, By, CommentIn, Ctx, FileIn, ImportEffect, IssueIn, LINEAR, LabelIn, LinkIn,
     ParentIn, PastIn, ProjectIn, RelationIn, StatusIn, Store, TeamIn,
 };
-use nonlinear_wire::{hex, is_readable_line, name_key, pasted::TITLE_LIMIT, stripped};
+use nonlinear_wire::{
+    Estimates, Scale, hex, is_readable_line, name_key, pasted::TITLE_LIMIT, stripped,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use nonlinear_wire::{Choices, PersonId, StatusKind};
+
+/// How a team estimates in Linear. Whether it takes 0 or has longer steps isn't asked there, so
+/// a number that isn't a step here stays as it came. Nothing if Linear doesn't say.
+fn scale(called: &str) -> Option<Estimates> {
+    let scale = match called {
+        "" => return None,
+        "notUsed" => Scale::Off,
+        "fibonacci" => Scale::Fibonacci,
+        "exponential" => Scale::Doubling,
+        "linear" => Scale::Even,
+        "tShirt" => Scale::Shirts,
+        // A new one of theirs. Its numbers show all the same.
+        _ => Scale::Any,
+    };
+    Some(Estimates {
+        scale,
+        ..Estimates::default()
+    })
+}
 
 pub fn suggest(raw: &dyn RawRead) -> Result<Choices, Error> {
     let mut choices = Choices::default();
@@ -359,14 +380,19 @@ pub fn translate_until(
         Kind::Team,
         pages(raw, Kind::Team, |rows| {
             for (id, team) in rows {
-                copy.report
-                    .fields(Kind::Team, &id, &team, "key name issueCount organization");
+                copy.report.fields(
+                    Kind::Team,
+                    &id,
+                    &team,
+                    "key name issueCount organization issueEstimationType",
+                );
                 copy.teams
                     .insert(id.clone(), word(&team, "key").to_ascii_uppercase());
                 if let Some(key) = team["organization"]["urlKey"].as_str() {
                     copy.links.workspaces.insert(key.into());
                 }
-                teams.push((id, word(&team, "name").to_owned()));
+                let scale = scale(word(&team, "issueEstimationType"));
+                teams.push((id, word(&team, "name").to_owned(), scale));
             }
             Ok(())
         })?,
@@ -652,7 +678,7 @@ impl Copy<'_> {
     fn teams_and_states(
         &mut self,
         raw: &dyn RawRead,
-        teams: Vec<(String, String)>,
+        teams: Vec<(String, String, Option<Estimates>)>,
         highest: &BTreeMap<String, i64>,
         choices: &Choices,
     ) -> Result<u32, Error> {
@@ -707,7 +733,7 @@ impl Copy<'_> {
         })?;
         // Supply the real names before the core fills any missing statuses.
         let mut batch = Batch::default();
-        for (id, name) in teams {
+        for (id, name, estimates) in teams {
             let mut states = by_team.remove(&id).unwrap_or_default();
             // Linear has fractional positions. The core stores their order as integers.
             states.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -719,6 +745,7 @@ impl Copy<'_> {
                 name,
                 prefix: self.teams[&id].clone(),
                 highest: highest.get(&id).copied().unwrap_or(0),
+                estimates,
             });
             for (position, (_, mut status)) in states.into_iter().enumerate() {
                 status.position = position as i64;

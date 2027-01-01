@@ -98,6 +98,9 @@ fn every_column_that_can_name_a_file_is_known() {
             "token_files.file" => (),
             // One of the owner's own models. It is theirs, outside of the data folder.
             "mac_models.file" => (),
+            // Paths in GitHub repositories and names to ignore for overlaps.
+            // Neither names an attachment in the data folder.
+            "repos.lock_files" | "pull_requests.changed_files" => (),
             _ => assert!(
                 column.strip_suffix(".sha").is_some_and(|table| FILE_TABLES
                     .iter()

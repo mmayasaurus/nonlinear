@@ -1,0 +1,39 @@
+@layer screens {
+  [data-bell][data-chosen] {
+    position: relative;
+    color: var(--acc);
+
+    &::after {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      content: '';
+    }
+  }
+
+  .view-bell {
+    padding: 12px;
+
+    p {
+      margin: 4px 0 10px;
+      font-size: 13px;
+      color: var(--mut);
+    }
+
+    .switch-field {
+      display: flex;
+      padding: 10px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .switch {
+      flex: 1;
+      flex-direction: row-reverse;
+      justify-content: space-between;
+    }
+  }
+}

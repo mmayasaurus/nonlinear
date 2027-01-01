@@ -109,7 +109,16 @@ impl Store {
             let there = stored
                 .as_deref()
                 .and_then(|stored| serde_json::from_str::<Value>(stored).ok());
-            if is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
+            // Removing the downloads can turn meaning off when it is already off.
+            let dismissed = if matches!(key, crate::find::ENABLED_PREF | crate::find::MEANING_PREF)
+                && value == false
+            {
+                tx.conn.execute("DELETE FROM settings WHERE key='finding.after_backup' AND value='off'", [])?
+                    + tx.conn.execute("UPDATE settings SET value='silent' WHERE key='finding.after_backup' AND value='retry'", [])?
+            } else {
+                0
+            };
+            if dismissed == 0 && is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
                 return Ok(());
             }
             if let Some(believed) = believed {
@@ -118,6 +127,19 @@ impl Store {
                     return Err(CoreError::Invalid(
                         "The item for this draft was permanently removed. Copy your draft \
                          somewhere else before closing."
+                            .into(),
+                    ));
+                }
+                if let Some((_, path)) = key
+                    .strip_prefix("draft.folder-")
+                    .and_then(|s| s.split_once('.'))
+                    && let Some(path) = path.strip_prefix("file ")
+                    && let Some(draft) = as_draft(&value)
+                    && (crate::code::holds_passwords(path, draft.text.as_bytes())
+                        || crate::code::holds_passwords(path, draft.from.as_bytes()))
+                {
+                    return Err(CoreError::Invalid(
+                        "This draft may contain passwords. Copy it somewhere safe before closing."
                             .into(),
                     ));
                 }
@@ -153,6 +175,17 @@ impl Store {
                 }
             }
             save_pref(tx.conn, tx.now, key, &text)?;
+            if key == crate::find::MEANING_PREF && value == true {
+                let retry: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value IN ('retry','silent'))",
+                    [], |r| r.get(0),
+                )?;
+                if retry {
+                    crate::find::after_backup(self.dir())?;
+                }
+                tx.conn
+                    .execute("DELETE FROM settings WHERE key='finding.after_backup'", [])?;
+            }
             // Only which one. A text that somebody is writing is saved again and again,
             // and the history would keep every one of them for good.
             let kind = if key.starts_with(DRAFT) {
@@ -341,7 +374,9 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     // No item in the trash can own these, whatever the stored value looks like.
     if about == "initiative-0"
         || ["welcome", "add-team"].contains(&about)
-        || (about == "owner" && matches!(without_copy_number(field), "name" | "waits_for_me"))
+        || (about == "owner"
+            && (matches!(without_copy_number(field), "name" | "waits_for_me")
+                || field.starts_with("finding.")))
     {
         return Ok(Absent);
     }
@@ -486,6 +521,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             };
             return issue_draft(conn, without_copy_number(on), "comment");
         }
+        "folder" => TrashKind::DocsFolder,
         "page" => TrashKind::Page,
         "chat" => TrashKind::Chat,
         "canvas" => TrashKind::Canvas,
@@ -546,6 +582,23 @@ fn issue_draft(conn: &Connection, name: &str, field: &str) -> Result<Subject, Co
         } else {
             Subject::Absent
         });
+    }
+    if let Some(file) = field
+        .strip_prefix("file ")
+        .and_then(|tail| tail.split_once(' '))
+        .and_then(|(n, _)| n.parse::<i64>().ok())
+    {
+        return Ok(
+            if conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM attachments WHERE id = ?1 AND issue_id = ?2)",
+                [file, issue],
+                |row| row.get(0),
+            )? {
+                Subject::Item(TrashKind::File, file)
+            } else {
+                Subject::Absent
+            },
+        );
     }
     Ok(Subject::Item(TrashKind::Issue, issue))
 }
@@ -762,6 +815,16 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.page-100.text-7",
                 "draft.page-100.how",
                 "draft.page-100.wrong",
+                "draft.page-100.page note 2 3 4",
+                "draft.page-100.page note 2 3 4 for",
+            ],
+        ),
+        (
+            Item(DocsFolder, 5),
+            &[
+                "draft.folder-5.file path/one.md",
+                "draft.folder-5.create path",
+                "draft.folder-5.rename path/one.md",
             ],
         ),
         // New items and draftsOf's fallback for a new call.

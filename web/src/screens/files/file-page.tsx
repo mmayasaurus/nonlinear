@@ -8,6 +8,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import type { FindPlace } from '../../wire/FindPlace.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import { Around } from '../shell/around.ts'
@@ -20,6 +21,7 @@ import './files.css'
 const Pdf = lazy(() => import('./pdf.tsx'))
 
 export interface FilePageProps {
+  found?: FindPlace
   issue: { id: string; href: string }
   project: { name: string; href: string } | null
   file: FileView
@@ -28,6 +30,8 @@ export interface FilePageProps {
   versionHref: (version: number) => string
   /** What was fetched of this version. */
   content: FileContent
+  edit?: ReactNode
+  editor?: ReactNode
   /** The lines of "done means" that a version of this file is the proof for. */
   proves: readonly Proves[]
   /** What the owner is called. */
@@ -80,7 +84,7 @@ export function FilePage(props: FilePageProps) {
   )
 }
 
-function Version({ file, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
+function Version({ file, found, version, versionHref, content, edit, editor, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
   const { name, versions } = file
   const [known, setKnown] = useState('')
   const [failure, setFailure] = useState<Why>()
@@ -98,7 +102,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
   const view = () => {
     if (content.state === 'fetching') return <FetchingView got={content.got} size={bytes ?? 0} />
     if (content.state === 'refused') return <InsteadView {...instead} why={content.damaged ? 'mismatch' : 'refused'} said={content.why} />
-    if (isText) return <TextView text={content.text} name={name} />
+    if (isText) return <TextView text={content.text} name={name} found={found} />
     if ((kind === 'film' || kind === 'sound') && (bytes ?? 0) > MOST_TO_PLAY) return <InsteadView {...instead} why="big" />
     if (failure) return <InsteadView {...instead} why={failure} />
     if (content.state === 'here' && kind === 'picture') return <PictureView {...shown} blob={content.blob} isReal={size === 'real'} />
@@ -123,24 +127,25 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
           If you trust it, save it and open it in your browser.
         </Note>
       )}
-      {isText && !content.whole && (
+      {isText && !content.whole && !editor && (
         <Note icon="text">
           <strong>This is only the first part.</strong> The whole file has {inWords}. To read all of it, {opensOnMac(name) ? 'open it or save it' : 'save it'}.
         </Note>
       )}
       {kind === 'pdf' && content.state === 'here' && !failure ? (
         <Suspense fallback={<p role="status">Opening the PDF…</p>}>
-          <Pdf blob={content.blob} name={name} onFailure={setFailure} />
+          <Pdf firstPage={found?.pdf_page} blob={content.blob} name={name} onFailure={setFailure} />
         </Suspense>
       ) : (
         <>
           <div className="file-about">
             <span role="status">{about}</span>
+            {edit}
             {kind === 'picture' && known !== '' && !failure && (
               <Segments label="Zoom" choices={[{ id: 'fit', name: 'Fit' }, { id: 'real', name: 'Actual size' }]} value={size} onChange={setSize} />
             )}
           </div>
-          <div className="file-view">{view()}</div>
+          <div className="file-view">{editor ?? view()}</div>
         </>
       )}
     </div>

@@ -1588,16 +1588,15 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await expect(hits(page)).toHaveCount(0)
   await expect(page.getByRole('status').getByText('Searching…')).toBeVisible()
   await expect(page.getByRole('heading', { name: /^Nothing found/ })).toHaveCount(0)
-  // Of very many, the first 200 are shown, and it says that there are more.
+  // The whole supplied list is reachable by scrolling.
   await tryThis(page, { late: false, many: 250 })
   await page.keyboard.type('z')
-  await expect(hits(page)).toHaveCount(200)
-  await expect(page.getByText('These are the first 200. Add a word to find the others.')).toBeVisible()
+  await expect(hits(page)).toHaveCount(250)
   // A title of 500 letters takes two lines, and a hit stays about as high as the others.
   expect((await hits(page).first().boundingBox())?.height).toBeLessThan(110)
   await picture(page, 'Search-200')
-  await expect(page.getByRole('status').getByText('More than 200 found')).toHaveCount(1)
-  await expect(page.getByRole('radio', { name: 'Everything 200+' })).toBeVisible()
+  await expect(page.getByRole('status').getByText('250 found')).toHaveCount(1)
+  await expect(page.getByRole('radio', { name: 'Everything 250' })).toBeVisible()
 })
 
 for (const [size, name] of [[SMALL, 'SearchEmptySmall']] as const) {

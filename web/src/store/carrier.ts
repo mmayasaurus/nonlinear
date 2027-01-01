@@ -65,6 +65,12 @@ export class Refused extends Error {
 /** The connection broke, or nobody was there. */
 export class Lost extends Error {
   override name = 'Lost'
+  readonly uncertain: boolean
+
+  constructor(message: string, uncertain = false) {
+    super(message)
+    this.uncertain = uncertain
+  }
 }
 
 /** Whoever asked has stopped waiting. */
@@ -75,19 +81,22 @@ function readable(text: string): unknown {
     return JSON.parse(text)
   } catch {
     // Only a part of it came, or it isn't from Nonlinear.
-    throw new Lost(words.cantBeRead)
+    throw new Lost(words.cantBeRead, true)
   }
 }
 
 function refusal(status: number, text: string): Refused {
   const body = readable(text) as Partial<ErrorBody> | null
-  if (typeof body?.message !== 'string') throw new Lost(words.cantBeRead)
+  if (typeof body?.message !== 'string') throw new Lost(words.cantBeRead, true)
   return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null, nothing_done: body.nothing_done === true })
 }
 
 /** So many bytes may still be on their way when the page is gone, all such requests together.
     The standard says so, and one too many fails as if nobody was there. */
 const OUTLIVES = 64 * 1024
+
+/** What this window is called to the server, which knows by it what is over once the window is gone. */
+export const thisWindow = crypto.randomUUID()
 
 /** The carrier of the window: the server that the page came from. */
 export function toTheServer(key: string, here = ''): Carrier {
@@ -108,7 +117,7 @@ export function toTheServer(key: string, here = ''): Carrier {
     try {
       return await what()
     } catch {
-      throw new Lost(words.brokeOff)
+      throw new Lost(words.brokeOff, true)
     }
   }
   const fine = async (response: Response) => {
@@ -157,7 +166,7 @@ export function toTheServer(key: string, here = ''): Carrier {
       }
     },
 
-    changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}`, (value) => { heard(value as Reply | null) }, until),
+    changes: (at, heard, until) => stream(`/v1/changes?at=${String(at)}&window=${thisWindow}`, (value) => { heard(value as Reply | null) }, until),
 
     words: (chats, heard, until) => stream(`/v1/words?chats=${chats.join(',')}`, (value) => { heard(value as Reply | null) }, until),
 
@@ -229,7 +238,7 @@ export function toTheServer(key: string, here = ''): Carrier {
               if (request.status !== 200) throw refusal(request.status, request.responseText)
               resolve((readable(request.responseText) as { ok: Saved }).ok)
             } catch (why) {
-              reject(why instanceof Error ? why : new Lost(words.cantBeRead))
+              reject(why instanceof Error ? why : new Lost(words.cantBeRead, true))
             }
           }
           if (stopped(until)) {

@@ -79,6 +79,8 @@ pub struct TeamIn {
     pub name: String,
     /// Includes numbers in the source's trash.
     pub highest: i64,
+    /// How it estimates there, if the source says it.
+    pub estimates: Option<nonlinear_wire::Estimates>,
 }
 #[derive(Clone, Serialize)]
 pub struct StatusIn {
@@ -1007,10 +1009,21 @@ impl Copying<'_> {
                 first = first.max(crate::put_back::first_number(self.tx, &prefix)?);
             }
             let id: i64 = self.tx.conn.query_row(
-                "INSERT INTO teams(id,prefix,name,next_number,proof_rules) VALUES(?1,?2,?3,?4,?5)
+                "INSERT INTO teams(id,prefix,name,next_number,proof_rules,estimates) VALUES(?1,?2,?3,?4,?5,coalesce(?6,?7))
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,
+                -- The scale is the source's only until somebody chooses one here.
+                estimates=iif(EXISTS(SELECT 1 FROM events WHERE kind='team.estimates' AND after ->> 'team'=teams.id),
+                    teams.estimates, coalesce(?6,teams.estimates)),
                 next_number=max(teams.next_number,excluded.next_number) WHERE emptied_at IS NULL RETURNING id",
-                params![old, prefix, name, first, teams::PROOF_RULES],
+                params![
+                    old,
+                    prefix,
+                    name,
+                    first,
+                    teams::PROOF_RULES,
+                    t.estimates.as_ref().map(|one| json!(one).to_string()),
+                    json!(nonlinear_wire::Estimates::default()).to_string()
+                ],
                 |r| r.get(0),
             )?;
             if let Some((old_prefix, issues)) = renamed {

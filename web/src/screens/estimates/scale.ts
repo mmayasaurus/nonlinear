@@ -1,5 +1,6 @@
-import type { Estimates } from '../planning/made-of.ts'
 import { number } from '../../parts/number.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
 
 /** One step of a team's scale: the number that is kept, and how the team writes it. */
 export interface Step {
@@ -44,12 +45,37 @@ export function isTooBig(value: number | null, { scale, split_above }: Estimates
 
 /** What the estimates of some issues come to: "18 points" and "1 without an estimate". One without an
     estimate is never counted as 0. */
-export function summedUp(ids: readonly string[], estimates: ReadonlyMap<string, number>): { points: string; without: string } {
-  const all = ids.flatMap((id) => estimates.get(id) ?? [])
-  const sum = all.reduce((one, other) => one + other, 0)
-  const without = ids.length - all.length
+export function summedUp(sizes: readonly (number | null | undefined)[]): { points: string; without: string } {
+  const all = sizes.filter((size) => size != null)
+  const points = all.reduce((sum, one) => sum + one, 0)
+  const without = sizes.length - all.length
   return {
-    points: all.length === 0 ? '' : `${plain(sum)} ${sum === 1 ? 'point' : 'points'}`,
+    points: all.length === 0 ? '' : `${plain(points)} ${points === 1 ? 'point' : 'points'}`,
     without: without === 0 ? '' : `${number(without)} without an estimate`,
   }
+}
+
+type Teams = { teams: readonly Pick<TeamView, 'prefix' | 'estimates'>[] }
+
+/** The setting of a team. Nothing if it hides estimates. */
+export function scaleOf({ teams }: Teams, team: string | undefined): Estimates | undefined {
+  const estimates = teams.find(({ prefix }) => prefix === team)?.estimates
+  return estimates?.scale === 'off' ? undefined : estimates
+}
+
+/** The settings of those teams that show estimates. */
+export const scalesOf = (known: Teams) => known.teams.flatMap(({ prefix }) => scaleOf(known, prefix) ?? [])
+
+/** Whether the estimates of these issues can be added up. 5 is something else where a team counts in hours. */
+export const addsUp = (known: Teams, rows: readonly { team: string }[]) =>
+  new Set(rows.flatMap(({ team }) => scaleOf(known, team)?.scale ?? [])).size < 2
+
+/** An estimate where the issues of several teams are together. If they write it in two ways, both are there. */
+export const sizeIn = (known: Teams, size: number) => [...new Set([...scalesOf(known).map((scale) => sizeName(size, scale)), ...(scalesOf(known).length === 0 ? [plain(size)] : [])])].join(' / ')
+
+/** A team's setting in a few words. */
+export function scaleName(estimates: Estimates): string {
+  if (estimates.scale === 'off') return 'off'
+  const steps = estimates.scale === 'any' ? 'any number' : stepsOf(estimates).map(({ name }) => name).join(', ')
+  return estimates.split_above === null ? steps : `${steps}, suggest splitting above ${sizeName(estimates.split_above, estimates)}`
 }

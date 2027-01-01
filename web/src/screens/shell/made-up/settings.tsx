@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-samples.ts'
 import { sampleCompanyKeysEmpty } from '../../../gallery/keys-samples.ts'
 import { PracticeExample } from '../../../gallery/practice.tsx'
-import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
+import { FoldersInSettings, WorktreesInSettings } from '../../../gallery/screens-waiting.tsx'
 import { ToolsInSettings } from '../../../gallery/tools.tsx'
 import { Button } from '../../../parts/button.tsx'
 import { Settings, SettingsLine } from '../../../parts/settings.tsx'
@@ -21,6 +21,7 @@ import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
 import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
+import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
 import { ChatPreferences } from '../../preferences/chat-preferences.tsx'
 import { Reminder } from '../../chats/fill.tsx'
@@ -98,7 +99,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
   const [reminder, setReminder] = useState<JsonValue>(null)
   const writing = useMadeUpDrafts()
-  const pageId = page === 'chats' || page === 'look' || page === 'backups' || page === 'practice' ? page : 'general'
+  const pageId = page === 'chats' || page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -117,6 +118,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   }
 
   if (page === 'chats') return <ChatPreferences><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} /></ChatPreferences>
+  if (page === 'finding') return <LiveFinding />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
   if (page === 'look') {
     return (
@@ -217,7 +219,7 @@ function MadeUpRules() {
 
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'conversations' ? page : 'crew'
+  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'conversations' || page === 'worktrees' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
   if (page === 'rules') return <MadeUpRules />
@@ -274,6 +276,7 @@ export function MadeUpCrew({ page }: ScreenProps) {
     </Settings>
   </CrewScreen>
   if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />
+  if (page === 'worktrees') return <WorktreesInSettings empty={isEmpty} />
   if (page === 'tools') return <ToolsInSettings isEmpty={isEmpty} />
   return (
     <CrewPage

@@ -315,6 +315,8 @@ fn a_pull_request(server: &Running, place: &Place, id: &str) {
                 commit_id, updated_at, ready_at)
             VALUES(1, 1, 7, 'Say hello', 'a-branch', 'open', 1, 1, '1234567', 3000, 2000);
         INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(1, 2000, 3000);
+        INSERT INTO trusted(repo_id, github_id, login) VALUES(1, '9', 'somebody');
+        INSERT INTO clones(repo_id, folder) VALUES(1, '/work');
         COMMIT;";
     conn.execute_batch(rows).unwrap();
     let tie = "INSERT INTO issue_pulls(issue_id, pull_id)
@@ -369,6 +371,13 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
+        .unwrap();
+    store
+        .set_bell(
+            &owner_ctx(),
+            &nonlinear_wire::BellTarget::Project(project),
+            nonlinear_wire::Bell::Everything,
+        )
         .unwrap();
     let next = json!({ "team": "TST", "name": "The next project" });
     let next = store
@@ -496,6 +505,16 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let notes = store.pick_docs_folder(notes.path(), None).unwrap();
     store
         .add_docs_folder(&owner_ctx(), &notes, Some(project), false, false)
+        .unwrap();
+    // A save in there asks the Mac's own window first, which isn't here.
+    let saved = "INSERT INTO docs_changes(id, folder_id, device, inode, path, original, replacement, restored)
+                 VALUES(last_insert_rowid(), (SELECT id FROM docs_folders), 1, 2, 'a.md', 'shut', 'open', 0)";
+    store
+        .write(&owner_ctx(), "seed", &saved, |tx| {
+            tx.event("seed", None, Value::Null, Value::Null)?;
+            tx.conn.execute(saved, [])?;
+            Ok(())
+        })
         .unwrap();
     let look = json!({"v":1,"theme":"fleece","mode":"mac","rows":"roomy","icons":"pencil"});
     store
@@ -800,6 +819,20 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let edit = json!([{ "what": { "issue": free }, "changes": [change] }]);
     let event = owner(server, json!({ "edit": edit }))[0].clone();
     owner(server, json!({ "owner": { "undo": { "event": event } } }));
+    // One vote that is over, and one that runs with a number that nobody may see yet.
+    let any = json!({ "field": "estimates", "from": { "scale": "off" }, "to": { "scale": "any" } });
+    owner(
+        server,
+        json!({ "edit": [{ "what": { "team": "TST" }, "changes": [any] }] }),
+    );
+    for id in [&checked, &sent_back] {
+        let ask = json!({ "ids": [id], "who": ["agent-a", "agent-b"], "until": null });
+        let vote = owner(server, json!({ "owner": { "ask_for_vote": ask } }))[0].clone();
+        a.ok(&["vote", id, "4", "--why", "Two places to change"]);
+        if id == &checked {
+            owner(server, json!({ "owner": { "end_vote": { "vote": vote } } }));
+        }
+    }
     sends_a_file(server, "nobody has attached this yet");
     a_pull_request(server, place, &free);
     a_folder_that_was_asked_about(server, place);
@@ -871,8 +904,8 @@ fn all_that_shows(place: &Place) -> BTreeMap<String, Value> {
 }
 
 /// What `non` has to show in the new folder: all that it shows in the old one, but nobody has an
-/// issue. The one that an agent had says why, waits for somebody again, and one notice tells the
-/// owner.
+/// issue and no vote runs. The issue that an agent had says why, waits for somebody again, and one
+/// notice tells the owner.
 fn by_the_backup(
     was: &BTreeMap<String, Value>,
     is: &BTreeMap<String, Value>,
@@ -908,6 +941,10 @@ fn nobody_has_it(shown: &mut Value, whole: &str, viewed: &Value) {
             nobody_has_it(one, whole, viewed);
         }
     } else if let Value::Object(fields) = shown {
+        // The vote that ran is over, because its number may have been seen since the backup.
+        if let Some(voted) = fields.remove("voted") {
+            assert_eq!(voted, json!([1, 2]));
+        }
         let named = |field: &str| fields.get(field) == Some(&json!(whole));
         let is_it = named("id") || (named("issue") && fields.contains_key("title"));
         if is_it && fields.contains_key("claim") {
@@ -1074,7 +1111,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
         let store = open(place);
         let list = store.chats(&ChatFind::default()).unwrap();
         assert_eq!(list.chats.len(), 3);
-        assert_eq!(list.in_trash, 1);
+        assert_eq!(list.in_trash, Some(1));
         let ordinary = list
             .chats
             .iter()
@@ -1174,7 +1211,7 @@ fn is_the_same(old: &Look, new: &Look) {
         names.collect::<Vec<String>>()
     };
     // What ends in a row, and how the old one shows that it was going on.
-    let ends: [(&str, &str, &[&str]); 4] = [
+    let ends: [(&str, &str, &[&str]); 5] = [
         (
             "claims",
             "SELECT id FROM claims WHERE ended_at IS NULL",
@@ -1207,6 +1244,11 @@ fn is_the_same(old: &Look, new: &Look) {
              WHERE ended_at IS NULL GROUP BY claim_id",
             &["reason"],
         ),
+        (
+            "votes",
+            "SELECT id FROM votes WHERE ended_at IS NULL",
+            &["ended_at"],
+        ),
     ];
     let count = "SELECT CAST(count(*) AS TEXT) FROM events";
     let count: usize = old.texts(count)[0].parse().unwrap();
@@ -1220,6 +1262,7 @@ fn is_the_same(old: &Look, new: &Look) {
         "issue.status",
         "session.end",
         "session.end",
+        "vote.end",
         "ask.new",
         "note",
     ];
@@ -1237,10 +1280,13 @@ fn is_the_same(old: &Look, new: &Look) {
         );
         let more = match &*table {
             "crew_keys" => 2,
-            // The notice, and its line in the inbox.
-            "asks" | "inbox" => 1,
+            "asks" => 1,
+            // The line of the notice, and that of the vote that ended.
+            "inbox" => 2,
             // From when on GitHub's changes count again.
             "settings" => 2,
+            // Memory and rule files stay off, and saving asks, until the owner chooses again.
+            "prefs" => 3,
             "events" => since.len(),
             _ => 0,
         };
@@ -1282,6 +1328,22 @@ fn is_the_same(old: &Look, new: &Look) {
                 vec![Cell::Text("pulls.github".into()), Cell::Text(String::new())],
             ];
             assert_eq!(&is[was.len()..], &expected_settings, "settings");
+        }
+        if table == "prefs" {
+            let mut off: Vec<_> = is[was.len()..]
+                .iter()
+                .map(|row| row[..2].to_vec())
+                .collect();
+            off.sort_by_key(|row| format!("{row:?}"));
+            let text = |one: &str| Cell::Text(one.into());
+            let expected =
+                [("ask", "always"), ("memory", "off"), ("rules", "off")].map(|(field, value)| {
+                    vec![
+                        text(&format!("chat-context.work.{field}.all")),
+                        text(&format!("\"{value}\"")),
+                    ]
+                });
+            assert_eq!(off, expected, "prefs");
         }
     }
 }

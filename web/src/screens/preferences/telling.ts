@@ -16,7 +16,11 @@ export const tellings = [
   { id: 'woke', name: 'Snoozed issue returned', usual: false, about: 'A snoozed issue returns when the time is up or sooner if there’s new activity.' },
   { id: 'reaction', name: 'Agent reaction', usual: false, about: 'An agent added an emoji to an issue or comment.' },
   { id: 'automation', name: 'Automation alerts', usual: false, about: 'An automation sends you a message or Nonlinear turns it off after a problem.' },
+  { id: 'activity', name: 'Issue activity', usual: false, about: 'New issues, comments, claims, and handoffs. Settings for individual issues and projects override this preference.' },
+  { id: 'in_view', name: 'Saved view notifications', usual: false, about: 'Get Mac notifications when issues appear in a saved view or are completed, based on that view’s settings.' },
   { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review.' },
+  { id: 'page_note', name: 'Page notes and replies', usual: false, about: 'An agent leaves a note on a page or replies to one.' },
+  { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']
@@ -37,7 +41,7 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
     case 'asked':
       return `${who} asked you something`
     case 'finished':
-      return `${who} finished an issue`
+      return `${who} completed an issue`
     case 'stuck':
       return `${who} got stuck`
     case 'woke': return 'A snoozed issue is back'
@@ -64,6 +68,12 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return `${who} relayed your answer`
     case 'automation':
       return 'An automation sent you an alert'
+    case 'page_note':
+      return `${who} added a note or reply on a page`
+    case 'vote_ended':
+      return 'A vote on an estimate ended'
+    case 'activity': return `${who} updated an issue`
+    case 'in_view': return 'Issues added to a saved view'
     case 'update_drafted':
       return `${who} drafted a project update`
   }

@@ -32,6 +32,7 @@ fn an_archive_is_only_read_and_neither_tools_nor_other_branches_come_along() {
         talks::read(
             overlap.finish().unwrap(),
             str::to_owned,
+            None,
             |_| true,
             |_| panic!("overlapping entries")
         )
@@ -41,6 +42,7 @@ fn an_archive_is_only_read_and_neither_tools_nor_other_branches_come_along() {
         talks::read(
             Cursor::new(&archive),
             str::to_owned,
+            None,
             |size| {
                 assert_eq!(size, data.len() as u64);
                 false
@@ -53,6 +55,7 @@ fn an_archive_is_only_read_and_neither_tools_nor_other_branches_come_along() {
     let report = talks::read(
         Cursor::new(&archive),
         str::to_owned,
+        None,
         |_| true,
         |talk| copies.push(talk),
     )
@@ -87,10 +90,26 @@ fn sessions_keep_only_the_conversation_even_if_the_last_record_is_cut_short() {
 {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"later"}]}}
 {"type":"response_item","payload":{"type":"function_call_output","output":"private"}}
 {"type":"response_item""#;
+    for input in [lines, "  [ {} ]"] {
+        let mut asked = None;
+        let refused = talks::read(
+            Cursor::new(input),
+            str::to_owned,
+            None,
+            |size| {
+                asked = Some(size);
+                false
+            },
+            |_| panic!("read before approval"),
+        );
+        assert_eq!(asked, Some(input.len() as u64));
+        assert!(refused.is_err());
+    }
     let mut copies = vec![];
     let report = talks::read(
         Cursor::new(lines),
         str::to_owned,
+        None,
         |_| true,
         |talk| copies.push(talk),
     )
@@ -102,6 +121,7 @@ fn sessions_keep_only_the_conversation_even_if_the_last_record_is_cut_short() {
     let report = talks::read(
         Cursor::new(damaged),
         str::to_owned,
+        None,
         |_| true,
         |talk| whole.push(talk),
     )
@@ -123,6 +143,7 @@ fn sessions_keep_only_the_conversation_even_if_the_last_record_is_cut_short() {
 #[test]
 fn a_deepseek_export_follows_the_index_and_selected_branch_only() {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut selected = 0;
     for (name, text) in [
         (
             "chat_sessions/one.json",
@@ -141,6 +162,9 @@ fn a_deepseek_export_follows_the_index_and_selected_branch_only() {
             r#"[{"export_path":"chat_sessions/one.json"},{"export_path":"chat_sessions/missing.json"}]"#,
         ),
     ] {
+        if !name.contains("other.json") {
+            selected += text.len() as u64;
+        }
         zip.start_file(name, SimpleFileOptions::default()).unwrap();
         zip.write_all(text.as_bytes()).unwrap();
     }
@@ -148,7 +172,11 @@ fn a_deepseek_export_follows_the_index_and_selected_branch_only() {
     let report = talks::read(
         Cursor::new(zip.finish().unwrap().into_inner()),
         str::to_owned,
-        |_| true,
+        None,
+        |size| {
+            assert_eq!(size, selected);
+            true
+        },
         |talk| copies.push(talk),
     )
     .unwrap();

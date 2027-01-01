@@ -8,8 +8,16 @@ import type { HookPlace } from '../wire/HookPlace.ts'
 import type { PullMark } from '../wire/PullMark.ts'
 import type { RetiredView } from '../wire/RetiredView.ts'
 import type { PullSaid } from '../screens/crew/types.ts'
+import type { Worktree } from '../wire/Worktree.ts'
 
-// Made up, for the gallery only.
+// Made up, for the gallery and tests.
+
+const copy = { repo: 'a/b', issue: null, pull: null, size: null, commit: 'a'.repeat(40) }
+export const worktreeSamples: Omit<Worktree, 'seal'>[] = [
+  { ...copy, branch: 'tst-1', folder: '/test/tst-1', verdict: 'can_go', size: 1_200_000 },
+  { ...copy, branch: 'tst-2', folder: '/test/tst-2', verdict: { stays: [{ hidden: ['first.txt'] }, { uncommitted: ['second.txt'] }] } },
+  { ...copy, branch: null, folder: '/test/tst-3', verdict: { stays: [{ cant_tell: 'This folder didn’t answer.' }] } },
+]
 
 const MINUTE = 60_000
 const now = Date.now()

@@ -354,7 +354,7 @@ export function Issues(props: IssuesProps) {
     },
     onLookKey: looking.onKey,
     onChange: (what: RowKey, row: IssueRow) => {
-      if (what === 'cycle' && picked.some((one) => one.team !== row.team)) return
+      if ((what === 'cycle' || what === 'estimate') && picked.some((one) => one.team !== row.team)) return
       setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
   }
@@ -433,7 +433,7 @@ export function Issues(props: IssuesProps) {
               }}
             />
             <FilterMenu {...filtering} />
-            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns(isNarrow)} />
+            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns(isNarrow, known)} />
           </span>
         </div>
         <FilterBar {...filtering} saveView={props.saveView} found={inView} of={inPlace} />

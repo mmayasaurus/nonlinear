@@ -168,6 +168,7 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             json!({"weeks":1,"weekday":1,"ahead":1,"carry":false}),
         ),
         (team(), Field::RelatedByName, json!(false), json!(true)),
+        (team(), Field::Estimates, scale("off"), scale("shirts")),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
         (team(), Field::WhoChecks, who("other_kind"), who("owner")),
         (
@@ -302,6 +303,10 @@ fn each_field_has_one_event_with_both_values() {
     assert_eq!(seen.len(), count, "each has a kind of its own: {seen:?}");
 }
 
+fn scale(scale: &str) -> Value {
+    json!({ "scale": scale, "longer": false, "zero": false, "split_above": null })
+}
+
 /// Another value that the field could have.
 fn other_than(field: Field, value: &Value) -> Value {
     match (field, value) {
@@ -313,6 +318,7 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
         (Field::Cycles, _) => json!(null),
+        (Field::Estimates, _) => scale("any"),
         (Field::ProofRules, _) => json!({ "*": "checks" }),
         (Field::WhoChecks, _) => who("any_other"),
         (Field::Teams, _) => json!(["OTH"]),

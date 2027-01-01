@@ -48,11 +48,11 @@ def DocsFolderAdd(small=False, mode="Light"):
     top_ = titled(p, NAME, f'<span style="{MONO}; {MUT}">{PATH}</span>{quiet(f" · {NOTES} notes")}', f'<button style="{SEC}">Choose another…</button>')
     ask = lambda t: f'<h3 style="margin: 0 0 9px; font-size: 16px; font-weight: 700">{t}</h3>'
     off = lambda html: html.replace('<div style="', f'<div aria-disabled="true" style="{MUT}; ', 1)
-    write = radiogroup("May Nonlinear write here?", purpose(True, "Only look", "You read your notes here. No file is changed, and Nonlinear keeps no copy."), purpose(False, "Read and write", "Before a file is changed, Nonlinear keeps it as it was. You can always put it back."), side=True)
+    write = radiogroup("Nonlinear’s access to this folder", purpose(True, "Read only", "You read your notes here. No file is changed, and Nonlinear keeps no copy."), purpose(False, "Read and write", "Before a file is changed, Nonlinear keeps it as it was. You can always put it back."), side=True)
     see = radiogroup("May agents see it?", purpose(True, "No", "For an agent, this folder isn’t there."), purpose(False, "They can read it", "What an agent reads goes to the company behind it."), off(purpose(False, "They can read and write", "First let Nonlinear write here.")), side=True).replace("1fr 1fr", "1fr 1fr 1fr")
     go = f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 20px"><button style="{PRIM}">Add this folder</button><button style="{QUIET}">Cancel</button><span style="flex: 1; text-align: right; {SMALL}; {MUT}">You can change all of this later.</span></div>'
     rest = f'<div style="margin-top: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{fold(p, "More options", 2, "Which project it belongs to, and hidden files. You don’t need these.")}</div>'
-    body = column(top_ + f'<section style="margin-bottom: 22px">{ask("May Nonlinear write here?")}{write}</section><section>{ask("May agents see it?")}{see}</section>' + rest + go, small, 780)
+    body = column(top_ + f'<section style="margin-bottom: 22px">{ask("Nonlinear’s access to this folder")}{write}</section><section>{ask("May agents see it?")}{see}</section>' + rest + go, small, 780)
     return frame("Adding a folder", p, crumbs(p, "Folders", "Add a folder"), body, small, mode)
 
 # ------------------------------------------------ 2. Looking through it

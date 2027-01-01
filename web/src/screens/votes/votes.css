@@ -33,11 +33,6 @@
       margin-top: 8px;
     }
   }
-  .vote-said-why {
-    flex-basis: 100%;
-    padding: 0 0 4px 31px;
-    line-height: 1.45;
-  }
   .vote-has {
     flex: none;
     display: flex;
@@ -56,6 +51,17 @@
     gap: 7px;
     margin-top: 9px;
   }
+  .vote-earlier {
+    margin-top: 12px;
+
+    .issue-aside > & {
+      margin-top: 0;
+    }
+
+    section {
+      margin-top: 10px;
+    }
+  }
   .vote-note {
     margin-top: 11px;
     line-height: 1.5;
@@ -69,7 +75,7 @@
       margin-bottom: 7px;
       font-size: 14px;
 
-      ul ~ & {
+      div ~ & {
         margin-top: 12px;
       }
     }

@@ -111,6 +111,10 @@ pub(crate) fn field_words(
             None => None,
         },
         Field::Estimate => value.as_f64().map(|estimate| estimate.to_string()),
+        Field::Estimates => match serde_json::from_value(value.clone()) {
+            Ok(estimates) => Some(crate::estimates::in_words(&estimates)),
+            Err(_) => None,
+        },
         Field::Project => match value.as_i64() {
             Some(id) => one(
                 conn,

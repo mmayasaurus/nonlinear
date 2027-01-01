@@ -882,8 +882,8 @@ impl Destination {
     }
 }
 
-/// The owner already saw the likely duplicates. Only titles and their original
-/// sentences come from the notes, with no files, labels, parents or paths.
+/// The owner already saw the likely duplicates. The proposal supplies titles, original
+/// sentences and optional estimates, with no files, labels, parents or paths.
 pub(crate) fn from_notes(tx: &Tx, issues: &[NewIssue]) -> Result<Vec<String>, CoreError> {
     changed_at_once(issues.len())?;
     let under = vec![None; issues.len()];
@@ -1071,11 +1071,7 @@ fn insert_issue(
     // there is no issue, and its number is the next one's.
     if waiting.is_some() {
         // Urgent findings have their own line. The daily count names no issue.
-        let about = if priority == 1 {
-            crate::inbox::About::issue(issue.id)
-        } else {
-            crate::inbox::About::default()
-        };
+        let about = crate::inbox::About::issue(issue.id).daily(priority != 1);
         crate::inbox::tell(tx, crate::InboxKind::Triage, about)?;
     }
     from_the_start(tx, &issue, new, status, waiting.is_some())?;
@@ -1174,6 +1170,9 @@ fn from_the_start(
     }
     if let Some(milestone) = new.milestone {
         change(Field::Milestone, Value::Null, json!(milestone));
+    }
+    if let Some(size) = new.estimate {
+        change(Field::Estimate, Value::Null, json!(size));
     }
     if let Some(day) = &new.starts_on {
         change(Field::StartsOn, Value::Null, json!(day));

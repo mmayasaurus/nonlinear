@@ -22,5 +22,6 @@ test('a name for a group that is called something else by now', () => {
   expect(of('team-WEB', nameDraft('How big'))).toBeNull()
   // It was saved: the group has this very name.
   expect(of('team-TST', nameDraft('How big'), ' Size ')).toBeNull()
+  expect(of('team-TST', 'a/b disposable')).not.toBeNull()
   expect(of('team-TST', 'new label name')).toBeNull()
 })

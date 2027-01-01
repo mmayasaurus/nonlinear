@@ -1,6 +1,7 @@
 import { Counted } from '../../parts/counted.tsx'
+import type { Shown } from './screens.tsx'
 import { whereIs } from './marks.ts'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { Button as Folds } from 'react-aria-components/Button'
 import { Collection } from 'react-aria-components/Collection'
 import { Tree, TreeItem, TreeItemContent } from 'react-aria-components/Tree'
@@ -15,6 +16,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Face, NoteList, NoteSign, type People } from '../../parts/notes/notes.tsx'
 import { Popup } from '../../parts/popup.tsx'
+import type { Area } from '../../wire/Area.ts'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
@@ -33,17 +35,18 @@ export interface ThingsProps {
   notes: readonly CanvasNote[]
   people: People
   picked: CanvasPick | null
+  selected: ReadonlySet<string>
   onShow: (id: string) => void
   /** The keyboard is on this one now, or on none. */
   onPoint: (id: string | null) => void
   /** Asks why, first. `null`: none is picked anymore. */
   onPick: (thing: CanvasThing | null) => void
   onOpenNote: (id: number) => void
-  onNote: (thing: CanvasThing) => void
+  onNote: (thing: CanvasThing, within?: Area) => void
   /** The screens that are HTML, by the ID of their thing: their parts stand below them. */
-  screens: ReadonlyMap<string, { parts: ReadonlyMap<string, ScreenPart> }>
+  screens: ReadonlyMap<string, Shown>
   /** Opens what can be done with a part. */
-  onPart: (part: Chosen) => void
+  onPart: (part: Chosen, several: boolean) => void
   onNotePart: (part: Chosen) => void
   onName: (id: string, name: string) => void
   onMove: (id: string, x: number, y: number) => void
@@ -62,9 +65,9 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
-  const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' } | null>(null)
+  const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' | 'area' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
   const [words, setWords] = useState('')
   const around = useRef<HTMLDivElement>(null)
@@ -119,7 +122,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   for (const parts of partsOf.values()) parts.sort((one, other) => at(one, 'y') - at(other, 'y') || at(one, 'x') - at(other, 'x'))
   /** The parts of a screen that is HTML. What only holds others has nothing to say here, unless it has a name. */
   const inScreen = new Map([...screens].map(([id, { parts }]) => [id, [...parts.values()].filter((part) =>
-    (part.name !== null || part.text !== '') && (typed === '' || `${titledPart(part)} ${part.name ?? ''}`.toLowerCase().includes(typed)))]))
+    (part.name !== null || part.text !== '') && (typed === '' || `${titledPart(part)} ${part.name ?? ''} ${part.id ?? ''}`.toLowerCase().includes(typed)))]))
   const top = all.filter(({ id }) => (isHit.has(id) || (typed !== '' && (inScreen.get(id)?.length ?? 0) > 0)) && !on.has(id))
   const unfolded = top.flatMap(({ id }) => (typed !== '' || !folded.has(id) ? [id] : []))
   const inOrder = top.flatMap(({ id }) => [id, ...(unfolded.includes(id) ? [...(partsOf.get(id) ?? []).map((part) => part.id), ...(inScreen.get(id) ?? []).map(({ path }) => partKey({ id, path }))] : [])])
@@ -132,6 +135,9 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
   const { line, returnTo } = useLines({ around, shown: lines.shown, isOwn: (id) => lines.isOwn || own.current.has(id) })
   const now = open && things.find(({ id }) => id === open.id)
   const [name, setName] = useState('')
+  const [box, setBox] = useState(['0', '0', '100', '100'])
+  const [x = 0, y = 0, w = 0, h = 0] = box.map((n) => n.trim() ? Number(n) / 100 : NaN)
+  const fits = x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1
   const remove = (id: string) => {
     own.current.add(id)
     onDelete(id)
@@ -148,15 +154,39 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
     setAdding(null)
     setWords('')
   }
+  const show = (id: string) => {
+    const part = partAtKey(id)
+    onShow(part?.id ?? id)
+    if (part) onPart(part, false)
+    else setOpen({ id, what: 'menu' })
+  }
+  const context = (event: MouseEvent | KeyboardEvent) => {
+    if (!(event.target instanceof Element) || event.target.closest('button, input') !== null || !event.currentTarget.contains(event.target)) return
+    const row = event.target.closest<HTMLElement>('.canvas-thing[data-key]')
+    const id = row?.dataset['key']
+    if (!row || !id) return
+    event.preventDefault()
+    event.stopPropagation()
+    row.focus({ preventScroll: true })
+    show(id)
+  }
   const drawPart = (id: string, thing: CanvasThing, part: ScreenPart) => {
-    const its = (notesOn.get(thing.n) ?? []).filter((note) => note.pin.canvas.spot.on.some((one) => one.thing === thing.n && one.part?.path === part.path))
-    const text = [titledPart(part), part.hidden && 'hidden', its.length > 0 && counted(its.length, 'open note')].filter(Boolean).join(', ')
+    const screen = screens.get(thing.id)
+    const saved = screen?.originals.get(part)
+    const its = (notesOn.get(thing.n) ?? []).filter((note) => note.found !== 'lost' && note.pin.canvas.spot.on.some((one) => {
+      if (!saved || !one.part || one.thing !== thing.n) return false
+      if (one.part.name !== null) return one.part.name === saved.name
+      return saved.name === null && one.part.path === saved.path && (one.html === undefined || one.html === screen?.html)
+    }))
+    const text = [titledPart(part), part.name, part.id, part.hidden && 'hidden', its.length > 0 && counted(its.length, 'open note')].filter(Boolean).join(', ')
     const says = calledPart(part)
     return (
-      <TreeItem id={id} textValue={text} className="canvas-thing" data-key={id} data-hidden={part.hidden || undefined} style={{ paddingLeft: 32 }} onFocus={() => { onPoint(id); setMoving(null) }}>
+      <TreeItem id={id} aria-label={text}
+        render={(line) => <div {...line} aria-selected={selected.has(id)} />} textValue={text} className="canvas-thing" data-key={id} data-hidden={part.hidden || undefined} style={{ paddingLeft: 32 }} onFocus={() => { onPoint(id); setMoving(null) }}>
         <TreeItemContent>
           <span className="canvas-folds" />
-          <span className="canvas-thing-name"><strong><Words>{says}</Words></strong> {says !== roleOf(part) && roleOf(part)}{part.hidden && ', hidden'}</span>
+          <span className="canvas-thing-name"><strong><Words>{says}</Words></strong> {says !== roleOf(part) && roleOf(part)}{part.id && <Words>{` #${part.id}`}</Words>}{part.hidden && ', hidden'}</span>
+          {selected.has(id) && <Icon name="check" size={16} color="done" />}
           {signs(its)}
         </TreeItemContent>
       </TreeItem>
@@ -197,8 +227,8 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
           {signs(its)}
           <Face who={maker} people={people} size={20} />
         </TreeItemContent>
-        <Collection items={parts} dependencies={[notes, things, people, picked, moving]}>{drawThing}</Collection>
-        <Collection items={inHtml.map((part) => ({ id: partKey({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
+        <Collection items={parts} dependencies={[notes, things, people, picked, moving, selected]}>{drawThing}</Collection>
+        <Collection items={inHtml.map((part) => ({ id: partKey({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens, selected]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
       </TreeItem>
     )
   }
@@ -211,11 +241,22 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         setMoving(null)
       }}
       ref={around}
+      onContextMenu={context}
       // Before the list, which takes the arrows to the right and left for itself.
       onKeyDownCapture={(event) => {
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+          context(event)
+          return
+        }
         if (event.target instanceof Element && event.target.closest('button')) return
         const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-key]')?.dataset['key'] : undefined
         const part = id === undefined ? null : partAtKey(id)
+        if (part && event.shiftKey && event.key === ' ' && event.currentTarget.contains(event.target as Node)) {
+          event.preventDefault()
+          event.stopPropagation()
+          onPart(part, true)
+          return
+        }
         if (part && event.key === 'n' && !event.metaKey && !event.ctrlKey && off === undefined && event.currentTarget.contains(event.target as Node)) {
           event.preventDefault()
           event.stopPropagation()
@@ -256,20 +297,13 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       <Tree
         {...lettersAreShortcuts}
         aria-label="Everything on this canvas"
+        render={(tree) => <div {...tree} aria-multiselectable="true" />}
         className="canvas-things-list"
         items={top}
-        dependencies={[notes, things, people, picked, typed, moving, screens]}
+        dependencies={[notes, things, people, picked, typed, moving, screens, selected]}
         expandedKeys={unfolded}
         onExpandedChange={(open) => { if (typed === '') setFolded(new Set(top.flatMap(({ id }) => (open.has(id) ? [] : [id])))) }}
-        onAction={(id) => {
-          const part = partAtKey(String(id))
-          onShow(part?.id ?? String(id))
-          if (part) {
-            onPart(part)
-            return
-          }
-          setOpen({ id: String(id), what: 'menu' })
-        }}
+        onAction={(id) => { show(String(id)) }}
         renderEmptyState={() => (
           <Empty title={all.length === 0 ? 'Nothing here yet' : 'No matches'}>
             {all.length === 0 ? 'Draw on the canvas, or press Add.' : 'Try another word.'}
@@ -280,8 +314,10 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       </Tree>
       <section className="canvas-keys" aria-label="Keys">
         <h2>With the keyboard</h2>
+        {[...screens.values()].some(({ parts }) => parts.size >= 400) && <p role="status">Only the first 400 parts of each screen are listed. Mark an area for anything else.</p>}
         <dl>
           <dt><Keys press={['↑', '↓']} /></dt><dd>Go through the list</dd>
+          <dt><Keys press={['⇧', 'Space']} /></dt><dd>Select or deselect a part</dd>
           <dt><Keys press={['⏎']} /></dt><dd>Open the actions menu</dd>
           <dt><Keys press={['←', '→']} /></dt><dd>Collapse or expand a screen</dd>
           <dt><Keys press={['⌥', '←', '→']} /></dt><dd>Move. Hold ⇧ for smaller steps</dd>
@@ -293,6 +329,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
       {now && open.what === 'menu' && (
         <Menu label={called(now).name} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
           <MenuItem icon="comment" off={off} right={<Keys press={['N']} />} onAction={() => { onNote(now) }}>Write a note</MenuItem>
+          {now.screen && <MenuItem icon="point" off={off} onAction={() => { setOpen({ id: now.id, what: 'area' }) }}>Mark an area…</MenuItem>}
           <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name…' : 'Rename…'}</MenuItem>
           <MenuItem icon="point" off={off} right={<Keys press={['←', '↑', '↓', '→']} />} onAction={() => { setMoving(now.id) }}>Move item</MenuItem>
           <MenuItem icon="docs" off={off} onAction={() => { onCopy(now.id) }}>Duplicate</MenuItem>
@@ -305,6 +342,17 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
           <MenuRule />
           <MenuItem icon="trash" off={off} right={<Keys press={['⌫']} />} onAction={() => { remove(now.id) }}>Delete</MenuItem>
         </Menu>
+      )}
+      {now && open.what === 'area' && (
+        <Popup label="Mark an area" anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>
+          <div className="canvas-ask">
+            {['Left (%)', 'Top (%)', 'Width (%)', 'Height (%)'].map((label, i) => (
+              <Field key={label} label={label} look="medium" autoFocus={i === 0} value={box[i] ?? ''} onChange={(n) => { setBox(box.with(i, n)) }} />
+            ))}
+            {!fits && <p role="alert">Keep the area inside the screen.</p>}
+            <Button look="primary" off={off} isDisabled={!fits} onPress={() => { close(); onNote(now, { x, y, w, h }) }}>Write a note</Button>
+          </div>
+        </Popup>
       )}
       {now && open.what === 'name' && (
         <Popup label={`Name ${called(now).name}`} anchor={line} isOpen side="bottom start" returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) close() }}>

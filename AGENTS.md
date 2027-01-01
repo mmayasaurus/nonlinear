@@ -134,6 +134,9 @@ Read these before you change anything. The project owner is "the owner".
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
+  The background check records `docs.copy.*` without history so it skips copies that are
+  already gone or that another program changed. Only a confirmed save’s unchanged displaced
+  copy can go, after at least an hour and only when the Mac finds no other process holding it open.
 - **Who checks an agent's work** is decided in one place: `who_checks` in
   `crates/core/src/proof.rs`, for a finished issue and for a pull request, by the nearest line
   of the table `who_checks`. For many issues at once take `who_checks_each` from there, and
@@ -1392,6 +1395,14 @@ When you build a screen:
   ID it would take the place of the first one. Where a canvas can be sent is one list, `useDestinations` in
   `places.tsx`. `goesAlong` in `along.ts` is all that a chat needs of the canvases that belong to it, and
   `pictureOfScreen` in `screen-picture.ts` answers for the picture of a working screen.
+- **What an agent wants to see of a canvas** is a question to the windows, because only they can lay a screen out.
+  It waits in memory in `crates/server/src/canvas_asks.rs`, every whole window hears of it
+  (`web/src/screens/canvas/for-agents.tsx`), and the first answer counts. A picture goes into no file. If the
+  canvas or the project's look changes meanwhile, the window is asked once more. If that one is overtaken too, the
+  agent gets it and is told (`outdated`), so nobody who draws keeps it waiting. Whether an agent may see the canvas
+  is asked before and once more at the end. The question goes with the last one who waits for it, and a selection
+  goes with its window, which the stream names (`/v1/changes?at=5&window=…`).
+  What is hard to read or to press is found in `measure.ts`, for agents and for the page alike.
 - **A screen that is HTML** is such a `frame` too. Its body names a line of `canvas_screens`
   (`customData.screen`), and only `crates/core/src/canvas/screens.rs` changes that name: whatever a window
   sends there, the thing keeps its own, or a drag would bring an old version back. The page goes by

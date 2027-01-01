@@ -14,6 +14,7 @@ Open the team menu in the sidebar and choose `button:Team settings`. Here you ca
 
 ## Good to know
 
+- Choose a scale for [Estimates](guide:estimates) to say how big issues are.
 - Turn on [Cycles](guide:cycles) to plan work in weeks and choose what happens to unfinished issues.
 - Turn on [Triage](guide:triage) to review incoming work. In **General** → **More options**, choose [Templates](guide:templates) to set defaults for new issues.
 

@@ -51,6 +51,7 @@ const splitPrefs: readonly SettingsGroup[] = [
     pages: [
       { id: 'general', name: 'General', href: '/preferences' },
       { id: 'backups', name: 'Backups', href: '/preferences/backups' },
+      { id: 'finding', name: 'Finding', href: '/preferences/finding' },
     ],
   },
   {
@@ -84,6 +85,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['Chats', '/preferences/chats'],
     ['Backups', '/preferences/backups'],
     ['Practice', '/preferences/practice'],
+    ['Finding', '/preferences/finding'],
   ])
   expect(groups[1]?.pages.map(({ name, href }) => [name, href])).toEqual([
     ['Crew', '/crew'],
@@ -94,6 +96,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['Tools and skills', '/crew/tools'],
     ['Your own models', '/crew/models'],
     ['Chat history', '/crew/conversations'],
+    ['Worktrees', '/crew/worktrees'],
   ])
   // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
   const onlyPrefs = buildSettingsGroups(todayBuilt.filter(({ address }) => address === '/preferences/:page?'))
@@ -113,8 +116,8 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
 test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
   expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([
-    ['Preferences', ['General', 'Appearance', 'Chats', 'Backups', 'Practice']],
-    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders', 'Tools and skills', 'Your own models', 'Chat history']],
+    ['Preferences', ['General', 'Appearance', 'Chats', 'Backups', 'Practice', 'Finding']],
+    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders', 'Tools and skills', 'Your own models', 'Chat history', 'Worktrees']],
   ])
 })
 

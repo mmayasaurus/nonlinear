@@ -203,6 +203,10 @@ pub(super) fn address(tx: &Tx, place: &Place, id: SaidId, say: &Say) -> Result<(
             .map(About::issue)
             .unwrap_or_default()
             .comment(comment);
+        let about = match say.room {
+            crate::RoomId::Project(id) => about.project(id),
+            _ => about,
+        };
         if name == Name::Owner {
             inbox::tell_about(tx, InboxKind::NamedYou, about, event)?;
         }

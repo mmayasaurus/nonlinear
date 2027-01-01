@@ -39,7 +39,7 @@ pub(crate) fn propose(
     project: i64,
     chat: i64,
     answer: i64,
-    proposal: Proposal,
+    mut proposal: Proposal,
 ) -> Result<bool, CoreError> {
     let conn = tx.conn;
     let Some(asked) = conn
@@ -66,11 +66,12 @@ pub(crate) fn propose(
         )?;
         return Ok(true);
     }
-    let (issue, event) = match &proposal {
+    let (issue, event) = match &mut proposal {
         Proposal::Issues(lines) => {
             if !from_owner(conn, chat, asked, lines)? {
                 return Ok(false);
             }
+            proposed_estimates(conn, project, lines)?;
             (None, None)
         }
         Proposal::Trash { issue, .. }
@@ -108,6 +109,25 @@ pub(crate) fn propose(
         ],
     )?;
     Ok(true)
+}
+
+/// Check both when the proposal arrives and when the owner reviews or accepts it.
+/// An estimate left out while the scale is off must not appear if it is turned on later.
+fn proposed_estimates(
+    conn: &Connection,
+    project: i64,
+    lines: &mut [ProposedIssue],
+) -> Result<(i64, nonlinear_wire::Estimates), CoreError> {
+    let team = conn.query_row("SELECT team_id FROM projects WHERE id=?1", [project], |r| {
+        r.get(0)
+    })?;
+    let estimates = crate::estimates::of_team(conn, team)?;
+    for line in lines {
+        line.estimate = line.estimate.filter(|&size| {
+            estimates.scale != nonlinear_wire::Scale::Off && estimates.allows(size)
+        });
+    }
+    Ok((team, estimates))
 }
 
 /// An earlier message can hold the notes for a later question. A message
@@ -437,13 +457,11 @@ fn view(
                 offer.state = OfferState::Over("This change is no longer available.".into());
             }
         }
-    } else if let Proposal::Issues(lines) = proposal {
-        let team = conn.query_row("SELECT team_id FROM projects WHERE id=?1", [project], |r| {
-            r.get(0)
-        })?;
+    } else if let Proposal::Issues(mut lines) = proposal {
+        let (team, estimates) = proposed_estimates(conn, project, &mut lines)?;
         let prefix = claims::team_prefix(conn, team)?;
         if offer.state == OfferState::Open && stored != "left" {
-            notes = Some(notes_for(conn, now, team, answer, &lines)?);
+            notes = Some(notes_for(conn, now, team, answer, &lines, &estimates)?);
             offer.words = OfferWords {
                 button: "Review issues".into(),
                 says: "Choose which issues to create from your notes.".into(),
@@ -457,6 +475,7 @@ fn view(
                     team: Some(prefix.clone()),
                     title: line.title,
                     description: line.sentence,
+                    estimate: line.estimate,
                     outside: true,
                     ..NewIssue::default()
                 })
@@ -626,6 +645,7 @@ fn notes_for(
     team: i64,
     answer: i64,
     lines: &[ProposedIssue],
+    estimates: &nonlinear_wire::Estimates,
 ) -> Result<NotesView, CoreError> {
     let mut found = Vec::with_capacity(lines.len());
     // The duplicate search numbers its inputs with a u16. Show every line
@@ -654,6 +674,7 @@ fn notes_for(
                 key: found.len().to_string(),
                 title: line.title.clone(),
                 sentence: line.sentence.clone(),
+                estimate: line.estimate.map(|size| estimates.name(size)),
                 like,
                 was_order,
             });

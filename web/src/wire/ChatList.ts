@@ -7,5 +7,6 @@ import type { ChatRow } from "./ChatRow.ts";
 export type ChatList = { chats: Array<ChatRow>, 
 /**
  * How many more are in the trash that would be among them.
+ * Counted on the first page only.
  */
-in_trash: number, total: number, };
+in_trash?: number, total?: number, };

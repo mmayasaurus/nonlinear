@@ -10,16 +10,25 @@ pub use files::{FileForExport, file_addresses};
 pub(crate) use files::{files_only_in, readable_by_hash, readable_with};
 pub(crate) use place::moved_back;
 mod tree;
-pub(crate) use tree::allowed_projects;
+pub(crate) use tree::{LIVE, allowed_projects, for_note, visit, visit_pages};
+
+pub(crate) fn note_text(
+    c: &rusqlite::Connection,
+    page: i64,
+    number: Option<u32>,
+) -> Result<String, crate::CoreError> {
+    Ok(write::version(c, page, number)?.text)
+}
 mod write;
 pub use write::linked_names;
 pub(crate) use write::resolve_links;
 
 mod around;
-pub(crate) use around::{index_issue_pages, issue_links, link_text};
+pub(crate) use around::{first_sentence, index_issue_pages, issue_links, link_text, linked_pages};
 mod aside;
 mod check;
 mod compare;
+pub(crate) use compare::{only_line_end, plain_ends, with_ends};
 mod draft;
 mod join;
 mod law;

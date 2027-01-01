@@ -13,4 +13,8 @@ at: Area,
 /**
  * It was hidden by hand.
  */
-hidden: boolean, };
+hidden: boolean, 
+/**
+ * Values the owner set by hand. Keep these when revising this screen.
+ */
+hand?: Array<string>, };

@@ -36,7 +36,7 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
 }
 
 /** Shared by the page, a separate window and the project panel. */
-export function useChatTools({ page, does, off, saving, sendOff, projectName }: Pick<ChatProps, 'page' | 'does' | 'off' | 'saving' | 'sendOff' | 'projectName'>,
+export function useChatTools({ page, found, does, off, saving, sendOff, projectName }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff' | 'projectName'>,
   open: (what: 'goes_on' | 'tune') => void, free = false) {
   const { chat, said } = page
   const review = () => { does.onWork?.(null) }
@@ -63,8 +63,25 @@ export function useChatTools({ page, does, off, saving, sendOff, projectName }: 
 
   const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, said.at(-1)?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
-  const [typed, type] = useState<string | null>(null)
+  const [typed, type] = useState<string | null>(found?.words ?? null)
   const [at, choose] = useState(0)
+  // A workspace hit identifies a message even if it matched by meaning alone.
+  const [arrival, setArrival] = useState(found)
+  const [target, setTarget] = useState(found?.id)
+  if (arrival !== found) {
+    setArrival(found)
+    if (found) {
+      type(found.words)
+      setTarget(found.id)
+      choose(0)
+    }
+  }
+  const first = said[0]?.id
+  const earlier = target !== undefined && first !== undefined && first > target && page.more
+  const older = useEffectEvent(does.onOlder)
+  useEffect(() => {
+    if (earlier && !saving?.older?.isSaving && saving?.older?.refused === undefined) older()
+  }, [earlier, first, saving?.older?.isSaving, saving?.older?.refused])
   const opener = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLElement>(null)
   const term = typed?.trim() ?? ''
@@ -78,15 +95,19 @@ export function useChatTools({ page, does, off, saving, sendOff, projectName }: 
     return where < 0 ? [] : [{ id: one.id, card: inCard ? one.ask?.id : undefined, around: words.slice(Math.max(0, where - 36), where + Math.min(query.length, 100) + 36) }]
   }) : [], [said, query])
   const count = matches.length
-  const index = count ? at % count : 0
+  const index = target !== undefined ? matches.findIndex(({ id }) => id === target) : count ? at % count : 0
   const hit = matches[index]
-  const move = (delta: number) => { if (count) choose((index + count + delta) % count) }
+  const move = (delta: number) => {
+    if (!count) return
+    setTarget(undefined)
+    choose(index < 0 ? (delta < 0 ? count - 1 : 0) : (index + count + delta) % count)
+  }
   const jump = useEffectEvent(() => {
     const card = hit?.card === undefined ? null : box.current?.querySelector<HTMLElement>(`[data-chat-question="${String(hit.card)}"]`)
     const one = card ?? box.current?.querySelector<HTMLElement>('[data-match]')
     if (one) reveal(one, placeOf(one, query))
   })
-  const hitId = hit?.id
+  const hitId = earlier ? undefined : target ?? hit?.id
   useLayoutEffect(() => { if (hitId !== undefined) jump() }, [hitId, query])
   const find = () => {
     if (typed === null) {
@@ -96,6 +117,7 @@ export function useChatTools({ page, does, off, saving, sendOff, projectName }: 
     requestAnimationFrame(() => box.current?.parentElement?.querySelector<HTMLInputElement>('.chat-find input')?.select())
   }
   const close = () => {
+    setTarget(undefined)
     type(null)
     requestAnimationFrame(() => (back.current?.isConnected && visible(back.current) ? back.current : field())?.focus())
   }
@@ -184,8 +206,8 @@ export function useChatTools({ page, does, off, saving, sendOff, projectName }: 
     search: typed !== null && (
       <div className="chat-find">
         <ViewSearch local label="Find in this chat" opener={opener} typed={typed} onClose={close}
-          onType={(value) => { type(value); choose(0) }} onFirst={() => { move(1) }} onPrevious={() => { move(-1) }}>
-          <span role="status">{!term ? '' : !query ? 'Searching…' : count ? `${String(index + 1)} of ${String(count)}` : 'No matches'}</span>
+          onType={(value) => { setTarget(undefined); type(value); choose(0) }} onFirst={() => { move(1) }} onPrevious={() => { move(-1) }}>
+          <span role="status">{!term ? '' : !query || (earlier && !saving?.older?.refused) ? 'Searching…' : index < 0 && count ? `${String(count)} matches` : count ? `${String(index + 1)} of ${String(count)}` : 'No matches'}</span>
           {term && <MatchSteps count={count} move={move} />}
         </ViewSearch>
         {page.more && <p>Earlier messages aren’t loaded. Choose “Show what was said before” above the first message.</p>}
@@ -199,7 +221,7 @@ export function useChatTools({ page, does, off, saving, sendOff, projectName }: 
     ),
     day: (i: number, at: number) => <DayLine key={`day ${String(said[i]?.id ?? i)}`} at={at} before={said[i - 1]?.at} />,
     message: (id: number) => ({
-      found: hit?.id === id,
+      found: hitId === id,
       ...ends.get(id),
     }),
   }

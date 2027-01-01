@@ -3,12 +3,13 @@ import type { Selection } from 'react-aria-components/GridList'
 import { isKeyFor, letterOf } from '../../keys.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { scaleOf } from '../estimates/scale.ts'
 import type { Group } from './arrange.ts'
 import { wayOf } from './carry.ts'
 import type { RowsLook } from './row.tsx'
 
 /** What the menu that a key opens changes. */
-export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'project' | 'milestone' | 'owners' | 'starts_on' | 'due_on'
+export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'estimate' | 'project' | 'milestone' | 'owners' | 'starts_on' | 'due_on'
 /** What a key on a row opens. */
 export type RowKey = Changing | 'snooze'
 
@@ -188,7 +189,8 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
         const row = groups.flatMap(({ rows }) => rows).find((one) => one.id === id)
         const isSnooze = letterOf(event) === 'H' && snoozing && chosen.size === 0
         const cycle = isKeyFor('cycle', event.nativeEvent) && known.teams.some((team) => team.prefix === row?.team && team.cycles)
-        const what = cycle ? 'cycle' : isSnooze ? 'snooze' : keys[key.toLowerCase()]
+        const estimate = isKeyFor('estimate', event.nativeEvent) && scaleOf(known, row?.team) !== undefined
+        const what = cycle ? 'cycle' : estimate ? 'estimate' : isSnooze ? 'snooze' : keys[key.toLowerCase()]
         // A finished one can't be put away, nor one that is on its way, and nothing while the server is away.
         // A menu that opens and closes at once would take the next key with it.
         if (!what || !row || !onChange || (isSnooze && (off !== undefined || row.finished_at !== null || snoozing.going.has(id)))) return

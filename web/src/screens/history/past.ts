@@ -148,6 +148,12 @@ const deeds: Record<string, string> = {
   'cycle.end': 'ended a cycle',
   'cycle.dates': 'changed cycle dates',
   'team.cycles': 'changed cycle settings',
+  'team.estimates': 'changed the estimate settings',
+  'vote.ask': 'asked agents to vote on the estimate',
+  'vote.say': 'responded to the vote on the estimate',
+  'vote.end': 'ended the vote on the estimate',
+  'vote.settle': 'decided what comes of the vote',
+  'vote.told': 'told an agent about a vote',
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
   'milestone.save': 'saved a milestone',
@@ -166,6 +172,8 @@ const deeds: Record<string, string> = {
   'issue.create': 'filed it',
   'issue.relate': 'linked it to another issue',
   'issue.unrelate': 'removed an issue link',
+  'issue.wait_pull': 'chose which pull request goes first',
+  'issue.release_pull': 'ended the wait for a pull request',
   'issue.team': 'moved it to another team',
   'claim.start': 'claimed it',
   'claim.end': 'released the claim',
@@ -186,6 +194,9 @@ const deeds: Record<string, string> = {
   'import.page': 'saved a page from the source',
   'import.batch': 'imported a batch of records',
   'brain.add': 'added to the shared brain',
+  'docs_folder.permission': 'changed editing access for a folder',
+  'docs_folder.kept': 'saved a copy before a file edit',
+  'docs_folder.written': 'edited a file on the Mac',
   'docs_folder.add': 'added a folder to Docs',
   'docs_folder.change': 'changed folder settings',
   'docs_folder.trash': 'removed a folder from Docs',
@@ -240,7 +251,16 @@ const deeds: Record<string, string> = {
   'pull.verdict': 'checked whether a pull request can merge',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
+  'repo.default_branch': 'saw the default branch change',
+  'repo.merge_approval': 'changed approval for a merge',
   'repo.name': 'detected a repository rename',
+  'claim.started': 'started work in a separate folder',
+  'pull.link': 'changed a pull request link',
+  'repo.approve': 'changed approval for a commit',
+  'repo.trust': 'changed whose pull requests count',
+  'repo.work': 'changed repository settings',
+  'repo.folder': 'changed the list of working copies',
+  'team.merging': 'changed the team’s merge rules',
   'backup.made': 'created a backup',
   'backup.failed': 'couldn’t make a backup',
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
@@ -253,12 +273,16 @@ const deeds: Record<string, string> = {
   'issue.reaction': 'changed reactions',
   'own_field.save': 'saved a field',
   'issue.own': 'changed a field',
+  'bell.set': 'changed notifications',
+  'bell.arrived': 'found issues added to a saved view',
   'view.save': 'saved a view',
   'canvas.new': 'created a canvas',
+  'canvas.heard': 'notified an agent of manual edits',
   'canvas.change': 'edited a canvas',
   'note.add': 'added a note',
   'note.answer': 'replied to a note',
   'note.settle': 'changed the status of a note',
+  'note.pin': 'moved a note on the canvas',
   'note.place': 'confirmed where a note belongs',
   'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
@@ -312,7 +336,9 @@ const settingNames: Record<string, string> = {
 const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')
 
 /** What happened, as a sentence without its end: "You changed the priority". */
-export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string {
+export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after' | 'about'> & { imported?: boolean }): string {
+  if (line.about && line.what === 'bell.set') return `${whoDid(line.by)} changed notifications for “${line.about}”`
+  if (line.about && line.what === 'bell.arrived') return `Issues added to “${line.about}”`
   // A newer server may know more. It is better to say little than something wrong.
   return knownInWords(line) ?? `${whoDid(line.by)} changed something`
 }

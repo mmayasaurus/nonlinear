@@ -57,10 +57,10 @@ pub struct ChatFind {
     pub words: String,
     /// How many at most. 0 means 1,000, which is also the most.
     pub limit: u32,
-    // Start after this chat in order of last use.
+    // Last use and id as they stood on the preceding page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
-    pub after: Option<i64>,
+    pub after: Option<(Ms, i64)>,
 }
 
 /// One chat, as a list shows it.
@@ -100,9 +100,14 @@ pub struct ChatRow {
 pub struct ChatList {
     pub chats: Vec<ChatRow>,
     /// How many more are in the trash that would be among them.
-    pub in_trash: u32,
-    // How many match, across all parts, without the trash.
-    pub total: i64,
+    /// Counted on the first page only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub in_trash: Option<u32>,
+    // How many match across all parts, without the trash. Only on the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub total: Option<i64>,
 }
 
 /// What a chat is doing. Only the server knows that: what is kept always says `quiet`.

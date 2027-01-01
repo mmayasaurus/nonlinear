@@ -2,6 +2,7 @@
 mod keep;
 mod room;
 use crate::Watching;
+pub(crate) use keep::cache;
 pub use keep::{keep, keep_with};
 pub use nonlinear_core::file_states::{Kept, StateLeftOut, Why};
 pub use room::{StateRoom, room};

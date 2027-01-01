@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Segments } from '../../parts/segments.tsx'
 import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useNotNow, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, usePref, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
 import { usePageWriting } from '../../store/pages.ts'
 import type { Store } from '../../store/store.ts'
 import type { NewPage } from '../../wire/NewPage.ts'
 import type { PageAction } from '../../wire/PageAction.ts'
 import type { PageView } from '../../wire/PageView.ts'
+import { readPlace } from '../find/passage.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
@@ -17,6 +18,7 @@ import { pageHref as hrefOf, projectPagesHref as projectHref } from '../find/lea
 import { useKept } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { PageNotes } from './page-notes.tsx'
 import { IssuesBlock } from './issues-block.tsx'
 import { PagesMap } from './map.tsx'
 import { usePageFiles } from './page-files.tsx'
@@ -36,6 +38,8 @@ const HOME = 'home'
 const pageNumber = /^[1-9]\d{0,15}$/
 
 function usePage(page: number, needsAbout: boolean): OpenPage {
+  const [found, setFound] = useWords('found')
+  const at = useMemo(() => readPlace(found), [found])
   const { answer, isGone, problem } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
@@ -50,13 +54,21 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
-    text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
+    text: {
+      ...fields.text, onGo: go.to, pageNames: names, issues: rows,
+      onChange: (words) => {
+        if (found && words !== fields.text.value) setFound('')
+        fields.text.onChange(words)
+      },
+    },
     pageFiles: files,
+    ...(answer && { notes: { version: answer.version, panel: PageNotes } }),
     blocks,
     linked: all && ((name) => href(name)),
     problem: answer ? noVersions ?? notNamed ?? noNames : problem,
     page: answer ? {
       ...answer.line, text: answer.text, checked_at: answer.checked_at,
+      ...(at?.id === page && { found: at.version === answer.version ? at : null }),
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
       here: answer.readers.map(({ name, issue }) => ({ name, doing: issue === null ? null : `Reading for ${issue}` })),
       needs_work: wrong && { text: wrong.words, at: wrong.at }, changed: null, left_out: null,
@@ -139,18 +151,33 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
   const store = useStore()
   const data = useWhichData()
   const { entry } = useAddress()
-  const [chosen, select] = useWords('doc')
+  const [chosen, select] = useWords('doc', 'note')
+  const [note] = useWords('note')
+  const hasNote = pageNumber.test(note) || note.startsWith('page note ')
+  const [isAboutOpen, onAbout] = useState(hasNote)
+  const [found, setFound] = useWords('found')
+  useEffect(() => {
+    if (found && readPlace(found)?.id !== Number(chosen)) setFound('')
+  }, [found, chosen, setFound])
   const fresh = madeHere.get(store)
   const newFromHome = fresh?.data === data && String(fresh.id) === chosen ? {
     id: fresh.id,
     seen: () => { if (madeHere.get(store) === fresh) madeHere.delete(store) },
   } : undefined
-  const [isAboutOpen, onAbout] = useState(false)
   // Following a link in the comparison opens the other page itself.
   const [versionsAt, setVersionsAt] = useState<string>()
   const isVersionsOpen = versionsAt === entry
   const onVersions = (open: boolean) => {
     setVersionsAt((at) => open ? entry : at === entry ? undefined : at)
+  }
+  const link = `${chosen}/${note}`
+  const [lastLink, rememberLink] = useState(link)
+  if (lastLink !== link) {
+    rememberLink(link)
+    if (hasNote) {
+      onAbout(true)
+      onVersions(false)
+    }
   }
   const undoing = useUndoing()
   const send = useSaidHere(true)
@@ -159,7 +186,9 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
   const [folded, onFold] = useKept<string[]>('docs.folded', [])
   // In the address: a page that is opened from the map is left again with Back.
   const [shows, onShows] = useChoice('shows', 'pages', ['pages', 'map'])
-  const isMap = project !== null && shows === 'map' && !isVersionsOpen
+  const [finding] = usePref<boolean>('finding.enabled', true)
+  const [map] = usePref<boolean>('finding.map', true)
+  const isMap = finding && map && project !== null && shows === 'map' && !isVersionsOpen
   const { answer: more, problem: unknown } = useAnswer(isMap ? { window: { pages_map: { project } } } : { pages: { project, words: '' } }, { ...follows, anyIssue: isMap })
   if (!docs.pages) return docs.waiting
   const its = docs.projects.find(({ id }) => id === project)
@@ -234,7 +263,7 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
       }}
     />
   )
-  if (project === null || isVersionsOpen) return list
+  if (!finding || !map || project === null || isVersionsOpen) return list
   // Keep Pages mounted when the first page arrives. It knows whose name to focus.
   const ways = <Segments label="Page layout" choices={[{ id: 'pages', name: 'Pages' }, { id: 'map', name: 'Map' }]} value={shows} onChange={onShows} />
   return (
