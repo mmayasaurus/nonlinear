@@ -1943,10 +1943,15 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::SettleNote { note, settled } => value(store.settle_note(ctx, note, settled)),
-            OwnerOp::PlaceNote { note, at } => {
-                let spot = crate::code::lines_of(self.app, ctx, &at);
-                value(store.place_note(ctx, note, &at, spot))
-            }
+            OwnerOp::PlaceNote { note, at } => match at {
+                nonlinear_wire::NoteAt::Lines(at) => {
+                    let spot = crate::code::lines_of(self.app, ctx, &at);
+                    value(store.place_note(ctx, note, &at, spot))
+                }
+                nonlinear_wire::NoteAt::Canvas { canvas, from, spot } => {
+                    value(store.pin_note(ctx, note, canvas, &from, &spot))
+                }
+            },
             OwnerOp::ChangePart(change) => value(store.change_part(ctx, change)),
             OwnerOp::ScreenBack {
                 canvas,

@@ -1,4 +1,5 @@
 import { nameOfChange } from '../../store/named.ts'
+import { isWhole, readPlace } from '../canvas/marks.ts'
 import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
@@ -71,7 +72,10 @@ export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | u
   if (drafts.some(({ name }) => /^become [mc]\d+ project$/.test(name)) &&
       !drafts.some(({ name, text }) => /^become [mc]\d+$/.test(name) && text.trim() !== '')) return true
   // Somebody chose a place for a note and wrote nothing.
-  if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
+  if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) {
+    const place = readPlace(drafts.find((one) => one.name === 'note place')?.text)
+    return !place || (!place.marks && (isWhole(place.mark) || !('strokes' in place.mark)))
+  }
   if (idOfNew(about) === undefined) return drafts.every(({ name, text, from }) =>
     text.trim() === '' && (from.trim() === '' || (name === 'words' && /^chat-\d+$/.test(about))))
   if (id === creating || id in unsure) return true
@@ -270,6 +274,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^canvas-\d+$/.test(about)) {
     const canvas = about.slice(7)
     const at = { screen: '/canvas/:canvas', parts: { canvas } } as const
+    if (name.startsWith('hand ')) return { title: 'Edits to a screen on canvas ' + canvas, words: copy ? textOf(name) : 'Choose Resume edits… on the canvas.', at }
     if (name.startsWith('part ')) return { title: 'Screen text on canvas ' + canvas, words: first?.text ?? '', at }
     return { title: 'Note on canvas ' + canvas, words: textOf('note'), at }
   }

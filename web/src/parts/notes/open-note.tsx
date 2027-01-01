@@ -5,7 +5,7 @@ import type { Drafting } from '../drafts.ts'
 import { NoteThread, type People } from './notes.tsx'
 
 /** One note with its answers. Each has drafts of its own, so an answer never stands at another note. */
-export function OpenNote({ note, where, people, useDrafts, send, stateOf, isSeen, onAnswer, onSettle, onTrash, onClose, filed, about, changed, off }: {
+export function OpenNote({ note, where, people, useDrafts, send, stateOf, isSeen, onAnswer, onSettle, onTrash, onMove, onClose, filed, about, changed, off }: {
   note: NoteView
   where: string
   people: People
@@ -16,6 +16,7 @@ export function OpenNote({ note, where, people, useDrafts, send, stateOf, isSeen
   onAnswer: (note: number, text: string) => Promise<unknown>
   onSettle: (note: number, settled: boolean) => Promise<unknown>
   onTrash: (note: number) => Promise<unknown>
+  onMove?: () => void
   onClose: () => void
   filed?: ReactNode
   about?: ReactNode
@@ -30,7 +31,7 @@ export function OpenNote({ note, where, people, useDrafts, send, stateOf, isSeen
   const reply = `${key} reply`
   return (
     <NoteThread
-      {...{ note, where, people, answer, onClose, filed, about, off, ...(changed && { changed }) }}
+      {...{ note, where, people, answer, onClose, filed, about, off, ...(changed && { changed }), ...(onMove && { onMove }) }}
       onWrite={(text) => { write('answer', text) }}
       onAnswer={() => { send(reply, { no: 'Your reply wasn’t sent.', isSeen, isKept: true }, () => onAnswer(id, answer.trim()), () => { putAway('answer', answer) }) }}
       onSettle={(settled) => { send(key, { no: `Note ${String(id)} wasn’t changed.`, isSeen, isKept: true }, () => onSettle(id, settled), () => { if (settled) onClose() }) }}
