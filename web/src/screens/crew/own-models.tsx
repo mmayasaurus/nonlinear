@@ -43,7 +43,7 @@ export function OwnModels() {
     if (row.id === active || (typeof row.state === 'object' && 'failed' in row.state)) return 0
     if (row.is_away) return 3
     if (row.loaded === undefined && list.answer?.some((one) => one.id === row.engine && !one.is_ours)) return 0
-    return row.loaded || row.chats.length || typeof row.state === 'object' ? 1 : 2
+    return row.loaded === true || row.chats.length > 0 || typeof row.state === 'object' ? 1 : 2
   }
   const ordered = (rows.answer?.models ?? []).toSorted((a, b) => priority(a) - priority(b))
 
