@@ -158,7 +158,10 @@ const FROZEN: &[(&str, &str)] = &[
         "7146eae74cd67292908589643fd60726ff9a4a627adea5e4908c19a5a3899bb4",
         "60ed7a25d9abbbf1dbe05986b787d620740602fa00708f94c7777486ae5b4bc6",
     ),
-    ("", ""),
+    (
+        "799137b330488dc76d8262a9bb039a6d3f5c4d621e57e261c047342c9bfc3296",
+        "3df8f2d3eaf35b4b1695652f3f034eb9c133d63b392c3fe636c3146c316f3ec8",
+    ),
 ];
 
 /// Everything in a database by its kind and its name, with the words that made it.
