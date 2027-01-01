@@ -379,8 +379,8 @@ test('in the real Shell: Your name resets on Esc, keeps settings open while writ
 })
 
 test('in the real Shell: Back to app and Esc survive a reload via history entry state', async ({ openWindow }) => {
-  // Loading the page again cuts the line on which it hears of changes.
-  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board', causes: [/^failed: \/v1\/changes$/] })
+  // Loading the page again cuts off what it still asks for.
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board', causes: [/^failed: \/v1\/(changes|call)$/] })
   await expect(heading(page, 'All issues of Test')).toBeVisible()
 
   await mainNav(page).getByRole('link', { name: 'Preferences' }).click()

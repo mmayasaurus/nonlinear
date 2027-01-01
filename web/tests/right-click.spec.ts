@@ -94,6 +94,12 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
     ['day', '/team/TST/issues?view=calendar', '.calendar-day[data-actions]', '[data-new-day]', undefined, 'New issue here'],
   ] as const) {
     await test.step(kind, async () => {
+      if (kind === 'inbox') {
+        // A question only waits. The Inbox lists what happened.
+        const empty = await file(nonlinear.call, 'Wind the yarn')
+        await agent.call({ claim: { id: empty, anyway: false, with: [] } })
+        await agent.call({ stuck: { id: empty, why: 'There is no yarn left.' } })
+      }
       if (address) await go(address)
       const row = page.locator(selector).first()
       await expect(row).toBeVisible()
