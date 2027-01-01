@@ -822,13 +822,15 @@ test.describe('Search', () => {
     await expect(page.locator('.issue-said[data-found-passage]')).toContainText('Try Wednesday.')
     await page.keyboard.press('Meta+[')
     await search(page).fill('invitations')
+    await expect(hits(page).filter({ hasText: 'Which day?' })).toBeVisible()
+    // A newly arrived row under a resting pointer is protected against stray clicks.
+    await page.mouse.move(1, 1)
     await hits(page).filter({ hasText: 'Which day?' }).click()
     await expect(page.locator('.issue-line[data-found-passage]')).toContainText('Send invitations')
     await page.keyboard.press('Meta+[')
     await search(page).fill('Restore an item from Trash')
     const article = hits(page).filter({ hasText: 'Restore an item from Trash' }).first()
     await expect(article).toBeVisible()
-    // A newly arrived row under a resting pointer is protected against stray clicks.
     await page.mouse.move(1, 1)
     await article.click()
     await expect(page.locator('.guide').getByRole('heading', { name: 'Restore an item from Trash' })).toBeVisible()

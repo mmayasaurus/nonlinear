@@ -31,9 +31,6 @@ export function markResult(one: Element | null | undefined) {
 export function useMarkResult(selector: string | undefined) {
   useLayoutEffect(() => {
     if (!selector) return
-    let undo = markResult(document.querySelector(selector))
-    // A list that can be sorted draws its lines only in the next picture.
-    const next = undo ? 0 : requestAnimationFrame(() => { undo = markResult(document.querySelector(selector)) })
-    return () => { cancelAnimationFrame(next); undo?.() }
+    return markResult(document.querySelector(selector))
   }, [selector])
 }
