@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use common::Lines;
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Spot, Store};
-use nonlinear_server::{Settings, listen, serve_until};
-use nonlinear_wire::{FolderId, Health, Place, SERVER_FILE, ServerFile};
+use nonlinear_server::{Settings, StandIn, Window, listen, serve_until};
+use nonlinear_wire::{CopyKind, FolderId, Health, Place, SERVER_FILE, ServerFile};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -492,24 +492,47 @@ fn a_slow_sender_holds_nobody_up() {
 }
 
 #[test]
-fn too_many_files_at_once_leave_room_for_calls() {
-    let s = running(|settings| settings.patience = LONG);
-    let mut slow: Vec<TcpStream> = Vec::new();
-    for sent in 1..=16 {
-        let mut stream = s.put("Content-Length: 10\r\n");
-        stream.write_all(b"half").unwrap();
-        until("the file to be started", || s.kept().1 == sent);
-        slow.push(stream);
-    }
-    let refused = s.save(b"one more");
+fn too_many_files_at_once_leave_room_for_calls_and_for_the_others() {
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let windows_key = window.key.clone();
+    let s = running(|settings| {
+        settings.patience = LONG;
+        settings.window = Some(window);
+    });
+    let mut started = 0;
+    let mut half = |key: &str| {
+        let mut stream = s.connect();
+        let head = s.head("PUT /v1/blobs", key, "Content-Length: 10\r\n");
+        write!(stream, "{head}\r\nhalf").unwrap();
+        started += 1;
+        until("the file to be started", || s.kept().1 == started);
+        stream
+    };
+    let whole = |key: &str| {
+        let mut stream = s.connect();
+        let head = s.head("PUT /v1/blobs", key, "Content-Length: 8\r\n");
+        write!(stream, "{head}\r\none more").unwrap();
+        answer(stream)
+    };
+    let mut slow: Vec<TcpStream> = (0..4).map(|_| half(&s.key)).collect();
+    let refused = whole(&s.key);
     assert_eq!(refused.status, 503);
     assert!(refused.message().contains("in a moment"));
     assert_eq!(s.call(&json!("whoami")).status, 200);
-    // One that is through makes room for the next.
+    // That was one agent. Some places are left for windows, however many others send.
+    let others = fs::read_to_string(s.store.dir().join("owner.key")).unwrap();
+    let _others: Vec<TcpStream> = (0..8).map(|_| half(&others)).collect();
+    assert_eq!(whole(&others).status, 503);
+    assert_eq!(whole(&windows_key).status, 200);
+    // One that is through makes room for the next, also for one that waits already.
     let mut first = slow.remove(0);
-    first.write_all(b"done!!").unwrap();
-    assert_eq!(answer(first).status, 200);
-    assert_eq!(s.save(b"one more").status, 200);
+    thread::scope(|scope| {
+        let waits = scope.spawn(|| whole(&s.key));
+        thread::sleep(Duration::from_millis(200));
+        first.write_all(b"done!!").unwrap();
+        assert_eq!(answer(first).status, 200);
+        assert_eq!(waits.join().unwrap().status, 200);
+    });
 }
 
 #[test]
@@ -667,7 +690,10 @@ fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
     let mut stranger = s.connect();
     assert_eq!(s.ask_on(&mut stranger, "nlc_wrong", &whoami), 401);
     // The one that came first makes way first.
-    for old in [&mut silent, &mut stranger] {
+    // Once all are known, one agent has nearly all places, and gives up the one that was
+    // silent the longest.
+    let mut first = known.remove(0);
+    for old in [&mut silent, &mut stranger, &mut first] {
         let mut new = s.connect();
         assert_eq!(s.ask_on(&mut new, &s.reader, &whoami), 200);
         let ended = match old.read(&mut [0; 1]) {
@@ -677,18 +703,9 @@ fn whoever_has_no_good_key_makes_way_when_there_is_no_room() {
         assert!(ended);
         known.push(new);
     }
-    // Now all of them are known, and the next one waits. It isn't refused.
-    let mut waiting = s.connect();
-    s.write_on(&mut waiting, &s.key, &whoami);
     for stream in &mut known {
         assert_eq!(s.ask_on(stream, &s.key, &whoami), 200);
     }
-    waiting.set_nonblocking(true).unwrap();
-    let error = waiting.read(&mut [0; 1]).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::WouldBlock);
-    waiting.set_nonblocking(false).unwrap();
-    drop(known.pop());
-    assert_eq!(answer(&mut waiting).status, 200);
 }
 
 #[test]

@@ -273,6 +273,80 @@ fn outside_words_stay_marked_and_an_agent_cannot_set_owners() {
 }
 
 #[test]
+fn an_agents_list_is_filled_as_its_issues_are_one_by_one() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let add = |name| {
+        b.store
+            .add_project(&owner_ctx(), new_project(name))
+            .unwrap()
+    };
+    let (usual, other) = (add("Usual"), add("Other"));
+    let form = nonlinear_wire::IssueTemplate {
+        team: Some("TST".into()),
+        name: "Bug".into(),
+        shape: nonlinear_wire::IssueShape {
+            title: "Fallback".into(),
+            priority: 2,
+            project: Some(usual),
+            default_for: nonlinear_wire::DefaultFor::Agents,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    b.store.save_template(&owner_ctx(), None, &form).unwrap();
+    let whole = NewIssue {
+        priority: 1,
+        project: Some(other),
+        ..new_issue("Whole")
+    };
+    let list = vec![whole, new_issue("Part"), new_issue("Bare")];
+    let outside = NewIssue {
+        outside: true,
+        ..new_issue("Heard")
+    };
+    let look = |id: &str| {
+        let issue = b.store.view_issue(id).unwrap();
+        (issue.title, issue.priority, issue.project)
+    };
+    // A part that no template fills takes what its parent has in the end.
+    let mut alone: Vec<_> = list
+        .iter()
+        .map(|new| look(&b.store.create_issue(&a.ctx(), new.clone(), true).unwrap()))
+        .collect();
+    alone.push(("Heard".into(), 2, Some(usual)));
+    let (all, under) = (
+        [list, vec![outside]].concat(),
+        vec![None, Some(0), None, Some(2)],
+    );
+    let ids = b.store.create_many(&a.ctx(), all, under, true).unwrap();
+    let listed: Vec<_> = ids.iter().map(|id| look(id)).collect();
+    assert_eq!(listed, alone);
+
+    let untitled = |anyway| {
+        b.store
+            .create_many(&a.ctx(), vec![new_issue(" ")], vec![None], anyway)
+    };
+    assert_eq!(look(&untitled(false).unwrap()[0]).0, "Fallback");
+    assert!(matches!(untitled(false), Err(CoreError::StandDown { .. })));
+}
+
+/// An answer from before the last update can still be asked for again.
+#[test]
+fn the_answer_of_an_older_version_is_read_again() {
+    let b = Bench::quick();
+    let ctx = owner_ctx();
+    let make = || {
+        b.store
+            .create_many(&ctx, vec![new_issue("First")], vec![None], false)
+    };
+    let ids = make().unwrap();
+    let old = "UPDATE requests SET reply = json_array('TST-1') WHERE op = 'create_many'";
+    common::seed(&b, "seed", old);
+    assert_eq!(make().unwrap(), ids);
+}
+
+#[test]
 fn two_callers_cannot_both_pass_the_duplicate_check() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
