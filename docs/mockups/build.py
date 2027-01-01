@@ -27,8 +27,8 @@ LATER.append(rows(("other_halves", "ends31")))
 LATER.append(rows(("page_foot", "foot31")))
 LATER.append(rows(("agent_choices", "picks")))
 LATER.append(rows(("choices_more", "examples")))
-LATER.append(rows(("canvas_work", "canvas31")))
-LATER.append(rows(("automation_ways", "ways31")))
+LATER.append(rows(("canvas_work", "canvas31")))  # Includes ChatCanvasBeside and CanvasWidthsSmall
+LATER.append(rows(("automation_ways", "ways31")))  # Includes AutomationWeekly and AutomationWeeklySmall
 PHONE = [rows(("phone", "P")), rows(("phone_more", "P2"))]  # stage 2, and what the later stages add to the phone
 on_phone = lambda r: all(isinstance(small, tuple) and small[0] < 500 for *_, small in r)
 PHONE += [[r for group in LATER for r in group if on_phone(r)]]

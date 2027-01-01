@@ -1066,6 +1066,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CanvasAway` | Terminal agent away, with two ways to ask now | not built | canvas_work.py | |
 | `ChatCanvasTab` | Selection in a Canvas tab beside Changes and Files | not built | canvas_work.py | |
 | `ChatCanvasCard` | A canvas offered without moving the chat | not built | canvas_work.py | |
+| `ChatCanvasBeside` | The offered canvas opened beside the same conversation | not built | canvas_work.py | |
 | `ChatCanvas`, `ChatCanvasDark`, `ChatCanvasSmall` | A requested canvas opens beside its chat | not built | canvas_work.py | |
 | `ChatCanvasHome` | Recent projects when the chat has no project or issue | not built | canvas_work.py | |
 | `CanvasEdit`, `CanvasEditDark`, `CanvasEditSmall` | A selected button and the small panel for changing it | not built | canvas_work.py | |
@@ -1073,7 +1074,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CanvasSeveral` | Three selected rows with shared controls | not built | canvas_work.py | |
 | `CanvasBefore` | Four edits before saving one version | not built | canvas_work.py | |
 | `CanvasPlay` | Following Quiet hours with Back, Start over and Exit | not built | canvas_work.py | |
-| `CanvasWidths` | A note at tablet width beside phone and desktop | not built | canvas_work.py | |
+| `CanvasWidths`, `CanvasWidthsSmall` | A note at tablet width beside phone and desktop | not built | canvas_work.py | |
 | `CanvasCheck` | Three findings and Ask for a fix | not built | canvas_work.py | |
 | `CanvasCompare` | Two versions of alternative B and their differences | not built | canvas_work.py | |
 | `CanvasPicked` | A later change beside the picked version | not built | canvas_work.py | |
@@ -1081,7 +1082,8 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CanvasLook` | Spacing, shadows and the source of each value | not built | canvas_work.py | |
 | `CanvasSentence` | The first sentence, a suggested name and who draws each idea | not built | canvas_work.py | |
 | `CanvasQuestions` | Answer two questions before drawing | not built | canvas_work.py | |
-| `AutomationTime`, `AutomationTimeDark`, `AutomationTimeSmall` | Every other week and the next five times | not built | automation_ways.py | |
+| `AutomationWeekly`, `AutomationWeeklySmall` | The saved schedule of every Monday at 8:00 AM and the next five times | not built | automation_ways.py | |
+| `AutomationTime`, `AutomationTimeDark`, `AutomationTimeSmall` | Changed to every other week, with the next five times | not built | automation_ways.py | |
 | `AutomationCron`, `AutomationCronDark`, `AutomationCronSmall` | Custom cron line and five upcoming dates and times | not built | automation_ways.py | |
 | `WayAsk` | An Ask an agent step with inputs, output and a bounded return | not built | automation_ways.py | |
 | `WayResearch` | Research, write and check in order | not built | automation_ways.py | |

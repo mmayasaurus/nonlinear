@@ -113,15 +113,17 @@ def screen(p, state="", caption="B · Version 3", w=364):
 
 
 def chat_list(p, opened=False):
-    def item(who, name, last, status, chosen=False):
-        return (f'<a href="CanvasChat.dc.html" style="{ROW}; padding: 10px; border-radius: 8px; '
+    def item(who, name, last, status, to="", chosen=False):
+        tag = "a" if to else "div"
+        href = f' href="{to}.dc.html"' if to else ""
+        return (f'<{tag}{href} style="{ROW}; padding: 10px; border-radius: 8px; '
                 f'{"background: var(--sel)" if chosen else ""}">{p.av(who, 28)}'
-                f'<span style="flex: 1"><strong>{name}</strong><br>{desc(who + " · " + last)}</span>{desc(status)}</a>')
+                f'<span style="flex: 1"><strong>{name}</strong><br>{desc(who + " · " + last)}</span>{desc(status)}</{tag}>')
     def group(t):
         return f'<strong style="display: block; margin: 16px 10px 3px; {DIM}">{t}</strong>'
     return (f'<div style="padding: 12px; overflow: auto">{button(p.ic("plus", 16) + "New chat for this canvas")}'
             f'<div style="margin: 12px 0">{find(p, "Find any chat")}</div>'
-            + group("On this canvas") + item("Merino", "Quieter nights", "Both times are in.", "Working", opened)
+            + group("On this canvas") + item("Merino", "Quieter nights", "Both times are in.", "Working", "CanvasChat", opened)
             + item("Shetland", "First draft", "I tried a list.", "Idle")
             + group("Recent in Phone app") + item("Jacob", "The lock screen", "Which button?", "Waiting")
             + item("Weld", "Shorter labels", "I changed two.", "Idle") + '</div>')
@@ -168,18 +170,19 @@ def talk(state="chat", small=False, mode="Light"):
 
 def from_chat(state="open", small=False, mode="Light"):
     p = Page()
-    show = state in ("open", "tab")
-    items = [said(p, "you", "Let’s work on the notification settings." if state != "card" else "What’s left on the phone app?")]
+    show = state in ("open", "tab", "beside")
+    offered = state in ("card", "beside")
+    items = [said(p, "you", "What’s left on the phone app?" if offered else "Let’s work on the notification settings.")]
     field = chat.field(p, "Phone app · This canvas only" if show else "Chat only", focus=True)
     if state == "home":
         items += [said(p, "it", "Which project should this canvas go in?"),
-                  f'<li style="{ROW}">' + "".join(button(wave(col) + n, SEC, "ChatCanvas") for n, col in
-                      (("Phone app", "--rev"), ("Look and feel", "--merg"))) + button("More…", LINK) + '</li>']
-    elif state == "card":
+                  f'<li style="{ROW}">' + button(wave("--rev") + "Phone app", SEC, "ChatCanvas")
+                  + button(wave("--merg") + "Look and feel") + button("More…", LINK) + '</li>']
+    elif offered:
         items += [said(p, "it", "The settings page still needs quiet hours."),
                   f'<li style="{ROW}; padding: 14px; border-radius: 10px; border: 1px solid var(--line)">'
                   + c.small(settings(p), 364, 436, .20) + '<strong>Started a canvas: Notification settings</strong>'
-                  + FILL + button("Open beside", SEC, "ChatCanvas") + '</li>']
+                  + FILL + ("" if show else button("Open beside", SEC, "ChatCanvasBeside")) + '</li>']
     else:
         items += [said(p, "it", "I’ll use the settings page we have."), step(p, "mock", "Added quiet hours", "Take back")]
         if state == "tab":
@@ -188,7 +191,7 @@ def from_chat(state="open", small=False, mode="Light"):
     left = chat.chat(p, items, field, panel=show, compact=show, issue_bar=False)
     right = ""
     if show:
-        head = f'<div style="{ROW}; padding: 10px 14px"><strong>{NAME}</strong>{FILL}{button("Enlarge", SEC, "CanvasChat")}</div>'
+        head = f'<div style="{ROW}; padding: 10px 14px"><strong>{NAME}</strong>{FILL}{button("Enlarge", SEC, "" if offered else "CanvasChat")}</div>'
         view = centered(c.small(screen(p, w=340), 340, 460, .84) if small else screen(p, "chat" if state == "tab" else ""))
         right = chat.panel(p, "Canvas", head + c.stage(view, c.toolbar(p, tight=True, zoom="67%" if small else "80%")), 430 if small else 522, other_tabs=("Changes", "Files"))
     return chat.window(p, "A canvas from Chats", across(left, right), small, mode, side=("" if not small else '<span></span>'))
@@ -224,7 +227,7 @@ def play():
                      right=right, tools=False)
 
 
-def widths():
+def widths(small=False):
     p = Page()
     def preview(name, w, k):
         image = c.small(settings(p, "width" if w == 768 else "", w), w, 470, k)
@@ -232,9 +235,11 @@ def widths():
     note = (f'<div style="{POP}; padding: 14px; width: 285px; margin-top: 4px">'
             f'<div style="{ROW}">{c.spot(p, 2)}<strong>Quiet hours</strong>{desc("Tablet · 768 px")}</div>'
             f'<p style="margin: 8px 0 0">Keep the times beside the label at this width.</p></div>')
-    views = (f'<div style="display: flex; gap: 24px; align-items: flex-start">{preview("Phone", 390, .59)}'
-             f'<div>{preview("Tablet", 768, .44)}{note}</div>{preview("Desktop", 1280, .37)}</div>')
-    return workspace(p, "One screen at three widths", centered(views), right=button("Copy screen link") + button("Done", PRIM))
+    phone, tablet, desktop, gap = (.50, .375, .30, 16) if small else (.59, .44, .37, 24)
+    views = (f'<div style="display: flex; gap: {gap}px; align-items: flex-start">{preview("Phone", 390, phone)}'
+             f'<div>{preview("Tablet", 768, tablet)}{note}</div>{preview("Desktop", 1280, desktop)}</div>')
+    return workspace(p, "One screen at three widths", centered(views), small=small,
+                     right=button("Copy screen link") + button("Done", PRIM))
 
 
 def check():
@@ -341,12 +346,14 @@ canvas31 = [
     variants("ChatCanvas", "A requested canvas beside Chats", from_chat),
     [("ChatCanvasTab", "Canvas beside Changes and Files", partial(from_chat, "tab"), False),
      ("ChatCanvasCard", "A canvas offered in a reply", partial(from_chat, "card"), False),
+     ("ChatCanvasBeside", "The offered canvas beside the same chat", partial(from_chat, "beside"), False),
      ("ChatCanvasHome", "Choose where the canvas belongs", partial(from_chat, "home"), False)],
     variants("CanvasEdit", "Change a selected part by hand", hand),
     [("CanvasWrite", "Write on the screen", partial(hand, "write"), False),
      ("CanvasSeveral", "Change three parts together", partial(hand, "several"), False),
      ("CanvasBefore", "Four edits before saving a version", partial(hand, "before"), False)],
     [("CanvasPlay", "Play through screens", play, False), ("CanvasWidths", "A note at tablet width", widths, False),
+     ("CanvasWidthsSmall", "A note at tablet width, small window", partial(widths, small=True), True),
      ("CanvasCheck", "Three things to look at", check, False)],
     [("CanvasCompare", "What changed in alternative B", compare, False),
      ("CanvasPicked", "Changed since you picked it", partial(compare, True), False),

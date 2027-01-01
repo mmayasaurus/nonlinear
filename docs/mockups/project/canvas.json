@@ -13323,8 +13323,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "ChatCanvasHome.dc.html": {
+  "ChatCanvasBeside.dc.html": {
    "x": 3040,
+   "y": 283250,
+   "w": 1440,
+   "h": 900,
+   "title": "The offered canvas beside the same chat",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatCanvasHome.dc.html": {
+   "x": 4560,
    "y": 283250,
    "w": 1440,
    "h": 900,
@@ -13412,8 +13422,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "CanvasCheck.dc.html": {
+  "CanvasWidthsSmall.dc.html": {
    "x": 3040,
+   "y": 286640,
+   "w": 960,
+   "h": 640,
+   "title": "A note at tablet width, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasCheck.dc.html": {
+   "x": 4080,
    "y": 286640,
    "w": 1440,
    "h": 900,
@@ -13482,38 +13502,58 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "AutomationTime.dc.html": {
+  "AutomationWeekly.dc.html": {
    "x": 0,
    "y": 290260,
    "w": 1440,
    "h": 900,
-   "title": "Choose a schedule",
+   "title": "Every Monday at 8:00 AM",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AutomationWeeklySmall.dc.html": {
+   "x": 1520,
+   "y": 290260,
+   "w": 960,
+   "h": 640,
+   "title": "Every Monday at 8:00 AM, small window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AutomationTime.dc.html": {
+   "x": 0,
+   "y": 291390,
+   "w": 1440,
+   "h": 900,
+   "title": "Changed to every other week",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
   },
   "AutomationTimeDark.dc.html": {
    "x": 1520,
-   "y": 290260,
+   "y": 291390,
    "w": 1440,
    "h": 900,
-   "title": "Choose a schedule, dark",
+   "title": "Changed to every other week, dark",
    "page": "later",
    "expand": "fill"
   },
   "AutomationTimeSmall.dc.html": {
    "x": 3040,
-   "y": 290260,
+   "y": 291390,
    "w": 960,
    "h": 640,
-   "title": "Choose a schedule, small window",
+   "title": "Changed to every other week, small window",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
   },
   "AutomationCron.dc.html": {
    "x": 0,
-   "y": 291390,
+   "y": 292520,
    "w": 1440,
    "h": 900,
    "title": "Custom schedule and the next five times",
@@ -13523,7 +13563,7 @@
   },
   "AutomationCronDark.dc.html": {
    "x": 1520,
-   "y": 291390,
+   "y": 292520,
    "w": 1440,
    "h": 900,
    "title": "Custom schedule and the next five times, dark",
@@ -13532,7 +13572,7 @@
   },
   "AutomationCronSmall.dc.html": {
    "x": 3040,
-   "y": 291390,
+   "y": 292520,
    "w": 960,
    "h": 640,
    "title": "Custom schedule and the next five times, small window",
@@ -13542,7 +13582,7 @@
   },
   "WayAsk.dc.html": {
    "x": 0,
-   "y": 292520,
+   "y": 293650,
    "w": 1440,
    "h": 900,
    "title": "Ask an agent in your own words",
@@ -13552,7 +13592,7 @@
   },
   "WayResearch.dc.html": {
    "x": 1520,
-   "y": 292520,
+   "y": 293650,
    "w": 1440,
    "h": 900,
    "title": "Research, write, check",
@@ -13562,7 +13602,7 @@
   },
   "AutomationWay.dc.html": {
    "x": 0,
-   "y": 293650,
+   "y": 294780,
    "w": 1440,
    "h": 900,
    "title": "Start a way of working on a schedule",
@@ -13572,7 +13612,7 @@
   },
   "AutomationRun.dc.html": {
    "x": 1520,
-   "y": 293650,
+   "y": 294780,
    "w": 1440,
    "h": 900,
    "title": "A run and what each step used",
@@ -13582,7 +13622,7 @@
   },
   "AutomationStarters.dc.html": {
    "x": 3040,
-   "y": 293650,
+   "y": 294780,
    "w": 1440,
    "h": 900,
    "title": "Four starting points",
@@ -15750,6 +15790,7 @@
   "ChatCanvasSmall.dc.html",
   "ChatCanvasTab.dc.html",
   "ChatCanvasCard.dc.html",
+  "ChatCanvasBeside.dc.html",
   "ChatCanvasHome.dc.html",
   "CanvasEdit.dc.html",
   "CanvasEditDark.dc.html",
@@ -15759,6 +15800,7 @@
   "CanvasBefore.dc.html",
   "CanvasPlay.dc.html",
   "CanvasWidths.dc.html",
+  "CanvasWidthsSmall.dc.html",
   "CanvasCheck.dc.html",
   "CanvasCompare.dc.html",
   "CanvasPicked.dc.html",
@@ -15766,6 +15808,8 @@
   "CanvasLook.dc.html",
   "CanvasSentence.dc.html",
   "CanvasQuestions.dc.html",
+  "AutomationWeekly.dc.html",
+  "AutomationWeeklySmall.dc.html",
   "AutomationTime.dc.html",
   "AutomationTimeDark.dc.html",
   "AutomationTimeSmall.dc.html",

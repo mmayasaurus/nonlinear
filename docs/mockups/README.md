@@ -831,6 +831,7 @@ the steps, their results and the return to an earlier step.
 | Terminal agent away, with two ways to ask now | `CanvasAway` |
 | Selection in a Canvas tab beside Changes and Files | `ChatCanvasTab` |
 | A canvas offered without moving the chat | `ChatCanvasCard` |
+| The offered canvas opened beside the same conversation | `ChatCanvasBeside` |
 | A requested canvas opens beside its chat | `ChatCanvas`, `ChatCanvasDark`, `ChatCanvasSmall` |
 | Recent projects when the chat has no project or issue | `ChatCanvasHome` |
 | A selected button and the small panel for changing it | `CanvasEdit`, `CanvasEditDark`, `CanvasEditSmall` |
@@ -838,7 +839,7 @@ the steps, their results and the return to an earlier step.
 | Three selected rows with shared controls | `CanvasSeveral` |
 | Four edits before saving one version | `CanvasBefore` |
 | Following Quiet hours with Back, Start over and Exit | `CanvasPlay` |
-| A note at tablet width beside phone and desktop | `CanvasWidths` |
+| A note at tablet width beside phone and desktop | `CanvasWidths`, `CanvasWidthsSmall` |
 | Three findings and Ask for a fix | `CanvasCheck` |
 | Two versions of alternative B and their differences | `CanvasCompare` |
 | A later change beside the picked version | `CanvasPicked` |
@@ -846,7 +847,8 @@ the steps, their results and the return to an earlier step.
 | Spacing, shadows and the source of each value | `CanvasLook` |
 | The first sentence, a suggested name and who draws each idea | `CanvasSentence` |
 | Answer two questions before drawing | `CanvasQuestions` |
-| Every other week and the next five times | `AutomationTime`, `AutomationTimeDark`, `AutomationTimeSmall` |
+| The saved schedule of every Monday at 8:00 AM and the next five times | `AutomationWeekly`, `AutomationWeeklySmall` |
+| Changed to every other week, with the next five times | `AutomationTime`, `AutomationTimeDark`, `AutomationTimeSmall` |
 | Custom cron line and five upcoming dates and times | `AutomationCron`, `AutomationCronDark`, `AutomationCronSmall` |
 | An Ask an agent step with inputs, output and a bounded return | `WayAsk` |
 | Research, write and check in order | `WayResearch` |

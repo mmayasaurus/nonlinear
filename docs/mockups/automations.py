@@ -402,6 +402,9 @@ def AutomationNew(small=False, mode="Light"):
 def AutomationBack(small=False):
     """An issue that comes back, opened on Automations: next one + Skip the next one, how often, and what the new issue looks like."""
     p = Page()
+    return page("An issue that comes back", p, autoframe(p, _back_body(p, small), small), small)
+
+def _back_body(p, small):
     drop = lambda t, lead="": (
         f'<button aria-haspopup="menu" style="display: inline-flex; align-items: center; gap: 6px; '
         f'height: {28 if small else 32}px; padding: 0 9px 0 11px; border: 1px solid var(--line); '
@@ -454,7 +457,7 @@ def AutomationBack(small=False):
     )
     how_often = (
         f'<section style="margin-bottom: {8 if small else 16}px">'
-        f'<h3 style="margin: 0 0 {4 if small else 7}px; font-size: {14 if small else 15}px; font-weight: 700">How often  <a href="AutomationTime.dc.html" style="{LINK}; margin-left: 10px">Change schedule…</a></h3>'
+        f'<h3 style="margin: 0 0 {4 if small else 7}px; font-size: {14 if small else 15}px; font-weight: 700">How often  <a href="AutomationWeekly{"Small" if small else ""}.dc.html" style="{LINK}; margin-left: 10px">Change schedule…</a></h3>'
         f'{card([r_when, r_due, r_who, r_open], "How often")}</section>'
     )
 
@@ -507,7 +510,7 @@ def AutomationBack(small=False):
     col = column(head + next_card + how_often + preview + more_, small, wide=860, pad=18)
     if small:
         col = col.replace("padding: 16px 24px 0", "padding: 8px 18px 0")
-    return page("An issue that comes back", p, autoframe(p, col, small), small)
+    return col
 
 # ------------------------------------------------ 4. AutomationBell
 def AutomationBell():

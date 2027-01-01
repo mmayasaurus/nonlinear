@@ -20,25 +20,28 @@ WAY = "Research, write, check"
 MODELS = [("Niddy", "Gemini 3 Pro"), ("Merino", "Opus 5.6"), ("Madder", "GPT-6.3-Astra")]
 
 
-def schedule(custom=False, small=False, mode="Light"):
+def schedule(frequency="Every other week", small=False, mode="Light"):
     p = Page()
     choices = ["Every few minutes", "Every few hours", "Several times a day", "Weekdays",
                "Every week", "Every other week", "Day of the month", "Last day of the month", "Custom…"]
     def option(t):
-        on = t == ("Custom…" if custom else "Every other week")
+        on = t == frequency
         style = (f'{ROW}; padding: 0 10px; min-height: 34px; border-radius: 6px; '
                  f'{"background: var(--sel); font-weight: 600" if on else ""}')
         return (f'<div role="radio" aria-checked="{str(on).lower()}" tabindex="{0 if on else -1}" '
                 f'style="{style}">{ring(on)}{t}</div>')
     options = f'<div role="radiogroup" aria-label="How often" style="width: 218px">{"".join(map(option, choices))}</div>'
+    custom = frequency == "Custom…"
     if custom:
         when = ('<strong>Cron</strong><input aria-label="Cron" value="0 8 * * 1" '
                 'style="font-family: monospace; padding: 9px 12px; border: 1px solid var(--acc); border-radius: 7px; '
                 'background: var(--card)">' + desc("Every Monday at 8:00 AM"))
     else:
-        when = (f'<strong>Starting {day(auto.NEXT_MON)}</strong><div style="{ROW}">'
-                + pick(p, "Monday") + desc("at") + pick(p, "8:00 AM") + '</div>' + desc("Every other week"))
-    dates = [auto.NEXT_MON + timedelta(weeks=i * (1 if custom else 2)) for i in range(5)]
+        date_label = "Next on" if frequency == "Every week" else "Starting"
+        when = (f'<strong>{date_label} {day(auto.NEXT_MON)}</strong><div style="{ROW}">'
+                + pick(p, "Monday") + desc("at") + pick(p, "8:00 AM") + '</div>' + desc(frequency))
+    weeks = 2 if frequency == "Every other week" else 1
+    dates = [auto.NEXT_MON + timedelta(weeks=i * weeks) for i in range(5)]
     rows = "".join(f'<li style="{ROW}; min-height: 31px; border-bottom: 1px solid var(--line)">'
                    f'{d:%A}, {day(d)}{FILL}8:00 AM</li>' for d in dates)
     times = (f'<div style="flex: 1; display: grid; gap: 8px">{when}<strong style="margin-top: 12px">Next 5 times</strong>'
@@ -46,8 +49,9 @@ def schedule(custom=False, small=False, mode="Light"):
     body = f'<div style="{ROW}; align-items: flex-start; gap: 26px; padding: 18px 20px">{options}{times}</div>'
     sheet = dialog("Schedule", 622, title("How often?") + body +
                    footer("New York time", "Cancel", button("Use this schedule", PRIM)))
+    behind = auto._back_body(p, small) if frequency == "Every week" else auto._automations_body(p, small)
     return page("Custom schedule" if custom else "Choose a schedule", p,
-                auto.autoframe(p, auto._automations_body(p, small), small, veil(sheet, 70 if small else 160)), small, mode=mode)
+                auto.autoframe(p, behind, small, veil(sheet, 70 if small else 160)), small, mode=mode)
 
 
 def research(ask=False):
@@ -110,7 +114,7 @@ def run():
     rows = [(person(p, who), model, output, f"{minutes} min", f"{tokens:,}")
             for (who, model), (output, minutes, tokens) in zip(MODELS, records)]
     spent = sum(r[1] for r in records)
-    tokens = sum(r[2] for r in records)
+    total_tokens = sum(r[2] for r in records)
     body = (auto.crumb_bar(p, "Weekly research", button("Stop", SEC))
             + line("<strong>Monday, December 14 · 8:00 AM</strong>", button(WAY, LINK, "WayResearch"))
             + line("Issue for this run", button("NON-62 · Phone accessibility", LINK))
@@ -119,7 +123,7 @@ def run():
             + table([("Agent", "144px", 0), ("Model", "154px", 0), ("Result", "auto", 0),
                      ("Time", "86px", 1), ("Tokens", "90px", 1)], rows, 45)
             + f'<div style="{PANE}; border-radius: 10px; background: var(--well); margin-top: 16px">'
-            + line(f"<strong>{spent} of 30 minutes</strong>", f"{tokens:,} tokens · Included in plans")
+            + line(f"<strong>{spent} of 30 minutes</strong>", f"{total_tokens:,} tokens · Included in plans")
             + desc(f"1 of 1 run today · {30-spent} minutes left") + '</div>')
     return page("A run and what it used", p, auto.autoframe(p, column(body, wide=816)))
 
@@ -141,8 +145,10 @@ def starters():
 
 
 ways31 = [
-    variants("AutomationTime", "Choose a schedule", schedule),
-    variants("AutomationCron", "Custom schedule and the next five times", partial(schedule, True)),
+    [("AutomationWeekly", "Every Monday at 8:00 AM", partial(schedule, "Every week"), False),
+     ("AutomationWeeklySmall", "Every Monday at 8:00 AM, small window", partial(schedule, "Every week", small=True), True)],
+    variants("AutomationTime", "Changed to every other week", schedule),
+    variants("AutomationCron", "Custom schedule and the next five times", partial(schedule, "Custom…")),
     [("WayAsk", "Ask an agent in your own words", partial(research, True), False),
      ("WayResearch", "Research, write, check", research, False)],
     [("AutomationWay", "Start a way of working on a schedule", starts_way, False),
