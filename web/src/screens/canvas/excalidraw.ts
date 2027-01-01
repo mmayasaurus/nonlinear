@@ -424,9 +424,10 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     const thing = byId.get(frame.id)
     if (!thing?.screen?.html) continue
     how.isOver?.throwIfAborted()
-    const page = await screens.getScreen(thing)
+    const isAlone = how.as === 'html' && ids?.length === 1 && ids[0] === frame.id
+    const page = await screens.getScreen(thing, isAlone)
     if (page.version !== thing.screen.version) throw new Error('This screen changed. Reopen the dialog and try again.')
-    if (how.as === 'html' && ids?.length === 1 && ids[0] === frame.id) {
+    if (isAlone) {
       return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }
     }
     const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale, how.patience, how.isOver)

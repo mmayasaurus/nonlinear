@@ -237,7 +237,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
       onPoint={useMemo(() => pointsIn(store, id), [store, id])}
-      getScreen={(thing) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null } })}
+      getScreen={(thing, isToSave = false) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null, to_save: isToSave } })}
       look={ofProject?.look ?? null}
       project={ofProject?.name}
       onLook={(to, from) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from, to }] }]) : Promise.resolve())}

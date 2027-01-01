@@ -189,8 +189,8 @@ pub(crate) async fn answer(
                 window,
                 turn,
                 move |app| crate::practice::for_saving(app, since),
-                |desk, from| {
-                    desk.save_as("Practice.md", from.path())
+                |desk, (_its_folder, copy)| {
+                    desk.save_as("Practice.md", &copy)
                         .map(|to| json!(to.is_some()))
                 },
             )

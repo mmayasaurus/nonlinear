@@ -810,6 +810,22 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         .screen_view(Actor::Owner, there, "#1", None, None)
         .unwrap();
     assert_eq!((copy.version, copy.html), (1, html("#1")));
+    // One from before its HTML was read until it stays the same. What may not go into a file for a
+    // browser is still shown here, and a part of it that is fine goes.
+    let late = r#"<math><mtext><mglyph><style></style></mglyph><malignmark><xmp><meta http-equiv=refresh content="0;url=https://no.example/"></style>x</mglyph></xmp></malignmark></mtext></math>"#;
+    let parts =
+        json!([["0", "Fine"], ["1", "Late"]].map(|[path, name]| {
+            json!({"path":path,"name":name,"id":null,"role":"box","text":""})
+        }));
+    let old = format!("<html><head></head><body><p>Fine</p><div>{late}</div></body></html>");
+    let db = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let sql = "UPDATE canvas_screens SET html = ?1, parts = ?2 WHERE canvas_id = ?3";
+    db.execute(sql, rusqlite::params![old, parts.to_string(), there])
+        .unwrap();
+    let file = |part| s.screen_to_save(Actor::Owner, there, "#1", None, part);
+    assert!(s.screen_view(Actor::Owner, there, "#1", None, None).is_ok());
+    assert!(file(None).is_err() && file(Some("Late")).is_err());
+    assert_eq!(file(Some("Fine")).unwrap().html, "<p>Fine</p>");
     // One whose canvas is gone for good says so.
     let mut lost = pasted.clone();
     (lost["id"], lost["name"]) = (json!("lost"), json!("Lost"));
