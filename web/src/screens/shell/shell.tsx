@@ -583,8 +583,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle, open: (id) => { openGuide(id, { takes: true, returnTo: captureFocus(false) }) } },
+  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle, openGuide])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ favoriteFor, entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [favoriteFor, address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])

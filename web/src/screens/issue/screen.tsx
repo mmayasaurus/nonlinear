@@ -40,6 +40,7 @@ import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
+import { useMarkResult } from '../find/passage.ts'
 import { entryNow, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
@@ -211,6 +212,15 @@ const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[
 
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
+  const [comment] = useWords('comment')
+  const [place] = useWords('found')
+  const [line] = useWords('line')
+  const criterion = place === 'done_means' && issue.done_means.find(({ id }) => String(id) === line)
+  useMarkResult(/^\d+$/.test(comment) ? `.issue-said[data-key="comment ${comment}"]`
+    : place === 'description' ? '.issue-page .issue-text'
+    : criterion ? `.issue-page .issue-line[data-line-id="${String(criterion.id)}"]`
+    : place === 'done_means' ? '.issue-page .issue-lines:has([data-line-id])'
+    : place === 'title' || place === 'id' ? '.issue-page .issue-title-place' : undefined)
   const store = useStore()
   const { owner_name: owner, crew: everybody, teams, copy } = useBasics()
   const off = useNotNow()

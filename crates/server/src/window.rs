@@ -627,8 +627,19 @@ pub(crate) async fn answer(
             }
             value(Ok(looks))
         }).await,
+        WindowOp::Finding => at_the_store(app, |app| value(Ok(app.finder.state(app)))).await,
+        WindowOp::ChangeFinding(action) => at_the_store(app, move |app| {
+            app.finder.change(app, &ctx, action)?;
+            Ok(Value::Null)
+        }).await,
         WindowOp::SetPref { key, value: to } => {
-            at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
+            at_the_store(app, move |app| {
+                app.store.set_pref(&ctx, &key, to)?;
+                if key.starts_with("finding.") {
+                    app.finder.refresh(app);
+                }
+                Ok(Value::Null)
+            }).await
         }
         WindowOp::SetDraft {
             key,

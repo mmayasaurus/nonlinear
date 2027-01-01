@@ -51,6 +51,7 @@ mod time;
 pub use template::*;
 mod triage;
 pub use triage::*;
+mod find;
 mod tools_seen;
 mod trash;
 #[cfg(all(test, feature = "types"))]
@@ -65,6 +66,7 @@ pub use tools_seen::*;
 mod skills;
 pub use skills::WhenGiven;
 mod yours;
+pub use find::*;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
     Snooze,

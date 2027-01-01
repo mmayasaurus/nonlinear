@@ -339,7 +339,7 @@ pub fn dataless(flags: u32) -> bool {
     flags & 0x4000_0000 != 0
 }
 
-fn folded(part: &str) -> String {
+pub(crate) fn folded(part: &str) -> String {
     name_key(part)
         .nfd()
         .filter(|c| !is_combining_mark(*c))

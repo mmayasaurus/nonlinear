@@ -2,9 +2,11 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
+use std::collections::HashSet;
+
 use nonlinear_wire::{
-    BRANCH_NAME, FILES, LET_GO, PinnedTo, by_an_agent, lines_by_agents, lines_called, name_key,
-    quoted_by, quoted_code,
+    BRANCH_NAME, FILES, LET_GO, PinnedTo, Show, by_an_agent, lines_by_agents, lines_called,
+    name_key, quoted_by, quoted_code,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -39,6 +41,7 @@ const RESOLUTIONS: i64 = 3;
 /// What the parts are made from.
 pub(crate) struct About<'a> {
     pub conn: &'a Connection,
+    store: &'a crate::Store,
     pub ctx: &'a Ctx,
     now: Ms,
     gap: Ms,
@@ -52,16 +55,19 @@ pub(crate) struct About<'a> {
 pub(crate) fn parts(
     conn: &Connection,
     ctx: &Ctx,
-    now: Ms,
+    store: &crate::Store,
     gap: Ms,
-    issue: &Found,
-    view: &IssueView,
+    (issue, view): (&Found, &IssueView),
+    only: Option<&str>,
+    meaning: Option<&crate::find::Meaning>,
 ) -> Result<Vec<Part>, CoreError> {
     let me = match ctx.actor {
         Actor::Crew(_) => Some(name_key(&shown(conn, ctx.actor.author()?)?)),
         _ => None,
     };
+    let now = store.now();
     let about = About {
+        store,
         me,
         conn,
         ctx,
@@ -77,7 +83,7 @@ pub(crate) fn parts(
         empty,
         entries,
     };
-    Ok(vec![
+    let mut parts = vec![
         part(
             "issue",
             "Issue",
@@ -104,6 +110,16 @@ pub(crate) fn parts(
             brief_facts::learned(&about)?,
         ),
         part(
+            "pages",
+            "Pages",
+            "No pages to show.",
+            if matches!(only, None | Some("pages")) {
+                about.pages(meaning)?
+            } else {
+                Vec::new()
+            },
+        ),
+        part(
             "handoff",
             "Last handoff",
             "No handoff yet.",
@@ -124,7 +140,11 @@ pub(crate) fn parts(
             warnings(&about, &overlaps)?,
         ),
         part("said", "Room messages", "Nothing new.", about.said()?),
-    ])
+    ];
+    if only.is_none() {
+        parts.retain(|p| p.name != "pages" || !p.entries.is_empty());
+    }
+    Ok(parts)
 }
 
 /// Free text on quoted lines under its label, marked if it is from outside.
@@ -151,6 +171,92 @@ pub(crate) fn author(name: &str, person: bool) -> String {
 }
 
 impl About<'_> {
+    fn pages(&self, meaning: Option<&crate::find::Meaning>) -> Result<Vec<Entry>, CoreError> {
+        let settings = crate::find::settings(self.conn)?;
+        if settings.brief_pages == "none" {
+            return Ok(Vec::new());
+        }
+        let limit = match settings.brief_count {
+            0 => usize::MAX,
+            n => n,
+        };
+        let show = Show::new(self.me.as_deref());
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+        let links = crate::pages::linked_pages(self.conn, self.issue.id)?;
+        let ids: Vec<_> = links.into_iter().map(|(_, _, id)| id).collect();
+        if !ids.is_empty() {
+            crate::pages::visit_pages(
+                self.conn,
+                self.ctx,
+                self.now,
+                Some(&ids),
+                |page, version, body, outside, _, writers, _| {
+                    if entries.len() < limit && seen.insert(page.id) {
+                        let state = show.checked(&page.checked);
+                        let title = quoted_from(&page.name, outside);
+                        let mut text =
+                            format!("Page {}. Linked to this issue. {state}\n{title}", page.id);
+                        let passages = crate::find::passages(
+                            crate::find::Kind::Page,
+                            page.id,
+                            version,
+                            &page.name,
+                            body,
+                            settings.words,
+                        );
+                        if let Some(first) = passages.first() {
+                            let begins = if settings.brief_text {
+                                crate::search::cut(first.text.trim_end(), 320)
+                            } else {
+                                String::new()
+                            };
+                            let start = first.at.from as usize;
+                            let end = start + begins.trim_end_matches('…').len();
+                            let by = crate::find::sources::page_writers(
+                                self.conn,
+                                body,
+                                writers,
+                                start..end,
+                                &first.heading_offsets,
+                            )?;
+                            if !by.is_empty() || !begins.is_empty() {
+                                text.push_str(&format!(
+                                    "\n{}",
+                                    show.excerpt(&begins, outside, &by)
+                                ));
+                            }
+                            if !first.heading.is_empty() {
+                                let heading = field("Under", &first.heading.join(" / "), outside);
+                                text.push_str(&format!("\n{heading}"));
+                            }
+                        }
+                        entries.push(Entry::shared(Share::Page, text));
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        if settings.enabled && settings.brief_pages == "fit" && entries.len() < limit {
+            let hits = crate::find::brief_pages(
+                self.conn,
+                self.ctx,
+                self.store,
+                &self.view.title,
+                if settings.meaning { meaning } else { None },
+            )?;
+            for found in hits {
+                if seen.insert(found.at.id) {
+                    entries.push(Entry::shared(Share::Page, show.find_hit(&found)));
+                    if entries.len() == limit {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(entries)
+    }
+
     /// An author, if that is another agent than the one that reads. What the owner says
     /// counts, and nobody has to be told of their own words.
     pub(crate) fn another<'n>(&self, name: &'n str) -> Option<&'n str> {

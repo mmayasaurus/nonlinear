@@ -437,6 +437,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
         Op::Window(WindowOp::Tools) => ("tools", Shows),
         Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
+        Op::Find { .. } => ("find", Looks),
+        Op::Map { .. } => ("map", Looks),
+        Op::Window(WindowOp::Finding) => ("finding", Shows),
+        Op::Window(WindowOp::ChangeFinding(_)) => ("change finding", Sets),
     }
 }
 
@@ -1476,6 +1480,43 @@ impl Asked<'_> {
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
+            Op::Map { name, all } => value(store.page_map(ctx, name.as_deref(), all)),
+            Op::Find {
+                words,
+                limit,
+                how,
+                expand,
+            } => {
+                let window = self.caller == Caller::Window;
+                let private = window || self.caller == Caller::Owner;
+                let prefs = store.finding()?;
+                let limit = limit.unwrap_or(prefs.agent_hits);
+                let meaning = self.app.finder.question(&prefs, how, &words);
+                let mut found = store.find_with(
+                    ctx,
+                    nonlinear_core::find::Search {
+                        words: &words,
+                        limit: Some(limit),
+                        how,
+                        private,
+                        expand,
+                        meaning: meaning.as_ref().map_err(String::as_str),
+                    },
+                )?;
+                if window && found.progress.is_none() {
+                    found.progress = self
+                        .app
+                        .finder
+                        .waiting_progress(found.by_words_only.as_deref());
+                }
+                if matches!(
+                    self.caller,
+                    Caller::Window | Caller::Owner | Caller::Crew(_)
+                ) {
+                    crate::find::add_folders(self.app, ctx, window, &words, limit, &mut found)?;
+                }
+                value(Ok(found))
+            }
             Op::Search { words, limit } => {
                 let mut hits = store.search_for(ctx, &words, limit)?;
                 crate::docs_folders::search(
@@ -1495,7 +1536,29 @@ impl Asked<'_> {
             {
                 value(store.look_at_brief(ctx, &id, part.as_deref()))
             }
-            Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
+            Op::Brief { id, part } => {
+                let prefs = store.finding()?;
+                if matches!(part.as_deref(), None | Some("pages"))
+                    && prefs.enabled
+                    && prefs.meaning
+                    && prefs.brief_pages == "fit"
+                {
+                    let title = store.issue_title(&id)?;
+                    if let Ok(answer) =
+                        self.app
+                            .finder
+                            .question(&prefs, nonlinear_wire::How::Best, &title)
+                    {
+                        return value(store.brief_with_meaning(
+                            ctx,
+                            &id,
+                            part.as_deref(),
+                            Some((&title, &answer)),
+                        ));
+                    }
+                }
+                value(store.brief(ctx, &id, part.as_deref()))
+            }
             Op::Claim { id, anyway, with } => {
                 let start = self
                     .visitor
