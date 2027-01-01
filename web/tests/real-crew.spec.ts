@@ -181,8 +181,8 @@ test.describe('the crew', () => {
     await expect(button(all, / Memory, Work in a project$/)).toContainText('Off')
 
     await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'codex', own_key: true, usual: false } } })
-    await nonlinear.call({ owner: { add_crew: { name: 'agent-b', family: 'GLM', portrait: null, strengths: '', account_label: 'GLM', teams: [] } } })
-    await menu(other, 'agent-b', 'Memory and rules…')
+    await nonlinear.call({ owner: { add_crew: { name: 'agent-c', family: 'GLM', portrait: null, strengths: '', account_label: 'GLM', teams: [] } } })
+    await menu(other, 'agent-c', 'Memory and rules…')
     await expect(other.getByText('Codex shares one memory across all projects.')).toBeVisible()
     await expect(ask(other)).toHaveCount(0)
   })
