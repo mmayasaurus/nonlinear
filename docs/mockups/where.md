@@ -123,6 +123,12 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | begun | own-sidebar.tsx | Places in a new order, two named sections, Projects and the fixed foot. Still to try in WebKit. |
 | `SidebarMenu` | Menus for a place and a section | begun | own-sidebar.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. Still to try in WebKit. |
 | `RightClickTab` | Right-click on the Claims and status tab | not built | shell.tsx | Pin to sidebar and Keep at the left are separate actions. |
+| `KeepInView`, `KeepInViewSmall` | A conversation kept in view at the right while a board opens at the left | not built | shell.tsx, tabs | “Kept in view” in the pane’s head lets it go. The kept tab stands at the right end of the row. In the smallest window it is a button with the agent’s face at the edge. |
+| `KeepInViewOpen` | The kept conversation brought up over the right part of the board, smallest window | not built | shell.tsx, tabs | The arrow in its head puts it away, back to the button at the edge. |
+| `LayoutsSet` | Preferences > General: When Nonlinear opens, and the saved layouts | not built | preferences/general.tsx | As I left it, or a saved layout. Morning and Reviews, each with Open and a menu with Rename… and Delete. |
+| `PopOutMenu` | The menu of a tab with Keep in view and Pop out | not built | parts/actions/tabs.tsx | Both stand beside Pin tab and Open in new window. The other entries are today’s. |
+| `PopOutChats`, `PopOutDark` | All of Chats in a small window in front of the main window | not built | chats, windows.rs | The list above the open conversation. “Move back to main window” in its head, and “Stay in front of” with Nonlinear, All apps and Nothing in its menu. |
+| `PopOutWaiting` | Waiting on you in a small window over another app | not built | waiting, windows.rs | Four questions, the fourth beginning at the lower edge: answer buttons, an answer in a field, and “Answer in Nonlinear” for one that needs the pane. |
 | `RightClickMessage` | Marked words in a room message | not built | | Copy, quote, make an issue or ask an agent about the selection. |
 | `Snooze`, `SnoozeDark`, `SnoozeSmall` | Snooze picker and held-claim confirmation on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
 | `Snoozed` | Snoozed banner and sidebar fact on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
