@@ -1769,10 +1769,12 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await page.getByRole('button', { name: /More options.*When issues move/ }).click()
     await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
     await expect.poll(async () => (await settings()).rules.on_pull.draft).toBe('progress')
-    await page.getByRole('radio', { name: 'Until they finish' }).press('Space')
-    await expect.poll(async () => (await settings()).rules.wait_hours).toBeNull()
-    const hours = page.getByRole('textbox', { name: 'Hours' })
     // The choices rest while the one before is being saved.
+    await expect(async () => {
+      await page.getByRole('radio', { name: 'Until they finish' }).press('Space')
+      await expect.poll(async () => (await settings()).rules.wait_hours, { timeout: 1000 }).toBeNull()
+    }).toPass()
+    const hours = page.getByRole('textbox', { name: 'Hours' })
     await expect(async () => {
       await page.getByRole('radio', { name: 'Other…' }).press('Space')
       await expect(hours).toBeVisible({ timeout: 500 })

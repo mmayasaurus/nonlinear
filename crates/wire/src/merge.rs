@@ -170,9 +170,13 @@ pub fn pull_url(repo: &str, number: u32) -> String {
 pub fn github_origin(url: &str) -> Option<&str> {
     let url = url.strip_suffix('\n').unwrap_or(url);
     // Line ends around them: in the program they would run into the text beside them.
-    let name = ["\nhttps://github.com/\n", "\ngit@github.com:\n", "\nssh://git@github.com/\n"]
-        .iter()
-        .find_map(|way| url.strip_prefix(way.trim_ascii()))?;
+    let name = [
+        "\nhttps://github.com/\n",
+        "\ngit@github.com:\n",
+        "\nssh://git@github.com/\n",
+    ]
+    .iter()
+    .find_map(|way| url.strip_prefix(way.trim_ascii()))?;
     let name = name.strip_suffix('/').unwrap_or(name);
     let name = name.strip_suffix(".git").unwrap_or(name);
     is_repo_name(name).then_some(name)
