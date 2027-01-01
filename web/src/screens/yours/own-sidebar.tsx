@@ -290,7 +290,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     since. What is thrown away in the dialog can come back after it has closed. */
 function Names({ names, editor, own, close }: { names: Map<string, string>; editor: Editor | undefined; own: OwnSidebar; close: () => void }) {
   const writing = useDrafts('sidebar')
-  const drop = useThrowAway(writing)
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   return <>
     <YouWereWriting {...writing} drop={drop} heading="Unsaved name"
       gone={(key) => key === 'new' || key === editor?.key || names.has(key) ? null : 'For a section that was removed.'} />

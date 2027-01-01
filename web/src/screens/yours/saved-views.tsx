@@ -89,7 +89,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const sending = useSend(undoing.sent)
   const off = useNotNow()
   const writing = useDrafts(place)
-  const drop = useThrowAway(writing)
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   const trigger = useRef<HTMLButtonElement>(null)
   const [base, setBase] = useState(saved)
   const [restored, setRestored] = useState<SavedView>()
