@@ -27,7 +27,7 @@ CHANGES = [
 def preferences(p, small):
     you, rows = settings_list.PREF_GROUPS[0]
     groups = [(you, [*rows, ("permissions", "Permissions", "AgentsMay.dc.html"),
-                     ("chats", "Chats", "ChatAroundSet.dc.html"), ("ai", "By AI", "AgentsMay.dc.html"),
+                     ("chats", "Chats", "ChatAroundSet.dc.html"), ("ai", "By AI", "AgentsMay.dc.html#by-ai"),
                      ("tokens", "Token use", "TokenUse.dc.html")]), *settings_list.PREF_GROUPS[1:]]
     cross = ("crew", "Crew and accounts", "CrewList.dc.html")
     side = swap(settings_list.settings_side(p, "prefs", "tokens", small),
@@ -44,8 +44,8 @@ def breakdown(p, custom, small):
     counts = {name: total * pct // 100 for name, pct in zip(names, shares)}
     assert sum(counts.values()) == total and sum(shares) == 100
     most = max(counts.values())
-    rows = [(name, usage.token_bar(n, most, width=80, number=f"{n:,}"), f"{100*n//total}%") for name, n in counts.items()]
-    detail = ""
+    rows = [(name, usage.token_bar(n, most, width=116, number=f"about {n:,}"), f"{100*n//total}%") for name, n in counts.items()]
+    detail = "Counted since 8:00 AM"
     if custom:
         finished = 12
         detail = f"{finished} finished issues · {total // finished:,} tokens per finished issue"
@@ -75,7 +75,7 @@ def settings(p, counts, custom, small):
             f'<li style="display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; '
             f'{"border-top: 1px solid var(--line)" if rows else ""}">'
             f'<div style="flex: 1; min-width: 0; line-height: 1.4"><strong style="{B}">{name}</strong>'
-            f'<span style="margin-left: 10px; {SMALL}; {MUT}">{counts[measured]:,} tokens</span>'
+            f'<span style="margin-left: 10px; {SMALL}; {MUT}">about {counts[measured]:,} tokens</span>'
             f'<div style="{SMALL}; {MUT}">{note} <a href="{page}.dc.html" style="{LINK}">Also in {link}</a></div>{reset}</div>'
             f'{control}</li>')
 

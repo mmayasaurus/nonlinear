@@ -133,6 +133,6 @@ suggest31 = [
     [("PageSuggestMode", "Suggesting a change", lambda: PageSuggest(state="mode"), False),
      ("PageSuggestChanged", "The passage changed", lambda: PageSuggest(state="changed"), False),
      ("PageSuggestBig", "Compare a rewrite by section", lambda: PageSuggest(state="big"), False),
-     ("PageSuggestAgents", "Who can accept suggestions", lambda: reviewers.PageShareAgents(decisions=True), False)],
+     ("PageSuggestAgents", "Who can decide on suggestions", lambda: reviewers.PageShareAgents(decisions=True), False)],
 ]
 suggest31 = [[(name, caption, newest(draw), small) for name, caption, draw, small in row] for row in suggest31]

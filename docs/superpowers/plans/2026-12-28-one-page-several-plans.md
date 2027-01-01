@@ -250,7 +250,7 @@ The page gets the longer name with the first task that puts something else on it
 | Hooks card (my pick) | `Hooks`: `3 of 6 programs send signs` · `Manage hooks...` (opens full `Hooks` page with `Add hooks...` / `Take away`) | 1b (16), More AI programs (3) | In sight |
 | Quiet hours (agents only) | `Quiet hours` (`Off` / `On`, `From [11:00 PM] to [7:00 AM]`, `All accounts` / `Only some` / a goal, which is added at its yes) | More AI programs (3) | Under "More options" |
 | Moving between accounts | `When an account is nearly used up`: `Suggest it, and wait for my yes` / `Move them by itself` (company rule only if picked) | 5 (8), More AI programs (3) | Under "More options" |
-| Conversations (how long kept) | `Conversations`: `Keep conversations` (`For good` / `90 days` / `30 days` / `Only while open`) + per-account native retention (links to `Preferences > Where work is saved` for where copies live) | 12 (9c), Where work is saved (11e) | Under "More options" |
+| Chats (how long kept) | `Chats`: `Keep chats` (`For good` / `90 days` / `30 days` / `Only while open`) + per-account native retention (links to `Preferences > Where work is saved` for where copies live) | 12 (9c), Where work is saved (11e) | Under "More options" |
 | Per-account extra options | `Also for other things` (auto sign-in), `Sign-in tries` (count / `No limit`), `Claude Code's messages between sessions` | More AI programs (3b), 12b (12) | Under "More options" |
 
 #### 2.6 API keys
@@ -352,7 +352,7 @@ The page gets the longer name with the first task that puts something else on it
 | Where work is saved | Project place | `Files that agents make`: `This Mac` (or chosen place) | Where work is saved (11e) | In sight |
 | Where work is saved | Per-kind places | `Files`, `Documents`, `Attachments`, `Conversations`, `Also a copy in...` | Where work is saved (11e) | Under "More options" |
 | How it gets there | Project carrier | `For this project`: `As everywhere` / choose another carrier | Where it runs (8) | In sight once a carrier is set |
-| Share… | Your agents, and other people | One window, the same as in the project's head: `Your agents` (`Can't see it` / `Can read it` / `Can write`, at first) · `Other people`, one quiet line while sharing with people is off, then `Who can see this` (`Only me` at first) · `Share this project with...` · `Not this one` · `Conversations, too` · `Looks after this project, too` · `Questions and checks go to` · `Facts go along` · `Its rules go along` | 7 (9b), 9f (7d, 7f, 7g, 11b, 11c) | In sight (rights) |
+| Share… | Your agents, and other people | One window, the same as in the project's head: `Your agents` (`Can't see it` / `Can read` / `Can write`, at first) · `Other people`, one quiet line while sharing with people is off, then `Who can see this` (`Only me` at first) · `Share this project with...` · `Not this one` · `Chats, too` · `Looks after this project, too` · `Questions and checks go to` · `Facts go along` · `Its rules go along` | 7 (9b), 9f (7d, 7f, 7g, 11b, 11c) | In sight (rights) |
 | Trash | Put in trash | `Put this project in the trash...` | 1b (13) | In sight (at bottom) |
 
 ---
@@ -515,7 +515,7 @@ The page gets the longer name with the first task that puts something else on it
 
 ## 11. The sidebar and the menu bar icon *(13 plans)*
 
-**What was in conflict:** Thirteen plans each wanted an entry in the left sidebar (`Chats`, `Rooms`, `Files`, `Requests`, `Connections`, `People`, `Who can get in`, `Triage`, `Cycles`, `Roadmap`, `Favorites`, `Own views`, `Practice`, live API spend). Adding them all at the top level would turn a calm Linear-style sidebar into a long scroll list.
+**What was in conflict:** Thirteen plans each wanted an entry in the left sidebar (`Chats`, `Rooms`, `Files`, `Requests`, `Connections`, `People`, `Who can get in`, `Triage`, `Cycles`, `Roadmap`, `Pinned`, `Own views`, `Practice`, live API spend). Adding them all at the top level would turn a calm Linear-style sidebar into a long scroll list.
 
 **How it is now:** Keep a strict top-to-bottom structure of five compact bands. `Triage`, `Cycles` and `Roadmap` stand right under `All issues`, one line each for all teams, and only where a team has them on *(decided with the pictures of planning on 2026-12-29; before, they sat inside their team)*. Security, sharing and connections stay inside `Preferences` (`People`, `Who can see what`) rather than adding extra sidebar items.
 
@@ -525,7 +525,7 @@ The page gets the longer name with the first task that puts something else on it
 |---|---|---|---|---|
 | 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` | 1b (9), 1c (7), 9f (10c), Finding things (7) | In sight |
 | 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (11), 12a (6) | In sight |
-| 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
+| 3. Pinned & views | Pinned shortcuts | `Pinned` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
 | 4. Work | Teams, projects & workspace areas | `All issues`, and under it `Triage` (with the number that waits), `Cycles` and `Roadmap`, each only where it is on (9a) · Teams · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) · last a group `Add-ons`, only if one of yours has a page (14) | 1b (9), 6 (22), 7 (9), 9a (7, 17), 9d (7), 14 (2) | In sight (only active sections shown) |
 | 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Trash` · `Preferences`. The trash stands right above Preferences, without a number *(the owner on 2026-12-28: "Let's actually put the trash in the sidebar"; until then it was kept out)*. It still opens from the menu of `All issues` and from `⌘K`, too | 1b (9), 5 (13), API keys (9) | In sight (money) |
 | Menu bar icon | Status & quick controls | Count of waiting items (or active issue title, 4) · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `I'm away` (9i) · `Quit` | 1b (18), 4 (15, 16), 6 (22), 9i (26) | In sight |

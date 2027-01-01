@@ -195,6 +195,8 @@ the_numbers_are_the_same_twice()                 // same input, same answer, in 
 
 ### Task 3: Core: guides, reviews, findings and rules
 
+A shared guide to a change or report offers only "Can read" and "Can comment". Check that no one can suggest changes to its code or numbers.
+
 **Waits for:** 6c's Task 29, the one store of rules.
 **Files:** Create: `crates/core/src/review/{guide,reviews,rules}.rs`, `NNNN_reviews.sql`. Modify: `ready.rs`, `proof.rs`, `notes.rs`, `search.rs`, `trash.rs`. Test: `crates/core/tests/{guides,reviews}.rs`
 **Interfaces. Consumes:** `may_take_check` (its middle part becomes `may_judge(conn, now, crew, issue)`, used by both), `PinnedTo::Lines`, `add_note`, `find_lines`. **Produces:** tables

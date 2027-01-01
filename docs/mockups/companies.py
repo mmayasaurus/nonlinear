@@ -1016,7 +1016,7 @@ def QuietHours(mode="Light"):
     row_conv = (
         f'<li style="display: flex; align-items: center; gap: 14px; padding: 11px 16px 12px 41px; border-top: 1px solid var(--line)">'
         f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
-        f'<span style="display: block; font-size: 14px; {B}">Conversations</span>'
+        f'<span style="display: block; font-size: 14px; {B}">Chats</span>'
         f'<span style="display: block; {SMALL}; {MUT}; max-width: 68ch; text-wrap: pretty">Kept as a copy on this Mac when a conversation ends. 1.2 GB since March.</span>'
         f'</span>'
         f'<span style="display: inline-flex; align-items: center; gap: 10px; flex: none">'

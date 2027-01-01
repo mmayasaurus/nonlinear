@@ -8,9 +8,9 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 
 | Was there more than once | There is now | Where it lives | Built by |
 |---|---|---|---|
-| What agents can do without asking | Ask me before anything (at first) / Ask me for the risky things / Go ahead. "Use for new chats" leaves it out | For all, a project or one chat; the nearest counts. Goals go by it | 12 15; the setup (13 12) shows the same part |
+| What agents can do without asking | Ask me before anything (at first) / Ask me for the risky things / Go ahead. "Use for new chats" leaves it out | Preferences → Permissions covers all chats, AI, team, project, agent and chat in the order set by 12/15d. Goals go by it | 12 15; the setup (13 12) shows the same part |
 | Who looks at what an agent made | "Who checks an agent's work", for finished issues and for pull requests, which can be set apart: Another kind of model / Any other agent / Only me / Nobody | A team's "Proof"; a project or a type of work can differ, and the nearest counts (`who_checks`) | 1b 20; pull request column 9c 6b; "Review before pull requests" 6d 49 |
-| Who gets a thing, agents and people | One button "Share…", one window with two parts: "Your agents" (Can't see it / Can read it / Can suggest / Can write) and "Other people", which is one quiet line while that is off | At the thing (`agents_may`) | 7 5 and 9b; "Can suggest" 9i 22b; "Other people" 9f 11b |
+| Who gets a thing, agents and people | One button "Share…", one window with two parts: "Your agents" (Can't see it / Can read / Can suggest / Can write) and "Other people", which is one quiet line while that is off | At the thing (`agents_may`) | 7 5 and 9b; "Can suggest" 9i 22b; "Other people" 9f 11b |
 | Who else can see a thing | "Who can see this", the first line of "Other people". At a part of your profile it stands in its row | "Share…"; your profile | 9f 7i, 11e |
 | Who is at work where | "Who is where", two lines: who works on an issue, where I am in a page or a canvas | Preferences, People | 9f 7f; 9g 5 |
 | All that leaves this Mac, and who gets in | "Who can see what". The setup shows a part of it | Preferences | 9f 11e, with `LEAVES` of 13 6 |

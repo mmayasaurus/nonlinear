@@ -3832,7 +3832,7 @@
    "y": 31870,
    "w": 1440,
    "h": 900,
-   "title": "Favorites: one goes into another folder",
+   "title": "Pinned, moving an item to another folder",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -4949,7 +4949,7 @@
    "y": 59220,
    "w": 1440,
    "h": 900,
-   "title": "How long conversations are kept",
+   "title": "How long chats are kept",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -6692,7 +6692,7 @@
    "y": 97640,
    "w": 1440,
    "h": 900,
-   "title": "Bring in old conversations",
+   "title": "Bring in chats",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -6702,7 +6702,7 @@
    "y": 97640,
    "w": 1440,
    "h": 900,
-   "title": "Bring in old conversations, dark",
+   "title": "Bring in chats, dark",
    "page": "later",
    "expand": "fill"
   },
@@ -6731,7 +6731,7 @@
    "y": 98770,
    "w": 1440,
    "h": 900,
-   "title": "Choose conversations to bring in",
+   "title": "Choose chats to bring in",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -6741,7 +6741,7 @@
    "y": 98770,
    "w": 1440,
    "h": 900,
-   "title": "Choose conversations to bring in, dark",
+   "title": "Choose chats to bring in, dark",
    "page": "later",
    "expand": "fill"
   },
@@ -6750,7 +6750,7 @@
    "y": 98770,
    "w": 960,
    "h": 640,
-   "title": "Choose conversations to bring in, small window",
+   "title": "Choose chats to bring in, small window",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -12613,7 +12613,7 @@
    "y": 256780,
    "w": 1440,
    "h": 900,
-   "title": "Who can accept suggestions",
+   "title": "Who can decide on suggestions",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -12673,6 +12673,66 @@
    "w": 1440,
    "h": 900,
    "title": "Last month with a missing price",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AskedForAccess.dc.html": {
+   "x": 0,
+   "y": 261990,
+   "w": 1440,
+   "h": 900,
+   "title": "A request for page access",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ProjectHandOver.dc.html": {
+   "x": 1520,
+   "y": 261990,
+   "w": 1440,
+   "h": 900,
+   "title": "An offer to take over a project",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LongJobNew.dc.html": {
+   "x": 0,
+   "y": 263120,
+   "w": 1440,
+   "h": 900,
+   "title": "Review the first three issues",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LongJobs.dc.html": {
+   "x": 1520,
+   "y": 263120,
+   "w": 1440,
+   "h": 900,
+   "title": "Long jobs under Automations",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTimeUp.dc.html": {
+   "x": 0,
+   "y": 264250,
+   "w": 1440,
+   "h": 900,
+   "title": "An hour of Go ahead has ended",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "QuoteGone.dc.html": {
+   "x": 1520,
+   "y": 264250,
+   "w": 1440,
+   "h": 900,
+   "title": "The original quote beside the current file",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -14772,6 +14832,12 @@
   "UsageAtPricesSmall.dc.html",
   "UsageAtPricesPlan.dc.html",
   "UsageAtPricesMonth.dc.html",
+  "AskedForAccess.dc.html",
+  "ProjectHandOver.dc.html",
+  "LongJobNew.dc.html",
+  "LongJobs.dc.html",
+  "ChatTimeUp.dc.html",
+  "QuoteGone.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

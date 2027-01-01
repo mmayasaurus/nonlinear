@@ -752,9 +752,9 @@ def SharedIssue():
         f'<div style="display: flex; align-items: center; gap: 8px">'
         f'{p.ic("blocked", 16, MUT)}'
         f'<div style="flex: 1; min-width: 0; line-height: 1.32"><strong style="font-size: 14px">NON-99</strong>'
-        f'<span style="display: block; {SMALL}; {MUT}">You can’t open this one</span></div>'
+        f'<span style="display: block; {SMALL}; {MUT}">Not available</span></div>'
         f'<button style="{SEC}; height: 28px; padding: 0 9px; {SMALL}">Ask for it</button></div>'
-        f'<p style="margin: 6px 0 0; {SMALL}; {MUT}; line-height: 1.38">Asks Tomas once. Never says whether NON-99 exists.</p></section>'
+        f'<p style="margin: 6px 0 0; {SMALL}; {MUT}; line-height: 1.38">Ask Tomas for permission to read this issue.</p></section>'
     )
     aside = (
         f'<aside aria-label="About this shared issue" style="--ko: var(--panel); flex: 0 0 306px; box-sizing: border-box; '
@@ -775,7 +775,7 @@ def SharedPageChat():
         f'<div style="flex: none; padding: 9px 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well); '
         f'display: flex; align-items: center; gap: 9px; {SMALL}">'
         f'{pic(p, "Nora", 22)}<div style="flex: 1; min-width: 0; line-height: 1.3">'
-        f'<strong>How claims work</strong> <span style="{MUT}">· From Nora · Can write</span></div>'
+        f'<strong>How claims work</strong> <span style="{MUT}">· From Nora · Can write</span><br>{page_edit("Nora", 10, "31 min ago")}</div>'
         f'<span style="display: inline-flex; align-items: center; gap: 5px; {MUT}; white-space: nowrap">{p.st("done", 14)}Awake now</span></div>'
     )
     def side_col(who_pic, label, sub, txt, left_b=False):
@@ -1007,7 +1007,7 @@ def GroupShareAll():
             f'{f"<span style=\"display: block; {SMALL}; {MUT}\">{sub_note}</span>" if sub_note else ""}</span>'
             f'{rad(p, f"Right for {name}", right_v, "Can read", "Can suggest", "Can write", pad=9)}'
             f'<label style="display: inline-flex; align-items: center; gap: 7px; {SMALL}; font-weight: 500; white-space: nowrap; margin-left: 6px">'
-            f'{realtick(p, conv_on, f"Conversations too for {name}", 16)}Conversations, too</label></div></li>'
+            f'{realtick(p, conv_on, f"Chats too for {name}", 16)}Chats, too</label></div></li>'
         )
     ev_rows = [
         ev_head,
@@ -1017,7 +1017,7 @@ def GroupShareAll():
     honest_box = (
         f'<li style="padding: 11px 16px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft); {SMALL}; line-height: 1.48">'
         f'<div><strong>Right now Design can see 4 projects with their rooms, 22 pages, 5 canvases, and no conversations.</strong></div>'
-        f'<div style="margin-top: 3px">In a room they can talk to your agents. That uses your plan. This rule also gives what doesn’t exist yet, so you haven’t read it first (the look-through still checks it).</div>'
+        f'<div style="margin-top: 3px">People who can speak in a room can talk to your agents. That uses your plan. This rule also gives what doesn’t exist yet, so you haven’t read it first (the look-through still checks it).</div>'
         f'<div style="margin-top: 3px; {MUT}"><strong>Repositories and agents aren’t in “everything”:</strong> they stay Only me until you turn them on.</div></li>'
     )
     ev_more = (
@@ -1068,7 +1068,7 @@ def ProjectShareWith():
         f'<div style="margin: 7px 0 0 39px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; {SMALL}">'
         f'<label style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600">{realtick(p, True, "Nora looks after this project too", 15)}Looks after this project, too</label>'
         f'<span style="{MUT}">Can let others in and change rights here. Can’t hand this on.</span>'
-        f'<label style="display: inline-flex; align-items: center; gap: 7px; margin-left: auto">{realtick(p, False, "Conversations too for Nora", 15)}Conversations, too</label></div>'
+        f'<label style="display: inline-flex; align-items: center; gap: 7px; margin-left: auto">{realtick(p, False, "Chats too for Nora", 15)}Chats, too</label></div>'
     )
     ravi_note = (
         f'<p style="margin: 6px 0 0 39px; {SMALL}; line-height: 1.4; color: var(--ink)">'
@@ -1102,7 +1102,7 @@ def ProjectShareWith():
 
     foot = (
         f'<p style="margin: 8px 2px 0; {SMALL}; line-height: 1.44; {MUT}">'
-        f'Claims and status comes with its room from now on. In a room they can talk to your agents, which uses your plan. Repositories and agents stay Only me until turned on.</p>'
+        f'Claims and status comes with its room from now on. People who can speak in a room can talk to your agents, which uses your plan. Repositories and agents stay Only me until turned on.</p>'
     )
     body = column(top_row + people_card + _sec_title("How sharing works in this project", "", top_m=13) + rights_card + foot, wide=880, pad=16)
     return page("Share this project with and Not this one", p, sidebar(p, "board") + main(head_ + body), extra_css=TICKS)
@@ -1141,17 +1141,17 @@ def CantOpenRoom():
         f'<span style="display: block; {SMALL}; {MUT}; margin-bottom: 4px">What Ines sees</span>'
         f'<div style="display: flex; align-items: center; gap: 8px">'
         f'{p.ic("blocked", 16, MUT)}'
-        f'<span style="flex: 1; min-width: 0; {SMALL}; line-height: 1.32"><strong>NON-42</strong> · You can’t open this one</span>'
-        f'<button style="{SEC}; height: 28px; padding: 0 9px; {SMALL}">Ask for it</button></div>'
-        f'<span style="display: block; margin-top: 4px; {SMALL}; {MUT}">1 of 5 requests today. Never reveals whether it exists.</span></div>'
+        f'<span style="flex: 1; min-width: 0; {SMALL}; line-height: 1.32"><strong>NON-42</strong> · Asked to read</span>'
+        f'<button style="{SEC}; height: 28px; padding: 0 9px; {SMALL}">Withdraw</button></div>'
+        f'<span style="display: block; margin-top: 4px; {SMALL}; {MUT}">1 of 5 requests today.</span></div>'
     )
     cant_fred = (
         f'<div style="flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--acc); border-radius: 9px; background: var(--soft); --ko: var(--soft)">'
         f'<span style="display: block; {SMALL}; {B}; margin-bottom: 4px">What you see (owner of NON-42)</span>'
         f'<div style="display: flex; align-items: center; gap: 8px">'
         f'{p.st("todo", 16)}'
-        f'<span style="flex: 1; min-width: 0; {SMALL}; line-height: 1.32"><strong>NON-42</strong> · Hidden from Ines</span>'
-        f'<a href="ShareLookThrough.dc.html" style="{PRIM}; height: 28px; padding: 0 10px; {SMALL}">Let them see it</a></div>'
+        f'<span style="flex: 1; min-width: 0; {SMALL}; line-height: 1.32"><strong>NON-42</strong> · Ines asked to read</span>'
+        f'<a href="ShareLookThrough.dc.html" style="{PRIM}; height: 28px; padding: 0 10px; {SMALL}">Allow</a><button style="{SEC}; height: 28px; {SMALL}">Refuse</button></div>'
         f'<span style="display: block; margin-top: 4px; {SMALL}; {MUT}">Checks for secrets before sharing with Ines.</span></div>'
     )
     both_cant = f'<div style="display: flex; gap: 10px; margin-top: 8px; max-width: 720px">{cant_ines}{cant_fred}</div>'

@@ -92,20 +92,18 @@ def account_lines(rows, month, asking, small):
     for i, name in enumerate(ACCOUNTS):
         group = [r for r in rows if r[0] == i]
         tokens, price = totals(group)
+        label = "Change" if i == 0 else "Add"
+        button = (f'<button aria-haspopup="dialog" aria-expanded="{str(asking and i == 1).lower()}" '
+                  f'aria-label="{label} plan price for {name}{", $200 a month" if not i else ""}" '
+                  f'style="{LINK}">{"$200 a month" if not i else "Add price…"}</button>')
         if i == 0:
-            # November 19–30 and December 1–18, or one complete month.
             plan = 200 if month else 200 * (12 / 30 + 18 / 31)
-            plan_text = " for November" if month else f" a month · {dollars(plan)} for these 30 days"
-            detail = (f'your plan is $200{plan_text} · '
-                      f'{"about " if not month else ""}{round(price / plan)} times that')
-        else:
-            detail = (f'<button aria-haspopup="dialog" aria-expanded="{str(asking and i == 1).lower()}" '
-                      f'aria-label="Add plan price for {name}" style="{LINK}">Add plan price…</button>')
+            button += f'<span style="{MUT}"> · about {round(price / plan)} times that</span>'
         known = " (excluding Haiku)" if any(cost(r) is None for r in group) else ""
-        lines.append(f'<li><strong>{name}</strong> · {tokens}M tokens · {dollars(price)} at API prices{known} · '
-                     f'<span style="{MUT}">{detail}</span></li>')
-    return (f'<ul aria-label="Included in your plan" style="list-style: none; margin: 6px 0 0; padding: 0; '
-            f'line-height: 1.55; font-size: {13 if small else 14}px">{"".join(lines)}</ul>')
+        lines.append((name, f"{tokens}M", dollars(price) + known, button))
+    return table([("Account", "auto", 0), ("Tokens", "70px", 1),
+                  ("At API prices", "176px" if month else "110px", 1),
+                  ("Your plan", "254px" if small else "286px", 0)], lines, 26)
 
 
 def chart(prices, month, small):
@@ -122,7 +120,8 @@ def chart(prices, month, small):
     for i, value in enumerate(values):
         label = f"{day(i, True)}: {unit(value)}"
         bar = usage.bar(value, 7 * scale, BAR, label,
-                        said=unit(value) if i in (values.index(max(values)), 29) else "", last=i == 29)
+                        said=unit(value) if i in (values.index(max(values)), 29) else "", last=i == 29,
+                        clear=values[i - 1] if i == 29 and prices else 0)
         bars.append(bar.replace('<span title=', f'<span role="img" tabindex="0" aria-label="{label}" title=', 1))
     caption = "At API prices, each day" if prices else "Read and written, each day"
     return (f'<figure style="margin: 0"><figcaption style="display: flex; align-items: center; '

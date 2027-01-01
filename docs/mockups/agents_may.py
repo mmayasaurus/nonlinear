@@ -16,7 +16,7 @@ ABOVE = "Default"
 WHAT = {
     ASK: "Agents ask before running commands or making changes.",
     RISKY: "Agents can read and edit files, build and run tests in their own copy. They ask before anything else.",
-    AHEAD: "Agents can delete files and send data without asking you first.",
+    AHEAD: "Agents can delete files and send data without asking. New websites still ask, as does the last stop if it’s on.",
 }
 AIS = ["Claude", "ChatGPT", "Gemini", "Local models"]
 MATCH = ["Use the stricter one", "Use the project’s setting", "Use the AI’s setting"]
@@ -57,7 +57,8 @@ def AgentsMay(small=False, mode="Light", over="", match=MATCH[0]):
     """`over`: "all" while one setting is applied to all, "match" and "project" with that list open."""
     p = Page()
     you, rows = settings_list.PREF_GROUPS[0]
-    groups = [(you, [*rows, ("permissions", "Permissions", "AgentsMay.dc.html"), ("chats", "Chats", "ChatAroundSet.dc.html")]),
+    groups = [(you, [*rows, ("permissions", "Permissions", "AgentsMay.dc.html"), ("chats", "Chats", "ChatAroundSet.dc.html"),
+                          ("ai", "By AI", "AgentsMay.dc.html#by-ai"), ("tokens", "Token use", "TokenUse.dc.html")]),
               *settings_list.PREF_GROUPS[1:]]
     cross = ("crew", "Crew and accounts", "CrewList.dc.html")
     side = swap(settings_list.settings_side(p, "prefs", "permissions", small),
@@ -75,7 +76,7 @@ def AgentsMay(small=False, mode="Light", over="", match=MATCH[0]):
     ais = card([row(name, value(p, name, own.get(name, ABOVE)), i == 0) for i, name in enumerate(AIS)], "By AI")
     then = "go ahead" if match == MATCH[1] else "ask first"
     example = ("Gemini and Phone app both ask before anything." if over == "all" else
-               f"Gemini asks first, but Phone app is set to “Go ahead”. Gemini will {then} there.")
+               f"Gemini is set to ask first. Phone app is set to “Go ahead”. Gemini will {then} there.")
     unlike = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 0 9px 0 16px">'
               f'<strong style="font-weight: 600">When a project and an AI don’t match</strong>{value(p, "When a project and an AI don’t match", match, over == "match")}</div>'
               f'<p style="margin: 1px 0 0; padding: 0 16px; {SMALL}; {MUT}; line-height: 1.45">Example: {example}</p>')
@@ -91,12 +92,12 @@ def AgentsMay(small=False, mode="Light", over="", match=MATCH[0]):
     body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px">'
             f'<h2 style="margin: 0; font-size: 17px">What agents can do without asking</h2>{every}</div>'
             + sec_h("All chats") + choices(p, everything) + (how_long if everything == AHEAD else "")
-            + sec_h("By AI", "1 AI overrides the default") + ais + unlike
+            + '<section id="by-ai" tabindex="-1">' + sec_h("By AI", "1 AI overrides the default") + ais + unlike + "</section>"
             + sec_h("Projects", "1 project overrides the default") + projects
             + sec_h("Chats", "1 chat overrides the default") + chats)
     opens = {"all": everywhere(p),
              "match": options(p, MATCH, match, "right: 216px; top: 536px", 236),
-             "project": options(p, [ABOVE, *chat.MAY, None, "Different for one AI…"], AHEAD, "right: 216px; bottom: 222px", 252)}
+             "project": options(p, [ABOVE, *chat.MAY], AHEAD, "right: 216px; bottom: 222px", 252)}
     screen = settings_list.page_bar("Permissions") + column(body, small, wide=780, pad=20)
     return chat.window(p, "Permissions", screen, small, mode, opens.get(over, ""),
                        opened=[(p.ic("display", 17), "Preferences", True)], side=side)

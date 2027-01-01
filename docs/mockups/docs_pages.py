@@ -39,7 +39,7 @@ def shell(title, p, on, art, small=False, mode="Light", side="", own=""):
     return page(title, p, sidebar(p, "docs", small) + main(head(p, small) + f'<div style="flex: 1; min-height: 0; display: flex">{cols}</div>'), small, mode=mode)
 def state(p, t, c="--done", ic="seal"):
     return f'<span style="--ko: var(--panel); display: inline-flex; align-items: center; gap: 6px; {"font-weight: 600; " if c != "--mut" else ""}color: var({c})">{p.ic(ic, 18) if ic else ""}{t}</span>'
-def article(p, title, how, inner, top_="", small=False, whose="Fred", here="", opened=False, lone=False):
+def article(p, title, how, inner, top_="", small=False, whose="Fred", here="", opened=False, lone=False, edit=""):
     """A page: its name, whose it is, how far it can be trusted, and then only the text. `how`: that state. `here`: who else is in it now.
     `opened`: what there is to know about it stands at the right.
     In the smallest window the list of pages is behind the button beside the name. `lone`: without that button."""
@@ -47,7 +47,7 @@ def article(p, title, how, inner, top_="", small=False, whose="Fred", here="", o
     if here: about = about.replace(">About", f">{p.av(here, 20)}About").replace('style="', 'style="display: inline-flex; align-items: center; gap: 7px; ', 1)
     if opened: about = about.replace('"false"', '"true"').replace("background: none; font-weight: 500", "background: var(--sel); --ko: var(--sel); font-weight: 600").replace(MUT, "color: var(--ink)")
     if small and opened: about = ""  # no room beside the open column, which has its own way to close
-    line = f'<div style="margin: 9px 0 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 18px; min-height: 30px; font-size: 14px"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av(whose, 22)}{"Your" if whose == "Fred" else whose + "’s"} page</span>{how}<span style="margin-left: auto; margin-right: -7px; display: flex; align-items: center; gap: 2px">{about}{more(p)}</span></div>'
+    line = f'<div style="margin: 9px 0 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 18px; min-height: 30px; font-size: 14px"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av(whose, 22)}{"Your" if whose == "Fred" else whose + "’s"} page</span>{edit or page_edit()}{how}<span style="margin-left: auto; margin-right: -7px; display: flex; align-items: center; gap: 2px">{about}{more(p)}</span></div>'
     pages = f'<button aria-label="Show the list of pages" style="position: absolute; right: calc(100% + 8px); top: 1px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("list", 19)}</button>' if small and not lone else ""
     return f'<article style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; padding: {"18px 20px 0 46px" if small and opened else "18px 52px 0" if small else "34px 40px 0" if opened else "34px 64px 0"}"><div style="max-width: 624px; margin: 0 auto; font-size: 16px; line-height: 1.6; text-wrap: pretty{"; position: relative" if pages else ""}">{pages}<h2 style="margin: 0; font-size: {27 if small else 32}px; line-height: 1.15; font-weight: 700">{title}</h2>{line}{top_}{inner}</div></article>'
 
@@ -146,7 +146,7 @@ def PageChanged(small=False, mode="Light"):
     text = place(1, P_(f"{FIRST}{gone('has to wait')} {agents('is told who has it')}.", "margin: 0"), extra="margin: 0 0 16px") + callout(p) + H3_("When it ends")
     text += place(2, grid(rows, new=(3,)), 1 + 38 * 3 + 4, "30px") + H3_("Still to decide")
     text += boxes(box(p, LONG, True), box(p, NOTES, True)).replace("margin: 0 0 16px", "margin: 0") + place(3, boxes(box(p, agents(SLEEP))), 3, "26px")
-    return shell("What an agent has just changed", p, TITLE, article(p, TITLE, state(p, "Changed since it was checked", "--prog", "away"), text, did + key, small), small, mode)
+    return shell("What an agent has just changed", p, TITLE, article(p, TITLE, state(p, "Changed since it was checked", "--prog", "away"), text, did + key, small, edit=page_edit("Shetland", 40, "1 min ago")), small, mode)
 
 # ------------------------------------------------ 6. A table's menu
 def PageTable(small=False, mode="Light"):
@@ -180,7 +180,7 @@ def about(p, small=False):
     share_row = f'<div style="display: flex; align-items: center; min-height: 30px; margin-top: 2px"><span style="flex: 1; {MUT}">Your agents</span><a href="PageShare.dc.html" style="display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--acc)">Can write · Share…</a></div><p style="margin: 2px 0 0; line-height: 1.4">{note("Change what your agents or other people can do under “Share…”.")}</p>'
     back = lambda ic, t, href="Docs.dc.html": f'<a href="{href}" style="display: flex; gap: 9px; line-height: 1.4">{ic}<span>{t}</span></a>'
     links = back(p.ic("file"), "Writing a good brief") + back(p.st("progress"), f"NON-14, {ISS[14][2]}", "IssuePage.dc.html") + back(p.ic("rooms"), "Everyone, on Monday", "Rooms.dc.html")
-    versions = "".join(f'<li style="line-height: 1.4">{t}<br>{note(when)}</li>' for t, when in [("You checked it", "Today, 11:20 AM"), ("Merino added the 30 minutes", "Yesterday")])
+    versions = "".join(f'<li style="line-height: 1.4">{t}<br>{note(when)}</li>' for t, when in [("Merino edited the page", "Today, 2:35 PM"), ("You checked it", "Today, 11:20 AM"), ("Merino added the 30 minutes", "Yesterday")])
     away = f'<button aria-label="Close this column" style="position: absolute; right: 14px; top: 18px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 17)}</button>' if small else ""
     versions = f'<ul style="{UL}; display: flex; flex-direction: column; gap: 9px">{versions}</ul><button style="{SEC}; align-self: flex-start">{p.ic("undo", 16)}See all</button>'
     return f'<aside aria-label="About this page" style="--ko: var(--panel); {"position: relative; overflow: hidden; " if small else ""}flex: 0 0 256px; box-sizing: border-box; padding: 24px 18px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px">{part_("Here now", here, True).replace("</h2>", "</h2>" + away, 1)}{part_("This page", facts + share_row, gap=6)}{part_("Pages that link here", links)}{part_("Versions", versions)}{thumb(6, 420).replace("right: 12px", "right: 4px") if small else ""}</aside>'
@@ -200,7 +200,7 @@ def PageBoth(small=False, mode="Light"):
     foot = f'<div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 18px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well)"><span style="flex: 1">What about Shetland’s?</span><button style="{SEC}">Take it</button><button style="{SEC}">Keep both</button><button style="{SEC}">Leave it</button></div>'
     head_ = '<h3 style="margin: 0; padding: 11px 18px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 700">You both changed this paragraph</h3>'
     text = P_(FIRST + "is told who has it.") + panel(head_ + two + foot, "You both changed this paragraph") + H3_("When it ends") + grid(ENDS[:3]) + H3_("Still to decide") + boxes(box(p, NOTES, True), box(p, SLEEP))
-    return shell("You both changed this", p, TITLE, article(p, TITLE, state(p, CHECKED), text, small=small, here="Shetland"), small, mode)
+    return shell("You both changed this", p, TITLE, article(p, TITLE, state(p, CHECKED), text, small=small, here="Shetland", edit=page_edit("you")), small, mode)
 
 # ------------------------------------------------ 9. Paragraphs that an agent took out
 def PageLeftOut(small=False, mode="Light"):
@@ -210,7 +210,7 @@ def PageLeftOut(small=False, mode="Light"):
     out = f'<div style="margin: 0 0 20px; padding: 12px 18px 15px; border: 1.5px dashed var(--mut); border-radius: 9px"><p style="margin: 0 0 7px; {SMALL}; font-weight: 600">You wrote this. It isn’t on the page any more.</p>{P_(mine[0], f"margin-bottom: 10px; {MUT}")}{P_(mine[1], f"margin-bottom: 0; {MUT}")}</div>'
     text = P_("An agent is quiet when nothing of it reaches Nonlinear: no note, no command, no changed file. After 30 minutes its claim ends.") + out + H3_("What doesn’t count as quiet") + bullets("It writes a note on the issue", "It runs a command", "A file in its worktree changes")
     text += H3_("What happens then") + P_("The claim ends and the notes stay. Then somebody else can take the issue.")
-    return shell("An agent took out what you wrote", p, INSIDE, article(p, INSIDE, state(p, "Not checked yet", "--mut", ""), text, did, small), small, mode)
+    return shell("An agent took out what you wrote", p, INSIDE, article(p, INSIDE, state(p, "Not checked yet", "--mut", ""), text, did, small, edit=page_edit("Niddy", 40, "1 min ago")), small, mode)
 
 # ------------------------------------------------ 10. Versions, two side by side
 VERSIONS = [("Shetland", "Now", "Shetland changed 3 places at 2:40 PM"), ("Fred", "Today, 11:20 AM", "You checked it"), ("Niddy", "Today, 9:05 AM", "Niddy left out 2 paragraphs, so this one wasn’t taken"),
@@ -279,7 +279,7 @@ def PagePrivate(small=False, mode="Light"):
     ask = f'<div style="padding: 14px 18px 14px; border-top: 1px solid var(--line)">{agents_row}<p style="margin: 8px 0 0; {SMALL}; {MUT}">All agents of this project follow this choice. What an agent reads goes to the company behind it.</p>{other_line}</div>'
     text = P_("Things that I want to think about before I ask anybody.") + H3_("About the agents") + bullets("Is 30 minutes too short? I often leave for longer than that.", "Do I need two Claude accounts, or is one enough?", "Which of them should check the work of the others?")
     text += H3_("About Nonlinear") + bullets("Would anybody else want to use it?", f"Who could try it first?{CARET}")
-    return shell("A page that only you see", p, UNSURE, article(p, UNSURE, state(p, "Can’t see it", "--ink", "person"), text, panel(line + ask, "Share this page"), small), small, mode, own=UNSURE)
+    return shell("A page that only you see", p, UNSURE, article(p, UNSURE, state(p, "Can’t see it", "--ink", "person"), text, panel(line + ask, "Share this page"), small, edit=page_edit("you")), small, mode, own=UNSURE)
 
 # name: (title on the canvas, how it is drawn, small)
 DP = [

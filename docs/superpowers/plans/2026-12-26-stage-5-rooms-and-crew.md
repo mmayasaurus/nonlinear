@@ -181,7 +181,7 @@ crates/core/src/migrations/  NNNN_rooms.sql NNNN_names.sql NNNN_became.sql NNNN_
 crates/server/src/    rooms.rs (doors, letter or chat)  wake.rs (Task 15)
 crates/non/src/       rooms.rs;  hook.rs, args.rs, mcp.rs, help.txt grow
 web/src/screens/      rooms/ Rooms.tsx Room.tsx Become.tsx;  the tab "Room" of a project;  chats/Letters.tsx;  crew/ State.tsx Pause.tsx TakeBack.tsx
-web/src/parts/        room-talk.tsx  (<RoomTalk room={…} size="small" />, also for 6a, 8 and 11)
+web/src/screens/rooms/talk.tsx  (<RoomTalk room={…} size="small" />, also for 6a, 8 and 11)
 docs/notes/           stage-5-trial.md stage-5-results.md
 ```
 
@@ -344,6 +344,8 @@ reading_is_marked_once()                             // the same reply asked for
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "core: give an agent only what is for it or new to it"`
 
 ### Task 5: Core: what a message becomes
+
+For "Make an issue", "Make a decision" or "Make a fact", save the unfinished draft with its words, project, action and source message. Reopen that same action with a link back. If the message is gone say so and keep the words available to continue or copy.
 **Files:** `crates/core/src/rooms/mod.rs`, `brain.rs`, `brief_facts.rs`, `trash.rs`, `search.rs`, the Rooms migration and `crates/core/tests/rooms.rs`.
 **Waits for:** 2
 
@@ -451,7 +453,7 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 - [ ] **Step 2: Run, implement as drawn, run.** The parity list has no row for it: this is ours. **Step 3: Commit.** `git commit -m "web: add the rooms"`
 
 ### Task 11b: Threads that can be settled
-**Files:** Create: `crates/core/src/rooms/settled.rs`, `migrations/NNNN_settled.sql`. Modify: `rooms/{mod,read}.rs`, `views.rs`, `brief_parts.rs`, `undo_rules.rs`, `crates/wire/src/{rooms,call}.rs`, `crates/non/src/{rooms,args}.rs`, `web/src/parts/room-talk.tsx`, `web/src/screens/issue/`. Test: `crates/core/tests/settled.rs`, `crates/non/tests/settled.rs`, `web/tests/settled.spec.ts`
+**Files:** Create: `crates/core/src/rooms/settled.rs`, `migrations/NNNN_settled.sql`. Modify: `rooms/{mod,read}.rs`, `views.rs`, `brief_parts.rs`, `undo_rules.rs`, `crates/wire/src/{rooms,call}.rs`, `crates/non/src/{rooms,args}.rs`, `web/src/screens/rooms/talk.tsx`, `web/src/screens/issue/`. Test: `crates/core/tests/settled.rs`, `crates/non/tests/settled.rs`, `web/tests/settled.spec.ts`
 **Waits for:** 4, 7, 11, and its drawing
 
 A thread is a comment or a message with the answers below it. "Settled" says that nothing is left to do about it. It is folded to one line then: who settled it, and how many answers it has. It works on an issue, in a room, and with 9f for people.

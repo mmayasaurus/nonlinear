@@ -1422,8 +1422,8 @@ def LiveMany():
         P_("The notes of the last agent stay on the issue, and whoever takes it next reads them first."),
     ]
     art = article(p, parts, rule_strip, who=False).replace(
-        'Your page</span><span style="flex: 1"></span>',
-        f'Your page</span><span style="flex: 1"></span>{top_faces}',
+        f'Your page</span>{page_edit()}<span style="flex: 1"></span>',
+        f'Your page</span>{page_edit()}<span style="flex: 1"></span>{top_faces}',
         1,
     )
 
@@ -1579,8 +1579,8 @@ def LiveKeyHeld():
         held_card,
     ]
     art = article(p, parts, "", who=False).replace(
-        'Your page</span><span style="flex: 1"></span>',
-        f'Your page</span><span style="flex: 1"></span>{top_faces}',
+        f'Your page</span>{page_edit()}<span style="flex: 1"></span>',
+        f'Your page</span>{page_edit()}<span style="flex: 1"></span>{top_faces}',
         1,
     )
     rows = [("Fred", "1 word held back on this Mac"), ("Nora", "Writing near the top"), ("Tomas", "Has a few words selected")]
@@ -1637,8 +1637,8 @@ def LiveFirstLetter():
         P_(f"W{CARET}", "margin-top: 10px"),
     ]
     art = article(p, parts, first_strip, who=False).replace(
-        'Your page</span><span style="flex: 1"></span>',
-        f'Your page</span><span style="flex: 1"></span><span style="{SMALL}; {MUT}">3 people here now</span>',
+        f'Your page</span>{page_edit()}<span style="flex: 1"></span>',
+        f'Your page</span>{page_edit()}<span style="flex: 1"></span><span style="{SMALL}; {MUT}">3 people here now</span>',
         1,
     )
     rows = [("Fred", "Just began typing"), ("Nora", "Reading near the top"), ("Tomas", "Writing near the middle")]

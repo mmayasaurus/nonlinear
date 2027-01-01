@@ -148,7 +148,7 @@ Those of 1b, 7, 11 and 12, and:
 - **Shut each program we start in separately.** If that fails, leave that part off and say why. Never try again with fewer rules. A model we start can answer on its one port and make no connection of its own. For an engine already running, show the warning in (b) before sending any text. Never use `RunsWhere` as permission or as a reason to refuse the owner's choice.
 - **What it makes is never the truth:** `finding.db` in the data folder, rights 0600, left out of backups, exports, the phone and every carrier. It has no event, like the readings in the design's 2.5. It stands in `ONCE_THERE_IS_ONE` in `remains.rs`, along with `models/`, or a data folder that lost its database would look like a new one.
 - **`exit 2` stays with words.** `non create` stops for a likely duplicate as today. Duplicates by meaning come later, with 9a.
-- **Chats keep stage 12's rules.** Their search stays apart and goes by words. Old conversations that the owner brought into a project are found there as that plan says.
+- **Chats keep stage 12's rules.** Their search stays apart and goes by words. Agents may search or read imported chats and use them in the shared brain only while the owner’s separate project switch is on (12/9b).
 - **Text on a page is somebody's words.** A hit is quoted, with who wrote it. What came from outside is marked.
 - **No name of a company or model in the screens' code.** They come from the list of engines or the two files named in (a).
 - The [trial](../../notes/finding-trial.md#tree-sitter) used `tree-sitter` and `tree-sitter-tags` 0.26.13. Task 9 pins the versions with their licenses, also for Rust, TypeScript, Python, Go, Swift and Java.

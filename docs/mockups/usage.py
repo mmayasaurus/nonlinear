@@ -36,10 +36,10 @@ def dates(left, label=day, last="Today"):
     """A date under every seventh day, and today."""
     at = lambda i, t: f'<span style="position: absolute; left: {(i + .5) / DAYS * 100:.2f}%; transform: translateX(-50%); white-space: nowrap">{t}</span>'
     return f'<div aria-hidden="true" style="position: relative; height: 18px; margin: 6px 0 0 {left}px; font-size: 13px; line-height: 18px; {MUT}">{"".join(at(i, label(i)) for i in range(1, DAYS - 3, 7))}{at(DAYS - 1.6, last)}</div>'
-def bar(v, most, color, tell, up=True, said="", on=False, last=False):
+def bar(v, most, color, tell, up=True, said="", on=False, last=False, clear=0):
     """One day. Its whole slot can be pointed at, not only the bar."""
     r = "4px 4px 0 0" if up else "0 0 4px 4px"
-    cap = f'<span style="position: absolute; left: 50%; {"bottom" if up else "top"}: calc({v / most * 100:.2f}% + 3px); transform: translateX({"-76%" if last and len(said) > 2 else "-50%"}); font-size: 13px; line-height: 16px; font-weight: 600; white-space: nowrap">{said}</span>' if said else ""
+    cap = f'<span style="position: absolute; left: 50%; {"bottom" if up else "top"}: calc({max(v, clear) / most * 100:.2f}% + 3px); transform: translateX({"-76%" if last and len(said) > 2 else "-50%"}); font-size: 13px; line-height: 16px; font-weight: 600; white-space: nowrap">{said}</span>' if said else ""
     return f'<span title="{tell}" style="position: relative; flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: {"flex-end" if up else "flex-start"}; align-items: center{"; background: var(--sel)" if on else ""}">{cap}<span style="width: 64%; max-width: 20px; height: {v / most * 100:.2f}%; border-radius: {r}; background: {color}"></span></span>'
 
 # Tokens read and written on each day, in thousands.

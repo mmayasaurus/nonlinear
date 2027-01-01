@@ -192,10 +192,10 @@ def PageShareAgents(small=False, decisions=False):
             f'<button style="{PRIM}">Send link</button></div></section>')
     if decisions:
         agents += (f'<section style="border-top: 1px solid var(--line); padding-top: 12px">'
-                f'<h3 style="font-size: 15px; margin: 0">Who can accept suggestions</h3>'
-                f'<p style="{SMALL}; {MUT}; margin: 6px 0">You and people who can write. Agents can’t accept their own suggestions.</p>'
+                f'<h3 style="font-size: 15px; margin: 0">Who can decide on suggestions</h3>'
+                f'<p style="{SMALL}; {MUT}; margin: 6px 0">You and people who can write. Agents can’t decide on changes they wrote or helped with.</p>'
                 + "".join(f'<div style="display: flex; align-items: center; gap: 8px; min-height: 34px">{p.av(name, 20)}'
-                          f'<span style="flex: 1">{name}</span>{flip(name == "Merino", f"Let {name} accept suggestions on this page")}</div>'
+                          f'<span style="flex: 1">{name}</span>{flip(name == "Merino", f"Let {name} accept or decline suggestions on this page")}</div>'
                           for name in ("Merino", "Shetland")) + '</section>')
     label = f"Share “{docs.TITLE}”"
     people = swap(share.other_people_off(), " Nothing leaves this Mac.", "")
