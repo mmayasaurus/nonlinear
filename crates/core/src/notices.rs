@@ -141,6 +141,7 @@ impl Store {
         if notice.screens.len() > NEWS
             || notice.overlaps.len() > NEWS
             || notice.code.len() > NEWS
+            || notice.reviews.len() > NEWS
             || notice.pulls.len() > NEWS
             || notice.rooms.len() > NEWS
             || notice.triage.len() > NEWS

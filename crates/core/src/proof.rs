@@ -717,6 +717,7 @@ fn same_place(
     let sql = format!(
         "WITH ours(run, wrapper, folder, here) AS ({ours})
          SELECT max(CASE WHEN work.run = ours.run OR (ours.wrapper IS NULL AND work.wrapper = ours.run)
+                         OR (work.wrapper IS NULL AND work.run = ours.wrapper)
                          THEN crew.name END),
                 coalesce(max(work.folder IN (ours.folder, ours.here)), 0)
          FROM ours JOIN work_places work ON work.issue_id = ?1

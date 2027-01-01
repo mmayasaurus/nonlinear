@@ -175,12 +175,12 @@ fn permission(
     ask: Option<(&Git, &RepoView)>,
 ) -> Result<Option<(i64, bool)>, Failed> {
     let page = crate::review::page(ready, command, id)?;
-    if page.required == 0 {
-        return Ok(None);
-    }
     let same = page.target.as_ref() == Some(target);
     if same && matches!(page.state, ReviewState::Passed | ReviewState::Bypassed) {
         return Ok(Some((page.revision, page.state == ReviewState::Bypassed)));
+    }
+    if page.required == 0 {
+        return Ok(None);
     }
     if let Some((git, repo)) = ask
         && (!same || page.state == ReviewState::Waiting)

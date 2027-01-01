@@ -1152,6 +1152,7 @@ impl Pull<'_> {
                     && was != Some(PullState::Merged)
                     && crate::issues::is_there(tx.conn, issue)?
                 {
+                    crate::reviews::merged(tx, issue, repo, &self.seen.branch, &self.seen.commit)?;
                     json!(self.after_merge(tx, store, repo, issue)?)
                 } else {
                     json!(what)

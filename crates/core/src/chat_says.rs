@@ -369,6 +369,9 @@ impl Store {
             let Some(asked) = asked else {
                 return Ok(None);
             };
+            if tx.conn.query_row("SELECT review_issue IS NOT NULL FROM chat_said WHERE id=?1",[asked],|r| r.get::<_,bool>(0))? {
+                return Err(CoreError::Invalid("This message belongs to a review. Ask again from the issue.".into()));
+            }
             tx.conn.execute(
                 "INSERT INTO chat_said(chat_id, said_by, state, model, answers, at)
                  VALUES(?1, 'model', 'coming', ?2, ?3, ?4)",
@@ -611,14 +614,14 @@ impl Store {
     /// Once, at the start of the server, before anything answers. Gives back how many there
     /// were. A message that still waits stays so: nobody sends it by itself after a start.
     pub fn chats_were_cut_off(&self) -> Result<u32, CoreError> {
-        self.chats_cut_off_through(i64::MAX)
+        self.chats_cut_off_through(i64::MAX, i64::MAX)
     }
 
     /// If a warning had to be saved first, leave answers begun since this start alone.
-    pub fn chats_cut_off_through(&self, last: i64) -> Result<u32, CoreError> {
+    pub fn chats_cut_off_through(&self, last: i64, last_review: i64) -> Result<u32, CoreError> {
         self.write(&SYSTEM, "chats_were_cut_off", &last, |tx| {
             let count = end_coming_through(tx, Some(last))?;
-            crate::reviews::interrupted(tx, last)?;
+            crate::reviews::interrupted(tx, last_review)?;
             Ok(count)
         })
     }

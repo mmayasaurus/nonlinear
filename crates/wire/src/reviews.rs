@@ -93,6 +93,15 @@ pub enum ReviewVerdict {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReviewAction {
+    Retry {
+        revision: i64,
+    },
+    Since {
+        revision: i64,
+        target: ReviewTarget,
+        patch: String,
+        difference: String,
+    },
     Request {
         target: ReviewTarget,
         patch: String,

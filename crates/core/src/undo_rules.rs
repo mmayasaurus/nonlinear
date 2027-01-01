@@ -754,7 +754,7 @@ impl Verdict {
                     Some(_) => None,
                 }
             });
-            if way == Way::Verdict
+            if matches!(way, Way::Verdict | Way::Review)
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
             {

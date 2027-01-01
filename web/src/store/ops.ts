@@ -6,6 +6,7 @@ import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { Part } from '../wire/Part.ts'
+import type { Reviewers } from '../wire/Reviewers.ts'
 import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -13,6 +14,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { prefixFrom } from '../screens/welcome/prefix.ts'
 import { lookPref } from '../theme/look.ts'
 import { callName, kindOf } from './calls.ts'
+import { same } from './shown.ts'
 import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
@@ -72,6 +74,16 @@ export function claimIn(value: JsonValue): Had | null {
 /** What a change wants once something else stands there. Proof, cycle and estimate settings go out as a whole.
     Only the settings picked here replace what another window chose. */
 export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
+  if (field === 'reviewers') {
+    const list = (value: JsonValue) => (value as Reviewers | null)?.rules ?? []
+    const before = list(from)
+    const after = list(to)
+    const changed = new Set([...before, ...after].map(({ project }) => project).filter((project) =>
+      !same(before.find((one) => one.project === project), after.find((one) => one.project === project)),
+    ))
+    const rules = [...list(now).filter((one) => !changed.has(one.project)), ...after.filter((one) => changed.has(one.project))]
+    return rules.length ? { rules } : null
+  }
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
   if ((field !== 'proof_rules' && field !== 'cycles' && field !== 'estimates') || !isTable(from) || !isTable(to) || !isTable(now)) return to
   return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }

@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { whileAway } from '../../parts/away.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -44,18 +46,22 @@ const byModel = ({ name, place }: ModelView): Reviewer => ({ model: { name, plac
 const first: ReviewRule = { project: null, on: false, count: 1, order: [], take_next: true }
 
 export function ReviewSettings({ team, ofTeam, off, edit }: Pick<ProofProps, 'team' | 'ofTeam' | 'off' | 'edit'>) {
+  const { projects } = useBasics()
   const [scope, choose] = useState(0)
   const project = scope || null
   const rules = team.reviewers?.rules ?? []
   const own = rules.find((one) => one.project === project)
   const rule = own ?? rules.find((one) => one.project === null) ?? first
-  const set = (patch: Partial<ReviewRule> | null, saved?: () => void) => {
+  const missing = rules.flatMap(({ project: id }) => id !== null && ofTeam && !ofTeam.some((one) => one.id === id)
+    ? [{ id, name: projects.find((one) => one.id === id)?.name ?? `Project ${String(id)}`, note: 'No longer on this team' }] : [])
+  const gone = missing.some((one) => one.id === project)
+  const set = (patch: Partial<ReviewRule> | null, saved?: () => void, failed?: () => void) => {
     if (off !== undefined) return
     const other = rules.filter((one) => one.project !== project)
     const next = patch ? [...other, { ...rule, ...patch, project }] : other
     edit([{ what: { team: team.prefix }, changes: [{ field: 'reviewers', from: team.reviewers ?? null, to: next.length ? { rules: next } : null }] }])
       .then(() => { saved?.() })
-      .catch(() => { /* The store reports the refusal and restores the earlier list. */ })
+      .catch(() => { failed?.() })
   }
   const heading = 'Review before pull requests'
   return (
@@ -63,18 +69,23 @@ export function ReviewSettings({ team, ofTeam, off, edit }: Pick<ProofProps, 'te
       <div className="review-line">
         <h2>{heading}</h2>
         <Picker label="Review settings for" none="Whole team" caret value={scope} onChange={choose}
-          choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Own settings' : 'Same as team' }))]} />
-        <Switch label={heading} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
+          choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Own settings' : 'Same as team' })), ...missing]} />
+        {!gone && <Switch label={heading} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>}
       </div>
-      {project !== null && (own ? <Button look="quiet" off={off} onPress={() => { set(null) }}>Use team settings</Button>
+      {project !== null && (own ? <WhileHere returnTo={(area) => area.querySelector('button')}>
+        <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : 'Use team settings'}</Button>
+      </WhileHere>
         : <p>This project uses the team’s settings until you change them here.</p>)}
-      {rule.on && <List key={scope} rule={rule} set={set} off={off} />}
+      {rule.on && !gone && <List key={scope} rule={rule} set={set} off={off} />}
     </section>
   )
 }
 
-function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<ReviewRule>, saved?: () => void) => void; off: string | undefined }) {
-  const { crew } = useBasics()
+function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<ReviewRule>, saved?: () => void, failed?: () => void) => void; off: string | undefined }) {
+  const { crew, retired } = useBasics()
+  const add = useRef<HTMLButtonElement>(null)
+  const [saving, proposed] = useState<Reviewer[]>()
+  const [picked, remember] = useState<ModelView>()
   const { models, accounts, more, companyKeys, keyPrices, modelProblem, isLoading } = useSharedChatsData()
   const { browseKeyModels, keyDialog } = useKeyModels(companyKeys)
   const [editing, pick] = useState<{ at: number; before: Reviewer[] }>()
@@ -89,7 +100,10 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
   for (const group of inPicker(models, accounts, more, '').groups) {
     for (const model of group.models) options.push({ who: byModel(model), name: model.name, group: group.name, note: group.costs ?? (group.account?.account.signed_in === 'plan' ? 'Included in your plan' : 'May cost money') })
   }
-  const keys = keyPickerSection(models, companyKeys, keyPrices, '')
+  const available = picked && !models.some((model) => same(byModel(model), byModel(picked)))
+    && 'key' in picked.place && companyKeys?.keys.some((row) => 'key' in picked.place && row.id === picked.place.key.id && row.state === 'saved')
+    ? [...models, picked] : models
+  const keys = keyPickerSection(available, companyKeys, keyPrices, '')
   for (const { model, keyName, price, listed, keyRow } of keys.models) {
     options.push({ who: byModel(model), name: model.name, group: keyName, note: price.exact ?? price.main,
       detail: <>{keyRow && <p>{remaining(keyRow)}</p>}<PriceNote words={price.main} company={keyRow?.settings.company} listed={listed ? model.name : undefined} asOf={keyRow?.models_at} /></> })
@@ -102,7 +116,9 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
   const selected = chosen && find(chosen)
   const rows = order.map((who, id) => {
     const one = find(who)
-    return { id, key: JSON.stringify(who), name: one ? `${one.name} · ${one.group}` : 'model' in who ? who.model.name : 'Reviewer', note: one?.note ?? 'Not connected', detail: one?.detail }
+    const past = 'agent' in who && retired.find(({ id }) => id === who.agent)
+    if (past) return { id, key: JSON.stringify(who), name: past.name, note: 'Retired', detail: undefined }
+    return { id, key: JSON.stringify(who), name: one ? `${one.name} · ${one.group}` : 'model' in who ? who.model.name : 'Reviewer', note: one?.note ?? (isLoading ? 'Loading…' : modelProblem ? 'Couldn’t check' : 'Not connected'), detail: one?.detail }
   })
   const moving = useMoving({
     keys: rows.map(({ key }) => key), nameOf: (key) => rows.find((row) => row.key === key)?.name ?? '', isDisabled: off !== undefined,
@@ -114,9 +130,12 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
       if (who) { next.splice(place.to, 0, who); set({ order: next }) }
     },
   })
-  const open = (index?: number) => { pick(index === undefined ? undefined : { at: index, before: order }); select(undefined) }
+  const open = (index?: number) => { proposed(undefined); pick(index === undefined ? undefined : { at: index, before: order }); select(undefined) }
   const valid = custom !== undefined && /^[1-9]\d*$/.test(custom) && Number(custom) <= 4_294_967_295
-  const stale = editing && !same(editing.before, order)
+  const saveCount = () => {
+    if (valid && off === undefined) set({ count: Number(custom) }, () => { type((now) => now === custom ? undefined : now) })
+  }
+  const stale = editing && !same(editing.before, order) && !same(saving, order)
   const canAdd = !stale && selected && !order.some((who, i) => i !== at && same(who, selected.who))
   return (
     <>
@@ -127,11 +146,23 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
           onChange={(id) => { if (id === 'other') type(''); else { type(undefined); set({ count: Number(id) }) } }} />
         <span>Each review uses the reviewer’s plan or key.</span>
       </div>
-      {custom !== undefined && <Field autoFocus label="Custom number of reviews" inputMode="numeric" value={custom} onChange={type}
-        error={custom && !valid ? 'Enter a positive whole number.' : undefined}
-        end={<Button off={off} isDisabled={!valid} onPress={() => { set({ count: Number(custom) }, () => { type((now) => now === custom ? undefined : now) }) }}>Save</Button>} />}
+      {custom !== undefined && <WhileHere returnTo={(area) => area.querySelector<HTMLElement>('.segment[data-selected]')}>
+        <div data-keeps-escape="" onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+          event.stopPropagation()
+          event.preventDefault()
+          if (event.key === 'Escape') type(undefined)
+          else saveCount()
+        }}>
+          <Field autoFocus off={whileAway(off)} label="Custom number of reviews" inputMode="numeric" value={custom} onChange={type}
+            error={custom && !valid ? 'Enter a positive whole number.' : undefined}
+            end={<Button off={off} isDisabled={!valid} onPress={saveCount}>Save</Button>} />
+        </div>
+      </WhileHere>}
       <div className="review-line"><strong>Reviewers</strong><PriceHeading /></div>
-      {rows.length > 0 ? <LongList label="Reviewers" rows={rows} keyOf={(row) => row.key}>{(shown) => <GridList className="team-list" aria-label="Reviewers" {...moving} {...lettersAreShortcuts}>
+      {isLoading && <p role="status">Looking for your models…</p>}
+      {modelProblem && <p role="alert"><Words>{modelProblem}</Words></p>}
+      {rows.length > 0 ? <WhileHere returnTo={() => add.current}><LongList label="Reviewers" rows={rows} keyOf={(row) => row.key}>{(shown) => <GridList className="team-list" aria-label="Reviewers" {...moving} {...lettersAreShortcuts}>
         {shown.map(({ id, key, name, note, detail }) => (
           <GridListItem key={key} id={key} textValue={name} className="team-line">
             <MoveGrip name={name} className="team-grip" />
@@ -144,20 +175,21 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
             <IconButton size={28} icon="close" label={`Remove ${name}`} off={off} onPress={() => { set({ order: order.filter((_, i) => i !== id) }) }} />
           </GridListItem>
         ))}
-      </GridList>}</LongList> : <p>No reviewers yet. Add one or pull requests will wait for you.</p>}
+      </GridList>}</LongList></WhileHere> : <p>No reviewers yet. Add one or pull requests will wait for you.</p>}
       <div className="review-line">
         <Switch label="If one can’t, take the next" isSelected={rule.take_next} off={off} onChange={(take_next) => { set({ take_next }) }} />
-        <Button icon="plus" off={off} onPress={() => { open(order.length) }}>Add reviewer…</Button>
+        <Button ref={add} icon="plus" off={off} onPress={() => { open(order.length) }}>Add reviewer…</Button>
       </div>
       <p>Reviewers only read the change. The writer can’t review it.</p>
-      {at !== undefined && <Dialog title={at === order.length ? 'Add reviewer' : 'Change reviewer'} isOpen width={602} onClose={() => { open() }}
+      {at !== undefined && <Dialog title={at === editing?.before.length ? 'Add reviewer' : 'Change reviewer'} isOpen width={602} onClose={() => { open() }}
         actions={<><Button onPress={() => { open() }}>Cancel</Button>
           <Button look="primary" off={off} isDisabled={!canAdd} onPress={() => {
-            if (!selected || !canAdd) return
+            if (!selected || !canAdd || saving) return
             const next = order.slice()
             next.splice(at, 1, selected.who)
-            set({ order: next }, () => { pick((now) => now === editing ? undefined : now) })
-          }}>{at === order.length ? 'Add reviewer' : 'Save changes'}</Button></>}>
+            proposed(next)
+            set({ order: next }, () => { pick((now) => now === editing ? undefined : now) }, () => { proposed(undefined) })
+          }}>{at === editing?.before.length ? 'Add reviewer' : 'Save changes'}</Button></>}>
         <div className="review-pick">
           <PriceHeading />
           <Picker label="Find a reviewer" look="field" search="Find a reviewer" none="Choose an account, model or agent" width={510}
@@ -165,7 +197,7 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
               ...keys.browse.map(({ id, row, companyName }) => ({ id, name: `Choose or type a model for ${row.settings.name}…`, group: companyName, note: remaining(row) }))]}
             value={selected ? JSON.stringify(selected.who) : null} off={off} onChange={(id) => {
               const key = keys.browse.find((entry) => entry.id === id)
-              if (key) browseKeyModels(key.row, (model) => { select(byModel(model)) })
+              if (key) browseKeyModels(key.row, (model) => { remember(model); select(byModel(model)) })
               else select(options.find(({ who }) => JSON.stringify(who) === id)?.who)
             }} />
           {isLoading && <p>Looking for your models…</p>}

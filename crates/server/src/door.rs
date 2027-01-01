@@ -198,6 +198,7 @@ pub struct App {
     pub(crate) settled_going_back: AtomicBool,
     /// Last answer still coming at startup, if marking it had to wait for a warning.
     pub(crate) interrupted_through: AtomicI64,
+    pub(crate) review_through: i64,
     /// The runs of which nobody can say which process they are. The log has a line about each.
     pub(crate) unnamed: Mutex<BTreeSet<String>>,
     /// When the last full look at the running programs was saved, or -1 before the first.
@@ -274,6 +275,7 @@ impl App {
         let keys = KeyRing::open(&store, &settings.log, settings.window.as_ref())?;
         let live = Arc::new(Live::new()?);
         let mut interrupted_through = 0;
+        let mut review_through = 0;
         if !matches!(
             settings.window.as_ref().map(|w| w.copy),
             Some(
@@ -297,9 +299,11 @@ impl App {
                 store.chats_were_cut_off()?;
                 crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
-                interrupted_through = store.read(|conn| {
-                    let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
-                    Ok(conn.query_row(sql, [], |row| row.get(0))?)
+                (interrupted_through,review_through) = store.read(|conn| {
+                    // A review can be between assignment and queueing. Its
+                    // revision, unlike a message ID, exists by then.
+                    let sql = "SELECT coalesce(max(id), -1), (SELECT coalesce(max(id),0) FROM events) FROM chat_said";
+                    Ok(conn.query_row(sql, [], |row| Ok((row.get(0)?,row.get(1)?)))?)
                 })?;
             }
             crate::talk::run::end_leftovers(store.dir(), &settings.log);
@@ -348,6 +352,7 @@ impl App {
             couldnt_forget: AtomicBool::default(),
             settled_going_back: AtomicBool::default(),
             interrupted_through: AtomicI64::new(interrupted_through),
+            review_through,
             unnamed: Mutex::default(),
             last_look: AtomicI64::new(-1),
             here,

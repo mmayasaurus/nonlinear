@@ -1,4 +1,6 @@
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
+import { restKeys, useSentIt } from '../../parts/hanging.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -55,40 +57,60 @@ function Round({ round }: { round: ReviewRound }) {
 
 export function CommitReviews({ id }: { id: string }) {
   const { answer, problem } = useAnswer({ reviews: { id } }, { issues: [id], parts: ['teams', 'crew'] })
-  const { off, change, refused } = useGitChange(id)
+  const { off, change, refused, isSaving } = useGitChange(id)
+  const sent = useSentIt(isSaving)
   const anchor = useRef<HTMLSpanElement>(null)
-  const { open, ask, close } = useConfirmation(answer ? JSON.stringify([id, answer.revision, answer.target, answer.state]) : undefined)
+  const { open, ask, close: dismiss } = useConfirmation(answer ? JSON.stringify([id, answer.revision, answer.target, answer.state]) : undefined)
+  const asking = useRef(false)
+  const close = () => {
+    asking.current = false
+    dismiss()
+  }
+  useLayoutEffect(() => {
+    asking.current = open
+    return () => { if (asking.current) restKeys() }
+  }, [open])
   if (problem) return <Problem>{problem}</Problem>
-  if (!answer || (!answer.target && !answer.rounds.length)) return null
+  if (!answer || (!answer.target && !answer.rounds.length && !answer.skipped.length)) return null
   const { target, revision, required, state, by, skipped, rounds, number } = answer
   const waiting = target !== null && required > 0 && state !== 'passed' && state !== 'bypassed'
+  const retry = revision > 0 && required > 0 && (state === 'waiting' || (state === 'open' && rounds.at(-1)?.checked && rounds.at(-1)?.verdicts.length === 0))
   const history = rounds.map((round, index) => ({ id: index, round })).reverse()
   return (
     <section className="pull-panel commit-reviews" aria-label="Review before pull requests">
       <div className="pull-report">
-        <h3>Review before pull requests</h3>
+        <h3 tabIndex={-1}>Review before pull requests</h3>
         {target && <>
-          <header><strong>{status[state]}</strong>Review {number} of {required} {by && (state === 'reading' || state === 'checking') && <Words>{by}</Words>}</header>
+          <header><strong>{status[state]}</strong> {required > 0 && <span>Review {number} of {required}</span>} {by && (state === 'reading' || state === 'checking') && <Words>{by}</Words>}</header>
           <p><Words>{target.repo}</Words> · <Words>{target.branch}</Words> · <code>{target.commit}</code></p>
           {waiting && <p>The pull request is waiting for review.</p>}
         </>}
-        {skipped.map((line, i) => <p key={i}><Words>{line}</Words></p>)}
+        {!!skipped.length && <LongList label="Unavailable reviewers" rows={skipped.map((line, id) => ({ line, id }))}>
+          {(shown) => shown.map((row) => <p key={row.id} data-key={row.id}><Words>{row.line}</Words></p>)}
+        </LongList>}
         {!!history.length && <LongList label="Review history" rows={history}>
           {(shown) => shown.map((row) => <div key={row.id} data-key={row.id}><Round round={row.round} /></div>)}
         </LongList>}
-        {waiting && <div className="pull-reason">
+        {retry && <WhileHere isOwn={sent.isOwn} returnTo={(area) => area.querySelector('h3')}>
+          <Button size="small" off={off} onPress={() => {
+            sent.sent()
+            change({ review: { id, change: { retry: { revision } } } }, sent.taken)
+          }}>Ask again</Button>
+        </WhileHere>}
+        {waiting && <WhileHere className="pull-reason" isOwn={sent.isOwn} returnTo={(area) => area.querySelector('h3')}>
           <span ref={anchor}><Button size="small" off={off} onPress={ask}>Go ahead without</Button></span>
           <Ask title="Go ahead without finishing the review?" about={id} anchor={anchor} width={420} isOpen={open} onClose={close}
             answers={<>
               <Button onPress={close}>Cancel</Button>
               <Button look="primary" off={off} onPress={() => {
                 close()
-                change({ review: { id, change: { bypass: { target, revision } } } })
+                sent.sent()
+                change({ review: { id, change: { bypass: { target, revision } } } }, sent.taken)
               }}>Go ahead without</Button>
             </>}>
             <p>This applies only to <code><Words>{target.commit}</Words></code>. The pull request will say you skipped the review. Nothing is sent to GitHub now.</p>
           </Ask>
-        </div>}
+        </WhileHere>}
         <Problem>{refused}</Problem>
       </div>
     </section>

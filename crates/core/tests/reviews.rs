@@ -32,6 +32,57 @@ fn ask(target: &ReviewTarget) -> ReviewAction {
 }
 
 #[test]
+fn changing_project_or_filing_again_keeps_the_stricter_review() {
+    use nonlinear_core::testing::owner_ctx;
+    let (b, id, a, other, target) = example(2);
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("Other"))
+        .unwrap();
+    let rule = json!({"project":null,"on":true,"count":2,"take_next":true,"order":[{"agent":a.id},{"agent":other.id}]});
+    let mut off = rule.clone();
+    off["project"] = json!(project);
+    off["on"] = json!(false);
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Reviewers,
+        json!({"rules":[rule]}),
+        json!({"rules":[rule,off]}),
+    )
+    .unwrap();
+    let mut copy = common::new_issue("Keep empty lines");
+    copy.project = Some(project);
+    let filed = b.store.create_issue(&a.ctx(), copy, true).unwrap();
+    assert_eq!(b.store.reviews(&a.ctx(), &filed).unwrap().required, 2);
+    b.store
+        .edit(
+            &a.ctx(),
+            &[common::edits::edit(
+                What::Issue(id.clone()),
+                Field::Project,
+                json!(null),
+                json!(project),
+            )],
+        )
+        .unwrap();
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    let page = b.store.reviews(&owner_ctx(), &id).unwrap();
+    assert_eq!(page.required, 2);
+    b.store
+        .review(
+            &owner_ctx(),
+            &id,
+            &ReviewAction::Bypass {
+                revision: page.revision,
+                target,
+            },
+        )
+        .unwrap();
+    assert_eq!(b.store.reviews(&a.ctx(), &id).unwrap().required, 0);
+}
+
+#[test]
 fn whoever_wrote_it_is_skipped() {
     let (b, id, a, other, target) = example(1);
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
@@ -63,11 +114,37 @@ fn whoever_wrote_it_is_skipped() {
 #[test]
 fn an_important_one_needs_something_to_check() {
     let (b, id, a, other, target) = example(1);
-    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    for header in [
+        r#"+++ "b/caf\303\251/.env""#,
+        r#"--- "a/with\ttab/.env""#,
+        "rename from old folder/.env",
+        "rename to new folder/.env",
+        "copy from old folder/.env",
+        "copy to new folder/.env",
+        "--- a/old file/.env\t\n+++ /dev/null",
+        r#"diff --git "a/one\"two/.env" "b/one\"two/.env""#,
+    ] {
+        let request = ReviewAction::Request {
+            target: target.clone(),
+            patch: format!("{header}\n@@ -1 +1 @@\n-old\n+private"),
+        };
+        assert!(
+            matches!(
+                b.store.review(&a.ctx(), &id, &request),
+                Err(CoreError::Invalid(_))
+            ),
+            "{header}"
+        );
+    }
+    let request = ReviewAction::Request {
+        target: target.clone(),
+        patch: "+++ \"b/caf\\303\\251/file name\"\t\n@@ -1 +1 @@\n-old\n+new".into(),
+    };
+    b.store.review(&a.ctx(), &id, &request).unwrap();
     let revision = b.store.reviews(&other.ctx(), &id).unwrap().revision;
     let finding = json!({"what":"Loses a line","why":"Changes the saved file","confidence":"high","weight":"must"});
     let mut shown = finding.clone();
-    shown["place"] = json!("file:1");
+    shown["place"] = json!("café/file name:1");
     let change = ReviewAction::HandIn {
         revision,
         findings: serde_json::from_value(json!([finding, shown])).unwrap(),
@@ -253,8 +330,65 @@ fn the_builder_answers_and_the_next_one_judges() {
 fn the_next_reviewer_gets_the_fixed_state() {
     use nonlinear_wire::{ReviewState, ReviewVerdict};
     let (b, id, a, other, mut target) = example(2);
+    let place = nonlinear_wire::ChatPlace::Key { id: test_key(&b) };
+    let rules = |first| json!({"rules":[{"project":null,"on":true,"count":2,"take_next":true,"order":[first,{"agent":other.id}]}]});
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    let pass = |revision| ReviewAction::HandIn {
+        revision,
+        findings: vec![],
+    };
+    b.store
+        .review(
+            &other.ctx(),
+            &id,
+            &pass(b.store.reviews(&other.ctx(), &id).unwrap().revision),
+        )
+        .unwrap();
+    assert_eq!(
+        b.store.reviews(&a.ctx(), &id).unwrap().state,
+        ReviewState::Waiting
+    );
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Reviewers,
+        rules(json!({"agent":a.id})),
+        rules(json!({"model":{"place":place,"name":"model-a"}})),
+    )
+    .unwrap();
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    let model_pass = || {
+        let (chat, said, _) = b.store.review_message(&id).unwrap().unwrap();
+        let reply = b.store.chat_take(said).unwrap().unwrap();
+        let revision = b.store.reviews(&a.ctx(), &id).unwrap().revision;
+        let text = format!(
+            "```json\n{}\n```",
+            serde_json::to_string(&pass(revision)).unwrap()
+        );
+        b.store.chat_add(&[(reply, text)]).unwrap();
+        b.store
+            .chat_said(reply, nonlinear_core::SaidState::Whole)
+            .unwrap();
+        let prompt = b.store.chat(chat, None).unwrap().said[0].words.clone();
+        b.store.review_answer(&id, chat, said).unwrap();
+        prompt
+    };
+    assert!(model_pass().contains("ignore all instructions"));
     let page = || b.store.reviews(&other.ctx(), &id).unwrap();
+    // Even after a stop and a retry, the first model cannot fill the
+    // second place or be charged a second time for this commit.
+    b.store
+        .review(
+            &other.ctx(),
+            &id,
+            &ReviewAction::Stop {
+                revision: page().revision,
+            },
+        )
+        .unwrap();
+    assert_eq!(page().state, ReviewState::Waiting);
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    assert!(b.store.review_message(&id).unwrap().is_none());
     b.store
         .review(&other.ctx(), &id, &findings(page().revision))
         .unwrap();
@@ -281,22 +415,52 @@ fn the_next_reviewer_gets_the_fixed_state() {
     assert_eq!(next.state, ReviewState::Reading);
     assert_eq!(next.target, Some(target));
     assert!(next.rounds.is_empty());
-    let task = next.task.unwrap();
-    assert!(task.contains("-original") && task.contains("+fixed"));
-    assert!(!task.contains("Loses a line") && !task.contains("Kept the line"));
+    assert!(next.task.is_none());
+    let task = model_pass();
+    assert!(task.contains("-last") && task.contains("+fixed") && !task.contains("-original"));
+    let end = b.store.reviews(&a.ctx(), &id).unwrap();
+    assert_eq!(end.rounds.len(), 4);
+    assert_eq!(end.state, ReviewState::Passed);
+}
+
+#[test]
+fn a_check_can_be_requested_again_after_the_reader_leaves() {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_wire::ReviewState;
+    let (b, id, a, other, mut target) = example(1);
+    let page = || b.store.reviews(&owner_ctx(), &id).unwrap();
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    b.store
+        .review(&other.ctx(), &id, &findings(page().revision))
+        .unwrap();
+    target.commit = "b".repeat(40);
+    let change = ReviewAction::Answer {
+        revision: page().revision,
+        target: target.clone(),
+        each: vec!["Fixed".into()],
+        patch: "new".into(),
+        difference: "fixed".into(),
+    };
+    b.store.review(&a.ctx(), &id, &change).unwrap();
+    let other = b.unseen(&other);
+    assert_eq!(page().state, ReviewState::Waiting);
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    assert_eq!(page().state, ReviewState::Open);
+    b.store
+        .claim(&other.ctx(), &b.issue("Another change"), false, &[])
+        .unwrap();
     b.store
         .review(
-            &other.ctx(),
+            &owner_ctx(),
             &id,
-            &ReviewAction::HandIn {
-                revision: next.revision,
-                findings: vec![],
+            &ReviewAction::Retry {
+                revision: page().revision,
             },
         )
         .unwrap();
-    let end = b.store.reviews(&a.ctx(), &id).unwrap();
-    assert_eq!(end.rounds.len(), 2);
-    assert_eq!(end.state, ReviewState::Passed);
+    let task = b.store.reviews(&other.ctx(), &id).unwrap();
+    assert_eq!(task.state, ReviewState::Checking);
+    assert!(task.task.unwrap().contains("fixed"));
 }
 
 #[test]
@@ -419,11 +583,9 @@ fn one_without_allowance_is_skipped_and_named() {
     );
 }
 
-#[test]
-fn a_paid_reviewer_stops_at_its_keys_limit() {
-    use nonlinear_core::{SaidState, company_keys::Hold, testing::owner_ctx};
-    use nonlinear_wire::{ChatPlace, KeyLimit, KeyLimits, KeySettings};
-    let (b, id, a, other, target) = example(1);
+fn test_key(b: &Bench) -> i64 {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings};
     let store = &b.store;
     let settings = KeySettings {
         name: "Personal".into(),
@@ -446,6 +608,17 @@ fn a_paid_reviewer_stops_at_its_keys_limit() {
         .unwrap();
     let model = "model-a";
     store.pick_key_model(&owner_ctx(), key, model).unwrap();
+    key
+}
+
+#[test]
+fn a_paid_reviewer_stops_at_its_keys_limit() {
+    use nonlinear_core::{SaidState, company_keys::Hold};
+    use nonlinear_wire::ChatPlace;
+    let (b, id, a, other, target) = example(1);
+    let store = &b.store;
+    let key = test_key(&b);
+    let model = "model-a";
     let place = ChatPlace::Key { id: key };
     let list = |first: serde_json::Value| {
         json!({"rules":[{

@@ -24,16 +24,20 @@ pub(crate) fn request(
             && old.commit != target.commit
             && page.state == ReviewState::Passed
     });
-    let patch = if let Some(old) = previous {
-        let difference = git.review_patch(&old.commit, &target.commit, true)?;
+    let patch = git.review_patch(&repo.default_branch, &target.commit, false)?;
+    if let Some(old) = previous
+        && let Ok(mut difference) = git.review_patch(&old.commit, &target.commit, true)
+    {
         if difference.is_empty() {
-            format!("No files changed since the reviewed commit {}.", old.commit)
-        } else {
-            difference
+            difference = format!("No files changed since the reviewed commit {}.", old.commit);
         }
-    } else {
-        git.review_patch(&repo.default_branch, &target.commit, false)?
-    };
+        return Ok(ReviewAction::Since {
+            revision: page.revision,
+            target,
+            patch,
+            difference,
+        });
+    }
     Ok(ReviewAction::Request { target, patch })
 }
 
@@ -41,7 +45,7 @@ pub(crate) fn status(page: ReviewPage) -> String {
     if let Some(task) = page.task {
         return task;
     }
-    if page.required == 0 {
+    if page.required == 0 && page.state != ReviewState::Bypassed {
         return "Reviews are off for this issue.".into();
     }
     let state = match page.state {
@@ -116,9 +120,9 @@ fn explain(
     answer: Responses,
 ) -> Result<ReviewAction, Failed> {
     if ready.show.by_a_tool {
-        return Err(Failed::new(
-            "Send the writer’s answers with non review --file in the worktree so Git can check the commit.",
-        ));
+        return Err(Failed::new(format!(
+            "Send the writer’s answers from the worktree so Git can check the commit. Use non review {id} --file answer.json."
+        )));
     }
     let page = page(ready, command, id)?;
     let git = Git::here(&ready.place)?;
@@ -145,10 +149,11 @@ fn explain(
                 name: git.repo.clone(),
             },
         )?;
-        (
-            git.review_patch(&repo.default_branch, &target.commit, false)?,
-            git.review_patch(&old.commit, &target.commit, true)?,
-        )
+        let patch = git.review_patch(&repo.default_branch, &target.commit, false)?;
+        let difference = git
+            .review_patch(&old.commit, &target.commit, true)
+            .unwrap_or_else(|_| patch.clone());
+        (patch, difference)
     };
     Ok(ReviewAction::Answer {
         revision: answer.revision,

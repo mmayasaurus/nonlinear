@@ -6,6 +6,7 @@
     padding: 14px 16px;
     font-size: 13px;
     grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
 
     p {
       margin: 0;
@@ -24,11 +25,18 @@
     }
     .team-line {
       min-height: 38px;
+      padding: 4px 8px;
+      gap: 4px 8px;
       flex-wrap: wrap;
     }
     .team-line > div {
       flex: 1 1 160px;
       min-width: 0;
+    }
+    .team-line > div .button {
+      max-width: 100%;
+      white-space: normal;
+      text-align: start;
     }
     .team-line > span {
       color: var(--mut);
@@ -41,6 +49,10 @@
     align-items: center;
     justify-content: space-between;
 
+    > * {
+      min-width: 0;
+      max-width: 100%;
+    }
     > span {
       color: var(--mut);
     }

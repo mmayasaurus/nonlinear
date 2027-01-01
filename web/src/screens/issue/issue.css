@@ -954,6 +954,11 @@
   }
 
   .commit-reviews {
+    grid-template-columns: minmax(0, 1fr);
+
+    .pull-reason {
+      flex-wrap: wrap;
+    }
     h3 {
       margin: 0 0 8px;
       font-size: 15px;

@@ -84,6 +84,8 @@ impl Git {
             &self.top,
             &[
                 "--no-lazy-fetch",
+                "-c",
+                "core.quotePath=false",
                 "diff",
                 "--no-ext-diff",
                 "--no-textconv",

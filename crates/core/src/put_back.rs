@@ -423,7 +423,10 @@ fn end_approvals(conn: &Connection) -> Result<(), CoreError> {
     // permission to publish a commit can come back with yesterday’s copy.
     conn.execute(
         "UPDATE issues SET commit_reviews=json_set(commit_reviews,
-         '$.rule',NULL,'$.recipient',NULL,'$.page.state','waiting','$.page.revision',0)
+         '$.rule',NULL,'$.recipient',NULL,'$.page.state','waiting','$.page.revision',-1,
+         '$.page.target',NULL,'$.page.by',NULL,'$.page.skipped',json('[]'),
+         '$.model',NULL,'$.chat',NULL,'$.message',NULL,'$.reader',NULL,
+         '$.last_hand_in',NULL,'$.credits',json('[]'))
          WHERE commit_reviews IS NOT NULL",
         [],
     )?;

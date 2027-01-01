@@ -4448,12 +4448,49 @@ async fn a_reviewer_that_only_reads_says_so() {
         )
         .unwrap();
     s.call(&writer, json!({"claim":{"id":id}})).await.ok();
-    fake.prepare(vec![Heard::Tool("do something".into()), Heard::TurnEnded]);
+    // Hold the only place so the review is queued but has no answer yet.
+    s.store
+        .set_pref(&owner_ctx(), nonlinear_wire::CHATS_AT_ONCE, json!(1))
+        .unwrap();
+    let busy = begin(&s, &page).await;
+    fake.prepare(vec![]);
+    s.call(&page, say(busy, "hold")).await.ok();
+    until(|| fake.sent().len() == 1).await;
     let target = json!({"repo":"one/two","branch":id,"commit":"a".repeat(40)});
-    s.call(&writer,json!({"review":{"id":id,"change":{"request":{"target":target,"patch":"diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new"}}}})).await.ok();
+    let request = json!({"review":{"id":id,"change":{"request":{"target":target,"patch":"diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new"}}}});
+    s.call(&writer, request.clone()).await.ok();
+    let chat = s.one::<i64>(
+        "SELECT chat_id FROM chat_said WHERE review_issue IS NOT NULL AND state='waits'",
+    );
+    s.call(&page, chats(json!({"stop":{"chat":chat}})))
+        .await
+        .ok();
+    let review = || s.store.reviews(&owner_ctx(), &id).unwrap();
+    assert_eq!(review().state, nonlinear_wire::ReviewState::Waiting);
+    s.call(
+        &page,
+        json!({"review":{"id":id,"change":{"retry":{"revision":review().revision}}}}),
+    )
+    .await
+    .ok();
+    assert_eq!(review().state, nonlinear_wire::ReviewState::Reading);
+    s.app.stop_chats().unwrap();
+    s.app.allow_chats();
+    assert_eq!(review().state, nonlinear_wire::ReviewState::Waiting);
+    assert_eq!(fake.sent().len(), 1);
+    // Pausing a running answer must not invoke the fallback either.
+    fake.prepare(vec![]);
+    s.call(&writer, request.clone()).await.ok();
+    until(|| fake.sent().len() == 2).await;
+    s.app.stop_chats().unwrap();
+    s.app.allow_chats();
+    assert_eq!(review().state, nonlinear_wire::ReviewState::Waiting);
+    assert_eq!(fake.sent().len(), 2);
+    fake.prepare(vec![Heard::Tool("do something".into()), Heard::TurnEnded]);
+    s.call(&writer, request).await.ok();
     until(|| s.store.reviews(&owner_ctx(), &id).unwrap().by.as_deref() == Some("agent-b")).await;
     let next = s.call(&other, json!({"reviews":{"id":id}})).await.ok();
     assert!(next["task"].as_str().unwrap().contains("Read only"));
     assert_eq!(s.store.reviews(&owner_ctx(), &id).unwrap().skipped.len(), 1);
-    assert_eq!(fake.ended().len(), 1);
+    assert_eq!(fake.ended().len(), 3);
 }
