@@ -1001,11 +1001,15 @@ impl Copying<'_> {
             } else {
                 None
             };
+            let mut first = next(t.highest)?;
+            if old.is_none() || renamed.is_some() {
+                first = first.max(crate::put_back::first_number(self.tx, &prefix)?);
+            }
             let id: i64 = self.tx.conn.query_row(
                 "INSERT INTO teams(id,prefix,name,next_number,proof_rules) VALUES(?1,?2,?3,?4,?5)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,
                 next_number=max(teams.next_number,excluded.next_number) WHERE emptied_at IS NULL RETURNING id",
-                params![old, prefix, name, next(t.highest)?, teams::PROOF_RULES],
+                params![old, prefix, name, first, teams::PROOF_RULES],
                 |r| r.get(0),
             )?;
             if let Some((old_prefix, issues)) = renamed {

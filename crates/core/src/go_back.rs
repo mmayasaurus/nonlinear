@@ -1030,7 +1030,12 @@ fn go_back_in_steps(
     // The folder that is held has to be the one at that path, and the copy the one that was
     // made for it.
     let is_the_one = is_same(&home.dir, &ready.data) && home.is_the_folder_at(&ready.data);
-    let note = own_note(&ready.copy).filter(|note| note.ending == ready.ending);
+    let note = own_note(&ready.copy).filter(|note| {
+        note.ending == ready.ending
+            && note.original.is_some()
+            && note.original == which_folder(&home.dir)
+            && note.made.unchanged(&ready.copy, &ready.copy.join(DATABASE))
+    });
     let (true, Some(mut note)) = (is_the_one, note) else {
         return Err(unchanged(
             "The data folder, or the copy of the backup beside it, isn't where it was any more.",

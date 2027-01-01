@@ -1497,6 +1497,39 @@ fn the_old_prefix_still_finds_its_issues() {
     let view = b.store.view_issue(ID).unwrap();
     assert_eq!(view.named_in[0].times, 2);
     assert!(view.named_in[0].id.starts_with("TST2-"));
+    // A later team may have that prefix, but none of its old numbers.
+    let check = |b: &Bench| {
+        for n in 1..=7 {
+            b.issue(&format!("New issue {n}"));
+        }
+        let comment = b.store.comment(&owner_ctx(), ID, "Still here").unwrap();
+        let original = b.store.view_issue("TST2-7").unwrap();
+        (
+            b.store.view_issue(ID).unwrap().id,
+            original.comments.iter().any(|c| c.id == comment),
+        )
+    };
+    b.store.add_team(&owner_ctx(), "TST", "Other").unwrap();
+    let manual = check(&b);
+    let imported = loaded();
+    let mut d = batch();
+    d.teams[0].prefix = "TST2".into();
+    imported.store.import(&owner_ctx(), d).unwrap();
+    let mut d = Batch {
+        source: LINEAR.into(),
+        ..Default::default()
+    };
+    d.teams.push(TeamIn {
+        theirs: "other".into(),
+        prefix: "TST".into(),
+        name: "Other".into(),
+        highest: 0,
+    });
+    imported.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(
+        [manual, check(&imported)],
+        [("TST2-7".into(), true), ("TST2-7".into(), true)]
+    );
 }
 
 #[test]

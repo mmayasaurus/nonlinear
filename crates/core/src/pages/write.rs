@@ -222,7 +222,18 @@ impl Store {
                 let how = if base == old.text { "written" } else { "joined" };
                 let v = save(tx, page, Some(&old), &text, how, left)?;
                 number = Some(v);
+                // An owner's alternative is the previous page, which already has its files.
+                // For an agent, remember permission now, before anyone settles the question.
+                let allowed = if !owner && !places.is_empty() {
+                    super::files::may_bring(tx, base, &sent)?
+                } else {
+                    Vec::new()
+                };
                 for (place, other) in places.into_iter().zip(authors) {
+                    let files: Vec<_> = super::files::numbers(place.text.as_deref().unwrap_or_default())
+                        .filter(|id| allowed.contains(id)).collect();
+                    let mut place = serde_json::to_value(place)?;
+                    place["files"] = json!(files);
                     tx.conn
                         .execute("INSERT INTO page_beside(page_id,version,place,author,at) VALUES(?1,?2,?3,?4,?5)", params![page, v, serde_json::to_string(&place)?, other, tx.now])?;
                     beside.push(tx.conn.last_insert_rowid());
@@ -368,8 +379,8 @@ pub(super) fn save(
                 };
             }
             c.execute(
-                "UPDATE page_beside SET place=?2 WHERE id=?1",
-                params![b.id, serde_json::to_string(&place)?],
+                "UPDATE page_beside SET place=json_set(place,'$.line',?2,'$.now',?3) WHERE id=?1",
+                params![b.id, place.line, place.now],
             )?;
         }
     }
@@ -408,7 +419,8 @@ pub(super) fn save(
         // What somebody wrote just now. An older text that comes back opens nothing new.
         if how != "put_back" {
             let before = old.map_or("", |v| v.text.as_str());
-            super::files::keep_named(tx, page, before, text)?;
+            let files = super::files::may_bring(tx, before, text)?;
+            super::files::keep(c, page, &files)?;
         }
     }
     tx.event(
@@ -549,6 +561,13 @@ pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), Core
             if matches!(how, Settle::Leave) {
                 return Ok(());
             }
+            // Older alternatives without a record of permission open nothing new.
+            let files: String = tx.conn.query_row(
+                "SELECT coalesce(place -> 'files','[]') FROM page_beside WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )?;
+            super::files::keep(tx.conn, page, &serde_json::from_str::<Vec<i64>>(&files)?)?;
             let mut text = old.text.clone();
             let mine = b.place.now.unwrap_or_default();
             let other = b.place.text.unwrap_or_default();

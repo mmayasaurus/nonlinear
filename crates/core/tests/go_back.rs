@@ -732,6 +732,24 @@ fn what_isnt_as_it_was_prepared_changes_nothing() {
     assert!(refused.contains("Nothing changed"), "{refused}");
     assert_eq!(all_in(&data), whole);
     assert_eq!(beside(top.path()), ["moved away", "other"]);
+
+    // The note and folder are still there, but the prepared database isn't intact.
+    for missing in [false, true] {
+        let p = place();
+        let snapshot = worked(&p.store, p.top.path());
+        let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+        let database = the_copy_that_waits(p.top.path()).join("nonlinear.db");
+        if missing {
+            fs::rename(database, p.top.path().join("moved aside")).unwrap();
+        } else {
+            fs::write(database, b"four").unwrap();
+        }
+        drop(p.store);
+        let whole = all_in(&p.data);
+        let refused = go_back(ready, Home::open(&p.data).unwrap()).unwrap_err();
+        assert!(refused.to_string().contains("Nothing changed"), "{refused}");
+        assert_eq!(all_in(&p.data), whole);
+    }
 }
 
 #[test]
@@ -2527,6 +2545,26 @@ fn a_data_folder_that_isnt_the_one_that_is_held_is_never_changed() {
     assert_eq!(all_in(&moved), whole);
     assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
     assert_eq!(beside(top.path()), [] as [&str; 0]);
+
+    // The app can also take the lock after another data folder arrived.
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    drop(p.store);
+    let original = p.top.path().join("work-original");
+    fs::rename(&p.data, &original).unwrap();
+    let other = place();
+    drop(other.store);
+    fs::rename(&other.data, &p.data).unwrap();
+    let before = all_in(&original);
+    let replacement = all_in(&p.data);
+    let refused = go_back(ready, Home::open(&p.data).unwrap()).unwrap_err();
+    assert!(
+        refused.to_string().contains("isn't where it was any more"),
+        "{refused}"
+    );
+    assert_eq!(all_in(&original), before);
+    assert_eq!(all_in(&p.data), replacement);
 }
 
 /// Once the data folder isn't the one that was opened, nothing is begun: no backup of now,

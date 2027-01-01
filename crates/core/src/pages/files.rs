@@ -41,6 +41,15 @@ fn pages_with(c: &Connection, file: i64) -> Result<Vec<i64>, CoreError> {
         .collect::<Result<_, _>>()?)
 }
 
+/// Files that lose their last live page when these projects go into Trash.
+pub(crate) fn files_only_in(projects: &str) -> String {
+    format!(
+        "{LIVE} SELECT f.attachment_id FROM page_files f JOIN live_pages p ON p.id=f.page_id
+        GROUP BY f.attachment_id
+        HAVING min(p.project_id IS NOT NULL AND p.project_id IN ({projects}))"
+    )
+}
+
 /// The first page with this file that somebody may read.
 pub(crate) fn readable_with(
     c: &Connection,
@@ -79,20 +88,29 @@ pub(crate) fn readable_by_hash(
 
 /// A page that begins to show a file of another page has it from now on, as long as whoever wrote
 /// that may see the file. A number that only stands in the text opens nothing.
-pub(super) fn keep_named(tx: &Tx, page: i64, before: &str, text: &str) -> Result<(), CoreError> {
+pub(super) fn may_bring(tx: &Tx, before: &str, text: &str) -> Result<Vec<i64>, CoreError> {
     let had: Vec<i64> = numbers(before).collect();
+    let mut files = Vec::new();
     for file in numbers(text).filter(|id| !had.contains(id)) {
         if readable_with(tx.conn, tx.ctx, file, tx.now)?.is_some() {
-            tx.conn.execute(
-                "INSERT OR IGNORE INTO page_files(page_id,attachment_id) VALUES(?1,?2)",
-                params![page, file],
-            )?;
+            files.push(file);
         }
+    }
+    Ok(files)
+}
+
+pub(super) fn keep(c: &Connection, page: i64, files: &[i64]) -> Result<(), CoreError> {
+    for file in files {
+        c.execute(
+            "INSERT OR IGNORE INTO page_files(page_id,attachment_id)
+             SELECT ?1,id FROM attachments WHERE id=?2 AND emptied_at IS NULL",
+            params![page, file],
+        )?;
     }
     Ok(())
 }
 
-fn numbers(text: &str) -> impl Iterator<Item = i64> {
+pub(super) fn numbers(text: &str) -> impl Iterator<Item = i64> {
     file_addresses(text).into_iter().map(|(_, id)| id)
 }
 
