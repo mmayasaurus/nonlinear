@@ -92,9 +92,7 @@ fn serve(agent: Option<&str>) -> Result<(), String> {
     let output = for_a_protocol()
         .map_err(|error| format!("Standard output can't be used. Details: {error}"))?;
     let runtime = Builder::new_current_thread()
-        // Every call reads a command line here. That needs more than the usual 2 MiB in a
-        // build for tests, and the program’s own thread has 8 as well.
-        .thread_stack_size(8 << 20)
+        .thread_stack_size(crate::args::STACK)
         .enable_all()
         .build()
         .map_err(|error| format!("It can't be started. Details: {error}"))?;

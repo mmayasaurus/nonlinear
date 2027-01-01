@@ -518,10 +518,13 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN teams t ON t.id=e.after ->> 'team'
-        WHERE e.kind='cycle.end' AND t.trashed_at IS NOT NULL
+        WHERE EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NOT NULL)
+          AND e.kind='cycle.end' AND t.trashed_at IS NOT NULL
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN projects p ON p.id=e.after ->> 'project' JOIN teams t ON t.id=p.team_id
-        WHERE l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+        WHERE (EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NOT NULL)
+               OR EXISTS(SELECT 1 FROM projects WHERE trashed_at IS NOT NULL))
+          AND l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
     UNION SELECT l.event_id FROM inbox l JOIN saved_views v ON v.id=l.bell_view
         LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
         WHERE l.kind='in_view' AND (v.trashed_at IS NOT NULL OR p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
@@ -740,17 +743,19 @@ fn count_lines(
     only_unread: bool,
 ) -> Result<u32, CoreError> {
     let kinds = kinds_of(filter);
-    let unread = if only_unread {
-        "AND read_at IS NULL"
+    // Without a hint SQLite goes by `inbox_event` and reads every line that was ever written.
+    let (from, unread) = if only_unread {
+        ("INDEXED BY inbox_unread", "AND read_at IS NULL")
     } else {
-        ""
+        ("NOT INDEXED", "")
     };
     Ok(conn.query_row(
         &format!(
-            "SELECT
-                 (SELECT count(*) FROM inbox
+            "WITH hidden(id) AS MATERIALIZED ({HIDDEN_NOTICES})
+             SELECT
+                 (SELECT count(*) FROM inbox {from}
                   WHERE whose = 'owner' {unread} AND count > 0 AND kind {kinds}
-                    AND event_id NOT IN ({HIDDEN_NOTICES}))
+                    AND event_id NOT IN (SELECT id FROM hidden))
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
@@ -759,7 +764,7 @@ fn count_lines(
                       UNION SELECT issue_id FROM snoozed WHERE whose='owner' AND woke_at IS NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
                   WHERE l.whose = 'owner' {unread} AND l.count > 0
-                    AND l.kind {kinds} AND l.event_id NOT IN ({HIDDEN_NOTICES}))"
+                    AND l.kind {kinds} AND l.event_id NOT IN (SELECT id FROM hidden))"
         ),
         [],
         |r| r.get(0),
