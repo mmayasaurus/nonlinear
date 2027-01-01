@@ -269,6 +269,16 @@ fn one_run_has_one_vote_and_keeps_its_claim() {
     let claim = b.store.view_issue(&work).unwrap().claim.unwrap();
     assert_eq!(claim.crew, "agent-a");
 
+    // A session can forget the run while its vote still counts.
+    let forget = format!(
+        "UPDATE sessions SET external_id = NULL, program_run = NULL, program_heard = NULL
+         WHERE crew_id = {}",
+        agents[0].id
+    );
+    common::seed(&b, "seed", &forget);
+    let refused = b.store.vote(&two, &id, Some(5.0), "").unwrap_err();
+    assert!(refused.to_string().contains("one run has one vote"));
+
     // The same inside `non run`: one of the two knows only the name that the wrapper gave.
     let inner =
         "UPDATE sessions SET program_run = 'inner', program_heard = last_heard WHERE crew_id = ";
@@ -276,15 +286,24 @@ fn one_run_has_one_vote_and_keeps_its_claim() {
         common::seed(
             &b,
             "seed",
-            "UPDATE sessions SET program_run = NULL, program_heard = NULL",
+            "UPDATE sessions SET external_id = 'run-1', program_run = NULL, program_heard = NULL",
         );
         common::seed(&b, "seed", &format!("{inner}{}", known.id));
+        b.store.vote(&one, &id, Some(5.0), "").unwrap();
+        common::seed(&b, "seed", &forget);
         let refused = b.store.vote(&two, &id, Some(3.0), "").unwrap_err();
         assert!(
             refused.to_string().contains("one run has one vote"),
             "{refused}"
         );
     }
+    // A different run taking over the original session didn't cast the first vote.
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE sessions SET external_id = 'run-2', program_run = NULL, program_heard = NULL",
+    );
+    b.store.vote(&two, &id, Some(8.0), "").unwrap();
 }
 
 /// Who can vote changes while a vote runs. Nobody is waited for who can't any more, and nobody

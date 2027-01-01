@@ -149,7 +149,8 @@ impl Store {
                     issue.name
                 )));
             };
-            may_vote(tx, vote, &issue.name)?;
+            let session = crate::claims::own_session(tx.conn, tx.ctx, false)?.map(|(id, _)| id);
+            let (run, wrapper) = may_vote(tx, vote, &issue.name, session)?;
             if let Some(size) = size {
                 estimates::can_be_chosen(tx.conn, issue.team, size)?;
             }
@@ -159,17 +160,17 @@ impl Store {
                 one_line(why, "The reason")?;
             }
             let who = tx.ctx.actor.author()?;
-            let session = crate::claims::own_session(tx.conn, tx.ctx, false)?.map(|(id, _)| id);
+            let values = params![vote, who, session, run, wrapper, size, why, tx.now];
             let again = tx.conn.execute(
-                "UPDATE vote_said SET session_id = ?3, size = ?4, why = ?5, at = ?6
+                "UPDATE vote_said SET session_id = ?3, run = ?4, wrapper = ?5, size = ?6, why = ?7, at = ?8
                  WHERE vote_id = ?1 AND who = ?2",
-                params![vote, who, session, size, why, tx.now],
+                values,
             )? > 0;
             if !again {
                 tx.conn.execute(
-                    "INSERT INTO vote_said(vote_id, who, session_id, size, why, at)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![vote, who, session, size, why, tx.now],
+                    "INSERT INTO vote_said(vote_id, who, session_id, run, wrapper, size, why, at)
+                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    values,
                 )?;
             }
             tx.event(
@@ -487,9 +488,15 @@ fn round(
 // ---- Voting ----
 
 /// Refuses an agent that wasn't asked, and a second name of a run that has voted already.
-fn may_vote(tx: &Tx, vote: i64, issue: &str) -> Result<(), CoreError> {
+/// Returns the run and its wrapper as they are when this vote is cast.
+fn may_vote(
+    tx: &Tx,
+    vote: i64,
+    issue: &str,
+    session: Option<&str>,
+) -> Result<(Option<String>, Option<String>), CoreError> {
     let crew = match tx.ctx.actor {
-        Actor::Owner => return Ok(()),
+        Actor::Owner => return Ok((None, None)),
         Actor::Crew(crew) => crew,
         Actor::System | Actor::ReadOnly => {
             return Err(CoreError::Forbidden(
@@ -517,29 +524,35 @@ fn may_vote(tx: &Tx, vote: i64, issue: &str) -> Result<(), CoreError> {
     }
     // `non run` has its own name for a run. One of the two may know only that name. Two programs
     // that each named their run inside it are two voters, as in `same_place` of `proof.rs`.
+    let Some(session) = session else {
+        return Ok((None, None));
+    };
+    let (run, wrapper): (Option<String>, Option<String>) = tx.conn.query_row(
+        &format!(
+            "SELECT run, nullif(external_id, run) FROM (
+            SELECT {ACTIVE_RUN} AS run, external_id FROM sessions WHERE id = ?1)"
+        ),
+        [session],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
     let other: Option<String> = tx
         .conn
         .query_row(
-            &format!(
-                "WITH named AS (SELECT id, crew_id, external_id, {ACTIVE_RUN} AS run FROM sessions),
-                 runs AS (SELECT id, crew_id, run, nullif(external_id, run) AS wrapper FROM named)
-                 SELECT c.name FROM vote_said s JOIN runs r ON r.id = s.session_id
-                 JOIN crew c ON c.id = r.crew_id JOIN runs mine ON mine.id = ?2
-                 WHERE s.vote_id = ?1 AND r.crew_id <> ?3
-                   AND (r.run = mine.run OR (r.wrapper IS NULL AND mine.wrapper = r.run)
-                        OR (mine.wrapper IS NULL AND r.wrapper = mine.run)) LIMIT 1"
-            ),
-            params![vote, tx.ctx.session, crew],
+            "SELECT who FROM vote_said WHERE vote_id = ?1 AND who <> 'crew:' || ?2
+               AND (run = ?3 OR (wrapper IS NULL AND ?4 = run)
+                    OR (?4 IS NULL AND wrapper = ?3)) LIMIT 1",
+            params![vote, crew, run, wrapper],
             |r| r.get(0),
         )
         .optional()?;
-    match other {
-        Some(other) => Err(CoreError::Invalid(format!(
+    if let Some(other) = other {
+        let other = shown(tx.conn, other)?;
+        return Err(CoreError::Invalid(format!(
             "You already voted on {issue} as \"{other}\", and one run has one vote. To change it, \
              vote again as \"{other}\"."
-        ))),
-        None => Ok(()),
+        )));
     }
+    Ok((run, wrapper))
 }
 
 fn end(tx: &Tx, vote: i64, issue: i64) -> Result<(), CoreError> {

@@ -34,6 +34,9 @@ CREATE TABLE vote_said (
     vote_id INTEGER NOT NULL REFERENCES votes(id),
     who TEXT NOT NULL,
     session_id TEXT REFERENCES sessions(id),
+    -- The session can forget or change its run before this round ends.
+    run TEXT,
+    wrapper TEXT,
     -- None for somebody who can't say.
     size REAL,
     why TEXT NOT NULL,
