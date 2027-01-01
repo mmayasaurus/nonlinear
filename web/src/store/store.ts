@@ -273,7 +273,7 @@ export class Store {
       `isOver`: this window has sent or thrown away what became of them. */
   readonly #tookAlong = new Map<string, { texts: ReadonlySet<string>; isOver: boolean }>()
   /** File drafts still waiting for both copies to be confirmed. */
-  readonly #continued = new Map<string, { to: string; text: string }>()
+  readonly #continued = new Map<string, { to: string; text: string; isOver: boolean }>()
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -1813,18 +1813,19 @@ export class Store {
     if (this.#draftNow(to)) return false
     this.#saveDraft(key)
     this.#keepDraft(about, next, { from: sent, text: draft.text }, true)
-    this.#continued.set(key, { to, text: draft.text })
+    this.#continued.set(key, { to, text: draft.text, isOver: false })
     return true
   }
 
   // A deletion would displace a queued save of the same key. Wait for
   // both writes to leave the line and for both copies to be read back.
   #finishContinuations() {
-    for (const [key, { to, text }] of this.#continued) {
+    for (const [key, { to, text, isOver }] of this.#continued) {
       if (this.#typing.has(key) || this.#typing.has(to) || this.#line.newestOf(key) || this.#line.newestOf(to)) continue
       this.#continued.delete(key)
-      if (textOf(this.#saidDraft(key)) !== text || textOf(this.#saidDraft(to)) !== text) continue
-      this.call({ window: { set_draft: { key, there: text, value: null, copied_to: [to, text] } } }).catch(() => {
+      const saved = asDraft(this.#saidDraft(to))
+      if (textOf(this.#saidDraft(key)) !== text || (!saved && !isOver)) continue
+      this.call({ window: { set_draft: { key, there: text, value: null, ...(saved && { copied_to: [to, saved.text] }) } } }).catch(() => {
         // Another window’s edit stays. The store shows other refusals.
       })
     }
@@ -1930,7 +1931,8 @@ export class Store {
   }
 
   #setDraft(key: string, value: Draft | null) {
-    for (const [old, { to }] of this.#continued) if (old === key || to === key) this.#continued.delete(old)
+    this.#continued.delete(key)
+    for (const move of this.#continued.values()) if (move.to === key) move.isOver = value === null
     // Somebody writes there anew, as after the issue went back.
     if (value) this.#tookAlong.delete(key)
     for (const [old, took] of this.#tookAlong) if (this.#isOldOf(old, key)) this.#tookAlong.set(old, { ...took, isOver: value === null })

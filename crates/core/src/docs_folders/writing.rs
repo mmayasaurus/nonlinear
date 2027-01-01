@@ -163,51 +163,52 @@ impl Store {
         Ok(Some(text))
     }
 
-    /// One small part of the regular housekeeping round. Page through IDs
-    /// first so even a long history of already cleared copies costs little.
+    /// Each round checks up to eight eligible copies, skipping those already recorded.
     pub fn clear_docs_copies(&self, before: Option<i64>) -> Result<Option<i64>, CoreError> {
         const BATCH: usize = 8;
         let check = self.before_pause();
         let until = self.now().saturating_sub(3_600_000);
-        let ids = self.read(|c| {
-            let mut q =
-                c.prepare("SELECT id FROM docs_changes WHERE id<?1 ORDER BY id DESC LIMIT ?2")?;
-            let rows = q.query_map(params![before.unwrap_or(i64::MAX), BATCH as i64], |r| {
-                r.get::<_, i64>(0)
-            })?;
+        // Count the hour from confirmation, even if the exchange was slow.
+        let copies = self.read(|c| {
+            let mut q = c.prepare(
+                "SELECT d.id,d.folder_id,d.path,e.after->>'aside',e.after->'source'
+                 FROM docs_changes d JOIN events e ON e.id=d.id
+                 JOIN docs_folders f ON f.id=d.folder_id
+                 WHERE d.id<?1 AND d.confirmed AND f.write_allowed AND f.trashed_at IS NULL
+                   AND d.device=f.device AND d.inode=f.inode
+                   AND NOT EXISTS(SELECT 1 FROM settings WHERE key='docs.copy.'||d.id)
+                   AND e.kind='docs_folder.kept' AND e.after->>'action'='edit'
+                   AND e.after->>'aside' IS NOT NULL AND e.at<=?2
+                   AND (SELECT w.at FROM events w WHERE w.id>d.id AND w.kind='docs_folder.written'
+                       AND w.after->>'change'=d.id ORDER BY w.id LIMIT 1)<=?2
+                 ORDER BY d.id DESC LIMIT ?3",
+            )?;
+            let rows = q.query_map(
+                params![before.unwrap_or(i64::MAX), until, BATCH as i64],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                    ))
+                },
+            )?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })?;
         let mut done = Vec::new();
         let mut next = None;
         let mut folders = None;
         let started = Instant::now();
-        for (index, &id) in ids.iter().enumerate() {
+        for (index, (id, folder_id, path, aside, source)) in copies.iter().enumerate() {
             check()?;
             // Leave the rest of the round to other housekeeping after a slow read.
             if index > 0 && started.elapsed() >= Duration::from_millis(200) {
-                next = Some(ids[index - 1]);
+                next = Some(copies[index - 1].0);
                 break;
             }
-            // Count the hour from confirmation, even if the exchange was slow.
-            let record = self.read(|c| {
-                Ok(c.query_row(
-                    "SELECT d.folder_id,d.path,e.after->>'aside',e.after->'source'
-                     FROM docs_changes d JOIN events e ON e.id=d.id
-                     JOIN docs_folders f ON f.id=d.folder_id
-                     WHERE d.id=?1 AND d.confirmed AND f.write_allowed AND f.trashed_at IS NULL
-                       AND d.device=f.device AND d.inode=f.inode
-                       AND NOT EXISTS(SELECT 1 FROM settings WHERE key='docs.copy.'||d.id)
-                       AND e.kind='docs_folder.kept' AND e.after->>'action'='edit'
-                       AND e.after->>'aside' IS NOT NULL AND e.at<=?2
-                       AND (SELECT w.at FROM events w WHERE w.id>d.id AND w.kind='docs_folder.written'
-                           AND w.after->>'change'=d.id ORDER BY w.id LIMIT 1)<=?2",
-                    params![id, until], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get::<_, String>(3)?)),
-                ).optional()?)
-            })?;
-            let Some((folder_id, path, aside, source)) = record else {
-                continue;
-            };
-            let Some(copy) = Displaced::saved(&path, aside, &source) else {
+            let Some(copy) = Displaced::saved(path, aside.clone(), source) else {
                 continue;
             };
             let all = match &folders {
@@ -218,12 +219,13 @@ impl Store {
                     request_id: None,
                 })?),
             };
-            let Some(folder) = all.iter().find(|f| f.id == folder_id) else {
+            let Some(folder) = all.iter().find(|f| f.id == *folder_id) else {
                 continue;
             };
-            if !folder.write || validate(folder, &path).is_err() {
+            if !folder.write || validate(folder, path).is_err() {
                 continue;
             }
+            // Recheck access just before opening each file and hold only one original at a time.
             let original = self.read(|c| {
                 Ok(c.query_row(
                     "SELECT d.original FROM docs_changes d JOIN docs_folders f ON f.id=d.folder_id
@@ -238,10 +240,10 @@ impl Store {
             match ask_disk(Path::new(&folder.path), move || {
                 copy.look(&place, Some(&original))
             }) {
-                Some(Ok(CopyState::Finished(state))) => done.push((id, state)),
+                Some(Ok(CopyState::Finished(state))) => done.push((*id, state)),
                 // Keep moving past a busy disk. Try it again next time around.
                 None => {
-                    next = Some(id);
+                    next = Some(*id);
                     break;
                 }
                 _ => (),
@@ -260,7 +262,12 @@ impl Store {
                 Ok(())
             })?;
         }
-        Ok(next.or_else(|| ids.last().copied().filter(|_| ids.len() == BATCH)))
+        Ok(next.or_else(|| {
+            copies
+                .last()
+                .map(|row| row.0)
+                .filter(|_| copies.len() == BATCH)
+        }))
     }
 
     /// Only a fresh owner preview can offer to put lines back. Never send

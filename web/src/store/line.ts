@@ -503,8 +503,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done, answered_at, shown } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown
+    const { field, now, what, draft, changed, done, answered_at, shown, uncertain } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown; uncertain?: boolean
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -534,7 +534,7 @@ export class Line {
     // A core conflict comes after the check for a saved reply. A 400 can
     // come from an incomplete call, and hooks check the file first.
     if (why.status === 409 && callName(one.op) !== 'change_hooks') delete one.mayBeDone
-    else if (why.status >= 500 || one.unsure) one.mayBeDone = true
+    else if (uncertain === true || why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
     // The reason says which answer is there. Whoever saves this one again has read that.

@@ -651,7 +651,7 @@ impl Store {
                     std::cmp::Reverse(n.replies.last().map_or(n.at, |r| r.at)), std::cmp::Reverse(n.id)));
                 if let Some(id) = before {
                     let at = result.iter().position(|n| n.id == id).ok_or_else(|| {
-                        CoreError::Invalid(format!("Note {id} isn’t on this page. Start again without --before."))
+                        CoreError::Invalid(format!("Note {id} isn’t on this page any more. Open the page again."))
                     })?;
                     result.drain(..=at);
                 }

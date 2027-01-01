@@ -577,8 +577,14 @@ impl Ready {
     }
 
     pub(crate) fn threads(&mut self, command: &Command, of: NotesOf) -> Result<Done, Failed> {
-        if let NotesOf::PagePart { page, limit, .. } = of {
-            return self.look(
+        if let NotesOf::PagePart {
+            page,
+            limit,
+            before,
+            ..
+        } = of
+        {
+            let part = self.look(
                 command,
                 Op::Notes(of),
                 |show, notes: nonlinear_wire::NotesPart| {
@@ -599,6 +605,14 @@ impl Ready {
                     lines.join("\n")
                 },
             );
+            return part.map_err(|mut error| {
+                if before.is_some()
+                    && let Some(what) = error.message.strip_suffix("Open the page again.")
+                {
+                    error.message = format!("{what}Start again without --before.");
+                }
+                error
+            });
         }
         self.look(command, Op::Notes(of), |show, notes: Vec<NoteView>| {
             if notes.is_empty() {

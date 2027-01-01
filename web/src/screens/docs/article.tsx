@@ -227,7 +227,7 @@ export function Article(props: ArticleProps) {
   const readOnly = !isAsText && (!writes || isMarked)
   const readNote = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isComposing(event) || !isKeyFor('read-note', event)) return
-    if (document.querySelector('.veil, .pop, .picture-editor, [role=dialog], [role=alertdialog]')) return
+    if (document.querySelector('.veil:not([data-exiting]), .pop:not([data-exiting]), .picture-editor, [role=dialog]:not(.note-thread), [role=alertdialog]')) return
     if ([event.target, document.activeElement].some((target) => target instanceof Element && target.closest(WRITING))) return
     const selection = window.getSelection()
     const here = around.current

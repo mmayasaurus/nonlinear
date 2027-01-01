@@ -1,11 +1,12 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { NoteList } from '../../parts/notes/notes.tsx'
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import { Picker } from '../../parts/picker.tsx'
-import { useBasics, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { NoteView } from '../../wire/NoteView.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useSendingTold } from '../panes/sending.tsx'
@@ -53,13 +54,17 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   const drafts = Object.keys(writing.drafts).flatMap(draftAt).filter((one) => place(one) !== name)
     .sort((a, b) => Number(trouble(b)) - Number(trouble(a)))
   const finish = () => { resume(null); close() }
+  const previous = useRef(linked)
   const choose = (id: number | null) => {
     setOpen(id)
-    if (linked) setLinked(id === null ? '' : String(id))
+    if (linked) {
+      const next = id === null ? '' : String(id)
+      previous.current = next
+      setLinked(next)
+    }
   }
   const current = useRef(open)
   useLayoutEffect(() => { current.current = open }, [open])
-  const previous = useRef(linked)
   const changeLink = useEffectEvent(finish)
   useLayoutEffect(() => {
     if (previous.current === linked) return
@@ -71,7 +76,7 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   const take = Math.max(5, drafts.filter(trouble).length) + moreDrafts
   const left = (total ?? 0) - notes.length
   return (
-    <section className="page-notes" ref={visible}>
+    <section className="page-notes" ref={visible} tabIndex={-1}>
       <h3>Notes{total !== undefined && ` (${String(total)})`}</h3>
       {problem && <Refused>{problem}</Refused>}
       {!chosen && <p>{readOnly ? 'Select words and press N to leave a note.' : 'Select words and choose Note or press ⌥⌘M.'}</p>}
@@ -82,7 +87,8 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
         ))}
       </div>}
       <More left={drafts.length - take} extra={moreDrafts} show={expand} />
-      {chosen && name && <Composer key={name} {...{ page, chosen, finish, choose }} />}
+      {chosen && name && <Composer key={name} {...{ page, chosen, finish, choose }}
+        returnTo={() => visible.current?.querySelector<HTMLElement>('.note-thread') ?? visible.current?.querySelector('button') ?? visible.current} />}
       {note && 'page' in note.pin && !chosen && (
         <OpenNote key={note.id}
           {...{ note, useDrafts, send, stateOf, off }}
@@ -109,7 +115,8 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   )
 }
 
-function Composer({ page, chosen, finish, choose }: {
+function Composer({ page, chosen, finish, choose, returnTo }: {
+  returnTo: ReturnTo
   page: PageView
   chosen: Passage
   finish: () => void
@@ -125,9 +132,15 @@ function Composer({ page, chosen, finish, choose }: {
   const text = writing.drafts[name]?.text ?? ''
   const recipient = writing.drafts[to]?.text ?? ''
   const adding = useSend()
+  const pending = useUnsaved().some(({ op, needsYou }) => {
+    if (needsYou || typeof op !== 'object' || !('add_note' in op)) return false
+    const { pin } = op.add_note
+    return 'page' in pin && pin.page.page === page.id && place(pin.page) === name
+  })
+  const box = useGoesAway<HTMLDivElement>(returnTo)
   const field = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => { field.current?.focus() }, [chosen])
-  return <>
+  return <div ref={box} style={{ display: 'contents' }}>
     <Field key={name} label={`Note on ${lines(chosen).toLowerCase()} in version ${String(chosen.version)}`}
       inputRef={field} lines={3} value={text} onChange={(words) => { adding.changed(); writing.write(name, words) }} />
     {!page.private && (
@@ -138,7 +151,8 @@ function Composer({ page, chosen, finish, choose }: {
     )}
     {adding.refused && <Refused>{adding.refused}</Refused>}
     <div className="page-note-actions">
-      <Button size="small" look="primary" off={off} isPending={adding.isSaving} isDisabled={!text.trim()} onPress={() => {
+      <Button size="small" look="primary" off={off} isPending={adding.isSaving || pending} isDisabled={!text.trim()} onPress={() => {
+        if (pending) return
         const quote = { lines: '', above: '', below: '' }
         adding.send({ add_note: { pin: { page: { page: page.id, ...chosen, quote } }, body: text.trim(), for_who: page.private ? null : recipient || null, picture: null } }, (id) => {
           const now = store.drafts(about).drafts
@@ -152,7 +166,7 @@ function Composer({ page, chosen, finish, choose }: {
       }}>Add note</Button>
       <Button size="small" look="quiet" onPress={finish}>Close</Button>
     </div>
-  </>
+  </div>
 }
 
 function More({ left, extra, show }: { left: number; extra: number; show: (count: number) => void }) {

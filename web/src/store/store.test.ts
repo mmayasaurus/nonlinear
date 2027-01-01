@@ -4813,7 +4813,7 @@ test('each late draft stays under the old ID until its own copy is saved', async
   expect(draftOn(server, 'draft.TST-1.title')).toBe('title')
 })
 
-test('a file draft stays until both versions have confirmed the last letters', async () => {
+test.each(['Sent and more', 'Sent and more!'])('a file draft stays until both versions have confirmed the last letters (%s)', async (latest) => {
   const server = one()
   const store = await open(server)
   const old = 'file 1 version 1'
@@ -4834,13 +4834,18 @@ test('a file draft stays until both versions have confirmed the last letters', a
   later.answer()
   await until('the original to be saved', () => store.drafts('TST-1').states[old]?.state === 'saved')
   expect(server.held).toHaveLength(1)
+  if (latest !== 'Sent and more') store.write('TST-1', next, latest)
   held(server).answer()
+  if (latest !== 'Sent and more') {
+    await until('the next letter', () => server.held.some(({ call }) => prefOf(call.op)?.key === to))
+    held(server).answer()
+  }
   await until('the checked removal', () => server.held.length === 1)
-  expect(draftOn(server, to)).toBe('Sent and more')
+  expect(draftOn(server, to)).toBe(latest)
   expect(draftOn(server, key)).toBe('Sent and more')
   held(server).answer()
   await until('the old draft to go', () => !server.drafts.has(key))
-  expect(store.drafts('TST-1').drafts[next]).toEqual({ from: 'Sent', text: 'Sent and more' })
+  expect(store.drafts('TST-1').drafts[next]).toEqual({ from: 'Sent', text: latest })
 })
 
 test('a late cleanup cannot remove the only copy after the issue moved back', async () => {
@@ -6779,6 +6784,16 @@ test.each([401, 409, 500])('after an uncertain edit only a core conflict settles
   expect(store.unsaved()[0]?.mayBeDone).toBe(status !== 409)
   store.unsaved()[0]?.again()
   expect(held(server).call.request_id === id).toBe(status !== 409)
+})
+
+test('an unconfirmed folder save stays in doubt even on the first refusal', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('write_docs_text')
+  const save = outcome(store.call({ window: { write_docs_text: { id: 1, revision: 0, edit: { restore: { change: 1 } } } } }))
+  held(server).refuse(400, 'Check the file.', { uncertain: true })
+  await save
+  expect(store.unsaved()[0]?.mayBeDone).toBe(true)
 })
 
 test('after a lost reply an early refusal still leaves the request in doubt', async () => {

@@ -132,6 +132,8 @@ Read these before you change anything. The project owner is "the owner".
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
+  The background check records `docs.copy.*` without history so it skips copies that are
+  already gone or that another program changed.
 - **Who checks an agent's work** is decided in one place: `who_checks` in
   `crates/core/src/proof.rs`, for a finished issue and for a pull request, by the nearest line
   of the table `who_checks`. For many issues at once take `who_checks_each` from there, and
