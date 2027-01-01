@@ -12,4 +12,8 @@ seen: number | null,
 /**
  * A bigger picture, for the models that read one.
  */
-large: boolean, };
+large: boolean, 
+/**
+ * Lay out one HTML screen at this width, in CSS pixels.
+ */
+width?: number, };

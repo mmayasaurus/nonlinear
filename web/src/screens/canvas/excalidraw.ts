@@ -270,17 +270,68 @@ export function zoomTo(api: Api, zoom: number, room: { w: number; h: number }): 
 const onScreens = (shapes: readonly Shape[]) => screensOf(shapes.filter(({ isDeleted }) => !isDeleted).map((shape) => ({ id: shape.id, body: shape }) as unknown as CanvasThing))
 
 /** Changes shapes as a hand would. What stands in a box moves with it, and what is on a screen too. */
-export function change(api: Api, ids: readonly string[], to: (shape: Shape) => Partial<Shape>): void {
-  const all = new Set(ids)
+export function change(api: Api, ids: readonly string[], to: (shape: Shape, parent: string) => Partial<Shape>): void {
+  const all = new Map(ids.map((id) => [id, id]))
   const shapes = asShapes(api.getSceneElementsIncludingDeleted())
-  for (const [part, screen] of onScreens(shapes)) if (all.has(screen)) all.add(part)
-  for (const shape of shapes) if (typeof shape['containerId'] === 'string' && all.has(shape['containerId'])) all.add(shape.id)
+  for (const [part, screen] of onScreens(shapes)) if (all.has(screen)) all.set(part, screen)
+  for (const shape of shapes) {
+    const parent = typeof shape['containerId'] === 'string' && all.get(shape['containerId'])
+    if (parent) all.set(shape.id, parent)
+  }
   api.updateScene({
     elements: asElements(shapes.map((shape) => {
-      if (!all.has(shape.id) || shape.isDeleted) return shape
-      return { ...shape, ...to(shape), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+      const parent = all.get(shape.id)
+      if (!parent || shape.isDeleted) return shape
+      return { ...shape, ...to(shape, parent), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
     })),
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
+/** Read rows from the drawing, independent of which frame was brought to the front.
+    Every screen in a row crosses a common horizontal line. A tall screen alone
+    can't join two rows. Move the marks with their frames in a single undo. */
+export function tidy(api: Api, screens: ReadonlySet<string>): void {
+  const all = api.getSceneElements().filter((one) => one.type === 'frame')
+  const fixed = all.filter((one) => !screens.has(one.id)).sort((a, b) => a.x - b.x)
+  const frames = all.filter((one) => screens.has(one.id)).sort((a, b) => a.y - b.y)
+  const first = frames[0]
+  if (!first || frames.length < 2) return
+  const rows: (typeof frames)[] = []
+  let end = -Infinity
+  let left = first.x
+  for (const frame of frames) {
+    left = Math.min(left, frame.x)
+    const row = rows.at(-1)
+    if (!row || frame.y >= end) {
+      rows.push([frame])
+      end = frame.y + frame.height
+    } else {
+      row.push(frame)
+      end = Math.min(end, frame.y + frame.height)
+    }
+  }
+  let y = first.y
+  const move = new Map<string, { x: number; y: number }>()
+  for (const row of rows) {
+    let x = left
+    let height = 0
+    for (const frame of row.sort((a, b) => a.x - b.x)) {
+      // Skip ordinary frames from left to right so a shift cannot hit an earlier one.
+      for (const other of fixed) {
+        if (other.x >= x + frame.width) break
+        if (x < other.x + other.width && y < other.y + other.height && other.y < y + frame.height) x = other.x + other.width + 80
+      }
+      move.set(frame.id, { x: x - frame.x, y: y - frame.y })
+      x += frame.width + 80
+      height = Math.max(height, frame.height)
+    }
+    y += height + 150
+  }
+  if ([...move.values()].every((by) => !by.x && !by.y)) return
+  change(api, [...move.keys()], (shape, parent) => {
+    const by = move.get(parent)
+    return by ? { x: Number(shape['x']) + by.x, y: Number(shape['y']) + by.y } : {}
   })
 }
 
