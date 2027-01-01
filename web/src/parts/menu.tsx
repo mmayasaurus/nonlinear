@@ -172,7 +172,7 @@ interface LinesProps extends ListProps {
 const GroupName = createContext<string | null>(null)
 
 export const findInLongList = (count: number) => count > 12 ? 'Find' : undefined
-export const noHit = 'Nothing found. Clear the search to see all choices.'
+const noHit = 'Nothing found. Clear the search to see all choices.'
 
 // Count the entries in this menu. A submenu is one entry until it opens.
 function entries(children: ReactNode): number {
@@ -223,7 +223,7 @@ function List({ label, children, head, startsAtFirst = false, lines, onClose, ..
             ref={its}
             aria-label={label}
             className="pop-lines"
-            renderEmptyState={() => <Nothing>{searching.nothing ?? (many ? noHit : undefined)}</Nothing>}
+            renderEmptyState={() => <Nothing many={many}>{searching.nothing}</Nothing>}
             {...(startsAtFirst && (!search || lines !== undefined) && { autoFocus: 'first' as const })}
             {...(onClose && { onClose })}
           >
@@ -304,8 +304,10 @@ export function Reached({ children }: { children: ReactNode }) {
   )
 }
 
-export function Nothing({ children }: { children: ReactNode }) {
-  return <p className="pop-nothing"><AnyWords>{children ?? 'No matches.'}</AnyWords></p>
+export function Nothing({ children, many }: { children: ReactNode; many: boolean }) {
+  const search = use(AutocompleteStateContext)
+  const empty = search?.inputValue ? noHit : 'No choices available.'
+  return <p className="pop-nothing"><AnyWords>{children ?? (many ? empty : 'No matches.')}</AnyWords></p>
 }
 
 /** The line to search with, at the top of a menu or a picker. */
@@ -316,6 +318,8 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
       <Icon name="search" size={16} />
       <Input
         placeholder={words}
+        onPointerDown={() => { moved.current = false }}
+        onBlur={() => { moved.current = false }}
         onInput={() => { moved.current = false }}
         onCompositionStart={() => { moved.current = false }}
         onKeyDownCapture={(event) => {
@@ -332,7 +336,8 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
               return
             }
           }
-          moved.current = event.key === 'ArrowDown' || event.key === 'ArrowUp'
+          moved.current = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
+            (event.key === 'ArrowDown' || event.key === 'ArrowUp')
         }}
       />
       <AnyWords inRow>{note}</AnyWords>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { colorName, LabelDot } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -7,8 +7,8 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
-import { Windowed } from '../../parts/windowed.tsx'
-import { useNextLine, type useLines } from '../../parts/lines.ts'
+import { useWindowed, Windowed } from '../../parts/windowed.tsx'
+import type { useLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Opens } from '../../parts/numbers.tsx'
@@ -28,6 +28,8 @@ import { counted } from '../said/said.ts'
 import { nameDraft } from './gone.ts'
 import { groupsOf, renamedGroup, type LabelGroup } from './label-groups.ts'
 import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
+
+export type LabelLines = Pick<ReturnType<typeof useLines>, 'focusOn' | 'returnTo'>
 
 export interface LabelsProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'edit'> {
   team: TeamView
@@ -54,32 +56,31 @@ const quietly = () => {
 }
 
 /** The labels of a team in their groups: names, colors, groups, and new ones. */
-export function Labels(props: LabelsProps) {
-  const { team, labels, off } = props
+export function Labels(props: LabelsProps & { virtual: RefObject<LabelLines | null> }) {
+  const { team, labels, off, virtual } = props
   const [adding, setAdding] = useState<'label' | 'group' | null>(null)
-  const list = useNextLine()
   const groups = useMemo(() => groupsOf(labels), [labels])
   const lines = useMemo(() => groups.flatMap((group): (LabelGroup | LabelView)[] => [group, ...group.labels]), [groups])
-  const [long] = useState(lines.length > 50)
-  const virtual = useRef<Pick<ReturnType<typeof useLines>, 'focusOn' | 'returnTo'>>(null)
+  const { long, list } = useWindowed(lines.length)
+  const groupsRef = useRef(groups)
   // A virtual row can go out of sight while its dialog is open. The draft
   // belongs to the old name, even if another window changes the group.
-  const [naming, setNaming] = useState<string | null>(null)
-  const named = naming === null ? undefined : groups.find(({ name }) => name === naming)
+  const [naming, setNaming] = useState<{ name: string; key: string } | null>(null)
+  const named = naming === null ? undefined : groups.find((group) => group.name === naming.name && keyOf(group) === naming.key)
   if (naming !== null && !named) setNaming(null)
-  const renamed = useRef<string | null>(null)
+  const renamed = useRef<{ to: string } | null>(null)
   useLayoutEffect(() => {
-    const to = renamed.current
-    if (to === null) return
+    groupsRef.current = groups
+    const to = renamed.current?.to
+    if (to === undefined) return
     const group = groups.find(({ name }) => name === to)
     if (!group) return
-    renamed.current = null
     const has = document.activeElement
     if (has !== document.body && has?.tagName !== 'MAIN') return
     const button = buttonOf(to)
     if (button) button.focus()
     else virtual.current?.focusOn(keyOf(group))
-  }, [groups])
+  }, [groups, virtual])
   const counts = useMemo(() => new Map(props.counts?.labels.map(({ id, issues }) => [id, issues])), [props.counts])
   const checked = useMemo(() => new Set(props.counts?.owner_checks), [props.counts])
   const details = (label: LabelView) => {
@@ -97,7 +98,10 @@ export function Labels(props: LabelsProps) {
     return [`Label ${line.name}`, line.group, note, issues > 0 && counted(issues, 'issue')].filter(Boolean).join('. ')
   }
   const draw = (line: LabelGroup | LabelView, Tag: 'div' | 'li') => 'labels' in line
-    ? <Group key={keyOf(line)} {...props} group={line} Tag={Tag} onName={setNaming} />
+    ? <Group key={keyOf(line)} {...props} group={line} Tag={Tag} onName={(name) => {
+        renamed.current = null
+        setNaming({ name, key: keyOf(line) })
+      }} />
     : <Row key={line.id} {...props} {...details(line)} groups={groups} label={line} Tag={Tag} />
   const begun = props.useDrafts(aboutOf({ team: team.prefix }))
   const isGroupBegun = isNewGroup(textOf(begun, GROUP), groups)
@@ -121,7 +125,7 @@ export function Labels(props: LabelsProps) {
       <div>
         <p className="settings-intro">{labels.length > 10 && `${counted(labels.length, 'label')}. `}Labels sort your issues any way you like. In a group you can allow only one label on each issue.</p>
         <div className="team-list">
-          {long ? (
+          {long && labels.length > 0 ? (
             <Windowed ref={virtual} label={`Labels of ${team.name}`} place="labels" className="team-labels" rows={lines} height={47}
               keyOf={lineKey} textOf={said} deps={[team, off, props.counts, props.edit, props.useDrafts, props.useField, props.useUnsaved, props.onIssues, props.onJoin, props.onTrash]}>
               {(line) => draw(line, 'div')}
@@ -139,14 +143,26 @@ export function Labels(props: LabelsProps) {
       </div>
       {named && naming !== null && (
         <GroupName
-          name={naming} team={team} off={off} useDrafts={props.useDrafts}
+          name={naming.name} team={team} off={off} useDrafts={props.useDrafts}
           onClose={() => { setNaming(null) }}
-          returnTo={() => buttonOf(renamed.current ?? naming) ?? virtual.current?.returnTo()}
+          returnTo={() => {
+            const current = groupsRef.current
+            const group = current.find(({ name }) => name === renamed.current?.to)
+              ?? current.find(({ name }) => name === naming.name)
+              ?? current.find((one) => keyOf(one) === naming.key)
+            if (!group || group.name === null) return virtual.current?.returnTo()
+            const button = buttonOf(group.name)
+            if (!button) virtual.current?.focusOn(keyOf(group))
+            return button
+          }}
           onSave={(to) => {
-            renamed.current = to
-            return props.edit(renamedGroup(named, to)).catch((why: unknown) => {
-              if (renamed.current === to) renamed.current = null
-              throw why
+            const change = { to }
+            renamed.current = change
+            return props.edit(renamedGroup(named, to)).finally(() => {
+              // The dialog asks where to return in the next frame.
+              requestAnimationFrame(() => {
+                if (renamed.current === change) renamed.current = null
+              })
             })
           }}
         />

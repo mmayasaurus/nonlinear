@@ -12,6 +12,7 @@ const issues = many(12).map((row) => ({ ...row, claim: null }))
 export function LongLists() {
   useLook({ ...usualLook, mode: 'light' })
   const [chosen, setChosen] = useState<number[]>([])
+  const [size, setSize] = useState(5)
   const [asking, setAsking] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const close = () => { setAsking(false) }
@@ -19,12 +20,18 @@ export function LongLists() {
     <main className="gallery" tabIndex={-1}>
       <h1>Gallery of long lists</h1>
       {[5, 13, 500].map((count) => {
-        const label = `${String(count)} lines`
+        const length = count === 5 ? size : count
+        const label = `${String(length)} lines`
         return (
           <section key={count} aria-label={label}>
             <h2>{label}</h2>
-            <LongList label={label} rows={rows.slice(0, count)} keep={(id) => id === 500}>
-              {(shown) => <ul>{shown.map((id) => <li key={id} data-key={id}>Line {id}{id === 500 && ' needs an answer'}</li>)}</ul>}
+            <LongList label={label} rows={rows.slice(0, length)} keep={(id) => id === 500}>
+              {(shown) => <ul>{shown.map((id) => (
+                <li key={id} data-key={id}>
+                  Line {id}{id === 500 && ' needs an answer'}
+                  {count === 5 && id === 5 && <Button onPress={() => { setSize((n) => n + 1) }}>Add a line</Button>}
+                </li>
+              ))}</ul>}
             </LongList>
           </section>
         )

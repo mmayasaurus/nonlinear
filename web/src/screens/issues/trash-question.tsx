@@ -86,7 +86,7 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
         </>
       }
     >
-      {hasClaims && <span>{claims.length === 1 ? 'One claim ends. The agent is told' : `${String(claims.length)} claims end. Each agent is told`} at its next step.</span>}
+      {hasClaims && <span>{claims.length === 1 ? 'One claim ends. The agent is told' : `${String(claims.length)} claims end. Each agent is told`} at its next step.{' '}</span>}
       {rows.length <= 3 && claimsOf(rows).map(({ crew, ids }) => (
         <span key={crew} className="issue-several-claim">
           <Face name={crew} known={known} size={22} />

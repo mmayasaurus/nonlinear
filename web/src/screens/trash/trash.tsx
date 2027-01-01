@@ -13,8 +13,7 @@ import { Field } from '../../parts/field.tsx'
 import { matches, normalize } from '../../parts/find-words.ts'
 import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { RestOf } from '../../parts/long-list.tsx'
-import { Windowed } from '../../parts/windowed.tsx'
-import { useNextLine } from '../../parts/lines.ts'
+import { useWindowed, Windowed } from '../../parts/windowed.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -79,7 +78,7 @@ const kinds: Record<TrashKind, string> = {
 /** The trash. Nothing in it is gone. */
 export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], problem, off }: TrashProps) {
   const { items } = trash
-  const [long] = useState(items.length > 50)
+  const { long, list } = useWindowed(items.length)
   const busy = useMemo(() => new Set(puttingBack.map(keyOf)), [puttingBack])
   const today = useClock(dayAt)
   const now = clockNow()
@@ -94,12 +93,14 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
   }, [items, kind, words])
   const choices = new Set(items.map((item) => item.kind))
   if (kind !== 'all') choices.add(kind)
-  const isOwn = (key: string) => busy.has(key) || items.some((item) => keyOf(item) === key)
+  const itemKeys = useMemo(() => new Set(items.map(keyOf)), [items])
+  const prevKeys = useRef(itemKeys)
+  useLayoutEffect(() => { prevKeys.current = itemKeys }, [itemKeys])
+  const isOwn = (key: string) => busy.has(key) || itemKeys.has(key)
   const shown = useMemo(() => [{ id: 'trash', keys: visible.map(keyOf) }], [visible])
   const { chosen, choose } = useChosen({ shown, isOwn })
   const selected = visible.filter((item) => chosen.has(keyOf(item)))
   // When a line goes, the next one has the focus, and never a button in it.
-  const list = useNextLine()
   const noMatches = <Quiet><p role="status">No matches. Try another search or kind.</p></Quiet>
   const line = (item: TrashItem) => <>
     <Tick label={`Select ${calledInTrash(item)}`} hideLabel isSelected={chosen.has(keyOf(item))}
@@ -203,7 +204,8 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
       ) : (
         long ? (
           <Windowed label="Items in Trash" place="trash" className="thrown-scroll" rows={visible} height={58}
-            keyOf={keyOf} isOwn={isOwn} empty={noMatches} deps={[chosen, busy, off, onPutBack, today]}
+            keyOf={keyOf} isOwn={(key) => busy.has(key) || (prevKeys.current.has(key) && itemKeys.has(key))}
+            empty={noMatches} deps={[chosen, busy, off, onPutBack, today]}
             textOf={(item) => [calledInTrash(item), heldInWords(item), item.outside && 'From outside', whoDid(item.by),
               when(item.at, now, dayAt(item.at) === today ? 'at' : 'on')].filter(Boolean).join('. ')}>
             {(item) => <div className="thrown-line">{line(item)}</div>}
@@ -313,7 +315,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   const [typed, setTyped] = useState(asked ? WORD : '')
   const { items, in_backups_until: until, other_copies: copies } = trash
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
-  const [long] = useState(items.length > 50)
+  const { long, list } = useWindowed(items.length)
   const chosen = useMemo(() => items.filter((item) => ticked.has(keyOf(item))), [items, ticked])
   const drafts = draftsFor(chosen, asked)
   // A new line can turn “Deselect all” into “Select all” while the key is down.
@@ -371,7 +373,6 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
     const along = goesOnlyWith(items, chosen, (names, key, where) => { together.push({ names, key, where }) })
     return { together, along: along.join(' ') }
   }, [items, chosen])
-  const list = useNextLine()
   const close = () => {
     if (!isRemoving) onClose()
   }

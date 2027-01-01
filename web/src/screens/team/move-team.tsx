@@ -36,6 +36,7 @@ export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refus
   const from = new Set(rows.map(({ team }) => team))
   const others = known.teams.filter(({ prefix }) => from.size > 1 || !from.has(prefix))
   const [long] = useState(others.length > 12)
+  const nothing = others.length === 0 ? 'There is no other team yet.' : undefined
   const [chosen, setChosen] = useState<string | null>(others.length === 1 ? (others[0]?.prefix ?? null) : null)
   const team = others.find(({ prefix }) => prefix === chosen)
   const [first] = rows
@@ -67,10 +68,10 @@ export function MoveTeam({ rows, known, openIn, onClose, onMove, isSaving, refus
       }
     >
       <RestOf names={ids} />
-      {!long && others.length === 0 ? (
-        <p>There is no other team yet.</p>
+      {!long && nothing ? (
+        <p>{nothing}</p>
       ) : long ? (
-        <Picker label="Team" none="Choose a team" look="field" value={chosen} onChange={setChosen}
+        <Picker label="Team" nothing={nothing} none="Choose a team" look="field" value={chosen} onChange={setChosen}
           choices={others.map(({ prefix, name }) => ({ id: prefix, name, note: `${prefix} · ${String(openIn(prefix))} open` }))} />
       ) : (
         <Choices

@@ -1,9 +1,34 @@
-import { useImperativeHandle, useMemo, useRef, type ReactNode, type Ref } from 'react'
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
-import { lettersAreShortcuts, useLines } from './lines.ts'
+import { lettersAreShortcuts, useLines, useNextLine } from './lines.ts'
 import { ListLayout } from './list-layout.ts'
 import './long-list.css'
+
+/** Changing a plain list to a grid replaces its rows. Wait until the focus has left. */
+export function useWindowed(count: number) {
+  const [long, setLong] = useState(count > 50)
+  const plain = useRef<HTMLElement | null>(null)
+  const watch = useNextLine()
+  const list = useCallback((box: HTMLElement | null) => {
+    plain.current = box
+    return watch(box)
+  }, [watch])
+  useLayoutEffect(() => {
+    if (long || count <= 50) return
+    const box = plain.current?.closest('[role=group]') ?? plain.current
+    if (!box?.contains(document.activeElement)) {
+      setLong(true)
+      return
+    }
+    const left = () => { queueMicrotask(() => {
+      if (box.isConnected && !box.contains(document.activeElement)) setLong(true)
+    }) }
+    box.addEventListener('focusout', left)
+    return () => { box.removeEventListener('focusout', left) }
+  }, [long, count])
+  return { long, list }
+}
 
 /** For a list that is the page, or where every line needs attention. Only mount
     the lines in view. Selection and drafts belong to the caller. */

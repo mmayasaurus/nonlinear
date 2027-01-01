@@ -25,12 +25,15 @@ interface ListProps<T> {
 }
 
 export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, children, total, onMore, isLoading, problem }: ListProps<T>) {
-  const [long] = useState((total ?? rows.length) > first || !!onMore)
+  const needsMore = (total ?? rows.length) > first || !!onMore
+  const [long, setLong] = useState(needsMore)
+  if (!long && needsMore) setLong(true)
   const [extra, setExtra] = useState(0)
   const box = useRef<HTMLDivElement>(null)
   const before = useRef<Set<string | undefined> | null>(null)
   const closing = useRef(false)
   const loading = useRef(false)
+  const askedMore = useRef<readonly T[] | null>(null)
   const required: T[] = []
   const inUse: T[] = []
   const rest: T[] = []
@@ -64,7 +67,7 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
       if (!line.hasAttribute('tabindex')) line.tabIndex = -1
       const target = line.querySelector<HTMLElement>('input[type=checkbox]:enabled') ?? line
       target.focus()
-    } else if (!onMore || finished) {
+    } else if (!onMore || finished || (isLoading === undefined && askedMore.current && askedMore.current !== rows)) {
       // A later change to the list isn't an answer to this press.
       before.current = null
     }
@@ -72,15 +75,15 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
   const more = () => {
     before.current = new Set(lines().map((one) => one.dataset['key']))
     const count = shown.length + (unknown ? Math.min(100, step) : next)
+    askedMore.current = count > rows.length ? rows : null
     setExtra(count - least)
     if (count > rows.length) onMore?.(count)
   }
   const open = extra > 0 && shown.length > least
-  if (!long) return <>{children(rows)}{problem && <p role="alert"><Words>{problem}</Words></p>}</>
   return (
-    <div className="long-list" ref={box}>
-      <Scroller className="long-scroll" label={label}>{children(shown)}</Scroller>
-      <div className="long-controls">
+    <div className={long ? 'long-list' : undefined} ref={box}>
+      <Scroller className={long ? 'long-scroll' : ''} label={label}>{children(long ? shown : rows)}</Scroller>
+      {long && <div className="long-controls">
         <span role="status" className="long-count"><span className="unseen"><Words>{label}</Words>, </span>{number(shown.length)} of {number(all)}{onMore && total === undefined ? ' loaded' : ''}</span>
         {(next > 0 || unknown) && (
           <More count={unknown ? undefined : next} open={open} isLoading={isLoading} onPress={more} />
@@ -90,7 +93,7 @@ export function LongList<T>({ label, rows, first = 5, step = 100, keep, active, 
           closing.current = true
           setExtra(0)
         }}>Show fewer</Button>}
-      </div>
+      </div>}
       {problem && <p role="alert"><Words>{problem}</Words></p>}
     </div>
   )

@@ -15,7 +15,7 @@ import { Lead } from './button.tsx'
 import { isComposing } from './composing.ts'
 import { useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
-import { Chosen, findInLongList, noHit, Nothing, Searched, type Searching } from './menu.tsx'
+import { Chosen, findInLongList, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
 import './press.ts'
@@ -139,7 +139,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const list = (
     <ListBox
       className="pop-lines"
-      renderEmptyState={() => <Nothing>{props.nothing ?? (automatic ? noHit : undefined)}</Nothing>}
+      renderEmptyState={() => <Nothing many={!!automatic}>{props.nothing}</Nothing>}
     >
       {groups(choices).map(({ title, members }) => {
         const lines = members.map((choice) => (
