@@ -8,7 +8,7 @@
 
 **Tech Stack:** That of 1b and stage 2. New: `object_store` (0.14.3, MIT or Apache-2.0) for S3 and WebDAV, a Postgres client, which is chosen in Task 12.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.5 and 2.10, and what the owner asked for on 2026-12-27. Until the evening of that day this was a part of [Where it runs](2026-12-27-where-it-runs.md), and **the tasks keep their numbers from there.** Conversations are kept by stage 12, its task "keep conversations"; here is the place that they go to.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.5 and 2.10, and what the owner asked for on 2026-12-27. Until the evening of that day this was a part of [Where it runs](2026-12-27-where-it-runs.md), and **the tasks keep their numbers from there.** Conversations are kept by stage 12, its task "keep chats"; here is the place that they go to.
 
 **In plain words, for the owner:** your work is on your Mac. If you like, a copy of it, or a certain kind of it, also goes to your Google Drive, your iCloud, a storage of your own or a database that you can look into with other programs. You say it once for everything, or for one project, or for one issue, also simply in words to an agent. Each file says where it is.
 
@@ -292,7 +292,7 @@ Store::where_to(&self, what: WorkKind, of: &SaveFor) -> Result<Target, CoreError
 
 ### Task 11e: The pages, and agents
 
-**Files:** Create: `web/src/screens/preferences/places/`. Modify: `web/src/screens/{project,issue,files}/`, `crates/wire/src/call.rs`, `crates/non/src/`, `brief_parts.rs`. Test: `web/tests/places.spec.ts`, `crates/non/tests/save.rs`. **Interfaces, produces:** `non save FILE [--to PLACE] [--issue ID]`, `non places`; `Op::{SaveTo { file, place, issue }, Places}`.
+**Files:** Create: `web/src/screens/preferences/places/`. Modify: `web/src/screens/{project,issue,files}/`, `crates/wire/src/call.rs`, `crates/non/src/`, `brief_parts.rs`. Test: `web/tests/places.spec.ts`, `crates/non/tests/save.rs`. **Interfaces, produces:** `non keep FILE --in PLACE [--issue ID]`, `non places`; `Op::{SaveTo { file, place, issue }, Places}`.
 
 - [ ] **Step 1: Draw,** and get the owner's yes: `Places`, `AddPlace`, `ProjectSaves`, `IssueSaveTo`, `FileWhere` in its five states.
 - [ ] **Step 2: Write the failing tests:** a project has one line in sight, "Files that agents make: This Mac", and by kind under "More options"; an issue has "Save to …"; each file has one quiet line where it is, with "Show in Finder" and "Open there"; "Whoever can open this folder can read them" stands once, where the folder is chosen. **Agents:** the brief names the place and the command in one line, and "put it in my Drive" works by the place's name; an agent saves, reads and changes in its project's places what was saved by Nonlinear, and nothing else there; a new place, a key and taking away are refused with who can do it, unless the owner gave that right; proof names the place; what is read from there is outside text. **In the cloud** (stage 10): what an agent made there goes home as an attachment, and from there to the project's place once the Mac is awake; code stays with GitHub.

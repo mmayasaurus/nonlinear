@@ -80,7 +80,8 @@ def TriageRuleNew():
     line = lambda t, inner, sub="": f'<div style="display: flex; gap: 16px"><span style="flex: none; width: 48px; font-size: 15px; font-weight: 700; line-height: 32px">{t}</span><div style="flex: 1; min-width: 0"><div style="display: flex; flex-wrap: wrap; gap: 7px">{inner}</div>{f"<p style=\"margin: 5px 0 0; {SMALL}; {MUT}\">{sub}</p>" if sub else ""}</div></div>'
     name = f'<label for="rule" style="display: block; margin-bottom: 6px; {B}">What is it called?</label><div id="rule" role="textbox" style="box-sizing: border-box; height: 40px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; line-height: 20px; {B}">Bugs in the import</div>'
     if_ = line("If", fits(p, m("shape"), "Type", "is", "Bug") + fits(p, dot("--prog"), "Label", "is", "Import") + plus, "Both have to be so.")
-    then = line("Then", fits(p, p.pri("urgent", 14), "Priority", "becomes", "Urgent") + fits(p, p.av("Weld", 18), "Owner", "becomes", "Weld") + plus)
+    from agent_choices import choice as agent_choice
+    then = line("Then", fits(p, p.pri("urgent", 14), "Priority", "becomes", "Urgent") + agent_choice(p, "Weld", work=True, target="AgentsPickOne") + plus)
     clash = f'<div role="status" style="display: flex; align-items: center; gap: 12px; padding: 11px 13px 12px 15px; border-radius: 9px; background: var(--soft); --ko: var(--soft)"><span style="align-self: flex-start; display: flex; padding-top: 1px">{p.ic("same", 19, "color: var(--acc)")}</span><div style="flex: 1; min-width: 0; line-height: 1.45"><p style="margin: 0; {B}">“Import work” sets the priority, too</p><p style="margin: 1px 0 0">It stands above this one, so it wins: High, not Urgent.</p></div>{act("Put this one above it")}</div>'
     was = [(53, "Pictures in old issues don’t come over"), (49, "Two labels differ only in a capital letter"), (43, "An empty comment stops the import")]
     seen = "".join(f'<li style="display: flex; gap: 10px; line-height: 26px"><span style="flex: none; width: 52px; {SMALL}; line-height: 26px; {MUT}">NON-{n}</span>{t}</li>' for n, t in was)
@@ -98,7 +99,8 @@ def Templates():
         return f'<a {"aria-current=\"true\"" if on else ""} style="display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel)" if on else ""}">{p.ic(ic, 17, MUT if not on else "")}<span style="flex: 1; {B if on else "font-weight: 500"}">{name}</span><span style="{SMALL}; {MUT}">{sub}</span></a>'
     group = lambda t, rows: f'<section><h3 style="margin: 0; padding: 0 11px 4px; {SMALL}; font-weight: 500; {MUT}">{t}</h3>{"".join(one(*r) for r in rows)}</section>'
     left = f'<nav aria-label="Templates" style="flex: 0 0 250px; display: flex; flex-direction: column; gap: 16px; margin-left: -11px">{"".join(group(*k) for k in KINDS)}<button style="{QUIET}; gap: 8px; color: var(--ink); align-self: flex-start">{p.ic("plus", 16)}New template</button></nav>'
-    who = f'<div style="display: flex; align-items: center; gap: 14px"><span style="{B}">Used by itself for</span>{rad(p, "Used by itself for", "My agents", "Nobody", "Me", "My agents", "Both")}</div>' + small("An agent that files something without a template gets this one.", 7)
+    from agent_choices import choice as agent_choice
+    who = f'<div style="display: flex; align-items: center; gap: 14px"><span style="{B}">Used by itself for</span>{rad(p, "Used by itself for", "My agents", "Nobody", "Me", "My agents", "Both")}{agent_choice(p)}</div>' + small("An agent that files something without a template gets this one.", 7)
     line = lambda t: f'<li style="display: flex; align-items: center; gap: 9px; min-height: 29px">{p.st("todo", 16)}<span>{t}</span></li>'
     m = lambda ic: p.ic(ic, 15)
     part = lambda t, inner: f'<section>{H2(t, "font-size: 14px")}<div style="margin-top: 4px">{inner}</div></section>'
@@ -198,7 +200,8 @@ def TeamPlanning(tiny=False):
     drop = lambda t: f'<button aria-haspopup="menu" style="display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {B}">{t}{DOWN(p, 12)}</button>'
     pre = f'<span style="display: inline-block; padding: 5px 11px; border-radius: 7px; background: var(--well); font-weight: 700">NON</span>'
     say = lambda t: f'<div style="display: flex; align-items: center; gap: 8px; min-height: 34px">{t}</div>'
-    triage = sw(True, "On") + sw(True, "What agents find waits there first") + say(f'<span style="font-weight: 500">Who sorts it</span>{rad(p, "Who sorts it", "Only me", "Only me", "One agent, too…", pad=13)}')
+    from agent_choices import choice as agent_choice
+    triage = sw(True, "On") + sw(True, "What agents find waits there first") + say(f'<span style="font-weight: 500">Who sorts it</span>{rad(p, "Who sorts it", "Only me", "Only me", "One agent, too", pad=10)}{agent_choice(p, "Choose…", work=True, target="AgentsPickOne")}')
     scale = rad(p, "Estimates", "1 2 3 5 8", "Off", "1 2 3 5 8", "1 2 4 8 16", "1 2 3 4 5", "S to XL", "Any number", pad=11) + f'<div style="margin-top: 5px">{say(f"Split an issue into parts first if it is above {drop("8")}")}</div>'
     cycles = sw(True, "On") + say(f'Each one takes {drop("2 weeks")} and begins on a {drop("Monday")}')
     lines = [form("Name", write("Nonlinear", "300px"), tiny, first=True), form("Its issues begin with", pre, tiny), form("Triage", triage, tiny, top_=True), form(named("Estimates", "Estimate"), scale, tiny, top_=True), form(named("Cycles", "Cycle"), cycles, tiny, top_=True)]
@@ -212,7 +215,7 @@ def TeamPlanning(tiny=False):
     return page("A team’s settings: Triage, estimates and cycles", p, side(p, "team", small=tiny) + main(head_ + f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"6px 24px" if tiny else "18px 40px"} 0"><div style="width: 780px; max-width: 100%">{"".join(lines)}{more_}</div></div>'), tiny)
 def Estimates():
     p = Page()
-    pop = f'<div style="{POP}; box-shadow: none; width: 300px; padding: 12px"><h3 style="margin: 0 0 9px; font-size: 14px; font-weight: 700">How big is it?</h3>{numbers(p, FIB, 5, wide=50)}<div style="margin: 11px -6px 4px; border-top: 1px solid var(--line)"></div><div style="margin: 0 -6px -6px">{menuline(p.ic("crew", 17), "Let agents vote on it…")}{menuline(p.ic("close", 15, "margin: 0 1px"), "No estimate")}</div></div>'
+    pop = f'<div style="{POP}; box-shadow: none; width: 300px; padding: 12px"><h3 style="margin: 0 0 9px; font-size: 14px; font-weight: 700">How big is it?</h3>{numbers(p, FIB, 5, wide=50)}<div style="margin: 11px -6px 4px; border-top: 1px solid var(--line)"></div><div style="margin: 0 -6px -6px"><a href="VoteOver.dc.html" style="{QUIET}">{p.ic("crew", 17)}Let agents vote on it…</a>{menuline(p.ic("close", 15, "margin: 0 1px"), "No estimate")}</div></div>'
     on_issue = f'<div style="display: flex; gap: 28px"><div style="flex: none">{pop}</div><div style="flex: 1; min-width: 0">{small("The number says how big something is beside the others. It says nothing about hours.", 4)}</div></div>'
     big = f'<div style="display: flex; gap: 13px"><span style="display: flex; padding-top: 1px">{size_(13)}</span><div style="line-height: 1.5"><p style="margin: 0; font-size: 15px; font-weight: 700">This is estimated at 13. Split it into parts first.</p><p style="margin: 3px 0 13px; max-width: 56ch; {MUT}">An agent reads this, too, before it begins. It can take the issue all the same.</p><div style="display: flex; gap: 8px">{act("Add a sub-issue")}{act("Leave it as it is")}</div></div></div>'
     have = [(17, 5), (23, 3), (19, 8), (35, 0), (36, 2)]
@@ -271,14 +274,15 @@ def VoteRuns(tiny=False, mode="Light"):
     if tiny: body = body.replace("padding: 20px 24px 22px", "padding: 16px 24px 18px", 1).replace("gap: 18px", "gap: 13px", 1)  # so that the whole comment fits
     return page("A vote on an estimate that runs", p, beside + main(body), tiny, mode=mode)
 def VoteOver():
+    from agent_choices import choice as agent_choice
     p = Page()
     who = [("Merino", "Claude"), ("Madder", "Codex"), ("Niddy", "Gemini")]
-    li = "".join(f'<li style="display: flex; align-items: center; gap: 9px; min-height: 34px">{tick(p, True)}{p.av(n, 22)}<span style="flex: 1; {B}">{n}</span><span style="{SMALL}; {MUT}">{c}</span></li>' for n, c in who)
+    li = "".join(f'<li style="display: flex; align-items: center; gap: 9px; min-height: 34px">{p.av(n, 22)}<span style="flex: 1; {B}">{n}</span><span style="{SMALL}; {MUT}">{c}</span></li>' for n, c in who)
     lab = lambda t: f'<h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">{t}</h3>'
-    asks = (f'{lab("Who votes?")}<ul style="{UL}">{li}</ul><button style="{QUIET}; gap: 6px; margin-left: -9px">{p.ic("plus", 15)}Somebody else</button>'
+    asks = (f'{agent_choice(p, "Each of them · 3 runs", work=True)}<ul style="{UL}">{li}</ul>'
             f'<div style="margin-top: 12px">{lab("Until when?")}{rad(p, "Until when?", "Today", "1 hour", "Today", "Other…", "No end", pad=11)}</div>'
             f'<div style="margin-top: 14px; border-top: 1px solid var(--line)">{fold(p, "More options", "", "When the numbers show", pad=0)}</div>'
-            f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 4px"><span style="flex: 1; {SMALL}; {MUT}">3 agents read 1 issue.</span><button style="{PRIM}">Ask them</button></div>')
+            f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 4px"><span style="flex: 1; {SMALL}; {MUT}">3 runs · about 1% of the plan.</span><button style="{PRIM}">Ask them</button></div>')
     big = lambda n: f'<span style="flex: none; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 12px; background: var(--soft); color: var(--acc); font-size: 24px; font-weight: 700">{n}</span>'
     same = (f'<div style="display: flex; align-items: center; gap: 14px">{big(5)}<div style="line-height: 1.4"><p style="margin: 0; font-size: 17px; font-weight: 700">All three say 5</p><span style="display: flex; gap: 4px; margin-top: 4px">{"".join(p.av(n, 22) for n, _ in who)}</span></div></div>'
             f'<p style="margin: 16px 0 0; line-height: 1.55">“Two screens and a table. The rest is there already.”</p>{small("Merino. The other two say nearly the same.", 3)}'

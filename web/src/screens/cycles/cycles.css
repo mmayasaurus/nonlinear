@@ -74,6 +74,14 @@
     flex: none;
     max-height: 45%;
     overflow: auto;
+
+    &:has(.long-list) {
+      display: flex;
+      flex-direction: column;
+    }
+    .long-controls {
+      padding: 4px 18px;
+    }
     border-bottom: 1px solid var(--line);
 
     h2 {
@@ -116,7 +124,7 @@
     .button {
       flex: none;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       padding: 2px 18px 10px;
     }
   }
@@ -211,7 +219,7 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
   }
-  .cycle-past + .button {
+  .cycle-part .long-controls {
     margin-top: 8px;
   }
 

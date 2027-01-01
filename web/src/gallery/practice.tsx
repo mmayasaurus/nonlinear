@@ -74,7 +74,7 @@ export function PracticeExample({ page, off }: { page: string; off: string | und
   }, [])
   const props: PracticeProps = {
     saved, error, progress, look: copy, off, pending: false, crew: ['agent-a', 'agent-b'],
-    report, missingUrls: { 'TST-118': 'https://linear.app/test/issue/TST-118' }, teams: (then) => { then(teams) },
+    report, missingUrl: (id) => Promise.resolve(id === 'TST-118' ? 'https://linear.app/test/issue/TST-118' : null), teams: (then) => { then(teams) },
     send: (op, then) => {
       fail(undefined)
       if (op === 'ask_linear_key') save(key)

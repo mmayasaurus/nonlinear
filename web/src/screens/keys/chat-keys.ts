@@ -2,11 +2,11 @@ import { hasWords } from '../../parts/plain.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
-import type { ModelPrice } from '../../wire/ModelPrice.ts'
+import type { KeyModel } from '../../wire/KeyModel.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { companyNameOf, formatCompactPrice } from './money.ts'
+import { companyNameOf, formatModelPrice } from './money.ts'
 
-export type KeyModelPriceInfo = { price: ModelPrice | null; is_from: boolean }
+export type KeyModelPriceInfo = Pick<KeyModel, 'price' | 'is_from' | 'variable_price' | 'fees'> & { as_of: number | null }
 /** Keyed by `"<keyId>:<modelName>"`. */
 export type KeyModelPrices = ReadonlyMap<string, KeyModelPriceInfo>
 
@@ -27,7 +27,8 @@ export interface KeyPickerModel {
   keyRow: KeyRow | undefined
   keyName: string
   companyName: string
-  priceText: string
+  price: ReturnType<typeof formatModelPrice>
+  listed: boolean
 }
 
 export interface KeyPickerBrowse {
@@ -76,15 +77,12 @@ export function keyPickerSection(
     const searchable = `${model.name} ${keyName} ${companyName} api key`
     if (!hasWords(searchable, typed)) continue
 
-    const knownPrice = prices?.get(priceLookupKey(keyId, model.name))
-    const fallbackPrice = row?.settings.service?.price ?? null
-    const priceText = knownPrice
-      ? formatCompactPrice(knownPrice.price, knownPrice.is_from)
-      : fallbackPrice !== null
-        ? formatCompactPrice(fallbackPrice, false)
-        : 'Price not reported'
-
-    pickedModels.push({ model, keyRow: row, keyName, companyName, priceText })
+    const cached = prices?.get(priceLookupKey(keyId, model.name))
+    const listed = cached && cached.as_of === row?.models_at ? cached : undefined
+    const price = row?.settings.service
+      ? formatModelPrice(row.settings.service.price)
+      : formatModelPrice(listed?.price ?? null, listed?.is_from, listed?.variable_price, listed?.fees)
+    pickedModels.push({ model, keyRow: row, keyName, companyName, price, listed: !!listed })
   }
 
   const browse: KeyPickerBrowse[] = savedRows

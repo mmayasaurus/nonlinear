@@ -343,7 +343,7 @@ test('why an answer wasn’t saved is in sight in the smallest window, and is sa
       await open(page, isAgain ? 'WaitingFolderYes' : 'WaitingFolder', { font })
       // VoiceOver only says words that come into something that is there already, and stays there.
       await refusal(page).evaluate((one) => { one.setAttribute('data-was-there', '') })
-      const there = page.locator('.refused[data-was-there][role=status]')
+      const there = page.locator('.refused[data-was-there] > [role=status]')
       await expect(there).toBeEmpty()
       await meanwhile(page, why === 'a newer answer' ? 'holds' : 'fails')
       if (isAgain) {

@@ -148,7 +148,7 @@ impl Outside for TheMac {
             let again = if info.is_dir() {
                 root.directory(relative)
             } else {
-                root.file(relative)
+                root.file_for_app(relative)
             }
             .and_then(|item| item.metadata())
             .map_err(|_| changed)?;

@@ -279,6 +279,7 @@ def LeadStopped():
 # ------------------------------------------------ 10. A crew that is too small
 FEW = ["Shetland", "Merino", "Shetland", "Merino", "Shetland", "Fred"]
 def LeadFew():
+    from agent_choices import choice as agent_choice
     p = Page()
     i, out = 0, []
     for t, sub, rows in STEPS:
@@ -286,7 +287,7 @@ def LeadFew():
         for name, _, proof in rows:
             who = FEW[i]; i += 1
             you = who == "Fred"
-            pick = f'<button aria-label="{"You do" if you else who + " does"} it. Change" style="flex: none; display: flex; align-items: center; gap: 8px; width: 150px; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-align: left">{p.av(who, 22)}<span style="flex: 1; {B}">{"You" if you else who}</span>{DOWN(p, 11)}</button>'
+            pick = agent_choice(p, "You" if you else who, work=True)
             ls += f'<li style="display: flex; align-items: center; gap: 13px; min-height: 54px; padding: 0 10px 0 14px; {"border-top: 1px solid var(--line)" if ls else ""}"><span style="flex: none; width: 16px; text-align: right; font-weight: 600; {MUT}">{i}</span><span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 600">{name}</span><br><span style="{SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span></span>{pick}{tool(p, "more", "More")}</li>'
         sub = {"3 agents at once": "2 at once, and the third after them", "by somebody who did none of it": "both agents had a part in it, so this one is yours"}.get(sub, sub)
         out.append(f'<section>{h_(t, sub)}<ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
@@ -328,7 +329,8 @@ def LeadFailed(small=False):
     p = Page()
     t_ = lambda i, when, what: f'<li style="display: flex; gap: 11px; line-height: 1.45"><span style="flex: none; width: 21px; height: 21px; box-sizing: border-box; border: 1.5px solid var(--stuck); border-radius: 11px; color: var(--stuck); {SMALL}; line-height: 18px; font-weight: 700; text-align: center">{i}</span><span style="flex: 1">{what}</span><span style="{SMALL}; padding-top: 1px; {MUT}">{when}</span></li>'
     tries = f'<ol aria-label="What was tried" style="{UL}; display: flex; flex-direction: column; gap: {4 if small else 7}px; margin: {8 if small else 12}px 0 {10 if small else 14}px">{t_(1, "1:21 to 1:55 PM", "Only 212 of 264 issues came over.")}{t_(2, "1:56 to 2:41 PM", "It stopped after the first page, every time.")}{t_(3, "2:43 to 3:02 PM", "All 264 are there, but 9 comments came twice.")}</ol>'
-    who = f'<span role="button" tabindex="0" aria-label="Merino. Somebody else" style="display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}; {B}">Merino{DOWN(p, 11)}</span>'
+    from agent_choices import choice as agent_choice
+    who = agent_choice(p, "Merino", work=True)
     o = lambda lead, t, d, right="": option(p, lead, t, d, right, small)
     size = 26 if small else 30
     opts = [o(p.av("Weld", size), "Let Weld try once more, in this way", "“Remember each comment by its number, so that none comes twice.”"),

@@ -1,4 +1,5 @@
 """At a message and around the text field. Stages 12 and 14, December 18, 2026."""
+from agent_choices import choice as agent_choice
 import re
 
 import chats
@@ -90,7 +91,7 @@ def context_used(compact=False, main=False):
     return quiet_button(percent, attrs=f'aria-label="{label}"') if compact else quiet_button(label)
 
 
-def work_line(compact=False, ahead="", dots=False, main=False):
+def work_line(compact=False, ahead="", dots=False, main=False, expired=False):
     menu = 'aria-haspopup="menu" aria-expanded="false"'
     parts = [] if compact else [quiet_button("Claims and status", attrs=menu)]
     if main:
@@ -102,9 +103,11 @@ def work_line(compact=False, ahead="", dots=False, main=False):
                   quiet_button("7 files" if compact else "7 files, 2 not pushed")]
         pr = "PR 33" if compact or dots else "PR 33: checks running"
         parts.append(quiet_button(pr + (checks() if dots else "")))
-    permission = "Asks" if compact else "Asks before risky actions"
-    if ahead == "1 hour":
-        permission = "Go ahead · 42 min left"
+    permission = "Asks · project" if compact else "Asks before risky actions · project"
+    if expired:
+        permission = "Ask me · this chat"
+    elif ahead == "1 hour":
+        permission = "Go ahead · this chat · 42 min left"
     elif ahead == "Always":
         permission = "Asks here · Go ahead elsewhere"
     parts.append(quiet_button(permission, "color: var(--prog); font-weight: 700" if ahead == "1 hour" else "",
@@ -253,13 +256,13 @@ def ChatForked():
     return window(p, "New chat from here", swap(talk, browser, ""), opened=opened)
 
 
-def panel(p, label, inner, width):
+def panel(p, label, inner, width, other_tabs=("Merino’s work",)):
     return (f'<aside aria-label="Beside the chat" style="flex: 0 0 {width}px; min-height: 0; display: flex; flex-direction: column; '
             f'border-left: 1px solid var(--line)"><div style="display: flex; align-items: center; height: 42px; padding: 0 10px; '
             f'border-bottom: 1px solid var(--line)"><div role="tablist" aria-label="Panel" style="display: flex; gap: 4px; flex: 1">'
             + "".join(f'<button role="tab" aria-selected="{str(active).lower()}" tabindex="{0 if active else -1}" '
                       f'style="{QUIET}; height: 30px; {("background: var(--sel); color: var(--ink); font-weight: 600" if active else "")}">'
-                      f'{name}</button>' for name, active in [("Merino’s work", False), (label, True)])
+                      f'{name}</button>' for name, active in [*((tab, False) for tab in other_tabs), (label, True)])
             + f'</div>{tool(p, "close", "Close panel")}</div><div role="tabpanel" aria-label="{label}" '
               f'style="flex: 1; min-height: 0; display: flex; flex-direction: column">{inner}</div></aside>')
 
@@ -346,22 +349,23 @@ def settings_group(heading, names):
     return f'<h3 style="font-size: 14px; margin: 20px 0 8px">{heading}</h3>' + card(rows, heading)
 
 
+LONG_CHAT = "When a conversation gets long"
+
+
 def ChatAroundSet():
     p = Page()
-    you, rows = settings_list.PREF_GROUPS[0]
-    groups = [(you, rows + [("chats", "Chats", "ChatAroundSet.dc.html")]), *settings_list.PREF_GROUPS[1:]]
-    cross = ("crew", "Crew and accounts", "CrewList.dc.html")
-    side = swap(settings_list.settings_side(p, "prefs", "chats"),
-                settings_list._group_list_html(p, settings_list.PREF_GROUPS, "chats", cross),
-                settings_list._group_list_html(p, groups, "chats", cross))
+    side = settings_list.settings_side(p, "prefs", "chats")
     preview = field(p, work_line(), suggestions(p) + running(p, True))
-    body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px">'
+    body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px">'
+            f'<a href="LongChatSet.dc.html"><strong>{LONG_CHAT}</strong></a>'
+            f'<span style="{QUIET}; gap: 7px">Remind me at 80% full{p.ic("chevron", 13)}</span></div>'
+            f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px">'
             f'<h2 style="margin: 0; font-size: 17px">Around the text field</h2>'
             f'<a href="ChatMods.dc.html" style="{SEC}">{p.ic("plus", 16)}Add to this chat…</a></div>'
             f'<div inert style="border: 1px solid var(--line); border-radius: 10px; padding-top: 14px; background: var(--well)">{preview}</div>'
             + settings_group("Above the text field", ["Suggestions", "In the background", "Steps", "Changed files"])
             + settings_group("Below the text field", ["Project", "Branch", "Pull request", "Permissions", "Context used"]))
-    return window(p, "Around the text field", settings_list.page_bar("Chats") + column(body, wide=980),
+    return window(p, "Around the text field", settings_list.page_bar("Chats") + column(body, wide=1060).replace("overflow: hidden", "overflow: auto", 1),
                   opened=[(p.ic("display", 17), "Preferences", True)], side=side)
 
 
@@ -408,6 +412,7 @@ def ChatGoAhead(mode="Light", duration="1 hour"):
     small = duration == "Custom…"
     scopes = ("This chat", "All chats")
     scope = rad(p, "Chats", scopes[1] if all_chats else scopes[0], *scopes)
+    if all_chats: scope += agent_choice(p)
     label = "What your agents can do" if all_chats else "What Merino can do"
     choices = radios(label, "Go ahead", MAY, heading=False)
     how_long = rad(p, "Duration", duration, "1 hour", "Custom…", "Always")
@@ -420,7 +425,7 @@ def ChatGoAhead(mode="Light", duration="1 hour"):
     inner = (f'<div style="padding: 14px 18px 10px"><div style="display: flex; margin-bottom: 12px">{scope}</div>{choices}'
              f'<p style="margin: 6px 0 14px; {SMALL}; {MUT}">Also called Bypass permissions or Full Access</p>'
              f'<div style="display: flex; align-items: center; justify-content: space-between"><strong>Duration</strong>{how_long}</div>{extra}'
-             f'<p style="line-height: 1.45; margin: 12px 0 5px; text-wrap: pretty">{who} can delete files and send data without asking you first.</p>'
+             f'<p style="line-height: 1.45; margin: 12px 0 5px; text-wrap: pretty">{who} can delete files and send data without asking you first. New websites still need approval. So do dangerous deletions if the last stop is on.</p>'
              f'<a href="AgentsMay.dc.html" style="{LINK}; {SMALL}">All projects and chats</a></div>')
     action = "Turn on" if small else "Done"
     pane = swap(pane_dialog(p, label, 432, inner + footer("", "", f'<button style="{PRIM}">{action}</button>')),
@@ -562,7 +567,7 @@ def ChatModMake():
         said(p, "it", "The counter appears only when the test results in this chat include a total."),
     ]
     box = field(p, quiet_button("Main folder", attrs='aria-haspopup="menu" aria-expanded="false"') + ' · '
-                + quiet_button("Asks", attrs='aria-haspopup="dialog" aria-expanded="false" aria-label="Asks before risky actions"'))
+                + quiet_button("Asks · project", attrs='aria-haspopup="dialog" aria-expanded="false" aria-label="Asks before risky actions, set for this project"'))
     left = chat(p, items, box, panel=True, issue_bar=False)
     sample = preview(p, [said(p, "you", "Try all 200 again, please."),
                          said(p, "it", "I’ll start with the ones that failed last time."),

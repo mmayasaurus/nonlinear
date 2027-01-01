@@ -380,6 +380,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 
 ### Task 5: Web: the Plan page with its chat
 
+For the orchestrator form, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 hands the numbers of a list to this chat ("Ask about these 14").*
 
 **Files:** Create: `web/src/screens/plan/{Plan,Talk}.tsx`. Modify: the project page's tabs, 1b's shell and list of commands. Test: `web/tests/plan-chat.spec.ts`
@@ -656,6 +658,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 17.
 
+Show a second opinion with the same individual answer as in stage 9a, Task 14b, keeping its evidence or “Nothing found” and the single independent reader.
+
 **Interfaces — Produces:** `checks(issue_id, commit, crew_id, pass, text, comments_read_until, at)`: a verdict belongs to a commit; `pick_checker(piece) -> Checker` with `enum Checker { Crew(i64), SameFamily(i64), Owner, Nobody(String) }`; `Op::Opinion { text: String, shows: Shown }` with `enum Shown { FailingTest(String), Line { path, line }, Case(String), NothingFound }`; `Store::opinion(piece) -> Option<OpinionView>`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -672,6 +676,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core, server: somebody else checks each piece, and another family is asked when it fails"`
 
 ### Task 19: Merging
+
+After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it. “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given. Test two waiting requests, a second failure, a changed head and a refusal.
 
 **Files:** Create: `crates/server/src/goals/merges.rs`. Modify: stage 3's `gh` list, `ready.rs`. Test: `crates/server/tests/merges.rs`, with the stand-in `gh`
 
@@ -724,6 +730,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: let the owner's own models work, check and lead in a goal, if the owner turned it on"`
 
 ### Task 22: Web: the Plan page with goals
+
+After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it. “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given. Test two waiting requests, a second failure, a changed head and a refusal.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 8 adds "Answer this" for a marked passage of a goal's plan.*
 

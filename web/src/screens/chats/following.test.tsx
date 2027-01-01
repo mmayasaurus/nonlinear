@@ -27,7 +27,7 @@ test('older messages and a change of width keep the place, a new owner message g
   function Chat() {
     effects.length = 0
     const [step, setStep] = useState(0)
-    const box = useFollowing(step === 0 ? 10 : 1, step === 2 ? 14 : 13, [undefined, 7, 14][step])
+    const { box } = useFollowing(step === 0 ? 10 : 1, step === 2 ? 14 : 13, [undefined, 7, 14][step])
     box.current = list as unknown as HTMLDivElement
     if (step === 0) effects[0]?.()
     if (step === 1) {

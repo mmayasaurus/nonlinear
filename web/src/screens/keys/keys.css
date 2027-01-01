@@ -450,11 +450,16 @@
   }
 
   /* Models dialog */
+  .dialog-body:has(.models-dialog) > div {
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
   .models-dialog {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    min-height: 360px;
+    min-height: 0;
   }
 
   .models-top {
@@ -508,6 +513,11 @@
     }
   }
 
+  .models-list-wrap:has(.models-list) {
+    min-height: 96px;
+    display: flex;
+    flex-direction: column;
+  }
   .models-list-wrap {
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -532,7 +542,8 @@
     background: var(--card);
     --ko: var(--card);
 
-    &[data-hovered] {
+    &[data-hovered],
+    &[data-selected] {
       background: var(--well);
       --ko: var(--well);
     }
@@ -583,6 +594,7 @@
 
   .model-price {
     margin-top: 2px;
+    text-align: right;
     font-size: 13px;
 
     &[data-free] {
@@ -591,11 +603,6 @@
     &[data-unknown] {
       color: var(--mut);
     }
-  }
-
-  .model-exact {
-    color: var(--mut);
-    font-size: 12px;
   }
 
   .models-empty {

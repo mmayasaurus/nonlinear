@@ -5,8 +5,19 @@
     font-size: 13px;
     line-height: 1.4;
 
-    &:empty {
+    .icon-button {
+      display: inline-grid;
+      vertical-align: middle;
+    }
+    /* A static position after a long list can extend the page past its scroll box. */
+    &[data-empty] {
       position: absolute;
+      top: 0;
+      left: 0;
+      height: 0;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
     }
   }
 }

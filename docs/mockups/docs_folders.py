@@ -79,7 +79,7 @@ def DocsFolderNote(small=False, mode="Light"):
     link = '<span style="font-weight: 500; color: var(--acc); text-decoration: underline; text-underline-offset: 3px">Colors</span>'
     text = facts + P_("What I want to do from the couch, without opening the Mac.") + H3_("First") + boxes(box(p, "Answer a question of an agent", True), box(p, "See who is stuck", True), box(p, "Write down an idea by talking"))
     text += H3_("Later") + P_(f"It should look like the Mac, see {link}. The list of issues can stay short: only what waits on me.") + P_(f"On the locked screen it says who asks, and never what.{CARET}")
-    art = article(p, NOTE, state(p, "Saved in the file", "--mut", "check"), text, small=small).replace("Your page", "Your note").replace("About this page", "About this note")
+    art = article(p, NOTE, state(p, "Saved in the file", "--mut", "check"), text, small=small, edit=page_edit("you")).replace("Your page", "Your note").replace("About this page", "About this note")
     foot = savebar(p, f'<span>This is the file <strong style="color: var(--ink)">{NOTE}.md</strong>. It is saved 2 seconds after you stop.</span>', "" if small else "Obsidian and other programs see each change, and Nonlinear sees theirs.")
     return frame("A note in a folder", p, crumbs(p, "Folders", NAME, IN, NOTE, right=acts(p, "Show in Finder")), parts(p, small, folders(p, NOTE, True), area(f'<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{art}</div>', foot)), small, mode)
 
@@ -186,7 +186,7 @@ def DocsFolderOutside(small=False, mode="Light"):
     out = f'<div style="margin: 0 0 18px; padding: 11px 18px 13px; border: 1.5px dashed var(--mut); border-radius: 9px"><p style="margin: 0 0 6px; {SMALL}; font-weight: 600">You wrote this here 4 minutes ago. It isn’t in the file any more.</p>{P_("On the locked screen it says who asks, and never what.", f"margin-bottom: 6px; {MUT}")}{P_("One press answers, and the phone can stay locked.", f"margin-bottom: 0; {MUT}")}</div>'
     text = P_("What I want to do from the couch, without opening the Mac.") + H3_("First") + boxes(box(p, "Answer a question of an agent", True), box(p, "See who is stuck", True), box(p, "Write down an idea by talking"))
     text += H3_("Later") + P_("It should look like the Mac. The list can stay short: only what waits on me.") + out
-    art = article(p, NOTE, state(p, "Saved in the file", "--mut", "check"), text, did, small).replace("Your page", "Your note").replace("About this page", "About this note")
+    art = article(p, NOTE, state(p, "Saved in the file", "--mut", "check"), text, did, small, edit=page_edit(None, when="December 18")).replace("Your page", "Your note").replace("About this page", "About this note")
     foot = savebar(p, f'<span>This is the file <strong style="color: var(--ink)">{NOTE}.md</strong>.</span>', "It can happen when a note is open in two programs.")
     return frame("Another program changed a note", p, crumbs(p, "Folders", NAME, IN, NOTE, right=acts(p, "Show in Finder")), parts(p, small, folders(p, NOTE, True), area(f'<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{art}</div>', foot)), small, mode)
 

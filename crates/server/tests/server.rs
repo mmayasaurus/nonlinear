@@ -877,6 +877,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -3820,6 +3821,9 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::PickKeyModel { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. }
+            | WindowOp::CodeSave { .. }
             | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. }
             | WindowOp::ShowKeptCopies
@@ -3904,7 +3908,9 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. } => true,
         },
-        WindowOp::StopRunning { .. }
+        WindowOp::CodeDraft { .. }
+        | WindowOp::CodeSave { .. }
+        | WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
         | WindowOp::CanvasWasSent { .. }
@@ -3942,6 +3948,7 @@ fn sets_something(op: &WindowOp) -> bool {
         )
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
+        | WindowOp::SameTool { .. }
         | WindowOp::CountTokens { .. }
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
@@ -4037,6 +4044,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
         | WindowOp::CodeFile { .. }
+        | WindowOp::CodeFind { .. }
+        | WindowOp::CodeOpen { .. }
+        | WindowOp::CodeDrafts { .. }
         | WindowOp::CodeTree { .. }
         | WindowOp::OpenTool { .. }
         | WindowOp::Drafts
@@ -4062,6 +4072,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ReadList { .. }
         | WindowOp::WhoWaits { .. }
         | WindowOp::Lately => false,
+        WindowOp::Tools => false,
     }
 }
 
@@ -4279,7 +4290,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             // The folders of today have nothing to do with a copy from another day.
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
-            | WindowOp::CodeTree { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink
             | WindowOp::SaveMade { .. }

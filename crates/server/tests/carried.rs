@@ -233,6 +233,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
+            WindowOp::Tools | WindowOp::SameTool { .. } => which_account_and_which_hooks,
             WindowOp::NameFolders
             | WindowOp::AskAboutFolders { .. }
             | WindowOp::AnswerNameFolder { .. } => whether_a_name_in_a_folder_counts,
@@ -255,7 +256,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
-            | WindowOp::CodeTree { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
@@ -1832,6 +1834,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -4442,6 +4445,28 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+
+    // The same name on two accounts does not establish that the tools are one.
+    let folder = s.store.accounts().unwrap().pop().unwrap().folder.unwrap();
+    let own = nonlinear_server::Places::under(&home).accounts.join(folder);
+    for (folder, command) in [(&home, "one"), (&own, "two")] {
+        fs::write(
+            folder.join(".claude.json"),
+            json!({"mcpServers":{"clock":{"command":command}}}).to_string(),
+        )
+        .unwrap();
+    }
+    let tools = || ask::<nonlinear_wire::ToolInventory>(&s, &window, Op::Window(WindowOp::Tools));
+    let before = tools().await;
+    assert_eq!(before.accounts.last().unwrap().agents, ["agent-a"]);
+    assert_eq!(before.rows.len(), 2);
+    let change = WindowOp::SameTool {
+        pair: before.questions[0].pair.clone(),
+        same: Some(true),
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(change)).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(tools().await.rows.len(), 1);
 
     // Another name, another account for the agent, and then it goes.
     let second = WhichAccount {

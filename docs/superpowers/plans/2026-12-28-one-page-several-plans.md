@@ -55,7 +55,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Light or dark & built-in themes | `Light`, `Dark`, `Match this Mac` · Theme tiles | 1b (17) | In sight |
 | Saved looks, colors, fonts, icons | `Colors` · `Fonts` · `Icons` · `Save this look...` · `Copy this look` / `Paste a look` | 4 (6, 7b, 8a, 8c), 9h (14) | In sight |
 | Text size & list density | `Text size` · `Row height` (`Roomy`, `Tight`) | 1b (17) | In sight |
-| Menu bar titles | `Show in the menu bar` (count only / active issue / off) | 4 (15) | Under "More options" |
+| Menu bar titles | “Show in the menu bar” switches the entire item on or off. Beside the icon choose “How many wait for you” (first setting), “The issue in work” (the unfinished issue most recently changed by an agent across all windows, icon alone if none) or “Nothing” (icon alone). | 4 (15) | Under "More options" |
 
 #### 1.3 Notices
 
@@ -250,7 +250,7 @@ The page gets the longer name with the first task that puts something else on it
 | Hooks card (my pick) | `Hooks`: `3 of 6 programs send signs` · `Manage hooks...` (opens full `Hooks` page with `Add hooks...` / `Take away`) | 1b (16), More AI programs (3) | In sight |
 | Quiet hours (agents only) | `Quiet hours` (`Off` / `On`, `From [11:00 PM] to [7:00 AM]`, `All accounts` / `Only some` / a goal, which is added at its yes) | More AI programs (3) | Under "More options" |
 | Moving between accounts | `When an account is nearly used up`: `Suggest it, and wait for my yes` / `Move them by itself` (company rule only if picked) | 5 (8), More AI programs (3) | Under "More options" |
-| Conversations (how long kept) | `Conversations`: `Keep conversations` (`For good` / `90 days` / `30 days` / `Only while open`) + per-account native retention (links to `Preferences > Where work is saved` for where copies live) | 12 (9c), Where work is saved (11e) | Under "More options" |
+| Chats (how long kept) | `Chats`: `Keep chats` (`For good` / `90 days` / `30 days` / `Only while open`) + per-account native retention (links to `Preferences > Where work is saved` for where copies live) | 12 (9c), Where work is saved (11e) | Under "More options" |
 | Per-account extra options | `Also for other things` (auto sign-in), `Sign-in tries` (count / `No limit`), `Claude Code's messages between sessions` | More AI programs (3b), 12b (12) | Under "More options" |
 
 #### 2.6 API keys
@@ -298,7 +298,7 @@ The page gets the longer name with the first task that puts something else on it
 
 ## 3. Team settings
 
-**What was in conflict:** Design 2.7, 6c and 6d added a fourth proof level (`Nobody`) to `TeamProof`, whereas Stage 1b and Stage 3 had three levels (`Checks`, `Another agent`, `You`). Stage 3 said "Nonlinear never merges" on `MergeWho`, while Stage 6 added automatic merging in goals and Stage 9c added a manual Merge button and its own list for reviews. That list is part of `Rules` now: the lines for the kind of work `Adversarial review`.
+**What was in conflict:** Design 2.7, 6c and 6d added a fourth proof level (`Nobody`) to `TeamProof`, whereas Stage 1b and Stage 3 had three levels (`Checks`, `Another agent`, `You`). Stage 3 said "Nonlinear never merges" on `MergeWho`, while Stage 6 added automatic merging in goals and Stage 9c added a manual Merge button and its own list for reviews. That list is part of `Rules` now: the lines for the kind of work `Review`.
 
 **How it is now:** Team settings keeps its tabs (`General`, `Statuses`, `Labels`, `Proof`, `GitHub`, plus `Own fields` in 4, `Automations` in 9a, `People` in 9f). `Proof` keeps **three levels**; **Checks** counts GitHub checks once a repository is linked; **Who checks an agent's work** stands beside them. On `GitHub`, Nonlinear never merges by itself outside a goal; in a goal it merges only where turned on at **A repository's page**.
 
@@ -315,7 +315,8 @@ The page gets the longer name with the first task that puts something else on it
 | Statuses | Ordered statuses | List of statuses (rename, hide, add, reorder; grouped by Backlog / Open / Active / Review / Done / Cancelled) | 1b (13) | In sight |
 | Labels | Label groups & labels | Label groups (`Pick one only` switch), labels, color, `Join two labels...`, trash · What each is for, how often it is used, `Retire`, `Agents may make labels` (9h) | 1b (13), 9h (2) | In sight |
 | Proof | Three proof levels | `Checks` (`Checks are enough`, counts GitHub's own checks once a repository is linked) · `Another agent` · `You` (`I want to see it` label always uses `You`) | 1b (13), 3 (2) | In sight (rights) |
-| Proof | Who checks an agent's work | For finished issues and for pull requests: `Another kind of model` (at first; any other agent, if none is on shift) · `Any other agent` · `Only me` · `Nobody` (shows: `"Done" then only means that an agent said so.`) · `Something else for pull requests` (9c) · another choice for a type of work | 1b (20), 9c (6b) | In sight (rights) |
+| Proof | Who checks an agent's work | For finished issues and for pull requests: `Another kind of model` (at first; any other agent, if none is on shift) · `Any other agent` · `Only me` · `Nobody` (shows: `"Done" then only means that an agent said so.`) · another choice for a type of work | 1b (20), 9c (6b) | In sight (rights) |
+| Proof | Review before pull requests | On or off · `Number of reviews` (1, 2, 3, Custom…) · `Reviewers` in order · `Skip the AI that wrote it` · `Add reviewer…`. Projects can differ. A way sets only the number of reviews. | 1b (20), 6d (49) | In sight. Size and document filters under "More options" |
 | Proof | Before a card moves | One part with two lines: `Required before moving` (`needs_first`), with `Don't start without "Done means"`, and `Branch checks` (what a merge into a branch does to its issue) · `Open parts of an issue that you accept` (`Ask me` / `Leave them open` / `Cancel them` / `Mark them done`, 9h) · `Ask me first` (`Only when I press` / each issue without "Done means" / `Never`, 9i) | 9b (3, 4, 6), 9h (29), 9i (9) | Under "More options" |
 | GitHub | Linked repositories | List of repositories (clicking one opens **A repository's page**) · `Link a repository...` | 1b (13), 3 (9) | In sight |
 | GitHub | Status moves on pull request | `When a pull request opens / is ready / is merged, move the issue to...` | 3 (4) | In sight |
@@ -351,7 +352,7 @@ The page gets the longer name with the first task that puts something else on it
 | Where work is saved | Project place | `Files that agents make`: `This Mac` (or chosen place) | Where work is saved (11e) | In sight |
 | Where work is saved | Per-kind places | `Files`, `Documents`, `Attachments`, `Conversations`, `Also a copy in...` | Where work is saved (11e) | Under "More options" |
 | How it gets there | Project carrier | `For this project`: `As everywhere` / choose another carrier | Where it runs (8) | In sight once a carrier is set |
-| Share… | Your agents, and other people | One window, the same as in the project's head: `Your agents` (`Can't see it` / `Can read it` / `Can write`, at first) · `Other people`, one quiet line while sharing with people is off, then `Who can see this` (`Only me` at first) · `Share this project with...` · `Not this one` · `Conversations, too` · `Looks after this project, too` · `Questions and checks go to` · `Facts go along` · `Its rules go along` | 7 (9b), 9f (7d, 7f, 7g, 11b, 11c) | In sight (rights) |
+| Share… | Your agents, and other people | One window, the same as in the project's head: `Your agents` (`Can't see it` / `Can read` / `Can write`, at first) · `Other people`, one quiet line while sharing with people is off, then `Who can see this` (`Only me` at first) · `Share this project with...` · `Not this one` · `Chats, too` · `Looks after this project, too` · `Questions and checks go to` · `Facts go along` · `Its rules go along` | 7 (9b), 9f (7d, 7f, 7g, 11b, 11c) | In sight (rights) |
 | Trash | Put in trash | `Put this project in the trash...` | 1b (13) | In sight (at bottom) |
 
 ---
@@ -444,7 +445,7 @@ The page gets the longer name with the first task that puts something else on it
 | Top bar | Actions | `Inbox` · `What happened. Nothing here waits for an answer.` · `Mark all as read` | 1b (12) | In sight |
 | 1. While you were away | May need a look | Top section (not a separate page; moves down once seen): stuck, sent back, needs somebody, `This is unusual` spend (API keys), merged with failed checks / `Was that you?` (3), `WentInCircles` (5), automation/rule switched off (9b), `HeldBack` secret (9f), urgent Triage (9a), `NoteLost` (8), target near/missed (9b), `PageDue` (7) | 1b (12), 2 (11), 3 (4), 5 (3), 7 (5), 8 (4), 9a (5), 9b (2, 8), 9f (7c), API keys (6) | In sight |
 | 1. While you were away | Went well | Collapsed count or short lines: finished issues, merged PRs, finished goal one-liner (6), `Rule got stronger` with `Undo` (6d), auto-removed worktree with `Bring it back` (3), first auto sign-in news (More AI), plan-to-API switch (API keys), tool change news (Tools), `NoteAnswered` (8), `N people asked for this` (9d) | 1b (12), 2 (11), 3 (7), 6 (14), 6d (51), 8 (4), 9d (9), API keys (8), More AI programs (3b), Tools and skills (B) | In sight (quiet summary) |
-| 2. What matters / The rest | Filter switch & older news | Two-way filter (`What matters` / `The rest`; any kind can be moved between them) · a filter `Suggested`, for all that agents suggest at issues, pages and rules (9a 7, 9i 9 and 22, 6d 54) · `Before that`: comments, `@you` in rooms (`NamedYou`, 5), snoozed issue woke early (4), daily Triage summary & cycle end (9a), reports (9b), cloud agent stay (10), Linear changes for a week (3), mail waiting >30 days (2), shared-home news (9f), an issue in a view that you follow, reminders (9h) | 1b (12), 2 (11), 3 (11), 4 (3), 5 (3), 9a (5, 15), 9b (13), 9f (10d), 9h (12, 13), 10 (9) | In sight (`Move kind to What matters / The rest` in item menu) |
+| 2. What matters / The rest | Filter switch & older news | Two-way filter (`What matters` / `The rest`; any kind can be moved between them) · a filter `Suggested`, for all that agents suggest at issues, pages and rules (9a 7, 9i 9 and 22b, 6d 54) · `Before that`: comments, `@you` in rooms (`NamedYou`, 5), snoozed issue woke early (4), daily Triage summary & cycle end (9a), reports (9b), cloud agent stay (10), Linear changes for a week (3), mail waiting >30 days (2), shared-home news (9f), an issue in a view that you follow, reminders (9h) | 1b (12), 2 (11), 3 (11), 4 (3), 5 (3), 9a (5, 15), 9b (13), 9f (10d), 9h (12, 13), 10 (9) | In sight (`Move kind to What matters / The rest` in item menu) |
 
 ---
 
@@ -514,7 +515,7 @@ The page gets the longer name with the first task that puts something else on it
 
 ## 11. The sidebar and the menu bar icon *(13 plans)*
 
-**What was in conflict:** Thirteen plans each wanted an entry in the left sidebar (`Chats`, `Rooms`, `Files`, `Requests`, `Connections`, `People`, `Who can get in`, `Triage`, `Cycles`, `Roadmap`, `Favorites`, `Own views`, `Practice`, live API spend). Adding them all at the top level would turn a calm Linear-style sidebar into a long scroll list.
+**What was in conflict:** Thirteen plans each wanted an entry in the left sidebar (`Chats`, `Rooms`, `Files`, `Requests`, `Connections`, `People`, `Who can get in`, `Triage`, `Cycles`, `Roadmap`, `Pinned`, `Own views`, `Practice`, live API spend). Adding them all at the top level would turn a calm Linear-style sidebar into a long scroll list.
 
 **How it is now:** Keep a strict top-to-bottom structure of five compact bands. `Triage`, `Cycles` and `Roadmap` stand right under `All issues`, one line each for all teams, and only where a team has them on *(decided with the pictures of planning on 2026-12-29; before, they sat inside their team)*. Security, sharing and connections stay inside `Preferences` (`People`, `Who can see what`) rather than adding extra sidebar items.
 
@@ -524,10 +525,10 @@ The page gets the longer name with the first task that puts something else on it
 |---|---|---|---|---|
 | 1. Top bar | Workspace / copy switcher & search | Workspace name (or `Practice` / shared home switcher, 1c, 9f) · `Find` (`⌘K`) · `New issue` | 1b (9), 1c (7), 9f (10c), Finding things (7) | In sight |
 | 2. Personal & news | Core daily places | `Waiting on you` (count) · `Inbox` (unread dot) · `My issues` · `Chats` (unread badge, 12a) · `Rooms` (unread dot, 5) | 1b (9), 5 (11), 12a (6) | In sight |
-| 3. Favorites & views | Pinned shortcuts | `Favorites` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
+| 3. Pinned & views | Pinned shortcuts | `Pinned` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
 | 4. Work | Teams, projects & workspace areas | `All issues`, and under it `Triage` (with the number that waits), `Cycles` and `Roadmap`, each only where it is on (9a) · Teams · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) · last a group `Add-ons`, only if one of yours has a page (14) | 1b (9), 6 (22), 7 (9), 9a (7, 17), 9d (7), 14 (2) | In sight (only active sections shown) |
 | 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Trash` · `Preferences`. The trash stands right above Preferences, without a number *(the owner on 2026-12-28: "Let's actually put the trash in the sidebar"; until then it was kept out)*. It still opens from the menu of `All issues` and from `⌘K`, too | 1b (9), 5 (13), API keys (9) | In sight (money) |
-| Menu bar icon | Status & quick controls | Count of waiting items (or active issue title, 4) · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `I'm away` (9i) · `Quit` | 1b (18), 4 (15, 16), 6 (22), 9i (26) | In sight |
+| Menu bar icon | Status & quick controls | Icon and title as chosen in Appearance above · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `I'm away` (9i) · `Quit` | 1b (18), 4 (15, 16), 6 (22), 9i (26) | In sight |
 
 ---
 
@@ -555,13 +556,13 @@ The page gets the longer name with the first task that puts something else on it
 **What was in conflict:** Stage 1b had 3 project tabs (`Board`, `List`, `Settings`). Later stages added `Calendar`, `Table`, `Timeline`, `Map` (4), `Room` and `Shared brain` (5), `Plan` (6), `Pages` and `Folders` (7), `Canvases` (8), `Updates` and `Milestones` (9a), `Hill chart` and `Reports` (9b), and `At work` / `Code` (11). Putting twelve tabs across a project header overflows just like Preferences. Also, `Plan > Permissions` (`LeadMay`) put `"Agents that start agents of their own"` and `"Anything that costs money beyond your plans"` under `Never`, contradicting Pre-Decision 5 and `API keys`.
 
 **How it is now:**
-- **Project header tabs (my pick):** Keep the **view picker** (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, plus saved views) as **one `Issues` tab with a view switcher** (as Linear does), leaving at most **six** top-level project tabs: **`Issues`**, **`Plan`** (6: Goal, Lead chat, Log, Permissions, plus 9a: `Overview` is its first view, then Goal and Updates & 9b Hill/Reports), **`Room`** (5: Project room & Shared brain), **`Pages`** (7: Docs, Folders & 8 Canvases), **`At work`** (11: live agents coding), and **`Settings`** (1b). That keeps the project header to six short tabs even when every stage is built.
+- **Project header tabs.** Follow `web/src/screens/project/top.tsx`. The six tabs are `Issues`, `Plan`, `Room`, `Canvases`, `Shared brain` and `Pages`. Switch issue views within Issues. Plan holds the overview, goal, lead chat, log, permissions, updates and reports. Open Settings from the project name.
 - **`Plan > Permissions` (`LeadMay`):** Remove `"Agents that start agents of their own"` and `"Anything that costs money beyond your plans"` from `Never`; replace them with live read-only status rows that link to **`Crew and accounts > Who does what`** (Pre-Decision 5) and **`Project settings > Runs on`** / **`API keys`**, plus **`A repository's page`** for goal merging (Pre-Decision 4).
 
 | Area | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
 | Header | Breadcrumb, title & right actions | Project mark & name · `Share…`, with what holds in words beside it (7, 9f) · Live presence faces (9g) · `Ask about this` (6a) · `New issue` | 1b (10), 6a (5), 9f (11e), 9g (5) | In sight |
-| Header | Six project tabs (my pick) | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Pages` (7, 8) · `At work` (11) · `Settings` (1b) | 1b (10), 4 (10, 11, 12, 13), 5 (11), 6 (22), 7 (9), 8 (7), 9a (11), 9b (14, 18), 11 (7) | In sight (tabs appear as stages land) |
+| Header | Six project tabs | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Canvases` (8) · `Shared brain` (5) · `Pages` (7) | 1b (10), 4 (10, 11, 12, 13), 5 (11), 6 (22), 7 (9), 8 (7), 9a (11), 9b (14, 18) | In sight (tabs appear as stages land) |
 | Plan > Permissions | What the lead may do on its own | `Plan pieces`, `Assign to crew`, `Ask questions`, `Start work` (follows `Project settings > Agents here`) | 6 (22) | In sight (rights) |
 | Plan > Permissions | Links to single-home rules | `Merging in goals`: shows per-repo status · `Change per repository...` · `Helpers of agents`: shows status · `Change under Who does what...` · `API keys and spending`: shows project setting · `Change under Project settings...` | 6 (19), 6c (41), API keys (8) | In sight (rights and money) |
 | Plan > Permissions | Asks you, unless you chose otherwise | `Force-pushing on GitHub`, `Changing security or key limits` (each shows what holds now, with a link to where you change it: `Rules > What protects you`, `What agents may change`, `API keys`) | 6 (22), 6d (45) | In sight (rights) |

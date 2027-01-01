@@ -68,7 +68,8 @@ export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | u
       !drafts.some(({ name, text }) => /^become [mc]\d+$/.test(name) && text.trim() !== '')) return true
   // Somebody chose a place for a note and wrote nothing.
   if (drafts.some((one) => ['note', 'code note'].includes(formOf(one) ?? '')) && !drafts.some(({ name, text }) => (name === 'note' || name === 'code note') && text.trim() !== '')) return true
-  if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
+  if (idOfNew(about) === undefined) return drafts.every(({ name, text, from }) =>
+    text.trim() === '' && (from.trim() === '' || (name === 'words' && /^chat-\d+$/.test(about))))
   if (id === creating || id in unsure) return true
   return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
 }

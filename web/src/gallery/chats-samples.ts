@@ -118,7 +118,7 @@ const chat = (
 ): Sample => {
   const { place, name: called } = models.find((one) => one.id === of) ?? { place: mac(99), name: 'A model that has gone' }
   return {
-    page: { chat: { id, name, place, model: called, used_at: now - used, state, found: null }, tuning, instructions: '', said: all, more: isMore, limit: reading },
+    page: { chat: { id, name, place, model: called, used_at: now - used, state, found: null, has_open_ask: false }, tuning, instructions: '', said: all, more: isMore, limit: reading },
     ...rest,
   }
 }
@@ -202,6 +202,12 @@ export const samples: Readonly<Record<string, Sample>> = {
       { key: 'c', name: 'plan.pdf', size: 31_000_000, isPicture: false, state: { refused: 'It is larger than 25 MB.' } },
     ],
   }),
+  basics: chat(101, 'Chat basics', 5, [
+    you('What did we try yesterday?', { at: now - 2 * DAY - 80_000 }),
+    it(code, { at: now - 2 * DAY - 80_000 }),
+    you('Earlier words. '.repeat(1600) + 'Needle in a long message.', { at: now - 80_000 }),
+    it('Here is what worked.', { at: now - 80_000 }),
+  ]),
 }
 
 export const picture =

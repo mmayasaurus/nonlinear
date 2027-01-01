@@ -124,34 +124,59 @@ def Chats(small=False):
     return page("Chats", p, sidebar(p, "chats", chats=1) + main(tabs(p, ("merino", "second", "wool"), "merino") + panes(merino(p), second(p), wool(p))))
 
 # ------------------------------------------------ A new chat: which model
-def model(p, name, note="", on=False, c="--mut", kind="cloud", button=""):
+def model(p, name, note="", on=False, c="--mut", kind="cloud", button="", context=False):
     m = p.ic(kind, 17, "color: var(--acc)" if kind == "mac" else MUT)
-    look = "background: var(--sel); --ko: var(--sel)" if on else "background: none"
-    return f'<div role="option"{" id=\"model-now\"" if on else ""} aria-selected="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 10px; min-height: 34px; box-sizing: border-box; padding: 3px 10px; border-radius: 7px; {look}">{m}<span style="flex: 1; min-width: 0; font-weight: {600 if on else 500}">{name}</span><span style="{SMALL}; color: var({c}); font-weight: {400 if c == "--mut" else 600}">{note}</span>{button}</div>'
+    look = "background: var(--sel); --ko: var(--sel)" if on or context else "background: none"
+    menu = ' aria-haspopup="menu" aria-expanded="true"' if context else ""
+    return f'<div role="option"{menu}{" id=\"model-now\"" if on else ""} aria-selected="{"true" if on else "false"}" style="display: flex; align-items: center; gap: 10px; min-height: 34px; box-sizing: border-box; padding: 3px 10px; border-radius: 7px; {look}">{m}<span style="flex: 1; min-width: 0; font-weight: {600 if on else 500}">{name}</span><span style="{SMALL}; color: var({c}); font-weight: {400 if c == "--mut" else 600}">{note}</span>{button}</div>'
 def group(p, name, right, *rows):
     return f'<div role="group" aria-label="{name}"><div style="display: flex; align-items: center; min-height: 28px; padding: 0 10px; {SMALL}; {MUT}"><span style="flex: 1; font-weight: 600">{name}</span>{right}</div>{"".join(rows)}</div>'
 def ring(on): return f'<span aria-hidden="true" style="flex: none; box-sizing: border-box; width: 17px; height: 17px; margin-top: 1px; border-radius: 9px; border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}"></span>'
 def purpose(on, name, text, more=""):
     return f'<div style="padding: 11px 12px; border: 1px solid var({"--acc" if on else "--line"}); border-radius: 9px; {"background: var(--soft); --ko: var(--soft)" if on else ""}"><div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; gap: 10px">{ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-weight: 700">{name}</span><br><span style="{SMALL}; {"" if on else MUT}">{text}</span></span></div>{f"<div style=\"margin-left: 27px\">{more}</div>" if more else ""}</div>'
 def picked(p, t, lead=""): return f'<button aria-haspopup="listbox" style="{SEC}; width: 100%; box-sizing: border-box; height: 34px; margin-top: 5px; font-weight: 500">{lead}<span style="flex: 1; min-width: 0; text-align: left">{t}</span>{DOWN(p, 12)}</button>'
-def newchat(p, work=False, small=False):
+def newchat(p, work=False, small=False, context=False):
     """`work`: a model of this Mac that is to work in a project, so somebody has to look after it."""
-    account = lambda t, used: f'<button aria-haspopup="menu" style="display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 5px; border: 0; border-radius: 6px; background: none; {SMALL}">{t}{DOWN(p, 10)}</button><span style="padding-left: 4px">{used}</span>'
-    here = group(p, "On this Mac", f"<span>Costs nothing</span>", model(p, "Gemma 27B", "Running", on=work, kind="mac"), model(p, "Qwen 80B", "Needs most of the memory", kind="mac"))
-    lists = [group(p, "Claude", account("Account 1", "38% of the week used"), model(p, "Fable 5.2"), model(p, "Opus 5.6", "Used last", on=not work), model(p, "Sonnet 5.6"), model(p, "Haiku 5.5")),
-             group(p, "Codex", "<span>12% of the week used</span>", model(p, "GPT-6.3-Astra"), model(p, "GPT-6.2-Sol")), here,
+    import openrouter as prices
+    plan = prices.formatModelPrice("plan")
+    account = lambda t, used: f'<button aria-haspopup="menu" aria-expanded="false" style="display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 5px; border: 0; border-radius: 6px; background: none; {SMALL}">{t}{DOWN(p, 10)}</button><span style="padding-left: 4px">{used}</span>'
+    here = group(p, "On this Mac", "<span>Free</span>", model(p, "Gemma 27B", "Running", on=work, kind="mac"), model(p, "Qwen 80B", "Needs most of the memory", kind="mac"))
+    lists = [group(p, "Claude", account("Account 1", "38% of the week used"), model(p, "Fable 5.2", plan), model(p, "Opus 5.6", plan, on=not work), model(p, "Sonnet 5.6", plan), model(p, "Haiku 5.5", plan)),
+             group(p, "Codex", "<span>12% of the week used</span>", model(p, "GPT-6.3-Astra", plan), model(p, "GPT-6.2-Sol", plan)), here,
              group(p, "Gemini, in Antigravity", f'<span style="color: var(--prog); font-weight: 600">Not signed in</span><button style="{LINK}; margin-left: 9px">Sign in…</button>')]
-    if small: lists = [lists[0], here]
+    router = prices.picker_group(p, context)
+    lists.insert(2, router)
+    if small: lists = [lists[0], router, here]
     find = f'<div style="display: flex; align-items: center; gap: 11px; min-height: 52px; box-sizing: border-box; padding: 0 18px; border-bottom: 1px solid var(--line); font-size: 16px">{p.ic("search", 18, MUT)}<span role="combobox" aria-label="Which model?" aria-expanded="true" aria-controls="models" aria-activedescendant="model-now" tabindex="0" style="flex: 1">{CARET}<span style="{MUT}">Which model?</span></span>{kbd("esc")}</div>'
-    left = f'<div role="listbox" id="models" aria-label="Models" style="flex: 1; min-width: 0; padding: 9px 10px 12px; display: flex; flex-direction: column; gap: 9px">{"".join(lists)}</div>'
+    left = f'<div role="listbox" id="models" tabindex="0" aria-label="Models" style="flex: 1; min-width: 0; overflow: auto; max-height: 548px; padding: 9px 10px 12px; display: flex; flex-direction: column; gap: 9px">{"".join(lists)}</div>'
+    details = prices.price_detail(prices.FEATURED) if context else ""
+    menu = (f'<div role="menu" aria-label="GPT-6.3-Astra on OpenRouter" style="{POP}; position: absolute; '
+            f'left: 256px; top: 503px; z-index: 5; padding: 12px 16px">{prices.more_link(prices.FEATURED[0], menu=True)}</div>'
+            if context else "")
+    left = (f'<div style="display: flex; flex-direction: column; flex: 1; min-width: 0">'
+            f'<div style="padding: 10px 20px 0">{prices.price_head()}</div>{left}{details}</div>')
     project = f'<span style="display: block; margin-top: 9px"><span style="{SMALL}; font-weight: 600">Project</span>{picked(p, "Claims and status", wave("--prog", 15))}</span><span style="display: block; margin-top: 9px"><span style="{SMALL}; font-weight: 600">Looks after it</span>{picked(p, f'Merino <span style="{MUT}">Claude</span>', p.av("Merino", 20))}</span>'
+    project = project.replace('aria-haspopup="listbox"', 'aria-haspopup="listbox" aria-expanded="false"')
     talk = purpose(not work, "Just talk", "It answers. It can’t open files or run anything.")
     job = purpose(work, "Work in a project", "It reads and changes files there, and asks before it runs something." if not work else "A model of this Mac never works alone. Merino gives it its work and checks it.", project if work else "")
-    right = f'<div style="flex: 0 0 {258 if small else 292}px; box-sizing: border-box; padding: 14px 16px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px"><h2 style="margin: 0 0 1px; font-size: 14px; font-weight: 700">What for?</h2><div role="radiogroup" aria-label="What for?" style="display: flex; flex-direction: column; gap: 8px">{talk}{job}</div><span style="flex: 1"></span><button aria-haspopup="dialog" style="display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: none; text-align: left">{p.ic("display", 16, MUT)}<span style="flex: 1; font-weight: 500">{"Imaginative" if work else "High effort"}</span>{DOWN(p, 12)}</button><div style="display: flex; flex-direction: column; gap: 7px"><button style="{PRIM}; justify-content: center; height: 36px">Start {"Gemma 27B" if work else "Opus 5.6"}</button><span style="display: flex; align-items: center; justify-content: center; gap: 6px; {SMALL}; {MUT}">{kbd("⏎")} beside the others, {kbd("⇧", "⏎")} as a tab</span></div></div>'
-    return veil(dialog("New chat", 700 if small else 780, find + f'<div style="display: flex">{left}{right}</div>'), 60 if small else 96)
-def ChatNew(work=False):
+    right = f'<div style="flex: 0 0 {258 if small else 292}px; box-sizing: border-box; padding: 14px 16px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px"><h2 style="margin: 0 0 1px; font-size: 14px; font-weight: 700">What for?</h2><div role="radiogroup" aria-label="What for?" style="display: flex; flex-direction: column; gap: 8px">{talk}{job}</div><span style="flex: 1"></span><button aria-haspopup="dialog" aria-expanded="false" style="display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: none; text-align: left">{p.ic("display", 16, MUT)}<span style="flex: 1; font-weight: 500">{"Imaginative" if work else "High effort"}</span>{DOWN(p, 12)}</button><div style="display: flex; flex-direction: column; gap: 7px"><button style="{PRIM}; justify-content: center; height: 36px">Start {"Gemma 27B" if work else "Opus 5.6"}</button><span style="display: flex; align-items: center; justify-content: center; gap: 6px; {SMALL}; {MUT}">{kbd("⏎")} beside the others, {kbd("⇧", "⏎")} as a tab</span></div></div>'
+    box = dialog("New chat", 700 if small else 826, find + f'<div style="display: flex">{left}{right}</div>{menu}')
+    return veil(box.replace('style="', 'style="position: relative; ', 1), 60 if small else 76)
+
+
+def picker_window(p, title, over):
+    from chat_messages import window
+    opened = [(mark(p, key), CHATS[key][1], key == "merino") for key in FIVE]
+    body = panes(merino(p), second(p), wool(p))
+    body = body.replace('aria-haspopup="menu" title="Another model"', 'aria-haspopup="menu" aria-expanded="false" title="Another model"')
+    return window(p, title, body, over=over, opened=opened)
+
+
+def ChatNew(work=False, context=False):
+    from openrouter import priced_page
     p = Page()
-    return page("A new chat", p, sidebar(p, "chats", chats=1) + main(tabs(p, ("merino", "second", "wool"), "merino") + panes(merino(p), second(p), wool(p))) + newchat(p, work))
+    return priced_page(picker_window(p, "A new chat", newchat(p, work, context=context)))
+
 
 # ------------------------------------------------ Tuning: what this one model has to set
 def effort(p, name, at, steps, says_):
