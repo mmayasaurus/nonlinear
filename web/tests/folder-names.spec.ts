@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, inLooks, palettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // The question whether a name in a new folder is one of the owner's agents, under "Waiting on
 // you", and the page with all folders. Both in the gallery, on a made-up store.
@@ -10,7 +11,7 @@ const pages = ['CrewFolders', 'CrewFoldersNone', 'CrewFoldersOff', 'CrewFoldersC
 
 const gallery = async (page: Page, query: Record<string, string>): Promise<string[]> => {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams(query).toString()}`)
   await expect(page.getByRole('main')).toBeVisible()

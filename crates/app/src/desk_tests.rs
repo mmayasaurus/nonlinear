@@ -24,6 +24,8 @@ struct Noted {
     chosen: Option<PathBuf>,
     /// What the owner presses in a dialog of the Mac.
     answers: Mutex<Option<Answer>>,
+    /// What Terminal was given.
+    ran: Mutex<Vec<PathBuf>>,
 }
 
 impl Noted {
@@ -62,6 +64,7 @@ impl Outside for Noted {
         let text = fs::read_to_string(program).unwrap();
         let name = program.file_name().unwrap().to_str().unwrap();
         self.note(format!("terminal {name} {mode:o}\n{text}"));
+        self.ran.lock().unwrap().push(program.to_owned());
         Ok(())
     }
     fn choose_folder(&self, why: &str) -> Option<PathBuf> {
@@ -148,7 +151,6 @@ fn bench(everyday: bool, chosen: Option<&str>) -> Bench {
         front: Arc::clone(&noted) as Arc<dyn Front>,
         everyday,
         data: dir.path().join("data"),
-        programs: Mutex::default(),
     };
     Bench {
         dir,
@@ -253,6 +255,10 @@ fn signing_in_runs_only_fixed_commands() {
         let did = b.did();
         let (first, text) = did[0].split_once('\n').unwrap();
         assert_eq!(first, format!("terminal Sign in to {name}.command 700"));
+        // Agents may write into the Mac's temporary folder, and this is run outside of their sandbox.
+        let ran = b.noted.ran.lock().unwrap()[0].clone();
+        let closed = b.mac.data.join("scratch");
+        assert!(ran.starts_with(closed), "{}", ran.display());
         assert!(
             text.starts_with(if to == SignInTo::GitHub {
                 "#!/bin/sh\n"
@@ -282,6 +288,11 @@ fn signing_in_runs_only_fixed_commands() {
         assert!(text.contains(path), "{text}");
         assert!(!text.replacen(path, "", 1).contains(['`', '$']), "{text}");
     }
+    // If nothing can be written there, it says so and runs nothing from elsewhere.
+    let b = bench(true, None);
+    fs::write(b.mac.data.join("scratch"), "in the way").unwrap();
+    let why = b.mac.sign_in(SignInTo::GitHub, None).unwrap_err();
+    assert!(why.contains("data folder") && b.did().is_empty(), "{why}");
 }
 
 #[test]

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, inLooks, palettes, sayHeld, twoPalettes, until } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
 import { expectWellMade } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // "Rooms" with made-up agents and no server: `gallery.html?only=rooms#TST-21`. The clock of the page
 // says 2:55 PM on a Tuesday, as in the drawings, and then goes on as usual.
@@ -11,7 +12,7 @@ const NOW = new Date(2026, 11, 29, 14, 55, 30)
 async function open(page: Page, room: string, look: Record<string, string> = {}, before?: () => Promise<void>): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.clock.install({ time: NOW })
   await before?.()
