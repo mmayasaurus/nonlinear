@@ -504,6 +504,13 @@ fn llama_starts_only_with_the_picked_file_and_the_mac_says_yes_to_leaving_the_bo
         .ask(json!({"mac_add":{"picked":pick["picked"]}}))
         .as_i64()
         .unwrap();
+    let picture = b.home.path().join("picture.gguf");
+    fs::write(&picture, [1; 120]).unwrap();
+    b.mac(None, Some(picture.clone()), false);
+    let extra = b.ask(json!({"mac_pick":{"engine":engine, "what":"file"}}));
+    b.ask(json!({"mac_change":{"model":model, "change":{"projector":extra["picked"]}}}));
+    assert_eq!(b.model(model)["projector"], "picture.gguf");
+    assert_eq!(b.model(model)["size"], 720);
     let start = json!({"outside":true});
     b.mac(None, None, false);
     b.set_start(model, start.clone()).refused(400);
@@ -512,6 +519,7 @@ fn llama_starts_only_with_the_picked_file_and_the_mac_says_yes_to_leaving_the_bo
     b.set_start(model, start).ok();
     b.start(model);
     assert_eq!(b.played.after("--model"), file.to_str().unwrap());
+    assert_eq!(b.played.after("--mmproj"), picture.to_str().unwrap());
     assert!(b.played.after("--host").ends_with(".sock"));
     assert!(b.played.read("env").contains("LLAMA_API_KEY="));
     let chat = b.chat(model);

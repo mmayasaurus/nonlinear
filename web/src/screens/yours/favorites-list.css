@@ -116,6 +116,25 @@
     left: 3px;
   }
 
+  /* The pointer already moves the whole heading. The keys take its grip. */
+  .section-move {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+
+    [data-key] {
+      display: flex;
+      flex: 1;
+      align-items: center;
+    }
+    [data-focus-visible] .favorite-grip {
+      background: var(--card);
+      opacity: 1;
+    }
+  }
+
   /* Where it goes, between two lines. */
   .favorite-between[data-drop-target] {
     height: 2px;
@@ -123,7 +142,8 @@
     border-radius: 1px;
     background: var(--acc);
   }
-  .favorite-into {
+  .favorite-into,
+  [data-side-drop][data-into]::after {
     position: absolute;
     z-index: 3;
     top: calc(100% + 8px);
@@ -184,5 +204,69 @@
   }
   .on-shift-all {
     padding: 10px;
+  }
+}
+
+@layer screens {
+  .side-label-line[data-actions] {
+    /* A heading with a button of its own always keeps the room, so that nothing moves under the pointer. */
+    &:is(:hover, :focus-within, :has(> .icon-button, .row-actions[data-open])) {
+      padding-right: 30px;
+    }
+    @media (hover: none) {
+      padding-right: 30px;
+    }
+
+    .side-label {
+      min-width: 0;
+    }
+    /* In line with the button beside it, and clear of the first entry below. */
+    > .row-actions {
+      top: -4px;
+    }
+    .side-label > .button {
+      min-width: 0;
+      color: inherit;
+      font: inherit;
+    }
+    .side-label > .button > :first-child,
+    .side-list-link {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  [data-side-drop] {
+    position: relative;
+
+    &::before {
+      content: '';
+      position: absolute;
+      z-index: 2;
+      inset: -1px 6px auto;
+      height: 2px;
+      border-radius: 1px;
+      background: var(--acc);
+      pointer-events: none;
+    }
+    &[data-side-drop='after']::before {
+      top: auto;
+      bottom: -1px;
+    }
+    &[data-side-drop='on']::before {
+      inset: 0;
+      height: auto;
+      border: 2px solid var(--acc);
+      border-radius: 7px;
+      background: transparent;
+    }
+    &[data-into]::after {
+      content: attr(data-into);
+      max-width: calc(100% - 30px);
+      left: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 }

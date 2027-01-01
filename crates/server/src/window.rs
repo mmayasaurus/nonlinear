@@ -221,6 +221,39 @@ pub(crate) async fn answer(
             let desk = window.desk.clone();
             blocking(move || crate::practice::answer(&app, &desk, op)).await?
         }
+        WindowOp::Chats(ChatOp::BringLook { words, more }) => {
+            use crate::bring::{self, Source};
+            if let Some((batch, from)) = more {
+                return at_the_store(app, move |app| bring::more(app, &batch, from)).await;
+            }
+            takes_its_time(link);
+            let source = if let Some(words) = words {
+                Source::Paste(words)
+            } else {
+                let turn = app.busy.with_dialog("choose conversations")?;
+                let path: Value = ask(&app, window, turn, nothing_first, |desk, ()| {
+                    Ok(json!(desk.pick_file("Choose a conversation export or a text file.")))
+                }).await?;
+                let Some(path) = path.as_str() else { return Ok(Value::Null); };
+                Source::File(PathBuf::from(path))
+            };
+            let first = at_the_store(Arc::clone(&app), move |app| bring::look(app, source, None)).await?;
+            match first {
+                bring::Look::Done(value) => Ok(value),
+                bring::Look::Large(source, size) => {
+                    let turn = app.busy.with_dialog("preview a large export")?;
+                    let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                        let mb = size.div_ceil(1_000_000);
+                        Ok(desk.yes(&format!("This file contains about {mb} MB of text when opened. Reading it can take a lot of memory. Preview it anyway?"), "Preview"))
+                    }).await?;
+                    if !yes { return Err(own_calls::no_yes()); }
+                    match at_the_store(app, move |app| bring::look(app, source, Some(size))).await? {
+                        bring::Look::Done(value) => Ok(value),
+                        bring::Look::Large(..) => Err(Refusal::invalid("The file changed. Choose it again.")),
+                    }
+                }
+            }
+        }
         WindowOp::Chats(ChatOp::MacUnload { model }) => {
             takes_its_time(link);
             if !matches!(window.copy, nonlinear_wire::CopyKind::Everyday | nonlinear_wire::CopyKind::Test) {

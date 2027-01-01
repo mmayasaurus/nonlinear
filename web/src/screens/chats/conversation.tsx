@@ -150,8 +150,8 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
       if (!area.contains(event.target) && !event.target.matches('main, body')) return
       if (event.target.closest(`${WRITING}, [role=tab], [role=slider], input[type=range]`)) return
       toEnd()
-    } else if (!off && !sendOff && isKeyFor('chat-model', event)) open('goes_on')
-    else if (!off && !sendOff && isKeyFor('chat-effort', event)) {
+    } else if (!('brought' in chat.place) && !off && !sendOff && isKeyFor('chat-model', event)) open('goes_on')
+    else if (!('brought' in chat.place) && !off && !sendOff && isKeyFor('chat-effort', event)) {
       open('tune')
       requestAnimationFrame(() => {
         const sheet = document.querySelector('.tune')
@@ -210,7 +210,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
           {term && <MatchSteps count={count} move={move} />}
         </ViewSearch>
         {page.more && <p>Earlier messages aren’t loaded. Choose “Show what was said before” above the first message.</p>}
-        {hit && <p><Found words={query.slice(0, 100)}>{hit.around}</Found></p>}
+        {hit && <p>{'brought' in chat.place && 'Outside copy · '}<Found words={query.slice(0, 100)}>{hit.around}</Found></p>}
       </div>
     ),
     end: away !== undefined && (

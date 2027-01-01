@@ -204,6 +204,7 @@ pub enum WindowOp {
     },
     Bell(crate::BellTarget),
     SavedViews,
+    /// Answers a `Sidebar`, with its pins and layout from the same read.
     Favorites,
     Snoozed,
     /// Answers `WaitingOnYou`. Ask again when asks, crew, teams or any issue change.

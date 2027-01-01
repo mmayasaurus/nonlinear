@@ -123,9 +123,9 @@ export default defineConfig(
     rules: onlyNoStorage,
   },
   {
-    // The map is worked out beside the page, in a worker of ours that asks nobody for anything.
-    // This is the one file that starts it. What runs in there keeps to the rules above.
-    files: ['src/screens/map/use-map.ts'],
+    // The map and long page counts run in local workers so that typing never waits for them.
+    // Only these hooks start them. What runs in there keeps to the rules above.
+    files: ['src/screens/map/use-map.ts', 'src/screens/docs/use-count.ts'],
     rules: noneOf(network.filter((name) => name !== 'Worker')),
   },
   {

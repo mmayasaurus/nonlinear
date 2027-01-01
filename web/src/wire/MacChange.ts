@@ -4,4 +4,4 @@ import type { Tuning } from "./Tuning.ts";
 /**
  * One change to one of the owner's own models.
  */
-export type MacChange = { "name": string } | { "start": Tuning } | { "edit_start": Tuning } | { "quicker_by": number | null } | { "away": boolean };
+export type MacChange = { "name": string } | { "start": Tuning } | { "edit_start": Tuning } | { "quicker_by": number | null } | { "projector": number | null } | { "away": boolean };

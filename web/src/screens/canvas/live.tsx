@@ -198,8 +198,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   }
   const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)]
   const edit = useNotedEdit()
-  const [typed, setTyped] = useState('')
-  const { places, links, takeOff } = useDestinations(canvas, useSettled(typed))
+  const [typed, setTyped] = useState<string>()
+  const { places, chatFoot, links, takeOff } = useDestinations(canvas, useSettled(typed ?? ''), typed !== undefined)
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
   const onIssue = ({ note, title: called, description, anyway, picture }: Wanted & { picture: string | null }) => {
     const made: NewIssue = { ...plain, outside: note?.outside === true || canvas.outside === true, team: team ?? null, title: called, description, project: inProject, files: picture === null ? [] : [{ name: note ? `note-${String(note.id)}.png` : 'design.png', sha: picture }] }
@@ -268,8 +268,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}
       onSaveFile={(sha, name) => store.call({ window: { save_made: { sha, name } } })}
-      {...{ places, links }}
-      onFindPlace={setTyped}
+      {...{ places, chatFoot, links }}
+      onFindPlace={(words, open) => { setTyped(open ? words : undefined) }}
       onTakeOff={takeOff}
       onPin={(note, from, spot) => say({ owner: { place_note: { note, at: { canvas: id, from, spot } } } })}
       onNote={(note, saved) => say({ add_note: note }, saved)}

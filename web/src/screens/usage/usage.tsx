@@ -38,8 +38,10 @@ export interface UsageProps extends UsageLinks, Omit<PlansProps, 'accounts'>, Om
 export function Usage(props: UsageProps) {
   const { accounts, off } = props
   const tokens = props.tokens && 'days' in props.tokens && props.tokens.span === props.span ? props.tokens : null
+  // Not while nothing is counted: then no costs will come.
+  const isComing = !tokens && !(props.tokens && 'folders' in props.tokens) && !props.tokenProblem
   return (
-    <UsageFrame amounts={<Amounts tokens={tokens} spent={tokens?.spent ?? props.spent} />} page="plans" plansHref={props.plansHref} workHref={props.workHref}>
+    <UsageFrame amounts={<Amounts tokens={tokens} spent={tokens?.spent ?? props.spent} isComing={isComing} />} page="plans" plansHref={props.plansHref} workHref={props.workHref}>
       {props.problem && <Refused>{props.problem}</Refused>}
       {accounts ? <Plans {...props} accounts={accounts} /> : !props.problem && <NotYet off={off} />}
       {/* Only of a program whose limits stand above does the part below say so. */}

@@ -370,6 +370,11 @@ fn pause_chats(conn: &Connection) -> rusqlite::Result<()> {
         "UPDATE mac_engines SET listens=NULL WHERE listens IS NOT NULL",
         [],
     )?;
+    // An older choice must never shorten a newer one without asking.
+    conn.execute(
+        "UPDATE chat_retention SET paused=1,revision=revision+1 WHERE days IS NOT NULL",
+        [],
+    )?;
     Ok(())
 }
 

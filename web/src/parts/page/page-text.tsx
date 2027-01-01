@@ -9,6 +9,8 @@ export type FocusEditor = (where?: 'after quote') => void
 export interface Writes {
   /** A short field shares its draft with the plain input. */
   field?: { focusRef?: RefObject<FocusEditor | null> | undefined; opened: (element: HTMLElement) => void; failed: () => void; hint?: string | undefined }
+  /** Find the rendered block at a character offset in the Markdown. */
+  blockAt?: RefObject<((offset: number) => HTMLElement | undefined) | null>
   /** The selected words and their range in the saved Markdown, if known. */
   onNote?: (quote: string, block?: { from: number; to: number }) => void
   /** Somebody begins to write. */

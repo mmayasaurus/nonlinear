@@ -644,6 +644,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         }),
         OwnerOp::ViewBell { view: 1, begins: Some(true), finished: None },
         OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            layout: None,
             from: vec![],
             to: vec![],
         }),
@@ -4008,7 +4009,13 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::MacBefore { .. }
                 | ChatOp::MacKey { .. },
             ) => 404,
-            WindowOp::Chats(ChatOp::MacAdd { .. } | ChatOp::MacDiscover { .. }) => 400,
+            WindowOp::Chats(
+                ChatOp::MacAdd { .. }
+                | ChatOp::MacDiscover { .. }
+                | ChatOp::BringIn { .. }
+                | ChatOp::BringFind { .. }
+                | ChatOp::KeepConversations { .. },
+            ) => 400,
             // A window key alone cannot give a test server a native permission pane.
             WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
             // A window still needs this project’s current orchestrator.
@@ -4039,6 +4046,7 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacModels
             | ChatOp::MacRefresh
             | ChatOp::MacBefore { .. }
+            | ChatOp::Kept { .. }
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
             | ChatOp::MacKey { .. } => false,
@@ -4053,7 +4061,12 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Rename { .. }
             | ChatOp::Usual { .. }
             | ChatOp::MacDiscover { .. }
+            | ChatOp::KeepConversations { .. }
+            | ChatOp::BringLook { .. }
             | ChatOp::MacDismiss { .. }
+            | ChatOp::BringFind { .. }
+            | ChatOp::BringForget { .. }
+            | ChatOp::BringIn { .. }
             | ChatOp::MacLlama
             | ChatOp::MacPick { .. }
             | ChatOp::MacAdd { .. }

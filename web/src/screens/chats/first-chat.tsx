@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Answer } from '../../parts/choices.tsx'
@@ -14,6 +14,7 @@ import { inPicker, modelOf, placeIcon, placeName, whereItRuns, whereKey, type Ch
 import './chats.css'
 
 interface FirstChatProps {
+  bring?: ReactNode
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
   companyKeys?: CompanyKeys | undefined
@@ -41,7 +42,7 @@ const FEW = 3
 
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
-export function FirstChat({ models, accounts, companyKeys, more = {}, last, onStart, onEvery, onAddKey, isPending = false, accountsHref, isLoading = false, modelProblem, off, returnTo, isOwn }: FirstChatProps) {
+export function FirstChat({ bring, models, accounts, companyKeys, more = {}, last, onStart, onEvery, onAddKey, isPending = false, accountsHref, isLoading = false, modelProblem, off, returnTo, isOwn }: FirstChatProps) {
   const every = useRef<HTMLButtonElement>(null)
   const sent = useSentIt(isPending)
   const own = () => sent.isOwn() || (isOwn?.() ?? false)
@@ -106,6 +107,7 @@ export function FirstChat({ models, accounts, companyKeys, more = {}, last, onSt
         <Button ref={every} look="text" off={off} onPress={onEvery}>
           Every model…
         </Button>
+        {bring && <div className="first-chat-actions">{bring}</div>}
       </div>
     </div>
   )

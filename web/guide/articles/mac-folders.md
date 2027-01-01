@@ -2,7 +2,7 @@
 title: Folders on this Mac
 chapter: Pages and Docs
 related: [docs, pages]
-words: [folder settings, Finder, hidden files, access, read only, Mac]
+words: [folder settings, Finder, hidden files, access, read only, Mac, Show Changes by Nonlinear]
 files: [web/src/screens/folders/live.tsx, web/src/screens/folders/add-folder.tsx, web/src/screens/folders/folders.tsx, web/src/screens/folders/preview.tsx]
 gallery: [folders]
 checked: 2026-12-31 f922f5c5a7

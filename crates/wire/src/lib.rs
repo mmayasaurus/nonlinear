@@ -26,6 +26,7 @@ mod merge;
 pub use merge::*;
 mod notes;
 mod offers;
+mod old_talks;
 mod own_models;
 mod pages;
 mod paid;
@@ -77,7 +78,7 @@ mod yours;
 pub use find::*;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
-    Snooze,
+    Sidebar, SidebarLayout, Snooze,
 };
 
 pub use asked::{
@@ -122,6 +123,7 @@ pub use looks::{
 };
 pub use notes::*;
 pub use offers::*;
+pub use old_talks::*;
 pub use own_models::{
     CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacCatalog, MacChange,
     MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,

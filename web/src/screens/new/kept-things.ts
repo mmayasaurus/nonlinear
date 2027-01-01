@@ -213,6 +213,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
   }
   const words = first?.text.trim() ?? ''
+  if (about === 'sidebar') return { title: 'A sidebar section name', words }
   if (name === 'view-name' && /^saved-\d+$/.test(about)) {
     return { title: 'A saved view', words, at: { screen: '/view/:view', parts: { view: about.slice(6) } } }
   }
