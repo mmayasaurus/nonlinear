@@ -14,6 +14,7 @@ import { AgentTalk } from './agent-talk.tsx'
 import type { CrewPageProps } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { useAskedEvery } from './live-asks.ts'
+import { useStopAll } from './live-stop.tsx'
 import { usePauses } from './live-pause.tsx'
 import type { GiveControl } from './nearly.tsx'
 import { No } from './no.tsx'
@@ -49,6 +50,7 @@ export function LiveShift(props: CrewPageProps) {
   const undoing = useUndoing()
   const saving = useSend(undoing.sent)
   const { pauses, resume, id, saving: resuming, problem: pauseProblem } = usePauses()
+  const { lines, ...stop } = useStopAll(off)
   const move = useGive()
   const now = useNow()
   const [left, leave] = useState<string[]>([])
@@ -86,7 +88,7 @@ export function LiveShift(props: CrewPageProps) {
     }))
   }).filter((one) => !left.includes(key(one)))
   return <WhoIsThere {...props} projects={projects} teams={teams} there={members.map((one) => agentNow(one, projects))}
-    paused={<>{pauseProblem && <No>{pauseProblem}</No>}{problem && <No>{problem}</No>}</>}
+    {...stop} paused={<>{lines}{pauseProblem && <No>{pauseProblem}</No>}{problem && <No>{problem}</No>}</>}
     pauses={pauses} onGoOn={resume} goingOn={{ [id]: resuming }}
     give={give} nearly={nearly} onLeave={(one) => { leave([...left, key(one)]) }}
     {...(answer && { talk: answer.settings.talk, talkHref: `${back}?talk=change` })} />

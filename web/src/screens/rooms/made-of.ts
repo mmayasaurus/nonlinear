@@ -162,6 +162,7 @@ export type UndoAll = Pick<Preview, 'back' | 'moved_on' | 'cant' | 'left'>
 
 /** After "Stop everything". Not in the plan of stage 5. */
 export interface StoppedView {
+  unsaved?: boolean
   at: Ms
   agents: {
     crew: number
