@@ -8,6 +8,7 @@ import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
 import type { FavoriteItem } from '../wire/FavoriteItem.ts'
 import type { OwnField } from '../wire/OwnField.ts'
+import type { Bell } from '../wire/Bell.ts'
 import type { SavedView } from '../wire/SavedView.ts'
 import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
@@ -179,6 +180,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  votes: import('../wire/VotesPage.ts').VotesPage
+  vote: import('../wire/VoteTaken.ts').VoteTaken
   triage: import('../wire/Triage.ts').Triage
   judge: number[]
   submit: Filed
@@ -254,6 +257,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   move_page: number[]
   add_project: number
   add_status: number
+  follow: number[]
+  view_bell: number[]
   save_view: [number, number[]]
   set_favorites: number[]
   snooze: number[]
@@ -282,6 +287,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   join_labels: number[]
   call_owner: number[]
   cycle_dates: number[]
+  ask_for_vote: number[]
+  end_vote: null
+  settle_vote: number[]
   save_initiative: number[]
   save_automation: import('../wire/SavedAutomation.ts').SavedAutomation
   skip_automation: null
@@ -366,6 +374,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   house_rules: import('../wire/HouseRules.ts').HouseRules
   house_rule_versions: import('../wire/HouseRuleVersion.ts').HouseRuleVersion[]
   rules_of: import('../wire/RulesTold.ts').RulesTold
+  bell: Bell
   saved_views: SavedView[]
   favorites: FavoriteItem[]
   snoozed: [string, number | null][]
@@ -564,6 +573,8 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  votes: 'looks',
+  vote: 'changes',
   triage: 'looks',
   judge: 'changes',
   submit: 'changes',
@@ -635,6 +646,8 @@ const ownerKinds = {
   move_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
+  follow: 'changes',
+  view_bell: 'changes',
   save_view: 'changes',
   set_favorites: 'changes',
   snooze: 'changes',
@@ -663,6 +676,9 @@ const ownerKinds = {
   pick_to_issue: 'changes',
   call_owner: 'changes',
   cycle_dates: 'changes',
+  ask_for_vote: 'changes',
+  end_vote: 'changes',
+  settle_vote: 'changes',
   save_initiative: 'changes',
   save_automation: 'changes',
   skip_automation: 'changes',
@@ -747,6 +763,7 @@ const windowKinds = {
   house_rules: 'looks',
   house_rule_versions: 'looks',
   rules_of: 'looks',
+  bell: 'looks',
   saved_views: 'looks',
   favorites: 'looks',
   snoozed: 'looks',

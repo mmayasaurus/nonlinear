@@ -40,6 +40,7 @@ pub(crate) enum Way {
     Verdict,
     /// The owner is called again what they were called before.
     Called,
+    Bell,
     View,
     Favorites,
     SameTool,
@@ -63,6 +64,8 @@ pub(crate) enum Way {
     Milestone,
     DiscardUpdate,
     Triage,
+    /// The result of a vote stands on the page of its issue again, or goes.
+    Settled,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -129,6 +132,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team_like", Ok(())),
     ("check", Ok(())),
     ("call_owner", Ok(())),
+    ("follow", Ok(())),
+    ("view_bell", Ok(())),
     ("save_view", Ok(())),
     ("set_favorites", Ok(())),
     ("same_tool", Ok(())),
@@ -146,6 +151,19 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Review the affected issues before repeating this change."),
     ),
     ("save_initiative", Ok(())),
+    (
+        "ask_for_vote",
+        Err("An agent may have heard of this vote already. End the vote instead."),
+    ),
+    (
+        "vote",
+        Err("You can’t undo a vote. Vote again before it ends."),
+    ),
+    (
+        "end_vote",
+        Err("The estimates were shown when this vote ended. Start another vote instead."),
+    ),
+    ("settle_vote", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
@@ -446,6 +464,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "bell.set" => Way::Bell,
         "view.save" => Way::View,
         "owner.favorites" => Way::Favorites,
         "owner.tools" => Way::SameTool,
@@ -472,6 +491,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "vote.settle" => Way::Settled,
         "owner.pause" => Way::Pause,
         "chat.offer_choice" => Way::OfferChoice,
         "owner.waits_for_me" => Way::WaitsForMe,

@@ -92,6 +92,8 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
         include_str!("migrations/0033_api_prices.sql"),
         crate::tokens::new_rates,
     ),
+    TableFile::new(include_str!("migrations/0034_bells.sql")),
+    TableFile::new(include_str!("migrations/0035_estimates_and_votes.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1073,7 +1075,12 @@ impl Store {
         match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
                 inner.commit()?;
-                crate::snooze::wake_due(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
+                let wake = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts);
+                let since = newest_event(&outer)?;
+                crate::snooze::wake_due(&wake)?;
+                if newest_event(&outer)? > since {
+                    crate::bells::after_change(&wake, since)?;
+                }
                 *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
@@ -1210,15 +1217,23 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     let pending = put_back::skip_claims_through(tx.conn)?;
+    let since = newest_event(tx.conn)?;
     if pending.is_none() {
         crate::cycles::advance(tx, None)?;
     }
     crate::snooze::wake_due(tx)?;
+    crate::votes::end_due(tx)?;
     claims::catch_up(tx)?;
     match pending {
         Some(None) => Ok(()),
         Some(Some(through)) => claims::end_quiet_after(tx, through),
-        None => claims::end_quiet(tx),
+        None => {
+            claims::end_quiet(tx)?;
+            if newest_event(tx.conn)? > since {
+                crate::bells::after_change(tx, since)?;
+            }
+            crate::bells::clock(tx)
+        }
     }
 }
 
@@ -1258,6 +1273,16 @@ fn earlier_reply(
 }
 
 pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
+    // Upgrade tests write issues before automations existed. A missing table
+    // there isn't a broken rule and mustn't create a notice in the old Inbox.
+    #[cfg(test)]
+    if !tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='automations')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
     // A broken rule must never take the caller's work or reply with it.
     let kept = tx.shifts.borrow().len();
     if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
@@ -1270,7 +1295,7 @@ pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
             "Automations couldn’t run. Your change was saved. Check your team’s automations.",
         )?;
     }
-    Ok(())
+    crate::bells::after_change(tx, history)
 }
 
 /// Runs the change, checks it left history, and remembers the reply.

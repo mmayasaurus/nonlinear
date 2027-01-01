@@ -202,6 +202,7 @@ pub enum WindowOp {
         crew: i64,
         project: Option<i64>,
     },
+    Bell(crate::BellTarget),
     SavedViews,
     Favorites,
     Snoozed,

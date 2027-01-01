@@ -57,7 +57,7 @@ export interface CommandGroup {
 /** What somebody chose to do with one issue. It says whose claim it was and which way the flag
     goes, as the line said it. If that isn't so any more, do nothing. */
 export type OnIssue = { issue: string } & (
-  | { what: 'status' | 'priority' | 'label' | 'starts_on' | 'due_on' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
+  | { what: 'status' | 'priority' | 'label' | 'starts_on' | 'due_on' | 'estimate' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
   | { what: 'end-claim'; whose: string }
   | { what: 'flag'; on: boolean }
 )
@@ -72,7 +72,7 @@ export function onIssue(
   crew: readonly CrewView[],
   act: (does: OnIssue) => void,
   off?: string,
-  { hasHistory = true, canMove = true, canLook = false, tabs, pin, href }: { tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; href?: string | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean } = {},
+  { hasHistory = true, canMove = true, canLook = false, hasEstimate = false, tabs, pin, href }: { tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; href?: string | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean; hasEstimate?: boolean } = {},
 ): CommandGroup {
   const { id, title, claim, status_kind, priority, flags } = issue
   const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -96,6 +96,7 @@ export function onIssue(
       opens('owner', 'Change owner', 'person'),
       one({ what: 'starts_on', issue: id }, 'starts_on', 'Set start date…', 'calendar'),
       one({ what: 'due_on', issue: id }, 'due_on', 'Set due date…', 'calendar'),
+      ...(hasEstimate ? [one({ what: 'estimate', issue: id }, 'estimate', 'Estimate…', 'number', { caps: capsFor('estimate') })] : []),
       ...(claim
         ? [
             one(

@@ -69,6 +69,7 @@ const all = [
       { words: 'Find a command or issue', does: [{ id: 'command', area: 'anywhere', keys: ['⌘K'], typing: true }] },
       { words: 'New issue from a template', does: [{ id: 'new-template', area: 'anywhere', keys: ['⌥C'] }] },
       { words: 'New issue', does: [{ id: 'new', area: 'anywhere', keys: ['C'] }] },
+      { words: 'Toggle notifications for the current issue, project, or view', does: [{ id: 'bell', area: 'anywhere', keys: ['⇧S'] }] },
       { words: 'Search everything', does: [{ id: 'search', area: 'anywhere', keys: ['/'] }] },
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
@@ -145,6 +146,7 @@ const all = [
       { words: 'Priority', does: [{ id: 'priority', area: 'issue', keys: ['P'] }] },
       { words: 'Label', does: [{ id: 'label', area: 'issue', keys: ['L'] }] },
       { words: 'Owner', does: [{ id: 'owner', area: 'issue', keys: ['A'] }] },
+      { words: 'Estimate', does: [{ id: 'estimate', area: 'issue', keys: ['⇧E'] }] },
       { words: 'Send or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
     ],
   },

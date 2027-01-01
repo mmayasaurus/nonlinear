@@ -1010,6 +1010,14 @@ fn the_inbox_comes_in_pages() {
     }
     let page = |before| {
         let page = b.store.inbox(HAPPENED, before, 3).unwrap();
+        assert_eq!(
+            json!(page)["total"],
+            if before.is_none() {
+                json!(7)
+            } else {
+                json!(null)
+            }
+        );
         let ids: Vec<String> = page.lines.iter().filter_map(|l| l.issue.clone()).collect();
         (ids, page.lines.last().map(|line| line.id))
     };
@@ -2382,4 +2390,549 @@ fn an_issue_with_two_waits_stands_there_once_whatever_is_taken_back_first() {
         undo(again);
         assert_eq!((open(), notices()), (first, 1), "{rule_first}");
     }
+}
+
+#[test]
+fn one_event_tells_once_whatever_has_a_bell() {
+    use nonlinear_wire::{Bell, BellTarget};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let mut new = new_issue("In the project");
+    new.project = Some(project);
+    let id = create(&b, new);
+    let here = BellTarget::Issue(id.clone());
+    let all = BellTarget::Project(project);
+    assert!(b.store.set_bell(&a.ctx(), &all, Bell::Everything).is_err());
+    b.store
+        .set_bell(&owner_ctx(), &all, Bell::Everything)
+        .unwrap();
+    b.store.comment(&a.ctx(), &id, "One").unwrap();
+    assert_eq!(lines(&b, HAPPENED)[0].reason.as_deref(), Some("In P"));
+    let quiet = b
+        .store
+        .set_bell(&owner_ctx(), &here, Bell::Nothing)
+        .unwrap();
+    b.store.comment(&a.ctx(), &id, "Two").unwrap();
+    assert_eq!(numbers(&b), (0, 1));
+    b.store.undo(&owner_ctx(), quiet[0], None).unwrap();
+    assert_eq!(b.store.bell(&here).unwrap(), Bell::Default);
+    b.store
+        .set_bell(&owner_ctx(), &here, Bell::Everything)
+        .unwrap();
+    let view = watch(&b);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(numbers(&b), (0, 2));
+    assert_eq!(
+        lines(&b, HAPPENED)[1].reason.as_deref(),
+        Some(&*format!("On {id}"))
+    );
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 2);
+    trash(&b, TrashKind::View, view);
+    assert_eq!(numbers(&b), (0, 2));
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let ids = [id];
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    let to = &moved.issues[0].to;
+    assert_eq!(
+        b.store.bell(&BellTarget::Issue(to.clone())).unwrap(),
+        Bell::Everything
+    );
+    b.store.comment(&a.ctx(), to, "After the move").unwrap();
+    assert_eq!(
+        lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
+        Some(&*format!("On {to}"))
+    );
+    trash(&b, TrashKind::Team, "TST");
+    let moved = lines(&b, HAPPENED);
+    assert_eq!(moved[0].text.as_deref(), Some("One"));
+    assert_eq!(moved[0].reason, None);
+    put_back(&b, TrashKind::Team, "TST");
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert_eq!(lines(&b, HAPPENED)[0].text.as_deref(), Some("One"));
+    assert_eq!(
+        one::<i64>(
+            &b,
+            "SELECT count(*) FROM events WHERE kind='bell.set' AND after->>'target'='projects'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_question_arrives_from_a_quiet_project() {
+    use nonlinear_wire::{Bell, BellTarget};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let mut new = new_issue("In the project");
+    new.project = Some(project);
+    let id = create(&b, new);
+    b.store
+        .set_bell(&owner_ctx(), &BellTarget::Project(project), Bell::Nothing)
+        .unwrap();
+    seed(
+        &b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let mut finding = new_issue("Another finding");
+    finding.project = Some(project);
+    b.store.create_issue(&a.ctx(), finding, true).unwrap();
+    stuck(&b, &a, &id, "Why.");
+    let ask = asks(&b, &a, &id, "Which one?");
+    assert_eq!(numbers(&b), (1, 0));
+    assert_eq!(lines(&b, EVERYTHING)[0].ask, Some(ask));
+    assert_eq!(
+        b.store.worth_a_notice(0, 10).unwrap()[0].kind,
+        InboxKind::Asked
+    );
+
+    let mut work = new_issue("Needs somebody");
+    work.project = Some(project);
+    let other = create(&b, work);
+    let leave = || {
+        b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+        b.store.unclaim(&a.ctx(), &other, None).unwrap();
+    };
+    leave();
+    assert!(lines(&b, HAPPENED).is_empty());
+    b.store
+        .set_bell(&owner_ctx(), &BellTarget::Project(project), Bell::NeedsMe)
+        .unwrap();
+    leave();
+    assert_eq!(lines(&b, HAPPENED)[0].kind, InboxKind::NeedsSomebody);
+}
+
+fn watch(b: &Bench) -> i64 {
+    watching(
+        b,
+        json!({"v":2,"layout":"list","filter":[{"by":"who","is":false,"any":[null]}]}),
+    )
+}
+
+fn watching(b: &Bench, view: serde_json::Value) -> i64 {
+    use nonlinear_wire::{Bell, BellTarget, SavedView};
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            SavedView {
+                id: 0,
+                revision: 0,
+                team: None,
+                project: None,
+                name: "Claimed".into(),
+                icon: "list".into(),
+                view,
+                table: json!({}),
+            },
+        )
+        .unwrap();
+    b.store
+        .set_bell(
+            &owner_ctx(),
+            &BellTarget::View(view),
+            Bell::View {
+                begins: true,
+                finished: true,
+            },
+        )
+        .unwrap();
+    view
+}
+
+#[test]
+fn a_view_tells_only_what_begins_to_fit() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let old = b.issue("Already there");
+    b.store.claim(&a.ctx(), &old, false, &[]).unwrap();
+    let view = watch(&b);
+    let id = b.issue("New here");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.clock.advance(MINUTE - 1);
+    b.store.tick().unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+    b.clock.advance(1);
+    b.store.tick().unwrap();
+    let news = lines(&b, HAPPENED);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].issue.as_ref(), Some(&id));
+    assert_eq!(news[0].reason.as_deref(), Some("Added to “Claimed”"));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+    trash(&b, TrashKind::View, view);
+    assert_eq!(numbers(&b), (0, 0));
+    put_back(&b, TrashKind::View, view);
+    assert_eq!(numbers(&b), (0, 1));
+
+    let brief = b.issue("Briefly in the view");
+    b.store.claim(&a.ctx(), &brief, false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &brief, None).unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    let matches = || {
+        lines(&b, HAPPENED)
+            .into_iter()
+            .filter(|line| line.kind == InboxKind::InView)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(matches().len(), 1);
+    let mut saved = b.store.saved_views().unwrap().remove(0);
+    saved.view["filter"] = json!([]);
+    b.store.save_view(&owner_ctx(), saved).unwrap();
+    b.issue("Mine");
+    b.store
+        .create_many(
+            &a.ctx(),
+            vec![new_issue("First"), new_issue("Second")],
+            vec![None, None],
+            true,
+        )
+        .unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    let news = matches();
+    assert_eq!(news.len(), 2);
+    assert_eq!(news[1].count, 2);
+    assert_eq!(news[1].reason.as_deref(), Some("Added to “Claimed”"));
+
+    let z = b.agent("agent-b", "one");
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Checked.").unwrap();
+    assert_eq!(
+        lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
+        Some("Completed in “Claimed”")
+    );
+    let finished = lines(&b, HAPPENED).last().unwrap().id;
+    trash(&b, TrashKind::View, view);
+    assert_eq!(lines(&b, HAPPENED).last().unwrap().id, finished);
+    empty(&b, &[(TrashKind::View, &view)]);
+    let kept = lines(&b, HAPPENED).pop().unwrap();
+    assert_eq!(
+        (kept.id, kept.kind, kept.reason),
+        (finished, InboxKind::Finished, None)
+    );
+    assert_eq!(
+        one::<i64>(
+            &b,
+            "SELECT count(*) FROM events WHERE kind IN ('bell.set','bell.arrived') AND after->>'removed' IS NOT 1"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_newer_choice_stands_even_when_it_looks_like_an_earlier_one() {
+    use nonlinear_wire::{Bell, BellTarget};
+    let b = Bench::quick();
+    let what = BellTarget::Issue(b.issue("One"));
+    let choose = |level| b.store.set_bell(&owner_ctx(), &what, level).unwrap()[0];
+    let first = choose(Bell::Everything);
+    let next = choose(Bell::Nothing);
+    let last = choose(Bell::Everything);
+    let undo = |event| b.store.undo(&owner_ctx(), event, None);
+    assert!(undo(first).is_err());
+    undo(last).unwrap();
+    undo(next).unwrap();
+    let back = undo(first).unwrap();
+    assert_eq!(b.store.bell(&what).unwrap(), Bell::Default);
+    undo(back.events[0]).unwrap();
+    assert_eq!(b.store.bell(&what).unwrap(), Bell::Everything);
+}
+
+#[test]
+fn an_unreadable_view_cannot_stop_an_issue_change() {
+    let b = Bench::quick();
+    b.issue("One");
+    watch(&b);
+    seed(
+        &b,
+        "seed",
+        r#"UPDATE saved_views SET view='{"v":2,"filter":[{"by":"unknown","is":true,"any":[1]}]}',bell_matches=NULL,bell_day=NULL"#,
+    );
+    b.issue("Another");
+    let mut saved = b.store.saved_views().unwrap().remove(0);
+    saved.view["filter"][0]["by"] = json!("another unknown field");
+    assert!(b.store.save_view(&owner_ctx(), saved).is_err());
+}
+
+#[test]
+fn a_view_counts_the_minute_from_the_change_not_the_next_tick() {
+    let b = Bench::quick();
+    let midnight = jiff::civil::date(2024, 1, 16)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .unwrap()
+        .timestamp()
+        .as_millisecond();
+    b.clock.set(midnight - MINUTE);
+    let mut issue = new_issue("Due today");
+    issue.due_on = Some("2024-01-15".into());
+    let due = create(&b, issue);
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["overdue"]},
+        {"by":"in_status","is":true,"any":[0]}]}),
+    );
+    b.clock.advance(MINUTE + 15_000);
+    b.store.tick().unwrap();
+    b.pass(45_000);
+    assert_eq!(
+        lines(&b, HAPPENED)
+            .first()
+            .and_then(|line| line.issue.as_ref()),
+        Some(&due)
+    );
+
+    use nonlinear_core::{QUIET_UNSEEN, Sign};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut project = new_project("Shared");
+    project.team = "OTH".into();
+    let project = b.store.add_project(&owner_ctx(), project).unwrap();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO project_teams(project_id,team_id) SELECT p.id,t.id FROM projects p, teams t WHERE t.prefix='TST'",
+    );
+    let mut issue = new_issue("Working");
+    issue.project = Some(project);
+    let id = create(&b, issue);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["running_quiet","blocked"]}]}),
+    );
+    let mut saved = b.store.saved_views().unwrap().remove(0);
+    saved.project = Some(project);
+    b.store.save_view(&owner_ctx(), saved).unwrap();
+    trash(&b, TrashKind::Team, "OTH");
+    let news = || {
+        lines(&b, HAPPENED)
+            .iter()
+            .filter(|line| line.kind == InboxKind::InView)
+            .count()
+    };
+    for count in 1..=2 {
+        for part in 0..QUIET_UNSEEN / (5 * MINUTE) {
+            if count == 2 && part * 5 * MINUTE == QUIET_UNSEEN - nonlinear_core::QUIET {
+                // The same tick that marks this claim quiet ends another one.
+                let other = b.agent("agent-b", "two");
+                b.store
+                    .claim(&other.ctx(), &b.issue("Another"), false, &[])
+                    .unwrap();
+            }
+            b.pass(5 * MINUTE);
+            b.store.heard(&a.session, Sign::Running).unwrap();
+        }
+        // The server can first look a little after the claim goes quiet.
+        b.pass(15_001);
+        assert!(row(&b, &id).flags.contains(&Flag::RunningQuiet));
+        b.pass(MINUTE - 15_001);
+        assert_eq!(news(), count - 1);
+        b.pass(1);
+        assert_eq!(news(), count);
+        b.store.heard(&a.session, Sign::FileChange).unwrap();
+        b.store.tick().unwrap();
+        assert_eq!(
+            one::<String>(&b, "SELECT bell_matches FROM saved_views"),
+            "{}"
+        );
+    }
+}
+
+#[test]
+fn changing_review_rules_is_not_news_tomorrow() {
+    for (field, from, to) in [
+        (
+            Field::WhoChecks,
+            common::who("other_kind"),
+            common::who("owner"),
+        ),
+        (
+            Field::ProofRules,
+            json!({"*":"agent","chore":"checks","docs":"checks"}),
+            json!({"*":"owner"}),
+        ),
+    ] {
+        let b = Bench::quick();
+        let a = b.agent("agent-a", "one");
+        let id = b.issue("One");
+        finishes(&b, &a, &id, "Done.");
+        watching(
+            &b,
+            json!({"v":2,"filter":[{"by":"flag","is":true,"any":["needs_your_check"]}]}),
+        );
+        common::edits::change_it(
+            &b,
+            nonlinear_core::What::Team("TST".into()),
+            field,
+            from,
+            to,
+        )
+        .unwrap();
+        assert!(row(&b, &id).flags.contains(&Flag::NeedsYourCheck));
+        b.clock.advance(24 * 60 * MINUTE);
+        b.store.tick().unwrap();
+        b.pass(MINUTE);
+        assert!(
+            !lines(&b, HAPPENED)
+                .iter()
+                .any(|line| line.kind == InboxKind::InView)
+        );
+    }
+}
+
+#[test]
+fn showing_a_status_is_not_news_tomorrow() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    b.store
+        .add_status(&owner_ctx(), "TST", "Soon", "todo")
+        .unwrap();
+    let status = row(&b, &id).status;
+    let hide = |hidden: bool| {
+        common::edits::change_it(
+            &b,
+            nonlinear_core::What::Status(status),
+            Field::Hidden,
+            json!(!hidden),
+            json!(hidden),
+        )
+        .unwrap()
+    };
+    hide(true);
+    watching(&b, json!({"v":2,"layout":"board","filter":[]}));
+    hide(false);
+    b.clock.advance(24 * 60 * MINUTE);
+    b.store.tick().unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+}
+
+#[test]
+fn a_milestone_that_goes_to_the_trash_brings_no_news_to_a_view() {
+    let b = Bench::quick();
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let form = nonlinear_wire::MilestoneForm {
+        project,
+        name: "First".into(),
+        ..Default::default()
+    };
+    let saved = b.store.save_milestone(&owner_ctx(), None, &form, None);
+    let first = saved.unwrap().id;
+    let id = b.issue("One");
+    set(&b, &id, Field::Project, json!(null), json!(project)).unwrap();
+    set(&b, &id, Field::Milestone, json!(null), json!(first)).unwrap();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"milestone","is":true,"any":[null]}]}),
+    );
+    trash(&b, TrashKind::Milestone, first);
+    b.clock.advance(24 * 60 * MINUTE);
+    b.store.tick().unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+}
+
+#[test]
+fn restoring_a_label_does_not_continue_a_pending_minute() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let other = b.issue("Another");
+    b.store.add_label(&owner_ctx(), &other, "Red").unwrap();
+    let label = row(&b, &other).labels[0];
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"label","is":true,"any":[label]}]}),
+    );
+    b.store.add_label(&a.ctx(), &id, "Red").unwrap();
+    assert!(one::<bool>(
+        &b,
+        "SELECT bell_due IS NOT NULL FROM saved_views"
+    ));
+    trash(&b, TrashKind::Label, label);
+    put_back(&b, TrashKind::Label, label);
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+}
+
+#[test]
+fn a_view_line_follows_the_change_on_the_other_issue() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    let first = b.issue("First");
+    let other = b.issue("Second");
+    set(&b, &other, Field::Touches, json!([]), json!(["src"])).unwrap();
+    b.store.claim(&a.ctx(), &first, false, &[]).unwrap();
+    b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"flag","is":true,"any":["same_files"]},{"by":"who","is":true,"any":[row(&b,&other).claim.unwrap().crew]}]}),
+    );
+    let edit = common::edits::edit(
+        nonlinear_core::What::Issue(first),
+        Field::Touches,
+        json!([]),
+        json!(["src"]),
+    );
+    let event = b.store.edit(&a.ctx(), &[edit]).unwrap()[0];
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    let news = lines(&b, HAPPENED);
+    assert_eq!(news[0].issue.as_ref(), Some(&other));
+    let back = b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(lines(&b, HAPPENED)[0].id, news[0].id);
+}
+
+#[test]
+fn separate_changes_due_together_share_a_line_and_can_go_back_separately() {
+    let b = Bench::quick();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"priority","is":true,"any":[1]}]}),
+    );
+    let [first, second] = [b.agent("agent-a", "one"), b.agent("agent-b", "two")].map(|agent| {
+        let id = b.issue("Work");
+        b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+        let edit = common::edits::edit(
+            nonlinear_core::What::Issue(id),
+            Field::Priority,
+            json!(0),
+            json!(1),
+        );
+        b.clock.advance(1);
+        b.store.edit(&agent.ctx(), &[edit]).unwrap()[0]
+    });
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    let news = lines(&b, HAPPENED);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].count, 2);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+    let back = b.store.undo(&owner_ctx(), second, None).unwrap();
+    assert_eq!(lines(&b, HAPPENED)[0].count, 1);
+    let page_at = newest_event(&b);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(lines(&b, HAPPENED)[0].count, 2);
+    stays_unread(&b, news[0].id, page_at);
+    b.store.undo(&owner_ctx(), first, None).unwrap();
+    assert_eq!(lines(&b, HAPPENED)[0].count, 1);
 }

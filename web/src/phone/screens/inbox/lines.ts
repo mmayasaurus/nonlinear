@@ -14,12 +14,12 @@ export function sayNews(line: NewsLine): string {
   return kind === 'answered_you' ? `${by ?? 'Somebody'} answered you` : sayInbox({ ...line, kind })
 }
 
-/** What went well, in numbers: "6 finished, 3 pull requests merged". */
+/** What went well, in numbers: "6 completed, 3 pull requests merged". */
 export function sayWell(lines: readonly NewsLine[]): string {
   const merged = lines.filter(({ kind }) => kind === 'pull_merged').length
   const finished = lines.length - merged
   return [
-    finished > 0 && `${String(finished)} finished`,
+    finished > 0 && `${String(finished)} completed`,
     merged > 0 && `${String(merged)} ${merged === 1 ? 'pull request' : 'pull requests'} merged`,
   ].filter(Boolean).join(', ')
 }

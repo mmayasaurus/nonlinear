@@ -22,6 +22,10 @@ notes?: Array<[number, number]>,
  */
 triage?: Array<number>, 
 /**
+ * The votes that it asks the agent for.
+ */
+votes?: Array<number>, 
+/**
  * The owner's rules that it tells, each with its version. Zero if the rule doesn't
  * count for the agent any more.
  */

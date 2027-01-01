@@ -8,15 +8,17 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { scaleOf } from '../estimates/scale.ts'
+import { SizePopup } from '../estimates/size-popup.tsx'
 import { useAsSeen } from '../issue/as-seen.ts'
 import { useAsked } from './claim-question.tsx'
 import { choicesFor, cycleChoices, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
-import { fromSeen, toCycle, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus, withLabel } from './edits.ts'
+import { fromSeen, toCycle, toEstimate, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus, withLabel } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
 import { isOfTeam } from './of-team.ts'
 
-type Property = Exclude<Changing, 'starts_on' | 'due_on'>
+type Property = Exclude<Changing, 'starts_on' | 'due_on' | 'estimate'>
 type ChoiceLine = { name: string; icon: IconName | ReactElement; caps?: string[] }
 
 const bar: Property[] = ['status', 'priority', 'labels', 'cycle', 'project', 'owners']
@@ -62,7 +64,7 @@ type ChangeMenuProps = {
   | { anchor: RefObject<Element | null>; submenu: ChoiceLine }
 )
 
-const names: Record<Changing, string> = { cycle: 'Cycle', status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', milestone: 'Milestone', owners: 'Owners', starts_on: 'Start date', due_on: 'Due date' }
+const names: Record<Changing, string> = { cycle: 'Cycle', estimate: 'Estimate', status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', milestone: 'Milestone', owners: 'Owners', starts_on: 'Start date', due_on: 'Due date' }
 
 /** What all of them have, or `null` if they differ. */
 function common<T>(rows: readonly IssueRow[], of: (row: IssueRow) => T): T | null {
@@ -114,6 +116,12 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
   }
 
   switch (what) {
+    case 'estimate': {
+      if ('submenu' in hung) return null
+      const scale = teams.size === 1 ? scaleOf(known, rows[0]?.team) : undefined
+      if (off !== undefined || !scale) return menu(0, <MenuItem off={off ?? 'Select issues from one team that uses estimates.'}>Choose an estimate</MenuItem>)
+      return <SizePopup {...hung} label={label} issues={rows} estimates={scale} value={common(rows, ({ estimate }) => estimate ?? null)} onPick={(to) => { send(toEstimate(rows, to)) }} />
+    }
     case 'starts_on':
     case 'due_on': {
       if ('submenu' in hung) return null

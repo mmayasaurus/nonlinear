@@ -153,6 +153,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
+        // Each row of the team has its estimate only while the team shows them.
+        "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
+        "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
             (&[Part::Teams], Others::None)
         }
@@ -208,6 +212,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "initiative.trash" | "initiative.put_back" => {
             (&[Part::Projects, Part::Trash], Others::None)
         }
+        "project.name" => (&[Part::Projects, Part::Inbox], Others::None),
         "initiative.save"
         | "project.add"
         | "project.agreement"
@@ -218,7 +223,6 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.labels"
         | "project.lead"
         | "project.look"
-        | "project.name"
         | "project.orchestrator"
         | "project.orchestrator_face"
         | "project.orchestrator_model"
@@ -260,7 +264,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Asks, Part::Inbox], Others::None)
         }
         "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
-        "inbox.read" => (&[Part::Inbox], Others::None),
+        "bell.set" => (&[Part::Prefs, Part::Inbox], Others::None),
+        "bell.arrived" | "inbox.read" => (&[Part::Inbox], Others::None),
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
@@ -273,7 +278,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "claim.ask_handoff" | "claim.told"
+        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
         | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
@@ -326,7 +331,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "owner.favorites" => (&[Part::Views], Others::None),
         "owner.tools" => (&[Part::Prefs], Others::None),
-        "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
+        "view.save" | "view.trash" | "view.put_back" => {
+            (&[Part::Views, Part::Trash, Part::Inbox], Others::None)
+        }
         "message.put_back" | "message.trash" => {
             (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
         }
@@ -360,7 +367,8 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
         // A canvas of that issue and its notes say where the words come from.
         "issue.outside" => &[Part::Canvases, Part::Notes],
         "comment.add" => &[Part::Rooms, Part::Inbox],
-        "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
+        "comment.body" | "comment.trash" | "comment.put_back" => &[Part::Rooms],
+        "handoff.add" => &[Part::Rooms, Part::Inbox],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
         "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain, Part::Snooze],
@@ -382,6 +390,7 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.estimates' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'own_field.save' THEN after ->> 'own_field'

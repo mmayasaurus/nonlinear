@@ -718,6 +718,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Wait { .. }
+            | Op::Votes { .. }
+            | Op::Vote { .. }
             | Op::Canvas { .. }
             | Op::CanvasList(_)
             | Op::CanvasNew(_)
@@ -818,6 +820,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::PickToIssue { .. }
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)
+                | OwnerOp::Follow { .. }
+                | OwnerOp::ViewBell { .. }
                 | OwnerOp::SaveView(_)
                 | OwnerOp::Snooze(_)
                 | OwnerOp::SetFavorites(_)
@@ -866,6 +870,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::AddFont { .. }
                 | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
+                | OwnerOp::AskForVote { .. }
+                | OwnerOp::EndVote { .. }
+                | OwnerOp::SettleVote { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
@@ -885,6 +892,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::ListRoom { .. }
                 | WindowOp::AddLink { .. }
                 | WindowOp::Favorites
+                | WindowOp::Bell(_)
                 | WindowOp::SavedViews
                 | WindowOp::AutomationRuns { .. }
                 | WindowOp::TryAutomation(_)

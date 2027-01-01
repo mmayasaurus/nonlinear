@@ -32,6 +32,7 @@ fn new_issue(title: &str) -> NewIssue {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -583,6 +584,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -1443,6 +1445,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
             }
             let index = [
                 "asks_by_issue",
+                "asks_tell_reporter",
                 "asks_untold",
                 "asks_open",
                 "asks_tell_reporter",

@@ -11,6 +11,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { kindOf, choicesFor, conditionBy, counted, filterKinds, filters, MANY, TickSections, withCondition, type Choice } from './choices.tsx'
 import type { Condition, FilterBy, Known, View } from './view.ts'
 import { issues, listed } from './words.tsx'
+import { scalesOf } from '../estimates/scale.ts'
 
 export interface FilterProps {
   view: View
@@ -103,7 +104,7 @@ const near = ({ rows, known, showsProject = false }: Pick<FilterProps, 'rows' | 
 export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false, canFilterByCycle = true }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
   const { anchor, open, question } = useDays(view, onView)
-  const kinds = [...filterKinds.filter((by) => (by !== 'project' || showsProject) && (by !== 'milestone' || near({ rows, known, showsProject }).projects.some(({ milestones = [] }) => milestones.length > 0)) && (by !== 'cycle' || canFilterByCycle && known.teams.some((team) => team.cycles))), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
+  const kinds = [...filterKinds.filter((by) => (by !== 'project' || showsProject) && (by !== 'milestone' || near({ rows, known, showsProject }).projects.some(({ milestones = [] }) => milestones.length > 0)) && (by !== 'cycle' || canFilterByCycle && known.teams.some((team) => team.cycles)) && (by !== 'estimate' || scalesOf(known).length > 0)), ...(known.fields ?? []).map(({ id }) => `own ${String(id)}` as FilterBy)]
   return (
     <>
       <Menu

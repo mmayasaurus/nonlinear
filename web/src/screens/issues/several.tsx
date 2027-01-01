@@ -1,11 +1,13 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Toolbar } from 'react-aria-components/Toolbar'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { capsFor } from '../../keys.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { useBelowToasts } from '../../parts/toast.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { scaleOf } from '../estimates/scale.ts'
 import { ChangeMenu, rowChanges } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
@@ -131,6 +133,9 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
             <MenuItem icon="goal" off={off} onAction={() => { onOpen('milestone') }}>Set milestone…</MenuItem>
             <MenuItem icon="calendar" off={off} onAction={() => { onOpen('starts_on') }}>Set start date…</MenuItem>
             <MenuItem icon="calendar" off={off} onAction={() => { onOpen('due_on') }}>Set due date…</MenuItem>
+            {scaleOf(known, rows[0]?.team) && rows.every(({ team }) => team === rows[0]?.team) && (
+              <MenuItem icon="number" off={off} right={<Keys press={capsFor('estimate')} silent />} onAction={() => { onOpen('estimate') }}>Set estimate…</MenuItem>
+            )}
             {onMove && (
               <MenuItem
                 icon="folder"
@@ -170,7 +175,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
       </Toolbar>
       {/* The button can't open it now. A key does, and each line says why nothing can be
           changed, as on a single row. */}
-      {open && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on') && (
+      {open && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on' || open === 'estimate') && (
         <ChangeMenu
           what={open}
           {...{ rows, known, off, returnTo }}

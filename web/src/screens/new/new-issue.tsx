@@ -23,6 +23,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { Popup } from '../../parts/popup.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Switch, TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -34,6 +35,8 @@ import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
 import { typeName } from '../said/said.ts'
 import { cycleChoices } from '../issues/choices.tsx'
+import { scaleOf, sizeName } from '../estimates/scale.ts'
+import { SizeChoices } from '../estimates/size.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { AreaAsk } from '../issues/area.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
@@ -1156,6 +1159,7 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 /** What else is known about it already. All of it can stay empty. */
 function Picks({ draft, set, basics, more, cycles }: PicksProps) {
   const { team, startsOn, dueOn } = draft
+  const scale = scaleOf(basics, team)
   const moreButton = useRef<HTMLButtonElement>(null)
   const [addingArea, setAddingArea] = useState(false)
   const newArea = useState('')
@@ -1168,6 +1172,20 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
       {(cycles.length > 0 || !!draft.cycle) && <Picker label="Cycle" none={draft.cycle ? 'Cycle unavailable' : 'Cycle'} icon="cycle"
         choices={[{ id: 0, name: 'No cycle' }, ...cycles]} value={cycles.find(({ id }) => id === draft.cycle)?.id ?? null}
         onChange={(id) => { set({ cycle: id || null }) }} />}
+      {scale && (
+        <Popup label="Estimate" side="bottom start" width={300} button={
+          <Button size="snug" icon="number" look={draft.estimate === undefined ? 'quiet' : 'secondary'}>
+            {draft.estimate === undefined ? 'Estimate' : <><span className="unseen">Estimate: </span>{sizeName(draft.estimate, scale)}</>}
+          </Button>
+        }>
+          {(close) => (
+            <SizeChoices value={draft.estimate ?? null} estimates={scale} onPick={(size) => {
+              set({ estimate: size ?? undefined })
+              close()
+            }} />
+          )}
+        </Popup>
+      )}
       <Picker
         label="Project"
         search="Find a project"

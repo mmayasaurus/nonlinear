@@ -842,6 +842,35 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     b.store
         .add_label(&owner_ctx(), &check, "I want to see it")
         .unwrap();
+    let (view, _) = b
+        .store
+        .save_view(
+            &owner_ctx(),
+            nonlinear_wire::SavedView {
+                id: 0,
+                revision: 0,
+                team: None,
+                project: None,
+                name: "Open".into(),
+                icon: "list".into(),
+                view: json!({"v":2,"filter":[]}),
+                table: json!({}),
+            },
+        )
+        .unwrap();
+    b.store
+        .set_bell(
+            &owner_ctx(),
+            &nonlinear_wire::BellTarget::View(view),
+            nonlinear_wire::Bell::View {
+                begins: false,
+                finished: true,
+            },
+        )
+        .unwrap();
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices.in_view", json!(true))
+        .unwrap();
     let one = pull(17, &done, later(&b));
     let two = pull(23, &check, later(&b));
     look(&b, slice::from_ref(&one));
@@ -868,8 +897,46 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     let counts = b.store.numbers().unwrap();
     assert_eq!((counts.waiting, counts.unread), (1, 2));
     let notices = b.store.worth_a_notice(0, 10).unwrap();
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].kind, InboxKind::NeedsYourCheck);
+    assert_eq!(
+        page.lines
+            .iter()
+            .find(|line| line.pull == Some(17))
+            .unwrap()
+            .reason
+            .as_deref(),
+        Some("Completed in “Open”")
+    );
+    assert!(
+        page.lines
+            .iter()
+            .filter(|line| line.pull == Some(23))
+            .all(|line| line.reason.is_none())
+    );
+    assert_eq!(notices.len(), 2);
+    assert!(notices.iter().any(|n| n.kind == InboxKind::PullMerged));
+    assert!(notices.iter().any(|n| n.kind == InboxKind::NeedsYourCheck));
+
+    // The last open pull closes after the merge. There is no new merge line to reuse.
+    let later_done = with_lines(&b, "docs", 0, 0);
+    let other = pull(25, &later_done, later(&b));
+    look(
+        &b,
+        &[
+            now(&pull(24, &later_done, later(&b)), Merged, later(&b)),
+            other.clone(),
+        ],
+    );
+    assert_eq!(status(&b, &later_done), "review");
+    look(&b, &[now(&other, Closed, later(&b))]);
+    assert_eq!(status(&b, &later_done), "done");
+    let last = b
+        .store
+        .inbox(InboxFilter::Happened, None, 1)
+        .unwrap()
+        .lines
+        .remove(0);
+    assert_eq!(last.kind, InboxKind::Finished);
+    assert_eq!(last.reason.as_deref(), Some("Completed in “Open”"));
 }
 
 #[test]
@@ -4237,6 +4304,7 @@ fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
             prefix: "TST".into(),
             name: "Test".into(),
             highest: 1,
+            estimates: None,
         }],
         statuses: vec![StatusIn {
             theirs: "s".into(),

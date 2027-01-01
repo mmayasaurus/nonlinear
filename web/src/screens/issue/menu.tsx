@@ -25,6 +25,7 @@ export type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onSaveTemplate' | 'on
     onOpen: ((id: string) => void) | undefined
     onPreview: ((id: string) => void) | undefined
     due: () => void
+    estimate: () => void
   }
   history: string | null
   isFlagged: boolean

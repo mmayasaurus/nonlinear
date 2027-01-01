@@ -182,6 +182,7 @@ pub(crate) fn note(
     close_offers(&tx, None)?;
     // A pending second copy from the backup's day is not under way after this restore.
     Lacking::clear_pending(&tx)?;
+    crate::bells::after_restore(&tx)?;
     ReadParts::forget(&tx)?;
     // Leave backup's removed account folders alone immediately so `removed::once_more` can't
     // touch them even if `settle` fails at start.
@@ -471,6 +472,7 @@ pub(crate) struct Settled {
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     crate::automations::after_restore(tx, None)?;
+    crate::bells::after_restore(tx.conn)?;
     if matches!(way, Way::GoBack { .. }) {
         finding_off(tx.conn, tx.now, true)?;
     }
@@ -534,6 +536,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     };
     settled.ended = end_all_after_going_back(&step_tx, &claim_note, claim_through)?;
     crew::end_everybodys(&step_tx, session_ids, after_event)?;
+    crate::votes::end_after_going_back(&step_tx, after_event)?;
     // Finish the gap once, after claims from the backup have ended.
     let saved_at = match &way {
         Way::GoBack { to, .. } => *to,

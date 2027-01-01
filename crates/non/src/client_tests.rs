@@ -726,6 +726,7 @@ fn a_long_answer_is_read_to_its_end() {
 fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
+        votes: Vec::new(),
         code: vec![3],
         pulls: Vec::new(),
         notes: Vec::new(),

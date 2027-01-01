@@ -261,7 +261,7 @@ pub(crate) fn issue_view_for(
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
              i.status_since, i.starts_on, {FIRST_WORK},
              {milestone}, (SELECT name FROM milestones WHERE id = {milestone}),
-             i.cycle_id, (SELECT number FROM cycles WHERE id = i.cycle_id)
+             i.cycle_id, (SELECT number FROM cycles WHERE id = i.cycle_id), t.estimates
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -273,6 +273,7 @@ pub(crate) fn issue_view_for(
         |r| {
             let team: String = r.get(0)?;
             let number: i64 = r.get(1)?;
+            let estimate = r.get(11)?;
             let view = IssueView {
                 id: format!("{team}-{number}"),
                 team,
@@ -290,7 +291,9 @@ pub(crate) fn issue_view_for(
                 stuck_at: r.get(9)?,
                 stuck_by: r.get(21)?,
                 priority: r.get(10)?,
-                estimate: r.get(11)?,
+                estimate,
+                voted: None,
+                size: crate::estimates::shown(&r.get::<_, String>(32)?, estimate),
                 due_on: r.get(12)?,
                 project: r.get(13)?,
                 milestone: match r.get(28)? {
@@ -347,6 +350,7 @@ pub(crate) fn issue_view_for(
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
+    view.voted = crate::votes::voted(conn, issue)?;
     let another = |by: Option<String>| {
         let another = by.filter(|by| *by != created_by);
         another.map(|by| shown(conn, by)).transpose()

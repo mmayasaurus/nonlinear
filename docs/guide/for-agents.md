@@ -54,6 +54,8 @@ non attach ABC-12 after.png                               # prints the file's nu
 non prove --line 1 --file 3 ABC-12 "The log shows no crash"
 non ask --choice Bell --choice Drum --pick Bell ABC-12 "Which sound?"
 non stuck ABC-12 "Three tries, and signing still fails"
+non vote ABC-12 5 --why "Two screens and a table"         # if you were asked to vote on the estimate
+non votes ABC-12 --all                                   # see all rounds, including earlier results
 non stuck --clear ABC-12                                  # it goes on
 non create --type bug "The menu opens twice"              # something else that you found
 non learn --source ABC-12 "The build needs Xcode 27"      # what others should know

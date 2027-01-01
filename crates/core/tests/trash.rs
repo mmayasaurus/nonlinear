@@ -2123,7 +2123,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("reactions", "author"),
         ("own_fields", "kind"),
         ("issue_fields", "author"),
-        ("saved_views", "whose"),
+        // A bell keeps only fixed choices, dates, and issue and event numbers.
+        ("saved_views", "whose bell bell_day bell_matches"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -2167,11 +2168,11 @@ fn every_column_with_a_text_is_thought_of() {
         ("handoffs", "author quotes"),
         // The IDs that an issue had: they still mean it.
         ("issue_aliases", "old"),
-        ("issues", "created_by proof_level"),
+        ("issues", "created_by proof_level bell"),
         // Which of a few known ones it is.
         ("issue_pulls", "by kind"),
         ("pull_requests", "state"),
-        ("projects", "state"),
+        ("projects", "state bell"),
         ("project_roles", "role"),
         // How a due date is said, as one of a few known words.
         ("milestones", "due_by"),
@@ -2199,6 +2200,8 @@ fn every_column_with_a_text_is_thought_of() {
         // One of four words that Nonlinear knows. The line goes with its team all the same.
         ("who_checks", "issues pulls"),
         ("work_places", "run session_id wrapper"),
+        // What somebody said goes, and who voted with it.
+        ("vote_said", "who session_id"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
@@ -2483,6 +2486,14 @@ fn every_column_with_a_text_is_thought_of() {
             },
         )
         .unwrap();
+    let any = json!({ "scale": "any" });
+    let team = What::Team("TST".into());
+    change_it(&b, team, Field::Estimates, json!({ "scale": "off" }), any).unwrap();
+    let asked = [id.clone()];
+    b.store
+        .ask_for_vote(&owner_ctx(), &asked, &["agent-a".into()], None)
+        .unwrap();
+    b.store.vote(&owner_ctx(), &id, Some(3.0), WORD).unwrap();
     let initiative = initiative(&b, project);
     change_it(
         &b,

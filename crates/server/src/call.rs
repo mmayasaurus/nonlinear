@@ -116,6 +116,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Votes { .. } => ("votes", Looks),
+        Op::Vote { .. } => ("vote", Works),
+        Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
+        Op::Owner(OwnerOp::EndVote { .. }) => ("end vote", Owner),
+        Op::Owner(OwnerOp::SettleVote { .. }) => ("settle vote", Owner),
         Op::Automations { .. } => ("automations", Looks),
         Op::Window(WindowOp::AutomationRuns { .. }) => ("automation runs", Shows),
         Op::Window(WindowOp::TryAutomation(_)) => ("try automation", Shows),
@@ -210,6 +215,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::Follow { .. }) => ("follow", Owner),
+        Op::Owner(OwnerOp::ViewBell { .. }) => ("view bell", Owner),
         Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
         Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
         Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
@@ -287,6 +294,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::Bell(_)) => ("bell", Shows),
         Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
         Op::Window(WindowOp::Favorites) => ("favorites", Shows),
         Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
@@ -1405,6 +1413,10 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Votes { id, rounds, after } => {
+                value(store.votes(ctx.actor, id.as_deref(), rounds, after))
+            }
+            Op::Vote { id, size, why } => value(store.vote(ctx, &id, size, &why)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1763,6 +1775,11 @@ impl Asked<'_> {
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
             }
+            OwnerOp::AskForVote { ids, who, until } => {
+                value(store.ask_for_vote(ctx, &ids, &who, until))
+            }
+            OwnerOp::EndVote { vote } => value(store.end_vote(ctx, vote)),
+            OwnerOp::SettleVote { vote } => value(store.settle_vote(ctx, vote)),
             OwnerOp::CycleDates {
                 cycle,
                 starts_on,
@@ -1826,6 +1843,12 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::Follow { what, level } => value(store.set_bell(ctx, &what, level)),
+            OwnerOp::ViewBell {
+                view,
+                begins,
+                finished,
+            } => value(store.set_view_bell(ctx, view, begins, finished)),
             OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
             OwnerOp::SetFavorites(change) => {
                 for address in change.to.iter().filter_map(|one| one.href.as_deref()) {
