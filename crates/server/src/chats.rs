@@ -82,6 +82,7 @@ struct Running {
     account: Option<nonlinear_wire::WhichAccount>,
     spoke: bool,
     retire: bool,
+    /// Elapsed milliseconds including sleep, also used to choose the quietest program.
     quiet_since: i64,
 }
 
@@ -1052,7 +1053,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
         app.talks.news.send_replace(());
     }
     if let Some(run) = book.running.get_mut(&chat) {
-        run.quiet_since = app.store.now();
+        run.quiet_since = app.store.elapsed().1;
     }
     if !matches!(book.state(chat), ChatState::Waits(_)) {
         book.set(app, chat, ChatState::Quiet);
@@ -1357,7 +1358,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 account: account.as_ref().map(|a| a.which()),
                 spoke: false,
                 retire: false,
-                quiet_since: app.store.now(),
+                quiet_since: app.store.elapsed().1,
             }),
         ))
     })();
@@ -1760,7 +1761,7 @@ fn tick(app: &Arc<App>) {
             save_failed(app);
         }
     }
-    let now = app.store.now();
+    let now = app.store.elapsed().1;
     let keep = keep_chat(app);
     let done = {
         let mut book = app.talks.book();
@@ -3067,7 +3068,7 @@ mod going_back {
                 account: None,
                 spoke: true,
                 retire: false,
-                quiet_since: app.store.now(),
+                quiet_since: app.store.elapsed().1,
             },
         );
         book.enqueue(chat, Request::Message(id));

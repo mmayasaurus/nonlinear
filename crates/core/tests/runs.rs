@@ -1628,7 +1628,11 @@ fn a_program_that_has_ended_says_nothing_more() {
 fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
     // With a command of its agent in between or without, and also if the server was closed
     // until the program had started, and all it ever heard of the wrapper is its end.
-    for (says_something, signs_on) in [(false, true), (true, true), (false, false)] {
+    for (says_something, signs_on, delay) in [
+        (true, true, -1),
+        (false, true, -60 * MINUTE),
+        (false, false, 1500),
+    ] {
         let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
@@ -1648,15 +1652,19 @@ fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
             .unwrap();
         assert!(wrapper.known(Report::Ended));
         // One that was under way when everything ended shows nothing.
-        b.clock.advance(1500);
+        b.clock.advance(delay);
         assert!(!program.known(Report::Working));
-        b.pass(MINUTE);
+        b.pass(6000);
+        if delay > 0 {
+            b.clock.advance(-60 * MINUTE);
+        }
         // It goes on, so nobody takes its place just by working here.
         let other = Run::plain(&b, crew, &here, "run-2");
         assert!(!other.known(Report::Working));
         if says_something {
             assert_eq!(program.session().unwrap().as_ref(), Some(&session));
         }
+        assert!(program.known(Report::Working));
         for _ in 0..QUIET / MINUTE + 10 {
             b.pass(MINUTE);
             assert!(program.known(Report::Working));
@@ -1839,9 +1847,12 @@ fn a_clear_that_nobody_announced_is_a_plain_start() {
     refusal(elsewhere.says(CLEAR_START));
     b.pass(2 * MINUTE + 1);
     refusal(run.named("run-2").says(CLEAR_START));
+    b.clock.advance(-60 * MINUTE);
+    refusal(run.named("run-2").says(CLEAR_START));
     // The run that was cleared comes back under its own name.
     assert!(run.known(START));
     assert!(run.known(Report::Cleared));
+    b.clock.advance(-1);
     assert!(run.named("run-3").known(CLEAR_START));
 }
 
@@ -3177,6 +3188,12 @@ fn a_companion_that_fell_silent_ends_its_run_if_that_is_still_so() {
         b.store.fell_silent(&before).unwrap();
         let now = nameless().remove(0);
         assert!(now.heard > before.heard);
+        b.clock.advance(-60 * MINUTE);
+        assert_eq!(run.known(Report::Running), !signs_off);
+        b.store.fell_silent(&now).unwrap();
+        assert_eq!(nameless().len(), 1);
+        assert_eq!(run.known(Report::Running), !signs_off);
+        let now = nameless().remove(0);
         assert!(b.store.runs_as(crew, "run-1", &process(7)).unwrap());
         assert_eq!(nameless(), []);
         b.store.fell_silent(&now).unwrap();
