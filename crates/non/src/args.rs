@@ -14,6 +14,10 @@ use clap::{Arg, ArgAction, Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use crate::hooks::Program;
 use crate::run;
 
+/// For every thread that reads a command line. With this many commands the usual 2 MiB is
+/// too little in a build for tests. The program’s first thread has 8 as well.
+pub(crate) const STACK: usize = 8 << 20;
+
 #[derive(Debug, Args)]
 #[group(required = true, multiple = false)]
 pub(crate) struct PauseScope {
