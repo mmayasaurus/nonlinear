@@ -251,6 +251,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::MacModels => ("own models", Shows),
             ChatOp::MacBefore { .. } => ("before own model", Shows),
             ChatOp::MacKey { .. } => ("key of own model", Shows),
+            ChatOp::WorkPane { .. } => ("chat work pane", Sets),
             // What is chosen is kept for the next call, so not from a backup that is only
             // looked into.
             ChatOp::MacPick { .. } => ("pick own model", Sets),

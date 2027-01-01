@@ -4152,6 +4152,39 @@ fn a_choice_that_isnt_saved_leaves_no_folder() {
 }
 
 #[test]
+fn a_disk_that_stops_answering_after_creation_cant_hold_up_a_refusal() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let folder = chosen.path().canonicalize().unwrap();
+    let (stop, stopped) = mpsc::channel();
+    b.store
+        .with_writer(|c| {
+            Ok(c.commit_hook(Some(move || {
+                stop.send(a_disk_that_hangs(&folder)).unwrap();
+                true
+            }))?)
+        })
+        .unwrap();
+    let (done, answer) = mpsc::channel();
+    thread::scope(|s| {
+        s.spawn(|| {
+            done.send(
+                b.store
+                    .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None),
+            )
+            .unwrap();
+        });
+        let _hangs = stopped.recv_timeout(Duration::from_secs(10)).unwrap();
+        answer
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        assert!(b.store.second_folder().unwrap().is_none());
+        assert_eq!(names(chosen.path()).len(), 1);
+    });
+}
+
+#[test]
 fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
     let b = quick();
     let chosen = TempDir::new().unwrap();

@@ -181,10 +181,8 @@ impl Store {
     /// anything since, nothing happens.
     pub fn fell_silent(&self, nameless: &Nameless) -> Result<(), CoreError> {
         let Nameless { crew, run, heard } = nameless;
-        let is_so = "SELECT EXISTS(SELECT 1 FROM sessions
-                         WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard IS NOT NULL)
-                     AND NOT EXISTS(SELECT 1 FROM sessions
-                         WHERE external_id = ?1 AND crew_id = ?2 AND companion_heard > ?3)
+        let is_so = "SELECT (SELECT max(companion_heard) FROM sessions
+                         WHERE external_id = ?1 AND crew_id = ?2) IS ?3
                      AND NOT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1 AND pid IS NOT NULL)";
         self.ends_without_a_word(*crew, run, |conn| {
             Ok(conn.query_row(is_so, params![run, crew, heard], |r| r.get(0))?)

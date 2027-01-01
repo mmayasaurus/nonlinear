@@ -49,12 +49,13 @@ export interface GoingAlong {
     `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
 export type ChatPlaceOfNo =
   | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
-  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model'
+  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model' | 'work_pane'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
     puts the words away that were sent. */
 export interface ChatDoes {
+  onWork?: (project: number | null) => void
   onSaveMarkdown?: (words: string) => void
   onChatsKey?: (action: 'new' | 'next') => void
   /** The words as they were written, and all files that go along. Only these files are let go
@@ -98,6 +99,8 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  contextSettings?: ReactNode
+  projectName?: string | undefined
   /** Project conversations use the same controls, with the live issues and suggestions below each answer. */
   afterMessage?: (id: number, returnTo: () => HTMLElement | null | undefined) => ReactNode
   projectFoot?: ReactNode

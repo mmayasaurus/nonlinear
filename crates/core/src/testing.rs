@@ -126,6 +126,19 @@ impl Clock for TestClock {
 /// How long a first start may take. Nothing is measured while it goes on.
 const FIRST_START: Duration = Duration::from_secs(2 * 60);
 
+/// A linked worktree for a stand-in, with both references but no git process.
+pub fn linked_worktree(home: &Path) -> PathBuf {
+    let root = home.canonicalize().unwrap();
+    let tree = root.join("work");
+    let git = root.join(".git/worktrees/one");
+    fs::create_dir_all(&git).unwrap();
+    fs::create_dir(&tree).unwrap();
+    fs::write(git.join("commondir"), "../..").unwrap();
+    fs::write(git.join("gitdir"), tree.join(".git").to_str().unwrap()).unwrap();
+    fs::write(tree.join(".git"), format!("gitdir: {}", git.display())).unwrap();
+    tree
+}
+
 /// Writes a shell script that a test or the server starts, such as one in the place of git,
 /// and starts it once. macOS looks at a new script when it is started for the first time. On
 /// a busy Mac that takes seconds, sometimes more than the server waits for an answer. This

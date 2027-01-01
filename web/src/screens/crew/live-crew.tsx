@@ -3,7 +3,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
-import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Button } from '../../parts/button.tsx'
@@ -30,6 +30,8 @@ import { AgentRetire } from './agent-retire.tsx'
 import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { ContextDefaults, CrewContext } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { byAsks, useFoldersCard } from './live-folders.tsx'
@@ -46,6 +48,7 @@ interface SignOn {
   returnTo?: ReturnTo
 }
 type Open =
+  | { what: 'context'; crew: CrewView; returnTo: ReturnTo }
   | { what: 'pause'; crew: CrewView | undefined; returnTo: ReturnTo | undefined }
   | { what: 'undo'; crew: CrewView; returnTo: ReturnTo }
   | { what: 'add' }
@@ -138,11 +141,25 @@ export function LiveCrew() {
   useClosesWithItsData(open !== null, close)
   // A newly added agent can be missing from the list for a moment. A retired one can't sign on.
   if (open?.what === 'sign-on' && retired.some(({ id }) => id === open.crew.id)) setOpen(null)
+  const editing = open?.what === 'context' ? crew.find((one) => one.id === open.crew.id) : undefined
+  useLayoutEffect(() => {
+    if (open?.what !== 'context' || editing) return
+    restKeys()
+    queueMicrotask(close)
+  })
 
   if (!answer) {
+    if (problem === undefined) return <CrewScreen page="crew" isLoading />
     return (
-      <CrewScreen page="crew" isLoading={problem === undefined}>
-        {problem !== undefined && <div className="crew-empty"><Empty icon="crew" title="The crew can’t be shown now">{problem}</Empty></div>}
+      <CrewScreen page="crew">
+        <div className="crew-body">
+          <div className="crew-list">
+            <div className="crew-inside">
+              <div className="crew-empty"><Empty icon="crew" title="The crew can’t be shown now">{problem}</Empty></div>
+              <CrewContext />
+            </div>
+          </div>
+        </div>
       </CrewScreen>
     )
   }
@@ -182,6 +199,8 @@ export function LiveCrew() {
         retired={retired}
         accounts={accounts ?? []}
         links={links}
+        contextSettings={<CrewContext />}
+        onContext={(one) => { setOpen({ what: 'context', crew: one, returnTo: lineOrNext(one.id) }) }}
         folders={folders}
         off={off}
         writing={writing}
@@ -193,6 +212,11 @@ export function LiveCrew() {
         onBringBack={({ id }) => { bringBack(id) }}
         bringingBack={bringingBack}
       />}
+      {open?.what === 'context' && editing && (
+        <Dialog isOpen title={`Memory and rules for ${editing.name}`} close="Close" onClose={close} returnTo={open.returnTo}>
+          <ContextDefaults agent={editing.id} />
+        </Dialog>
+      )}
       {open?.what === 'add' && (
         <Adding
           form={form}
