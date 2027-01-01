@@ -523,7 +523,6 @@ export function buildGallerySidebar({
     supportsTasks: true,
     runningCount: activeRunningCount(running.data),
     availableFiles: isEmpty ? [] : sampleAvailableFiles,
-    quoteIssue: isEmpty ? undefined : 'TST-14',
     company,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
       switch (tab.kind) {

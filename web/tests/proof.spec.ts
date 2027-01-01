@@ -96,8 +96,8 @@ test('“Waiting on you” asks for no more after many answers than after the fi
   await answers(last)
   await waits(0)
   await expect(page.getByRole('option', { name: new RegExp(`for ${String(ANSWERED)}\\?.*Woad`) })).toBeVisible()
-  // The one that was answered, and once more if something else about it came apart from that.
-  expect(asked).toBeGreaterThan(0)
+  // What was answered comes with the page. At most the one that was, and once more if something else
+  // about it came apart from that.
   expect(asked).toBeLessThanOrEqual(3)
 })
 

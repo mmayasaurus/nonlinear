@@ -613,8 +613,8 @@ test.describe('words whose place has gone', () => {
     await opened(of).getByRole('textbox').fill('Blue, I thi')
     await isKept(nonlinear, 'Blue, I thi')
     await nonlinear.call({ owner: { answer: { ask: id, answer: 'Green.' } } })
-    // The draft leads to its question, and that is asked of its issue.
-    const held = await hold(of, `{"view":{"id":"${issue}"}}`, { times: 9 })
+    // The draft leads to its question, and that comes with the page.
+    const held = await hold(of, '{"window":"waiting"}', { times: 9 })
     await of.reload()
     await held.isHeld()
     await expect(of.getByRole('navigation', { name: 'Main' })).toBeVisible()
@@ -626,19 +626,14 @@ test.describe('words whose place has gone', () => {
     await expect(of.getByRole('option', { name: /Blue or green/ })).toContainText('Green.')
   })
 
-  test('words for an old question that come from another window wait until the window knows that question', async ({ nonlinear, openWindow }) => {
+  test('words for a closed question that come from another window stand there as over', async ({ nonlinear, openWindow }) => {
     const agent = await nonlinear.asAgent('agent-a')
     const issue = await file(nonlinear.call, 'Dye the wool')
     const id = await ask(agent, issue, 'Blue or green?')
     await nonlinear.call({ owner: { answer: { ask: id, answer: 'Green.' } } })
     const of = await openWindow({ path: '/waiting', mayComplain: true })
     await expect(of.getByText('Nothing needs your attention')).toBeVisible()
-    const held = await hold(of, `{"view":{"id":"${issue}"}}`, { times: 9 })
     await nonlinear.call({ window: { set_draft: { key: `draft.${issue}.answer ${String(id)}`, copied_to: null, there: null, value: { from: '', text: 'Blue, I thi' } } } })
-    // It asks the issue for that question, so it has the words by now.
-    await held.isHeld()
-    await expect(lost(of)).toHaveCount(0)
-    held.go('on')
     await expect(lost(of)).toContainText('as an answer to “Blue or green?”, which is over')
   })
 

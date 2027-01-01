@@ -4,13 +4,16 @@ import { ElsewherePortrait, OurPortrait, Portrait } from './icons/portraits.tsx'
 import { PriorityMark } from './icons/marks.tsx'
 import { Ago, useClock } from './parts/ago.tsx'
 import { BothValues } from './parts/both-values.tsx'
+import { focused } from './parts/hanging.ts'
 import { Words } from './parts/long-words.tsx'
 import { NotSavedBar, NotSavedList } from './parts/not-saved.tsx'
 import { toast } from './parts/toast.tsx'
+import { copyLater } from './screens/copying.ts'
 import { useLook } from './screens/find/look.ts'
 import { wordsOf } from './screens/yours/field-values.ts'
 import type { OwnValue } from './screens/table/own.ts'
 import { endsClaim } from './screens/issues/ends.ts'
+import { callName } from './store/calls.ts'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
 import { changesLinks, changesOf, claimIn, isTyped, statusNumber, writtenIn } from './store/ops.ts'
@@ -37,7 +40,7 @@ const OPEN_OVERLAY = '.veil:not([data-exiting]), .pop:not([data-exiting])'
 export const isBusy = (
   doc: Pick<Document, 'activeElement' | 'querySelector'> = document,
 ) =>
-  doc.activeElement?.matches('textarea, [contenteditable], input:not([type="checkbox"], [type="radio"])') === true ||
+  focused(doc.activeElement)?.matches('textarea, [contenteditable], input:not([type="checkbox"], [type="radio"])') === true ||
   doc.querySelector(OPEN_OVERLAY) !== null
 
 /** The names of what couldn't be read that were said already, for as long as the page is there. */
@@ -177,6 +180,9 @@ export function NotSaved() {
           ...(one.before !== undefined && { before: one.before }),
           says: one.says,
           texts: writtenIn(one.op).map(({ key, text }) => ({ name: nameOfKey(key), text })),
+          ...(callName(one.op) === 'code_draft' && {
+            onCopy: () => { copyLater('the draft', Promise.resolve(writtenIn(one.op)[0]?.text ?? '')) },
+          }),
           ...(one.canDrop && {
             // One press, and a while to take it back.
             onDrop: () => {

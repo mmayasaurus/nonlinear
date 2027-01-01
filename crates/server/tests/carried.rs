@@ -145,6 +145,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::SaveInitiative { .. }
             | OwnerOp::AddProject(_)
             | OwnerOp::SaveMilestone { .. }
+            | OwnerOp::DiscardUpdate { .. }
             | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
@@ -257,7 +258,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
-            | WindowOp::CodeTree { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
@@ -1000,7 +1002,16 @@ async fn what_is_read() {
         filter: vec![],
     };
     let text: String = ask(&s, &window, Op::Window(lines)).await;
-    let list: nonlinear_wire::IssuesBlock = ask(&s, &window, Op::IssuesBlock { text }).await;
+    let list: nonlinear_wire::IssuesBlock = ask(
+        &s,
+        &window,
+        Op::IssuesBlock {
+            text,
+            offset: 0,
+            extra: None,
+        },
+    )
+    .await;
     assert_eq!(list.unknown, ["mood: good"]);
     let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
     let put = OwnerOp::MovePage {
@@ -1825,6 +1836,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),

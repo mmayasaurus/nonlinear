@@ -3,6 +3,7 @@ import type { Draft } from '../../parts/drafts.ts'
 import { answerOnItsWay } from '../../parts/on-its-way.ts'
 import { askOfDraft, questionOf } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -71,12 +72,13 @@ export function Lost({ asks, checks, knowsAll, isSnoozed, again = null, useAllDr
 }
 
 interface LostAmongAllProps extends Pick<FromStore, 'useAllDrafts' | 'write'> {
+  together?: (name: string) => string[]
   /** Where a draft was written, if it has no field any more. */
   gone: (about: string, name: string, draft: Draft) => string | null
 }
 
 /** `YouWereWriting` for a page that is about many things: it looks at every draft there is. */
-export function LostAmongAll({ useAllDrafts, write, gone }: LostAmongAllProps) {
+export function LostAmongAll({ useAllDrafts, write, gone, together }: LostAmongAllProps) {
   const all = useAllDrafts()
   const drafts: Record<string, Draft> = Object.fromEntries(all.map(({ about, name, from, text }) => [lostKey(about, name), { from, text }]))
   const placeOf = (key: string): [about: string, name: string] => {
@@ -86,13 +88,17 @@ export function LostAmongAll({ useAllDrafts, write, gone }: LostAmongAllProps) {
   const to = (key: string, text: string | null) => {
     write(...placeOf(key), text)
   }
+  const throwAway = (key: string) => { to(key, null) }
+  const drop = useThrowAway({ drafts, write: to, throwAway })
   return (
     <YouWereWriting
       drafts={drafts}
       gone={(key, draft) => gone(...placeOf(key), draft)}
       write={to}
-      throwAway={(key) => {
-        to(key, null)
+      throwAway={throwAway}
+      drop={(key) => {
+        const [about, name] = placeOf(key)
+        drop(together ? together(name).map((one) => lostKey(about, one)) : key)
       }}
     />
   )

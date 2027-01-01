@@ -472,6 +472,9 @@
     }
   }
   .calendar-band-more {
+    pointer-events: auto;
+    justify-self: start;
+    align-self: center;
     grid-column: 1 / -1;
     padding: 0 8px;
     color: var(--mut);

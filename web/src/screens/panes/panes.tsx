@@ -166,11 +166,11 @@ export function PaneLines({ label, groups, open, onOpen, onPress, around }: Omit
 
 /** What is open: what somebody chose, or else the first one there was. That one stays open, too,
     when something new comes in above it or when it goes to another group. Somebody may be
-    writing in it. */
-export function useStaysOpen(chosen: string | null, first: string | undefined): string | null {
+    writing in it. `stays`: whether it stays although there is no first one any more. */
+export function useStaysOpen(chosen: string | null, first: string | undefined, stays: (key: string) => boolean = () => false): string | null {
   const [byItself, setByItself] = useState(first)
   // With nothing there at all, whatever comes next is the first one.
-  if (first === undefined ? byItself !== undefined : byItself === undefined) setByItself(first)
+  if (first === undefined ? byItself !== undefined && !stays(byItself) : byItself === undefined) setByItself(first)
   return chosen ?? byItself ?? null
 }
 

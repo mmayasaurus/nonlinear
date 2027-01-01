@@ -18,7 +18,7 @@ import { addQuoteToDraft, mayHoldPasswords } from '../../parts/side-tabs/code-qu
 import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
 import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
 import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
-import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { openQuoteIn, type TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -126,18 +126,6 @@ function RoomOf(props: RoomProps) {
     }
   }
 
-  const handleOpenQuote = (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
-    const issue = quote.issue ?? sidebar.quoteIssue ?? (typeof props.here.room === 'object' && 'issue' in props.here.room ? props.here.room.issue : undefined)
-    if (!issue) return
-    sidebar.controller.open({
-      kind: 'diff',
-      issue,
-      folder: quote.folder,
-      path: quote.path,
-      lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
-    })
-  }
-
   const oneAgent = typeof props.here.room === 'object' && 'one' in props.here.room ? props.here.room.one : null
   const oneWork = oneAgent !== null ? props.agentWork?.(oneAgent, undefined) : null
   const defaultOverview = (
@@ -164,7 +152,7 @@ function RoomOf(props: RoomProps) {
           defaultOverview,
         })}
       >
-        <RoomTalk {...props} onOpenQuote={handleOpenQuote} />
+        <RoomTalk {...props} onOpenQuote={openQuoteIn(sidebar)} />
       </SideLayout>
       <SecretQuoteDialog
         filePath={pendingSecret?.path ?? null}

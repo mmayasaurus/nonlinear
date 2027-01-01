@@ -98,7 +98,7 @@ interface Sent extends Note<Texts> {
 }
 
 /** What the window hears when an issue is filed. */
-type Tells = Pick<Undoing, 'changed' | 'noted' | 'sent'>
+type Tells = Pick<Undoing, 'changed' | 'noted' | 'sent'> & { openIssue?: (id: string) => void }
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string) => Object.fromEntries(Object.entries(all).filter(([one]) => one !== id))
 
@@ -903,7 +903,10 @@ export class NewIssues {
     this.#mayBeFiled.delete(id)
     this.#notes.drop(id)
     const { team, project, owners, feedback } = draftIn(id, texts, this.#last())
-    if (feedback) this.#store.putAway(`page-${String(feedback.page)}`, 'wrong', feedback.words)
+    if (feedback && filed) {
+      const page = `page-${String(feedback.page)}`
+      if (this.#store.drafts(page).drafts['wrong']?.text === feedback.words) this.#store.putAway(page, 'wrong', feedback.words)
+    }
     // All of it goes, or all of it stays: half a draft would say something that nobody wrote.
     const isAsSent = isSameText(this.#textsOf(id), texts)
     if (isAsSent) this.#putAll(id)
@@ -919,7 +922,11 @@ export class NewIssues {
       if (close && this.#openPref === 'quick.open') return
     }
     if (!filed) return
-    if (sent.another && this.#screen) {
+    const open = this.#undoing.openIssue
+    if (feedback && open) {
+      this.#undoing.noted(filed.events, [filed.id])
+      this.#say({ text: `Created ${filed.id}.`, action: { name: 'Open', onPress: () => { open(filed.id) } } })
+    } else if (sent.another && this.#screen) {
       this.#undoing.noted(filed.events, [filed.id])
       this.#set({ filed: { id: filed.id, hasOwner: owners.length > 0 } })
     } else {

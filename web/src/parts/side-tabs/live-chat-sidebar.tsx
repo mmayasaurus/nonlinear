@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense } from 'react'
 import { keyRowOf } from '../../screens/keys/chat-keys.ts'
 import { companyNameOf } from '../../screens/keys/money.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
@@ -6,7 +6,8 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { RunsAt } from '../../screens/chats/not-in-wire.ts'
 import { programs } from '../../screens/crew/words.ts'
 import { SIDEBAR_DEFAULT_WIDTH, useSidebarState } from './state.ts'
-import type { TalkSidebar } from './talk-sidebar.ts'
+import { useStore } from '../../store/hooks.tsx'
+import { checkQuoteWith, type TalkSidebar } from './talk-sidebar.ts'
 
 const LiveChangesTab = lazy(() => import('./code-tabs.tsx').then(({ LiveChangesTab }) => ({ default: LiveChangesTab })))
 const LiveDiffTab = lazy(() => import('./code-tabs.tsx').then(({ LiveDiffTab }) => ({ default: LiveDiffTab })))
@@ -26,26 +27,17 @@ export function companyOfChat(place: ChatPlace, runs?: RunsAt, keys?: CompanyKey
 
 /** Store-backed sidebar configuration for a live `Chat` screen. New chats begin with the sidebar closed. */
 export function useLiveChatSidebar(chatId: number, isActiveSurface: boolean): TalkSidebar {
+  const store = useStore()
   const controller = useSidebarState(
     `chat-${String(chatId)}`,
     { open: false, width: SIDEBAR_DEFAULT_WIDTH },
   )
-  const activeChangesIssue = useMemo(() => {
-    const active = controller.state.tabs.find((tab) => tab.id === controller.state.active)
-    if (active?.kind === 'changes' && active.issue) return active.issue
-    if (active?.kind === 'diff') return active.issue
-    const firstChanges = controller.state.tabs.find((tab) => tab.kind === 'changes' && tab.issue)
-    if (firstChanges?.kind === 'changes') return firstChanges.issue
-    const firstDiff = controller.state.tabs.find((tab) => tab.kind === 'diff')
-    return firstDiff?.kind === 'diff' ? firstDiff.issue : undefined
-  }, [controller.state.tabs, controller.state.active])
-
   return {
     controller,
+    checkQuote: checkQuoteWith(store),
     defaultWidth: SIDEBAR_DEFAULT_WIDTH,
     isActiveSurface,
     supportsTasks: false,
-    quoteIssue: activeChangesIssue,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
       switch (tab.kind) {
         case 'overview':

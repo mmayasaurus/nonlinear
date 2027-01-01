@@ -55,6 +55,9 @@ export function keepBack(event: KeyboardEvent) {
   // Whoever went to a field meanwhile writes there, and changes nothing else. A menu's field sends
   // each key on to its list. Without that copy the field wouldn't take the letter either.
   if (isWrittenIn(event.target, event.key) || (event.key !== 'Enter' && isWrittenIn(document.activeElement, event.key))) return
+  // The first answer to a search somebody just typed belongs to that request.
+  if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type === 'search' &&
+    event.target.closest('[data-enter-opens]')) return
   // Neither does a key that only goes along the lines of a list. Whoever goes through one
   // while agents work would lose keys all the time. It is part of what is typed without
   // looking, though, so the pause begins again with it.
@@ -67,10 +70,17 @@ export function keepBack(event: KeyboardEvent) {
   restKeys()
 }
 
+/** A key outside an open shadow tree names its host, even when the focus is in an editor. */
+export function focused(at: Element | null): Element | null {
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement
+  return at
+}
+
 /** Whether this key only writes into what has the focus: a field or a text. A box to tick is
     none. Enter is a new line in a text of several lines. In a field of one line it does
     something: it chooses a line of a menu, or leads to what was found. */
 export function isWrittenIn(target: EventTarget | null, key: string): boolean {
+  if (target instanceof Element) target = focused(target)
   if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
 }

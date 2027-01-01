@@ -160,6 +160,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const { owner_name: owner, crew, projects, copy } = useBasics()
   const standing = useStanding()
   const notNow = useNotNow()
+  const [note, setNote] = useWords('note')
   const [through, setThrough] = useState<CanvasRow | null>(first.canvas)
   // After Trash the editor starts again. A delta would leave out everything drawn before it closed.
   const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
@@ -223,7 +224,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       return { name, portrait, says: family ? `${family} · ${status}` : status }
     })
   return (
-    <Canvas
+    <Canvas resumeNote={Number(note)} onResumed={() => { setNote('') }}
       {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
       waiting={waiting ?? none}
       issueHref={(name) => addressOf('/issue/:issue', { issue: name })}

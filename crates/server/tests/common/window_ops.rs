@@ -458,6 +458,46 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             against: nonlinear_wire::Against::Start,
             anyway: false,
         },
+        WindowOp::CodeOpen {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            edit: None,
+            older: None,
+        },
+        WindowOp::CodeSave {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            edit: nonlinear_wire::CodeEdit {
+                stamp: word.into(),
+                from: word.into(),
+                to: word.into(),
+            },
+        },
+        WindowOp::CodeDrafts {
+            id: "TST-1".into(),
+            after: None,
+        },
+        WindowOp::CodeDraft {
+            id: "TST-1".into(),
+            key: uuid::Uuid::nil(),
+            seen: None,
+            draft: None,
+        },
+        WindowOp::CodeFind {
+            id: "TST-1".into(),
+            folder: word.into(),
+            query: nonlinear_wire::CodeQuery {
+                words: word.into(),
+                pattern: false,
+                case: false,
+                only: None,
+                changed: false,
+            },
+            next: None,
+            offset: None,
+        },
         WindowOp::CodeTree {
             id: "TST-1".into(),
             folder: word.into(),
@@ -465,6 +505,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenTool {
             id: "TST-1".into(),
             folder: word.into(),
+            path: None,
         },
         WindowOp::Fit {
             folder: format!("/{word}").into(),

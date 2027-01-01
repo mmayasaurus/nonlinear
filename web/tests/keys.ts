@@ -6,6 +6,9 @@ const isMac = process.platform === 'darwin'
 /** Selects all text in a field, or every issue in a list or board. */
 export const selectAll = isMac ? 'Meta+a' : 'Control+a'
 
+/** Moves the caret to the start of a multi-line text field. */
+export const toStartOfText = isMac ? 'Meta+ArrowUp' : 'Control+Home'
+
 /** Moves the caret to the end of a multi-line text field. */
 export const toEndOfText = isMac ? 'Meta+ArrowDown' : 'Control+End'
 

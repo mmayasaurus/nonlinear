@@ -13,7 +13,7 @@ import { lastChange } from './undoing.tsx'
 
 /** Whether somebody writes there. The same as in the script that the app runs in every page,
     `NO_WAY_BACK` in crates/app/src/windows.rs. */
-function writesAt(at: EventTarget | null): boolean {
+export function writesAt(at: EventTarget | null): boolean {
   if (at instanceof HTMLTextAreaElement) return !at.readOnly && !at.disabled
   if (at instanceof HTMLInputElement) {
     const other = ['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']

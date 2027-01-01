@@ -249,6 +249,7 @@ export function savedForm(op: Op): {
   if ('draft_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.draft_update.project}`, checks: true }
   if (!('owner' in op) || typeof op.owner === 'string') return
   const { owner } = op
+  if ('discard_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.discard_update.project)}`, checks: true }
   if ('publish_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.publish_update.project)}`, checks: true }
   if ('cycle_dates' in owner) return { part: 'teams', read: 'cycles', thing: `cycle ${String(owner.cycle_dates.cycle)}`, checks: true }
   if ('save_milestone' in owner) {
@@ -501,6 +502,10 @@ export function writtenIn(op: Op): Written[] {
   if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
   // The editor already kept the whole draft, including anything typed after this send.
   if (typeof op === 'object') {
+    if ('window' in op && typeof op.window === 'object' && 'code_draft' in op.window) {
+      const { draft } = op.window.code_draft
+      return draft ? [{ key: 'text', text: draft.edit.to }] : []
+    }
     if ('write_page' in op) return []
     if ('canvas_picture' in op) return textsIn('say', op.canvas_picture.say, picked)
     if ('window' in op && typeof op.window === 'object' && 'same_tool' in op.window) return []
