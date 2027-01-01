@@ -2,31 +2,53 @@ import type { Locator } from '@playwright/test'
 import { expect, test } from './nonlinear.ts'
 import { attach, file } from './real-parts.ts'
 
-async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Open in new tab') {
+async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Open in new tab', kind = 'tab') {
   const page = row.page()
   const menu = page.getByRole('menu')
   const items = menu.getByRole('menuitem')
   let lines: string[] | undefined
+  const words = items.locator('.pop-words')
   for (const open of [
     () => row.dispatchEvent('contextmenu', { button: 2 }),
     async () => { await row.hover(); await dots.click() },
     () => focus.press('Shift+F10'),
-    () => focus.press('Meta+k'),
+    () => focus.press('ContextMenu'),
   ]) {
     await open()
     await expect(items.first()).toHaveText(first)
-    if (first === 'Open in new tab') {
+    if (kind === 'inbox' || kind === 'waiting') {
+      await expect(items.nth(1)).toHaveText('Copy link')
+    } else if (first === 'Open in new tab') {
       await expect(items.nth(1)).toHaveText('Pin to sidebar')
       await expect(items.nth(2)).toHaveText('Copy link')
     }
-    if (lines) await expect(items).toHaveText(lines)
-    else lines = await items.allTextContents()
+    if (lines) await expect(words).toHaveText(lines)
+    else lines = await words.allTextContents()
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
+    await expect(focus).toBeFocused()
   }
+  await focus.press('Meta+k')
+  const command = page.getByRole('dialog', { name: 'Command menu' })
+  await expect(command).toBeVisible()
+  const offered = command.getByRole('menuitem')
+  if (kind === 'issue') {
+    await expect(offered.first()).toContainText('Change status')
+    await expect(command.getByRole('menuitem', { name: 'Flag issue' })).toBeVisible()
+  } else {
+    await expect(offered.first()).toContainText(first)
+    for (const [i, line] of (lines ?? []).entries()) {
+      await expect(offered.nth(i).locator('.pop-words')).toHaveText(line)
+    }
+  }
+  await command.getByRole('searchbox').fill('Waiting on you')
+  await expect(command.getByRole('menuitem', { name: /Waiting on you/ }).first()).toBeVisible()
+  await command.getByRole('searchbox').clear()
+  await page.keyboard.press('Escape')
+  await expect(command).toHaveCount(0)
 }
 
-test('right-click, the dots, Shift F10 and Command K offer the same actions at the chosen line', async ({ nonlinear, openWindow }) => {
+test('right-click, the dots, the menu key, Shift F10 and Command K offer the same actions at the chosen line', async ({ nonlinear, openWindow }) => {
   const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'First part', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
   const issue = await file(nonlinear.call, 'Check the sketch', { project })
   const agent = await nonlinear.asAgent('agent-a')
@@ -69,7 +91,7 @@ test('right-click, the dots, Shift F10 and Command K offer the same actions at t
       if (address) await page.goto(new URL(address, page.url()).href)
       const row = page.locator(selector).first()
       await expect(row).toBeVisible()
-      await compare(row, key ? row.locator(key).first() : row, row.locator(more ?? '[data-action-button]').first(), first)
+      await compare(row, key ? row.locator(key).first() : row, row.locator(more ?? '[data-action-button]').first(), first, kind)
     })
   }
   await page.goto(new URL('/new', page.url()).href)

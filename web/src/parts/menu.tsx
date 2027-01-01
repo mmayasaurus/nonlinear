@@ -111,6 +111,19 @@ export function Menu({
     isOff: reasonOf('button' in of ? of.button : undefined) !== undefined,
     returnTo,
   })
+  // A menu opened on a row can have the focus itself before its first item does.
+  useEffect(() => {
+    if (!open.isOpen || !anchor) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || !(event.target instanceof Element) ||
+        event.target.closest('.pop')?.getAttribute('data-pop') !== pop['data-pop']) return
+      event.preventDefault()
+      event.stopPropagation()
+      open.onOpenChange(false)
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => { window.removeEventListener('keydown', escape, true) }
+  }, [open, anchor, pop])
   return (
     <MenuTrigger {...open}>
       {'button' in of ? (

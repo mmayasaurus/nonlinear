@@ -68,7 +68,7 @@ vi.mock('./folders-page.tsx', () => ({
 
 const built = vi.fn<(address: string, page?: string) => boolean>()
 vi.mock('../shell/around.ts', async (original) => ({ ...await original<typeof import('../shell/around.ts')>(), useIsBuilt: () => built, useTeamShown: () => undefined }))
-vi.mock('../shell/router.tsx', () => ({ useChoice: () => ['', vi.fn()] }))
+vi.mock('../shell/router.tsx', () => ({ useChoice: () => ['', vi.fn()], useGo: () => ({ to: vi.fn() }) }))
 const waiting = vi.fn<(props: WaitingProps) => void>()
 vi.mock('../waiting/waiting.tsx', () => ({ Waiting: (props: WaitingProps) => { waiting(props); return null } }))
 

@@ -1,20 +1,50 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../button.tsx'
+import { useGoesAway } from '../hanging.ts'
 
-/** Keep the chosen lines, warnings and drafts in sight even in a folded list.
-    Keep the order of lines that can be dragged. */
+/** Keep chosen lines, warnings and drafts visible without reordering a list that can be dragged. */
 export function useFew<T>(all: readonly T[], keep: (one: T) => boolean, first = 8) {
   const [extra, setExtra] = useState(0)
   let room = extra
-  const shown = all.filter((one, i) => i < first || keep(one) || room-- > 0)
+  let nextAt = -1
+  const shown: T[] = []
+  for (const [i, one] of all.entries()) {
+    if (i < first || keep(one) || room-- > 0) shown.push(one)
+    else if (nextAt < 0) nextAt = i
+  }
   const left = all.length - shown.length
-  const next = Math.min(100, left)
   const more = (left > 0 || (extra > 0 && all.length > first)) && (
-    <div className="more-lines">
-      {left > 0 && <Button look="text" size="small" again onPress={() => { setExtra(extra + 100) }}>{`Show ${String(next)} more`}</Button>}
-      {left > next && <span>{String(all.length)} total</span>}
-      {extra > 0 && <Button look="text" size="small" onPress={() => { setExtra(0) }}>Show fewer</Button>}
-    </div>
+    <More {...{ left, nextAt, extra, setExtra }} total={all.length} />
   )
   return { shown, more }
+}
+
+function More({ left, nextAt, extra, setExtra, total }: { total: number; left: number; nextAt: number; extra: number; setExtra: (n: number) => void }) {
+  const list = useRef<HTMLElement | null>(null)
+  const box = useGoesAway<HTMLDivElement>(() => {
+    const before = list.current
+    if (before && !before.hasAttribute('tabindex')) before.tabIndex = -1
+    return before
+  })
+  const focus = useRef<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    const buttons = box.current
+    const before = buttons?.previousElementSibling
+    if (!buttons || !(before instanceof HTMLElement)) return
+    list.current = before.matches('.wiki-link') ? buttons.parentElement : before
+    const index = focus.current
+    focus.current = undefined
+    if (index === undefined) return
+    const row = list.current?.children[index]
+    const line = row instanceof HTMLElement && row.matches('[role=row]') ? row : row?.querySelector<HTMLElement>('a, button')
+    ;(line ?? buttons.querySelector('button'))?.focus()
+  })
+  const next = Math.min(100, left)
+  return (
+    <div ref={box} className="more-lines">
+      {left > 0 && <Button look="text" size="small" again onPress={() => { focus.current = nextAt; setExtra(extra + next) }}>{`Show ${String(next)} more`}</Button>}
+      {left > next && <span>{String(total)} total</span>}
+      {extra > 0 && <Button look="text" size="small" onPress={() => { focus.current = -1; setExtra(0) }}>Show fewer</Button>}
+    </div>
+  )
 }

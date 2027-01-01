@@ -24,13 +24,19 @@ export function useHold(find: (target: EventTarget | null) => Element | undefine
       if (start && Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > 8) cancel()
     }
     const after = (event: MouseEvent) => {
-      if (!opened || !(event.target instanceof Element) || !opened.contains(event.target) || !event.isTrusted) return
+      if (!opened || (event.type === 'click' && event.detail === 0) || !(event.target instanceof Element) || !opened.contains(event.target) || !event.isTrusted) return
+      if (event.type === 'click') opened = undefined
       event.preventDefault()
       event.stopPropagation()
     }
+    const up = () => {
+      cancel()
+      const row = opened
+      if (row) setTimeout(() => { if (opened === row) opened = undefined }, 500)
+    }
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('pointermove', move, true)
-    window.addEventListener('pointerup', cancel, true)
+    window.addEventListener('pointerup', up, true)
     window.addEventListener('pointercancel', cancel, true)
     window.addEventListener('click', after, true)
     window.addEventListener('contextmenu', after, true)
@@ -38,7 +44,7 @@ export function useHold(find: (target: EventTarget | null) => Element | undefine
       cancel()
       window.removeEventListener('pointerdown', down, true)
       window.removeEventListener('pointermove', move, true)
-      window.removeEventListener('pointerup', cancel, true)
+      window.removeEventListener('pointerup', up, true)
       window.removeEventListener('pointercancel', cancel, true)
       window.removeEventListener('click', after, true)
       window.removeEventListener('contextmenu', after, true)

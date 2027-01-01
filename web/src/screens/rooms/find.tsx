@@ -24,7 +24,7 @@ export interface Tools {
 export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, onSettled, off }: Tools) {
   const opener = useRef<HTMLButtonElement>(null)
   const [findNow, setFindNow] = useWords('find')
-  const [typed, type] = useState<string | null>(findNow === '1' ? '' : null)
+  const [typed, type] = useState<string | null>(null)
   useEffect(() => {
     if (findNow === '1') { opener.current?.click(); setFindNow('') }
   }, [findNow, setFindNow])

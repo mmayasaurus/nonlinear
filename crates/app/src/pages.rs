@@ -39,7 +39,7 @@ pub fn more_window(label: &str) -> Option<(u64, u32)> {
 }
 
 /// How long a page has to say that it took something.
-const TO_TAKE_IT: Duration = Duration::from_secs(5);
+pub(crate) const TO_TAKE_IT: Duration = Duration::from_secs(5);
 
 pub fn is_ours(label: &str) -> bool {
     label.starts_with(PAGE) || label.starts_with(MORE)

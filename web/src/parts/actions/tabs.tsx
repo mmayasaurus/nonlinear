@@ -2,7 +2,7 @@ import { useBasics, useStore } from '../../store/hooks.tsx'
 import type { OpenTabs } from '../../screens/shell/router.tsx'
 import type { Tab } from '../../screens/tabs/history.ts'
 import { Keys } from '../keys.tsx'
-import { MenuItem, MenuRule } from '../menu.tsx'
+import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
 import { Destinations } from './actions.tsx'
 

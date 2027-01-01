@@ -235,7 +235,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [picking, setPicking] = useState<CanvasThing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
   /** What is being saved, sent or linked, and of which part it began. */
-  const start = readOnly ? undefined : props.panel
+  const start = readOnly && props.panel !== 'look' ? undefined : props.panel
   const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(start === 'save' || start === 'send' || start === 'links' ? { what: start } : null)
   const [isNaming, setIsNaming] = useState(props.title.isWritten || start === 'rename')
   /** The picture that is being touched up, as it was when that began. It can change or go meanwhile. */
@@ -1050,7 +1050,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
             <span ref={more} className="canvas-into-button">
               <Menu label="More about this canvas" width={250} button={<IconButton data-action-button icon="more" label="More" />}>
-                <CanvasLines canvas={canvas} act={openPanel} off={readOnly ?? off} links={props.links.length} hasProject={props.project !== undefined} onTrash={props.onTrash} />
+                <CanvasLines canvas={canvas} act={openPanel} readOnly={readOnly} off={readOnly ?? off} links={props.links.length} hasProject={props.project !== undefined} onTrash={props.onTrash} />
               </Menu>
             </span>
             <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />

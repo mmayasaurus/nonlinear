@@ -11,6 +11,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { rulesPageOf } from '../house-rules/live.tsx'
 import { newIssuesOf } from '../new/filing.ts'
+import { useGo } from '../shell/router.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf, agentPage } from '../shell/screen.ts'
 import { sortWaiting } from '../waiting/sort.ts'
@@ -31,6 +32,7 @@ export const pullPage: CrewLinks['pull'] = ({ repo, number }) => new URL(`/${rep
 
 export function useCrewLinks(asks?: readonly AskView[]) {
   const isBuilt = useIsBuilt()
+  const go = useGo()
   const { teams } = useBasics()
   const store = useStore()
   return useMemo(() => {
@@ -47,9 +49,12 @@ export function useCrewLinks(asks?: readonly AskView[]) {
       agent: agentPage,
       give: (crew: CrewView) => {
         const team = teams.find(({ prefix }) => crew.teams.includes(prefix) || (!crew.teams.length && !crew.teams_in_trash.length))
-        if (!team || !isBuilt('/new')) return
+        if (!isBuilt('/new')) return 'New issues aren’t available here'
+        if (!teams.length) return 'Add a team first'
+        if (!team) return 'Choose a team for this agent first'
         return () => {
           newIssuesOf(store).beginAt({ team: team.prefix, project: null, owners: [crew.name] })
+          go.to('/new')
         }
       },
       askedBy,
@@ -57,7 +62,7 @@ export function useCrewLinks(asks?: readonly AskView[]) {
       accounts: page('accounts'),
       rules: (id: number) => isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(id)) : undefined,
     }
-  }, [isBuilt, asks, teams, store])
+  }, [isBuilt, asks, teams, store, go])
 }
 
 /** Asks again as time goes by, for what changes without a word: when somebody was last heard

@@ -1,3 +1,4 @@
+import { pageAddress } from './parts/link.tsx'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ElsewherePortrait, OurPortrait, Portrait } from './icons/portraits.tsx'
 import { PriorityMark } from './icons/marks.tsx'
@@ -117,7 +118,7 @@ export function NotSaved() {
   // and what isn't saved would be gone.
   useEffect(() => {
     const onGo = (event: Event) => {
-      if (event.defaultPrevented || !store.hasUnsaved()) return
+      if (event.defaultPrevented || !pageAddress(event) || !store.hasUnsaved()) return
       event.preventDefault()
       toast({ text: words.windowStays, icon: 'blocked' })
     }

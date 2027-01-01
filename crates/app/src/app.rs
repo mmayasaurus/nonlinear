@@ -1548,13 +1548,17 @@ impl Nonlinear {
                     }
                 } else if entry == Entry::CloseTab {
                     // A web view that stopped loading may never call back.
-                    let script = pages::saying("nonlinear:tab", &json!(entry.id()));
+                    let say_tab = pages::saying("nonlinear:tab", &json!(entry.id()));
+                    // A late script must not also close a tab after the window was asked to close.
+                    let until = i128::from(SystemClock.now())
+                        + i128::from(pages::TO_TAKE_IT.as_secs()) * 1000;
+                    let script = format!("Date.now() < {until} && ({say_tab})");
                     let (say, mut said) = tokio::sync::mpsc::unbounded_channel();
                     let _ = window.eval_with_callback(script, move |answer| {
                         let _ = say.send(answer);
                     });
                     tauri::async_runtime::spawn(async move {
-                        let handled = tokio::time::timeout(leaving::LONGEST, said.recv()).await;
+                        let handled = tokio::time::timeout(pages::TO_TAKE_IT, said.recv()).await;
                         if !matches!(handled, Ok(Some(answer)) if answer == "true") {
                             let _ = window.close();
                         }

@@ -98,7 +98,7 @@ test.describe('the list', () => {
     await page.keyboard.press('ArrowRight')
     await expect(pagesOf(page)).toHaveCount(6)
     // Its sign does the same, and opens nothing.
-    await above.getByRole('button').click()
+    await above.getByRole('button', { name: /^Collapse/ }).click()
     await expect(pagesOf(page)).toHaveCount(4)
     await expect(title(page, 'Writing a good brief')).toBeVisible()
     // A page that is opened from somewhere else shows where it lies.

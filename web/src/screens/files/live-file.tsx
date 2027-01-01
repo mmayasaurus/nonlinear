@@ -159,7 +159,7 @@ function WithContent({ name, shown, page, href, changes }: { name: string; shown
   const { file: { id }, version } = page
   const damaged = content.state === 'refused' && content.damaged
   const actions = useFileActions(name, id, version, damaged, setDamage)
-  const more = <FileLines file={page.file} shown={shown} href={href} changes={changes} damaged={damaged} />
+  const more = <FileLines actions={actions} file={page.file} shown={shown} href={href} changes={changes} damaged={damaged} />
   return <Suspense fallback={<p role="status">Opening the file…</p>}><FilePage {...page} more={more} {...actions} content={content} /></Suspense>
 }
 

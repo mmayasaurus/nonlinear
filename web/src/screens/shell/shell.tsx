@@ -43,7 +43,7 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
-import { useActionKeys } from '../../parts/actions/keys.ts'
+import { ActionHost } from '../../parts/actions/actions.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
@@ -482,7 +482,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
     else go.to(address)
   }
-  useActionKeys()
   useOwnKeys({ ...go, to, tabs, newTab, closeTab, isSettingUp })
   useListKeys(main)
   const press = (does: Does) => {
@@ -605,7 +604,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LeadPanel value={lead.controls}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent}>
-      <Around value={around}>
+      <Around value={around}><ActionHost>
         <div className="window">
           <div className="unseen skip">
             <Button look="primary" onPress={() => main.current?.focus()}>Skip to the screen</Button>
@@ -679,7 +678,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
             </ScreenFrame>
           </div>
         </div>
-      </Around>
+      </ActionHost></Around>
       <Around value={over}>
         {isOver && <Shown key={`${String(tab?.id)}-${overName}`} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
         {isOver && panel && createPortal(panel, document.body)}

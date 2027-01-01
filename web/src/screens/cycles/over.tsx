@@ -196,7 +196,7 @@ function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, t
 }
 
 function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
-  const { shown, more } = useFew(past, (one) => one.cycle.id === cycle.id, FIRST)
+  const { shown, more } = useFew(past, () => false, Math.max(FIRST, past.findIndex((one) => one.cycle.id === cycle.id) + 1))
   return (
     <section aria-label="Finished cycles" className="cycle-part">
       <h3>Finished cycles</h3>
@@ -208,7 +208,7 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
               <Progress done={done} all={all} />
               <span className="cycle-past-count">{number(done)} of {number(all)}<span className="unseen"> done</span></span>
             </Leads>
-            <Actions name={`Cycle ${String(one.number)}`} href={cycleHref(one.id)}><CycleLines /></Actions>
+            <Actions inside name={`Cycle ${String(one.number)}`} href={cycleHref(one.id)}><CycleLines /></Actions>
           </li>
         ))}
       </ul>

@@ -187,7 +187,7 @@ test('the finished ones stand below each other, three at first, and lead to thei
   await expect(past(page).getByRole('link', { name: /^Cycle 6 ?: 14 of 19 done$/ })).toHaveAttribute('aria-current', 'page')
   await enter(page, 'Show 3 more')
   await expect(past(page).getByRole('link')).toHaveCount(6)
-  await expect(button(page, 'Show fewer')).toBeFocused()
+  await expect(past(page).getByRole('link').nth(3)).toBeFocused()
   await expect(past(page).getByRole('link', { name: /^Cycle 5 ?: 9 of 17 done$/ })).toHaveAttribute('href', '#cycle-5')
   // An older finished cycle stays in the list, and those below it can still be opened and closed.
   const third = { id: 3, team: 'TST', number: 3, name: null, note: '', starts_on: '2026-10-12', ends_on: '2026-10-25', state: 'over' }

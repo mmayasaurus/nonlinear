@@ -1,5 +1,5 @@
 import { offToWrite } from '../away.ts'
-import { MenuItem, MenuRule } from '../menu.tsx'
+import { MenuItem, MenuRule } from './offer.tsx'
 import { Destinations } from './actions.tsx'
 
 interface RoomProps {

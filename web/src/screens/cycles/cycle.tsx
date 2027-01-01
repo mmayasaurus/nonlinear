@@ -95,7 +95,7 @@ export function CycleFrame({ tabs, page, children, chooser, add, showChooser = t
             </>
           }
         >
-          {selected?.href && <Actions name={selected.name} href={selected.href}><CycleLines add={add} choose={chooser?.onChoose} off={chooser?.off} /></Actions>}
+          {selected?.href && <Actions excludeFromTabOrder={false} name={selected.name} href={selected.href}><CycleLines add={add} choose={chooser?.onChoose} off={chooser?.off} /></Actions>}
           {showChooser && chooser && <ChooseIssues {...chooser} />}
         </PageHead>
         {children}

@@ -1,4 +1,6 @@
 import { use, useEffect, useMemo, useState } from 'react'
+import { focusedOffer } from '../../parts/actions/keys.ts'
+import { useFocusedCommands } from '../../parts/actions/offer.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { capsFor, issueViews, mineViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -59,9 +61,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const newIssues = useNewIssues()
 
   // What it is about is decided when it opens, by what has the focus then.
-  const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
-  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
+  const [opened, setOpened] = useState<{ isOpen: boolean; at?: Element | undefined; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
+  if (opened.isOpen !== isOpen) setOpened({ isOpen, at: isOpen ? focusedOffer() : undefined, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
   const { about, quote, chat } = opened
+  const { collect, group } = useFocusedCommands(opened.at)
   const [pausing, setPausing] = useState(false)
   const [doing, setDoing] = useState<Do>()
   const doNext = (next: Omit<Do, 'nth'>) => {
@@ -288,11 +291,13 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   return (
     <>
       {pausing && <LivePause onClose={() => { setPausing(false) }} />}
+      {collect}
       <CommandMenu
         isOpen={isOpen}
         onClose={onClose}
-        isWaiting={isMissing && !isLate}
+        isWaiting={(isMissing && !isLate) || group?.commands.length === 0}
         groups={[
+          ...(group ? [group] : []),
           // Whoever has chosen an issue in a list means that one. Elsewhere Enter goes back.
           ...(isChosen ? [...its, ...latelyGroup] : [...latelyGroup, ...its]),
           ...(canSwitch ? [{

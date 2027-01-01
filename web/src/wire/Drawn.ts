@@ -6,4 +6,4 @@ export type Drawn = { change: number, event: number, things: Array<number>, over
 /**
  * The server kept a newer screen or gave a copy its own HTML.
  */
-corrected?: Array<CanvasThing>, };
+corrected?: Array<CanvasThing>, created?: [number, number], };

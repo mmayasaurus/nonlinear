@@ -1,13 +1,12 @@
 import { AgentLines } from '../../parts/actions/agent.tsx'
-import { IconButton } from '../../parts/button.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
-import { Menu } from '../../parts/menu.tsx'
 
 export interface AgentMenuProps {
   name: string
   href: string
   room: string
-  give?: (() => void) | undefined
+  give?: (() => void) | string | undefined
   rulesHref?: string | undefined
   onChange: () => void
   onShowSignOn: () => void
@@ -29,13 +28,8 @@ export interface AgentMenuProps {
 export function AgentMenu(props: AgentMenuProps) {
   const { name, returnTo } = props
   return (
-    <Menu
-      label={name}
-      width={236}
-      button={<IconButton data-action-button icon="more" label={`More about ${name}`} iconSize={18} />}
-      {...(returnTo && { returnTo })}
-    >
+    <Actions name={name} label={`More about ${name}`} returnTo={returnTo}>
       <AgentLines {...props} />
-    </Menu>
+    </Actions>
   )
 }

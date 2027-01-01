@@ -85,6 +85,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
   const [checked, setChecked] = useState<number[]>([])
   const [to, setTo] = useState<AccountView | null>(null)
   const selected = members.map(({ crew }) => crew).filter(({ id }) => checked.includes(id))
+  if (choosingAccount && !selected.length) chooseAccount(false)
   const target = accounts.find(({ program, id }) => program === to?.program && id === to.id)
   const moving = selected.filter(({ account }) => account !== target?.label)
   const switches = target && moving.some((one) =>
@@ -154,7 +155,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                     menu={selected.length > 1 && checked.includes(member.crew.id) ? (
                       <Actions name={`${String(selected.length)} selected agents`}>
                         <SeveralAgents count={selected.length} off={does.moving ? 'Moving agents…' : off}
-                          move={() => { chooseAccount(true) }} clear={clear} />
+                          move={() => { requestAnimationFrame(() => { chooseAccount(true) }) }} clear={clear} />
                       </Actions>
                     ) : (
                       <AgentMenu give={links.give?.(member.crew)} href={links.agent(member.crew.id)} room={roomHref({ one: member.crew.id })}

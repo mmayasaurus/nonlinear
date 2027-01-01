@@ -42,7 +42,7 @@ test('a project card shows its first pages in list order, including nested ones 
   )
   const cards = [...html.matchAll(/<li [^>]*class="docs-wiki"[^>]*>(.*?)<\/li>/g)].map(([, body = '']) => [Number(/#project-(\d+)/.exec(body)?.[1]), body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()])
   expect(cards).toEqual([
-    [1, 'First Top one Inside one Show 1 more'],
+    [1, 'First Top one Inside one 3 pages in this wiki'],
     [2, 'Second Only nested'],
     [3, 'Third Top three Inside three'],
   ])

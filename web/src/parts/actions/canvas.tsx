@@ -1,9 +1,11 @@
-import { useNotNow } from '../../store/hooks.tsx'
+import { use } from 'react'
+import { Around } from '../../screens/shell/around.ts'
+import { useBasics, useNotNow } from '../../store/hooks.tsx'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import { canvasHref } from '../../screens/canvas/called.ts'
 import { useSaidHere } from '../../screens/panes/said-here.ts'
 import { useUndoing } from '../../screens/shell/undoing.tsx'
-import { MenuItem, MenuRule } from '../menu.tsx'
+import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
 import { Destinations } from './actions.tsx'
 
@@ -22,11 +24,12 @@ export function useTrashCanvas({ id, title }: CanvasRow, after?: () => void) {
 
 export type CanvasAction = 'rename' | 'save' | 'send' | 'links' | 'look'
 
-export function CanvasLines({ canvas, act, onTrash, off, hasProject, links }: {
+export function CanvasLines({ canvas, act, onTrash, off, readOnly, hasProject, links }: {
   canvas: CanvasRow
   act?: (what: CanvasAction) => void
   onTrash: () => void
   off: string | undefined
+  readOnly: string | undefined
   hasProject: boolean
   links?: number
 }) {
@@ -35,17 +38,24 @@ export function CanvasLines({ canvas, act, onTrash, off, hasProject, links }: {
   return <>
     <Destinations href={href} />
     <MenuRule />
-    <MenuItem icon="text" off={off} {...open('rename')}>Rename</MenuItem>
+    <MenuItem icon="text" off={readOnly} {...open('rename')}>Rename</MenuItem>
     <MenuItem icon="file" off={off} {...open('save')}>Save as…</MenuItem>
     <MenuItem icon="send" off={off} {...open('send')}>Send to…</MenuItem>
     <MenuItem icon="link" off={off} right={links ? String(links) : undefined} {...open('links')}>Linked places…</MenuItem>
-    <MenuItem icon="brush" off={hasProject ? off : 'This canvas isn’t in a project.'} {...open('look')}>Colors and fonts…</MenuItem>
+    <MenuItem icon="brush" off={hasProject ? undefined : 'This canvas isn’t in a project.'} {...open('look')}>Colors and fonts…</MenuItem>
     <MenuRule />
     <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
   </>
 }
 
 export function CanvasInList({ canvas }: { canvas: CanvasRow }) {
+  if (!use(Around)) return <Destinations href={canvasHref(canvas.id)} />
+  return <LiveCanvas canvas={canvas} />
+}
+
+function LiveCanvas({ canvas }: { canvas: CanvasRow }) {
+  const { copy } = useBasics()
   return <CanvasLines canvas={canvas} off={useNotNow()} onTrash={useTrashCanvas(canvas)}
-    hasProject={typeof canvas.of === 'object' && 'project' in canvas.of} />
+    readOnly={typeof copy === 'object' && 'backup' in copy ? 'You can only view this backup.' : undefined}
+    hasProject={canvas.project !== null} />
 }

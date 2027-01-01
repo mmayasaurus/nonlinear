@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { StatusMark } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { endOfMonth } from '../../parts/days.ts'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
@@ -14,7 +14,7 @@ import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu } from '../../parts/menu.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -76,7 +76,8 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
   }, [milestones, chosen])
   /** The present one is the first that isn't finished. */
   const here = milestones.find((one) => !isFinished(one))?.id
-  const { shown, more } = useFew(milestones, ({ id }) => id === open || id === here || String(id) === chosen || hasDraft(writing, id))
+  const [dropped, keep] = useState<number>()
+  const { shown, more } = useFew(milestones, ({ id }) => id === dropped || id === open || id === here || String(id) === chosen || hasDraft(writing, id))
   const box = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => { clearTimeout(settling.current) }, [])
@@ -96,6 +97,7 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       settling.current = setTimeout(() => {
         if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-key="${String(moved.id)}"]`)?.focus()
       }, 150)
+      keep(moved.id)
       onMove(moved, before).catch(quietly)
     },
   })
@@ -185,11 +187,11 @@ function Row({ one, onNewIssue, today, isHere, onShow, onTrash, onEdit, onDiscar
           </>
         )}
       </div>
-      <Menu label={name} width={250} button={<IconButton data-action-button icon="more" label={`More about ${name}`} size={28} iconSize={17} />}>
+      <Actions name={name} label={`More about ${name}`}>
         <MilestoneLines href={`/project/${String(one.project)}?milestone=${String(id)}`}
           add={onNewIssue && (() => { onNewIssue(id) })} edit={onEdit} discard={isBegun ? onDiscard : undefined}
           trash={() => { onTrash(one) }} off={off} />
-      </Menu>
+      </Actions>
     </>
   )
 }

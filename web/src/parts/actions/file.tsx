@@ -1,17 +1,18 @@
-import { useState } from 'react'
+import type { Store } from '../../store/store.ts'
 import { useNotNow, useStore } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { Drawn } from '../../wire/Drawn.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
 import { canvasHref } from '../../screens/canvas/called.ts'
 import { asPicture } from '../../screens/canvas/picture/kind.ts'
 import { copyLater } from '../../screens/copying.ts'
 import { isDamaged } from '../../screens/files/content.ts'
-import { fileKind, opensOnMac } from '../../screens/files/kinds.ts'
+import { endingOf, opensOnMac } from '../../screens/files/kinds.ts'
 import { useGo } from '../../screens/shell/router.tsx'
 import { useUndoing } from '../../screens/shell/undoing.tsx'
-import { MenuItem, MenuRule } from '../menu.tsx'
+import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
 import { Destinations } from './actions.tsx'
 
@@ -19,19 +20,28 @@ const wrong = (text: string) => (why: unknown) => {
   toast({ text, note: why instanceof Error ? why.message : String(why), wrong: true })
 }
 
+// A menu can close and reopen before the first answer comes.
+const pending = new WeakMap<Store, Set<string>>()
+function requests(store: Store) {
+  const all = pending.get(store) ?? new Set<string>()
+  pending.set(store, all)
+  return all
+}
+
 /** Something that only the Mac can do. While it is at it, another press asks for nothing: a second
     dialog would open. What becomes of it is said at the edge, also when the page has gone. */
 function useAskMac(onDamage: (message: string) => void) {
   const store = useStore()
-  const [asked] = useState(() => new Set<string>())
+  const asked = requests(store)
   return <O extends Op>(name: string, op: O, failed: string, then: (answer: AnswerTo<O>) => void = () => undefined) => {
-    if (asked.has(name)) return
-    asked.add(name)
+    const key = name + JSON.stringify(op)
+    if (asked.has(key)) return
+    asked.add(key)
     store.call(op).then(then, (why: unknown) => {
       // Files without a preview are first checked when the Mac is asked for a copy.
       if (isDamaged(why)) onDamage(why.message)
       wrong(failed)(why)
-    }).finally(() => { asked.delete(name) }).catch(() => undefined)
+    }).finally(() => { asked.delete(key) }).catch(() => undefined)
   }
 }
 
@@ -55,12 +65,22 @@ interface Props {
   shown: VersionView
   href: string
   changes: readonly string[]
+  actions?: ReturnType<typeof useFileActions>
   damaged?: boolean
 }
 
 /** Ask only for the version whose name was on the menu. */
-export function FileLines({ file: { name, id }, shown: { version, sha }, href, changes, damaged }: Props) {
-  const { onOpen, onSave, onShowInFinder } = useFileActions(name, id, version, damaged)
+export function FileLines(props: Props) {
+  return props.actions ? <Lines {...props} actions={props.actions} /> : <FromList {...props} />
+}
+
+function FromList(props: Props) {
+  const actions = useFileActions(props.file.name, props.file.id, props.shown.version, props.damaged)
+  return <Lines {...props} actions={actions} />
+}
+
+function Lines({ file: { name, id }, shown: { version, sha }, href, changes, damaged, actions }: Props & { actions: ReturnType<typeof useFileActions> }) {
+  const { onOpen, onSave, onShowInFinder } = actions
   const off = useNotNow()
   const store = useStore()
   const go = useGo()
@@ -68,6 +88,7 @@ export function FileLines({ file: { name, id }, shown: { version, sha }, href, c
   const [issue] = changes
   const add = async () => {
     if (!issue) return
+    const from = window.location.href
     const data = store.whichData()
     const picture = await asPicture((await store.fetchFile(sha)).blob)
     if (!picture.type) throw new Error('Choose a picture file.')
@@ -80,24 +101,35 @@ export function FileLines({ file: { name, id }, shown: { version, sha }, href, c
       URL.revokeObjectURL(url)
     }
     if (data !== store.whichData()) return
-    // A picture with the same name replaces one on an existing canvas.
-    const canvas = await store.send({ canvas_new: { of: { issue }, title: name } }).answer
-    if (data !== store.whichData()) return
-    const { answer } = store.send({ canvas_picture: { canvas, name, sha, size: [image.naturalWidth || 300, image.naturalHeight || 200], seen: null, note: null, say: '' } }, (drawn) => {
-      if (drawn) undoing.noted([drawn.event], [store.calledNow(issue)])
-    })
+    const created = (drawn: Drawn | undefined) => {
+      if (!drawn?.created || data !== store.whichData()) return
+      const [canvas, event] = drawn.created
+      undoing.noted([event], [store.calledNow(issue)])
+      if (window.location.href === from) go.to(canvasHref(canvas))
+    }
+    const { answer } = store.send({ canvas_picture: {
+      canvas: { issue: store.calledNow(issue) }, name, sha,
+      size: [image.naturalWidth || 300, image.naturalHeight || 200], seen: null, note: null, say: '',
+    } }, created)
     undoing.sent(answer)
     await answer
-    if (data === store.whichData()) go.to(canvasHref(canvas))
   }
+  const onCanvas = () => {
+    const asked = requests(store)
+    const key = `canvas ${String(id)} ${String(version)}`
+    if (asked.has(key)) return
+    asked.add(key)
+    add().catch(wrong('The picture wasn’t added.')).finally(() => { asked.delete(key) })
+  }
+  const allowed = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(endingOf(name))
   const useFile = damaged ? 'This file is damaged' : off
   return <>
     <Destinations href={href} />
     <MenuRule />
-    <MenuItem icon="file" off={useFile} {...(opensOnMac(name) ? { onAction: onOpen } : { href })}>Open</MenuItem>
+    <MenuItem icon="file" {...(opensOnMac(name) ? { off: useFile, onAction: onOpen } : { href })}>Open</MenuItem>
     <MenuItem icon="away" off={off} onAction={onSave}>{damaged ? 'Save as it is…' : 'Save as…'}</MenuItem>
     <MenuItem icon="folder" off={off} onAction={onShowInFinder}>Show in Finder</MenuItem>
-    {issue && <MenuItem icon="shape" off={useFile ?? (fileKind(name) === 'picture' ? undefined : 'Choose a picture')} onAction={() => { add().catch(wrong('The picture wasn’t added.')) }}>Put on a new canvas</MenuItem>}
+    {issue && <MenuItem icon="shape" off={useFile ?? (allowed ? undefined : 'Choose a PNG, JPEG, GIF, WebP, or SVG file')} onAction={onCanvas}>Put on a new canvas</MenuItem>}
     <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(`${href}?version=${String(version)}`)) }}>Copy link to this version</MenuItem>
     <MenuRule />
     <MenuItem icon="trash" off={off} onAction={() => {

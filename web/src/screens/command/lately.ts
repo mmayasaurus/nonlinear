@@ -456,15 +456,15 @@ export function resolveLately(
   return out
 }
 
-const issueFile = (id: number) => ({ file: { id, version: null } })
-const pageFile = (id: number) => ({ window: { page_file: { id } } })
+const issueFile = ({ id }: { id: number }) => ({ file: { id, version: null } })
+const pageFile = ({ id }: { id: number }) => ({ window: { page_file: { id } } })
 
 export function useLatelyFiles(files: readonly LatelyFile[]) {
-  return useFileAnswers(files, issueFile)
+  return usePlaceAnswers(files, issueFile)
 }
 
 export function useLatelyPageFiles(files: readonly { id: number }[]) {
-  return useFileAnswers(files, pageFile)
+  return usePlaceAnswers(files, pageFile)
 }
 
 export function pageFileNames(pageAnswers: ReturnType<typeof useLatelyPageFiles>) {
@@ -475,15 +475,16 @@ export function pageFileNames(pageAnswers: ReturnType<typeof useLatelyPageFiles>
   return named
 }
 
-/** Watches file metadata for attachments currently listed in Lately, with a stable snapshot. */
-function useFileAnswers<O extends Look & object>(files: readonly { id: number }[], op: (id: number) => O) {
+/** Watch only the places that need a name, with a stable snapshot. */
+export function usePlaceAnswers<T extends { id: number }, O extends Look & object>(places: readonly T[], op: (place: T) => O) {
   type Snapshot = Answered<AnswerTo<O>>
   const store = useStore()
-  const key = JSON.stringify(files)
+  const key = JSON.stringify(places)
   useEffect(() => {
-    const items = JSON.parse(key) as { id: number }[]
-    const stops = items.map(({ id }) => {
-      const what = op(id)
+    const items = JSON.parse(key) as T[]
+    const stops = items.map((item) => {
+      const what = op(item)
+      if ('cycles' in what) return store.watch(what, { team: what.cycles.team, parts: ['teams', 'trash'] })
       return store.watch(what, { parts: 'window' in what ? ['pages', 'trash'] : [] })
     })
     return () => {
@@ -496,8 +497,8 @@ function useFileAnswers<O extends Look & object>(files: readonly { id: number }[
     map: ReadonlyMap<number, Snapshot>
   }>({ key: '[]', snaps: [], map: new Map() })
   return useSyncExternalStore(store.subscribe, () => {
-    const items = JSON.parse(key) as { id: number }[]
-    const snaps = items.map(({ id }) => store.answered(op(id)) as Snapshot)
+    const items = JSON.parse(key) as T[]
+    const snaps = items.map((item) => store.answered(op(item)) as Snapshot)
     const prev = cache.current
     if (prev.key === key && prev.snaps.length === snaps.length && prev.snaps.every((one, i) => one === snaps[i])) {
       return prev.map

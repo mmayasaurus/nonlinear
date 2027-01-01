@@ -5,10 +5,25 @@ import { isWrittenIn } from '../hanging.ts'
 const show = (at: Element) => !at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
 const targets = '[data-actions], [data-window-tab], [data-project-id], [data-issue]'
 function rowOf(at: EventTarget | null) {
-  if (!(at instanceof Element) || isWrittenIn(at, '') || at.closest('[contenteditable], .pop, .picture-editor')) return
+  if (!(at instanceof Element) || isWrittenIn(at, '') || at.closest('[contenteditable], .pop, .veil, .picture-editor')) return
   const selection = window.getSelection()
   if (selection && !selection.isCollapsed && selection.containsNode(at, true)) return
-  return at.closest<HTMLElement>(targets)
+  const row = at.closest<HTMLElement>(targets)
+  if (row?.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
+  return row
+}
+
+export function focusedOffer() {
+  const row = rowOf(document.activeElement)
+  if (row?.matches('[data-offer]')) return row
+  const offer = row?.querySelector('[data-offer]')
+  return offer && offer.closest(targets) === row ? offer : undefined
+}
+
+export function lineOf(row: HTMLElement) {
+  if (row.matches('[tabindex], a, button')) return row
+  if (row.matches('header, .page-head, .issue-column, .crew-row')) return row.querySelector<HTMLElement>('[data-action-button]')
+  return row.querySelector<HTMLElement>('[data-new-day], a[href], button:not([data-action-button]), [role=row]') ?? row.querySelector<HTMLElement>('[data-action-button]')
 }
 
 /** Rows with their own selection or drag rules handle contextmenu themselves. */
@@ -22,22 +37,31 @@ export function useActionKeys() {
         const button = row.matches('[data-action-button]') ? row : row.querySelector<HTMLElement>('[data-action-button]')
         if (!button || button.closest(targets) !== row) return
         event.preventDefault()
+        if (!button.closest('[data-offer]')) button.focus({ preventScroll: true })
         button.click()
       } else if (!row && event.target instanceof Element && !isWrittenIn(event.target, '') &&
-        !event.target.closest('a, [contenteditable], .pop, .veil, img, video, audio, pre, code') && window.getSelection()?.isCollapsed) {
+        !event.target.closest('a, button, [contenteditable], .pop, .veil, img, video, audio, pre, code') && window.getSelection()?.isCollapsed) {
         event.preventDefault()
       }
     }
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.isComposing || document.querySelector('.pop, .veil')) return
-      const command = event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'k'
-      if (!command && (event.metaKey || !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')))) return
+      if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey || event.isComposing || document.querySelector('.pop, .veil')) return
       const row = rowOf(event.target)
       if (!row || !(event.target instanceof Element)) return
-      if (show(event.target)) {
-        event.preventDefault()
-        event.stopPropagation()
+      if (event.key === 'ArrowRight' && !event.shiftKey) {
+        // Grids already take the arrow through a line's controls, starting at its move handle.
+        if (row.closest('[role=grid], [role=treegrid], [role=tablist], .calendar-day, .issue-column, header')) return
+        const dots = row.querySelector<HTMLElement>('[data-action-button], .project-actions button, .issue-more button')
+        if (!dots || dots === event.target || dots.closest(targets) !== row) return
+        if (dots instanceof HTMLButtonElement) dots.focus()
+        else dots.click()
+      } else {
+        if (row.matches('[data-project-id], [data-issue]')) return
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+        if (!show(event.target)) return
       }
+      event.preventDefault()
+      event.stopPropagation()
     }
     window.addEventListener('contextmenu', context)
     window.addEventListener('keydown', key, true)

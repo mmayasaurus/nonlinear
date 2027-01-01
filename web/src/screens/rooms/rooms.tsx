@@ -293,7 +293,7 @@ function RoomForIssue({ found, onSearch, onListRoom, off }: RoomsProps) {
 
 // ---------- The head and the right side ----------
 
-function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue, sidebar, tools, list }: RoomProps & { mark: ReactNode; list: RoomsProps | undefined }) {
+function RoomHead({ here, mark, controls, page, hidesSettled = false, onHideSettled, issue, sidebar, tools, list }: RoomProps & { mark: ReactNode; list: RoomsProps | undefined }) {
   const { many, makers } = whoIsIn(here.room, here.agents)
   const hasAny = useHasSettled(page)
   const id = typeof here.room === 'object' && 'issue' in here.room ? here.room.issue : undefined
@@ -302,7 +302,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
     <header data-actions className="room-head">
       {list && <Popup label="Rooms" side="bottom start" width={300}
         button={<Button icon="rooms">Rooms <span className="room-next"><Icon name="chevron" size={12} /></span></Button>}>
-        <div className="room-switch"><RoomList {...list} /></div>
+        <div className="room-switch"><RoomList {...list} controls={controls} /></div>
       </Popup>}
       <span className="room-head-mark">{mark}</span>
       <h1><Title lines={1}>{here.name}</Title></h1>

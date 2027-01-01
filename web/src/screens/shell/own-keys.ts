@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from 'react'
 import { letterOf, tabDigit } from '../../keys.ts'
 import { undoNewest } from '../../parts/toast.tsx'
 import { current } from '../tabs/history.ts'
+import { pageAddress } from '../../parts/link.tsx'
 import { addressOf } from './screen.ts'
 import type { Going, OpenTabs } from './router.tsx'
 import { lastChange } from './undoing.tsx'
@@ -122,8 +123,8 @@ export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettin
   /** The app leads the window somewhere: its menu "Waiting on you", or a notice of the Mac
       that was pressed. Without this it would load the whole page anew. */
   const onGo = useEffectEvent((event: Event) => {
-    const address: unknown = event instanceof CustomEvent ? event.detail : undefined
-    if (typeof address !== 'string' || !/^\/(?!\/)/.test(address)) return
+    const address = pageAddress(event)
+    if (!address) return
     event.preventDefault()
     to(address)
   })

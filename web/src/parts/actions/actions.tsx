@@ -1,26 +1,34 @@
-import { use, useRef, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { canKeepAddress, normalizeAddress } from '../../screens/command/lately.ts'
 import { copyLater } from '../../screens/copying.ts'
 import { Around, type FavoriteAction } from '../../screens/shell/around.ts'
 import { useTabs, type OpenTabs } from '../../screens/shell/router.tsx'
 import { IconButton } from '../button.tsx'
-import { Menu, MenuItem, MenuRule } from '../menu.tsx'
+import { Menu } from '../menu.tsx'
+import { lineOf as keyOf, type ReturnTo } from '../hanging.ts'
+import { MenuItem, MenuRule, offer, useOffer } from './offer.tsx'
+import { lineOf, useActionKeys } from './keys.ts'
 import './actions.css'
+
+export function isNotice(href: string) {
+  return /^\/(inbox|waiting)\?/.test(href) && new URLSearchParams(href.split('?')[1]).has('open')
+}
 
 /** Keep the exact link for opening and copying. A pin leaves out one-time choices. */
 export function destinations(href: string, tabs?: OpenTabs, pin?: FavoriteAction, onCopy?: () => void) {
-  const off = !canKeepAddress(href) ? 'This page can’t be pinned' : pin ? pin.off : 'Pins aren’t available here'
+  const off = !pin?.isOn && !canKeepAddress(href) ? 'This page can’t be pinned' : pin ? pin.off : 'Pins aren’t available here'
+  const notice = isNotice(href)
   return [
-    { id: `tab ${href}`, words: 'Open in new tab', icon: 'plus', off: tabs ? undefined : 'Tabs aren’t available here', onDo: () => { tabs?.act({ open: href }) } },
-    { id: `pin ${href} ${String(pin?.isOn)}`, words: pin?.isOn ? 'Unpin' : 'Pin to sidebar', icon: 'pin', off, ...(pin && { changes: true as const }), onDo: () => { pin?.toggle() } },
+    { id: `tab ${href}`, words: 'Open in new tab', icon: 'plus', off: !tabs ? 'Tabs aren’t available here' : !canKeepAddress(href) ? 'This address isn’t available' : undefined, onDo: () => { tabs?.act({ open: href }) } },
+    ...((notice && !pin?.isOn) ? [] : [{ id: `pin ${href} ${String(pin?.isOn)}`, words: pin?.isOn ? 'Unpin' : 'Pin to sidebar', icon: 'pin', off, ...(pin && { changes: true as const }), onDo: () => { pin?.toggle() } } as const]),
     { id: `link ${href}`, words: 'Copy link', icon: 'link', onDo: onCopy ?? (() => { copyLater('the link', Promise.resolve(href)) }) },
   ] as const
 }
 
-export function Destinations({ href, onCopy }: { href: string; onCopy?: (() => void) | undefined }) {
+export function Destinations({ href, onCopy, pin: own }: { href: string; pin?: FavoriteAction | undefined; onCopy?: (() => void) | undefined }) {
   const tabs = useTabs()
-  const pin = use(Around)?.favoriteFor?.(normalizeAddress(href))
+  const pin = own ?? use(Around)?.favoriteFor?.(normalizeAddress(href))
   const lines = destinations(href, tabs, pin, onCopy)
   return <>{lines.map((line) => (
     <MenuItem key={line.id} icon={line.icon} off={'off' in line ? line.off : undefined} onAction={line.onDo}>{line.words}</MenuItem>
@@ -34,28 +42,71 @@ interface ActionsProps {
   /** Inside a tab or an option the row itself takes the keys. */
   inside?: boolean
   excludeFromTabOrder?: boolean
+  pin?: FavoriteAction | undefined
+  label?: string
+  menuName?: string
+  returnTo?: ReturnTo | undefined
 }
 
-/** Only the open row builds its menu. Keep the trigger in place for Esc and for submenus. */
-export function Actions({ name, href, children, inside, excludeFromTabOrder = false }: ActionsProps) {
-  const anchor = useRef<HTMLSpanElement>(null)
-  const [open, setOpen] = useState(false)
-  const label = `Actions for ${name}`
+interface Open {
+  at: HTMLElement
+  back: ReturnTo
+  closed: () => void
+}
+const Show = createContext<(open: Open) => void>(() => undefined)
+
+/** Keep the menu outside the scrolling list. A line can disappear while the menu is open. */
+export function ActionHost({ children }: { children: ReactNode }) {
+  useActionKeys()
+  const [open, setOpen] = useState<Open>()
+  const source = useOffer(open?.at)
+  useEffect(() => open?.closed, [open])
+  if (open && !source) setOpen(undefined)
+  return <Show value={setOpen}>
+    {children}
+    {open && source && <Menu label={source.name} width={250} isOpen anchor={{ current: open.at }}
+      returnTo={open.back} onOpenChange={(now) => { if (!now) setOpen(undefined) }}>
+      {source.lines}
+    </Menu>}
+  </Show>
+}
+
+export function Actions({ name, href, children, inside, excludeFromTabOrder = true, pin, label = `Actions for ${name}`, menuName = label, returnTo }: ActionsProps) {
+  const show = use(Show)
+  const [expanded, setExpanded] = useState(false)
+  const lines = <>
+    {href !== undefined && <Destinations href={href} pin={pin} />}
+    {href !== undefined && children && <MenuRule />}
+    {children}
+  </>
+  const open = (button: Element) => {
+    const at = button.closest<HTMLElement>('[data-offer]')
+    if (!at) return
+    const row = at.closest<HTMLElement>('[data-actions]') ?? at
+    const line = lineOf(row)
+    line?.focus({ preventScroll: true })
+    const beside = row.nextElementSibling ?? row.previousElementSibling
+    const list = row.closest('[role=listbox]')
+    const key = keyOf(row)
+    setExpanded(true)
+    show({
+      at, closed: () => { setExpanded(false) },
+      back: () => {
+        if (line?.isConnected && keyOf(row) === key) return line
+        if (beside instanceof HTMLElement && beside.isConnected) return lineOf(beside)
+        return returnTo?.() ?? list?.querySelector<HTMLElement>('[role=option][data-actions]')
+      },
+    })
+  }
   return (
-    <span className="row-actions" ref={anchor} data-open={open || undefined} data-takes-press
+    <span className="row-actions" data-open={expanded || undefined} data-offer ref={offer(menuName, lines)} data-takes-press
       onPointerDown={(event) => { event.stopPropagation() }}
       onClick={(event) => { event.stopPropagation() }}>
       {inside ? (
-        <span data-action-button aria-hidden="true" title={label} onClick={() => { setOpen(true) }}><Icon name="more" size={16} /></span>
+        <span data-action-button aria-hidden="true" title={label} onClick={(event) => { open(event.currentTarget) }}><Icon name="more" size={16} /></span>
       ) : (
-        <IconButton data-action-button excludeFromTabOrder={excludeFromTabOrder} label={label} icon="more" size={26} aria-haspopup="menu" aria-expanded={open} onPress={() => { setOpen(true) }} />
+        <IconButton data-action-button excludeFromTabOrder={excludeFromTabOrder} label={label} icon="more" size={26} aria-haspopup="menu" aria-expanded={expanded} onPress={({ target }) => { open(target) }} />
       )}
-      {open && <Menu label={label} width={250} isOpen anchor={anchor} onOpenChange={setOpen}
-        returnTo={() => anchor.current?.querySelector('button') ?? anchor.current?.closest<HTMLElement>('[data-actions]')}>
-        {href && <Destinations href={href} />}
-        {href && children && <MenuRule />}
-        {children}
-      </Menu>}
     </span>
   )
 }

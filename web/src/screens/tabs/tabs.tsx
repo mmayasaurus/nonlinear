@@ -1,3 +1,4 @@
+import { offer } from '../../parts/actions/offer.tsx'
 import { TabLines } from '../../parts/actions/tabs.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
@@ -67,6 +68,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
     requestAnimationFrame(() => { tabOf(id)?.focus() })
   }
   const menu = (id: number, at: HTMLElement) => {
+    at.focus({ preventScroll: true })
     anchor.current = at
     ask(id)
   }
@@ -86,6 +88,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
           const select = () => { act({ select: id }) }
           return (
             <div key={id} role="tab" aria-selected={selected} aria-controls="content" tabIndex={selected ? 0 : -1}
+              data-offer ref={offer(page.name, <TabLines target={tab} href={addressOfTab(tab)} {...{ row, act, onClose }} />)}
               className="window-tab" data-window-tab={id} data-kept={pinned || undefined} title={page.name}
               aria-keyshortcuts={pinned ? 'Shift+F10 Alt+ArrowLeft Alt+ArrowRight' : 'Shift+F10 Delete Alt+ArrowLeft Alt+ArrowRight'}
               onClick={(event) => {

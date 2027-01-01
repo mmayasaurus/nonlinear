@@ -530,7 +530,7 @@ impl Ready {
                     sent.map_err(|error| crate::words::failed_for(&self.show.non, error, command))?;
                 let Saved { sha, .. } = crate::commands::found(&sent.ok, None)?;
                 let new = PutPicture {
-                    canvas: *canvas,
+                    canvas: nonlinear_wire::PictureOn::Canvas(*canvas),
                     name: name.clone(),
                     sha,
                     size: sides,

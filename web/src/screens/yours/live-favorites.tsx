@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isNotice } from '../../parts/actions/actions.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { toast } from '../../parts/toast.tsx'
@@ -6,7 +7,7 @@ import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/
 import type { FavoriteItem } from '../../wire/FavoriteItem.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
-import { canKeepAddress, latelyIds, matchScreen, normalizeAddress, pageFileNames, resolveLately, splitAddress, useLatelyFiles, useLatelyPageFiles } from '../command/lately.ts'
+import { canKeepAddress, latelyIds, matchScreen, normalizeAddress, pageFileNames, resolveLately, splitAddress, useLatelyFiles, useLatelyPageFiles, usePlaceAnswers } from '../command/lately.ts'
 import { anId } from '../../parts/pieces.ts'
 import { roomKey } from '../../store/ops.ts'
 import { byRoom } from '../rooms/live.tsx'
@@ -22,6 +23,8 @@ import { Favorites, FavoriteStar } from './favorites-list.tsx'
 import type { Favorite, FavoriteMove } from './made-of.ts'
 import { useOwnKey } from './own-key.ts'
 import { viewAddress } from './saved-views.tsx'
+
+const cycleOf = ({ team, id }: { team: string; id: number }) => ({ cycles: { team, show: id } })
 
 export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined,
   rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown> | undefined, row?: Row) {
@@ -85,9 +88,15 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const project = /^\/project\/(\d+)\/room$/.exec(path)?.[1]
     const room = path === '/rooms' ? params.get('room') : project ? roomKey({ project: Number(project) }) : null
     const canvas = /^\/canvas\/(\d+)$/.exec(path)?.[1]
-    return { item, path, doc: doc === 'home' ? null : doc, room, canvas, folder: path === '/docs' && params.has('folder') }
+    const team = /^\/team\/([^/]+)\/cycles$/.exec(path)?.[1]
+    const id = Number(params.get('cycle'))
+    const cycle = team && Number.isSafeInteger(id) && id > 0 ? { team, id } : undefined
+    const milestone = /^\/project\/\d+$/.test(path) ? Number(params.get('milestone')) : 0
+    return { item, path, cycle, milestone, doc: doc === 'home' ? null : doc, room, canvas, folder: path === '/docs' && params.has('folder') }
   }), [pages])
   for (const { room } of places) if (room && anId.test(room)) issues.push(store.calledNow(room))
+  const cycleAnswers = usePlaceAnswers(places.flatMap(({ cycle }) => cycle ?? []), cycleOf)
+  const plans = useAnswer(places.some(({ milestone }) => milestone) ? 'roadmap' : undefined, { parts: ['projects', 'trash'] })
   const older = useOlder(issues)
   const docs = useAnswer(places.some(({ doc }) => doc) ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages', 'trash'] })
   const rooms = useAnswer(places.some(({ room }) => room) ? 'rooms' : undefined, byRoom)
@@ -96,7 +105,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const resolved = useMemo((): Favorite[] => {
     const named = pageFileNames(pageAnswers)
     const rowOf = (id: string) => store.row(id) ?? older.rows.get(id)
-    return places.map(({ item, path, doc, room, canvas, folder }) => {
+    return places.map(({ item, path, doc, room, canvas, folder, milestone, cycle }) => {
       const unavailable = { ...item, kind: 'view' as const, name: item.id === -1 ? 'Nothing here' : 'Page unavailable. Check Trash.' }
       const loading = { ...unavailable, name: 'Loading…' }
       const missing = (kind: string, id: string) => {
@@ -147,6 +156,18 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       // Each favorite goes by its own team, and not by the one that the sidebar shows.
       const cycles = /^\/team\/([^/]+)\/cycles$/.exec(path)?.[1]
       if (cycles !== undefined && !basics.teams.find(({ prefix }) => prefix === cycles)?.cycles) return unavailable
+      if (cycle) {
+        const got = cycleAnswers.get(cycle.id)
+        if (!got?.answer && !got?.isGone) return loading
+        const one = got.answer?.find(({ id }) => id === cycle.id)
+        return one ? { ...item, name: `Cycle ${String(one.number)}`, kind: 'view', icon: 'cycle' } : unavailable
+      }
+      if (milestone) {
+        if (!plans.answer && !plans.isGone) return loading
+        const plan = plans.answer?.planned.find(({ project }) => path === '/project/' + String(project.id))
+        const one = plan?.milestones.find(({ id }) => id === milestone)
+        return one ? { ...item, name: one.name, kind: 'project', color: plan?.project.color ?? null } : unavailable
+      }
       if (path.startsWith('/view/')) {
         if (!views) return loading
         const view = views.find(({ id }) => viewAddress(id) === path)
@@ -163,7 +184,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       if (typeof icon === 'string') return { ...page, kind: 'view', icon }
       return icon.kind === 'status' ? { ...page, kind: 'issue', status_kind: icon.status } : { ...page, kind: 'project', color: icon.color }
     })
-  }, [places, store, older, pageAnswers, fileAnswers, built, basics, views, counts, needsFolders, trash,
+  }, [places, cycleAnswers, plans.answer, plans.isGone, store, older, pageAnswers, fileAnswers, built, basics, views, counts, needsFolders, trash,
     docs.answer, docs.isGone, rooms.answer, rooms.isGone, drawings.answer, drawings.isGone, locations.answer, locations.isGone])
   const favorites = tab ? resolved.slice(0, -1) : resolved
   const front = tab && resolved.at(-1)
@@ -227,8 +248,9 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       : now.add(href, '', undefined, into)
     if (!sent) toast({ text: 'The view was saved. Open it and try updating pins again.', wrong: true })
   }
-  const favoriteFor = (href: string) => {
-    const selected = favorites.find((one) => one.href === href)
+  const favoriteFor = (address: string) => {
+    const href = normalizeAddress(address)
+    const selected = favorites.find((one) => normalizeAddress(one.href) === href)
     return {
       isOn: !!selected,
       toggle: () => { if (selected) remove(selected.id); else add(href, '') },
@@ -236,7 +258,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     }
   }
   const favorite = favoriteFor(here)
-  const show = answer && name && canKeepAddress(here)
+  const show = answer && name && canKeepAddress(here) && (favorite.isOn || !isNotice(here))
   useOwnKey({ place: 'KeyF' }, show && !off ? () => {
     if (document.querySelector('.favorite-star')) return false
     favorite.toggle()

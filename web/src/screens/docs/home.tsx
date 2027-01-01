@@ -118,7 +118,7 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
 }
 
 function WikiPages({ pages, hrefOf }: Pick<DocsTableProps, 'pages' | 'hrefOf'>) {
-  const { shown, more } = useFew(pages, (page) => needsCheck(page.checked), ON_CARD)
+  const shown = pages.slice(0, ON_CARD)
   return <>
     <div className="wiki-links">
       {shown.map((page) => (
@@ -131,7 +131,7 @@ function WikiPages({ pages, hrefOf }: Pick<DocsTableProps, 'pages' | 'hrefOf'>) 
         </div>
       ))}
     </div>
-    {more}
+    {pages.length > ON_CARD && <span className="docs-wiki-goal">{pages.length} pages in this wiki</span>}
   </>
 }
 
