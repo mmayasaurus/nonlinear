@@ -48,6 +48,7 @@ pub(crate) enum Way {
     SaveField,
     Fill,
     Pause,
+    CrewTalk,
     GitWork,
     OfferChoice,
     KeepConversations,
@@ -191,6 +192,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "started",
         Err("The work folder is on disk. End the claim to stop working there."),
     ),
+    ("set_crew_talk", Ok(())),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),
@@ -446,6 +448,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("run_cleared", Err(OWN)),
     ("run_ended", Err(OWN)),
     ("run_heard", Err(OWN)),
+    ("run_limit", Err(OWN)),
     ("run_started", Err(OWN)),
     ("run_wrapped", Err(OWN)),
     ("session_run", Err(OWN)),
@@ -523,6 +526,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "vote.settle" => Way::Settled,
+        "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
         "team.merging"
         | "repo.work"
@@ -700,6 +704,13 @@ impl Verdict {
                     if matches!(source, Some("judge" | "automation_run")) =>
                 {
                     Way::Reason
+                }
+                // Changing the threshold recalculates Waiting, also on Undo and Redo.
+                (_, "ask.new" | "ask.answer")
+                    if matches!(ways.first(), Some((_, Way::CrewTalk)))
+                        && (kind == "ask.new" || row.get(8)?) =>
+                {
+                    Way::None
                 }
                 // Restoring a team can turn off access to Mac folders. Keep its notice.
                 (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,

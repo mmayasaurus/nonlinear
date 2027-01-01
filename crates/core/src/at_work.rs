@@ -79,14 +79,15 @@ impl Store {
                     let mut work = works.remove(&crew.id).unwrap_or_default();
                     work.waiting_on_you = sign.waiting;
                     (work.pulls, work.pulls_in_all) = pulls.remove(&crew.id).unwrap_or_default();
-                    CrewMember {
+                    Ok(CrewMember {
+                        plan: crate::resting::crew_plan(conn, crew.id, now)?,
                         working: sign.working,
                         last_heard: sign.last_heard,
                         crew,
                         work,
-                    }
+                    })
                 });
-            Ok(members.collect())
+            members.collect()
         })
     }
 }

@@ -34,6 +34,8 @@ const choose = async (page: Page, agent: string, line: string) => {
 const dialog = (page: Page) => page.locator('.dialog-frame').getByRole('dialog')
 const row = (page: Page, name: string) => page.locator('.crew-row').filter({ has: page.getByText(name, { exact: true }) })
 const agentLine = (page: Page, name: string) => row(page, name).locator('.crew-line')
+// The open strip still updates behind the edit dialog.
+const strengthsInStrip = (page: Page, name: string) => page.locator(`.work-strip[aria-label="What ${name} is working on"] .work-strengths`)
 const strip = (page: Page, name: string) => page.getByRole('complementary', { name: `What ${name} is working on` })
 const line = (page: Page, name: string) =>
   page.locator('.settings-line').filter({ has: page.getByRole('heading', { name, exact: true }) })
@@ -127,7 +129,7 @@ test('the crew: who is on shift, what each one does, what it runs on', async ({ 
   await open(page, 'crew', { paid: '1' })
   await expect(page.locator('.crew-row')).toHaveCount(8)
   for (const [name, ...words] of [
-    ['agent-a', 'Claude', 'Tricky logic, databases', 'Working on TST-14', 'Claude, account 1', 'Just now'],
+    ['agent-a', 'Claude', 'Working on TST-14', 'Claude, account 1', 'Just now'],
     ['agent-b', 'Stuck on TST-21', 'Codex, on a paid key', '2 min ago'],
     ['agent-d', 'Waiting on you'],
     ['agent-e', 'Quiet on TST-34'],
@@ -291,7 +293,7 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   await dialog(page).getByRole('button', { name: 'Done' }).press('Enter')
   // The focus is on the line of the new agent. What it is follows from what it runs on.
   await expect(row(page, 'agent k').getByRole('link')).toBeFocused()
-  await expect(row(page, 'agent k').locator('.crew-family')).toHaveText('Codex')
+  await expect(row(page, 'agent k').locator('.there-name small')).toHaveText('Codex')
   await expect(row(page, 'agent k')).toContainText('Not on shift')
   // It is saved, so nothing is left to go on writing.
   await expect(button(page, 'Add an agent')).toBeVisible()
@@ -441,7 +443,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
 })
 
 test('words typed while saving an agent go on from what was saved, even after another window changes it', async ({ page }) => {
-  await open(page, 'crew', { wait: '1' })
+  await open(page, 'crew/1', { wait: '1' })
   await choose(page, 'agent-a', 'Edit')
   const good = dialog(page).getByRole('textbox', { name: 'Strengths' })
   await good.fill('Quiet work')
@@ -450,7 +452,7 @@ test('words typed while saving an agent go on from what was saved, even after an
   await answer(page)
   await expect(dialog(page)).toHaveCount(0)
   await tell(page, 'gallery-strengths', 'agent-a')
-  await expect(row(page, 'agent-a')).toContainText('Whatever comes')
+  await expect(strengthsInStrip(page, 'agent-a')).toHaveText('Whatever comes')
   await choose(page, 'agent-a', 'Resume draft')
   await expect(good).toHaveValue('Quiet work and more')
   await good.press('Enter')
@@ -490,7 +492,7 @@ test('changing an agent asks only for what was changed here, and says so if some
   await page.clock.install()
   // A page that doesn't drop the last answer when its window closes or sends again. The form has to know by itself
   // what an answer is about.
-  await open(page, 'crew', { wait: '1', careless: '1' })
+  await open(page, 'crew/1', { wait: '1', careless: '1' })
   await choose(page, 'agent-a', 'Edit')
   await expect(page.getByRole('dialog', { name: 'Change agent-a' })).toBeVisible()
   const name = dialog(page).getByRole('textbox', { name: 'Name' })
@@ -500,13 +502,13 @@ test('changing an agent asks only for what was changed here, and says so if some
 
   // Somebody else gives it other strengths while the form is open. The form doesn't put the old ones back.
   await tell(page, 'gallery-strengths', 'agent-a')
-  await expect(row(page, 'agent-a')).toContainText('Whatever comes')
+  await expect(strengthsInStrip(page, 'agent-a')).toHaveText('Whatever comes')
   await name.fill('agent-n')
   await name.press('Enter')
   expect(await did(page)).toEqual([['change', [{ field: 'name', from: 'agent-a', to: 'agent-n' }]]])
   await answer(page)
   await expect(dialog(page)).toHaveCount(0)
-  await expect(row(page, 'agent-n')).toContainText('Whatever comes')
+  await expect(strengthsInStrip(page, 'agent-n')).toHaveText('Whatever comes')
 
   // The same thing changed by both: the server changes nothing, and both values are shown.
   await choose(page, 'agent-n', 'Edit')
@@ -524,7 +526,7 @@ test('changing an agent asks only for what was changed here, and says so if some
   await both.getByRole('button', { name: 'Use “Quiet work”' }).press('Enter')
   expect((await did(page)).at(-1)).toEqual(['change', [{ field: 'strengths', from: 'Loud work', to: 'Quiet work' }]])
   await answer(page)
-  await expect(row(page, 'agent-n')).toContainText('Quiet work')
+  await expect(strengthsInStrip(page, 'agent-n')).toHaveText('Quiet work')
 
   // The answer comes while somebody looks at another page. So the form and the two values come
   // up in the same moment, and both can be used: Esc closes one after the other.
@@ -548,7 +550,7 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(good).toHaveValue('Calm work')
   await good.press('Enter')
   await answer(page)
-  await expect(row(page, 'agent-n')).toContainText('Calm work')
+  await expect(strengthsInStrip(page, 'agent-n')).toHaveText('Calm work')
 
   // It is retired while its form is open: the form says so, and the words have a place afterwards.
   await choose(page, 'agent-n', 'Edit')
@@ -1189,8 +1191,8 @@ function tooSmall(page: Page) {
 
 test('whoever was asked to stop says so until it has stopped, in the list and in its strip', async ({ page }) => {
   await open(page, 'crew/1', { stopping: '1' })
-  await expect(row(page, 'agent-a').locator('.crew-now')).toHaveText('Stop requested')
+  await expect(row(page, 'agent-a').locator('.there-now')).toHaveText('Stop requested')
   await expect(strip(page, 'agent-a')).toContainText('Stop requested')
   await open(page, 'crew/1')
-  await expect(row(page, 'agent-a').locator('.crew-now')).not.toHaveText('Stop requested')
+  await expect(row(page, 'agent-a').locator('.there-now')).not.toHaveText('Stop requested')
 })

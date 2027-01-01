@@ -20,6 +20,9 @@ pub struct CrewMember {
     /// `null` if it never signed on. Like `on_shift`, this changes without an event.
     pub last_heard: Option<Ms>,
     pub work: AgentWork,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub plan: Option<crate::CrewPlan>,
 }
 
 /// What an agent has, checks and owns, and what it did lately. For the owner only.

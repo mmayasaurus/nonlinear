@@ -1,3 +1,4 @@
+import { changedTalk } from '../screens/crew/talk-numbers.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Sending } from '../parts/drafts.ts'
@@ -13,7 +14,7 @@ import { TakeBack } from '../screens/crew/take-back.tsx'
 import type { CrewLinks } from '../screens/crew/types.ts'
 import { WhoIsThere } from '../screens/crew/who-is-there.tsx'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
-import type { Ms, PauseView, PauseWhat, StoppedView, TalkNumbers, TalkView } from '../screens/rooms/made-of.ts'
+import type { Ms, PauseView, PauseWhat, StoppedView, TalkView } from '../screens/rooms/made-of.ts'
 import { useLook } from '../theme/look.ts'
 import type { AccountView } from '../wire/AccountView.ts'
 import type { CrewView } from '../wire/CrewView.ts'
@@ -172,7 +173,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   if (place === 'talk') {
     const change = (to: TalkChange, then?: () => void) => {
       send('talk', JSON.stringify(to), () => {
-        setTalk((now) => ('numbers' in to ? { ...now, numbers: { ...now.numbers, ...to.numbers } } : 'talk' in to ? { ...now, talk: to.talk, numbers: { ...now.numbers, ...steps[to.talk] } } : { ...now, everybody: to.everybody }))
+        setTalk((now) => ({ ...now, ...changedTalk(now, to) }))
         then?.()
       })
     }
@@ -232,8 +233,4 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
       {dialogs}
     </>
   )
-}
-
-const steps: Record<TalkView['talk'], Partial<TalkNumbers>> = {
-  off: {}, little: { an_hour: 6, rounds: 3 }, more: { an_hour: 20, rounds: 6 }, free: { an_hour: null, rounds: null },
 }
