@@ -21,6 +21,7 @@ type Projects = readonly Pick<ProjectView, 'id' | 'name' | 'color'>[]
 
 export interface ProofProps extends Pick<FromStore, 'edit'> {
   team: TeamView
+  reviewers?: ReactNode
   triage?: ReactNode
   /** A project can still have a line after an import took this team off it. */
   projects?: Projects
@@ -62,7 +63,7 @@ const quietly = () => {
 }
 
 /** Who has to look before an issue of a team is done, by its type, and who checks an agent's work. */
-export function Proof({ team, triage, projects = [], ofTeam = projects, types = [], off, edit }: ProofProps) {
+export function Proof({ team, reviewers, triage, projects = [], ofTeam = projects, types = [], off, edit }: ProofProps) {
   const { proof_rules: rules } = team
   const levelOf = (kind: string) => ways.find(({ id }) => id === (rules[kind] ?? rules[OTHERS]))?.id ?? 'agent'
   // A type that somebody else made a rule for has its line too.
@@ -96,7 +97,7 @@ export function Proof({ team, triage, projects = [], ofTeam = projects, types = 
           </li>
         </ul>
         {triage}
-        <WhoChecksHere team={team} projects={projects} ofTeam={ofTeam} types={[...new Set([...usual.map(({ id }) => id), ...own, ...types])]} levelOf={levelOf} off={off} edit={edit} />
+        <WhoChecksHere reviewers={reviewers} team={team} projects={projects} ofTeam={ofTeam} types={[...new Set([...usual.map(({ id }) => id), ...own, ...types])]} levelOf={levelOf} off={off} edit={edit} />
       </div>
     </div>
   )
@@ -121,7 +122,7 @@ const keyOf = ({ project, type }: Place) => `${String(project ?? 0)} ${type ?? O
 /** What kind of line it is, as the nearest one counts. */
 const kindOf = ({ project, type }: Place): SetFor => (project !== null ? (type !== null ? 'type_in_project' : 'project') : type !== null ? 'type' : 'team')
 
-interface WhoProps extends Pick<ProofProps, 'team' | 'off' | 'edit'> {
+interface WhoProps extends Pick<ProofProps, 'reviewers' | 'team' | 'off' | 'edit'> {
   projects: Projects
   ofTeam: Projects | null
   types: readonly string[]
@@ -132,7 +133,7 @@ const pullChoices = [{ id: 'same', name: 'Same as issues' }, ...whoChoices] as c
 
 /** The one setting, on this page and nowhere else: the team's choice, and below it every project
     and type of work that has another one. */
-function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: WhoProps) {
+function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off, edit }: WhoProps) {
   const [isAdding, setAdding] = useState(false)
   const list = useNextLine()
   const [head, more] = [useId(), useId()]
@@ -164,6 +165,7 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
           ? '“Done” then only means that an agent said so.'
           : 'By default, an agent using a different kind of model reviews the work. If none is on shift, any other agent can review it. With “No review”, “Done” means only that an agent marked the work complete.'}
       </p>
+      {reviewers}
       <div className="who-checks-pulls">
         <strong>Pull requests</strong>
         <Segments<WhoChecks | 'same'>

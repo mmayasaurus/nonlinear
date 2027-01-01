@@ -114,6 +114,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
         }
+        Op::Review { .. } | Op::Reviews { .. } => what_is_linked_to_github,
         Op::Votes { .. } | Op::Vote { .. } => how_big_an_issue_is,
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
@@ -2031,6 +2032,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         screens: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -4518,6 +4520,17 @@ async fn what_is_linked_to_github() {
     .await;
     assert!(work.repos.is_empty());
     let id = create(&s, plain("An issue")).await;
+    let page: nonlinear_wire::ReviewPage = ask(&s, &window, Op::Reviews { id: id.clone() }).await;
+    assert_eq!(page.required, 0);
+    refused(
+        &s,
+        &window,
+        Op::Review {
+            id: id.clone(),
+            change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+        },
+    )
+    .await;
     let conflicts: Vec<nonlinear_wire::SharedWork> = ask(
         &s,
         &window,

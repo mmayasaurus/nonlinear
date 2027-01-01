@@ -1583,6 +1583,18 @@ test.describe('teams', () => {
     await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
     await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
     await expect(whoChecks(other).getByRole('radio', { name: 'Only me' })).toBeChecked()
+    const reviews = (of: Page) => of.getByRole('switch', { name: 'Review before pull requests' })
+    await expect(reviews(page)).not.toBeChecked()
+    await reviews(page).click()
+    await expect(reviews(other)).toBeChecked()
+    await page.getByRole('button', { name: 'Add reviewer…' }).click()
+    const picker = page.getByRole('dialog')
+    await picker.getByRole('button', { name: /Find a reviewer/ }).click()
+    await page.getByRole('option', { name: /agent-b/ }).click()
+    await picker.getByRole('button', { name: 'Add reviewer', exact: true }).click()
+    await expect(other.getByRole('grid', { name: 'Reviewers' })).toContainText('agent-b')
+    await page.getByRole('radiogroup', { name: 'Number of reviews' }).getByRole('radio', { name: '2', exact: true }).click()
+    await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules[0]?.count).toBe(2)
     await expectRefusalIsSaid(page, () => line(page, 'Chores').getByRole('radio', { name: 'You' }).click())
     await expect(line(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await away(page)
@@ -1742,6 +1754,53 @@ test.describe('how they look', () => {
   }
 })
 
+function linkedRepo(database: DatabaseSync, repo: string) {
+  const { lastInsertRowid } = database.prepare("INSERT INTO repos(name,github_id,private,default_branch) VALUES(?,7,0,'main')").run(repo)
+  database.prepare("INSERT INTO repo_teams(team_id,repo_id,linked_at) SELECT id,?,1 FROM teams WHERE prefix='TST'").run(lastInsertRowid)
+  return lastInsertRowid
+}
+
+test('the issue shows the findings and the owner can go ahead for just that commit', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Review the change')
+  const writer = await nonlinear.asAgent('agent-a')
+  const reader = await nonlinear.asAgent('agent-b')
+  for (const agent of [writer, reader]) await agent.call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
+  const reviewer = (await basics(nonlinear)).crew.find((one) => one.name === 'agent-b')
+  if (!reviewer) throw new Error('Missing reviewer')
+  const repo = 'a/b'
+  await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [
+    { field: 'repos', from: [], to: [repo] },
+    { field: 'reviewers', from: null, to: { rules: [{ project: null, on: true, count: 1, take_next: true, order: [{ agent: reviewer.id }] }] } },
+  ] }] })
+  const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+  try {
+    linkedRepo(database, repo)
+  } finally {
+    database.close()
+  }
+  await writer.call({ claim: { id, anyway: false, with: [] } })
+  const page = await openWindow({ path: `/issue/${id}`, size: 'least' })
+  const card = page.getByRole('region', { name: 'Review before pull requests' })
+  const patch = 'diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new'
+  const target = { repo, branch: id, commit: 'a'.repeat(40) }
+  await writer.call({ review: { id, change: { request: { target, patch } } } })
+  await expect(card).toContainText('agent-b')
+  const { revision } = await reader.call({ reviews: { id } })
+  await reader.call({ review: { id, change: { hand_in: { revision, findings: [
+    { what: 'Drops a line', place: 'file:1', why: 'The last line goes missing', confidence: 'high', weight: 'must', example: null },
+  ] } } } })
+  await expect(card).toContainText('Drops a line')
+  await expect(card).toContainText('file:1')
+  await card.getByRole('button', { name: 'Go ahead without' }).click()
+  const ask = page.getByRole('dialog', { name: /Go ahead without finishing the review/ })
+  await expect(ask).toContainText(target.commit)
+  await ask.getByRole('button', { name: 'Go ahead without' }).click()
+  await expect(card).toContainText('You chose to go ahead')
+  await writer.call({ review: { id, change: { request: { target: { ...target, commit: 'b'.repeat(40) }, patch } } } })
+  await expect(card).toContainText('Reading the change')
+  await expect(card).toContainText('Drops a line')
+})
+
 test('a team asks for approval, an issue links a pull request, and the yes belongs to one commit', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Review the branch')
   const other = await file(nonlinear.call, 'Another change to the same file')
@@ -1754,8 +1813,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
   // The server for tests never contacts GitHub. Put its first answer in the test copy.
   const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
   try {
-    const { lastInsertRowid } = database.prepare("INSERT INTO repos(name,github_id,private,default_branch) VALUES(?,7,0,'main')").run(repo)
-    database.prepare("INSERT INTO repo_teams(team_id,repo_id,linked_at) SELECT id,?,1 FROM teams WHERE prefix='TST'").run(lastInsertRowid)
+    const lastInsertRowid = linkedRepo(database, repo)
     database.prepare(`INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id)
       VALUES(?,7,'The change to review','tst-1','open',1,?,1,1,1,'7')`).run(lastInsertRowid, first)
     database.prepare("INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id) VALUES(?,8,'Another change','tst-2','draft',1,?,1,1,1,'7')").run(lastInsertRowid, first)

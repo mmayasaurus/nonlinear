@@ -159,7 +159,7 @@ function Decisions({ issue, pull, work, clean }: OnPull) {
 
 // A question belongs to what the owner saw when they opened it. An external
 // change closes it for good, even if the other window then chooses Undo.
-function useConfirmation(subject: string | undefined) {
+export function useConfirmation(subject: string | undefined) {
   // null means it closed from outside. An ordinary close leaves it undefined.
   const [asking, setAsking] = useState<string | null>()
   if (typeof asking === 'string' && asking !== subject) setAsking(null)

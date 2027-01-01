@@ -329,6 +329,7 @@ export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
 export function issuesOf(op: Op): string[] {
   if (typeof op === 'object') {
     if ('check' in op) return [op.check.id]
+    if ('review' in op) return [op.review.id]
     if ('owner' in op && typeof op.owner === 'object' && 'end_claim' in op.owner) return [op.owner.end_claim.id]
     if ('say' in op && typeof op.say.room === 'object' && 'issue' in op.say.room) return [op.say.room.issue]
     if ('comment' in op) return [op.comment.id]

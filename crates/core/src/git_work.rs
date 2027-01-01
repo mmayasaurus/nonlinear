@@ -150,7 +150,11 @@ fn not_linked() -> CoreError {
 }
 
 /// Don't reveal even the presence of a repository outside the agent's teams.
-fn visible_repo(conn: &Connection, ctx: &Ctx, name: &str) -> Result<(i64, Vec<String>), CoreError> {
+pub(crate) fn visible_repo(
+    conn: &Connection,
+    ctx: &Ctx,
+    name: &str,
+) -> Result<(i64, Vec<String>), CoreError> {
     let repo = linked(conn, name)?;
     let mut q = conn.prepare(
         "SELECT team_id,prefix FROM repo_teams JOIN teams ON teams.id=team_id

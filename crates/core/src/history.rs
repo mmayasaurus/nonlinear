@@ -1011,8 +1011,9 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "vote.told" | "canvas.heard" | "code.heard" | "crew.key" => crew()?,
+        | "review.told" | "vote.told" | "canvas.heard" | "code.heard" | "crew.key" => crew()?,
         // Who was asked and who has voted, never what anybody said.
+        "issue.review" => text("summary"),
         "vote.ask" => people(conn, &side["asked"])?,
         "vote.say" => side["again"].as_bool().map(|again| {
             if again {

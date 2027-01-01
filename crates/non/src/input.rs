@@ -69,6 +69,7 @@ fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Opti
                 ),
             ..
         } => Some((&mut words.file, &mut words.text)),
+        Command::Review { file, answer, .. } => Some((file, answer)),
         Command::Edit { edits, .. } => Some((&mut edits.description_file, &mut edits.desc)),
         Command::Create {
             description_file,
@@ -241,6 +242,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             let given = [&mut edits.title, &mut edits.desc];
             (None, given.into_iter().flatten().collect())
         }
+        Command::Review { answer, .. } => (None, answer.iter_mut().collect()),
         Command::Vote { why, skip, .. } => (None, why.iter_mut().chain(skip).collect()),
         Command::Learn { fact, source, .. } => (Some(fact), vec![source]),
         Command::Handoff {

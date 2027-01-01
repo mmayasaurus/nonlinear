@@ -68,6 +68,7 @@ pub(crate) enum Way {
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
+    Review,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -165,6 +166,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "end_vote",
         Err("The estimates were shown when this vote ended. Start another vote instead."),
     ),
+    ("review", Ok(())),
     ("settle_vote", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
@@ -522,6 +524,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
         "owner.pause" => Way::Pause,
         "team.merging"

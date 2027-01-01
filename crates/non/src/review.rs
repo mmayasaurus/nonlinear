@@ -1,0 +1,230 @@
+//! The command running in the writer’s worktree reads Git. A reviewer
+//! needs neither a worktree nor permission to run anything in one.
+use crate::args::Command;
+use crate::commands::Ready;
+use crate::ending::{Done, Failed};
+use crate::git::Git;
+use nonlinear_wire::{
+    Op, RepoView, ReviewAction, ReviewPage, ReviewState, ReviewTarget, quoted_from,
+};
+
+pub(crate) fn page(ready: &mut Ready, command: &Command, id: &str) -> Result<ReviewPage, Failed> {
+    ready.before(command, Op::Reviews { id: id.into() })
+}
+
+pub(crate) fn request(
+    git: &Git,
+    target: ReviewTarget,
+    repo: &RepoView,
+    page: &ReviewPage,
+) -> Result<ReviewAction, Failed> {
+    let previous = page.target.as_ref().filter(|old| {
+        old.branch == target.branch
+            && old.repo == target.repo
+            && old.commit != target.commit
+            && page.state == ReviewState::Passed
+    });
+    let patch = if let Some(old) = previous {
+        let difference = git.review_patch(&old.commit, &target.commit, true)?;
+        if difference.is_empty() {
+            format!("No files changed since the reviewed commit {}.", old.commit)
+        } else {
+            difference
+        }
+    } else {
+        git.review_patch(&repo.default_branch, &target.commit, false)?
+    };
+    Ok(ReviewAction::Request { target, patch })
+}
+
+pub(crate) fn status(page: ReviewPage) -> String {
+    if let Some(task) = page.task {
+        return task;
+    }
+    if page.required == 0 {
+        return "Reviews are off for this issue.".into();
+    }
+    let state = match page.state {
+        ReviewState::Waiting => {
+            "Waiting for a reviewer. Check Proof in Team settings or ask again with --request."
+        }
+        ReviewState::Reading => "The reviewer is reading the change.",
+        ReviewState::Mending => "The writer is answering findings.",
+        ReviewState::Checking => "The reviewer is checking the answers.",
+        ReviewState::Open => "Findings are still open. Ask the owner to look at the issue.",
+        ReviewState::Passed => "The reviews are in.",
+        ReviewState::Bypassed => "The owner chose to go ahead without review.",
+    };
+    let mut lines = vec![state.to_owned()];
+    if let Some(target) = page.target {
+        lines.push(format!("Commit {}", target.commit));
+    }
+    for skipped in page.skipped {
+        lines.push(quoted_from(&skipped, true));
+    }
+    for round in page.rounds {
+        lines.push(quoted_from(
+            &format!(
+                "Round {} by {} at {}",
+                round.number, round.by, round.target.commit
+            ),
+            true,
+        ));
+        for (i, one) in round.findings.iter().enumerate() {
+            use nonlinear_wire::{ReviewVerdict, ReviewWeight};
+            let verdict = match round.verdicts.get(i) {
+                Some(ReviewVerdict::Mended) => "Fixed".into(),
+                Some(ReviewVerdict::StillThere) => "Still open".into(),
+                Some(ReviewVerdict::DoesntApply(why)) => format!("Doesn’t apply · {why}"),
+                None => "Awaiting a decision".into(),
+            };
+            let weight = match one.weight {
+                ReviewWeight::Must => "Must fix",
+                ReviewWeight::Should => "Should fix",
+                ReviewWeight::Think => "For consideration",
+            };
+            let mut finding = vec![weight, &one.what, &one.why];
+            finding.extend(one.place.as_deref());
+            finding.extend(one.example.as_deref());
+            finding.extend(round.answers.get(i).map(String::as_str));
+            finding.push(&verdict);
+            lines.push(quoted_from(&finding.join(" · "), true));
+        }
+    }
+    lines.join("\n")
+}
+
+/// Only the writer’s terminal can supply a revision of the change.
+/// The file names neither a repository nor a commit to read.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Explanation {
+    answer: Responses,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Responses {
+    revision: i64,
+    each: Vec<String>,
+}
+
+fn explain(
+    ready: &mut Ready,
+    command: &Command,
+    id: &str,
+    answer: Responses,
+) -> Result<ReviewAction, Failed> {
+    if ready.show.by_a_tool {
+        return Err(Failed::new(
+            "Send the writer’s answers with non review --file in the worktree so Git can check the commit.",
+        ));
+    }
+    let page = page(ready, command, id)?;
+    let git = Git::here(&ready.place)?;
+    let target = ReviewTarget {
+        repo: git.repo.clone(),
+        branch: git.branch()?,
+        commit: git.commit()?,
+    };
+    let old = page
+        .target
+        .filter(|old| {
+            old.repo == target.repo
+                && old.branch == target.branch
+                && page.revision == answer.revision
+                && page.state == ReviewState::Mending
+        })
+        .ok_or_else(|| Failed::new("Check the review and the branch before answering."))?;
+    let (patch, difference) = if old.commit == target.commit {
+        (String::new(), String::new())
+    } else {
+        let repo: RepoView = ready.before(
+            command,
+            Op::Repo {
+                name: git.repo.clone(),
+            },
+        )?;
+        (
+            git.review_patch(&repo.default_branch, &target.commit, false)?,
+            git.review_patch(&old.commit, &target.commit, true)?,
+        )
+    };
+    Ok(ReviewAction::Answer {
+        revision: answer.revision,
+        target,
+        patch,
+        difference,
+        each: answer.each,
+    })
+}
+
+pub(crate) fn run(ready: &mut Ready, command: &Command) -> Result<Done, Failed> {
+    let Command::Review {
+        id,
+        request: ask,
+        answer,
+        stop,
+        ..
+    } = command
+    else {
+        return Err(Failed::new("Use non review with an issue ID."));
+    };
+    let change = if *ask {
+        let git = Git::here(&ready.place)?;
+        let repo: RepoView = ready.before(
+            command,
+            Op::Repo {
+                name: git.repo.clone(),
+            },
+        )?;
+        let target = ReviewTarget {
+            repo: git.repo.clone(),
+            branch: git.branch()?,
+            commit: git.commit()?,
+        };
+        request(&git, target, &repo, &page(ready, command, id)?)?
+    } else if *stop {
+        ReviewAction::Stop {
+            revision: page(ready, command, id)?.revision,
+        }
+    } else if let Some(words) = answer {
+        let bad = || {
+            Failed::new(
+                "Check the JSON against the form shown by non review for this issue. Your answer wasn’t saved.",
+            )
+        };
+        if let Ok(explanation) = serde_json::from_str::<Explanation>(words) {
+            explain(ready, command, id, explanation.answer)?
+        } else {
+            match serde_json::from_str(words).map_err(|_| bad())? {
+                action @ (ReviewAction::HandIn { .. } | ReviewAction::Judge { .. }) => action,
+                _ => return Err(bad()),
+            }
+        }
+    } else {
+        let tool = ready.show.by_a_tool;
+        return ready.look(
+            command,
+            Op::Reviews { id: id.clone() },
+            |_, page: ReviewPage| {
+                let how = if page.task.is_none() {
+                    String::new()
+                } else if tool {
+                    "\nUse the review tool with answer set to the JSON text.".into()
+                } else {
+                    format!("\nSend the JSON with non review {id} --file answer.json")
+                };
+                format!("{}{how}", status(page))
+            },
+        );
+    };
+    ready.change(
+        command,
+        Op::Review {
+            id: id.clone(),
+            change,
+        },
+        |_, _: Vec<i64>| format!("Read the latest review with non review {id}."),
+    )
+}

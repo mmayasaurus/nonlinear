@@ -116,6 +116,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Reviews { .. } => ("reviews", Looks),
+        Op::Review { .. } => ("review", Works),
         Op::Votes { .. } => ("votes", Looks),
         Op::Vote { .. } => ("vote", Works),
         Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
@@ -837,7 +839,16 @@ pub(crate) async fn answer(
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
     blocking(move || {
+        let review = match &call.op {
+            Ok(Op::Review { id, .. }) => Some(id.clone()),
+            _ => None,
+        };
         let answer = work_on(&app, caller, call, visitor, seen);
+        if let Some(id) = review
+            && answer.is_ok()
+        {
+            crate::chats::review(&app, &id);
+        }
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -1441,6 +1452,8 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Reviews { id } => value(store.reviews(ctx, &id)),
+            Op::Review { id, change } => value(store.review(ctx, &id, &change)),
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))
             }

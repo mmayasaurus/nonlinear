@@ -20,6 +20,15 @@ fn full(conn: &Connection, crew: i64, now: Ms) -> Result<bool, CoreError> {
     if hourly {
         return Ok(true);
     }
+    out_of_room(conn, crew, now, 90)
+}
+
+pub(crate) fn out_of_room(
+    conn: &Connection,
+    crew: i64,
+    now: Ms,
+    share: u8,
+) -> Result<bool, CoreError> {
     // Use the account the run started on, even if the agent has since moved.
     let mut runs = conn.prepare_cached(
         "SELECT s.account, c.family, coalesce((
@@ -38,7 +47,7 @@ fn full(conn: &Connection, crew: i64, now: Ms) -> Result<bool, CoreError> {
         let family: String = row.get(1)?;
         let model: String = row.get(2)?;
         if matches!(
-            crate::may_begin(&known.allowances, &model, &family, false, 90, false, now),
+            crate::may_begin(&known.allowances, &model, &family, false, share, false, now),
             crate::MayBegin::NoRoom { .. } | crate::MayBegin::WouldCost { .. }
         ) {
             return Ok(true);

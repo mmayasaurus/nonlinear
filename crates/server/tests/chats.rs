@@ -718,6 +718,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Wait { .. }
+            | Op::Review { .. }
+            | Op::Reviews { .. }
             | Op::Votes { .. }
             | Op::Vote { .. }
             | Op::Canvas { .. }
@@ -4397,4 +4399,58 @@ async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_r
     s.call(&page, say(chat, "more")).await.refused(403);
     assert_eq!(fake.ended(), [chat]);
     assert_eq!(page_of(&s, &page, chat).await["said"][0]["words"], notes);
+}
+
+#[tokio::test]
+async fn a_reviewer_that_only_reads_says_so() {
+    let (s, page, fake) = talking();
+    let model = s.call(&page, chats(json!("models"))).await.ok()[0].clone();
+    let id = s.issue("Before a pull request").await;
+    let writer = s.agent("agent-a").await;
+    let other = s.agent("agent-b").await;
+    s.call(
+        &other,
+        json!({"sign_on":{"hooked":true,"wrapped":false,"take_over":false}}),
+    )
+    .await
+    .ok();
+    let reviewer = s.call(&other, json!("whoami")).await.ok()["crew"].clone();
+    let choice = json!({"model":{"place":model["place"],"name":model["name"]}});
+    let rule = json!({"project":null,"on":true,"count":1,"take_next":true,"order":[choice,{"agent":reviewer}]});
+    s.call(
+        &page,
+        json!({"edit":[{"what":{"team":"TST"},"changes":[
+            {"field":"repos","from":[],"to":["one/two"]},
+            {"field":"reviewers","from":null,"to":{"rules":[rule]}}
+        ]}]}),
+    )
+    .await
+    .ok();
+    s.store
+        .saw_pulls(
+            &nonlinear_core::RepoSeen {
+                linked_as: "one/two".into(),
+                answered_at: s.store.now(),
+                ahead: Some(0),
+                last_look: None,
+                whole: true,
+                facts: Some(nonlinear_core::RepoFacts {
+                    github_id: 5,
+                    name: "one/two".into(),
+                    private: true,
+                    default_branch: "main".into(),
+                }),
+            },
+            &[],
+        )
+        .unwrap();
+    s.call(&writer, json!({"claim":{"id":id}})).await.ok();
+    fake.prepare(vec![Heard::Tool("do something".into()), Heard::TurnEnded]);
+    let target = json!({"repo":"one/two","branch":id,"commit":"a".repeat(40)});
+    s.call(&writer,json!({"review":{"id":id,"change":{"request":{"target":target,"patch":"diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new"}}}})).await.ok();
+    until(|| s.store.reviews(&owner_ctx(), &id).unwrap().by.as_deref() == Some("agent-b")).await;
+    let next = s.call(&other, json!({"reviews":{"id":id}})).await.ok();
+    assert!(next["task"].as_str().unwrap().contains("Read only"));
+    assert_eq!(s.store.reviews(&owner_ctx(), &id).unwrap().skipped.len(), 1);
+    assert_eq!(fake.ended().len(), 1);
 }

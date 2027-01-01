@@ -218,14 +218,7 @@ impl Store {
                 }
             }
             let words = text.as_str();
-            fits(words, attached.len())?;
-            let waiting = waiting_messages(tx.conn, chat)?;
-            tx.conn.execute(
-                "INSERT INTO chat_said(chat_id, said_by, state, at, words, plan_notes)
-                 VALUES(?1, 'owner', 'waits', ?2, ?3, ?4)",
-                params![chat, tx.now, words, notes],
-            )?;
-            let said = tx.conn.last_insert_rowid();
+            let (said, waiting) = wait_for_answer(tx, chat, words, attached.len(), notes)?;
             if let Some(nonlinear_wire::ChatPurpose::AnswerTo(question)) = purpose
                 && (words.is_empty()
                     || tx.conn.execute(
@@ -247,18 +240,7 @@ impl Store {
                     params![said, name, sha, i64::try_from(size).unwrap_or(i64::MAX)],
                 )?;
             }
-            chat_search::said_row(tx.conn, chat, said, words)?;
-            let sql = "SELECT name = '' AND NOT named FROM chats WHERE id = ?1";
-            if tx.conn.query_row(sql, [chat], |r| r.get(0))? {
-                let name = first_words(tx.conn, chat)?;
-                let sql = "UPDATE chats SET name = ?1 WHERE id = ?2";
-                tx.conn.execute(sql, params![name, chat])?;
-                chat_search::name_row(tx.conn, chat, &name)?;
-            }
-            used(tx, chat)?;
-            let about = json!({ "chat": chat, "said": said });
-            tx.event("chat.say", None, Value::Null, about)?;
-            Ok(nonlinear_wire::ChatSent { said, waiting })
+            keep_message(tx, chat, words, said, waiting)
         };
         // A repeated message without drawings keeps its old request hash.
         if let Some(purpose) = purpose {
@@ -298,6 +280,7 @@ impl Store {
             if took == 0 {
                 return Ok(None);
             }
+            crate::reviews::before_sending(tx.conn, said)?;
             // A change of role can race a program starting. Refuse the
             // handoff here too, rolling the message back to waiting.
             if let Some(chat) = tx
@@ -634,7 +617,9 @@ impl Store {
     /// If a warning had to be saved first, leave answers begun since this start alone.
     pub fn chats_cut_off_through(&self, last: i64) -> Result<u32, CoreError> {
         self.write(&SYSTEM, "chats_were_cut_off", &last, |tx| {
-            end_coming_through(tx, Some(last))
+            let count = end_coming_through(tx, Some(last))?;
+            crate::reviews::interrupted(tx, last)?;
+            Ok(count)
         })
     }
 
@@ -1151,3 +1136,53 @@ fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<Stri
 #[cfg(test)]
 #[path = "chat_says_tests.rs"]
 mod chat_says_tests;
+
+/// Save text through the same queue and index for the owner and for a
+/// review they chose in Proof. Reviews never attach a file or a drawing.
+pub(crate) fn queue_text(tx: &Tx, chat: i64, words: &str, review: i64) -> Result<i64, CoreError> {
+    let (said, waiting) = wait_for_answer(tx, chat, words, 0, false)?;
+    tx.conn.execute(
+        "UPDATE chat_said SET review_issue=?1 WHERE id=?2",
+        (review, said),
+    )?;
+    Ok(keep_message(tx, chat, words, said, waiting)?.said)
+}
+
+fn wait_for_answer(
+    tx: &Tx,
+    chat: i64,
+    words: &str,
+    files: usize,
+    notes: bool,
+) -> Result<(i64, Vec<i64>), CoreError> {
+    fits(words, files)?;
+    let waiting = waiting_messages(tx.conn, chat)?;
+    tx.conn.execute(
+        "INSERT INTO chat_said(chat_id, said_by, state, at, words, plan_notes)
+                 VALUES(?1, 'owner', 'waits', ?2, ?3, ?4)",
+        params![chat, tx.now, words, notes],
+    )?;
+    let said = tx.conn.last_insert_rowid();
+    Ok((said, waiting))
+}
+
+fn keep_message(
+    tx: &Tx,
+    chat: i64,
+    words: &str,
+    said: i64,
+    waiting: Vec<i64>,
+) -> Result<nonlinear_wire::ChatSent, CoreError> {
+    chat_search::said_row(tx.conn, chat, said, words)?;
+    let sql = "SELECT name = '' AND NOT named FROM chats WHERE id = ?1";
+    if tx.conn.query_row(sql, [chat], |r| r.get(0))? {
+        let name = first_words(tx.conn, chat)?;
+        let sql = "UPDATE chats SET name = ?1 WHERE id = ?2";
+        tx.conn.execute(sql, params![name, chat])?;
+        chat_search::name_row(tx.conn, chat, &name)?;
+    }
+    used(tx, chat)?;
+    let about = json!({ "chat": chat, "said": said });
+    tx.event("chat.say", None, Value::Null, about)?;
+    Ok(nonlinear_wire::ChatSent { said, waiting })
+}

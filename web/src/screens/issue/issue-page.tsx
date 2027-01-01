@@ -276,6 +276,7 @@ function OneIssue(props: IssuePageProps) {
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {props.git?.where}
+                    {props.reviews}
                     {openPulls.length > 0 && <LongList label="Open pull requests" rows={openPulls} keep={needsOwner} active={(pull) => pull.state === 'open'}>
                       {(shown) => shown.map((pull) => <PullPanel key={pull.url} pull={pull} actions={props.git?.actions} />)}
                     </LongList>}

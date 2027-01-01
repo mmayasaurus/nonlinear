@@ -416,6 +416,14 @@ pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
 // A restored approval ends before the first sign-on. Retrying a delayed
 // settlement must never touch approvals given since that start.
 fn end_approvals(conn: &Connection) -> Result<(), CoreError> {
+    // Keep the record of each round. Neither a pending assignment nor
+    // permission to publish a commit can come back with yesterday’s copy.
+    conn.execute(
+        "UPDATE issues SET commit_reviews=json_set(commit_reviews,
+         '$.rule',NULL,'$.recipient',NULL,'$.page.state','waiting','$.page.revision',0)
+         WHERE commit_reviews IS NOT NULL",
+        [],
+    )?;
     conn.execute(
         "UPDATE pull_requests SET approved=NULL WHERE approved IS NOT NULL",
         [],

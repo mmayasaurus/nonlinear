@@ -59,6 +59,53 @@ impl Git {
             })
     }
 
+    /// Read committed text only. Never run a repository’s diff driver or
+    /// conversion program, or fetch missing objects from a partial clone.
+    pub fn review_patch(&self, base: &str, commit: &str, previous: bool) -> Result<String, Failed> {
+        self.check_origin(false)?;
+        let range = if previous {
+            if object_id(base.as_bytes()).is_none() {
+                return Err(Failed::new(CHANGED));
+            }
+            format!("{base}..{commit}")
+        } else {
+            let remote = format!("refs/remotes/origin/{base}");
+            let base = if self.has(&remote)? {
+                remote
+            } else {
+                format!("refs/heads/{base}")
+            };
+            format!("{base}...{commit}")
+        };
+        if object_id(commit.as_bytes()).is_none() {
+            return Err(Failed::new(CHANGED));
+        }
+        let diff = run(
+            &self.top,
+            &[
+                "--no-lazy-fetch",
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                &range,
+                "--",
+            ],
+        )?;
+        if !diff.status.success() {
+            return Err(Failed::new(
+                "Git couldn’t read the change. Check the base branch and both commits in this worktree.",
+            ));
+        }
+        String::from_utf8(diff.stdout).map_err(|_| {
+            Failed::new(
+                "Git found text outside UTF-8. Check the changed files before asking for a review.",
+            )
+        })
+    }
+
     fn check_origin(&self, pushing: bool) -> Result<(), Failed> {
         if !origin(&self.top, false)?.eq_ignore_ascii_case(&self.repo)
             || (pushing && !origin(&self.top, true)?.eq_ignore_ascii_case(&self.repo))

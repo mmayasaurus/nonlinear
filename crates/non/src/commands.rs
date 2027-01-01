@@ -113,12 +113,6 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json, practice);
     let mut ready = match ready {
         Ok(ready) => ready,
-        Err(failed)
-            if failed.message == crate::words::NOT_RUNNING
-                && matches!(command, Command::Pr { .. }) =>
-        {
-            return ending.end(crate::pull::open(None, &command), None);
-        }
         Err(failed) => return ending.end(Err(failed), None),
     };
     if let Command::Claim { ids, anyway } = &command
@@ -234,6 +228,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Triage { what: Some(_), .. }
+        | Command::Review { .. }
         | Command::Vote { .. }
         | Command::Create { .. }
         | Command::Edit { .. }
@@ -968,6 +963,7 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Review { .. } => crate::review::run(self, command),
             Command::Votes { id, all, after } => {
                 let one = id.is_some();
                 let op = Op::Votes {
@@ -1279,7 +1275,7 @@ impl Ready {
             }
             Command::Save { file, to, version } => self.save(command, (*file, *version), to),
             Command::Start { id } => crate::start::start(self, command, id),
-            Command::Pr { .. } => crate::pull::open(Some(self), command),
+            Command::Pr { .. } => crate::pull::open(self, command),
             Command::Merge { number } => crate::merge::merge(self, command, *number),
             Command::Claim { ids, anyway } => {
                 let id = ids.first().cloned().unwrap_or_default();

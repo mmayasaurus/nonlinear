@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 62] = [
+const TOOLS: [&str; 63] = [
     "areas",
     "ask",
     "ask_answered",
@@ -79,6 +79,7 @@ const TOOLS: [&str; 62] = [
     "react",
     "read",
     "resolve",
+    "review",
     "roadmap",
     "rooms",
     "rules",
@@ -174,12 +175,13 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
-    let (mut size, mut rooms, mut extra, mut seeing) = (0, 0, 0, 0);
+    let (mut size, mut rooms, mut extra, mut seeing, mut review) = (0, 0, 0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
+            Some("review") => review += length,
             Some("canvas_shot" | "canvas_check") => seeing += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
@@ -190,6 +192,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     }
     assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
+    assert!(review <= 250, "{review}");
     assert!(seeing <= 450, "{seeing}");
     assert!(extra <= 1_930, "{extra}");
 }

@@ -72,7 +72,9 @@ const NONE: [(&str, &str); 24] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 9] = [
+const NOT_GIVEN: [(&str, &str); 11] = [
+    ("review", "file"),
+    ("review", "request"),
     ("page", "raw"),
     ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
@@ -303,6 +305,7 @@ impl Tool {
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
+                        | ("review", "stop" | "answer")
                         | ("votes", "after")
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")

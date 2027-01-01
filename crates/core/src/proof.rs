@@ -811,6 +811,21 @@ fn how_it_worked(conn: &Connection, issue: i64, crew: i64) -> Result<String, Cor
     Ok(format!("You worked on {id}"))
 }
 
+/// A review leaves the claim with the writer. Even a second name in the
+/// same run cannot give that writer an independent review.
+pub(crate) fn may_review(conn: &Connection, issue: &Found, crew: i64) -> Result<(), CoreError> {
+    let checker = Checker::OnShift(crew);
+    if own_part(conn, issue, crew, &work_to_check(conn, issue.id)?, checker)?.is_some()
+        || same_place(conn, issue.id, checker)?.0.is_some()
+    {
+        return Err(own_work(format!(
+            "You worked on {}, so somebody else has to review it.",
+            issue.name
+        )));
+    }
+    Ok(())
+}
+
 /// Refuses a claim to check an issue to whoever may not check it. It only
 /// reads, so that `next` can ask it too. `now` decides who is on shift.
 pub(crate) fn may_take_check(

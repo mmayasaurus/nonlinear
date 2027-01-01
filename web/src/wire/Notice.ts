@@ -30,6 +30,10 @@ notes?: Array<[number, number]>,
  */
 triage?: Array<number>, 
 /**
+ * Issue and revision of each review waiting for this agent.
+ */
+reviews?: Array<[number, number]>, 
+/**
  * The votes that it asks the agent for.
  */
 votes?: Array<number>, 

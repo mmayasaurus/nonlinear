@@ -66,6 +66,7 @@ struct Book {
     codex: BTreeMap<i64, Option<i64>>,
     running: BTreeMap<i64, Running>,
     work: BTreeMap<i64, Arc<runner::Work>>,
+    reviews: BTreeMap<i64, (String, i64)>,
     rights: runner::Rights,
     waiting: VecDeque<(i64, Request)>,
     states: BTreeMap<i64, ChatState>,
@@ -1062,6 +1063,43 @@ fn changed(app: &App, chat: i64) {
     }
 }
 
+/// An ordinary text chat, without a work pane, tools or a working folder.
+pub(crate) fn review(app: &Arc<App>, id: &str) {
+    if queue_review(app, id) {
+        dispatch(app, None);
+    }
+}
+
+fn queue_review(app: &App, id: &str) -> bool {
+    match app.store.review_message(id) {
+        Ok(Some((chat, said, place))) => {
+            let mut book = app.talks.book();
+            book.remember(chat, place);
+            book.reviews.insert(chat, (id.into(), said));
+            book.enqueue(chat, Request::Message(said));
+            book.wake();
+            true
+        }
+        Ok(None) => false,
+        Err(_) => {
+            app.settings
+                .log
+                .line("Couldn’t queue a review. Check the issue and ask again.");
+            false
+        }
+    }
+}
+
+fn review_ended(app: &App, chat: i64) -> Result<(), CoreError> {
+    let review = app.talks.book().reviews.get(&chat).cloned();
+    if let Some((id, said)) = review {
+        app.store.review_answer(&id, chat, said)?;
+        app.talks.book().reviews.remove(&chat);
+        queue_review(app, &id);
+    }
+    Ok(())
+}
+
 fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
     let (id, end, last, note) = {
         let mut book = app.talks.book();
@@ -1081,6 +1119,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
     };
     app.store
         .chat_said_with_last(id, end, last, note.as_deref())?;
+    review_ended(app, chat)?;
     let mut book = app.talks.book();
     book.save_failed = false;
     if let Some(work) = book.work.get(&chat) {
@@ -1499,7 +1538,10 @@ fn failed(app: &App, chat: i64, wait: ChatWait, end: SaidState) {
     if let Some(run) = run {
         end_program(app, run);
     }
-    if finish(app, chat, end).is_err() {
+    if finish(app, chat, end)
+        .and_then(|()| review_ended(app, chat))
+        .is_err()
+    {
         save_failed(app);
     }
 }

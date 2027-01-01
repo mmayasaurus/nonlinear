@@ -111,6 +111,28 @@ pub(crate) fn field_words(
             None => None,
         },
         Field::Estimate => value.as_f64().map(|estimate| estimate.to_string()),
+        Field::Reviewers => serde_json::from_value::<nonlinear_wire::Reviewers>(value.clone())
+            .ok()
+            .map(|list| {
+                list.rules
+                    .iter()
+                    .map(|rule| {
+                        let scope = rule
+                            .project
+                            .map_or_else(|| "Team".to_string(), |id| format!("Project {id}"));
+                        if rule.on {
+                            format!(
+                                "{scope} · {} to do, {} on the list",
+                                rule.count,
+                                rule.order.len()
+                            )
+                        } else {
+                            format!("{scope} · Off")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }),
         Field::Estimates => match serde_json::from_value(value.clone()) {
             Ok(estimates) => Some(crate::estimates::in_words(&estimates)),
             Err(_) => None,
