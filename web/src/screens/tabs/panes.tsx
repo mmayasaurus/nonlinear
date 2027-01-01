@@ -115,7 +115,7 @@ function onHead(at: EventTarget) {
   return at instanceof Element && at.closest(heads) && !at.closest('button, a, input, textarea, [role=tab], [contenteditable], [data-takes-press]')
 }
 
-export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean) => ReactNode }) {
+export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean, split: boolean) => ReactNode }) {
   const panes = usePanes()
   if (!panes) return null
   const { view, room, row, act, measure, moved, nameOf, carried, begin, multiple, expand, away } = panes
@@ -155,7 +155,7 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
               }}
               onDoubleClick={(event) => { if (onHead(event.target)) expand(id) }}>
               <PaneClose value={multiple && <IconButton data-pane-close icon="close" size={26} label={`Put ${nameOf(id)} back in the tab row`} onPress={() => { away(id) }} />}>
-                <ChatStrip value={group?.id === id ? panes.chatStrip : null}>{children(tab, active)}</ChatStrip>
+                <ChatStrip value={group?.id === id ? panes.chatStrip : null}>{children(tab, active, multiple)}</ChatStrip>
               </PaneClose>
             </div>
           )

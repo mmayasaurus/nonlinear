@@ -676,10 +676,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 />
               ))}
             <ScreenPanes>
-              {(one, active) => {
+              {(one, active, split) => {
                 const place = active ? below : { ...splitAddress(addressOfTab(one)), entry: entryOfTab(one) }
                 const screen = active ? shown : whereTo(built, basics, place.path, home, start)
-                const label = active ? name : tabNames[tabs.row.tabs.indexOf(one)]?.name
+                // A press picks its pane first. If a button got another name then, the press would no longer count.
+                const label = split ? tabNames[tabs.row.tabs.indexOf(one)]?.name ?? name : name
                 return (
                   <InTab tab={one} act={tabs.act}>
                     <PaneActive value={active}>
