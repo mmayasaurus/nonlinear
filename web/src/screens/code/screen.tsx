@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useDrafts, useIssue, useLast, usePref, useSameIssue, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
@@ -67,7 +68,7 @@ function WithoutFolder({ id, drop, problem }: Pick<WorkProps, 'id' | 'drop'> & {
   return <>
     {problem
       ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-      : <><div className="pane-lost">{notes.lost}</div>{notes.loose}<NoFolder issue={id} /></>}
+      : <><div className="pane-lost">{notes.lost}</div>{notes.loose}{notes.missing && <p role="status"><Words>{notes.missing}</Words></p>}<NoFolder issue={id} /></>}
     {book.problem && <p role="alert">{book.problem}</p>}
     <DraftPicker drafts={drafts} label="Copy draft" choose={(item) => {
       choose(item.interrupted ? item.key : undefined)

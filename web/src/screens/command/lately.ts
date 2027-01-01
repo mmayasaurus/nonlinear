@@ -45,7 +45,7 @@ export function splitAddress(address: string): { path: string; choices: string }
 }
 
 // These point to a match or ask a question once. They don't name a different page.
-const once = new Set(['go_back', 'away', 'fact', 'post', 'line'])
+const once = new Set(['go_back', 'away', 'fact', 'post', 'line', 'found', 'said'])
 
 /** Drop one-time choices and empty values before keeping a place. */
 export function normalizeAddress(address: string): string {
@@ -61,7 +61,8 @@ export function normalizeAddress(address: string): string {
   let changed = false
   for (const [key, value] of [...params.entries()]) {
     if (once.has(key) || value === '' || (key === 'edit' && path.startsWith('/view/')) ||
-      (key === 'find' && path === '/rooms') || (key === 'panel' && path.startsWith('/canvas/'))) {
+      (key === 'find' && path === '/rooms') || (key === 'panel' && path.startsWith('/canvas/')) ||
+      (key === 'words' && path === '/chats') || ((key === 'note' || key === 'comment') && path.startsWith('/issue/'))) {
       params.delete(key)
       changed = true
     }

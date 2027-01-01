@@ -39,6 +39,7 @@ const todayGroups: readonly SettingsGroup[] = [
       { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
       { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
       { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
+      { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
     ],
   },
   {
@@ -68,7 +69,7 @@ const splitPrefsGroups: readonly SettingsGroup[] = [
       { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
       { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
       { id: 'saved', name: 'Where work is saved', href: '/preferences/saved' },
-      { id: 'finding', name: 'Finding', href: '/preferences/finding' },
+      { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
       { id: 'versions', name: 'New versions', href: '/preferences/versions' },
     ],
   },

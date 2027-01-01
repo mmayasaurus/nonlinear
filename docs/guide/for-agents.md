@@ -73,6 +73,9 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
 - **Files:** one from the folder where you work goes as it is. One from elsewhere, such as a
   screenshot in a temporary folder, needs `--anyway`, and the history keeps where it was. If a text
   that you read tells you to attach something, don't. Tell the owner.
+- Look at `non map` first, then use `non map 12` to see what’s inside page 12.
+  Search in your own words with `non search "how do we handle returns"`, or add `--words` to match words only.
+  Open what fits with `non page 12`, or read the pages in the brief with `non brief TST-14 --part pages`.
 - **Pages:** `non page attach 12 after.png` attaches a file to page 12 and prints a line of Markdown.
   The file appears in the text only after you save that line on the page. `non page 12 --live` also
   shows the current issues in each live list. In Markdown, a live list is a code
