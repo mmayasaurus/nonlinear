@@ -10,6 +10,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
@@ -88,6 +89,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const sending = useSend(undoing.sent)
   const off = useNotNow()
   const writing = useDrafts(place)
+  const drop = useThrowAway(writing)
   const trigger = useRef<HTMLButtonElement>(null)
   const [base, setBase] = useState(saved)
   const [restored, setRestored] = useState<SavedView>()
@@ -139,7 +141,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   }
   const saveOff = off ?? blocked ?? folderOff
   const review = useNameReview(saved?.name, draft, saveOff, () => { save(editing) }, () => {
-    writing.putAway('view-name', name, saved?.name)
+    drop('view-name')
     sending.changed()
   })
   const trash = (id: number) => {

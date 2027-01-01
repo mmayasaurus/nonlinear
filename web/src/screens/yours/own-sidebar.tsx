@@ -9,6 +9,7 @@ import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useDrafts } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -280,23 +281,34 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
       {picker && <Menu label={picker.title} isOpen anchor={{ current: picker.at }} onOpenChange={(open) => { if (!open) pick(undefined) }} width={245}>
         {items(choices, picker.title === 'Hidden places' ? undefined : pin?.href ?? picker.key)}
       </Menu>}
-      {own && <LostNames names={sectionNames} editing={editor?.key} />}
-      {editor && own && <SectionName editor={editor} names={sectionNames} own={own} close={() => { edit((open) => open === editor ? undefined : open) }} />}
+      {own && <Names names={sectionNames} editor={editor} own={own} close={() => { edit((open) => open === editor ? undefined : open) }} />}
     </>,
   }
 }
 
-/** A name that somebody began to type, for a section that was removed since. */
-function LostNames({ names, editing }: { names: Map<string, string>; editing: string | undefined }) {
+/** The names that are being typed: the one in the dialog, and any for a section that was removed
+    since. What is thrown away in the dialog can come back after it has closed. */
+function Names({ names, editor, own, close }: { names: Map<string, string>; editor: Editor | undefined; own: OwnSidebar; close: () => void }) {
   const writing = useDrafts('sidebar')
-  return <YouWereWriting {...writing} heading="Unsaved name" gone={(key) => key === 'new' || key === editing || names.has(key) ? null : 'For a section that was removed.'} />
+  const drop = useThrowAway(writing)
+  return <>
+    <YouWereWriting {...writing} drop={drop} heading="Unsaved name"
+      gone={(key) => key === 'new' || key === editor?.key || names.has(key) ? null : 'For a section that was removed.'} />
+    {editor && <SectionName {...{ editor, names, own, close, writing, drop }} />}
+  </>
 }
 
-function SectionName({ editor, names, own, close }: { editor: Editor; names: Map<string, string>; own: OwnSidebar; close: () => void }) {
+function SectionName({ editor, names, own, close, writing, drop }: {
+  editor: Editor
+  names: Map<string, string>
+  own: OwnSidebar
+  close: () => void
+  writing: ReturnType<typeof useDrafts>
+  drop: (name: string) => void
+}) {
   const { key } = editor
   const current = names.get(key)
   const name = current ?? editor.name
-  const writing = useDrafts('sidebar')
   const field = key === '' ? 'new' : key
   const draft = writing.drafts[field]
   const text = draft?.text ?? name
@@ -326,7 +338,7 @@ function SectionName({ editor, names, own, close }: { editor: Editor; names: Map
     })
   }
   const review = useNameReview(current, draft, off, save, () => {
-    writing.putAway(field, text, name)
+    drop(field)
     close()
   })
   const send = () => { if (off === undefined && !disabled) review.submit() }
