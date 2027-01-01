@@ -57,6 +57,7 @@ pub enum WorkChoice {
     AlwaysRules,
     MoreRules(usize),
     FewerRules,
+    HideRules,
 }
 
 impl WorkChoice {
@@ -90,6 +91,7 @@ impl WorkChoice {
             Self::AlwaysRules => "Always use them in this project",
             Self::MoreRules(_) => "Show more",
             Self::FewerRules => "Show fewer",
+            Self::HideRules => "Hide",
         }
     }
 }
@@ -182,7 +184,10 @@ pub(super) fn available(app: &App, place: ChatPlace) -> bool {
 // Quote the same characters the rest of the app detects, preserving the difference
 // between a real newline and somebody typing a backslash followed by n.
 fn visible_lines(text: &str) -> String {
-    text.split('\n').map(visible).collect::<Vec<_>>().join("\n")
+    text.split('\n')
+        .map(|s| format!("  | {}", visible(s)))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn visible(text: &str) -> String {
@@ -339,6 +344,8 @@ impl Work {
         };
         if directory {
             self.root.directory(name).is_ok()
+        } else if self.is_rule(name) {
+            false
         } else {
             match self.root.file(name) {
                 Ok(_) => true,
@@ -752,9 +759,11 @@ pub(super) fn show(
             }],
         };
         if pane.show(desk)?.is_some() {
-            if context.rules {
-                work.review_rules(app, desk, None, false)?;
-            }
+            let review = if context.rules {
+                work.review_rules(app, desk, None, false)?
+            } else {
+                rule_files::Review::default()
+            };
             work.check(app).map_err(|_| Refusal::invalid(CHANGED))?;
             let gate = app.talks.gate(chat);
             let _one = lock(&gate);
@@ -772,6 +781,7 @@ pub(super) fn show(
             {
                 return Err(Refusal::invalid(MOVED));
             }
+            work.apply_review(app, review, None)?;
             super::changed(app, chat);
             // A talk-only process and its provider transcript must never become a work session.
             app.store.chat_their_id(chat, None)?;
@@ -1047,7 +1057,7 @@ impl Work {
         let Some(name) = relative.to_str() else {
             return false;
         };
-        if holds_passwords(name, &[]) {
+        if self.is_rule(name) || holds_passwords(name, &[]) {
             return false;
         }
         let Ok(file) = self.root.file(name) else {

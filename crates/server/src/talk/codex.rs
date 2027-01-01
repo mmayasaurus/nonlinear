@@ -660,7 +660,7 @@ impl Workspace<'_> {
                 _ => false,
             })
         {
-            return Err(TalkError::Says("Codex reported a step without asking. Nonlinear couldn’t confirm it stayed in the chosen folder. Check your files before trying again.".into()));
+            return Err(TalkError::Says("Codex reported a step without asking. Nonlinear couldn’t confirm it stayed in the chosen folder and left rule files alone. Check your files before trying again.".into()));
         }
         Ok(())
     }
@@ -700,17 +700,6 @@ impl Workspace<'_> {
             let earlier = self.items.finish(id, at, outcome).ok_or_else(version)?;
             if !same_step(earlier, item) {
                 return Err(TalkError::Says("Codex reported a different step from the one it proposed. Check your files before trying again.".into()));
-            }
-            if outcome == Outcome::Completed
-                && item["type"] == "fileChange"
-                && let Some(changes) = item["changes"].as_array()
-            {
-                for edit in changes
-                    .iter()
-                    .filter_map(|c| self.work.rule_edit("fileChange", c))
-                {
-                    self.work.edited_rule(to, edit)?;
-                }
             }
             words
         };

@@ -58,7 +58,7 @@ for line in sys.stdin:
             if case == "linked-rule":
                 rule.rename(rule.with_name("original"))
                 rule.symlink_to(home / "stand-in-case")
-            if case == "unknown-reviewer": assert c["project_doc_max_bytes"] == 0
+            if case in ("unknown-reviewer", "outside-directory"): assert c["project_doc_max_bytes"] == 0
             if case == "length": assert "project_doc_max_bytes" not in c
             assert pathlib.Path(folder).joinpath(".git").is_file()
             thread = p.get("threadId",str(uuid.uuid4()))

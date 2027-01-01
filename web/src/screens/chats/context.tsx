@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react'
 import { Picker } from '../../parts/picker.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useNotNow, usePref, useStore } from '../../store/hooks.tsx'
@@ -13,7 +14,7 @@ interface Level {
 }
 
 const names = { above: 'Default', app: 'As in its own app', read: 'Read only', off: 'Off' }
-type Choice = keyof typeof names
+export type Choice = keyof typeof names
 
 function useChoice(key: string, fallback: Choice) {
   return usePref<Choice>(key, fallback, (value): value is Choice =>
@@ -22,8 +23,8 @@ function useChoice(key: string, fallback: Choice) {
 
 function useChange<T extends string | number>(key: string, current: T, choose: (next: T) => void) {
   const store = useStore()
-  const data = store.whichData()
   return (next: T) => {
+    const data = store.whichData()
     choose(next)
     toast({ text: 'Chat settings changed.', action: { name: 'Undo', icon: 'undo', onPress: () => {
       if (store.whichData() !== data || store.notNow() !== undefined) return
@@ -41,12 +42,15 @@ function CodexMemory() {
   )
 }
 
-// Mirror ChatContext::read for the preview. The server resolves each field again before launch.
-function Setting({ level: { project, agent, chat, program }, works, field }: {
+export interface SettingProps {
   level: Level
   works: boolean
   field: 'memory' | 'rules'
-}) {
+}
+
+// Mirror ChatContext::read for the preview. The server resolves each field again before launch.
+function Setting(props: SettingProps) {
+  const { level: { project, agent, chat }, works, field } = props
   const off = useNotNow()
   const base = `chat-context.${works ? 'work' : 'talk'}.${field}.`
   const projectKey = `${base}project.${String(project)}`
@@ -64,6 +68,15 @@ function Setting({ level: { project, agent, chat, program }, works, field }: {
   const { key, pair: [current, choose] } = layers.at(-1) ?? first
   const change = useChange(key, current, choose)
   const inherited = layers.slice(0, -1).reverse().find(({ pair }) => pair[0] !== 'above')?.pair[0]
+  return <ContextControl {...props} current={current} inherited={inherited} change={change} off={off} />
+}
+
+export function ContextControl({ level: { project, chat, program }, works, field, current, inherited, change, off }: SettingProps & {
+  current: Choice
+  inherited?: Choice | undefined
+  change: (to: Choice) => void
+  off?: string | undefined
+}) {
   const memory = field === 'memory'
   const canRead = memory && (!works || program !== 'claude')
   const choices: { id: Choice; name: string }[] = []
@@ -84,30 +97,39 @@ function Setting({ level: { project, agent, chat, program }, works, field }: {
   )
 }
 
-function Pair({ level, works }: { level: Level; works: boolean }) {
+function Pair({ level, works, control: Field = Setting }: { level: Level; works: boolean; control?: ComponentType<SettingProps> }) {
   return (
     <>
-      <Setting level={level} works={works} field="memory" />
-      <Setting level={level} works={works} field="rules" />
+      <Field level={level} works={works} field="memory" />
+      {works && <Field level={level} works field="rules" />}
     </>
   )
 }
 
 /** Defaults for working chats and for chats without a project stay separate. */
-export function ContextDefaults(level: Level) {
+export function ContextDefaults({ control = Setting, ...level }: Level & { control?: ComponentType<SettingProps> }) {
   return (
     <div className="chat-context">
       <h3>Work in a project</h3>
-      <Pair level={level} works />
+      <Pair level={level} works control={control} />
       <p>Read only in a project works with Codex. Other programs leave memory off.</p>
       {level.project !== undefined && <p>Codex shares one memory across all projects. <CodexMemory /></p>}
       {level.project === undefined && (
         <>
           <h3>Just talk</h3>
-          <Pair level={level} works={false} />
+          <Pair level={level} works={false} control={control} />
         </>
       )}
     </div>
+  )
+}
+
+export function CrewContext({ control = Setting }: { control?: ComponentType<SettingProps> }) {
+  return (
+    <section className="crew-context" data-setting="chat-context">
+      <h2>Memory and rules for all agents</h2>
+      <ContextDefaults control={control} />
+    </section>
   )
 }
 
@@ -134,7 +156,7 @@ export function ChatContext({ row }: { row: ChatRow }) {
       {program === 'codex' && <p>Memories stay off until you turn them on in Codex.</p>}
       <p>{row.work
         ? 'To allow more, open the mode below the message box and choose Memory and rule files.'
-        : 'Changes apply to your next message. If the program loads rules outside an approved folder, the chat won’t start.'}</p>
+        : 'Changes apply to your next message.'}</p>
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>
     </section>

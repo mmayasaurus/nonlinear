@@ -399,7 +399,7 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             .unwrap()
             .iter()
             .any(|row| row["words"] == "Saved a memory"
-                && row["memory"] == "MEMORY.md\nA note for later")
+                && row["memory"] == "MEMORY.md\n  | A note for later")
     );
     assert!(
         !serde_json::to_string(&s.store.chat(chat, None).unwrap())
@@ -615,14 +615,27 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             assert_eq!(pane.choices, [Risky]);
             assert!(pane.text.contains("Codex"));
             Risky
+        } else if pane.title == "Work without rule files?" {
+            assert!(pane.text.contains("linked-package") && pane.text.contains("outside-rules"));
+            LeaveRules
+        } else if pane.choices.contains(&ShowRules)
+            && count.load(std::sync::atomic::Ordering::SeqCst) == 0
+        {
+            ShowRules
         } else if pane.choices.contains(&UseRules) {
+            if count.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                assert!(pane.choices.contains(&HideRules) && pane.text.contains("  | first"));
+            }
             assert!(pane.text.contains("nested/AGENTS.md, 1 line"));
-            assert!(pane.text.contains("nested/shared.md"));
+            assert!(
+                pane.text.contains("nested/shared.md")
+                    && pane.text.contains("nested/more rules.md")
+            );
             match count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
                 0 => UseRules,
                 1 => LeaveRules,
-                2 => UseRules,
-                3 => AlwaysRules,
+                2 | 3 => UseRules,
+                4 => AlwaysRules,
                 _ => panic!("Unexpected review"),
             }
         } else {
@@ -649,7 +662,13 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     let (project, tree) = project_folder(&s, &desk, &home);
     let nested = tree.join("nested");
     fs::create_dir(&nested).unwrap();
-    fs::write(nested.join("AGENTS.md"), "@shared.md").unwrap();
+    fs::write(
+        nested.join("AGENTS.md"),
+        "(@shared.md), @types/node @v1.40.0 @docs `@~/ignore` **@more\\ rules.md**",
+    )
+    .unwrap();
+    fs::create_dir(nested.join("docs")).unwrap();
+    fs::write(nested.join("more rules.md"), "another rule").unwrap();
     let shared = nested.join("shared.md");
     fs::write(&shared, "first").unwrap();
     let models = s.call(&page, chats(json!("models"))).await.ok();
@@ -712,17 +731,29 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 3);
     s.call(&page, pane(None)).await.ok();
     ended(&s, chat).await;
-    // An exact, completed local update carries the decision forward. The
-    // same file changed outside the chat must come back for review.
+    // A sandboxed edit can have happened before its report. It cannot
+    // grant itself approval for the next turn.
+    s.call(&page, say(chat, "edit rules")).await.ok();
+    ended(&s, chat).await;
+    let opened = page_of(&s, &page, chat).await;
+    assert!(
+        opened["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|line| line["by"] == "model")
+            .unwrap()["state"]["failed"]
+            .is_string(),
+        "{opened}"
+    );
     for (message, expected) in [
-        ("edit rules", "inside"),
         ("command", "decline"),
         ("change", "accept"),
         ("network", "decline"),
         ("sandbox", "inside"),
     ] {
         s.call(&page, say(chat, message)).await.ok();
-        if !matches!(message, "network" | "sandbox" | "edit rules") {
+        if !matches!(message, "network" | "sandbox") {
             may_i(&s, &page, chat).await;
             s.call(&page, pane(None)).await.ok();
         }
@@ -738,10 +769,10 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         assert!(!opened.to_string().contains("+example"));
         if message == "command" {
             assert_eq!(fs::read_to_string(&shared).unwrap(), "changed here\n");
-            assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 3);
+            assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 4);
             fs::write(&shared, "fourth").unwrap();
         } else if message == "change" {
-            assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 4);
+            assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 5);
             fs::write(&shared, "fifth").unwrap();
         }
     }
@@ -793,4 +824,19 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             assert!(saved.list.paths.contains_key("after-failure"));
         }
     }
+    let outside = home.path().join("outside-rules");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("AGENTS.md"), "outside").unwrap();
+    std::os::unix::fs::symlink(outside, tree.join("linked-package")).unwrap();
+    fs::write(&trial, "outside-directory").unwrap();
+    s.call(&page, say(chat, "sandbox")).await.ok();
+    ended(&s, chat).await;
+    assert!(
+        page_of(&s, &page, chat).await["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|row| row["by"] == "model")
+            .is_some_and(|row| row["words"] == "inside")
+    );
 }

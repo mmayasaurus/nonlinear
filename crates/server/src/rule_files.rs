@@ -5,10 +5,10 @@ use super::{
     current, idle, lock, note, visible, visible_lines,
 };
 use nonlinear_core::{PROJECT_RULES, code::Fenced};
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, open, statat};
+use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, open, openat, statat};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Read};
+use std::io::{self, BufRead};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path};
 use std::sync::{
@@ -83,14 +83,160 @@ fn named(path: &str) -> bool {
         && (lower.starts_with(".claude/rules/") || lower.contains("/.claude/rules/")))
 }
 
+// Claude Code's memory guide, "Import additional files", excludes Markdown
+// code spans and fenced blocks.
+#[derive(Default)]
+struct Code {
+    fence: Option<(char, usize)>,
+    span: Option<usize>,
+    // A span can cross a line, but an unmatched backtick is ordinary prose.
+    pending: Vec<String>,
+}
+
+impl Code {
+    fn end_paragraph(
+        &mut self,
+        root: &Fenced,
+        from: &str,
+        todo: &mut BTreeSet<String>,
+    ) -> io::Result<()> {
+        self.span = None;
+        for text in self.pending.drain(..) {
+            imports(root, from, &text, todo)?;
+        }
+        Ok(())
+    }
+
+    fn imports(
+        &mut self,
+        root: &Fenced,
+        from: &str,
+        line: &str,
+        todo: &mut BTreeSet<String>,
+    ) -> io::Result<()> {
+        if line.trim().is_empty() {
+            return self.end_paragraph(root, from, todo);
+        }
+        let words = line.trim_start_matches(' ');
+        if line.len() - words.len() <= 3 {
+            if let Some((sign, length)) = self.fence {
+                let tail = words.trim_start_matches(sign);
+                if words.len() - tail.len() >= length && tail.trim().is_empty() {
+                    self.fence = None;
+                }
+                return Ok(());
+            }
+            for sign in ['`', '~'] {
+                let tail = words.trim_start_matches(sign);
+                let length = words.len() - tail.len();
+                if length >= 3 && (sign == '~' || !tail.contains('`')) {
+                    self.fence = Some((sign, length));
+                    return self.end_paragraph(root, from, todo);
+                }
+            }
+        }
+        if self.fence.is_some() {
+            return Ok(());
+        }
+        let mut rest = line;
+        loop {
+            let (part, ticks) = rest.split_at(rest.find('`').unwrap_or(rest.len()));
+            if self.span.is_none() {
+                imports(root, from, part, todo)?;
+            } else if part.contains('@') {
+                self.pending.push(part.into());
+            }
+            if ticks.is_empty() {
+                return Ok(());
+            }
+            rest = ticks.trim_start_matches('`');
+            let mut length = ticks.len() - rest.len();
+            if self.span.is_none() && (part.len() - part.trim_end_matches('\\').len()) % 2 == 1 {
+                length -= 1;
+            }
+            match self.span {
+                None if length > 0 => self.span = Some(length),
+                Some(open) if open == length => {
+                    self.pending.clear();
+                    self.span = None;
+                }
+                _ => (),
+            }
+        }
+    }
+}
+
+struct ReadRule {
+    digest: [u8; 32],
+    lines: usize,
+    preview: String,
+}
+
+// Hash original bytes including line endings. Never give AppKit the whole
+// file just because the owner wants to see its beginning.
+fn read_rule(
+    file: std::fs::File,
+    show: bool,
+    mut visit: impl FnMut(&str) -> io::Result<()>,
+) -> io::Result<ReadRule> {
+    let mut reader = io::BufReader::new(file);
+    let mut hash = Sha256::new();
+    let mut line = String::new();
+    let mut preview = String::new();
+    let mut lines = 0;
+    let mut shown = 0;
+    let mut cut = false;
+    while reader.read_line(&mut line)? != 0 {
+        hash.update(line.as_bytes());
+        let text = line.strip_suffix('\n').unwrap_or(&line);
+        let text = text.strip_suffix('\r').unwrap_or(text);
+        visit(text)?;
+        lines += 1;
+        if show && shown < 60 && preview.len() < 8192 && !cut {
+            let left = 8192 - preview.len();
+            let end = text.floor_char_boundary(left);
+            let marked = visible_lines(&text[..end]);
+            cut = end < text.len() || marked.len() > left;
+            preview.push_str(&marked[..marked.floor_char_boundary(left)]);
+            preview.push('\n');
+            shown += 1;
+        }
+        line.clear();
+    }
+    if show && (shown < lines || cut) {
+        let part = if cut {
+            " The last line is cut short."
+        } else {
+            ""
+        };
+        preview.push_str(&format!("The first {shown} lines of {lines}.{part} Open the file in the project to read it all.\n"));
+    }
+    Ok(ReadRule {
+        digest: hash.finalize().into(),
+        lines,
+        preview,
+    })
+}
+
 // Resolve local @file references relative to the importing document, including
 // its own imports. Never open a home-relative path or cross the held root.
 fn imports(root: &Fenced, from: &str, text: &str, todo: &mut BTreeSet<String>) -> io::Result<()> {
-    for word in text.split_whitespace() {
-        let Some(name) = word.trim_start_matches(['(', '[', '"']).strip_prefix('@') else {
+    for (at, _) in text.match_indices('@') {
+        if text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
             continue;
-        };
-        let name = name.trim_end_matches([',', '.', ';', ':', ')', ']', '"']);
+        }
+        // A backslash quotes a space in an import, including in a directory name.
+        let tail = &text[at + 1..];
+        let end = tail
+            .char_indices()
+            .find(|&(i, c)| c.is_whitespace() && !(c == ' ' && tail[..i].ends_with('\\')))
+            .map_or(tail.len(), |(i, _)| i);
+        let name = tail[..end].replace("\\ ", " ");
+        let name = name.trim_end_matches(['*', '>', '\'', '"', ')', ']', ',', ';', ':']);
         if name.is_empty() {
             continue;
         }
@@ -121,20 +267,45 @@ fn imports(root: &Fenced, from: &str, text: &str, todo: &mut BTreeSet<String>) -
             }
         }
         let relative = relative.to_str().ok_or(io::ErrorKind::InvalidData)?;
-        // A bare mention may also be a file without an extension.
-        if !name.contains(['/', '.'])
-            && root
-                .file(relative)
-                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
-        {
-            continue;
+        match root.file(relative) {
+            Ok(file) => {
+                todo.insert(actual(root, &file, relative)?);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(_) if !name.contains('/') && root.directory(relative).is_ok() => (),
+            Err(e) => return Err(e),
         }
-        todo.insert(relative.to_owned());
     }
     Ok(())
 }
 
-fn scan(root: &Fenced, stop: Option<&AtomicBool>) -> io::Result<Prints> {
+// The project can name a file with a different case or accent on APFS.
+// Read the name of the very descriptor that passed Fenced's checks.
+fn actual(root: &Fenced, file: &std::fs::File, _name: &str) -> io::Result<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let real = rustix::fs::getpath(file)?;
+        let path = Path::new(real.to_str().map_err(|_| io::ErrorKind::InvalidData)?);
+        let name = path
+            .strip_prefix(root.path())
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        Ok(name.to_owned())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (root, file);
+        Ok(_name.to_owned())
+    }
+}
+
+enum Found {
+    Files(Prints),
+    Link(String),
+}
+
+fn scan(root: &Fenced, stop: Option<&AtomicBool>) -> io::Result<Found> {
     let check = || {
         if stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
             Err(io::Error::from(io::ErrorKind::Interrupted))
@@ -142,42 +313,74 @@ fn scan(root: &Fenced, stop: Option<&AtomicBool>) -> io::Result<Prints> {
             Ok(())
         }
     };
-    let mut folders = vec![String::new()];
+    let first = root.directory("")?;
+    let device = first.metadata()?.dev();
+    let mut stack = vec![(Dir::read_from(&first)?, first, String::new())];
     let mut todo = BTreeSet::new();
     let mut files = Prints::new();
-    while let Some(parent) = folders.pop() {
+    while let Some((entries, dir, parent)) = stack.last_mut() {
         check()?;
-        let dir = root.directory(&parent)?;
-        for child in Dir::read_from(&dir)? {
-            check()?;
-            let child = child?;
-            let name = child
-                .file_name()
-                .to_str()
-                .map_err(|_| io::ErrorKind::InvalidData)?;
-            if matches!(name, "." | "..") || name.eq_ignore_ascii_case(".git") {
-                continue;
+        let Some(child) = entries.next() else {
+            stack.pop();
+            continue;
+        };
+        let child = child?;
+        let file = child.file_name();
+        let name = file.to_str().map_err(|_| io::ErrorKind::InvalidData)?;
+        if matches!(name, "." | "..") || name.eq_ignore_ascii_case(".git") {
+            continue;
+        }
+        let path = if parent.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{parent}/{name}")
+        };
+        let info = statat(&*dir, file, AtFlags::SYMLINK_NOFOLLOW)?;
+        let kind = FileType::from_raw_mode(info.st_mode);
+        if kind == FileType::Symlink {
+            let full = root.path().join(&path);
+            let unsafe_link = named(&path)
+                || name.eq_ignore_ascii_case(".claude")
+                || path.to_ascii_lowercase().contains(".claude/rules")
+                || match statat(&*dir, file, AtFlags::empty()) {
+                    Ok(target)
+                        if FileType::from_raw_mode(target.st_mode) == FileType::Directory =>
+                    {
+                        !full.canonicalize().is_ok_and(|p| {
+                            p.strip_prefix(root.path())
+                                .ok()
+                                .and_then(Path::to_str)
+                                .is_some_and(nonlinear_core::code::inside)
+                        })
+                    }
+                    Ok(_) | Err(rustix::io::Errno::NOENT) => false,
+                    Err(_) => true,
+                };
+            if unsafe_link {
+                let target = full.canonicalize().or_else(|_| full.read_link())?;
+                return Ok(Found::Link(format!(
+                    "The link “{}” leads to “{}”. Nonlinear can’t check rules through this link. Leave rule files out to keep working in this folder.",
+                    visible(&path),
+                    visible(&target.to_string_lossy())
+                )));
             }
-            let path = if parent.is_empty() {
-                name.into()
-            } else {
-                format!("{parent}/{name}")
-            };
-            let info = statat(&dir, child.file_name(), AtFlags::SYMLINK_NOFOLLOW)?;
-            let kind = FileType::from_raw_mode(info.st_mode);
-            if named(&path) {
-                if kind != FileType::RegularFile {
-                    return Err(io::ErrorKind::PermissionDenied.into());
-                }
-                todo.insert(path);
-            } else if kind == FileType::Directory {
-                folders.push(path);
-            } else if kind == FileType::Symlink
-                && (name.eq_ignore_ascii_case(".claude")
-                    || path.to_ascii_lowercase().contains(".claude/rules"))
-            {
+        } else if named(&path) {
+            if kind != FileType::RegularFile {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
+            todo.insert(path);
+        } else if kind == FileType::Directory {
+            let below = std::fs::File::from(openat(
+                &*dir,
+                file,
+                OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?);
+            let opened = below.metadata()?;
+            if opened.dev() != device || opened.ino() != info.st_ino {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            stack.push((Dir::read_from(&below)?, below, path));
         }
     }
     while let Some(name) = todo.pop_first() {
@@ -185,13 +388,27 @@ fn scan(root: &Fenced, stop: Option<&AtomicBool>) -> io::Result<Prints> {
         if files.contains_key(&name) {
             continue;
         }
-        let mut text = String::new();
-        root.file(&name)?.read_to_string(&mut text)?;
-        imports(root, &name, &text, &mut todo)?;
-        files.insert(name, Sha256::digest(text.as_bytes()).into());
+        let file = root.file(&name)?;
+        let mut code = Code::default();
+        let read = read_rule(file, false, |line| {
+            check()?;
+            code.imports(root, &name, line, &mut todo)
+        })?;
+        code.end_paragraph(root, &name, &mut todo)?;
+        files.insert(name, read.digest);
     }
     root.check()?;
-    Ok(files)
+    Ok(Found::Files(files))
+}
+
+// A native answer is only a proposal until the caller rechecks the chat,
+// folder and settings under the gate.
+#[derive(Default)]
+pub(super) struct Review {
+    files: Prints,
+    enabled: bool,
+    blocked: bool,
+    save_as: Option<(String, Option<Decision>, bool)>,
 }
 
 fn cap(wanted: ChatContext, granted: ChatContext) -> ChatContext {
@@ -223,14 +440,28 @@ impl Work {
         let Some(name) = path.strip_prefix(self.path()).ok().and_then(Path::to_str) else {
             return false;
         };
-        let Some(expected) = lock(&self.here).rules.files.get(name).copied() else {
+        let Ok(file) = self.root.file(name) else {
             return false;
         };
-        self.root.file(name).is_ok_and(|mut file| {
-            let mut text = String::new();
-            file.read_to_string(&mut text).is_ok()
-                && <[u8; 32]>::from(Sha256::digest(text)) == expected
-        })
+        let Ok(name) = actual(&self.root, &file, name) else {
+            return false;
+        };
+        let Some(expected) = lock(&self.here).rules.files.get(&name).copied() else {
+            return false;
+        };
+        read_rule(file, false, |_| Ok(())).is_ok_and(|read| read.digest == expected)
+    }
+
+    pub(crate) fn is_rule(&self, name: &str) -> bool {
+        if named(name) {
+            return true;
+        }
+        let key = nonlinear_wire::name_key(name);
+        lock(&self.here)
+            .rules
+            .files
+            .keys()
+            .any(|p| nonlinear_wire::name_key(p) == key)
     }
 
     pub(crate) fn limited(&self, wanted: ChatContext) -> ChatContext {
@@ -260,7 +491,23 @@ impl Work {
         }
         if rules {
             let desk = &app.settings.window.as_ref().ok_or(TalkError::Failed)?.desk;
-            self.review_rules(app, desk.as_ref(), Some(stop), false)
+            let review = self
+                .review_rules(app, desk.as_ref(), Some(stop), false)
+                .map_err(|e| TalkError::Says(e.message))?;
+            self.check(app)?;
+            let gate = app.talks.gate(self.chat);
+            let _one = lock(&gate);
+            if !current(&app.talks.book(), self.chat, Some(self))
+                || stop.load(Ordering::SeqCst)
+                || app.asked.is_over()
+                || !app
+                    .store
+                    .chat_to_run_in(self.chat, Some(self.project()))
+                    .is_ok_and(|run| run.context == wanted)
+            {
+                return Err(TalkError::Says(MOVED.into()));
+            }
+            self.apply_review(app, review, None)
                 .map_err(|e| TalkError::Says(e.message))?;
         }
         let mut here = lock(&self.here);
@@ -274,7 +521,10 @@ impl Work {
         if !lock(&self.here).rules.enabled {
             return Ok(());
         }
-        let now = scan(&self.root, Some(stop)).map_err(|_| TalkError::Says(CHECK.into()))?;
+        let now = match scan(&self.root, Some(stop)).map_err(|_| TalkError::Says(CHECK.into()))? {
+            Found::Files(files) => files,
+            Found::Link(reason) => return Err(TalkError::Says(reason)),
+        };
         // Another chat can change the project's decision during startup or a folder copy.
         let saved = self
             .key()
@@ -296,7 +546,11 @@ impl Work {
         };
         let context = wanted()?;
         let mut actions = vec![WorkChoice::Confirm];
-        if context.rules && !lock(&self.here).rules.files.is_empty() {
+        let can_review = {
+            let here = lock(&self.here);
+            here.approved.rules && !here.rules.files.is_empty()
+        };
+        if context.rules && can_review {
             actions.push(WorkChoice::ReviewRules);
         }
         let pane = WorkPane {
@@ -317,23 +571,28 @@ impl Work {
                 "Wait for the reply to finish or press Stop, then try again.",
             ));
         }
-        if context.rules {
-            self.review_rules(app, desk, Some(&AtomicBool::new(false)), reviewing)?;
-        }
-        self.check(app).map_err(|_| Refusal::invalid(CHANGED))?;
+        let check = || {
+            self.check(app).map_err(|_| Refusal::invalid(CHANGED))?;
+            let book = app.talks.book();
+            if !current(&book, self.chat, Some(self))
+                || !idle(&book, self.chat)
+                || app.asked.is_over()
+                || wanted()? != context
+            {
+                return Err(Refusal::invalid(MOVED));
+            }
+            Ok(())
+        };
+        check()?;
+        let review = if context.rules {
+            self.review_rules(app, desk, None, reviewing)?
+        } else {
+            Review::default()
+        };
         let gate = app.talks.gate(self.chat);
         let _one = lock(&gate);
-        let book = app.talks.book();
-        if !current(&book, self.chat, Some(self)) || !idle(&book, self.chat) || wanted()? != context
-        {
-            return Err(Refusal::invalid(MOVED));
-        }
-        if !reviewing {
-            let mut here = lock(&self.here);
-            here.approved = context;
-            here.warned = false;
-        }
-        drop(book);
+        check()?;
+        self.apply_review(app, review, (!reviewing).then_some(context))?;
         app.live.name(super::Part::Chats);
         Ok(())
     }
@@ -344,47 +603,86 @@ impl Work {
         desk: &dyn Desk,
         stop: Option<&AtomicBool>,
         force: bool,
-    ) -> Result<(), Refusal> {
-        let files = scan(&self.root, stop).map_err(|_| Refusal::invalid(CHECK))?;
+    ) -> Result<Review, Refusal> {
+        let files = match scan(&self.root, stop).map_err(|_| Refusal::invalid(CHECK))? {
+            Found::Files(files) => files,
+            Found::Link(reason) => {
+                let pane = WorkPane {
+                    title: "Work without rule files?",
+                    text: format!("{}\n\n{reason}", self.description()),
+                    choices: vec![WorkChoice::LeaveRules],
+                };
+                pane.show(desk)?.ok_or_else(|| {
+                    Refusal::invalid(
+                        "Rule files weren’t checked. Try again after checking the link.",
+                    )
+                })?;
+                return Ok(Review {
+                    blocked: true,
+                    ..Review::default()
+                });
+            }
+        };
+        if files.is_empty() {
+            return Ok(Review::default());
+        }
         let key = self.key()?;
         let old = choices(app)?.remove(&key);
-        let mut enabled = false;
-        if !files.is_empty() {
-            if !force
-                && let Some(previous) = &old
-                && (previous.always || previous.files == files)
-            {
-                enabled = previous.use_files;
-            } else {
-                let decision = self.ask_rules(desk, &files, old.as_ref(), stop)?;
-                if scan(&self.root, stop).ok().as_ref() != Some(&files) {
-                    return Err(Refusal::invalid(AGAIN));
-                }
-                self.check(app).map_err(|_| Refusal::invalid(CHANGED))?;
-                let gate = app.talks.gate(self.chat);
-                let _one = lock(&gate);
-                let valid = {
-                    let book = app.talks.book();
-                    current(&book, self.chat, stop.map(|_| self))
-                        && (!force || idle(&book, self.chat))
-                };
-                if !valid || app.asked.is_over() || stop.is_some_and(|s| s.load(Ordering::SeqCst)) {
-                    return Err(Refusal::invalid(MOVED));
-                }
-                enabled = decision != WorkChoice::LeaveRules;
-                save(
-                    app,
-                    key,
-                    old.as_ref(),
-                    Decision {
-                        use_files: enabled,
-                        always: decision == WorkChoice::AlwaysRules,
-                        files: files.clone(),
-                    },
-                )?;
-            }
+        if !force
+            && let Some(previous) = &old
+            && (previous.always || previous.files == files)
+        {
+            return Ok(Review {
+                files,
+                enabled: previous.use_files,
+                ..Review::default()
+            });
+        }
+        let decision = self.ask_rules(desk, &files, old.as_ref(), stop)?;
+        if !matches!(scan(&self.root, stop), Ok(Found::Files(now)) if now == files) {
+            return Err(Refusal::invalid(AGAIN));
+        }
+        Ok(Review {
+            files,
+            enabled: decision != WorkChoice::LeaveRules,
+            blocked: false,
+            save_as: Some((key, old, decision == WorkChoice::AlwaysRules)),
+        })
+    }
+
+    pub(super) fn apply_review(
+        &self,
+        app: &App,
+        review: Review,
+        grant: Option<ChatContext>,
+    ) -> Result<(), Refusal> {
+        let Review {
+            files,
+            enabled,
+            blocked,
+            save_as,
+        } = review;
+        if let Some((key, old, always)) = save_as {
+            save(
+                app,
+                key,
+                old.as_ref(),
+                Decision {
+                    use_files: enabled,
+                    always,
+                    files: files.clone(),
+                },
+            )?;
         }
         let mut here = lock(&self.here);
+        if let Some(context) = grant {
+            here.approved = context;
+            here.warned = false;
+        }
+        if blocked {
+            here.approved.rules = false;
+            here.warned = true;
+        }
         if here.rules.enabled != enabled || here.rules.files != files {
             here.session = None;
             here.rules = Active {
@@ -407,7 +705,7 @@ impl Work {
         let mut names = files.keys().collect::<Vec<_>>();
         let changed = |name: &String| old.is_some_and(|old| old.files.get(name) != files.get(name));
         names.sort_by_key(|name| !changed(name));
-        let first = FIRST.max(names.iter().take_while(|name| changed(name)).count());
+        let first = FIRST.min(names.len());
         let mut count = first;
         let mut show = false;
         loop {
@@ -421,33 +719,32 @@ impl Work {
                 files.len()
             );
             for name in names.iter().take(count) {
-                let mut content = String::new();
-                self.root
+                let read = self
+                    .root
                     .file(name)
-                    .and_then(|mut f| f.read_to_string(&mut content))
+                    .and_then(|file| read_rule(file, show, |_| Ok(())))
                     .map_err(|_| Refusal::invalid(CHECK))?;
-                if <[u8; 32]>::from(Sha256::digest(&content)) != files[*name] {
+                if read.digest != files[*name] {
                     return Err(Refusal::invalid(AGAIN));
                 }
-                let lines = content.lines().count();
+                let lines = read.lines;
                 let label = if lines == 1 { "line" } else { "lines" };
                 let mark = if changed(name) { "Changed · " } else { "" };
                 text.push_str(&format!("\n{mark}{}, {lines} {label}", visible(name)));
                 if show {
-                    text.push_str(&format!("\n{}\n", visible_lines(&content)));
+                    text.push('\n');
+                    text.push_str(&read.preview);
                 }
             }
-            let mut choices = vec![if show { FewerRules } else { ShowRules }];
+            let mut choices = vec![if show { HideRules } else { ShowRules }];
             if count < files.len() {
                 text.push_str(&format!("\n\nShowing {count} of {} files.", files.len()));
                 choices.push(MoreRules((files.len() - count).min(100)));
             }
-            if !show && count > first {
+            if count > first {
                 choices.push(FewerRules);
             }
-            if !show {
-                choices.extend([LeaveRules, UseRules, AlwaysRules]);
-            }
+            choices.extend([LeaveRules, UseRules, AlwaysRules]);
             let pane = WorkPane {
                 title: "Use this project’s rules?",
                 text,
@@ -455,10 +752,8 @@ impl Work {
             };
             match pane.show(desk)?.map(|a| a.choice) {
                 Some(MoreRules(n)) => count += n,
-                Some(FewerRules) => {
-                    count = first;
-                    show = false;
-                }
+                Some(FewerRules) => count = first,
+                Some(HideRules) => show = false,
                 Some(ShowRules) => show = true,
                 Some(choice) => return Ok(choice),
                 None => {
@@ -468,143 +763,5 @@ impl Work {
                 }
             }
         }
-    }
-}
-
-// Codex may finish before its first event arrives. Reconstruct the prior
-// bytes from the result and compare them to the approved fingerprint.
-// Don't guess at a patch dialect, a move, or a missing final newline.
-fn before_update(after: &str, diff: &str) -> Option<String> {
-    let mut lines = after.split_inclusive('\n').enumerate().peekable();
-    let mut result = String::new();
-    let mut hunk = false;
-    for line in diff.split_inclusive('\n') {
-        if let Some(at) = line.strip_prefix("@@ -") {
-            let (_, at) = at.split_once(" +")?;
-            let start = at
-                .split([',', ' '])
-                .next()?
-                .parse::<usize>()
-                .ok()?
-                .saturating_sub(1);
-            while lines.peek().is_some_and(|(index, _)| *index < start) {
-                result.push_str(lines.next()?.1);
-            }
-            if lines.peek().is_some_and(|(index, _)| *index != start) {
-                return None;
-            }
-            hunk = true;
-        } else if hunk {
-            match line.as_bytes().first()? {
-                b'-' => result.push_str(&line[1..]),
-                b'+' | b' ' if lines.next()?.1 == &line[1..] => {
-                    if let Some(context) = line.strip_prefix(' ') {
-                        result.push_str(context);
-                    }
-                }
-                _ => return None,
-            }
-        }
-    }
-    result.extend(lines.map(|(_, line)| line));
-    hunk.then_some(result)
-}
-
-pub(crate) struct Edit {
-    path: String,
-    before: [u8; 32],
-    after: [u8; 32],
-}
-
-impl Work {
-    // Only an existing, approved file can carry its decision across a local
-    // edit. A command, a new import or an unrecognized change needs review.
-    pub(crate) fn rule_edit(&self, tool: &str, change: &serde_json::Value) -> Option<Edit> {
-        let name = change[if tool == "fileChange" {
-            "path"
-        } else {
-            "file_path"
-        }]
-        .as_str()?;
-        let path = Path::new(name);
-        let path = if path.is_absolute() {
-            path.strip_prefix(self.path()).ok()?.to_str()?
-        } else {
-            name
-        };
-        let before = {
-            let here = lock(&self.here);
-            if !here.rules.enabled {
-                return None;
-            }
-            *here.rules.files.get(path)?
-        };
-        let mut text = String::new();
-        self.root.file(path).ok()?.read_to_string(&mut text).ok()?;
-        let after = if tool == "fileChange" {
-            if change["kind"]["type"] != "update" {
-                return None;
-            }
-            let was = before_update(&text, change["diff"].as_str()?)?;
-            if <[u8; 32]>::from(Sha256::digest(was)) != before {
-                return None;
-            }
-            text
-        } else if <[u8; 32]>::from(Sha256::digest(&text)) != before {
-            return None;
-        } else if tool == "Write" {
-            change["content"].as_str()?.to_owned()
-        } else {
-            if tool != "Edit" {
-                return None;
-            }
-            let from = change["old_string"].as_str().filter(|s| !s.is_empty())?;
-            let to = change["new_string"].as_str()?;
-            if change["replace_all"] == true {
-                text.replace(from, to)
-            } else {
-                text.replacen(from, to, 1)
-            }
-        };
-        Some(Edit {
-            path: path.into(),
-            before,
-            after: Sha256::digest(after).into(),
-        })
-    }
-
-    pub(crate) fn edited_rule(&self, to: &super::ReplyTo, edit: Edit) -> Result<(), TalkError> {
-        let app = to.app.upgrade().ok_or(TalkError::Failed)?;
-        if !self.live(&app.talks.book(), to.said) {
-            return Err(TalkError::Failed);
-        }
-        let mut text = String::new();
-        if self
-            .root
-            .file(&edit.path)
-            .and_then(|mut f| f.read_to_string(&mut text))
-            .is_err()
-            || <[u8; 32]>::from(Sha256::digest(text)) != edit.after
-        {
-            return Ok(());
-        }
-        let remember = || -> Result<(), Refusal> {
-            let key = self.key()?;
-            let Some(old) = choices(&app)?.remove(&key) else {
-                return Ok(());
-            };
-            if old.always || !old.use_files || old.files.get(&edit.path) != Some(&edit.before) {
-                return Ok(());
-            }
-            let mut next = old.clone();
-            next.files.insert(edit.path.clone(), edit.after);
-            save(&app, key, Some(&old), next)?;
-            let mut here = lock(&self.here);
-            here.rules.files.insert(edit.path.clone(), edit.after);
-            here.rules.reload = true;
-            here.session = None;
-            Ok(())
-        };
-        remember().map_err(|e| TalkError::Says(e.message))
     }
 }

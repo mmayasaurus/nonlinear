@@ -214,34 +214,40 @@ fn start_in(
     work: Option<Arc<Work>>,
 ) -> Result<Box<dyn Talk>, TalkError> {
     let (process, _) = open(places, account, Some((folder, run)), work.is_some(), stop)?;
-    let context = control(
-        &process.link,
-        json!({"subtype":"get_context_usage","detail":"summary"}),
-        stop,
-    )?;
+    // Ask for the full file and tool lists, as the SDK does. A summary can omit them.
+    let context = control(&process.link, json!({"subtype":"get_context_usage"}), stop)?;
     let memory = work
         .as_ref()
         .filter(|_| run.context.memory && !run.context.read_only)
         .and_then(|work| work.memory_folder(places, account));
-    if context.get("mcpTools").is_some_and(|a| a != &json!([]))
-        || context.get("memoryFiles").is_some_and(|a| {
-            !a.as_array().is_some_and(|files| {
-                files.iter().all(|file| {
-                    let Some(path) = file.as_str().or_else(|| file["path"].as_str()) else {
-                        return false;
-                    };
-                    let path = Path::new(path);
-                    match &work {
-                        Some(work) => {
-                            memory
-                                .as_ref()
-                                .is_some_and(|dir| path == dir.join("MEMORY.md"))
-                                || (run.context.rules && work.rule_source(path))
-                        }
-                        None => run.context.memory && path.ends_with("MEMORY.md"),
-                    }
-                })
-            })
+    let (Some(tools), Some(files)) = (
+        context["mcpTools"].as_array(),
+        context["memoryFiles"].as_array(),
+    ) else {
+        let next = match (work.is_some(), run.context.rules || run.context.memory) {
+            (true, true) => "Try this chat with Rule files and Memory off.",
+            (false, true) => "Try this chat with Memory off.",
+            (_, false) => "Update Claude Code or choose another model.",
+        };
+        return Err(TalkError::Says(format!(
+            "This version of Claude Code doesn’t tell Nonlinear which files it reads or which tools it loads. {next}"
+        )));
+    };
+    if !tools.is_empty()
+        || !files.iter().all(|file| {
+            let Some(path) = file.as_str().or_else(|| file["path"].as_str()) else {
+                return false;
+            };
+            let path = Path::new(path);
+            match &work {
+                Some(work) => {
+                    memory
+                        .as_ref()
+                        .is_some_and(|dir| path == dir.join("MEMORY.md"))
+                        || (run.context.rules && work.rule_source(path))
+                }
+                None => run.context.memory && path.ends_with("MEMORY.md"),
+            }
         })
     {
         return Err(TalkError::Says(
@@ -579,7 +585,6 @@ fn receive(
     let mut requests = BTreeSet::new();
     let mut calls = Steps::<Proposal>::new();
     let mut saving = BTreeMap::new();
-    let mut edits = BTreeMap::new();
     let mut failed_batches = BTreeMap::new();
     let mut round = 0;
     let mut partial = BTreeMap::new();
@@ -686,12 +691,6 @@ fn receive(
                     }
                 };
                 calls.answer(use_id, yes).ok_or_else(invalid)?;
-                if yes
-                    && matches!(name, "Write" | "Edit")
-                    && let Some(edit) = work.rule_edit(name, input)
-                {
-                    edits.insert(use_id.to_owned(), edit);
-                }
                 link.send(json!({"type":"control_response","response":{
                     "subtype":"success","request_id":request_id,"response":response
                 }}))?;
@@ -725,9 +724,6 @@ fn receive(
                         ),
                     };
                     calls.finish(id, at, outcome).ok_or_else(invalid)?;
-                    if !failed && let Some(edit) = edits.remove(id) {
-                        work.ok_or_else(invalid)?.edited_rule(to, edit)?;
-                    }
                     if let Some(words) = saving.remove(id)
                         && !failed
                     {

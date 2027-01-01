@@ -365,7 +365,7 @@ impl ChatContext {
                 _ => false,
             },
             read_only: memory == "read" && (!works || program == AiProgram::Codex),
-            rules: resolve("rules")? == "app",
+            rules: works && resolve("rules")? == "app",
         })
     }
 }

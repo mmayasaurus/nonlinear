@@ -10,6 +10,7 @@ import { PageHead } from '../../../parts/page-head.tsx'
 import { toast } from '../../../parts/toast.tsx'
 import { useBasics, useRows } from '../../../store/hooks.tsx'
 import type { TrashItem } from '../../../wire/TrashItem.ts'
+import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
 import { CrewPage } from '../../crew/crew-page.tsx'
 import { Issues } from '../../issues/issues.tsx'
 import { usualView, type View } from '../../issues/view.ts'
@@ -88,6 +89,7 @@ const CREW = '/real/crew'
 function RealCrew() {
   return (
     <CrewPage
+      contextSettings={<SampleCrewContext />}
       members={members}
       retired={[]}
       accounts={accounts}

@@ -13,6 +13,7 @@ import { AccountsPage } from '../screens/crew/accounts-page.tsx'
 import { AgentForm, type AgentFormProps, type ChangedMeanwhile } from '../screens/crew/agent-form.tsx'
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
 import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
+import { SampleCrewContext } from './crew-context.tsx'
 import { agentLine, CrewPage, lineOrNext } from '../screens/crew/crew-page.tsx'
 import { HooksChange } from '../screens/crew/hooks-change.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
@@ -376,6 +377,7 @@ function Window({ place }: { place: string }) {
   return (
     <Frame>
         <CrewPage
+          contextSettings={<SampleCrewContext />}
           {...crew}
           onMove={(agents, target, done) => {
             setCrew(({ members, retired }) => ({
