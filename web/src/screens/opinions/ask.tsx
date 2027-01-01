@@ -62,7 +62,7 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
   const [chosen, setChosen] = useState('idea' in about ? about.project ?? (projects.length === 1 ? projects[0]?.id : undefined) : issue?.project)
   const project = projects.find((one) => one.id === chosen)
   const triage = !issue && project && !teams.find((team) => team.prefix === project.team)?.statuses.some((one) => one.kind === 'triage' && !one.hidden)
-    ? 'Show Triage in this team’s statuses first.' : undefined
+    ? 'Go to Team settings > Statuses and show Triage.' : undefined
   const agents = votersOf(crew, issue?.team ?? project?.team)
   const first = suggested(agents)
   const [selected, setSelected] = useState(again?.asked.map((one) => one.crew))
@@ -100,9 +100,9 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
     }
   }
   const different = picked.length > 1 && new Set(picked.map((one) => one.family)).size === picked.length
-  const button = who.length === 0 ? 'Choose agents' : different ? many + ', from different AIs' : many
+  const button = who.length === 0 ? 'Choose agents' : different ? many + ' using different AIs' : many
   return <Dialog isOpen width={580} title={issue ? 'Ask for opinions' : 'Ask for opinions on an idea'} onClose={cancel}
-    note={who.length ? many + (options.code ? (who.length === 1 ? ' will read the project.' : ' will each read the project.') : ' will review the idea.') : 'Choose who to ask.'}
+    note={who.length ? many + (options.code ? ' will be asked to read the project’s code.' : ' will be asked to review the idea.') : 'Choose who to ask.'}
     actions={<>
       <Button onPress={cancel}>Cancel</Button>
       <Button look="primary" off={off ?? triage} isPending={isSaving} isDisabled={(custom && !('at' in read)) || !who.length || (!issue && (!project || !idea.trim()))} onPress={ask}>Ask for opinions</Button>
@@ -117,7 +117,7 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
         <Menu label="Project" button={<Button icon="folder"><Words>{project?.name ?? 'Choose project'}</Words></Button>} nothing="Add a project first.">
           {projects.map((one) => <MenuItem key={one.id} text={one.name} onAction={() => { setChosen(one.id); select(undefined) }}><Words>{one.name}</Words></MenuItem>)}
         </Menu>
-        <span className="plan-quiet">{triage ?? 'Goes to Triage'}</span>
+        <span className="plan-quiet">{triage ?? 'Creates an issue in Triage'}</span>
       </div>}
       <div className="opinion-option">
         <strong>Who</strong>
@@ -128,16 +128,16 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
               <MenuItem isDisabled={!agents.length} onAction={() => { select(agents.map((one) => one.name)) }}>Everyone</MenuItem>
               <MenuSection label="Agents" several value={who} onChange={select}>
                 {agents.map(({ name, portrait, on_shift }) => <MenuItem id={name} key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />}
-                  note={on_shift ? undefined : 'Answers once it works again.'}><Words>{name}</Words></MenuItem>)}
+                  note={on_shift ? undefined : 'Can answer when back on shift.'}><Words>{name}</Words></MenuItem>)}
               </MenuSection>
             </Menu>
             {picked.map(({ name, portrait }) => <Portrait key={name} name={name} face={portrait} size={22} />)}
           </div>
-          {picked.filter((one) => !one.on_shift).map(({ name }) => <p key={name} className="plan-quiet"><Words>{name}</Words> answers once it works again.</p>)}
+          {picked.filter((one) => !one.on_shift).map(({ name }) => <p key={name} className="plan-quiet"><Words>{name}</Words> can answer when back on shift.</p>)}
         </div>
       </div>
       <div className="opinion-option">
-        <strong>They look at</strong>
+        <strong>What to read</strong>
         <div className="opinion-materials">
           {([['code', 'This project’s code'], ['docs', 'Docs'], ['brain', 'The shared brain']] as const).map(([key, label]) =>
             <Tick key={key} label={label} isSelected={options[key]} onChange={(on) => { changed(); setOptions({ ...options, [key]: on }) }} />)}

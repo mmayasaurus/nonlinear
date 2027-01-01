@@ -335,7 +335,7 @@ fn nobody_sees_an_opinion_before_it_is_over() {
     for (place, text) in all {
         assert!(SAID.iter().all(|s| !text.contains(s)), "{place}");
     }
-    assert!(b.does(&["opinions", &id]).contains("1 of 2 are back"));
+    assert!(b.does(&["opinions", &id]).contains("1 of 2 answered"));
     b.does(&command);
     let over = a.does(&["opinions", &id]);
     assert!(SAID.iter().all(|s| over.contains(s)), "{over}");

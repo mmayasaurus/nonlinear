@@ -1,5 +1,5 @@
 import { expect, test, type Nonlinear } from './nonlinear.ts'
-import { file, has, there } from './real-parts.ts'
+import { file, has, there, waitForKeys } from './real-parts.ts'
 
 const options = { code: true, docs: true, brain: true, second: false }
 const answer = { advice: 'do_it' as const, why: 'A second copy can get out of step.', steps: ['Compare the two lists', 'Keep one list'], size: 3, risk: 'An empty list', read: [] }
@@ -19,7 +19,7 @@ test('ask about an idea from the command menu and find it in Triage', async ({ n
   if (!status) throw new Error('Missing Triage status')
   if (status.hidden) await nonlinear.call({ edit: [{ what: { status: status.id }, changes: [{ field: 'hidden', from: true, to: false }] }] })
   const page = await openWindow({ path: '/team/TST/issues' })
-  await expect(page.getByRole('heading', { name: 'All issues' })).toBeVisible()
+  await waitForKeys(page.getByRole('heading', { name: 'All issues' }))
   await page.keyboard.press('Meta+k')
   const menu = page.getByRole('dialog', { name: 'Command menu' })
   await expect(menu).toBeVisible()
@@ -48,12 +48,12 @@ test('the issue shows progress and keeps an answer folded away until the round e
   await page.getByRole('menuitem', { name: 'Everyone', exact: true }).click()
   await dialog.getByRole('button', { name: 'Ask for opinions', exact: true }).click()
   const card = page.getByRole('region', { name: 'Opinions' })
-  await expect(card).toContainText('0 of 2 are back')
+  await expect(card).toContainText('0 of 2 answered')
   const [round] = await nonlinear.call({ opinions: { id } })
   if (!round) throw new Error('Missing request')
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ opinion: { id, round: round.round, reply: { answer } } })
-  await expect(card).toContainText('1 of 2 are back')
+  await expect(card).toContainText('1 of 2 answered')
   await expect(page.locator('body')).not.toContainText(answer.why)
   await card.getByRole('button', { name: 'End round' }).click()
   await expect(card).toContainText(answer.why)
@@ -62,7 +62,7 @@ test('the issue shows progress and keeps an answer folded away until the round e
 test('read a cited opinion and ask again without losing the first round', async ({ nonlinear, openWindow }) => {
   const { id, round } = await asked(nonlinear)
   const page = await openWindow({ path: '/issue/' + id, size: 'least', colorScheme: 'dark' })
-  await page.getByRole('button', { name: 'Choose who sums up…' }).click()
+  await page.getByRole('button', { name: 'Choose summary writer…' }).click()
   await page.getByRole('menuitem', { name: 'agent-b' }).click()
   const [one] = await nonlinear.call({ opinions: { id } })
   const crew = one?.opinions[0]?.crew
@@ -77,23 +77,23 @@ test('read a cited opinion and ask again without losing the first round', async 
   await page.getByRole('button', { name: 'Ask again…' }).click()
   await page.getByRole('textbox', { name: 'Idea' }).fill('Which list should stay?')
   await page.getByRole('dialog', { name: 'Ask for opinions' }).getByRole('button', { name: 'Ask for opinions' }).click()
-  await page.getByRole('button', { name: 'Earlier opinions' }).click()
+  await page.getByRole('button', { name: 'Show earlier opinions' }).click()
   await expect(page.getByText(answer.why)).toBeVisible()
 })
 
 test('preview and cancel an approach, then save the plan and undo the whole change', async ({ nonlinear, openWindow }) => {
   const { id } = await asked(nonlinear)
   const page = await openWindow({ path: '/issue/' + id })
-  const build = page.getByRole('button', { name: 'Build it this way…' })
+  const build = page.getByRole('button', { name: 'Create a plan…' })
   await build.click()
-  const plan = page.getByRole('dialog', { name: 'Build it this way' })
+  const plan = page.getByRole('dialog', { name: 'Create a plan' })
   await plan.getByRole('textbox', { name: 'Description' }).fill('Use one shared list.')
   await plan.getByRole('textbox', { name: 'Requirement 1' }).fill('Both views agree.')
   await plan.getByRole('button', { name: 'Cancel' }).click()
   expect((await there(nonlinear, id)).description).toBe('Keep them in step.')
   await build.click()
   await expect(plan.getByRole('textbox', { name: 'Description' })).toHaveValue('Use one shared list.')
-  await plan.getByRole('button', { name: 'Save plan and create 2 sub-issues' }).click()
+  await plan.getByRole('button', { name: 'Create a plan and 2 sub-issues' }).click()
   await has(nonlinear, id).toBe({ description: 'Use one shared list.' })
   await expect(build).toHaveCount(0)
   expect((await there(nonlinear, id)).done_means[0]?.text).toBe('Both views agree.')

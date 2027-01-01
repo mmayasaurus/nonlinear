@@ -65,7 +65,7 @@ export function useOpinions(issue: IssueView) {
 function Earlier({ rounds, issue }: { rounds: OpinionRound[]; issue: IssueView }) {
   const [open, setOpen] = useState(false)
   return <div className="opinion-earlier">
-    <Button look="quiet" aria-expanded={open} onPress={() => { setOpen(!open) }}>{open ? 'Hide earlier opinions' : 'Earlier opinions'}</Button>
+    <Button look="quiet" aria-expanded={open} onPress={() => { setOpen(!open) }}>{open ? 'Hide earlier opinions' : 'Show earlier opinions'}</Button>
     {open && <LongList label="Earlier opinions" rows={rounds} keyOf={(one) => one.round}>
       {(shown) => shown.map((one) => <div key={one.round} data-key={one.round}><Back value={one} issue={issue} /></div>)}
     </LongList>}
@@ -78,22 +78,22 @@ function Waiting({ value: { round, until, asked, second }, returnTo }: { value: 
   const { send, isSaving, refused } = useSend()
   const sentIt = useSentIt(isSaving)
   const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
-  const ends = useClock((now) => until === null ? 'all answers are in' : when(until, now, 'at'))
+  const ends = useClock((now) => until === null ? '' : when(until, now, 'at'))
   const count = asked.filter((one) => one.has_voted).length
   return <section ref={box} className="vote opinion-wait" aria-label="Opinions">
     <h2>Opinions{second && ' · Second round'}</h2>
-    <p className="plan-quiet" role="status">{number(count)} of {number(asked.length)} {asked.length === 1 ? 'is' : 'are'} back</p>
+    <p className="plan-quiet" role="status">{number(count)} of {number(asked.length)} answered</p>
     <LongList label="Asked for opinions" rows={asked} keyOf={(one) => one.crew}>
-      {(shown) => <ul>{shown.map(({ crew: name, has_voted }) => {
+      {(shown) => <ul>{shown.map(({ crew: name, has_voted, received }) => {
         const agent = crew.find((one) => one.name === name)
         return <li key={name} data-key={name}>
           <Portrait name={name} face={agent?.portrait} size={22} silent />
           <strong><Words>{name}</Words></strong>
-          <span className="vote-has plan-quiet">{has_voted ? <><Icon name="check" size={15} color="done" />Answered</> : agent?.on_shift ? 'Reading' : 'Waiting'}</span>
+          <span className="vote-has plan-quiet">{has_voted ? <><Icon name="check" size={15} color="done" />Answered</> : received ? 'Has the request' : agent?.on_shift ? 'On shift' : 'Waiting'}</span>
         </li>
       })}</ul>}
     </LongList>
-    <p className="vote-mine plan-quiet">Answers stay private until {ends} or you end the round.</p>
+    <p className="vote-mine plan-quiet">Answers stay private until the round ends. It ends when everyone answers{ends && `, ${ends},`} or when you end it.</p>
     <Button look="quiet" off={off} isPending={isSaving} onPress={() => {
       sentIt.sent()
       send({ owner: { end_opinions: { round } } }, sentIt.taken)
@@ -108,9 +108,9 @@ const order = ['do_it', 'do_it_but', 'dont'] as const
 function Reasons({ answer }: { answer: Opinion }) {
   return <div className="opinion-words">
     <p><Words>{answer.why}</Words></p>
-    <p><strong>How</strong> · {answer.steps.map((step, index) => <span key={index}>{index > 0 && ' · '}<Words>{step}</Words></span>)}</p>
+    <p><strong>Approach</strong> · {answer.steps.map((step, index) => <span key={index}>{index > 0 && ' · '}<Words>{step}</Words></span>)}</p>
     <p><strong>Biggest risk</strong> · <Words>{answer.risk}</Words></p>
-    {answer.read.length > 0 && <div className="plan-quiet">Read · {answer.read.map((text, i) => <Markdown key={i} text={text} />)}</div>}
+    {answer.read.length > 0 && <div className="plan-quiet">Sources · {answer.read.map((text, i) => <Markdown key={i} text={text} />)}</div>}
   </div>
 }
 
@@ -156,9 +156,9 @@ function Back({ value, issue, heading }: { value: OpinionRound; issue: IssueView
     </> : opinions.length === 0 ? <p>Nobody answered.</p> : <div>
       {value.writer_unavailable && <p>The chosen agent can no longer write this summary.</p>}
       {writer && <p>Waiting for a summary from <Words>{writer}</Words>.</p>}
-      {writers.length > 0 ? <Menu label="Who writes the summary" button={<Button off={off} isPending={isSaving}>Choose who sums up…</Button>}>
+      {writers.length > 0 ? <Menu label="Who writes the summary" button={<Button off={off} isPending={isSaving}>Choose summary writer…</Button>}>
         {writers.map(({ name }) => <MenuItem key={name} text={name} onAction={() => { send({ owner: { choose_summary_writer: { round, name } } }) }}><Words>{name}</Words></MenuItem>)}
-      </Menu> : <p className="plan-quiet">A summary needs another agent on this team who gave no opinion.</p>}
+      </Menu> : <p className="plan-quiet">Only a team member who didn’t give an opinion can write the summary.</p>}
       <Refused what="Couldn’t ask for a summary.">{refused}</Refused>
     </div>}
     <LongList label="Opinions" rows={sorted} keyOf={(one) => one.crew} chosen={(one) => open.includes(one.crew)}>
@@ -190,7 +190,7 @@ function Decide({ issue, value, onLater }: { issue: IssueView; value: OpinionRou
   const [decline, setDecline] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   return <div className="opinion-actions">
-    {value.opinions.length > 0 && !value.built && <Button look="primary" off={off} onPress={() => { show(true) }}>Build it this way…</Button>}
+    {value.opinions.length > 0 && !value.built && <Button look="primary" off={off} onPress={() => { show(true) }}>Create a plan…</Button>}
     {preview && <Build issue={issue} value={value} close={() => { show(false) }} />}
     {ask && <Button off={off} onPress={() => { ask({ id, again: value }) }}>Ask again…</Button>}
     <Button look="quiet" onPress={onLater}>Not now</Button>

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, test, type Asks } from './nonlinear.ts'
+import { waitForKeys } from './real-parts.ts'
 
 // "Recent" in ⌘K: up to 8 places of any kind, newest first, without the current page, shared
 // across windows, persisted in lately.json, and never written in a read-only backup copy.
@@ -86,7 +87,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   await expect(page.locator('.favorites-list .side-count')).toHaveText('2')
   // A second window shares the list, shows the live names, and omits what is in the trash.
   const other = await openWindow({ path: '/waiting', mayComplain: true })
-  await expect(other.getByRole('heading', { name: 'Waiting on you', level: 1 })).toBeVisible()
+  await waitForKeys(other.getByRole('heading', { name: 'Waiting on you', level: 1 }))
   await other.keyboard.press('Meta+k')
   await expect(latelyGroup(other)).toContainText(`${second}, Card the fleece`)
   await expect(latelyGroup(other)).toContainText(`${first}, Dye the blue wool`)
@@ -112,7 +113,7 @@ test('⌘K shows up to 8 places opened lately with live names, shares them acros
   const filePath = join(nonlinear.folder, 'lately.json')
   writeFileSync(filePath, '{not valid json')
   const fresh = await openWindow({ path: '/drafts' })
-  await expect(fresh.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
+  await waitForKeys(fresh.getByRole('heading', { name: 'Drafts', level: 1 }))
   await fresh.keyboard.press('Meta+k')
   await expect(latelyGroup(fresh)).toHaveCount(0)
   await fresh.keyboard.press('Escape')

@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { waitForKeys } from './real-parts.ts'
 
 // New issue, Search, Drafts, the command menu and the list of shortcuts, as they ship, on a real
 // server with a real database.
@@ -43,8 +44,7 @@ const press = async (page: Page, name: string | RegExp, within = page.locator('b
   await page.mouse.move(3, 3)
   await within.getByRole('button', { name }).click()
 }
-/** The keys count once the window is there. */
-const isThere = (page: Page) => expect(heading(page, 'Drafts').or(search(page))).toBeVisible()
+const isThere = (page: Page) => waitForKeys(heading(page, 'Drafts').or(search(page)))
 async function openNew(page: Page) {
   await isThere(page)
   await page.keyboard.press('c')
@@ -538,7 +538,7 @@ test.describe('New issue', () => {
   test('another draft that is opened in a sub-issue is still open when the page is loaded anew', async ({ nonlinear, openWindow }) => {
     const parent = await file(nonlinear.call, 'Dye the wool')
     const page = await openWindow({ path: `/issue/${parent}`, mayComplain: true })
-    await expect(page.getByRole('button', { name: `More about ${parent}` })).toBeVisible()
+    await waitForKeys(page.getByRole('button', { name: `More about ${parent}` }))
     await page.keyboard.press('c')
     await expect(title(page)).toBeFocused()
     await page.keyboard.type('Buy a new kettle')
@@ -1127,7 +1127,7 @@ test.describe('the command menu', () => {
   test('team commands work with the main sidebar hidden', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
     const page = await openWindow({ path: '/team/TST/issues' })
-    await expect(heading(page, 'All issues')).toBeVisible()
+    await waitForKeys(heading(page, 'All issues'))
     await page.keyboard.press('Control+Meta+s')
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
     await page.keyboard.press('Meta+k')
@@ -1227,7 +1227,7 @@ test.describe('the last change', () => {
   test('the command menu names what ⌘Z takes back: first the changes of this window, then the owner’s last one', async ({ nonlinear, openWindow }) => {
     const [first, second] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
     const page = await openWindow({ path: `/issue/${first}`, mayComplain: true })
-    await expect(heading(page, 'Dye the wool').or(page.getByRole('heading', { name: /Dye the wool/ })).first()).toBeVisible()
+    await waitForKeys(heading(page, 'Dye the wool').or(page.getByRole('heading', { name: /Dye the wool/ })).first())
     await page.keyboard.press('Meta+k')
     await pick(page, 'Flag issue')
     await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [first] } } })).rows[0]?.flags).toEqual(['flagged'])
@@ -1457,7 +1457,7 @@ test.describe('the command menu about issues', () => {
     database.close()
     await nonlinear.startAgain()
     const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
-    await expect(page.getByRole('button', { name: `More about ${id}` })).toBeVisible()
+    await waitForKeys(page.getByRole('button', { name: `More about ${id}` }))
     await page.keyboard.press('Meta+k')
     await expect(menu(page)).toBeVisible()
     for (const name of ['Change status', 'Change project', 'Move to another team…', 'Copy branch name', 'Move to Trash']) await expect(line(page, new RegExp(`^${name}`))).toBeVisible()

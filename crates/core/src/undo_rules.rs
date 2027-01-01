@@ -170,11 +170,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "ask_about_idea",
-        Err("Agents may have heard the request. End the round instead."),
+        Err("Agents may have received the request. End the round instead."),
     ),
     (
         "request_opinions",
-        Err("Agents may have heard the request. End the round instead."),
+        Err("Agents may have received the request. End the round instead."),
     ),
     (
         "opinion",
@@ -182,7 +182,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "end_opinions",
-        Err("The answers have been shown. Ask again instead."),
+        Err("The round has ended. Ask again instead."),
     ),
     (
         "choose_summary_writer",

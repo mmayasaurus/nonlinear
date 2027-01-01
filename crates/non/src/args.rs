@@ -257,7 +257,7 @@ pub(crate) enum Command {
         after_help = format!(r#"Read only the selected material. Do not claim the issue or change anything.
 Use do_it, do_it_but or dont. Explain why in two or three sentences. Give the steps, a size on the team’s scale and the biggest risk.
 List links to the files and pages you read. Use [] if you read nothing.
-In round two explain any change of mind. A summary cites crew numbers on every line and asks at most three questions only the owner can decide.
+In the second round, explain why you changed your mind, if you did. In a summary, cite crew numbers on every line. Ask up to three questions that only the owner can answer.
 
 Answer JSON:
   {}

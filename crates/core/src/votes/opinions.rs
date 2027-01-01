@@ -25,7 +25,7 @@ impl Store {
             }
             let team = crate::teams::team_id(tx.conn, &ask.team)?;
             let status = crate::triage::for_outside(tx.conn, team)?
-                .ok_or_else(|| invalid("Show Triage in this team’s statuses first."))?;
+                .ok_or_else(|| invalid("Go to Team settings > Statuses and show Triage."))?;
             use nonlinear_wire::{ChatPlace, OpinionSource};
             let outside = match &ask.options.source {
                 None => false,
@@ -66,7 +66,7 @@ impl Store {
             let issue = find_issue(tx.conn, &ids[0])?;
             if crate::claims::status_kind(tx.conn, issue.id)? != "triage" {
                 return Err(invalid(
-                    "This team can’t file the idea in Triage. Check its statuses.",
+                    "Couldn’t create the issue in Triage. Check Team settings > Statuses.",
                 ));
             }
             request(tx, &issue, &ask.who, ask.until, &ask.options)?;
@@ -96,10 +96,10 @@ impl Store {
                 return Err(invalid("Check the latest opinions before saving a plan."));
             };
             if built(tx.conn, taken)? {
-                return Err(invalid("A plan was already saved. Check the issue before asking again."));
+                return Err(invalid("A plan has already been saved. Check the issue before requesting more opinions."));
             }
             if plan.from != description {
-                return Err(invalid("The description changed. Review it and open the plan again."));
+                return Err(invalid("The issue description changed. Review it, then reopen the plan."));
             }
             let mut changes = Vec::new();
             if plan.description != plan.from {
@@ -166,6 +166,7 @@ impl Store {
             let mut rounds = Vec::new();
             while let Some(r) = rows.next()? {
                 let round = r.get(0)?;
+                let ended: Option<Ms> = r.get(3)?;
                 let first: Option<i64> = r.get(4)?;
                 let mut options: OpinionOptions = serde_json::from_str(&r.get::<_, String>(1)?)?;
                 if actor != Actor::Owner {
@@ -180,9 +181,9 @@ impl Store {
                     built: built(conn, r.get(7)?)?,
                     round,
                     options,
-                    asked: asked(conn, round)?,
+                    asked: asked(conn, round, actor == Actor::Owner && ended.is_none())?,
                     until: r.get(2)?,
-                    ended: r.get(3)?,
+                    ended,
                     second: first.is_some(),
                     opinions: answers(conn, round, first)?,
                     writer: if writer_unavailable { None } else { r.get(5)? },
@@ -275,7 +276,7 @@ impl Store {
                 .ok_or_else(|| invalid("Choose an agent to write the summary."))?;
             if !eligible(tx.conn, round, writer)? {
                 return Err(invalid(
-                    "Choose an agent on this team who gave no opinion, after the last round ends.",
+                    "After the last round ends, choose an agent on this team who didn’t give an opinion.",
                 ));
             }
             assign(tx, round, issue, writer)
@@ -371,7 +372,7 @@ fn check_answer(conn: &Connection, issue: &Found, answer: &Opinion) -> Result<()
             .any(|s| s.trim().is_empty())
     {
         return Err(invalid(
-            "Give a reason, steps, the biggest risk and what you read. Use an empty list if you read nothing.",
+            "Explain your reasoning, list the steps and describe the biggest risk. Include links to what you read, or use an empty list if you read nothing.",
         ));
     }
     Ok(())
@@ -552,7 +553,7 @@ fn summarize(
             || line.by.iter().any(|n| !authors.contains(n))
         {
             return Err(invalid(
-                "Give each line text and the crew numbers of the opinions behind it.",
+                "Each line needs text and the crew numbers of the agents whose opinions it cites.",
             ));
         }
     }
@@ -610,11 +611,13 @@ pub(super) fn notice(
                  Read only {materials}. Don’t claim, edit or build anything. Choose {sizes}. "
             ));
             if second {
-                line.push_str("Read the first opinions. You can change your mind. Say why. ");
+                line.push_str(
+                    "Read the first-round answers. If you change your mind, explain why. ",
+                );
             }
             line.push_str(&format!(
                 "Run `non opinion {id} {vote} --answer JSON`. Choose do_it, do_it_but or dont. \
-                 List file or page links in read, or [] for nothing. Use this form: {}",
+                 In read, list links to the files and pages you read. Use [] if you read nothing. Use this form: {}",
                 nonlinear_wire::OPINION_ANSWER
             ));
         }

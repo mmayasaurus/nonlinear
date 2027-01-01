@@ -50,24 +50,24 @@ export function Build({ issue, value, close }: Props) {
       writing.putAway(name + 'description', description)
       writing.putAway(name + 'means', means)
       writing.putAway(name + 'parts', parts)
-      if (events?.length) undoing.changed('Plan saved.', events, [seen.id])
+      if (events?.length) undoing.changed('Plan created.', events, [seen.id])
       close()
     })
   }
   const rows = (field: 'means' | 'parts', text: string) => <PlanLines key={name + field} text={text} parts={field === 'parts'} rests={isSaving}
     onChange={(to) => { changed(); writing.write(name + field, to) }} />
-  return <Dialog title="Build it this way" width={580} isOpen onClose={cancel}
+  return <Dialog title="Create a plan" width={580} isOpen onClose={cancel}
     note={seen.id + (children.length ? ' · New sub-issues are unassigned.' : ' · No work starts yet.')}
     actions={<>
       <Button onPress={cancel}>Cancel</Button>
       <Button look="primary" isDisabled={empty} isPending={isSaving} off={off} onPress={save}>
-        {children.length === 0 ? 'Save plan' : 'Save plan and create ' + number(children.length) + (children.length === 1 ? ' sub-issue' : ' sub-issues')}
+        {children.length === 0 ? 'Create a plan' : 'Create a plan and ' + number(children.length) + (children.length === 1 ? ' sub-issue' : ' sub-issues')}
       </Button>
     </>}>
     <div className="opinion-plan">
       <div className="opinion-option">
-        <strong>Use</strong>
-        <Segments label="Use" choices={[...value.opinions.map(({ name, crew }) => ({ id: String(crew), name })), { id: 'own', name: 'My own words' }]}
+        <strong>Approach</strong>
+        <Segments label="Approach" choices={[...value.opinions.map(({ name, crew }) => ({ id: String(crew), name })), { id: 'own', name: 'My own words' }]}
           value={choice} onChange={(to) => { changed(); choose(to) }} />
       </div>
       <Field label="Description" lines={2} value={description} isReadOnly={isSaving} onChange={(to) => { changed(); writing.write(name + 'description', to) }} />

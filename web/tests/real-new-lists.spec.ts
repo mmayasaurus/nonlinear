@@ -4,7 +4,7 @@ import { oneLine } from '../src/screens/new/draft.ts'
 import { LIKE_NOTE } from '../src/screens/team/new.tsx'
 import { expect, expectWellMade, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll } from './keys.ts'
-import { statusNamed } from './real-parts.ts'
+import { statusNamed, waitForKeys } from './real-parts.ts'
 
 // Stage 9h tasks 3, 8 and 11 against the real server, each driven end-to-end by keyboard.
 
@@ -33,7 +33,7 @@ const hasKeys = (page: Page) => page.getByRole('dialog', { name: 'New issues' })
 test('pasting a list into New issue lets you toggle parents and parts, keep a draft, add with ⌘Enter and undo all at once by keyboard', async ({ nonlinear, openWindow }) => {
   const existing = await file(nonlinear.call, 'Wash the wool')
   const page = await openWindow({ path: '/drafts' })
-  await expect(page.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
+  await waitForKeys(page.getByRole('heading', { name: 'Drafts', level: 1 }))
 
   // Open New issue by keyboard and paste a nested list with a ticked line and a duplicate.
   await page.keyboard.press('c')
@@ -139,7 +139,7 @@ const hold = async (page: Page, has: string) => {
 test('what is written right after a paste stays, and a list that was added before is never added again', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/drafts', mayComplain: true, causes: [/^info: Web Inspector blocked /], size: 'least' })
   const letGo = await hold(page, '"read_list"')
-  await expect(page.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
+  await waitForKeys(page.getByRole('heading', { name: 'Drafts', level: 1 }))
   await page.keyboard.press('c')
   const single = page.getByRole('dialog', { name: 'New issue' })
   const title = single.getByRole('textbox', { name: 'Title' })
@@ -210,7 +210,7 @@ test('a pasted list keeps a third of the smallest window beside forty files, and
   }
   await nonlinear.call({ window: { set_pref: { key: 'new.open', value: id } } })
   const page = await openWindow({ path: '/drafts', size: 'least' })
-  await expect(page.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
+  await waitForKeys(page.getByRole('heading', { name: 'Drafts', level: 1 }))
   await page.keyboard.press('c')
   const many = page.getByRole('dialog', { name: 'New issues' })
   await expect(many.getByRole('row').first()).toBeFocused()
@@ -269,7 +269,7 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   await nonlinear.call({ owner: { add_label_to_team: { team: 'TST', group: null, name: 'Wool', color: null } } })
 
   const page = await openWindow({ path: '/team/TST/issues' })
-  await expect(page.getByRole('heading', { name: 'All issues', level: 1 })).toBeVisible()
+  await waitForKeys(page.getByRole('heading', { name: 'All issues', level: 1 }))
 
   // Open Add a team from the command menu by keyboard.
   await page.keyboard.press('Meta+k')

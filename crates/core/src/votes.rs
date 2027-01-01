@@ -299,15 +299,16 @@ fn record(
     Ok(again)
 }
 
-fn asked(conn: &Connection, id: i64) -> Result<Vec<AskedToVote>, CoreError> {
+fn asked(conn: &Connection, id: i64, show_receipt: bool) -> Result<Vec<AskedToVote>, CoreError> {
     Ok(conn
         .prepare_cached(&format!(
-            "SELECT name, has FROM ({ASKED}) WHERE vote_id = ?1 AND (can OR has) ORDER BY place"
+            "SELECT name, has, told_at IS NOT NULL FROM ({ASKED}) WHERE vote_id = ?1 AND (can OR has) ORDER BY place"
         ))?
         .query_map([id], |r| {
             Ok(AskedToVote {
                 crew: r.get(0)?,
                 has_voted: r.get(1)?,
+                received: show_receipt.then_some(r.get(2)?),
             })
         })?
         .collect::<Result<_, _>>()?)
@@ -446,7 +447,7 @@ fn of_issue(
             runs = Some(RunningVote {
                 id,
                 until: r.get(1)?,
-                asked: asked(conn, id)?,
+                asked: asked(conn, id, false)?,
                 mine: own(conn, id, actor)?,
             });
             continue;
