@@ -429,7 +429,7 @@ Example:
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
-    /// Search the workspace by words or meaning
+    /// Search by words or meaning
     #[command(
         visible_alias = "find",
         after_help = "Example:\n  non search microphone permission"
@@ -1294,7 +1294,7 @@ Example:
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum NoteCommand {
-    /// Add a note to a canvas or to lines of code
+    /// Add a note to a canvas or code lines
     #[command(
         after_help = "Example:\n  non note new --issue ABC-12 --file src/a.rs:40-42 \"Why twice?\""
     )]
