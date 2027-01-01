@@ -807,6 +807,53 @@ Stage 9i, Task 22b covers suggestions. Stage 7 and Stage 9f cover sharing. The t
 
 The full list of callers and their acceptance checks stands in [the issues](../superpowers/plans/issues.md). [Ways of working and rules](../superpowers/plans/2026-12-27-ways-of-working-and-rules.md) describes the inputs, saved choices, previews and tests. Selecting an account, a model to run or a historical author in a filter does not assign work or grant rights.
 
+### Sets `canvas31` and `ways31` · December 31
+
+`canvas_work.py` follows Notification settings from Chats to a build issue.
+A direct request opens the canvas beside the chat. An unrequested design stays in a card.
+Enlarge keeps the same pair. On returning through Talk, the chat title opens the picker.
+These drawings update `CanvasTalk` and `CanvasTalkSmall`. Play uses local links only.
+`CanvasChanged` still shows the numbered comparison. Here A, B and C are alternatives
+and the numbers belong to the history of one alternative.
+
+`automation_ways.py` uses the shared picker, Ways of working and the team’s Automations.
+`Automations`, `AutomationsDark` and `AutomationsSmall` say which lines use agents and with
+what limit. `AutomationBack` and `AutomationBackSmall` show five occurrences too.
+`WayStep` includes Ask an agent. The automation chooses when to start. The way keeps
+the steps, their results and the return to an earlier step.
+
+| What | Drawings |
+|---|---|
+| First visit to Talk, before choosing a chat | `CanvasChats` |
+| The same picker over an open chat | `CanvasChatPick` |
+| Chat beside the canvas, with selection, live work and Stop | `CanvasChat`, `CanvasChatDark`, `CanvasChatSmall` |
+| Four comments, two visible, sent as one message | `CanvasComments` |
+| Terminal agent away, with two ways to ask now | `CanvasAway` |
+| Selection in a Canvas tab beside Changes and Files | `ChatCanvasTab` |
+| A canvas offered without moving the chat | `ChatCanvasCard` |
+| A requested canvas opens beside its chat | `ChatCanvas`, `ChatCanvasDark`, `ChatCanvasSmall` |
+| Recent projects when the chat has no project or issue | `ChatCanvasHome` |
+| A selected button and the small panel for changing it | `CanvasEdit`, `CanvasEditDark`, `CanvasEditSmall` |
+| Editing a label in place | `CanvasWrite` |
+| Three selected rows with shared controls | `CanvasSeveral` |
+| Four edits before saving one version | `CanvasBefore` |
+| Following Quiet hours with Back, Start over and Exit | `CanvasPlay` |
+| A note at tablet width beside phone and desktop | `CanvasWidths` |
+| Three findings and Ask for a fix | `CanvasCheck` |
+| Two versions of alternative B and their differences | `CanvasCompare` |
+| A later change beside the picked version | `CanvasPicked` |
+| One issue from the pick, its files and selected notes | `CanvasBuild` |
+| Spacing, shadows and the source of each value | `CanvasLook` |
+| The first sentence, a suggested name and who draws each idea | `CanvasSentence` |
+| Answer two questions before drawing | `CanvasQuestions` |
+| Every other week and the next five times | `AutomationTime`, `AutomationTimeDark`, `AutomationTimeSmall` |
+| Custom cron line and five upcoming dates and times | `AutomationCron`, `AutomationCronDark`, `AutomationCronSmall` |
+| An Ask an agent step with inputs, output and a bounded return | `WayAsk` |
+| Research, write and check in order | `WayResearch` |
+| A schedule that starts a way, off until approved | `AutomationWay` |
+| Run issue, progress, results and usage by step | `AutomationRun` |
+| Four examples with agents and limits, all off | `AutomationStarters` |
+
 ## Following a choice through
 
 - `AgentsChange`, `AgentsChangeProject` and `AgentsChangeAgent` show the defaults and what wins. `AgentsChangeAll`, `AgentsChangeProjectAll` and `AgentsChangeAgentAll` expand the same section.

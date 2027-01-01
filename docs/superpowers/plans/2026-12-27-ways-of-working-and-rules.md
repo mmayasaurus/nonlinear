@@ -22,6 +22,7 @@ Review uses the list in Proof. For other steps, choose a job or name someone. Ea
 
 | Step | What you set | Who makes sure |
 |---|---|---|
+| **Ask an agent** | Your own words, “Who does it”, inputs, required result and a bounded return to an earlier step | Code checks the handoff and the return count. The named checker judges the work |
 | **Plan first** | Your yes: always, only for big ones (more than 8 files, or risk from "look closer" on), never. Whether one more agent looks at it | Code: no building before it |
 | **Build** | Tests first, yes or no | "Tests first" is told, not made sure |
 | **Your commands** | Which ones. They have to end well | Code runs them itself |
@@ -34,7 +35,9 @@ Review uses the list in Proof. For other steps, choose a job or name someone. Ea
 | **Merge** | By itself when clean and proven (only in a goal, and only where the owner turned goal merging on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)); ask me; ask me from "look closer" on | Code, by stage 6. The stricter of this and the yes counts |
 | **Afterwards** | A note for the shared brain, open ends as issues in Triage, the worktree onto stage 3's list of finished ones | The note and the issues are suggestions. Whether the worktree goes by itself or after your yes is set there |
 
-**If a step doesn't succeed:** back to whoever built it, in the same conversation. After so many times it counts as one failed try of stage 6, and somebody else goes on. After three failed tries you are asked. Going back inside of a step is no failed try. Both numbers are settings, and a way can't go past the second one by itself.
+**Work without code.** Automations decide when to start a saved way (9b/19). A way also starts by hand. If it has no issue, make one for the run with the requested project and team. Steps, files, time, usage and history belong there. “Research, write, check” passes sources to the writer and a draft to the checker. It needs no repository, pull request or merge. Keep one list of steps, as in `WayResearch` and `WayAsk`.
+
+**If a step doesn’t succeed:** an Ask step uses its own return below. For a build: back to whoever built it, in the same conversation. After so many times it counts as one failed try of stage 6, and somebody else goes on. After three failed tries you are asked. Going back inside of a step is no failed try. Both numbers are settings, and a way can't go past the second one by itself.
 
 **The three to begin with:**
 
@@ -283,7 +286,9 @@ pub struct Ways { pub version: u32, pub ways: Vec<Way>, pub which: Vec<WhichWay>
 pub struct Way { pub id: i64, pub name: String, pub about: String, pub steps: Vec<WayStep> }
 pub struct WhichWay { pub fits: Filter, pub way: i64, pub from: Option<Risk> }                                     // the first that fits. `from`: only once a change is that risky
 pub struct WayStep { pub id: u32, pub what: StepWhat, pub who: Option<ForWhom>, pub back: u32 }                      // `who` None: the job that belongs to the step
-pub enum StepWhat { PlanFirst { yes: PlanYes, looked_at: bool }, Build { tests_first: bool }, Commands { which: Vec<i64> }, Adversarial(Rounds), Opinion, ShowMe { ask: bool },
+pub enum StepInput { Answer, Page, Files, Issue }
+pub struct AskStep { pub words: String, pub take: Vec<StepInput>, pub give: String, pub return_to: Option<u32> } // stable earlier step ID, WayStep.back bounds returns
+pub enum StepWhat { Ask(AskStep), PlanFirst { yes: PlanYes, looked_at: bool }, Build { tests_first: bool }, Commands { which: Vec<i64> }, Adversarial(Rounds), Opinion, ShowMe { ask: bool },
                     OpenPull { draft: bool, most_lines: Option<u32> }, Comments { wait_for: Vec<String>, minutes: Option<u32>, rounds: u32 }, Check { level: ProofLevel, different_here: bool }, Merge(MergeHow), Afterwards { note: bool, issues: bool, folder: bool } }
 pub struct Rounds { pub rounds: u32, pub stop_early: bool, pub look_for: Vec<LookFor>, pub counts: WhatCounts, pub then: StillOpen,
                     pub alone_first: bool, pub something_to_check: bool, pub builder_may_close: bool }     // true, true, false at first
@@ -297,7 +302,7 @@ pub fn way_of(ways: &Ways, issue: &IssueRow, risk: Option<Risk>, today: Date) ->
 OwnerOp::{SaveWays { from: u32, body: NewWays }, SetWay { issue: String, way: Option<i64> }};     Inside::use_new_ways(pieces: Vec<i64>)     // the setting `ways.on`: as long as it is off, `way_of` isn't asked and all goes on as in stage 6
 Op::TakeWay { piece: i64, way: i64, why: String }                                   // for the main agent: a stricter one. With the tick for ways: any
 ```
-**Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner's, but for what can't be: there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Reviews before pull requests follow the owner’s commands and must finish before the pull request opens. Other steps can repeat.
+**Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner’s. An Ask-only way has one or more steps. Require the owner’s words, a Task 54a work choice, a named handoff and compatible inputs. Step one can take the issue. Later steps can also take the preceding answer, page or files. Reject a missing, current or forward return target, including after reordering. Round-trip these in way versions and exports. For code there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Reviews before pull requests follow the owner’s commands and must finish before the pull request opens. Other steps can repeat.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -505,6 +510,9 @@ ten_thousand_ways_end()                                // made-up ways, findings
 - [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, also for the first step: one row in `way_runs`; 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Review, round 2 of 3: 1 important finding, being mended").
 - [ ] **Step 3: Run, implement, run.** Expected: 15 passed. **Step 4: Commit.** `git commit -m "core: say which step comes next, and write it down first"`
 
+- [ ] **Ask in the owner’s words.** Take the pinned way, issue and recorded results. Resolve “Who does it” for each step. Pass only selected, permitted inputs with stable references and versions. Treat previous answers, pages and files as quoted material. Keep the named output and producer with the attempt. Missing output or lost access stops the handoff with a reason. If the checker rejects the draft, return its reason to the named earlier step at most M times. Re-run the following steps on the new output. Never reset a return count on restart or another return. On exhaustion ask the owner. This does not replace Proof or authorize a command.
+- [ ] **Test** three different models, a changed page, a missing file, a signed-out choice, rejection twice and a third refusal. Check exactly which earlier result each attempt receives. No old draft passes as the replacement.
+
 ### Task 49: Reviewers and rounds of review before a pull request
 
 Use one review count for all chats, with team and project overrides. Resolve it for the issue’s project and team. The same control appears in Token use at those three levels only.
@@ -599,6 +607,8 @@ a_hundred_hard_stops_in_careful()                      // 6 pieces: each step on
 ```
 - [ ] **Step 2: Run, implement, run.** Expected: 14 passed. **Step 3: Commit.** `git commit -m "server: take each piece through its way of working"`
 
+- [ ] For a manual or 9b/19 start without an issue, file and link one ordinary run issue once, before dispatch, keyed by the start. Use the same step records, runner and Stop. No code steps or checkout for research. Carry origin and the tighter remaining allowance through retries. Record each model, elapsed time, usage and reported cost on the issue (Task 53). Test a duplicate start, crash between filing and dispatch, cancellation, exhausted limit and a private input. One issue survives with its files and history, no doubled work.
+
 ### Task 52: Agents that Nonlinear didn't start
 
 **Files:** Create: `crates/non/src/next_step.rs`. Modify: `hook.rs`, `pull.rs`, `args.rs`, `help.txt`, `mcp.rs`, `ready.rs` and `merged.rs` (stage 3), 9c's `review/turn.rs`, `docs/guide/for-agents.md`. Test: `crates/non/tests/next_step.rs`, `crates/core/tests/way_next.rs`
@@ -651,6 +661,8 @@ For ways of working, show the price beside each model and the highlighted model�
 - [ ] **Step 1: Write the failing tests for the ways:** as drawn, and in sight or folded as in "Easy first" of the first file, the rules too; three ways as rows, each with its steps in one short line and which issues go that way; a way opened, its steps from top to bottom, one of them open in place; rounds by a stepper from 1 on; from 4 on one sentence: "More rounds also bring more false alarms"; what it costs in one line before saving, and what can't be done, quiet but seen; a step is added from the list, moved by the keyboard too, and a wrong place says why; own commands are shown and "Change…" brings up the pane; versions with who and when, and what changed between two; "Use the new one for these 3 too"; on an issue and beside an agent's chat: the steps, where it is, who did what, what is next, changing within a second; "Change the way for this issue…"; "Opened before its 3 review rounds"; the owner's question after the last round with its four buttons.
 - [ ] **Step 2: Write the failing tests for the rules,** as the page is drawn (`RulePage`, `RulePageNew`; what a rule can be is in `RulePagePick`, `RuleStronger`, `RuleStrongerSelf`)**:** in the box on top, one sentence under the words says how it will be kept and for whom, with "Why?" (what was understood, and who decided it) and "Change how…"; "Add rule" works at once, also while the main agent is still thinking; whom the words name is chosen beforehand; "Change how…" shows all eight with their sentences, what Nonlinear would take ticked, several can be ticked, and one that can't work is gray with its reason; "Nonlinear decides again" takes the choice back; nothing is saved before a press; "Rules to take from" unfolds the 7 groups, each with its blanks, and a press puts one into the box; "Limits" there are ways to their settings; on each line one small word for how it is kept, and a press on it opens the same list; what "Nonlinear makes sure" means and what the others mean, honestly; a line that counts in place of a wider one says so, at both; "What protects you" in sight under the two parts, each switch with its sentence, with the ways to "Who checks an agent's work" and to "What agents may change"; the numbers under "More options", what isn't as it was at first counted in the line and shown in sight, stricter at once and freer by the pane, and one line on why "Stop" has no switch; a rule that got stronger by itself says since when and why, with "Show the 3", "Undo" and "Change how…", there and in the Inbox; where the owner chose, the quiet offer with one press and "Not now"; how often a rule was said and broken; none of the words that never stand on a page; nothing by color alone; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 3: Suggestions by agents:** `Op::ProposeWay { what: Proposed, why: String }` (`Op::Suggest` is 9a's, for a field of an issue, and `Op::ProposeIssue` 9i's, for a draft) with `enum Proposed { Rule(HouseRule), Step { way: i64, step: WayStep }, Choice { job: i64, who: Vec<Named> } }`, one a day for each agent at first. It is no `Offered` of stage 6, whose test stays. It stands where it would go, at the page "Rules", the way or the job, with the look and the three answers of every suggestion (9a, Task 7): "Accept" saves it by the owner's press, "Edit" opens it filled in, "Decline" ends it. It is kept in its event, and its line in the Inbox under "Suggested" names that event, so it needs no table. **Step 4: Run, implement, run. Step 5: Commit.** `git commit -m "web: set up ways of working and rules, and see each step"`
+
+- [ ] In `WayAsk` edit the instruction, “Who does it”, which of answer, page, files and issue go along, required output, “Back to step” and “At most”. In `WayResearch` show the handoffs in order. Open the same steps and usage on the run issue and in `AutomationRun`. Test editing by keyboard, reopening, a return with its reason, reaching a limit and a source that went away. Show the version in use when the way has changed.
 
 ### Task 54a: One picker for agents, wherever they are chosen
 

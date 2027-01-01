@@ -256,13 +256,13 @@ def ChatForked():
     return window(p, "New chat from here", swap(talk, browser, ""), opened=opened)
 
 
-def panel(p, label, inner, width):
+def panel(p, label, inner, width, other_tabs=("Merino’s work",)):
     return (f'<aside aria-label="Beside the chat" style="flex: 0 0 {width}px; min-height: 0; display: flex; flex-direction: column; '
             f'border-left: 1px solid var(--line)"><div style="display: flex; align-items: center; height: 42px; padding: 0 10px; '
             f'border-bottom: 1px solid var(--line)"><div role="tablist" aria-label="Panel" style="display: flex; gap: 4px; flex: 1">'
             + "".join(f'<button role="tab" aria-selected="{str(active).lower()}" tabindex="{0 if active else -1}" '
                       f'style="{QUIET}; height: 30px; {("background: var(--sel); color: var(--ink); font-weight: 600" if active else "")}">'
-                      f'{name}</button>' for name, active in [("Merino’s work", False), (label, True)])
+                      f'{name}</button>' for name, active in [*((tab, False) for tab in other_tabs), (label, True)])
             + f'</div>{tool(p, "close", "Close panel")}</div><div role="tabpanel" aria-label="{label}" '
               f'style="flex: 1; min-height: 0; display: flex; flex-direction: column">{inner}</div></aside>')
 

@@ -37,9 +37,13 @@ from teams import dot, more
 
 assert TODAY == datetime.date(2026, 12, 16) and TODAY.strftime("%A") == "Wednesday"
 NEXT_MON = datetime.date(2026, 12, 21)
-SECOND_MON = datetime.date(2026, 12, 28)
-THIRD_MON = datetime.date(2027, 1, 4)
-assert all(d.weekday() == 0 for d in (NEXT_MON, SECOND_MON, THIRD_MON))
+assert NEXT_MON.weekday() == 0
+
+
+def next_mondays(skip_first=False):
+    dates = [day(NEXT_MON + datetime.timedelta(weeks=i)) for i in range(int(skip_first), 5)]
+    return f"{', '.join(dates[:-1])} and {dates[-1]}, all at 8:00 AM."
+
 
 AUTO_INFO = {
  "Begins to fit": (
@@ -119,7 +123,7 @@ ITEMS = [
   "undo",
   f"Every {STRONG('Monday at 8:00 AM')}, make {STRONG('Bring the libraries up to date')}.",
   f"Every {STRONG('Monday at 8:00 AM')}, make {STRONG('Bring the libraries up to date')}.",
-  "Comes back · Madder, then Merino · Last made December 14 · Next on December 21",
+  "Last made December 14 · Next on December 21",
   True,
   "AutomationBack.dc.html",
  ),
@@ -152,6 +156,14 @@ ITEMS = [
  ),
 ]
 
+WAY_ITEM = (
+    "weekly", "undo",
+    f"Every {STRONG('Monday at 8:00 AM')}, start {STRONG('Research, write, check')}.",
+    f"On {STRONG('Mondays at 8:00 AM')}, start {STRONG('Research, write, check')}.",
+    "3 agents · 1 run a day · 30 min per run · Off", False, "AutomationWay.dc.html",
+)
+
+
 def _kind_icon(p, ic, on=True, stuck=False):
     if stuck:
         return p.st("stuck", 18)
@@ -179,6 +191,8 @@ def _toolbar(p, scope="For: this team", small=False, show_new=True, kind_filter=
 
 def _auto_row(p, item, first=False, small=False, refused_box=""):
     key, ic, text, short_text, meta, on, href = item
+    if key != "weekly":
+        meta = "No agent · " + meta
     is_stuck = bool(refused_box)
     row_on = False if is_stuck else on
     sentence = short_text if small else text
@@ -210,16 +224,16 @@ def _automations_body(p, small=False, refused=False):
     intro_ = (
         f'<p style="margin: 0 0 {10 if small else 15}px; max-width: 68ch; font-size: {14 if small else 15}px; '
         f'line-height: 1.48; text-wrap: pretty">'
-        f'Everything that happens by itself in Nonlinear. Nothing here asks an AI.</p>'
+        f'<strong>{len(ITEMS) + 1} automations</strong> · <a style="{LINK}" href="AutomationStarters.dc.html">Start from an example…</a></p>'
     )
     if refused:
         triage_item = ITEMS[1]
-        others = [x for x in ITEMS if x[0] != "triage"]
+        others = [WAY_ITEM] + [x for x in ITEMS if x[0] != "triage"]
         mend = (
             f'<div role="status" style="margin: 10px 0 2px 30px; padding: 12px 15px 13px; '
             f'border: 1px solid var(--stuck); border-radius: 9px; background: var(--card); --ko: var(--card)">'
             f'<p style="margin: 0; font-size: 14px; {B}; color: var(--stuck)">'
-            f'Couldn’t run 12 minutes ago: the label “Import” is in the trash</p>'
+            f'No agent · Couldn’t run 12 minutes ago: the label “Import” is in the trash</p>'
             f'<p style="margin: 5px 0 11px; max-width: 64ch; line-height: 1.5; text-wrap: pretty">'
             f'It tried to label NON-53, left NON-53 as Weld filed it, and paused itself so nothing fails quietly. '
             f'Nothing else was held up.</p>'
@@ -233,15 +247,15 @@ def _automations_body(p, small=False, refused=False):
         rows = [_auto_row(p, triage_item, first=True, small=small, refused_box=mend)]
         rows += [_auto_row(p, it, first=False, small=small) for it in others]
     else:
-        rows = [_auto_row(p, it, first=(i == 0), small=small) for i, it in enumerate(ITEMS)]
+        rows = [_auto_row(p, it, first=(i == 0), small=small) for i, it in enumerate([WAY_ITEM, *ITEMS])]
     foot = (
         f'<p style="margin: {9 if small else 12}px 2px {2 if small else 4}px; max-width: 72ch; {SMALL}; '
         f'line-height: 1.48; {MUT}; text-wrap: pretty">'
-        f'Every change names its automation in the history and can be undone. What comes from somebody outside always waits in Triage.</p>'
+        f'Outside requests wait in Triage. They can’t start an agent.</p>'
     )
     more_ = fold(
         p, "More options", 3,
-        "How often a line may run (10 an hour per issue, 3 steps, 200 a minute). You don’t need these.",
+        "10 runs an hour per issue · 3 steps · 200 changes a minute",
         pad=0,
     )
     if small:
@@ -250,7 +264,7 @@ def _automations_body(p, small=False, refused=False):
     col = column(inner, small, wide=860, pad=18)
     if small:
         col = col.replace("padding: 16px 24px 0", "padding: 12px 18px 0")
-    return col
+    return col.replace("overflow: hidden", "overflow: auto", 1)
 
 # ------------------------------------------------ 1. Automations (+ Dark, + Small)
 def Automations(small=False, mode="Light"):
@@ -395,11 +409,7 @@ def AutomationBack(small=False):
         f'{lead}{t}{DOWN(p, 11)}</button>'
     )
     # 1. Next one card — focal point with "Skip the next one"
-    next_sub = (
-        f"Then {day(SECOND_MON)} and {day(THIRD_MON)}. Madder next, then Merino."
-        if small else
-        f"Then {day(SECOND_MON)} and {day(THIRD_MON)}. Madder takes the next one, then Merino."
-    )
+    next_sub = "Then " + next_mondays(skip_first=True)
     next_card = (
         f'<section aria-label="Next issue" style="display: flex; align-items: center; gap: {11 if small else 16}px; '
         f'padding: {8 if small else 14}px {12 if small else 16}px; border: 1px solid var(--acc); border-radius: 10px; '
@@ -444,7 +454,7 @@ def AutomationBack(small=False):
     )
     how_often = (
         f'<section style="margin-bottom: {8 if small else 16}px">'
-        f'<h3 style="margin: 0 0 {4 if small else 7}px; font-size: {14 if small else 15}px; font-weight: 700">How often</h3>'
+        f'<h3 style="margin: 0 0 {4 if small else 7}px; font-size: {14 if small else 15}px; font-weight: 700">How often  <a href="AutomationTime.dc.html" style="{LINK}; margin-left: 10px">Change schedule…</a></h3>'
         f'{card([r_when, r_due, r_who, r_open], "How often")}</section>'
     )
 
@@ -653,7 +663,7 @@ SUGGESTIONS = [
   "undo",
   f"Every {STRONG('Monday at 8:00 AM')}, make an issue to {STRONG('bring libraries up to date')}.",
   "Comes back · Never makes a second one while the last is still open.",
-  "See next 3 Mondays",
+  "See next 5 Mondays",
  ),
 ]
 
@@ -698,7 +708,7 @@ def AutomationsEmpty():
     foot = (
         f'<p style="margin: 22px 2px 0; max-width: 68ch; {SMALL}; line-height: 1.5; {MUT}; text-wrap: pretty">'
         f'Before a rule switches on, Nonlinear shows what it would have done in the last 30 days. '
-        f'Nothing here asks an AI or empties the trash.</p>'
+        f'These three suggestions use no agent.</p>'
     )
     col = column(_toolbar(p, show_new=False, kind_filter=False) + empty_head + sec + own_bar + foot, wide=820, pad=18)
     return page("Automations: nothing there yet", p, autoframe(p, col))
