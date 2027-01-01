@@ -195,6 +195,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("The work folder is on disk. End the claim to stop working there."),
     ),
     ("set_crew_talk", Ok(())),
+    ("stop_all", Err("Choose Resume work in Crew instead.")),
+    ("resume_all", Err("Choose Stop everything in Crew instead.")),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),

@@ -883,6 +883,12 @@
     border-top: 1px solid var(--line);
     overflow: hidden auto;
   }
+  /* The foot has a line of its own already. */
+  .set-side-foot > .set-side-other-wrap {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
   .set-side-waiting {
     display: flex;
     align-items: center;

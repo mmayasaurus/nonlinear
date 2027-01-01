@@ -702,6 +702,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::Finding,
         WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
+        WindowOp::WorkStop,
+        WindowOp::StopAll { after_step: false },
+        WindowOp::ResumeAll { event: 0 },
     ]);
     ops
 }

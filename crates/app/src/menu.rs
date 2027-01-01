@@ -25,6 +25,7 @@ pub enum Entry {
     NewIssue,
     QuickAdd,
     Waiting,
+    StopAll,
     BuiltInLook,
     Guide,
     Licenses,
@@ -33,7 +34,7 @@ pub enum Entry {
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 11] = [
+    const ALL: [Entry; 12] = [
         Entry::NewTab,
         Entry::CloseTab,
         Entry::CloseWindow,
@@ -41,6 +42,7 @@ impl Entry {
         Entry::NewIssue,
         Entry::QuickAdd,
         Entry::Waiting,
+        Entry::StopAll,
         Entry::BuiltInLook,
         Entry::Guide,
         Entry::Licenses,
@@ -56,6 +58,7 @@ impl Entry {
             Entry::QuickAdd => "quick-add",
             Entry::NewIssue => "new-issue",
             Entry::Waiting => "waiting",
+            Entry::StopAll => "stop-all",
             Entry::BuiltInLook => "built-in-look",
             Entry::Guide => "guide",
             Entry::Licenses => "licenses",
@@ -72,6 +75,7 @@ impl Entry {
             "quick-add" => Entry::QuickAdd,
             "new-issue" => Entry::NewIssue,
             "waiting" => Entry::Waiting,
+            "stop-all" => Entry::StopAll,
             "built-in-look" => Entry::BuiltInLook,
             "guide" => Entry::Guide,
             "licenses" => Entry::Licenses,
@@ -163,6 +167,7 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .text(Entry::Waiting.id(), "Waiting on you")
+        .text(Entry::StopAll.id(), "Stop everything…")
         .separator()
         // Here and not only on the page: with colors of one's own nobody may be able to read that.
         .text(Entry::BuiltInLook.id(), "Use the built-in look")
@@ -212,6 +217,7 @@ impl Bar {
             .item(&working)
             .separator()
             .item(&waiting)
+            .text(Entry::StopAll.id(), "Stop everything…")
             .text(Entry::NewIssue.id(), "New issue")
             .text(Entry::QuickAdd.id(), "Quick Add")
             .text(Entry::Open.id(), "Open Nonlinear")
@@ -244,8 +250,12 @@ impl Bar {
         })
     }
 
-    pub fn show_at_work(&self, at_work: AtWork) -> tauri::Result<()> {
-        self.working.set_text(working(at_work))
+    pub fn show_at_work(&self, at_work: AtWork, stopped: bool) -> tauri::Result<()> {
+        self.working.set_text(if stopped {
+            "Everything is stopped".into()
+        } else {
+            working(at_work)
+        })
     }
 
     /// So many things wait for the owner.
