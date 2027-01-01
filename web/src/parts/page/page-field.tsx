@@ -68,7 +68,13 @@ export function PageField({ focusRef, onCome, onLeave, onPaste, ...props }: Omit
         if (!target.closest('.page-editor') && currentTarget.contains(target) && !currentTarget.contains(relatedTarget)) onCome?.()
       }}
       onBlur={({ target, currentTarget, relatedTarget }) => {
-        if (!target.closest('.page-editor') && currentTarget.contains(target) && !currentTarget.contains(relatedTarget)) onLeave?.()
+        if (currentTarget.contains(relatedTarget)) return
+        if (currentTarget.contains(target)) {
+          if (!target.closest('.page-editor')) onLeave?.()
+        } else if (target.closest('.pop') && relatedTarget && relatedTarget !== document.body && !relatedTarget.closest('.pop')) {
+          // A menu in a portal can give focus straight to the next field.
+          onLeave?.()
+        }
       }}
     >
       <div

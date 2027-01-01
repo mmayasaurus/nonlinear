@@ -2144,6 +2144,7 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
     assert_eq!(open.metadata().unwrap().nlink(), 1);
     // Another editor still has the old file open. Its later work
     // belongs to that copy, even after more edits to the current file.
+    let original_size = open.metadata().unwrap().len();
     open.write_all(b"more\r\n").unwrap();
     let folder = &b.store.docs_folders(&owner_ctx()).unwrap()[0];
     let late = b
@@ -2305,7 +2306,7 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
     let all = copies();
     assert!(all.len() > 2);
     b.clock.advance(3_599_999);
-    b.store.clear_docs_copies().unwrap();
+    b.store.clear_docs_copies(None).unwrap();
     assert_eq!(copies().len(), all.len());
     // Even identical bytes under a recorded name don't make it ours.
     let replaced = all
@@ -2326,9 +2327,22 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
             fs::rename(file, bin)
         })
         .unwrap();
+    assert_eq!(copies().len(), all.len());
+    let quiet_round = || {
+        let mut before = None;
+        while let Some(next) = b.store.clear_docs_copies(before).unwrap() {
+            before = Some(next);
+        }
+    };
+    quiet_round();
     assert_eq!(copies().len(), 2);
     assert!(replaced.exists());
     assert!(outside().contains("more"));
+    // Once another writer changed the copy, even putting the exact
+    // original bytes back can't make a later round take it away.
+    open.set_len(original_size).unwrap();
+    quiet_round();
+    assert_eq!(open.metadata().unwrap().nlink(), 1);
     let kept = b.store.docs_changes(&owner_ctx(), id, None).unwrap();
     assert_eq!(kept.last().map(|change| change.id), Some(save));
     trash(&b, TrashKind::DocsFolder, id);

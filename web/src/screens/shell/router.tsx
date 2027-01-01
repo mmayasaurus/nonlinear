@@ -168,7 +168,7 @@ export const ChoicesBelow = createContext<string | undefined>(undefined)
 /** Words that belong to the address of a screen, such as what is searched for. As a choice they
     are no step of their own. Give them once nobody types for a moment, and not with each letter:
     WebKit takes only so many addresses in a while. */
-export function useWords(name: string): [string, (to: string) => void] {
+export function useWords(name: string, clear?: string): [string, (to: string) => void] {
   const below = use(ChoicesBelow)
   const [inAddress, setAll] = useSearchParams()
   const words = (below === undefined ? inAddress : new URLSearchParams(below)).get(name) ?? ''
@@ -178,6 +178,7 @@ export function useWords(name: string): [string, (to: string) => void] {
       setAll(
         (before) => {
           const next = new URLSearchParams(before)
+          if (clear) next.delete(clear)
           if (to === '') next.delete(name)
           else next.set(name, to)
           return next
@@ -185,7 +186,7 @@ export function useWords(name: string): [string, (to: string) => void] {
         { replace: true },
       )
     },
-    [setAll, name, below],
+    [setAll, name, below, clear],
   )
   return [words, set]
 }

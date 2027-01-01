@@ -716,9 +716,10 @@ export class Line {
     }
     if (!isOnItsWay(one)) return
     this.#noes += 1
-    one.held = one.unsure || one.state === 'sending' ? words.overUnsure : words.over
+    const uncertain = one.unsure || one.state === 'sending'
+    one.held = uncertain ? words.overUnsure : words.over
     one.state = 'waiting'
-    for (const { broken } of one.tell.splice(0)) broken(new Lost(one.held))
+    for (const { broken } of one.tell.splice(0)) broken(new Lost(one.held, uncertain))
   }
 
   // ---- What somebody decides ----

@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Response } from '@playwright/test'
 import type { Call } from '../src/wire/Call.ts'
 import { expect, test } from './nonlinear.ts'
 
@@ -102,7 +103,27 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await nonlinear.stop()
   writeFileSync(join(nonlinear.folder, '../allow-docs-edits'), '')
   await nonlinear.startAgain()
-  const page = await openWindow({ path: '/docs' })
+  // Count only the conflicts and missing files that we cause below.
+  const refusals: string[] = []
+  const record = (response: Response) => {
+    if (response.status() < 400) return
+    if (response.status() === 400 && new URL(response.url()).pathname === '/v1/call') {
+      const { op } = response.request().postDataJSON() as Call
+      if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
+        if ('read_docs_folder' in op.window) {
+          refusals.push(`read ${op.window.read_docs_folder.path}`)
+          return
+        }
+        if ('write_docs_text' in op.window) {
+          refusals.push(...Object.keys(op.window.write_docs_text.edit))
+          return
+        }
+      }
+    }
+    refusals.push(`Unexpected ${String(response.status())}`)
+  }
+  const page = await openWindow({ path: '/docs', mayComplain: true })
+  page.on('response', record)
   await page.getByRole('button', { name: 'Add a folder…' }).click()
   await page.getByRole('radio', { name: /^Read and write/ }).press('Space')
   await page.getByRole('button', { name: 'Add this folder' }).click()
@@ -197,7 +218,9 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await expect.poll(() => existsSync(join(picked, 'three.txt'))).toBe(true)
   expect(readFileSync(file, 'utf8')).toBe('ONE\r\ntwo\r\nTHREE\r\n')
 
-  const again = await openWindow({ path: originalLocation.pathname + originalLocation.search })
+  expect(refusals).toEqual(['restore_over', 'read one.txt', 'create'])
+  const again = await openWindow({ path: originalLocation.pathname + originalLocation.search, mayComplain: true })
+  again.on('response', record)
   const writing = again.getByRole('textbox', { name: 'one.txt' })
   await writing.fill('A draft\n')
   const elsewhere = join(picked, 'another.txt')
@@ -206,5 +229,6 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await again.getByRole('button', { name: 'Recreate missing file' }).click()
   await expect(writing).toHaveValue('A draft\n')
   expect(readFileSync(file, 'utf8')).toBe('A draft\r\n')
+  expect(refusals).toEqual(['restore_over', 'read one.txt', 'create', 'read one.txt'])
   expect(readFileSync(elsewhere, 'utf8')).toBe('ONE\r\ntwo\r\nTHREE\r\n')
 })

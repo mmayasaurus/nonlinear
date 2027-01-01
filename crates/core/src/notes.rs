@@ -642,16 +642,18 @@ impl Store {
             if let Some((before, limit, selected)) = part {
                 // A moved passage can need review even when the note itself
                 // didn't change. Rank after locating it in today's page.
-                let needs = |n: &NoteView| Some(n.id) == selected || (n.state != NoteState::Settled
+                let needs = |n: &NoteView| n.state != NoteState::Settled
                     && (n.state == NoteState::Did || n.found != nonlinear_wire::Found::Sure
                         || n.for_who.as_deref() == Some("owner")
-                        || n.replies.last().is_some_and(|r| r.author != "owner")));
-                result.sort_by_key(|n| (!needs(n), Some(n.id) != selected, n.state == NoteState::Settled,
+                        || n.replies.last().is_some_and(|r| r.author != "owner"));
+                needed = result.iter().filter(|n| needs(n)).count();
+                result.sort_by_key(|n| (Some(n.id) != selected, !needs(n), n.state == NoteState::Settled,
                     std::cmp::Reverse(n.replies.last().map_or(n.at, |r| r.at)), std::cmp::Reverse(n.id)));
-                needed = result.partition_point(needs);
                 if let Some(id) = before {
-                    let start = result.iter().position(|n| n.id == id).map_or(total, |i| i + 1);
-                    result.drain(..start);
+                    let at = result.iter().position(|n| n.id == id).ok_or_else(|| {
+                        CoreError::Invalid(format!("Note {id} isn’t on this page. Start again without --before."))
+                    })?;
+                    result.drain(..=at);
                 }
                 more = result.len() > limit as usize;
                 result.truncate(limit as usize);

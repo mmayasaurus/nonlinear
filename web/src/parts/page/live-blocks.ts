@@ -13,10 +13,15 @@ export interface LiveBlock {
   onText: (text: string) => void
 }
 
-const isLive = (node: Node | null | undefined) => node?.type.name === 'code_block' && (node.attrs['language'] === ISSUES || node.attrs['language'] === DIAGRAM)
+export interface LiveKinds {
+  issues: boolean
+  diagram: boolean
+}
 
 /** `tell`: hears all of them each time that something about one changed. */
-export function liveBlocks(tell: (all: readonly LiveBlock[]) => void) {
+export function liveBlocks(kinds: LiveKinds, tell: (all: readonly LiveBlock[]) => void) {
+  const isLive = (node: Node) => node.type.name === 'code_block' &&
+    ((kinds.issues && node.attrs['language'] === ISSUES) || (kinds.diagram && node.attrs['language'] === DIAGRAM))
   const all = new Map<string, LiveBlock>()
   let count = 0
   let isTold = true

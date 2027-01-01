@@ -1645,18 +1645,27 @@ test.describe('the focus is somewhere when what had it goes', () => {
   })
 })
 
-for (const [what, look, first] of [
-  ['changes', { changes: '150' }, (page: Page) => page.getByRole('checkbox', { name: /^Note 101\./ })],
-  ['things in a folder', { open: 'Work', entries: '150' }, (page: Page) => page.getByRole('main').getByRole('table').getByRole('row', { name: /^Note 101 / })],
-] as const) {
-  test(`many ${what} come in parts, and the first new one has the focus when the button goes`, async ({ page }) => {
-    await open(page, look)
-    await expect(first(page)).toHaveCount(0)
-    await button(page, 'Show 50 more').press('Enter')
-    await expect(button(page, 'Show 50 more')).toHaveCount(0)
-    await expect(first(page)).toBeFocused()
-  })
-}
+test('more changes come as the list scrolls and the keyboard stays on the same change', async ({ page }) => {
+  await open(page, { changes: '150' })
+  const first = page.getByRole('checkbox', { name: /^Note 1\./ })
+  const next = page.getByRole('checkbox', { name: /^Note 101\./ })
+  await expect(next).toHaveCount(0)
+  await first.focus()
+  await page.getByRole('checkbox', { name: /^Note 100\./ }).scrollIntoViewIfNeeded()
+  await expect(next).toHaveCount(1)
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(first).toBeChecked()
+})
+
+test('many things in a folder come in parts, and the first new one has the focus when the button goes', async ({ page }) => {
+  await open(page, { open: 'Work', entries: '150' })
+  const first = page.getByRole('main').getByRole('table').getByRole('row', { name: /^Note 101 / })
+  await expect(first).toHaveCount(0)
+  await button(page, 'Show 50 more').press('Enter')
+  await expect(button(page, 'Show 50 more')).toHaveCount(0)
+  await expect(first).toBeFocused()
+})
 
 test('the disk is away: all can be read, nothing can be changed, and "Check again" says how it is', async ({ page }) => {
   await open(page, { away: '' })

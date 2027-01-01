@@ -1300,6 +1300,10 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Chat, "DELETE FROM canvas_links WHERE to_kind='chat' AND to_ref IN (SELECT value FROM json_each(:these))"),
     (
         TrashKind::DocsFolder,
+        "DELETE FROM settings WHERE key IN (SELECT 'docs.copy.'||id FROM docs_changes WHERE folder_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::DocsFolder,
         "DELETE FROM docs_changes WHERE folder_id IN (SELECT value FROM json_each(:these))",
     ),
     (

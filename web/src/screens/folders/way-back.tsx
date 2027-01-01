@@ -12,8 +12,7 @@ import { toast } from '../../parts/toast.tsx'
 import { Quiet } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import { Lost } from '../../store/carrier.ts'
-import { words } from '../../store/words.ts'
+import { Lost, Refused as CallRefused } from '../../store/carrier.ts'
 import type { OutsideChange } from './made-of.ts'
 import { toOpen, useTurnsOff } from './places.ts'
 import { changeInWords, iconOf, plainEntry } from './words.ts'
@@ -144,7 +143,8 @@ export function WayBack({ changes, onPutBack, onLookAt, single, total = changes?
             onPress={() => {
               const its = chosen.map(({ id }) => id)
               send('back', () => onPutBack(its).catch((why: unknown) => {
-                setUnsure(why instanceof Lost && (why.message === words.overUnsure || why.message === words.unsureOnce || why.message === words.brokeOff || why.message === words.cantBeRead))
+                setUnsure(why instanceof Lost ? why.uncertain : why instanceof CallRefused &&
+                  typeof why.detail === 'object' && why.detail !== null && 'uncertain' in why.detail && why.detail.uncertain === true)
                 throw why
               }), () => {
                 setTicked(new Set())

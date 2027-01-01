@@ -272,6 +272,8 @@ export class Store {
       all that they were. Under the old one the server can still get, or give, an earlier half.
       `isOver`: this window has sent or thrown away what became of them. */
   readonly #tookAlong = new Map<string, { texts: ReadonlySet<string>; isOver: boolean }>()
+  /** File drafts still waiting for both copies to be confirmed. */
+  readonly #continued = new Map<string, { to: string; text: string }>()
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -891,6 +893,7 @@ export class Store {
       // The same ID can be another issue there.
       this.#renamed.clear()
       this.#wrote.clear()
+      this.#continued.clear()
       this.#tookAlong.clear()
       this.#unnamed.clear()
       this.#namedAt.clear()
@@ -1030,7 +1033,10 @@ export class Store {
       return failed.some((one) => !(isShown && asksOthers(one.op)) && ((part === 'asks' && isView(one.op)) ||
         goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues, parts)))
     })
-    if (drafts || keys.length > 0) this.#takeAlong()
+    if (drafts || keys.length > 0) {
+      this.#finishContinuations()
+      this.#takeAlong()
+    }
     this.#draw()
     // What was asked beside this is old again if the stream is over. Only the next one asks it.
     return until?.aborted !== true
@@ -1302,10 +1308,10 @@ export class Store {
     const { is } = this.#standing
     if (is === 'away' || is === 'starting') throw new Lost(words.away)
     if (is === 'over') throw new Lost(words.notInThisWindow)
-    const lost = (says: string) => (why: unknown) => {
-      throw why instanceof Lost ? new Lost(says) : why
+    const lost = (says: string, uncertain = false) => (why: unknown) => {
+      throw why instanceof Lost ? new Lost(says, uncertain) : why
     }
-    if (kindOf(op) === 'once') return (await this.#look(op).catch(lost(words.unsureOnce))).ok
+    if (kindOf(op) === 'once') return (await this.#look(op).catch(lost(words.unsureOnce, true))).ok
     // One connection can break by itself. If the second does too, nobody is there.
     const again = (why: unknown) => {
       if (why instanceof Lost) return this.#look(op).catch(lost(words.away))
@@ -1807,10 +1813,21 @@ export class Store {
     if (this.#draftNow(to)) return false
     this.#saveDraft(key)
     this.#keepDraft(about, next, { from: sent, text: draft.text }, true)
-    this.call({ window: { set_draft: { key, there: draft.text, value: null, copied_to: [to, draft.text] } } }).catch(() => {
-      // Another window’s edit stays. The store shows other refusals.
-    })
+    this.#continued.set(key, { to, text: draft.text })
     return true
+  }
+
+  // A deletion would displace a queued save of the same key. Wait for
+  // both writes to leave the line and for both copies to be read back.
+  #finishContinuations() {
+    for (const [key, { to, text }] of this.#continued) {
+      if (this.#typing.has(key) || this.#typing.has(to) || this.#line.newestOf(key) || this.#line.newestOf(to)) continue
+      this.#continued.delete(key)
+      if (textOf(this.#saidDraft(key)) !== text || textOf(this.#saidDraft(to)) !== text) continue
+      this.call({ window: { set_draft: { key, there: text, value: null, copied_to: [to, text] } } }).catch(() => {
+        // Another window’s edit stays. The store shows other refusals.
+      })
+    }
   }
 
   /** Blur, unmount and window close all flush the same edit. A second write must
@@ -1913,6 +1930,7 @@ export class Store {
   }
 
   #setDraft(key: string, value: Draft | null) {
+    for (const [old, { to }] of this.#continued) if (old === key || to === key) this.#continued.delete(old)
     // Somebody writes there anew, as after the issue went back.
     if (value) this.#tookAlong.delete(key)
     for (const [old, took] of this.#tookAlong) if (this.#isOldOf(old, key)) this.#tookAlong.set(old, { ...took, isOver: value === null })

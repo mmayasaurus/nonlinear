@@ -226,7 +226,7 @@ export default function PageEditor(props: PageEditorProps) {
     return true
   })
 
-  const first = useRef({ text, name, field })
+  const first = useRef({ text, name, field, live: { diagram: !short, issues: !!Issues } })
   useEffect(() => {
     const { current: into } = root
     if (!into) return
@@ -248,6 +248,7 @@ export default function PageEditor(props: PageEditorProps) {
       },
       files: () => filesNow(),
       onFiles: (data, at, isPasted) => onFiles(data, at, isPasted),
+      live: first.current.live,
       onBlocks: (all) => { if (!isGone) setBlocks(all) },
       onText: (now) => { onText(now) },
       onMove: (isOwn) => { onMove(isOwn) },

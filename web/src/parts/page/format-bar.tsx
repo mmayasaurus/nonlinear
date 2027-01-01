@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Toolbar } from 'react-aria-components/Toolbar'
 import type { Command } from '@milkdown/kit/prose/state'
 import { Button } from '../button.tsx'
+import { isComposing } from '../composing.ts'
 import { Field } from '../field.tsx'
 import { webAddress } from '../link.tsx'
 import { Menu, MenuItem, MenuSection } from '../menu.tsx'
@@ -50,7 +51,12 @@ export function FormatBar({ page, at, onTurning, onDone, onNote }: { onNote?: ()
           value={address}
           onChange={setAddress}
           error={address.trim() !== '' && leads === undefined && 'Enter an address such as example.com.'}
-          onKeyDown={({ key }) => { if (key === 'Enter') add() }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || isComposing(event)) return
+            // WebKit would insert the newline into the selection we return to.
+            event.preventDefault()
+            add()
+          }}
         />
         <Button look="primary" size="small" isDisabled={leads === undefined} onPress={add}>{had === undefined ? 'Add link' : 'Save link'}</Button>
         {had !== undefined && <Button size="small" onPress={() => { run(setLink('')); onDone() }}>Remove link</Button>}

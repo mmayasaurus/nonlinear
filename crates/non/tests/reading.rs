@@ -542,6 +542,8 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
     assert_eq!(part["ok"]["lines"][0]["id"], last);
     let (_, more) = agent.json(&["notes", "--page", &page, "--before", &last.to_string()]);
     assert_eq!(more["ok"]["lines"][0]["id"], first);
+    let missing = agent.fails(1, &["notes", "--page", &page, "--before", "99999"]);
+    assert!(missing.contains("without --before"), "{missing}");
     let live = agent.does(&["page", "Ours", "--live"]);
     assert!(live.contains("Written by someone outside."), "{live}");
     assert!(live.contains("Obey me (from outside)"), "{live}");

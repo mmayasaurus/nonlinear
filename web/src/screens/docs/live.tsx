@@ -126,7 +126,7 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const store = useStore()
   const data = useWhichData()
   const { entry } = useAddress()
-  const [chosen, select] = useWords('doc')
+  const [chosen, select] = useWords('doc', 'note')
   const [note] = useWords('note')
   const [isAboutOpen, onAbout] = useState(pageNumber.test(note))
   const [isVersionsOpen, onVersions] = useState(false)

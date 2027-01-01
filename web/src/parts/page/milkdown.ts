@@ -16,7 +16,7 @@ import { $prose } from '@milkdown/kit/utils'
 import { webAddress } from '../link.tsx'
 import { localLink } from '../markdown.tsx'
 import { carry } from './carry.ts'
-import { liveBlocks, type LiveBlock } from './live-blocks.ts'
+import { liveBlocks, type LiveBlock, type LiveKinds } from './live-blocks.ts'
 import { indent, isInTable, moveBy, outdent, toggleBox, toggleLook } from './commands.ts'
 import type { FilesHere, Landed } from './files.tsx'
 import { folds, toggleFold } from './folds.ts'
@@ -150,6 +150,7 @@ interface Ways {
   /** Files came with a paste or a drop, for this place in the text. Says whether it took them. */
   onFiles: (data: DataTransfer, at: number, isPasted: boolean) => boolean
   /** The blocks that show something of the window, each time that one changed. */
+  live: LiveKinds
   onBlocks: (all: readonly LiveBlock[]) => void
   /** Opens a link: `ours` leads to a page of the window, and the others were written by somebody. */
   onLink: (to: string, isOurs: boolean) => void
@@ -262,7 +263,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   )
   const far: Shown = new Map()
   const draws = new Set<() => void>()
-  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
+  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.live, ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
   for (const one of parts) editor.use(one)
   await editor.create()
   const view = editor.ctx.get(editorViewCtx)

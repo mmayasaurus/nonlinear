@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { isKeyFor } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { Icon } from '../../icons/icon.tsx'
@@ -226,7 +227,8 @@ export function Article(props: ArticleProps) {
   const readOnly = !isAsText && (!writes || isMarked)
   const readNote = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || isComposing(event) || !isKeyFor('read-note', event)) return
-    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable], [role=dialog], .pop')) return
+    if (document.querySelector('.veil, .pop, .picture-editor, [role=dialog], [role=alertdialog]')) return
+    if ([event.target, document.activeElement].some((target) => target instanceof Element && target.closest(WRITING))) return
     const selection = window.getSelection()
     const here = around.current
     if (!selection || !here?.contains(selection.anchorNode) || !here.contains(selection.focusNode)) return

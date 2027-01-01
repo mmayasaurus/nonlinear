@@ -22,9 +22,6 @@ fn changed() -> CoreError {
         "The folder or file changed. Reopen it and compare your draft before saving.".into(),
     )
 }
-fn uncertain() -> CoreError {
-    CoreError::Invalid("The save couldn’t be confirmed. Check the file and Changes by Nonlinear before saving again.".into())
-}
 fn private() -> CoreError {
     CoreError::Invalid("This file may contain passwords. Edit it outside Nonlinear.".into())
 }
@@ -157,7 +154,7 @@ impl Store {
         };
         let place = folder.clone();
         let read = ask_disk(Path::new(&folder.path), move || copy.look(&place, None));
-        let Some(Ok(text)) = read else {
+        let Some(Ok(CopyState::Preview(text))) = read else {
             return Ok(None);
         };
         if text == before || holds_passwords(path, text.as_bytes()) {
@@ -166,87 +163,104 @@ impl Store {
         Ok(Some(text))
     }
 
-    /// Run with startup housekeeping, never when looking inside a backup.
-    pub fn clear_docs_copies(&self) -> Result<(), CoreError> {
-        for folder in self.docs_folders(&Ctx {
-            actor: Actor::Owner,
-            session: None,
-            request_id: None,
-        })? {
-            self.clear_displaced(&folder)?;
-        }
-        Ok(())
-    }
-
-    fn clear_displaced(&self, folder: &DocsFolder) -> Result<(), CoreError> {
-        if !folder.write {
-            return Ok(());
-        }
-        // Count from confirmation, not from when the recovery copy was made.
-        // Read no file bodies under the database lock or for missing copies.
+    /// One small part of the regular housekeeping round. Page through IDs
+    /// first so even a long history of already cleared copies costs little.
+    pub fn clear_docs_copies(&self, before: Option<i64>) -> Result<Option<i64>, CoreError> {
+        const BATCH: usize = 8;
+        let check = self.before_pause();
         let until = self.now().saturating_sub(3_600_000);
-        let copies = self.read(|c| {
-            let mut q = c.prepare(
-                "SELECT d.id,d.path,e.after->>'aside',e.after->'source'
-                 FROM docs_changes d JOIN events e ON e.id=d.id
-                 WHERE d.folder_id=?1 AND d.device=?2 AND d.inode=?3 AND d.confirmed
-                   AND e.kind='docs_folder.kept' AND e.after->>'action'='edit'
-                   AND e.after->>'aside' IS NOT NULL AND e.at<=?4
-                   AND (SELECT w.at FROM events w WHERE w.id>d.id AND w.kind='docs_folder.written'
-                         AND w.after->>'change'=d.id ORDER BY w.id LIMIT 1)<=?4",
-            )?;
-            let mut rows = q.query(params![
-                folder.id,
-                folder.identity.0 as i64,
-                folder.identity.1 as i64,
-                until
-            ])?;
-            let mut copies = Vec::new();
-            while let Some(r) = rows.next()? {
-                let path: String = r.get(1)?;
-                if validate(folder, &path).is_ok()
-                    && let Some(copy) = Displaced::saved(&path, r.get(2)?, &r.get::<_, String>(3)?)
-                {
-                    copies.push((r.get::<_, i64>(0)?, copy));
-                }
-            }
-            Ok(copies)
+        let ids = self.read(|c| {
+            let mut q =
+                c.prepare("SELECT id FROM docs_changes WHERE id<?1 ORDER BY id DESC LIMIT ?2")?;
+            let rows = q.query_map(params![before.unwrap_or(i64::MAX), BATCH as i64], |r| {
+                r.get::<_, i64>(0)
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })?;
-        if copies.is_empty() {
-            return Ok(());
-        }
-        let place = folder.clone();
-        let present = ask_disk(Path::new(&folder.path), move || {
-            let root = place.open().ok()?;
-            Some(
-                copies
-                    .into_iter()
-                    .filter(|(_, copy)| {
-                        root.file(&copy.path).and_then(|f| number(&f)).ok() == Some(copy.source)
-                    })
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .flatten();
-        for (id, copy) in present.into_iter().flatten() {
-            let before = self.read(|c| {
+        let mut done = Vec::new();
+        let mut next = None;
+        let mut folders = None;
+        let started = Instant::now();
+        for (index, &id) in ids.iter().enumerate() {
+            check()?;
+            // Leave the rest of the round to other housekeeping after a slow read.
+            if index > 0 && started.elapsed() >= Duration::from_millis(200) {
+                next = Some(ids[index - 1]);
+                break;
+            }
+            // Count the hour from confirmation, even if the exchange was slow.
+            let record = self.read(|c| {
+                Ok(c.query_row(
+                    "SELECT d.folder_id,d.path,e.after->>'aside',e.after->'source'
+                     FROM docs_changes d JOIN events e ON e.id=d.id
+                     JOIN docs_folders f ON f.id=d.folder_id
+                     WHERE d.id=?1 AND d.confirmed AND f.write_allowed AND f.trashed_at IS NULL
+                       AND d.device=f.device AND d.inode=f.inode
+                       AND NOT EXISTS(SELECT 1 FROM settings WHERE key='docs.copy.'||d.id)
+                       AND e.kind='docs_folder.kept' AND e.after->>'action'='edit'
+                       AND e.after->>'aside' IS NOT NULL AND e.at<=?2
+                       AND (SELECT w.at FROM events w WHERE w.id>d.id AND w.kind='docs_folder.written'
+                           AND w.after->>'change'=d.id ORDER BY w.id LIMIT 1)<=?2",
+                    params![id, until], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get::<_, String>(3)?)),
+                ).optional()?)
+            })?;
+            let Some((folder_id, path, aside, source)) = record else {
+                continue;
+            };
+            let Some(copy) = Displaced::saved(&path, aside, &source) else {
+                continue;
+            };
+            let all = match &folders {
+                Some(all) => all,
+                None => folders.insert(self.docs_folders(&Ctx {
+                    actor: Actor::Owner,
+                    session: None,
+                    request_id: None,
+                })?),
+            };
+            let Some(folder) = all.iter().find(|f| f.id == folder_id) else {
+                continue;
+            };
+            if !folder.write || validate(folder, &path).is_err() {
+                continue;
+            }
+            let original = self.read(|c| {
                 Ok(c.query_row(
                     "SELECT d.original FROM docs_changes d JOIN docs_folders f ON f.id=d.folder_id
-                     WHERE d.id=?1 AND f.id=?2 AND f.revision=?3 AND f.trashed_at IS NULL AND f.write_allowed",
+                     WHERE d.id=?1 AND f.id=?2 AND f.revision=?3 AND f.trashed_at IS NULL AND f.write_allowed
+                       AND d.device=f.device AND d.inode=f.inode",
                     params![id, folder.id, folder.revision], |r| r.get::<_, String>(0),
                 ).optional()?)
             })?;
-            let Some(before) = before else { continue };
+            let Some(original) = original else { continue };
+            check()?;
             let place = folder.clone();
-            if ask_disk(Path::new(&folder.path), move || {
-                copy.look(&place, Some(&before))
-            })
-            .is_none()
-            {
-                break;
+            match ask_disk(Path::new(&folder.path), move || {
+                copy.look(&place, Some(&original))
+            }) {
+                Some(Ok(CopyState::Finished(state))) => done.push((id, state)),
+                // Keep moving past a busy disk. Try it again next time around.
+                None => {
+                    next = Some(id);
+                    break;
+                }
+                _ => (),
             }
         }
-        Ok(())
+        if !done.is_empty() {
+            self.without_history(|tx| {
+                check()?;
+                for (id, state) in done {
+                    tx.conn.execute(
+                        "INSERT OR IGNORE INTO settings(key,value)
+                         SELECT 'docs.copy.'||id,?2 FROM docs_changes WHERE id=?1",
+                        params![id, state],
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(next.or_else(|| ids.last().copied().filter(|_| ids.len() == BATCH)))
     }
 
     /// Only a fresh owner preview can offer to put lines back. Never send
@@ -324,7 +338,7 @@ impl Store {
         if confirmed == Some(true) {
             Ok(id)
         } else {
-            Err(uncertain())
+            Err(CoreError::DocsUncertain)
         }
     }
 
@@ -348,7 +362,9 @@ impl Store {
             .ok_or_else(changed)?;
         let input = (id, revision, edit);
         if self.has_answered(ctx)? {
-            let saved = self.write(ctx, "write_docs_text", &input, |_| Err(uncertain()))?;
+            let saved = self.write(ctx, "write_docs_text", &input, |_| {
+                Err(CoreError::DocsUncertain)
+            })?;
             return self.confirmed_docs_change(saved);
         }
         if !folder.write || folder.revision != revision {
@@ -428,28 +444,35 @@ impl Store {
             let item = path.clone();
             let kind = action.clone();
             ask_disk(Path::new(&folder.path), move || {
-                let root = place.open()?;
+                let opening = |err: io::Error| match err.kind() {
+                    io::ErrorKind::AlreadyExists => taken(),
+                    io::ErrorKind::InvalidData => changed(),
+                    _ => CoreError::Invalid(
+                        "The file or folder couldn’t be opened. Check it in Finder and try again."
+                            .into(),
+                    ),
+                };
+                let root = place.open().map_err(opening)?;
                 if let DocsAction::Rename { to } = &kind {
-                    available(&root, to)?;
+                    available(&root, to).map_err(opening)?;
                 }
                 if kind == DocsAction::Create {
-                    available(&root, &item)?;
-                    return Ok((String::new(), None));
+                    available(&root, &item).map_err(opening)?;
+                    return Ok::<_, CoreError>((String::new(), None));
                 }
-                let file = root.file(&item)?;
-                Ok::<_, io::Error>((read_text(&file)?, Some(home::number(&file.metadata()?))))
+                let file = root.file(&item).map_err(opening)?;
+                let text = read_text(&file).map_err(|err| {
+                    if err.kind() == io::ErrorKind::InvalidData {
+                        CoreError::Invalid(
+                            "This file isn’t plain UTF-8 text. Edit it in another app.".into(),
+                        )
+                    } else {
+                        opening(err)
+                    }
+                })?;
+                Ok((text, Some(home::number(&file.metadata().map_err(opening)?))))
             })
-            .ok_or_else(changed)?
-            .map_err(|err| match err.kind() {
-                io::ErrorKind::AlreadyExists => taken(),
-                io::ErrorKind::InvalidData => CoreError::Invalid(
-                    "This file isn’t plain UTF-8 text. Edit it in another app.".into(),
-                ),
-                _ => CoreError::Invalid(
-                    "The file or folder couldn’t be opened. Check it in Finder and try again."
-                        .into(),
-                ),
-            })?
+            .ok_or_else(changed)??
         };
         if holds_passwords(path, original.as_bytes()) {
             return Err(private());
@@ -570,12 +593,12 @@ impl Store {
         let identity = ask_disk(Path::new(&folder.path), move || {
             change.apply(&place, to_trash)
         })
-        .ok_or_else(uncertain)?
+        .ok_or(CoreError::DocsUncertain)?
         .map_err(|err| {
             if err.kind() == io::ErrorKind::AlreadyExists {
                 taken()
             } else {
-                uncertain()
+                CoreError::DocsUncertain
             }
         })?;
         // The original request already has a reply. Confirmation is its own event.
@@ -589,7 +612,7 @@ impl Store {
                 .execute("UPDATE docs_changes SET confirmed=1 WHERE id=?1", [number])?
                 != 1
             {
-                return Err(uncertain());
+                return Err(CoreError::DocsUncertain);
             }
             tx.event(
                 "docs_folder.written",
@@ -598,11 +621,15 @@ impl Store {
                 json!({"docs_folder":id,"change":number,"identity":identity}),
             )?;
             Ok(number)
-        })?;
-        // A slow or absent disk must not turn a confirmed save into a failure.
-        let _ = self.clear_displaced(&folder);
+        })
+        .map_err(|_| CoreError::DocsUncertain)?;
         Ok(number)
     }
+}
+
+enum CopyState {
+    Preview(String),
+    Finished(&'static str),
 }
 
 struct Displaced {
@@ -631,17 +658,32 @@ impl Displaced {
         })
     }
 
-    fn look(&self, folder: &DocsFolder, clear_if: Option<&str>) -> io::Result<String> {
+    fn look(&self, folder: &DocsFolder, clear_if: Option<&str>) -> io::Result<CopyState> {
+        let started = Instant::now();
         let root = folder.open()?;
         let (parent, name) = split(&self.path);
         let dir = root.directory(parent)?;
+        if clear_if.is_some() {
+            match named(&dir, name) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Ok(CopyState::Finished("gone"));
+                }
+                Ok(id) if id != self.source => return Ok(CopyState::Finished("replaced")),
+                _ => (),
+            }
+        }
         let file = root.file(&self.path)?;
         same(number(&file)? == self.source)?;
         if clear_if.is_some() {
             file.try_lock().map_err(io::Error::from)?;
         }
         let then = file.metadata()?.modified()?;
-        let text = read_text(&file)?;
+        let text = match read_text(&file) {
+            Err(error) if clear_if.is_some() && error.kind() == io::ErrorKind::InvalidData => {
+                return Ok(CopyState::Finished("changed"));
+            }
+            result => result?,
+        };
         same(
             file.metadata()?.modified()? == then && number(&root.file(&self.path)?)? == self.source,
         )?;
@@ -649,11 +691,16 @@ impl Displaced {
             same(
                 number(&dir)? == number(&root.directory(parent)?)?
                     && sibling(&dir, name)? == self.source
-                    && file.metadata()?.modified()? == then,
+                    && file.metadata()?.modified()? == then
+                    && started.elapsed() < Duration::from_secs(3),
             )?;
             fs::unlinkat(&dir, name, AtFlags::empty())?;
+            return Ok(CopyState::Finished("cleared"));
         }
-        Ok(text)
+        if clear_if.is_some() {
+            return Ok(CopyState::Finished("changed"));
+        }
+        Ok(CopyState::Preview(text))
     }
 }
 
