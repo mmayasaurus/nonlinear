@@ -1,3 +1,4 @@
+import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
 import type { ReactNode } from 'react'
 import type { CodeChange } from '../../wire/CodeChange.ts'
@@ -33,7 +34,7 @@ export interface TalkSidebar {
   renderTab: (tab: SideTab, helpers: SidebarTabHelpers) => ReactNode
 }
 
-export type OpenQuote = (quote: ParsedCodeQuote, changed?: (text: string | null) => void) => void
+export type OpenQuote = (quote: ParsedCodeQuote, changed?: (result: { now: string | null } | { failed: true }) => void) => void
 
 /** Only live sidebars can check a file. The gallery opens its own example. */
 export function checkQuoteWith(store: Store) {
@@ -42,7 +43,11 @@ export function checkQuoteWith(store: Store) {
     const id = store.calledNow(issue)
     return store.call({ window: { code_file: { id, folder, path, was: was ?? null, against, anyway: false } } }).then(
       (file) => file.kind === 'text' || file.kind === 'generated' ? file[side]?.replace(/\r\n?/g, '\n') ?? null : null,
-      () => null,
+      (why: unknown) => {
+        // The server refuses a missing file or closed work folder with a bad request.
+        if (why instanceof Refused && [400, 403, 404].includes(why.status)) return null
+        throw why
+      },
     )
   }
 }
@@ -51,19 +56,34 @@ export function openQuoteIn({ controller, checkQuote }: TalkSidebar): OpenQuote 
   return (quote, changed) => {
     const { issue, folder, path, from, to, side, against } = quote
     if (!issue || !folder) return
-    const open = () => { controller.open({ kind: 'diff', issue, folder, path, against, lines: from > 0 ? { from, to, side } : undefined }) }
+    const open = (at = from) => {
+      controller.open({ kind: 'diff', issue, folder, path, against, lines: at > 0 ? { from: at, to: at + (to - from), side } : undefined })
+    }
     if (!checkQuote || !changed) {
       open()
       return
     }
     checkQuote(quote).then((text) => {
       if (text === null) {
-        changed(null)
+        changed({ now: null })
         return
       }
       const lines = from ? text.split('\n').slice(from - 1, to).join('\n') : text.replace(/\n$/, '')
-      if (lines === quote.code) open()
-      else changed(lines)
-    }, () => { changed(null) })
+      if (lines === quote.code) {
+        open()
+        return
+      }
+      if (from && quote.code.trim()) {
+        // Include the line breaks so a match inside a longer line never counts.
+        const file = '\n' + text + (text.endsWith('\n') ? '' : '\n')
+        const block = `\n${quote.code}\n`
+        const at = file.indexOf(block)
+        if (at >= 0 && at === file.lastIndexOf(block)) {
+          open(file.slice(0, at).split('\n').length)
+          return
+        }
+      }
+      changed({ now: lines })
+    }, () => { changed({ failed: true }) })
   }
 }

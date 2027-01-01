@@ -255,23 +255,27 @@ fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), C
         return Err(another_draft());
     }
     let at = away.then_some(tx.now);
-    let id = tx
+    let (id, before) = tx
         .conn
         .query_row(
-            "UPDATE updates SET trashed_at = ?3 WHERE project_id = ?1 AND upto = ?2
-         AND state = 'draft' AND (trashed_at IS NULL) = ?4 RETURNING id",
-            params![project, draft, at, away],
-            |r| r.get::<_, i64>(0),
+            "SELECT id, trashed_at FROM updates WHERE project_id = ?1 AND upto = ?2
+             AND state = 'draft' AND (trashed_at IS NULL) = ?3",
+            params![project, draft, away],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
         )
         .optional()?
         .ok_or_else(another_draft)?;
+    tx.conn.execute(
+        "UPDATE updates SET trashed_at = ?1 WHERE id = ?2",
+        params![at, id],
+    )?;
     // An owner's edit keeps the update number but has a new event. Resolve only
     // the notices for that update, including the suggestion it began with.
     tx.conn.execute(
         "UPDATE inbox SET done_at = ?1 WHERE whose = 'owner' AND kind = 'update_drafted'
-         AND EXISTS (SELECT 1 FROM events e WHERE e.id = inbox.event_id
+         AND done_at IS ?3 AND EXISTS (SELECT 1 FROM events e WHERE e.id = inbox.event_id
                      AND e.kind = 'update.draft' AND e.after ->> 'update' = ?2)",
-        params![at, id],
+        params![at, id, before],
     )?;
     let side =
         |discarded| json!({"project":project, "update":id, "draft":draft, "discarded":discarded});

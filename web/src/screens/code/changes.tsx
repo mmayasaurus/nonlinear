@@ -554,7 +554,7 @@ export function Cell({ line, side, color, writer, marked = false, signs, onGutte
         <b>{change === 'added' ? '+' : change === 'removed' ? '−' : ''}</b>
       </span>
       <code>
-        {body.length > LETTERS ? <LongLine body={body} color={color} /> : <Source text={asOneLine(body)} color={color} />}
+        <CodeLine body={body} color={color} />
         {writer && <span className="code-cursor" aria-hidden="true" />}
         {!text.endsWith('\n') && <small> No line break at the end</small>}
       </code>
@@ -562,6 +562,10 @@ export function Cell({ line, side, color, writer, marked = false, signs, onGutte
       {signs}
     </div>
   )
+}
+
+export function CodeLine({ body, color }: { body: string; color: boolean }) {
+  return body.length > LETTERS ? <LongLine body={body} color={color} /> : <Source text={asOneLine(body)} color={color} />
 }
 
 /** Keep the control at the start so expanding a generated line doesn't move the focus far away. */
