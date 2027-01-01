@@ -190,58 +190,6 @@ export interface Initiative {
   projects: number[]
 }
 
-/** The steps of a team's estimates. `any`: every number, so hours too. `shirts` are kept as the numbers of
-    `fibonacci`. */
-export type Scale = 'off' | 'any' | 'fibonacci' | 'doubling' | 'even' | 'shirts'
-
-export interface Estimates {
-  scale: Scale
-  /** Two more steps. */
-  longer: boolean
-  /** 0 is a step too. */
-  zero: boolean
-  /** Above this an issue is better split into parts first. */
-  split_above: number | null
-}
-
-/** Until when a vote runs: so many hours, to the end of a day, or without an end. Whoever connects it works
-    out the moment, in the time zone of the workspace. */
-export type VoteUntil = { hours: number } | { day: string } | null
-
-export interface VoteAsked {
-  /** Names of the crew. */
-  who: string[]
-  until: VoteUntil
-  /** The numbers show at once, and not when it is over. */
-  shows_at_once: boolean
-}
-
-/** A vote that runs. Unless `shows_at_once` was chosen, it has no place for what the agents said:
-    nobody may see a number before it is over, not the owner either. */
-export interface RunningVote {
-  id: number
-  /** In UTC milliseconds. `null`: it has no end. */
-  until: number | null
-  /** The numbers show while it runs, and not only when it is over. */
-  shows_at_once: boolean
-  asked: { crew: string; has_voted: boolean; said?: { size: number; why: string } | null }[]
-  /** What the owner said. */
-  mine: { size: number; why: string } | null
-}
-
-export interface VoteSaid {
-  /** A name of the crew, or `owner`. */
-  who: string
-  size: number
-  why: string
-}
-
-/** How a vote ended. The plan has only the number for `all_say`. The page shows who said it, and why. */
-export type VoteResult =
-  | { all_say: { size: number; said: VoteSaid[] } }
-  | { apart: { low: VoteSaid; high: VoteSaid; others: VoteSaid[] } }
-  | { too_few: { said: VoteSaid[]; of: number } }
-
 /** On which days something comes back. Weekdays from 0, Sunday, to 6. In a month without that day, `month_day`
     is its last one, so 31 always is. `nth`: 1 to 4, and -1 is the last. */
 export type Every =

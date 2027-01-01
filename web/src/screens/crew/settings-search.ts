@@ -4,7 +4,7 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 const programWords = ['glm', ...Object.values(programs).flatMap(({ family, title, maker }) => [family, title, maker].map((word) => word.toLowerCase()))]
 
 /** The pages of Crew and accounts, shared by `all.ts`, the settings list, and each page's head. */
-export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders', tools: 'Tools and skills' } as const
+export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders', tools: 'Tools and skills', models: 'Your own models', worktrees: 'Worktrees' } as const
 export type CrewPageId = keyof typeof crewPages
 
 /** Searchable words and settings for each page of Crew and accounts, standing beside its pages. */
@@ -61,6 +61,10 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
       },
     ],
   },
+  models: {
+    words: ['llama.cpp', 'splash', 'ollama', 'lm studio', 'local', 'memory', 'on this mac'],
+    settings: [{ id: 'add-model', name: 'Add a model', words: ['gguf', 'file', 'llama-server'] }],
+  },
   folders: {
     behindPage: 'crew',
     words: ['names in folders', 'is this one of your agents', 'who is who', '.fleet-agent', 'worktree', 'repository', 'project', 'agent name', 'folder trust'],
@@ -74,5 +78,8 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
     settings: [
       { id: 'check-tools', name: 'Check now', words: ['refresh tools', 'look again', 'scan settings'], ifMissing: 'Add an AI account to see its tools.' },
     ],
+  },
+  worktrees: {
+    words: ['git', 'branches', 'finished worktrees', 'repositories', 'can go', 'stays'],
   },
 }

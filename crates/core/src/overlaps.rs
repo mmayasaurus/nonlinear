@@ -1,7 +1,8 @@
 //! Which issues that someone has now touch the same files.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use nonlinear_wire::plain;
 use rusqlite::Connection;
@@ -15,79 +16,301 @@ struct AtWork {
     team: i64,
     /// Its ID.
     name: String,
-    touches: Touched,
+    paths: Vec<Paths>,
     outside: bool,
+    active: bool,
 }
 
-/// Every issue that someone works on now, in the order of their numbers. A check
-/// changes no files, so it doesn't count.
-fn at_work(conn: &Connection) -> Result<Vec<AtWork>, CoreError> {
-    let mut statement = conn.prepare(
-        "SELECT issues.id, issues.team_id, teams.prefix || '-' || issues.number, issues.touches,
-             issues.outside
-         FROM claims
-         JOIN issues ON issues.id = claims.issue_id
-         JOIN teams ON teams.id = issues.team_id
-         WHERE claims.ended_at IS NULL AND claims.kind = 'work' AND issues.trashed_at IS NULL
-         ORDER BY issues.number",
+struct Paths {
+    repo: Option<i64>,
+    located: bool,
+    all: Rc<Touched>,
+    real: Rc<Touched>,
+}
+
+impl AtWork {
+    // A team without a linked repository shares paths only with itself.
+    fn scope(&self, paths: &Paths) -> (bool, i64) {
+        (paths.repo.is_some(), paths.repo.unwrap_or(self.team))
+    }
+
+    fn pairs<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = (&'a Paths, &'a Paths)> {
+        self.paths.iter().flat_map(move |a| {
+            other
+                .paths
+                .iter()
+                .filter_map(move |b| (self.scope(a) == other.scope(b)).then_some((a, b)))
+        })
+    }
+
+    fn meets(&self, other: &Self) -> bool {
+        self.issue != other.issue && self.pairs(other).any(|(a, b)| a.all.meets(&b.all))
+    }
+}
+
+// Include the requested issues even before a claim. Keep each repository's paths
+// separate when the same team works in several repositories.
+fn at_work(conn: &Connection, include: &[i64]) -> Result<Vec<AtWork>, CoreError> {
+    // Without a claim, only a pull request with a file list is evidence
+    // that someone is working on these paths. A claim keeps its plan while
+    // the file list is still unknown.
+    let mut q = conn.prepare(
+        "SELECT i.id,i.team_id,t.prefix||'-'||i.number,i.touches,i.outside,rt.repo_id,
+           f.state,f.changed_files,c.issue_id IS NOT NULL,r.lock_files,c.work_repo
+         FROM issues i JOIN teams t ON t.id=i.team_id
+         LEFT JOIN claims c ON c.issue_id=i.id AND c.ended_at IS NULL AND c.kind='work'
+         LEFT JOIN repo_teams rt ON rt.team_id=i.team_id AND rt.linked_at IS NOT NULL
+         LEFT JOIN repos r ON r.id=rt.repo_id
+         LEFT JOIN issue_pulls ip ON ip.issue_id=i.id AND ip.kind IN ('part','finishes')
+         LEFT JOIN pull_requests f ON f.id=ip.pull_id AND f.repo_id=rt.repo_id
+           AND f.state IN ('open','draft') AND f.counts_here
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND i.id IN (
+             SELECT issue_id FROM claims INDEXED BY live_claims_by_expiry
+               WHERE ended_at IS NULL AND kind='work'
+             UNION SELECT l.issue_id FROM pull_requests p CROSS JOIN issue_pulls l ON l.pull_id=p.id
+               JOIN issues other ON other.id=l.issue_id
+               JOIN repo_teams linked ON linked.team_id=other.team_id AND linked.repo_id=p.repo_id
+               WHERE p.state IN ('open','draft') AND p.changed_files IS NOT NULL AND p.counts_here
+                 AND l.kind IN ('part','finishes') AND linked.linked_at IS NOT NULL
+             UNION SELECT value FROM json_each(?1))
+         ORDER BY i.number,i.id,rt.repo_id",
     )?;
-    let mut rows = statement.query([])?;
-    let mut found = Vec::new();
-    while let Some(row) = rows.next()? {
-        found.push(AtWork {
-            issue: row.get(0)?,
-            team: row.get(1)?,
-            name: row.get(2)?,
-            touches: Touched::read(&row.get::<_, String>(3)?)?,
-            outside: row.get(4)?,
-        });
+    let mut rows = q.query([serde_json::to_string(include)?])?;
+    let mut found: Vec<AtWork> = Vec::new();
+    let mut row = rows.next()?;
+    while let Some(first) = row {
+        let issue = first.get(0)?;
+        let repo: Option<i64> = first.get(5)?;
+        let planned: String = first.get(3)?;
+        let omit: Vec<String> = first
+            .get::<_, Option<String>>(9)?
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default();
+        let kept = |p: &String| !omit.iter().any(|name| Path::new(p).ends_with(name));
+        if found.last().is_none_or(|one| one.issue != issue) {
+            found.push(AtWork {
+                issue,
+                team: first.get(1)?,
+                name: first.get(2)?,
+                paths: vec![],
+                outside: first.get(4)?,
+                active: first.get(8)?,
+            });
+        }
+        let claimed_here = repo.is_some() && repo == first.get::<_, Option<i64>>(10)?;
+        let mut has_pull = false;
+        let mut files = Vec::new();
+        let mut ready = false;
+        while let Some(one) = row {
+            if one.get::<_, i64>(0)? != issue || one.get::<_, Option<i64>>(5)? != repo {
+                break;
+            }
+            let state = one.get::<_, Option<String>>(6)?;
+            has_pull |= state.is_some();
+            if let Some(raw) = one.get::<_, Option<String>>(7)? {
+                if let Some(active) = found.last_mut() {
+                    active.active = true;
+                }
+                ready |= state.as_deref() == Some("open");
+                files.extend(serde_json::from_str::<Vec<String>>(&raw)?);
+            }
+            row = rows.next()?;
+        }
+        files.retain(kept);
+        let real = Rc::new(Touched::of(&files));
+        let all = if ready {
+            Rc::clone(&real)
+        } else {
+            files.extend(
+                serde_json::from_str::<Vec<String>>(&planned)?
+                    .into_iter()
+                    .filter(kept),
+            );
+            Rc::new(Touched::of(&files))
+        };
+        if let Some(one) = found.last_mut() {
+            one.paths.push(Paths {
+                repo,
+                located: has_pull || claimed_here,
+                all,
+                real,
+            });
+        }
+    }
+    // A plan has no repository of its own. Once a worktree or a pull
+    // request locates it, don't repeat that plan in every other repository.
+    for one in &mut found {
+        if one.paths.iter().any(|p| p.located) {
+            one.paths.retain(|p| p.located);
+        }
     }
     Ok(found)
 }
 
-/// The other issues in the same team that someone works on now and that touch
-/// some of the same files.
-pub(crate) fn overlaps(conn: &Connection, issue: &Found) -> Result<Vec<Overlap>, CoreError> {
-    let (mine, outside): (String, bool) = conn.query_row(
-        "SELECT touches, outside FROM issues WHERE id = ?1",
-        [issue.id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let mine = Touched::read(&mine)?;
+impl crate::Store {
+    pub fn shared_work(&self, issue: &str) -> Result<Vec<nonlinear_wire::SharedWork>, CoreError> {
+        self.read(|conn| conflicts(conn, &crate::issues::find_issue(conn, issue)?))
+    }
+}
+
+/// Use the same paths, draft rules and repository boundaries as the agents.
+pub(crate) fn conflicts(
+    conn: &Connection,
+    issue: &Found,
+) -> Result<Vec<nonlinear_wire::SharedWork>, CoreError> {
+    let all = at_work(conn, &[])?;
+    let Some(mine) = all.iter().find(|i| i.issue == issue.id) else {
+        return Ok(Vec::new());
+    };
+    let mut result = Vec::new();
+    for other in all.iter().filter(|i| i.issue != mine.issue) {
+        for (a, b) in mine.pairs(other) {
+            let Some(repo) = a.repo else { continue };
+            if !a.real.meets(&b.all) && !b.real.meets(&a.all) {
+                continue;
+            }
+            let (repo, waiting_for) = conn.query_row(
+                "SELECT name,(SELECT until_pull FROM relations WHERE kind='blocks'
+                  AND ((from_id=?2 AND to_id=?3) OR (from_id=?3 AND to_id=?2)))
+                 FROM repos WHERE id=?1",
+                [repo, mine.issue, other.issue],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let files = a
+                .all
+                .shared_with(&b.all)
+                .into_iter()
+                .map(|path| {
+                    let p = plain(Path::new(&path));
+                    nonlinear_wire::SharedPath {
+                        here: a.real.hold(&p),
+                        there: b.real.hold(&p),
+                        path,
+                    }
+                })
+                .collect();
+            result.push(nonlinear_wire::SharedWork {
+                issue: other.name.clone(),
+                repo,
+                files,
+                waiting_for,
+            });
+        }
+    }
+    Ok(result)
+}
+
+pub(crate) fn overlaps(
+    conn: &Connection,
+    issue: &Found,
+    actor: crate::Actor,
+) -> Result<Vec<Overlap>, CoreError> {
+    let all = at_work(conn, &[issue.id])?;
+    let Some(mine) = all.iter().find(|i| i.issue == issue.id) else {
+        return Ok(Vec::new());
+    };
     let mut found = Vec::new();
-    for other in at_work(conn)? {
-        if other.team != issue.team || other.issue == issue.id {
+    for other in all.iter().filter(|o| o.active && o.issue != mine.issue) {
+        if other.team != mine.team && !crate::access::can_see_team(conn, actor, other.team)? {
             continue;
         }
-        let files = mine.shared_with(&other.touches);
+        let mut files = Vec::new();
+        let mut real = false;
+        for (a, b) in mine.pairs(other) {
+            files.extend(a.all.shared_with(&b.all));
+            real |= a.real.meets(&b.all) || b.real.meets(&a.all);
+        }
         if !files.is_empty() {
+            files.sort();
+            files.dedup();
             found.push(Overlap {
-                issue: other.name,
+                issue: other.name.clone(),
                 files,
-                // Either of the two may be where a path's text came from.
-                outside: outside || other.outside,
+                real,
+                outside: real || other.outside || mine.outside,
             });
         }
     }
     Ok(found)
 }
 
-/// For each issue that someone works on now, by its number, the IDs of those that
-/// `overlaps` would name.
-pub(crate) fn same_files_now(conn: &Connection) -> Result<HashMap<i64, Vec<String>>, CoreError> {
-    let all = at_work(conn)?;
-    let others = |mine: &AtWork| -> Vec<String> {
-        all.iter()
-            .filter(|other| other.team == mine.team && other.issue != mine.issue)
-            .filter(|other| mine.touches.meets(&other.touches))
-            .map(|other| other.name.clone())
-            .collect()
-    };
-    Ok(all.iter().map(|mine| (mine.issue, others(mine))).collect())
+/// The component order used by Touched puts descendants next to their
+/// parent. Walk the sorted paths once, even when all the requests changed.
+/// For notices keep real paths below a broader planned folder as well.
+fn shared_pairs(all: &[AtWork], real_only: bool) -> HashSet<(usize, usize)> {
+    let mut by_path = Vec::new();
+    for (i, issue) in all.iter().enumerate() {
+        for group in &issue.paths {
+            let scope = issue.scope(group);
+            let all_real = Rc::ptr_eq(&group.all, &group.real);
+            for path in &group.all.topmost {
+                by_path.push((scope, path.as_path(), i, all_real));
+            }
+            if real_only && !all_real {
+                for path in &group.real.topmost {
+                    by_path.push((scope, path.as_path(), i, true));
+                }
+            }
+        }
+    }
+    by_path.sort_unstable();
+    let mut shared = HashSet::new();
+    let mut above = Vec::new();
+    for (scope, path, i, real) in by_path {
+        while above
+            .last()
+            .is_some_and(|&(other, parent, _, _): &(_, &Path, usize, bool)| {
+                other != scope || !path.starts_with(parent)
+            })
+        {
+            above.pop();
+        }
+        for &(_, _, j, other_real) in &above {
+            if i != j && (!real_only || real || other_real) {
+                shared.insert((i, j));
+                shared.insert((j, i));
+            }
+        }
+        above.push((scope, path, i, real));
+    }
+    shared
 }
 
-/// The issues that someone works on now and that touch some of the same files as one
-/// of these, by their numbers. Nobody has to work on these.
+pub(crate) fn same_files_now(
+    conn: &Connection,
+    crew: Option<i64>,
+) -> Result<HashMap<i64, Vec<String>>, CoreError> {
+    let mut all = at_work(conn, &[])?;
+    if let Some(id) = crew {
+        // A common repository is not permission to name the other team's issues.
+        let mut visible = HashMap::new();
+        for issue in &all {
+            if let std::collections::hash_map::Entry::Vacant(entry) = visible.entry(issue.team) {
+                entry.insert(crate::access::can_see_team(
+                    conn,
+                    crate::Actor::Crew(id),
+                    issue.team,
+                )?);
+            }
+        }
+        all.retain(|issue| visible[&issue.team]);
+    }
+    let shared = shared_pairs(&all, false);
+    let mut result = HashMap::new();
+    for (i, one) in all.iter().enumerate() {
+        let others = all
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| shared.contains(&(i, *j)))
+            .map(|(_, o)| o.name.clone())
+            .collect();
+        result.insert(one.issue, others);
+    }
+    Ok(result)
+}
+
 pub(crate) fn with_the_same_files(
     conn: &Connection,
     issues: &[i64],
@@ -95,22 +318,48 @@ pub(crate) fn with_the_same_files(
     if issues.is_empty() {
         return Ok(Vec::new());
     }
-    let at_work = at_work(conn)?;
-    let mut statement = conn.prepare(
-        "SELECT id, team_id, touches FROM issues WHERE id IN (SELECT value FROM json_each(?1))",
-    )?;
-    let mut rows = statement.query([serde_json::to_string(issues)?])?;
-    let mut found = Vec::new();
-    while let Some(row) = rows.next()? {
-        let (issue, team): (i64, i64) = (row.get(0)?, row.get(1)?);
-        let touches = Touched::read(&row.get::<_, String>(2)?)?;
-        let others = at_work
-            .iter()
-            .filter(|other| other.team == team && other.issue != issue)
-            .filter(|other| touches.meets(&other.touches));
-        found.extend(others.map(|other| other.issue));
+    let all = at_work(conn, issues)?;
+    Ok(all
+        .iter()
+        .filter(|one| {
+            one.active
+                && all
+                    .iter()
+                    .any(|mine| issues.contains(&mine.issue) && mine.meets(one))
+        })
+        .map(|one| one.issue)
+        .collect())
+}
+
+/// Only a newly shared GitHub path needs an extra notice. A claim already
+/// returns the overlap to its caller, so it only wakes the other side.
+pub(crate) fn warn(conn: &Connection, changed: &[i64], also_mine: bool) -> Result<(), CoreError> {
+    if changed.is_empty() || !conn.prepare_cached(
+        "SELECT 1 FROM pull_requests WHERE state IN ('open','draft') AND changed_files IS NOT NULL AND counts_here
+            AND EXISTS(SELECT 1 FROM claims WHERE ended_at IS NULL AND kind='work')")?.exists([])? {
+        return Ok(());
     }
-    Ok(found)
+    let all = at_work(conn, &[])?;
+    let mut affected = HashSet::new();
+    let changed: HashSet<_> = changed.iter().copied().collect();
+    for (i, j) in shared_pairs(&all, true) {
+        if changed.contains(&all[i].issue) {
+            affected.insert(all[j].issue);
+            if also_mine {
+                affected.insert(all[i].issue);
+            }
+        }
+    }
+    if !affected.is_empty() {
+        conn.execute(
+            "UPDATE claims SET overlap_pending=(SELECT max(id) FROM events)
+            WHERE ended_at IS NULL AND kind='work' AND issue_id IN (SELECT value FROM json_each(?1))
+              AND NOT EXISTS(SELECT 1 FROM events WHERE id=claims.overlap_pending AND issue_id=claims.issue_id
+                AND kind IN ('issue.wait_pull','issue.release_pull'))",
+            [serde_json::to_string(&affected)?],
+        )?;
+    }
+    Ok(())
 }
 
 /// The files that an issue touches, ready to be compared with another's. Two lists
@@ -123,13 +372,17 @@ struct Touched {
 }
 
 impl Touched {
-    /// From the list as it is stored.
-    fn read(stored: &str) -> Result<Touched, CoreError> {
-        Ok(Touched::of(&serde_json::from_str::<Vec<String>>(stored)?))
-    }
-
     fn of(paths: &[String]) -> Touched {
-        let mut all: Vec<PathBuf> = paths.iter().map(|path| plain(Path::new(path))).collect();
+        let mut all: Vec<PathBuf> = paths
+            .iter()
+            .map(|path| plain(Path::new(path)))
+            .filter(|path| {
+                !matches!(
+                    path.file_name().and_then(|name| name.to_str()),
+                    Some("Cargo.lock" | "package-lock.json")
+                )
+            })
+            .collect();
         all.sort();
         all.dedup();
         let mut topmost: Vec<PathBuf> = Vec::new();

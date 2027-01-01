@@ -150,7 +150,7 @@ test('find unchanged code, recover a draft, join another write and resolve a con
 })
 
 test('undo keeps incoming lines, and a removed file leaves a draft to copy', async ({ nonlinear, openWindow }) => {
-  const { id, save, cwd } = await worktree(nonlinear)
+  const { id, save, cwd, git } = await worktree(nonlinear)
   save('notes.txt', 'top\nmiddle\nbottom\n')
   const page = await openWindow({ path: `/issue/${id}?view=code`, causes: [/^error: Failed to load resource: .* 400 /, /^failed: \/v1\/(changes|call)$/] })
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -164,6 +164,19 @@ test('undo keeps incoming lines, and a removed file leaves a draft to copy', asy
   await expect(editor).toContainText('added')
   await page.keyboard.type('kept ')
   await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+  // A merge can arrive while the draft is open, with no change on disk.
+  const commit = git(cwd, 'rev-parse', 'HEAD').toString().trim()
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { view?: { id: string } } }
+    if (op.view?.id !== id) return route.fallback()
+    const response = await route.fetch()
+    const answer = await response.json() as { ok: { pulls: unknown[] } }
+    answer.ok.pulls.push({ number: 7, repo: 'a/b', branch: 'work', state: 'merged', from_outside: false, work: { commit } })
+    await route.fulfill({ response, json: answer })
+  })
+  await nonlinear.call({ comment: { id, body: 'Merged.' } })
+  await expect(page.getByText(/Pull request 7 was merged/)).toBeVisible()
+  await expect(editor).toContainText('kept ')
   renameSync(join(cwd, 'notes.txt'), join(cwd, 'moved.txt'))
   await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible()
   await expect(editor).toContainText('kept ')

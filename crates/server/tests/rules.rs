@@ -504,6 +504,9 @@ fn only_these_files_start_programs() {
         [
             // `non` itself once more, which waits for the server.
             "crates/non/src/follow.rs",
+            // Only the agent’s explicit start, pr and merge commands use git or gh.
+            "crates/non/src/git.rs",
+            "crates/non/src/github.rs",
             // The program that somebody asks `non run` to start.
             "crates/non/src/run.rs",
             // The checked search archive, its local server and the PDF reader
@@ -516,7 +519,7 @@ fn only_these_files_start_programs() {
             PROGRAMS,
             ACCOUNTS,
             PIPE,
-            // `Asked::start` starts Splash for the owner's own models.
+            // `Asked::start` starts Splash or sandboxed llama-server. vm_stat reports free memory.
             "crates/server/src/talk/run.rs",
             // Splash gives its version through `ask`.
             "crates/server/src/talk/splash.rs",

@@ -88,6 +88,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::Activity => format!("{who} updated an issue"),
         InboxKind::InView => "Issues added to a saved view".into(),
         InboxKind::UpdateDrafted => format!("{who} drafted a project update"),
+        InboxKind::VoteEnded => "Voting ended. Open the issue to review the results.".into(),
         InboxKind::Triage => "New in Triage".into(),
         InboxKind::PullMerged => "A pull request was merged".into(),
         // Never told: this version has no words for it.
@@ -128,6 +129,7 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::Activity
         | InboxKind::InView
         | InboxKind::UpdateDrafted
+        | InboxKind::VoteEnded
         | InboxKind::Triage
         | InboxKind::PullMerged
         | InboxKind::NamedYou

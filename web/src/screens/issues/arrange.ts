@@ -28,6 +28,7 @@ export type GroupOf =
   | { by: 'status'; kind: string; name: string | null; statuses: number[] }
   | { by: 'who'; crew: string | null }
   | { by: 'cycle'; cycle: number | null }
+  | { by: 'estimate'; size: number | null }
   | { by: 'project'; project: number | null }
   | { by: 'priority'; level: number }
   | { by: 'labels'; label: number | null }
@@ -122,6 +123,7 @@ export function valuesOf(row: IssueRow, by: Condition['by'], today: string): Exc
     case 'type': return all(row.type)
     case 'area': return all(row.area)
     case 'cycle': return all(row.cycle ?? null)
+    case 'estimate': return all(row.estimate ?? null)
     case 'project': return all(row.project)
     case 'milestone': return all(row.milestone ?? null)
   }
@@ -266,6 +268,7 @@ function groupsBy(
         rank: cycle == null ? [LAST] : [team, numbers.get(cycle) ?? cycle, cycle],
       })
     }
+    case 'estimate': return ({ estimate: size = null }) => place({ by, size }, size)
     case 'project': {
       const names = new Map(projects.map(({ id, name }) => [id, name]))
       return ({ project }) => place({ by, project }, project, project === null ? null : names.get(project))
@@ -295,6 +298,8 @@ function inOrder(sortBy: View['sortBy'], statusRank: (row: IssueRow) => Rank): C
   const first: Record<View['sortBy'], Compare> = {
     hand: byHand,
     cycle: (one, other) => (one.cycle ?? Number.MAX_SAFE_INTEGER) - (other.cycle ?? Number.MAX_SAFE_INTEGER),
+    // The biggest first: that is what to look at.
+    estimate: (one, other) => (other.estimate ?? -1) - (one.estimate ?? -1),
     in_status: (one, other) => one.status_since - other.status_since,
     priority: (one, other) => urgency(one.priority) - urgency(other.priority),
     updated: (one, other) => other.updated_at - one.updated_at,

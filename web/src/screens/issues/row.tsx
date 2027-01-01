@@ -17,7 +17,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { SnoozedUntil, type Snoozing } from '../yours/snoozed-row.tsx'
 import { toFlagged } from './edits.ts'
 import { Size } from '../estimates/size-mark.tsx'
-import type { Estimates } from '../planning/made-of.ts'
+import { scaleOf } from '../estimates/scale.ts'
 import { ordinal } from '../planning/words.ts'
 import { flagsOf } from './flags.ts'
 import { marksIn } from './search.ts'
@@ -36,8 +36,6 @@ export interface RowsLook {
   /** How often an issue has moved on from one cycle to the next, by its ID. From the third time on
       its row says so. */
   movedOn?: ReadonlyMap<string, number> | undefined
-  /** How big the issues are, by their IDs, and how the team writes it. Without it nothing says so. */
-  estimates?: { of: ReadonlyMap<string, number>; as: Estimates } | undefined
   /** What was searched for inside the view. It is marked in the titles. */
   words?: string | undefined
   /** Opens what an agent is working on. Without it a portrait is only a picture. */
@@ -85,8 +83,8 @@ function More({ id, onMore }: { id: string; onMore: (button: Element) => void })
 
 /** One issue in a list. */
 export function RowInside({ row, isChosen }: InsideProps) {
-  const { show, onMore, known, showsProject, snoozing, estimates, off } = use(Look)
-  const size = estimates?.of.get(row.id)
+  const { show, onMore, known, showsProject, snoozing, off } = use(Look)
+  const scale = scaleOf(known, row.team)
   const project = known.projects.find(({ id }) => id === row.project)
   const snoozed = snoozing?.of.get(row.id)
   return (
@@ -101,7 +99,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
       <span className="issue-row-facts">
         <Facts row={row} tinted={isChosen} />
         <Flags row={row} isTinted={isChosen} isRow />
-        {estimates && size !== undefined && <Size value={size} estimates={estimates.as} />}
+        {scale && row.estimate != null && <Size value={row.estimate} estimates={scale} />}
       </span>
       {snoozed && snoozing && <SnoozedUntil id={row.id} snoozed={snoozed} snoozing={snoozing} off={off} />}
       {!snoozed && showsProject && (
@@ -147,7 +145,7 @@ export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: 
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments),
     pulls[0] ? [pulls[0].number, pulls_in_all, pulls[0].state, pulls[0].status?.verdict, pulls[0].status?.total, pulls[0].status?.reasons] : null, outside, flags,
-    movedWords(movedOn?.get(row.id)), shown('owner', row.owners), asleep?.get(row.id),
+    movedWords(movedOn?.get(row.id)), shown('owner', row.owners), asleep?.get(row.id), scaleOf(known, row.team) && row.estimate,
   ])
 }
 
@@ -161,7 +159,9 @@ export function CardInside({ row, isChosen }: InsideProps) {
   const { show, isChoosing, onMore, known, showsProject, snoozing, off } = use(Look)
   const snoozed = snoozing?.of.get(row.id)
   const project = showsProject ? known.projects.find(({ id }) => id === row.project) : undefined
-  const details = show.includes('number') || show.includes('priority') || show.includes('in_status')
+  const scale = scaleOf(known, row.team)
+  const size = scale && row.estimate != null ? <Size value={row.estimate} estimates={scale} /> : null
+  const details = show.includes('number') || show.includes('priority') || show.includes('in_status') || size !== null
   const title = <span className="issue-card-title"><TitleOf row={row} lines={3} /></span>
   return (
     <>
@@ -174,6 +174,7 @@ export function CardInside({ row, isChosen }: InsideProps) {
               {show.includes('in_status') && <Waited row={row} />}
             </span>
           ) : title}
+          {size}
           {show.includes('priority') && <PriorityMark level={row.priority} />}
           {onMore && <More id={row.id} onMore={onMore} />}
         </span>

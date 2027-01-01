@@ -718,6 +718,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Wait { .. }
+            | Op::Votes { .. }
+            | Op::Vote { .. }
             | Op::Canvas { .. }
             | Op::CanvasList(_)
             | Op::CanvasNew(_)
@@ -767,6 +769,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Projects
             | Op::ProjectPlan { .. }
             | Op::DraftUpdate { .. }
+            | Op::Repo { .. }
+            | Op::ToMerge { .. }
+            | Op::Started { .. }
             | Op::Mine
             | Op::View { .. }
             | Op::Links { .. }
@@ -843,6 +848,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EndClaim { .. }
                 | OwnerOp::MarkDone { .. }
                 | OwnerOp::Pause { .. }
+                | OwnerOp::WorkRepo { .. }
+                | OwnerOp::WorkFolder { .. }
+                | OwnerOp::MayMerge { .. }
+                | OwnerOp::LinkPull { .. }
+                | OwnerOp::GoesFirst { .. }
+                | OwnerOp::MergeRules { .. }
+                | OwnerOp::TrustAuthor { .. }
                 | OwnerOp::GoOn { .. }
                 | OwnerOp::UndoSince { .. }
                 | OwnerOp::Undo { .. }
@@ -868,6 +880,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::AddFont { .. }
                 | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
+                | OwnerOp::AskForVote { .. }
+                | OwnerOp::EndVote { .. }
+                | OwnerOp::SettleVote { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
@@ -984,6 +999,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::GitWork { .. }
+                | WindowOp::WhereItWouldStart { .. }
+                | WindowOp::SharedWork { .. }
+                | WindowOp::ShowFolder { .. }
+                | WindowOp::Worktrees
                 | WindowOp::Fit { .. }
                 | WindowOp::CodeFolders { .. }
                 | WindowOp::CodeLook { .. }
@@ -1046,7 +1066,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     // in `talk_splash.rs` see that no other call starts one.
                     ChatOp::MacStart { .. } => "starts a model",
                     // Asks a program for its version, and how it is doing.
-                    ChatOp::MacEngines | ChatOp::MacModels => "asks a model's program",
+                    ChatOp::MacEngines
+                    | ChatOp::MacModels
+                    | ChatOp::MacDiscover { .. }
+                    | ChatOp::MacUnload { .. } => "asks a model's program",
                     ChatOp::List(_)
                     | ChatOp::Open { .. }
                     | ChatOp::Stop { .. }
@@ -1055,6 +1078,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
                     | ChatOp::WhoWorks
+                    | ChatOp::MacDismiss { .. }
+                    | ChatOp::MacRefresh
+                    | ChatOp::MacLlama
                     | ChatOp::MacPick { .. }
                     | ChatOp::MacAdd { .. }
                     | ChatOp::MacChange { .. }

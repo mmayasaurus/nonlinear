@@ -4,7 +4,7 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
     databaseId
     nameWithOwner
     isPrivate
-    defaultBranchRef { name }
+    defaultBranchRef { name target { oid } }
     open: pullRequests(first: 30, after: $open, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -22,28 +22,13 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
           nodes { isResolved isOutdated path line }
         }
         comments(last: 1) { totalCount nodes { updatedAt } }
-        commits(last: 1) {
-          nodes {
-            commit {
-              oid
-              statusCheckRollup {
-                contexts(first: 100) {
-                  totalCount
-                  nodes {
-                    __typename
-                    ... on CheckRun { name status conclusion startedAt completedAt }
-                    ... on StatusContext { context state }
-                  }
-                }
-              }
-            }
-          }
-        }
+        baseRefOid
+        files(first: 100) { totalCount nodes { path changeType } }
       }
     }
     closed: pullRequests(first: 20, after: $closed, states: [CLOSED, MERGED], orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { ...Pull }
+      nodes { ...Pull mergeCommit { oid parents(first: 2) { totalCount nodes { oid } } } }
     }
   }
 }
@@ -64,5 +49,23 @@ fragment Pull on PullRequest {
   stack { baseRefName }
   isCrossRepository
   headRepository { nameWithOwner }
-  author { __typename }
+  author { __typename login ... on User { id } ... on Bot { id } }
+  viewerDidAuthor
+  commits(last: 1) {
+    nodes {
+      commit {
+        oid
+        statusCheckRollup {
+          contexts(first: 100) {
+            totalCount
+            nodes {
+              __typename
+              ... on CheckRun { name status conclusion startedAt completedAt }
+              ... on StatusContext { context state }
+            }
+          }
+        }
+      }
+    }
+  }
 }

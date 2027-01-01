@@ -3,6 +3,8 @@
 
 mod asked;
 mod automation;
+mod estimates;
+pub use estimates::*;
 mod planning;
 pub use planning::*;
 mod call;
@@ -19,6 +21,8 @@ mod hooks;
 mod house_rules;
 mod inbox;
 mod looks;
+mod merge;
+pub use merge::*;
 mod notes;
 mod offers;
 mod own_models;
@@ -32,6 +36,7 @@ mod process;
 mod programs;
 mod project_plan;
 pub use project_plan::*;
+pub mod pull_facts;
 mod pulls;
 mod quote;
 mod reads;
@@ -62,7 +67,9 @@ mod views;
 mod walk;
 mod window;
 mod words;
+mod worktrees;
 pub use tools_seen::*;
+pub use worktrees::*;
 mod skills;
 pub use skills::WhenGiven;
 mod yours;
@@ -113,8 +120,8 @@ pub use looks::{
 pub use notes::*;
 pub use offers::*;
 pub use own_models::{
-    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
-    MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
+    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacCatalog, MacChange,
+    MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
 pub use pages::*;
@@ -136,7 +143,7 @@ pub use rows::{
     UndoReason, WhoChecks, WhoChecksLine,
 };
 pub use running::*;
-pub use seen::number_of;
+pub use seen::{number_of, text_mark};
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
     FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile,

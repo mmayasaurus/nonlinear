@@ -17,6 +17,7 @@ import { FactInFull } from '../find/fact.tsx'
 import { aboutFile, alreadyShown, keyOf, kindOf, hitIcons, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
 import { isFact, leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
+import { scaleOf } from '../estimates/scale.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
 import { useNewIssues } from '../new/live.tsx'
@@ -183,7 +184,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const baseIts = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, hasEstimate: scaleOf(basics, rows[0]?.team) !== undefined, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
   ]
   const quoteCommand: Command | undefined =
     quote && offToWrite(off) === undefined

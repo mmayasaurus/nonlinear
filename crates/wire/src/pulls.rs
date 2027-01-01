@@ -86,6 +86,9 @@ pub struct PullMark {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct PullView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub work: Option<PullWork>,
     pub repo: String,
     pub number: u32,
     pub state: PullState,
@@ -269,7 +272,22 @@ impl PullView {
         let Some(status) = &self.status else {
             return unknown.into();
         };
-        status.standing(now, self.details.as_ref())
+        let mut says = status.standing(now, self.details.as_ref());
+        if let Some(work) = &self.work
+            && work.counts
+            && work.into_default
+            && matches!(work.kind, PullKind::Part | PullKind::Finishes)
+            && !self.from_outside
+            && status.verdict == PullVerdict::Clean
+            && (status.looked_at..=status.valid_until).contains(&now)
+        {
+            if work.waiting {
+                says.push_str(" Wait for the blocking pull request to merge.");
+            } else {
+                says.push_str(&work.who.next_step(self.number, work.approved));
+            }
+        }
+        says
     }
 }
 
@@ -292,6 +310,12 @@ impl PullStatus {
             _ => status.reasons.join(". "),
         };
         text.push_str(&format!(". {ago}."));
+        if let Some(count) = details.and_then(|d| d.other_comments).filter(|n| *n > 0) {
+            let noun = if count == 1 { "comment" } else { "comments" };
+            text.push_str(&format!(
+                " Nonlinear can’t judge the {count} other {noun}. Read them on GitHub."
+            ));
+        }
         if status.verdict != PullVerdict::Unknown
             && let Some(details) = details
         {
@@ -310,4 +334,186 @@ impl PullStatus {
         }
         text
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MergeWho {
+    Agent,
+    AfterYes,
+    Owner,
+}
+
+impl MergeWho {
+    pub fn next_step(self, number: u32, approved: bool) -> String {
+        match self {
+            Self::Owner => " The owner merges it.".into(),
+            Self::AfterYes if !approved => {
+                " Waiting for the owner’s approval of this commit.".into()
+            }
+            _ => format!(" To merge it, run `non merge {number}`."),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MergeHow {
+    Merge,
+    Squash,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MergeRules {
+    pub who: MergeWho,
+    pub how: MergeHow,
+    pub no_checks: bool,
+    pub on_pull: OnPull,
+    /// None means keep looking until GitHub has a result.
+    pub wait_hours: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct OnPull {
+    pub draft: OpenMove,
+    pub open: OpenMove,
+    pub merged: MergedMove,
+}
+
+impl Default for OnPull {
+    fn default() -> Self {
+        Self {
+            draft: OpenMove::Leave,
+            open: OpenMove::Review,
+            merged: MergedMove::Done,
+        }
+    }
+}
+
+/// An unmerged PR can move work along, never settle it or end a claim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum OpenMove {
+    Leave,
+    Progress,
+    Review,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MergedMove {
+    Leave,
+    NeedsCheck,
+    /// Only after the checks and all the proof required by the issue.
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullWork {
+    // The owner returns this mark of the exact merge shown in the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub target: Option<String>,
+    /// When the current claimant acknowledged this verdict in this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub told_at: Option<Ms>,
+    pub into_default: bool,
+    pub default_branch: String,
+    pub waiting: bool,
+    pub id: i64,
+    pub commit: String,
+    pub approved: bool,
+    pub kind: PullKind,
+    pub trusted: bool,
+    pub who: MergeWho,
+    pub author_id: Option<String>,
+    pub login: Option<String>,
+    pub viewer: bool,
+    pub counts: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WorkRepo {
+    pub name: String,
+    pub public_title: bool,
+    pub folders: Vec<String>,
+    pub trust_push: bool,
+    pub remove_branch: bool,
+    pub trusted: Vec<TrustedAuthor>,
+    pub suggestions: Vec<String>,
+    pub quiet_hours: Option<u32>,
+    pub disposable: Vec<String>,
+    pub lock_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct GitPage {
+    pub issue: String,
+    // A pull and the mark of its links when opening the approval question.
+    pub preview: Option<(i64, String)>,
+    pub search: String,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullChoice {
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct GitWork {
+    pub rules: MergeRules,
+    pub repos: Vec<WorkRepo>,
+    pub pulls: Vec<PullChoice>,
+    pub links: Vec<(i64, String, PullKind)>,
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct StartPlace {
+    pub branch: String,
+    pub folder: String,
+    pub private: bool,
+    pub started: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TrustedAuthor {
+    pub author_id: String,
+    pub login: String,
+}
+
+/// An overlap the owner can settle. A changed path comes from GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SharedWork {
+    pub issue: String,
+    pub repo: String,
+    pub files: Vec<SharedPath>,
+    pub waiting_for: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SharedPath {
+    pub path: String,
+    pub here: bool,
+    pub there: bool,
 }

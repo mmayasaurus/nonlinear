@@ -14,23 +14,24 @@ use axum::body::Body;
 use axum::http::Method;
 use common::window_ops::places;
 use common::{Agent, Server, request};
+use nonlinear_core::Clock;
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AccountLimits, AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached,
     AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
     ChangedSince, Changes, ClaimReply, Cloud, ColorName, CommentView, CopyKind, CourseWhich,
-    CrewMember, DraftView, Edit, Emptied, Field, Filed, FontJob, FontRef, GO_BACK_PAGE, GhState,
-    GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
-    HowMany, InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView, Joining,
-    KeptCopies, ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me, MilestoneForm,
-    MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
-    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome,
-    OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectCourse, ProjectHealth, ProjectLine,
-    ProjectPlan, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight, Rows,
-    RowsPage, RunsOn, Saved, SavedMilestone, SecondPlace, SessionFolder, ShownInTrash, Sides, Sign,
-    SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone,
-    Waiting, What, WhichAccount, WindowOp, WorkStats,
+    CrewMember, DraftView, Edit, Emptied, EndedVote, Field, Filed, FontJob, FontRef, GO_BACK_PAGE,
+    GhState, GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes,
+    HookPlace, HowMany, InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView,
+    Joining, KeptCopies, ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me,
+    MilestoneForm, MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile,
+    NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op,
+    Outcome, OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectCourse, ProjectHealth,
+    ProjectLine, ProjectPlan, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight,
+    Rows, RowsPage, RunsOn, Saved, SavedMilestone, SecondPlace, SessionFolder, ShownInTrash, Sides,
+    Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind,
+    Undone, VoteResult, VoteTaken, VotesPage, Waiting, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -69,6 +70,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::SignOff
         | Op::Heard { .. }
         | Op::LeftOut { .. } => who_and_where,
+        Op::Repo { .. } | Op::ToMerge { .. } | Op::Started { .. } => what_is_linked_to_github,
         Op::RunsOn => which_account_and_which_hooks,
         Op::AskPause { .. } | Op::Next { .. } => what_is_next,
         Op::List(_)
@@ -111,6 +113,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
         }
+        Op::Votes { .. } | Op::Vote { .. } => how_big_an_issue_is,
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
         Op::Runs(_) => a_task_is_private_and_a_late_start_cant_bring_it_back,
@@ -141,6 +144,13 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
             | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
+            OwnerOp::WorkRepo { .. }
+            | OwnerOp::WorkFolder { .. }
+            | OwnerOp::MayMerge { .. }
+            | OwnerOp::LinkPull { .. }
+            | OwnerOp::GoesFirst { .. }
+            | OwnerOp::MergeRules { .. }
+            | OwnerOp::TrustAuthor { .. } => what_is_linked_to_github,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::Pause { .. } | OwnerOp::GoOn { .. } | OwnerOp::SetWaitsForMe { .. } => {
@@ -158,6 +168,9 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
+            OwnerOp::AskForVote { .. } | OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => {
+                how_big_an_issue_is
+            }
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
             OwnerOp::SaveHouseRule { .. } => what_agents_have_to_follow,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
@@ -268,7 +281,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
-            WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
+            WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
             WindowOp::Fit { .. }
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
@@ -425,6 +438,7 @@ fn plain(title: &str) -> NewIssue {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -584,6 +598,7 @@ async fn a_new_issue() {
         priority: 2,
         project: Some(7),
         cycle: None,
+        estimate: None,
         milestone: None,
         parent: Some(parent.clone()),
         labels: vec!["One".into(), "Group › Two".into()],
@@ -744,6 +759,78 @@ async fn a_new_issue() {
     };
     let _: Vec<i64> = ask(&s, &reviewer, review).await;
     assert_eq!(view(&s, &finding.id).await.status_kind, "todo");
+}
+
+#[tokio::test]
+async fn how_big_an_issue_is() {
+    let s = Server::new();
+    let owner = s.owner();
+    let id = create(&s, plain("one")).await;
+    let scale = |scale: &str| json!({ "scale": scale });
+    let change = json!({ "field": "estimates", "from": scale("off"), "to": scale("fibonacci") });
+    let edit = json!({ "edit": [{ "what": { "team": "TST" }, "changes": [change] }] });
+    s.call(&owner, edit).await.ok();
+    let agent = s.agent("agent-a").await;
+    let until = s.clock.now() + 60_000;
+    let who = vec!["agent-a".into()];
+    let op = OwnerOp::AskForVote {
+        ids: vec![id.clone()],
+        who,
+        until: Some(until),
+    };
+    let votes: Vec<i64> = ask(&s, &owner, Op::Owner(op)).await;
+
+    let all: VotesPage = ask(
+        &s,
+        &agent,
+        Op::Votes {
+            id: None,
+            rounds: None,
+            after: None,
+        },
+    )
+    .await;
+    assert_eq!((all.total, all.next), (1, None));
+    let running = all.issues[0].running.as_ref().unwrap();
+    assert_eq!((running.id, running.until), (votes[0], Some(until)));
+    let op = Op::Vote {
+        id: id.clone(),
+        size: Some(5.0),
+        why: "Two places".into(),
+    };
+    let taken: VoteTaken = ask(&s, &agent, op).await;
+    assert_eq!((taken.voted, taken.of, taken.ended), (1, 1, false));
+
+    s.call(
+        &owner,
+        json!({ "owner": { "end_vote": { "vote": votes[0] } } }),
+    )
+    .await
+    .ok();
+    let now = async || -> EndedVote {
+        let mut all: VotesPage = ask(
+            &s,
+            &owner,
+            Op::Votes {
+                id: Some(id.clone()),
+                rounds: Some(1),
+                after: None,
+            },
+        )
+        .await;
+        all.issues.remove(0).ended.remove(0)
+    };
+    let over = now().await;
+    let VoteResult::AllSay { size, said } = &over.result else {
+        panic!("{over:?}");
+    };
+    assert_eq!(
+        (*size, said[0].why.as_str(), over.settled),
+        (5.0, "Two places", false)
+    );
+    let op = json!({ "owner": { "settle_vote": { "vote": votes[0] } } });
+    assert_eq!(s.call(&owner, op).await.ok().as_array().unwrap().len(), 1);
+    assert!(now().await.settled);
 }
 
 #[tokio::test]
@@ -1885,6 +1972,8 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        overlaps: Vec::new(),
+        votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
@@ -4347,6 +4436,47 @@ async fn what_is_linked_to_github() {
     assert_eq!(names, ["a/b", "b/a"]);
     let choices: Vec<RepoChoice> = ask(&s, &window, Op::Window(WindowOp::ReposToChoose)).await;
     assert_eq!(choices, []);
+    let trees: Vec<nonlinear_wire::Worktree> =
+        ask(&s, &window, Op::Window(WindowOp::Worktrees)).await;
+    assert!(trees.is_empty());
+    let work: nonlinear_wire::GitWork = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::GitWork {
+            team: "TST".into(),
+            page: None,
+        }),
+    )
+    .await;
+    assert!(work.repos.is_empty());
+    let id = create(&s, plain("An issue")).await;
+    let conflicts: Vec<nonlinear_wire::SharedWork> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::SharedWork { issue: id.clone() }),
+    )
+    .await;
+    assert!(conflicts.is_empty());
+    let place: Option<nonlinear_wire::StartPlace> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::WhereItWouldStart { issue: id }),
+    )
+    .await;
+    assert_eq!(place, None);
+    let mut rules = work.rules.clone();
+    rules.who = nonlinear_wire::MergeWho::AfterYes;
+    let events: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::MergeRules {
+            team: "TST".into(),
+            from: work.rules,
+            rules,
+        }),
+    )
+    .await;
+    assert_eq!(events.len(), 1);
 }
 
 /// What is in these is tried in `tests/counting.rs`.

@@ -882,8 +882,8 @@ impl Destination {
     }
 }
 
-/// The owner already saw the likely duplicates. Only titles and their original
-/// sentences come from the notes, with no files, labels, parents or paths.
+/// The owner already saw the likely duplicates. The proposal supplies titles, original
+/// sentences and optional estimates, with no files, labels, parents or paths.
 pub(crate) fn from_notes(tx: &Tx, issues: &[NewIssue]) -> Result<Vec<String>, CoreError> {
     changed_at_once(issues.len())?;
     let under = vec![None; issues.len()];
@@ -1170,6 +1170,9 @@ fn from_the_start(
     }
     if let Some(milestone) = new.milestone {
         change(Field::Milestone, Value::Null, json!(milestone));
+    }
+    if let Some(size) = new.estimate {
+        change(Field::Estimate, Value::Null, json!(size));
     }
     if let Some(day) = &new.starts_on {
         change(Field::StartsOn, Value::Null, json!(day));

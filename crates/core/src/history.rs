@@ -12,7 +12,7 @@ use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::{Kind, changed_by, field_of};
 use crate::emptying::removed_words;
 use crate::error::given_back;
-use crate::history_fields::{comment_is_outside, field_words};
+use crate::history_fields::{comment_is_outside, field_words, people};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
@@ -856,6 +856,47 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "repo.default_branch" => {
+            let branch = text("branch");
+            let outside = branch.is_some();
+            return Ok((branch, outside));
+        }
+        "team.merging" => Some("Changed who may merge and how".into()),
+        "repo.work" => Some("Changed repository settings".into()),
+        "repo.approve" | "repo.merge_approval" => Some(
+            if side["value"] == true {
+                "Approved this commit for merging"
+            } else {
+                "No approval for this commit"
+            }
+            .into(),
+        ),
+        "repo.trust" => Some(
+            if side["value"].is_null() {
+                "Author isn’t on the trusted list"
+            } else {
+                "Author is on the trusted list"
+            }
+            .into(),
+        ),
+        "repo.folder" => Some(
+            if side["value"] == true {
+                "Added a working copy"
+            } else {
+                "Took a working copy off the list"
+            }
+            .into(),
+        ),
+        "claim.started" if !side.is_null() => Some("Started work in a separate folder".into()),
+        "pull.link" => Some(
+            match side["value"][0].as_str() {
+                Some("finishes") => "This pull request finishes the issue",
+                Some("part") => "This pull request does part of the work",
+                Some("related") => "This pull request is related",
+                _ => "No link to the pull request",
+            }
+            .into(),
+        ),
         "owner.tools" => Some(
             match side["same"].as_bool() {
                 Some(true) => "Same tool",
@@ -867,7 +908,9 @@ fn words(
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
-        "issue.relate" | "issue.unrelate" => relation(side, false),
+        "issue.relate" | "issue.unrelate" | "issue.wait_pull" | "issue.release_pull" => {
+            relation(side, false)
+        }
         "issue.team" => text("issue"),
         "owner.sidebar" => side["layout"]["hidden"]
             .as_array()
@@ -943,7 +986,28 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "code.heard" | "crew.key" => crew()?,
+        | "vote.told" | "code.heard" | "crew.key" => crew()?,
+        // Who was asked and who has voted, never what anybody said.
+        "vote.ask" => people(conn, &side["asked"])?,
+        "vote.say" => side["again"].as_bool().map(|again| {
+            if again {
+                "Changed vote"
+            } else {
+                "Response to the vote"
+            }
+            .to_owned()
+        }),
+        "vote.end" => number("voted")
+            .zip(number("of"))
+            .map(|(n, of)| format!("{n} of {of} responded")),
+        "vote.settle" => side["settled"].as_bool().map(|settled| {
+            if settled {
+                "Estimate unchanged"
+            } else {
+                "Awaiting your decision"
+            }
+            .to_owned()
+        }),
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(

@@ -325,6 +325,13 @@ pub(crate) fn matching_in(
                 Some("type") => json!(row.kind),
                 Some("owner") => json!(row.owners),
                 Some("cycle") => json!(row.cycle),
+                // JSON tells 5 from 5.0, and a view has whichever the window wrote.
+                Some("estimate") => {
+                    if any.iter().any(|one| one.as_f64() == row.estimate) != condition["is"] {
+                        continue 'rows;
+                    }
+                    continue;
+                }
                 Some("project") => json!(row.project),
                 Some("milestone") => json!(row.milestone),
                 Some("who") => json!(row.claim.as_ref().map(|c| &c.crew)),

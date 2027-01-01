@@ -809,6 +809,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.crew.new teams",
                 "draft.crew.new account",
                 "draft.crew.new portrait",
+                "draft.crew.model 4",
                 "draft.crew.account kind",
                 "draft.crew.account name",
             ],

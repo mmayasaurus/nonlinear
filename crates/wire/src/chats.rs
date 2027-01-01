@@ -300,8 +300,8 @@ pub enum ChatOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         tuning: Option<Tuning>,
-        /// Skip the talk-only warmup while the owner chooses a folder.
-        /// This flag never grants access.
+        // Skip the talk-only warmup while the owner chooses a folder.
+        // This flag never grants access.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         for_work: Option<bool>,
@@ -334,7 +334,7 @@ pub enum ChatOp {
     Tune {
         chat: i64,
         tuning: Tuning,
-        /// `null`: they stay as they are.
+        // `null`: they stay as they are.
         instructions: Option<String>,
     },
     Model {
@@ -355,10 +355,12 @@ pub enum ChatOp {
     MacEngines,
     /// Answers `MacModels`.
     MacModels,
+    /// Forget recent model lists before the owner looks again.
+    MacRefresh,
     /// Lets the owner choose something in the Mac's own window. Answers `MacPicked`, or
     /// `null` if they didn't.
     MacPick {
-        /// For which program, by its number in `MacEngines`.
+        // For which program, by its number in `MacEngines`.
         engine: i64,
         what: crate::MacPick,
     },
@@ -376,6 +378,10 @@ pub enum ChatOp {
     },
     /// Ends one. An answer that is coming from it stops there.
     MacStop {
+        model: i64,
+    },
+    // Asks a program the owner connected to release this model after confirmation.
+    MacUnload {
         model: i64,
     },
     /// What to think about before it starts. Answers a list of `MacWarning`.
@@ -414,6 +420,26 @@ pub enum ChatOp {
     LeaveOffer {
         id: i64,
         seal: String,
+    },
+    /// Add the local launcher once, when the owner chooses it.
+    MacLlama,
+    MacDiscover {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        more: Option<(u32, usize)>,
+        kind: crate::EngineKind,
+        address: String,
+        local: bool,
+        // Ask for the local program’s key in a native password field.
+        #[serde(default)]
+        with_key: bool,
+        // For another program that has no model list.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        model: Option<String>,
+    },
+    MacDismiss {
+        picked: u32,
     },
 }
 

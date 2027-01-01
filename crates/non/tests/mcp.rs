@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 59] = [
+const TOOLS: [&str; 61] = [
     "areas",
     "ask",
     "ask_answered",
@@ -91,6 +91,8 @@ const TOOLS: [&str; 59] = [
     "unclaim",
     "update",
     "view",
+    "vote",
+    "votes",
     "wait",
     "whoami",
     "write_page",
@@ -135,6 +137,7 @@ fn it_offers_exactly_these_tools() {
         "next",
         "cycles",
         "roadmap",
+        "votes",
         "automations",
         "templates",
         "rules",
@@ -179,7 +182,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             Some("canvas_shot" | "canvas_check") => seeing += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
-                | "update",
+                | "update" | "vote" | "votes",
             ) => extra += length,
             _ => size += length,
         }
@@ -187,7 +190,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
     assert!(seeing <= 450, "{seeing}");
-    assert!(extra <= 1_400, "{extra}");
+    assert!(extra <= 1_930, "{extra}");
 }
 
 #[test]

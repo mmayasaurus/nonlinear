@@ -535,7 +535,9 @@ const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
         iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
-        iif(l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction', 'automation') AND json_valid(e.after), e.after ->> 'reason', NULL),
+        CASE WHEN json_valid(e.after) THEN CASE
+           WHEN l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction', 'automation') THEN e.after ->> 'reason'
+           WHEN l.kind='pull_merged' THEN e.after ->> 'what' END END,
         iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
         substr(c.body, 1, ?1), coalesce(c.outside, 0),
         substr(a.question, 1, ?1),
@@ -611,8 +613,15 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         InboxKind::Woke => (r.get(10)?, false),
         InboxKind::NamedYou
         | InboxKind::WentInCircles
-        | InboxKind::PullMerged
+        | InboxKind::VoteEnded
         | InboxKind::Triage => (None, false),
+        InboxKind::PullMerged => (
+            r.get::<_, Option<String>>(10)?
+                .as_deref()
+                .and_then(crate::merged::warning)
+                .map(str::to_owned),
+            false,
+        ),
     };
     let room = if matches!(kind, InboxKind::NamedYou | InboxKind::WentInCircles) {
         if let Some(issue) = r.get(3)? {

@@ -57,7 +57,7 @@ interface RowMenuProps extends RowActions {
   isDragging?: boolean
 }
 
-type Step = 'menu' | 'due_on' | 'snooze' | 'trash'
+type Step = 'menu' | 'due_on' | 'estimate' | 'snooze' | 'trash'
 
 interface Target {
   step: Step
@@ -142,7 +142,7 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
   const asksTrash = !single || first.claim !== null
   const hung = { anchor, known, off, returnTo }
   if (next === 'trash' && onTrash) return <TrashQuestion {...hung} rows={rows} isOpen onClose={onClose} onYes={() => { onTrash(ids) }} />
-  if (next === 'due_on') return <ChangeMenu {...hung} rows={rows} what={next} isOpen onOpenChange={onClose} />
+  if (next === 'due_on' || next === 'estimate') return <ChangeMenu {...hung} rows={rows} what={next} isOpen onOpenChange={onClose} />
   if (next === 'snooze' && snoozing) return (
     <SnoozeRow {...hung} row={first} snoozing={snoozing} onSnooze={(op) => { snoozing.onSnooze(id, op) }} onClose={onClose} />
   )
@@ -151,7 +151,7 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
     <IssueMenu
       id={id}
       row={{ ids, crossOffset, anchor, returnTo, onClose, snoozeKey, rows, known, caps: !!line, href: target.href,
-        onOpen: onOpen && ((one) => { onOpen(one, target.key) }), onPreview, due: () => { setNext('due_on') } }}
+        onOpen: onOpen && ((one) => { onOpen(one, target.key) }), onPreview, due: () => { setNext('due_on') }, estimate: () => { setNext('estimate') } }}
       off={off}
       history={single && around?.isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', { issue: id }) : null}
       isFlagged={toFlagged(rows, true).length === 0}

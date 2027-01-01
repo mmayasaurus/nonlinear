@@ -37,7 +37,7 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
 
 /** Shared by the page, a separate window and the project panel. */
 export function useChatTools({ page, found, does, off, saving, sendOff, projectName }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff' | 'projectName'>,
-  open: (what: 'goes_on' | 'tune') => void) {
+  open: (what: 'goes_on' | 'tune') => void, free = false) {
   const { chat, said } = page
   const review = () => { does.onWork?.(null) }
   // Steps follow the reply they belong to, even while it is still arriving.
@@ -46,7 +46,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
   // arrive and finish without losing the connection or queuing another message.
   const previous = useRef(last?.id)
   const timing = useRef<number>(undefined)
-  const [ends, setEnds] = useState<ReadonlyMap<number, number>>(() => new Map())
+  const [ends, setEnds] = useState<ReadonlyMap<number, { ended: number; free: boolean }>>(() => new Map())
   useLayoutEffect(() => {
     const arrived = previous.current !== last?.id
     previous.current = last?.id
@@ -57,9 +57,9 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
     } else if (timing.current === last.id) {
       timing.current = undefined
       const end = Date.now()
-      if (end >= last.at) queueMicrotask(() => { setEnds((before) => new Map(before).set(last.id, end)) })
+      if (end >= last.at) queueMicrotask(() => { setEnds((before) => new Map(before).set(last.id, { ended: end, free })) })
     }
-  }, [last, off, said])
+  }, [last, off, said, free])
 
   const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, said.at(-1)?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
@@ -221,7 +221,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
     day: (i: number, at: number) => <DayLine key={`day ${String(said[i]?.id ?? i)}`} at={at} before={said[i - 1]?.at} />,
     message: (id: number) => ({
       found: hitId === id,
-      ended: ends.get(id),
+      ...ends.get(id),
     }),
   }
 }

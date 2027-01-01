@@ -34,7 +34,10 @@ fn team(raw: &Pages<'_>, key: &str) {
     keep(
         raw,
         Kind::Team,
-        vec![json!({"id":key,"name":key,"key":key,"organization":{"urlKey":"test"}})],
+        vec![
+            json!({"id":key,"name":key,"key":key,"organization":{"urlKey":"test"},
+                    "issueEstimationType":"tShirt"}),
+        ],
     );
     keep(
         raw,
@@ -404,6 +407,15 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
         ),
         (Some("task"), 2, Some(2.5), Some("2027-01-01"))
     );
+    // A number of theirs that isn't a size is kept as it came.
+    assert_eq!(i.size.as_deref(), Some("2.5"));
+    assert_eq!(
+        number(
+            s,
+            "SELECT count(*) FROM teams WHERE estimates ->> 'scale' = 'shirts'"
+        ),
+        2
+    );
     assert_eq!(i.created_at, -500);
     assert_eq!(i.parent.as_deref(), Some("TST-2"));
     assert_eq!(i.status_kind, "review");
@@ -484,9 +496,23 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     assert_eq!(s.view_issue("TST-1").unwrap(), i);
     assert_eq!(s.history(Some("TST-1"), None, 20).unwrap(), history);
     first["parent"] = Value::Null;
-    keep(&raw, Kind::Issue, vec![first]);
+    // A new issue there makes the team come again. The scale that the owner chose here stays.
+    keep(&raw, Kind::Issue, vec![first, issue("TST", 90_000)]);
+    let shirts = &s.basics(CopyKind::Test).unwrap().teams;
+    let shirts = &shirts
+        .iter()
+        .find(|one| one.prefix == "TST")
+        .unwrap()
+        .estimates;
+    let edit = json!({ "what": { "team": "TST" }, "changes": [
+        { "field": "estimates", "from": shirts, "to": { "scale": "even", "split_above": 3 } }] });
+    s.edit(&owner_ctx(), &[serde_json::from_value(edit).unwrap()])
+        .unwrap();
     translate(&raw, &choices, s, &|_| {}).unwrap();
     assert!(s.view_issue("TST-1").unwrap().parent.is_none());
+    assert!(s.view_issue("TST-90000").is_ok());
+    let kept = "SELECT count(*) FROM teams WHERE estimates ->> 'scale' = 'even' AND estimates ->> 'split_above' = 3";
+    assert_eq!(number(s, kept), 1);
 }
 
 #[test]

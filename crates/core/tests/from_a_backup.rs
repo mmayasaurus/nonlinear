@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common::edits::new_project;
+use common::edits::{edit, new_project};
 use common::{DAY, new_issue, question};
 use nonlinear_core::testing::{TestClock, owner_ctx, shown};
 use nonlinear_core::{
@@ -18,6 +18,7 @@ use nonlinear_core::{
     SaidState, SeenPull, SignOn, Snapshot, Store, TrashId, TrashKind, What, WhichAccount, go_back,
     restore_into,
 };
+use nonlinear_wire::VoteResult;
 use serde_json::json;
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -736,6 +737,36 @@ fn an_expired_claim_ends_by_going_back_not_as_quiet() {
     }
 }
 
+/// Asks somebody of the crew for a vote on an issue, in a team that has a scale from here on.
+fn ask_for_vote(store: &Store, id: &str, who: &str) {
+    let (off, any) = (json!({ "scale": "off" }), json!({ "scale": "any" }));
+    // It has one already if this isn't the first vote.
+    let _ = store.edit(
+        &owner_ctx(),
+        &[edit(What::Team("TST".into()), Field::Estimates, off, any)],
+    );
+    store
+        .ask_for_vote(&owner_ctx(), &[id.to_owned()], &[who.to_owned()], None)
+        .unwrap();
+}
+
+/// Whether a vote runs on an issue, and how many gave a number in the rounds that are over.
+fn votes_on(store: &Store, id: &str) -> (bool, Vec<usize>) {
+    let votes = store
+        .votes(Actor::Owner, Some(id), None, None)
+        .unwrap()
+        .issues
+        .remove(0);
+    let said = |round: &nonlinear_wire::EndedVote| match &round.result {
+        VoteResult::TooFew { said, .. } | VoteResult::AllSay { said, .. } => said.len(),
+        VoteResult::Apart { others, .. } => others.len() + 2,
+    };
+    (
+        votes.running.is_some(),
+        votes.ended.iter().map(said).collect(),
+    )
+}
+
 /// Everything a backup can hold from another day is settled in the same way whether Nonlinear
 /// goes back through the window or the owner copies the backup database in by hand.
 #[test]
@@ -887,6 +918,17 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
         })
         .unwrap();
 
+    // Votes that run: after the backup somebody may see the numbers in them. One is on an issue
+    // in the trash, where it only rests.
+    let in_trash = issue(&p.store, "In the trash");
+    for id in [&id1, &in_trash] {
+        ask_for_vote(&p.store, id, "agent-a");
+        p.store.vote(&owner_ctx(), id, Some(5.0), "").unwrap();
+    }
+    p.store
+        .trash(&owner_ctx(), TrashKind::Issue, &in_trash)
+        .unwrap();
+
     // 6. When the attached files of that day were read, which the backup before noted.
     p.store.back_up().unwrap();
     let read_times = "SELECT count(*) FROM settings WHERE key = 'backup.read_parts'";
@@ -1014,6 +1056,13 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             0,
             "{label}: chats_were_cut_off"
         );
+        // A vote is over, with what was said in it. Nobody votes who may know the numbers.
+        store
+            .put_back(&owner_ctx(), TrashKind::Issue, &in_trash)
+            .unwrap();
+        for id in [&id1, &in_trash] {
+            assert_eq!(votes_on(store, id), (false, vec![1]), "{label}: votes");
+        }
         // Stale pending second-copy marker cleared and no false notice raised.
         let lacking: Option<String> = store
             .read(|c| {
@@ -1085,6 +1134,12 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             state: PullState::Merged,
             from: Some("somebody/something".into()),
             by_a_person: true,
+            work: nonlinear_core::SeenWork {
+                viewer: true,
+                author_id: Some("1".into()),
+                checks: Some((1, 0, 0)),
+                ..Default::default()
+            },
             created_at: gh_between - 1000,
             merged_at: Some(gh_between),
             closed_at: Some(gh_between),
@@ -1120,6 +1175,12 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             state: PullState::Merged,
             from: Some("somebody/something".into()),
             by_a_person: true,
+            work: nonlinear_core::SeenWork {
+                viewer: true,
+                author_id: Some("1".into()),
+                checks: Some((1, 0, 0)),
+                ..Default::default()
+            },
             created_at: gh_after - 1000,
             merged_at: Some(gh_after),
             closed_at: Some(gh_after),
@@ -1211,6 +1272,7 @@ fn settling_by_hand_leaves_post_start_work_alone() {
     };
     let a = sign_on(&p.store, a_id, &work_a, "run-a");
     p.store.claim(&again(&a), &id1, false, &[]).unwrap();
+    ask_for_vote(&p.store, &id1, "agent-a");
 
     let chat1 = p
         .store
@@ -1230,6 +1292,12 @@ fn settling_by_hand_leaves_post_start_work_alone() {
     let ans1 = p.store.chat_take(q1).unwrap().unwrap();
     p.store.chat_add(&[(ans1, "Old partial".into())]).unwrap();
     p.store.chat_save().unwrap();
+    p.store.write(&owner_ctx(), "approval", &(), |tx| {
+        tx.conn.execute("INSERT INTO repos(name) VALUES('a/b')", [])?;
+        tx.conn.execute("INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,approved,updated_at)
+            VALUES(last_insert_rowid(),7,'One','work','open',1,'head','head',1)", [])?;
+        tx.event("note", None, json!(null), json!("approved a pull request"))
+    }).unwrap();
 
     let snapshot = p.store.back_up().unwrap();
     // Advance past quiet timeout (2 hours).
@@ -1259,6 +1327,7 @@ fn settling_by_hand_leaves_post_start_work_alone() {
     // Now post-start work happens before `after_going_back` succeeds.
     let b = sign_on(&hand, b_id, &work_b, "run-b");
     hand.claim(&again(&b), &id2, false, &[]).unwrap();
+    ask_for_vote(&hand, &id2, "agent-b");
     let chat2 = hand
         .chat_new(
             &owner_ctx(),
@@ -1277,9 +1346,26 @@ fn settling_by_hand_leaves_post_start_work_alone() {
     hand.chat_add(&[(ans2, "New partial".into())]).unwrap();
     hand.chat_save().unwrap();
 
+    let approved = || {
+        count(
+            &hand,
+            "SELECT count(*) FROM pull_requests WHERE approved=commit_id",
+        )
+    };
+    assert_eq!(approved(), 0);
+    hand.write(&owner_ctx(), "approval", &(), |tx| {
+        tx.conn.execute(
+            "UPDATE pull_requests SET approved=commit_id WHERE number=7",
+            [],
+        )?;
+        tx.event("note", None, json!(null), json!("approved a pull request"))
+    })
+    .unwrap();
+
     // Delayed settle runs now.
     hand.after_going_back().unwrap();
 
+    assert_eq!(approved(), 1);
     // Backup claim & session ended; post-start claim & session survived.
     assert_eq!(claims(&hand), 1, "post-start claim must stay open");
     assert_eq!(sessions(&hand), 1, "post-start session must stay open");
@@ -1292,6 +1378,8 @@ fn settling_by_hand_leaves_post_start_work_alone() {
         Some("agent-b"),
         "post-start claim must still belong to agent-b"
     );
+    assert_eq!(votes_on(&hand, &id1), (false, vec![0]));
+    assert_eq!(votes_on(&hand, &id2), (true, vec![]), "post-start vote");
     // agent-b's session & companion_heard must still hold the Active account open.
     let usual = WhichAccount {
         id: None,

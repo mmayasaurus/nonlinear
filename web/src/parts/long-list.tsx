@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from './button.tsx'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -173,5 +173,23 @@ export function More({ onPress, returnTo, count, open, isLoading }: {
         {count === undefined ? (returnTo ? 'Load more' : 'Show more') : `Show ${number(count)} more`}
       </Button>
     </div>
+  )
+}
+
+const PART = 100
+
+/** All of them, a hundred at a time: the next ones come before somebody gets to the end. */
+export function PageRows<T>({ rows, children, root }: { rows: readonly T[]; children: (row: T) => ReactNode; root: string }) {
+  const [many, setMany] = useState(PART)
+  const watch = useCallback((end: HTMLLIElement) => {
+    const near = new IntersectionObserver(([it]) => { if (it?.isIntersecting) setMany((now) => now + PART) }, { root: end.closest(root), rootMargin: '800px' })
+    near.observe(end)
+    return () => { near.disconnect() }
+  }, [root])
+  return (
+    <>
+      {rows.slice(0, many).map(children)}
+      {many < rows.length && <li key={many} ref={watch} aria-hidden="true" />}
+    </>
   )
 }

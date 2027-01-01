@@ -61,6 +61,8 @@ pub enum InboxKind {
     Automation,
     /// An agent wrote an update for a project. It waits as a draft.
     UpdateDrafted,
+    /// A vote on an estimate is over, and the owner didn't end it.
+    VoteEnded,
     Activity,
     InView,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
@@ -70,7 +72,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 19] = [
+    pub const ALL: [InboxKind; 20] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -88,6 +90,7 @@ impl InboxKind {
         InboxKind::Triage,
         InboxKind::Automation,
         InboxKind::UpdateDrafted,
+        InboxKind::VoteEnded,
         InboxKind::Activity,
         InboxKind::InView,
     ];
@@ -114,6 +117,7 @@ impl InboxKind {
             InboxKind::Activity => "activity",
             InboxKind::InView => "in_view",
             InboxKind::UpdateDrafted => "update_drafted",
+            InboxKind::VoteEnded => "vote_ended",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -145,6 +149,7 @@ impl InboxKind {
             | InboxKind::Activity
             | InboxKind::InView
             | InboxKind::UpdateDrafted
+            | InboxKind::VoteEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -172,6 +177,7 @@ impl InboxKind {
             | InboxKind::Activity
             | InboxKind::InView
             | InboxKind::UpdateDrafted
+            | InboxKind::VoteEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou

@@ -207,9 +207,9 @@ pub(crate) enum Command {
         #[arg(help = "E.g. 30s or 5m", long = "for", value_name = "TIME")]
         duration: Option<String>,
     },
-    /// Answers, checks, then work. Urgent first, waiting projects last, then current cycle, priority, current milestone, oldest first
+    /// Answers, checks, then work. Urgent issues come first. Within each urgency group, waiting projects come last. Ties go by current cycle, priority, current milestone, then oldest issue
     #[command(
-        about = "Answers, checks, work. Urgent first. Waiting projects last per group. Then current cycle, priority, current milestone, oldest",
+        about = "Answers, checks, then work. Urgent first, waiting projects last",
         after_help = "Example:\n  non next --area \"voice input\""
     )]
     Next {
@@ -230,6 +230,38 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
+    /// List issues awaiting your vote or show voting results for one issue
+    #[command(
+        after_help = "Other people’s estimates stay hidden until voting ends.\n\nExample:\n  non votes ABC-12"
+    )]
+    Votes {
+        /// Omit the issue ID to list pending votes
+        id: Option<String>,
+        /// Show all rounds instead of the last ten
+        #[arg(long, requires = "id")]
+        all: bool,
+        /// Continue a long list
+        #[arg(long, value_name = "NUMBER", conflicts_with = "id")]
+        after: Option<i64>,
+    },
+    /// Vote on an issue’s estimate when you were asked. No claim needed
+    #[command(
+        after_help = "You can change your vote until voting ends. Other people’s estimates stay hidden until then.\n\n\
+                      Example:\n  non vote ABC-12 5 --why \"Two screens and a table\""
+    )]
+    Vote {
+        /// The issue
+        id: String,
+        /// An estimate on the team’s scale
+        #[arg(value_name = "SIZE", value_parser = estimate, required_unless_present = "skip", conflicts_with = "skip")]
+        size: Option<f64>,
+        /// Explain your estimate
+        #[arg(long, value_name = "TEXT", conflicts_with = "skip")]
+        why: Option<String>,
+        /// Skip the vote and explain why
+        #[arg(long, value_name = "TEXT")]
+        skip: Option<String>,
+    },
     /// List team automations in run order
     #[command(
         about = "Team automations in run order",
@@ -259,7 +291,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         what: Option<TriageCommand>,
     },
-    /// List open issues, urgent first, then by priority, oldest first
+    /// List open issues: urgent, then priority, then oldest
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
         /// Custom field like Size=Large
@@ -374,10 +406,10 @@ pub(crate) enum Command {
         #[arg(long, requires = "live")]
         live_offset: Option<u32>,
     },
-    /// Show issues you own or have claimed, in any team
+    /// Show issues you own or claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
     Mine,
-    /// Show status, files, questions, the last handoff and recent comments
+    /// Show status, files, questions, last handoff and recent comments
     #[command(after_help = "Example:\n  non view ABC-12")]
     View {
         /// The issue
@@ -463,6 +495,38 @@ Example:
         /// Show this section in full. A shortened brief lists the sections
         #[arg(long, value_name = "NAME")]
         part: Option<String>,
+    },
+    /// Claim an issue and open its branch in a separate worktree
+    #[command(after_help = "Example:\n  non start TST-12")]
+    Start {
+        /// The issue
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Push this branch's commits and open or update its pull request on GitHub
+    #[command(
+        after_help = "Example:\n  non pr --title \"Keep empty lines\" --text \"Tested on a copy.\""
+    )]
+    Pr {
+        /// Open a draft
+        #[arg(long)]
+        draft: bool,
+        /// Link part of the work. Merging it leaves the issue open
+        #[arg(long)]
+        part: bool,
+        /// The public title. Required when the issue's title is private
+        #[arg(long)]
+        title: Option<String>,
+        /// Your words for GitHub. Use - for standard input
+        #[arg(long)]
+        text: Option<String>,
+    },
+    /// Merge a clean pull request when the team's rule allows it
+    #[command(after_help = "Example:\n  non merge 7")]
+    Merge {
+        /// The pull request number. By default, use this branch
+        #[arg(value_name = "NUMBER")]
+        number: Option<u32>,
     },
     /// Claim one or more issues or claim finished work for review
     #[command(after_help = "Example:\n  non claim ABC-12 ABC-14")]
@@ -742,6 +806,9 @@ Example:
         /// YYYY-MM-DD
         #[arg(long, value_name = "DAY")]
         due: Option<String>,
+        /// Estimate on the team’s scale
+        #[arg(long, value_name = "NUMBER", value_parser = estimate)]
+        estimate: Option<f64>,
         /// A label
         ///
         /// Repeat this option for each value.
@@ -842,8 +909,8 @@ pub(crate) struct Edits {
     /// YYYY-MM-DD
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
-    /// How big it is, from 0 up
-    #[arg(help = "Size, 0 or more", long, value_name = "NUMBER", value_parser = estimate)]
+    /// Estimate on the team’s scale. You can enter a size such as L or its number
+    #[arg(help = "Estimate on the team’s scale", long, value_name = "NUMBER", value_parser = estimate)]
     pub estimate: Option<f64>,
     /// The part of the product it is about
     #[arg(long, value_name = "AREA")]
@@ -974,6 +1041,7 @@ fn project(text: &str) -> Result<i64, String> {
 /// they would arrive as nothing, and take away what is there.
 fn estimate(text: &str) -> Result<f64, String> {
     let number = text.parse().ok().filter(|number: &f64| number.is_finite());
+    let number = number.or_else(|| nonlinear_wire::shirt_size(text));
     number.ok_or_else(|| "it is a number, such as 3 or 0.5".into())
 }
 

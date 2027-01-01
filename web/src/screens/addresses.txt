@@ -8,8 +8,10 @@
 /crew/crew
 /crew/folders
 /crew/hooks
+/crew/models
 /crew/rules
 /crew/tools
+/crew/worktrees
 /docs
 /drafts
 /file/A-b_9
