@@ -188,7 +188,7 @@ test.describe('the crew', () => {
     await page.getByRole('button', { name: /A resting agent counts as out of plan/ }).click()
     await page.getByRole('option', { name: 'Never' }).click()
     await expect.poll(async () => (await nonlinear.call({ window: 'crew_talk' })).settings.numbers.out_after).toBeNull()
-    await page.getByRole('link', { name: 'Who is there' }).last().click()
+    await page.getByRole('link', { name: 'Crew', exact: true }).last().click()
     await expect(page.getByRole('heading', { name: 'Resting, 1' })).toBeVisible()
     await expect(side).toHaveAccessibleName(/agent-a.*Resting/)
     await page.keyboard.press('Meta+z')
@@ -271,7 +271,7 @@ test.describe('the crew', () => {
     const second = await file(nonlinear.call, 'Card the fleece', { owners: ['agent-a'] })
     // A page that is loaded anew leaves its stream.
     const page = await openWindow({ path: '/crew', mayComplain: true })
-    await expect(page.getByRole('heading', { name: 'Who is there', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
     await expect(row(page, 'agent-a')).toContainText('Can take something')
     const agent = await nonlinear.asAgent('agent-a')
     await claim(agent, first)

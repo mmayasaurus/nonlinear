@@ -78,7 +78,7 @@ export function WhoIsThere(props: PageProps) {
   return (
     <CrewScreen
       page="crew"
-      title="Who is there"
+      title="Crew"
       action={
         <>
           {!stopped && props.onPause && (
