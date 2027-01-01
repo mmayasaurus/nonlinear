@@ -247,6 +247,7 @@ const deeds: Record<string, string> = {
   'backup.second_folder': 'chose the second backup folder',
   'owner.favorites': 'changed favorites',
   'owner.tools': 'changed how tools are grouped',
+  'owner.chat_context': 'changed memory or rule settings',
   'issue.snooze_time': 'changed when the issue comes back',
   'issue.woke': 'brought back a snoozed issue',
   'issue.reaction': 'changed reactions',

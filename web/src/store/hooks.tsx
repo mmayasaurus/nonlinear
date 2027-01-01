@@ -102,11 +102,16 @@ export function useSameIssue(id: string): string {
   return `issue ${String(now.count)}`
 }
 
+/** The exact saved value for changes which compare it again in the transaction. */
+export function usePrefValue(key: string) {
+  return useSeen(({ pref }) => pref(key))
+}
+
 /** A choice of the owner's. If what is kept is of another kind than `fallback`, the fallback
     counts: say with `isIt` what it has to be if that isn't enough. */
 export function usePref<T extends JsonValue>(key: string, fallback: T, isIt?: (value: JsonValue) => value is T): [T, (value: T) => void] {
   const store = useStore()
-  const kept = useSeen(({ pref }) => pref(key))
+  const kept = usePrefValue(key)
   const set = useCallback(
     (to: T) => {
       store.setPref(key, to)

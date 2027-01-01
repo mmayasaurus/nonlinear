@@ -121,6 +121,35 @@ for (const what of ['agent', 'account'] as const) {
 }
 
 test.describe('the crew', () => {
+  test('memory settings show where Default comes from and keep both choices when windows disagree', async ({ nonlinear, openWindow }) => {
+    await nonlinear.asAgent('agent-a')
+    const id = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'One', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const all = await openWindow({ path: '/crew', mayComplain: true })
+    const other = await openWindow({ path: '/crew' })
+    const ask = (page: Page) => button(page, /Ask before saving memories, Work in a project$/)
+    await ask(all).click()
+    await ask(other).click()
+    await other.getByRole('option', { name: 'Always', exact: true }).click()
+    await expect(ask(all)).toContainText('Always')
+    await all.getByRole('option', { name: 'Never', exact: true }).click()
+    await expect(all.locator('.crew-context')).toContainText(/Another window changed this setting.*Always.*Never/)
+    const project = await openWindow({ path: `/project/${String(id)}/settings` })
+    await expect(ask(project)).toContainText('Default: always, from all agents')
+    await expect(project.getByText('Codex shares one memory across all projects.')).toBeVisible()
+    await ask(project).click()
+    await project.getByRole('option', { name: 'Follow chat permissions', exact: true }).click()
+    await expect(ask(project)).toContainText('Follow chat permissions')
+    await button(project, 'Undo').click()
+    await expect(ask(project)).toContainText('Default: always, from all agents')
+    await menu(all, 'agent-a', 'Memory and rules…')
+    await expect(all.getByRole('heading', { name: 'Memory and rules', exact: true })).toBeVisible()
+    await expect(ask(all)).toContainText('Default: always, from all agents')
+    await button(all, / Memory, Work in a project$/).click()
+    await all.getByRole('option', { name: 'Off', exact: true }).click()
+    await expect(all.getByText('Ask before saving memories is off. Memory is off.').first()).toBeVisible()
+    await expect(ask(all)).toHaveCount(0)
+  })
+
   test('a pause leaves current work alone, and one Undo restores the changes shown', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const agent = await nonlinear.asAgent('agent-a')

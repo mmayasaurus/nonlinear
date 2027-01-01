@@ -616,6 +616,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::Lately,
         WindowOp::Tools,
+        WindowOp::SetChatContext {
+            key: "chat-context.work.ask.all".into(),
+            from: Value::Null,
+            to: json!("always"),
+        },
         WindowOp::SameTool {
             pair: nonlinear_wire::ToolPair {
                 one: "a".repeat(64),

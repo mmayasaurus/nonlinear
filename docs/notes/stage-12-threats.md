@@ -42,16 +42,23 @@ keeps the words already received and marks the reply failed.
 ## Memory and rule files
 
 The nearest explicit chat, agent, project or overall preference applies to
-each setting separately. A new chat inherits both choices. An agent supplies
+memory, rule files and asking before saving separately. A new chat inherits them.
+Only the owner’s window can change them. The old choice is checked in the same
+transaction as the change and its history line. After a backup is put back,
+memory and rules start off and saving asks. Retiring an agent or trashing a
+project closes its explicit grants. An agent supplies
 preferences only. Switching programs keeps the chat’s choices. The Mac’s
 folder grant sets the most a chat can use. A preference can reduce that.
 To allow more, open the mode below the message box and choose **Memory
 and rule files**. The chat can continue with its previous access until then. Turning memory off
 cannot remove words already in the conversation. Talk-only chats leave
 project rule files off. Their memory starts off and can be read only.
-Codex can still load AGENTS.md or AGENTS.override.md from its account
-folder in a talk-only chat. In a working chat, if Codex reports either
-file with Rule files off, stop before sending the message.
+For work, only Codex offers a separate switch for generation. A working
+Claude Code chat inherits **Read only** as **Off**.
+In a talk-only chat, **Rule files** allows only the account’s own instructions.
+If Codex reports an account file with Rule files off, stop before sending
+the message in either kind of chat. A change applies from the next message.
+Check the choice again before allowing a reported memory write.
 
 [Claude Code](https://code.claude.com/docs/en/memory) loads the memory
 index at startup. Its [environment switches](https://code.claude.com/docs/en/env-vars)
@@ -62,8 +69,12 @@ Ask for the [full context report](https://github.com/anthropics/claude-agent-sdk
 If the tool or file list is missing, stop before sending any words, even
 when both settings are off.
 For a working chat, only Write and Edit for Markdown under the default
-repository memory directory get the exception. **Ask me before anything**
-still asks before each such write and shows its preview. The directory uses the
+repository memory directory get the exception. **Follow chat permissions**
+asks only with **Ask me before anything**. **Always** asks even with **Go
+ahead**, and **Never** skips the question even with **Ask me before anything**.
+The Mac shows the repository and the whole proposed text. Declining sends a
+tool refusal and keeps only the refusal step. Check the target again after
+approval. The directory uses the
 [SDK’s path encoding](https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/sessions.py).
 For a long name needing a hash or a custom location, use ordinary permissions.
 Check links and parent traversal. A successful note opens a preview with the
@@ -75,6 +86,11 @@ up to 256 KiB of previews. The database keeps only the label.
 profile-wide and off by default. Neither profile directory gets the project
 exception. [Read only](https://developers.openai.com/codex/config-reference)
 disables generation for the thread without enabling the account feature.
+Off also sets `features.memories` and `memories.use_memories` to false.
+Codex starts consolidation in the background with approvals set to Never.
+Its app-server protocol offers no question before each save. See
+[`phase2.rs`](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/memories/write/src/phase2.rs)
+and the [protocol](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server-protocol/src/protocol/common.rs).
 Try both programs with rules and memory independently on and off. Check
 the next turn, the next chat of each kind, and a restart with each combination.
 

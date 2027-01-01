@@ -840,6 +840,7 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "owner.chat_context" => Some(crate::chat_context::describe(side)),
         "owner.tools" => Some(
             match side["same"].as_bool() {
                 Some(true) => "Same tool",

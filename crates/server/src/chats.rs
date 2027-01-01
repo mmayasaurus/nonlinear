@@ -414,7 +414,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let work = book.work.get(chat).cloned();
             drop(book);
             if let Some(work) = work {
-                work.fill(&mut page);
+                work.fill(app, &mut page);
             }
             return Ok(json!(page));
         }

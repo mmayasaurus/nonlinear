@@ -326,8 +326,9 @@ impl Servers {
         // Leave the account’s memory switch alone unless the owner chose Off.
         if !run.context.memory {
             off["features.memories"] = false.into();
+            off["memories.use_memories"] = false.into();
         }
-        if run.context.read_only {
+        if !run.context.memory || run.context.read_only {
             off["memories.generate_memories"] = false.into();
         }
         if !run.context.rules || !work.as_ref().is_some_and(|w| w.project_rules_enabled()) {
@@ -427,13 +428,13 @@ impl Servers {
             } else { version() }
         })?;
         // The project switch cannot suppress the account’s own instructions.
-        // Ordinary chats have always allowed just these two account paths.
+        // Even a text-only chat must stop before sending if the account file was loaded against the owner’s choice.
         let own = instructions(places, account);
         for source in sources {
             let path = Path::new(source.as_str().ok_or_else(version)?);
             if own.iter().any(|file| file == path) {
-                if works && !run.context.rules {
-                    return Err(TalkError::Says("Codex loaded this account’s rule file even with Rule files off. Move AGENTS.md or AGENTS.override.md out of the account folder, or turn on Rule files and approve them under Project access → Memory and rule files.".into()));
+                if !run.context.rules {
+                    return Err(TalkError::Says("Codex loaded this account’s rule file even with Rule files off. Move AGENTS.md or AGENTS.override.md out of the account folder, or turn on Rule files in the chat and try again.".into()));
                 }
                 continue;
             }

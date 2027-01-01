@@ -433,6 +433,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CodeDraft { .. }) => ("code draft", Sets),
         Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
         Op::Window(WindowOp::Tools) => ("tools", Shows),
+        Op::Window(WindowOp::SetChatContext { .. }) => ("set chat context", Stores),
         Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
     }
 }

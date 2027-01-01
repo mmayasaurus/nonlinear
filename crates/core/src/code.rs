@@ -153,9 +153,32 @@ impl Fenced {
         let Ok(root) = Self::docs(profile, crate::home::number(&info), None) else {
             return false;
         };
+        if !inside(relative) {
+            return false;
+        }
+        // Check the spelling of each existing parent even when the file is new.
+        for (at, _) in relative.match_indices('/') {
+            let parent = &relative[..at];
+            match root.directory(parent) {
+                Ok(_) => (),
+                Err(e) => {
+                    return e.kind() == io::ErrorKind::NotFound
+                        && profile
+                            .join(parent)
+                            .symlink_metadata()
+                            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+                }
+            }
+        }
         match root.file(relative) {
             Ok(_) => true,
-            Err(e) => e.kind() == io::ErrorKind::NotFound,
+            Err(e) => {
+                e.kind() == io::ErrorKind::NotFound
+                    && profile
+                        .join(relative)
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            }
         }
     }
 

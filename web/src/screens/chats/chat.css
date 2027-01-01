@@ -375,6 +375,12 @@
     align-items: center;
     gap: 0 6px;
 
+    > button {
+      height: auto;
+      white-space: normal;
+      text-align: left;
+    }
+
     > span {
       overflow-wrap: anywhere;
 

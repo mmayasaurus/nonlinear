@@ -49,6 +49,8 @@ const PUT_BACK: About = About {
     quiet: None,
 };
 
+const MEMORY_NOTICE: &str =
+    " Memory and rule files are off for chats. You can turn them back on in Crew.";
 /// Shared with `go_back.rs` so both restore notices say the same about AI accounts.
 pub(crate) const ACCOUNTS_NOTICE: &str = " The backup brought back the list of AI accounts and who \
     uses them. It didn't bring back sign-ins or account folders. Check each agent's account before \
@@ -166,7 +168,7 @@ pub(crate) fn note(
         [],
     )?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
-    pause_chats(&tx)?;
+    pause_chats(&tx, now)?;
     tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
     // post-start chat can set a new one.
@@ -357,7 +359,8 @@ fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
         .unwrap_or_default())
 }
 
-fn pause_chats(conn: &Connection) -> rusqlite::Result<()> {
+fn pause_chats(conn: &Connection, now: Ms) -> rusqlite::Result<()> {
+    crate::chat_context::pause(conn, now)?;
     // A listener, and any permission to send its key, belonged to that
     // particular running program. The owner can reconnect it explicitly.
     conn.execute(
@@ -530,7 +533,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     chat_says::end_coming_through(&step_tx, chat_through)?;
     close_offers(step_tx.conn, chat_through)?;
     if clear_global {
-        pause_chats(step_tx.conn)?;
+        pause_chats(step_tx.conn, step_tx.now)?;
         step_tx
             .conn
             .execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
@@ -610,7 +613,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                  trash for good after that is there again. Retire or remove them again if they \
                  should go. New issues go on from the last number in the backup. So an ID in a \
                  branch or a note from after the backup can mean another issue \
-                 now.{ACCOUNTS_NOTICE}{folders}",
+                 now.{ACCOUNTS_NOTICE}{MEMORY_NOTICE}{folders}",
                 PUT_BACK.what
             );
             raise(&step_tx, &PUT_BACK, &text)?;
@@ -887,7 +890,7 @@ fn keep_next(tx: &Tx, missing: &BTreeMap<String, i64>) -> Result<(), CoreError> 
 /// What the owner's notice says about that. `more` is how many of the crew there are besides
 /// those that are named.
 pub(crate) fn words_about(crew: &[String], more: u32, removed: bool, numbers: bool) -> String {
-    let mut words = String::new();
+    let mut words = MEMORY_NOTICE.to_owned();
     if !crew.is_empty() {
         let names: Vec<String> = crew.iter().map(|name| format!("\"{name}\"")).collect();
         let more = match more {

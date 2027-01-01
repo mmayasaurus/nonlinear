@@ -389,6 +389,9 @@ pub(crate) fn reverse(
             Way::Favorites => said
                 .also
                 .push((None, crate::favorites::take_back(tx, &event)?)),
+            Way::ChatContext => said
+                .also
+                .push((None, crate::chat_context::take_back(tx, &event)?)),
             Way::SameTool => said
                 .also
                 .push((None, crate::tools_same::take_back(tx, &event)?)),

@@ -22,8 +22,8 @@ use crate::issues::one_line;
 use crate::search::all_typed;
 use crate::sizes::{INSTRUCTIONS, LINE, MODEL, NAME, SHORTER, at_most, at_once};
 use crate::{
-    Actor, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatState, CoreError, Ctx, Ms,
-    NewChat, Store, Tuning, Tx,
+    Actor, ChatContext, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatState, CoreError,
+    Ctx, Ms, NewChat, Store, Tuning, Tx,
 };
 
 /// How many chats a list has if nobody says.
@@ -372,7 +372,7 @@ impl Store {
         self.read(|conn| {
             let chat = writable(conn, id)?;
             check_lead(conn, &chat.row)?;
-            let context = ChatContext::read(conn, id, chat.row.place, project)?;
+            let context = ChatContext::read(conn, &chat.row, project)?;
             Ok(ChatToRun {
                 context,
                 project_chat: chat.row.lead_project.is_some(),
@@ -382,77 +382,6 @@ impl Store {
                 instructions: chat.instructions,
                 their_id: chat.their_id.filter(|_| context == ChatContext::default()),
             })
-        })
-    }
-}
-
-/// A chat can use an agent’s preferences without borrowing its identity or account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ChatContext {
-    pub memory: bool,
-    pub read_only: bool,
-    pub rules: bool,
-}
-
-impl ChatContext {
-    fn read(
-        conn: &Connection,
-        chat: i64,
-        place: ChatPlace,
-        project: Option<i64>,
-    ) -> Result<Self, CoreError> {
-        let ChatPlace::Account {
-            program: program @ (AiProgram::Claude | AiProgram::Codex),
-            ..
-        } = place
-        else {
-            return Ok(Self::default());
-        };
-        let works = project.is_some();
-        let mode = if works { "work" } else { "talk" };
-        let agent = crate::prefs::pref(conn, &format!("chat-context.agent.{chat}"))?
-            .and_then(|id| id.as_i64());
-        let agent = match agent {
-            Some(id)
-                if conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM crew WHERE id=?1 AND trashed_at IS NULL)",
-                    [id],
-                    |r| r.get::<_, bool>(0),
-                )? =>
-            {
-                Some(id)
-            }
-            _ => None,
-        };
-        let scopes = [
-            Some(format!("chat.{chat}")),
-            agent.map(|id| format!("agent.{id}")),
-            project.map(|id| format!("project.{id}")),
-            Some("all".to_owned()),
-        ];
-        let resolve = |field: &str| -> Result<&str, CoreError> {
-            for scope in scopes.iter().flatten() {
-                let key = format!("chat-context.{mode}.{field}.{scope}");
-                if let Some(value) = crate::prefs::pref(conn, &key)? {
-                    return Ok(match value.as_str() {
-                        Some("above") => continue,
-                        Some("app") => "app",
-                        Some("read") => "read",
-                        _ => "off",
-                    });
-                }
-            }
-            Ok(if works { "app" } else { "off" })
-        };
-        let memory = resolve("memory")?;
-        Ok(Self {
-            memory: match memory {
-                "app" => works,
-                "read" => !works || program == AiProgram::Codex,
-                _ => false,
-            },
-            read_only: memory == "read" && (!works || program == AiProgram::Codex),
-            rules: works && resolve("rules")? == "app",
         })
     }
 }

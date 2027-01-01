@@ -23,10 +23,6 @@ assert "private words" not in str(args)
 if working:
     import re
     memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(home.resolve())) / "memory"
-    if os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1":
-        assert os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
-    else:
-        assert os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
     assert "--tools=Read,Glob,Grep,Write,Edit,Bash" in args
     assert args[args.index("--permission-mode")+1] == "default"
     assert args[args.index("--permission-prompt-tool")+1] == "stdio"
@@ -39,7 +35,7 @@ else:
         assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") is None and os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
         assert settings["pluginConfigs"]["cc-plugin-agents-md@builtin"]["options"]["instructionFiles"] == "managed-only"
     else:
-        assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
+        assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"
     assert "--tools=" in args and "--permission-prompts" in args
 session = args[args.index("--resume")+1] if "--resume" in args else str(uuid.uuid4())
 def send(**data):
@@ -56,7 +52,10 @@ for line in sys.stdin:
                 rate_limits=dict(five_hour=dict(utilization=27,resets_at=None)))
         elif kind == "get_context_usage":
             index = str(memory / "MEMORY.md") if working else "MEMORY.md"
-            answer = dict(memoryFiles=[index] if "claudeMdExcludes" in settings else [],mcpTools=[])
+            files = [index] if "claudeMdExcludes" in settings and (not working or pathlib.Path(index).is_file()) else []
+            if not working and not files and not os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS"):
+                files.append(str(home / ".claude" / "CLAUDE.md"))
+            answer = dict(memoryFiles=files,mcpTools=[])
         else:
             sys.exit(2)
         send(type="control_response",response=dict(request_id=q["request_id"],subtype="success",response=answer))
@@ -83,7 +82,7 @@ for line in sys.stdin:
             args_in = dict(file_path=str(pathlib.Path.cwd() / "worked"))
             if tool == "Write": args_in["content"] = "example" * 3000
             if tool == "Edit": args_in.update(old_string="example",new_string="changed")
-        if text in ("memory", "memory link", "memory up"):
+        if text in ("memory", "memory link", "memory up", "memory dot", "memory alias"):
             tool = "Write"
             memory.mkdir(parents=True,exist_ok=True)
             target = memory / "MEMORY.md"
@@ -91,7 +90,10 @@ for line in sys.stdin:
                 target = memory / "link.md"
                 target.symlink_to(home / "mark-work")
             if text == "memory up": target = memory / ".." / "other.md"
-            args_in = dict(file_path=str(target),content="A note for later")
+            path = str(target)
+            if text == "memory dot": path = str(memory) + "/./MEMORY.md"
+            if text == "memory alias": path = str(memory.parent / "Memory" / "MEMORY.md")
+            args_in = dict(file_path=path,content="A note for later")
         turn = str(uuid.uuid4())
         calls = [dict(type="tool_use",id=turn,name=tool,input=args_in)]
         if text == "Allow in this chat":

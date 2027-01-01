@@ -505,6 +505,26 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         &|| drop(b.store.set_favorites(&owner(), list.clone()).unwrap()),
         &[("owner", "owner.favorites", "0 favorites", "1 favorite")],
     );
+    says(
+        &|| {
+            drop(
+                b.store
+                    .set_chat_context(
+                        &owner(),
+                        "chat-context.work.memory.all",
+                        &Value::Null,
+                        &json!("off"),
+                    )
+                    .unwrap(),
+            )
+        },
+        &[(
+            "owner",
+            "owner.chat_context",
+            "Memory · Work in a project · All agents · As in its own app",
+            "Memory · Work in a project · All agents · Off",
+        )],
+    );
     let pair = nonlinear_wire::ToolPair {
         one: "a".repeat(64),
         other: "b".repeat(64),

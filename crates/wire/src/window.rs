@@ -808,6 +808,12 @@ pub enum WindowOp {
         #[serde(deserialize_with = "Option::deserialize")]
         same: Option<bool>,
     },
+    /// One memory or rule preference. A missing value is null. Returns the events for Undo.
+    SetChatContext {
+        key: String,
+        from: Value,
+        to: Value,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

@@ -122,10 +122,11 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
     assert_eq!(good["limit"]["used"], 36.0);
     let failed = begin(&s, &page).await;
     s.store
-        .set_pref(
+        .set_chat_context(
             &owner_ctx(),
             &format!("chat-context.talk.memory.chat.{failed}"),
-            json!("read"),
+            &Value::Null,
+            &json!("read"),
         )
         .unwrap();
     s.call(&page, say(failed, "failure")).await.ok();
@@ -137,9 +138,36 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
         partial["said"][1]["state"]["failed"].is_string(),
         "{partial}"
     );
+    // A text-only chat must stop before sending even if the account loads its own rules.
+    fs::write(home.path().join("personal-rules"), "").unwrap();
+    let personal = begin(&s, &page).await;
+    s.call(&page, say(personal, "hello")).await.ok();
+    let open = after_start(&s, &page, personal).await;
+    assert!(
+        open["chat"]["state"]["waits"]["problem"]
+            .as_str()
+            .is_some_and(|why| why.contains("account’s rule file")),
+        "{open}"
+    );
+    s.store
+        .set_chat_context(
+            &owner_ctx(),
+            &format!("chat-context.talk.rules.chat.{personal}"),
+            &Value::Null,
+            &json!("app"),
+        )
+        .unwrap();
+    s.call(&page, chats(json!({"go_on":{"chat":personal}})))
+        .await
+        .ok();
+    ended(&s, personal).await;
+    assert_eq!(
+        page_of(&s, &page, personal).await["said"][1]["words"],
+        "reply"
+    );
     let sent = home.path().join("sent");
     let pids = fs::read_to_string(&sent).unwrap();
-    assert_eq!(pids.lines().count(), 3);
+    assert_eq!(pids.lines().count(), 4);
     assert!(pids.lines().all(|pid| Some(pid) == pids.lines().next()));
     let c = begin(&s, &page).await;
     fs::write(home.path().join("full"), "").unwrap();
@@ -241,13 +269,26 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     assert_eq!(models().await.ok().as_array().unwrap().len(), 1);
     assert!(!home.path().join("sent").exists());
 
+    let rules = begin(&s, &page).await;
+    s.store
+        .set_chat_context(
+            &owner_ctx(),
+            &format!("chat-context.talk.rules.chat.{rules}"),
+            &Value::Null,
+            &json!("app"),
+        )
+        .unwrap();
+    s.call(&page, say(rules, "hello")).await.ok();
+    ended(&s, rules).await;
+    assert_eq!(page_of(&s, &page, rules).await["said"][1]["words"], "hello");
     // This session stays out of the database. Its second greeting is still bound to the first.
     let plain = begin(&s, &page).await;
     s.store
-        .set_pref(
+        .set_chat_context(
             &owner_ctx(),
             &format!("chat-context.talk.memory.chat.{plain}"),
-            json!("read"),
+            &Value::Null,
+            &json!("read"),
         )
         .unwrap();
     s.call(&page, say(plain, "hello")).await.ok();
@@ -325,6 +366,17 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             assert!(pane.text.contains(".mcp.json"));
             WorkChoice::Start
         } else {
+            if pane.title == "Save this memory?" {
+                assert_eq!(
+                    pane.choices,
+                    [WorkChoice::SkipMemory, WorkChoice::SaveMemory]
+                );
+                assert!(
+                    pane.text
+                        .starts_with("Claude will use this in your later sessions in /")
+                );
+                assert!(pane.text.contains("MEMORY.md\n  | A note for later"));
+            }
             if pane.title == "May I?" {
                 if let Some(command) = pane.text.find("echo background") {
                     assert!(pane.text.find("run_in_background").unwrap() < command);
@@ -335,9 +387,6 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
                     pane.text.contains("echo test\\n\\u{202e}hidden")
                         || pane.text.contains("echo other")
                         || pane.text.contains("echo background")
-                        || (pane.text.contains("all later sessions of this project")
-                            && pane.text.contains("MEMORY.md\n  | A note for later")
-                            && pane.choices == [WorkChoice::Deny, WorkChoice::Once])
                         || (pane.text.contains("Tool · Write")
                             && pane.text.find("file_path").unwrap()
                                 < pane.text.find("content").unwrap())
@@ -450,21 +499,77 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
         "ref: refs/heads/test-branch\n",
     )
     .unwrap();
-    for decision in [WorkChoice::Deny, WorkChoice::Once] {
+    let set = |scope: &str, value: &str| {
+        let key = format!("chat-context.work.ask.{scope}");
+        let before = s.store.pref(&key).unwrap().unwrap_or(Value::Null);
+        s.store
+            .set_chat_context(&owner_ctx(), &key, &before, &json!(value))
+            .unwrap();
+    };
+    set("all", "always");
+    next.lock()
+        .unwrap()
+        .extend([WorkChoice::ThisChat, WorkChoice::Go]);
+    s.call(&page, pane(None)).await.ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["mode"],
+        "Go ahead. Saving memories still asks."
+    );
+    let memory = format!("chat-context.work.memory.chat.{chat}");
+    for (decision, switched_off) in [
+        (WorkChoice::SkipMemory, false),
+        (WorkChoice::SaveMemory, true),
+        (WorkChoice::SaveMemory, false),
+    ] {
         s.call(&page, say(chat, "memory")).await.ok();
         may_i(&s, &page, chat).await;
+        if switched_off {
+            s.store
+                .set_chat_context(&owner_ctx(), &memory, &Value::Null, &json!("off"))
+                .unwrap();
+        }
         next.lock().unwrap().push_back(decision);
         s.call(&page, pane(None)).await.ok();
         ended(&s, chat).await;
-        if decision == WorkChoice::Deny {
+        if switched_off {
+            s.store
+                .set_chat_context(&owner_ctx(), &memory, &json!("off"), &Value::Null)
+                .unwrap();
+        }
+        if decision == WorkChoice::SkipMemory || switched_off {
+            let refused = page_of(&s, &page, chat).await;
+            assert!(refused.to_string().contains("Didn’t save the memory."));
+            assert!(!refused.to_string().contains("A note for later"));
+            assert!(!refused.to_string().contains("Saved a memory"));
             assert!(
-                !page_of(&s, &page, chat)
-                    .await
-                    .to_string()
-                    .contains("Saved a memory")
+                fs::read_dir(home.path().join(".claude/projects"))
+                    .unwrap()
+                    .all(|repo| !repo.unwrap().path().join("memory/MEMORY.md").exists())
             );
         }
     }
+    set(&format!("project.{project}"), "follow");
+    next.lock()
+        .unwrap()
+        .extend([WorkChoice::Settings, WorkChoice::Confirm]);
+    s.call(&page, pane(None)).await.ok();
+    s.call(&page, say(chat, "memory")).await.ok();
+    ended(&s, chat).await;
+    next.lock()
+        .unwrap()
+        .extend([WorkChoice::ThisChat, WorkChoice::Ask]);
+    s.call(&page, pane(None)).await.ok();
+    set(&format!("chat.{chat}"), "never");
+    next.lock()
+        .unwrap()
+        .extend([WorkChoice::Settings, WorkChoice::Confirm]);
+    s.call(&page, pane(None)).await.ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["mode"],
+        "Ask me before anything. Memories are saved without asking."
+    );
+    s.call(&page, say(chat, "memory")).await.ok();
+    ended(&s, chat).await;
     let opened = page_of(&s, &page, chat).await;
     assert_eq!(opened["chat"]["work"]["branch"], "test-branch");
     assert!(
@@ -480,13 +585,18 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
             .unwrap()
             .contains("A note for later")
     );
-    for message in ["memory link", "memory up"] {
+    for message in ["memory link", "memory up", "memory dot", "memory alias"] {
         s.call(&page, say(chat, message)).await.ok();
         may_i(&s, &page, chat).await;
         next.lock().unwrap().push_back(WorkChoice::Deny);
         s.call(&page, pane(None)).await.ok();
         ended(&s, chat).await;
     }
+    set(&format!("chat.{chat}"), "above");
+    next.lock()
+        .unwrap()
+        .extend([WorkChoice::ThisChat, WorkChoice::Inherit]);
+    s.call(&page, pane(None)).await.ok();
     let previous = fs::read_to_string(tree.join("worked")).unwrap();
     s.call(&page, say(chat, "same")).await.ok();
     ended(&s, chat).await;
@@ -609,13 +719,14 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     let review =
         |project: Option<i64>| chats(json!({"work_pane":{"chat":other,"project":project}}));
     let key = format!("chat-context.work.memory.chat.{other}");
-    s.store.set_pref(&owner_ctx(), &key, json!("off")).unwrap();
+    s.store
+        .set_chat_context(&owner_ctx(), &key, &Value::Null, &json!("off"))
+        .unwrap();
     s.call(&page, review(Some(project))).await.ok();
-    s.store.set_pref(&owner_ctx(), &key, json!("app")).unwrap();
+    s.store
+        .set_chat_context(&owner_ctx(), &key, &json!("off"), &json!("app"))
+        .unwrap();
     s.call(&page, say(other, "memory")).await.ok();
-    may_i(&s, &page, other).await;
-    next.lock().unwrap().push_back(Deny);
-    s.call(&page, review(None)).await.ok();
     ended(&s, other).await;
     let opened = page_of(&s, &page, other).await;
     assert!(opened.to_string().contains("kept its approved access"));
@@ -684,7 +795,7 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
 
 #[tokio::test]
 async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time() {
-    use nonlinear_server::{WorkAnswer, WorkChoice::*};
+    use nonlinear_server::{Answers, WorkAnswer, WorkChoice::*};
     let reviews = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let count = reviews.clone();
     let desk = Arc::new(StandIn::with_work_pane(move |pane| {
@@ -736,6 +847,48 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         })
     }));
     let (s, page, home) = with_desk("codex", include_str!("../stand-ins/codex"), 1, desk.clone());
+    // One account, two workspaces. Turning memory off in the first one must
+    // send both switches, and must leave the other account defaults alone.
+    let trial = home.path().join("stand-in-case");
+    fs::write(&trial, "memory-off").unwrap();
+    let first = s
+        .store
+        .add_project(
+            &owner_ctx(),
+            serde_json::from_value(json!({"team":"TST","name":"One"})).unwrap(),
+        )
+        .unwrap();
+    s.store
+        .set_chat_context(
+            &owner_ctx(),
+            &format!("chat-context.work.memory.project.{first}"),
+            &Value::Null,
+            &json!("off"),
+        )
+        .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    desk.prepare(Answers {
+        folder: Some(nonlinear_core::testing::linked_worktree(folder.path())),
+        ..Answers::default()
+    });
+    let one = begin(&s, &page).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":one,"project":first}})),
+    )
+    .await
+    .ok();
+    s.call(&page, say(one, "sandbox")).await.ok();
+    ended(&s, one).await;
+    assert!(
+        page_of(&s, &page, one).await["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["by"] == "model" && row["words"] == "inside")
+    );
+    fs::write(&trial, "").unwrap();
+
     let (project, tree) = project_folder(&s, &desk, &home);
     let nested = tree.join("nested");
     fs::create_dir(&nested).unwrap();
@@ -769,7 +922,6 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
     );
     // No paid default from either source. The same unsent message can
     // be retried after a length refusal, even with a new workspace process.
-    let trial = home.path().join("stand-in-case");
     let again = || chats(json!({"go_on":{"chat":chat}}));
     for (case, reason) in [
         ("paid-config", "another service tier"),

@@ -250,12 +250,15 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await expect(context).toContainText('Not in Nonlinear yet')
   await expect(context).toContainText('Memories stay off until you turn them on in Codex.')
   const memory = context.getByRole('button', { name: / Memory$/ })
-  await expect(memory).toHaveAccessibleName('Default: off Memory')
+  await expect(memory).toHaveAccessibleName('Default: off, from all agents Memory')
   await memory.click()
   await expect(page.getByRole('option', { name: 'As in its own app' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Read only' }).click()
   await expect(memory).toHaveAccessibleName('Read only Memory')
-  await expect(context.getByRole('button', { name: / Rule files$/ })).toHaveCount(0)
+  await expect(context.getByRole('button', { name: / Rule files$/ })).toHaveAccessibleName('Default: off, from all agents Rule files')
+  await expect(context).toContainText('Codex shares one memory across all projects.')
+  await expect(context).toContainText('Codex saves memories without telling Nonlinear first.')
+  await expect(context.getByRole('button', { name: /Ask before saving memories/ })).toHaveCount(0)
   // While the list is still closing, Esc belongs to it, also for a moment after it is gone.
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await expect(async () => {

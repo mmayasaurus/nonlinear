@@ -122,7 +122,7 @@ async fn nobody_but_the_window_gets_chats() {
     let op = json!({"window":{"chats":"models"}});
     for who in [s.owner(), s.reader(), s.agent("agent-a").await] {
         for call in common::window_ops::window_ops("one") {
-            if matches!(call, WindowOp::Chats(_)) {
+            if matches!(call, WindowOp::Chats(_) | WindowOp::SetChatContext { .. }) {
                 s.call(&who, json!({"window":call})).await.refused(403);
             }
         }
@@ -912,6 +912,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Trash
                 | WindowOp::BeforeTrash(_)
                 | WindowOp::BeforeJoin { .. }
+                | WindowOp::SetChatContext { .. }
                 | WindowOp::SetPref { .. }
                 | WindowOp::SetDraft { .. }
                 | WindowOp::Drafts
