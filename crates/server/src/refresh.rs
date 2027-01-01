@@ -18,6 +18,18 @@ pub(super) fn act(
     action: &RefreshAction,
     repeat: bool,
 ) -> Result<(), Refusal> {
+    // Each of these starts a program.
+    if !repeat
+        && matches!(
+            action,
+            RefreshAction::Now | RefreshAction::Accept(_) | RefreshAction::GoBack { .. }
+        )
+        && app.store.work_stopped()
+    {
+        return Err(Refusal::invalid(
+            "Everything is stopped. Choose Resume work in Crew before refreshing the context.",
+        ));
+    }
     if !repeat && *action != RefreshAction::Skip && !idle(app, chat)? {
         return Err(Refusal::invalid(
             "Wait for the reply and any commands to finish. Answer any pending questions, then try again.",
@@ -94,7 +106,8 @@ pub(super) fn act(
 pub(super) fn tick(app: &Arc<App>) {
     let due = {
         let mut book = app.talks.book();
-        if book.paused {
+        // A waiting refresh stays and goes on once the owner resumes work.
+        if book.paused || app.store.work_stopped() {
             return;
         }
         let now = Instant::now();
@@ -268,6 +281,7 @@ impl Attempt<'_> {
         let now = app.store.elapsed();
         if (now.1 - self.began.1) - (now.0 - self.began.0) > 1000
             || app.asked.is_over()
+            || app.store.work_stopped()
             || app.store.is_going_back()
             || !runner::current(&app.talks.book(), self.chat, self.work.as_deref())
             || !app

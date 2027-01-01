@@ -629,6 +629,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("inbox.rs", "note_told_on_the_mac"),
         ("mac_models.rs", "mac_model_started"),
         ("notices.rs", "notice_to_send"),
+        // The press has history. Sending its notice and hearing back are receipts.
+        ("stop_all.rs", "stop_notice"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as runs_with"),

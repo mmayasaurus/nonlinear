@@ -240,6 +240,7 @@ const deeds: Record<string, string> = {
   'crew.talk': 'changed how agents talk',
   'claim.rest': 'kept the issue until the plan renews',
   'run.limit': 'reported a plan limit',
+  'owner.stop': 'changed the work status',
   'owner.pause': 'changed the pause on new work',
   'owner.waits_for_me': 'changed the limit on new work',
   'look.wear': 'changed how Nonlinear looks',

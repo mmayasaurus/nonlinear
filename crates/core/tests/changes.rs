@@ -2115,6 +2115,20 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         )],
     );
 
+    says(
+        &|| {
+            b.store.block_work(&owner(), vec![]).unwrap();
+            b.store.save_stop_file().unwrap();
+            b.store.save_stop(&owner()).unwrap();
+        },
+        &[("owner", "owner.stop", "", "Stopped everything")],
+    );
+    let stop = b.store.work_stop(&[]).unwrap().event.unwrap();
+    says(
+        &|| b.store.resume_all(&owner(), stop).unwrap(),
+        &[("owner", "owner.stop", "Stopped everything", "Resumed work")],
+    );
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();

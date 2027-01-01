@@ -280,6 +280,14 @@ impl App {
                 nonlinear_wire::CopyKind::Backup { .. } | nonlinear_wire::CopyKind::Practice { .. }
             )
         ) {
+            let marker = if store.work_stopped() {
+                store.save_stop_file()
+            } else {
+                store.prepare_stop_file()
+            };
+            if marker.is_err() {
+                settings.log.line("Nonlinear couldn’t prepare the stop file. Check the data folder and available space.");
+            }
             let kept = &store.found().kept_chat_folders;
             if !kept.is_empty() {
                 let numbers = kept
@@ -646,7 +654,11 @@ impl App {
                 false => app.store.notice_after(crew, Some(&spot), said.as_deref()),
             }
         };
-        blocking(look).await.ok()?.ok()?
+        let notice = blocking(look).await.ok()?.ok()?;
+        if notice.as_ref().is_some_and(|n| n.stop.is_some()) {
+            self.live.name(nonlinear_core::Part::Crew);
+        }
+        notice
     }
 }
 

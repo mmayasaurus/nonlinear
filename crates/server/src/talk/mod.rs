@@ -149,6 +149,14 @@ pub struct ReplyTo {
 }
 
 impl ReplyTo {
+    // A turn can be handed to a thread just before the press, but not yet
+    // delivered to the program. Never start that turn after the stop.
+    fn stopped(&self) -> bool {
+        self.app
+            .upgrade()
+            .is_some_and(|app| app.store.work_stopped())
+    }
+
     /// Only for the thread reading a program. False once the server has gone.
     pub fn send(&self, heard: Heard) -> bool {
         if let Some(to) = &self.handoff {
@@ -159,6 +167,8 @@ impl ReplyTo {
             .is_some_and(|app| crate::chats::heard(&app, self.chat, self.said, heard))
     }
 }
+
+const STOPPED: Heard = Heard::Stopped("You stopped everything.");
 
 pub enum Heard {
     Started {

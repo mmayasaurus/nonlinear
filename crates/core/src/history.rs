@@ -1111,6 +1111,13 @@ fn words(
         "claim.rest" => number("expires_at")
             .map(|ms| format!("Claim kept until {}", nonlinear_wire::Times::here().at(ms))),
         "run.limit" => crew()?.map(|name| format!("{name} reported a plan limit")),
+        "owner.stop" => side.as_bool().map(|stop| {
+            if stop {
+                "Stopped everything".into()
+            } else {
+                "Resumed work".into()
+            }
+        }),
         "owner.pause" => crate::pause::words(conn, side)?,
         "owner.waits_for_me" => side
             .get("limit")

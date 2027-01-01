@@ -3,7 +3,7 @@
 //!
 //! **A conversation here isn't the engine.** Ten quiet minutes, a Stop or another setting end
 //! the conversation, and the model stays in the memory. It ends by "Stop" at the model, when
-//! another one takes its place, or with the server.
+//! another one takes its place, with Stop everything, or with the server.
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
@@ -638,6 +638,7 @@ struct Answer {
 pub(super) enum Ended {
     /// Somebody pressed Stop, or nobody listens any more.
     Stopped,
+    WorkStopped,
     Longest,
     /// It broke off, and nobody can say more.
     BrokeOff,
@@ -670,6 +671,7 @@ impl Answer {
         runtime.shutdown_background();
         self.said.answer.send(match ended {
             Ok(()) | Err(Ended::Stopped) => Heard::TurnEnded,
+            Err(Ended::WorkStopped) => super::STOPPED,
             Err(Ended::Longest) => Heard::Stopped(LONGEST),
             Err(Ended::BrokeOff) => Heard::Ended(None),
             Err(Ended::Says(says)) => Heard::Problem(says),
@@ -719,7 +721,11 @@ impl Answer {
             // A queued request or a second form can be much later. Check
             // the current catalog just before sending any words.
             let still_chosen = || -> Result<(), Ended> {
-                let current = self.app()?.store.mac_model(self.model)?;
+                let app = self.app()?;
+                if app.store.work_stopped() {
+                    return Err(Ended::WorkStopped);
+                }
+                let current = app.store.mac_model(self.model)?;
                 if current.is_away {
                     return Err(Ended::Says(AWAY.into()));
                 }

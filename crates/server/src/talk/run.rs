@@ -170,6 +170,11 @@ impl Runs {
     ) -> Result<(), String> {
         // Held until the new one is on the list: two at once must not both find room.
         let mut all = self.all();
+        if app.store.work_stopped() {
+            return Err(
+                "Everything is stopped. Choose Resume work in Crew before starting a model.".into(),
+            );
+        }
         if self.is_over.load(Ordering::SeqCst) {
             return Err("Nonlinear is quitting. Reopen it, then start the model.".into());
         }
@@ -245,10 +250,15 @@ impl Runs {
 
     /// From here on nothing starts, and all that runs is asked to end. This waits for nobody.
     pub(crate) fn begin_the_end(&self) {
-        let all = self.all();
         self.is_over.store(true, Ordering::SeqCst);
-        for run in all.values() {
-            run.ask_to_end();
+        self.stop_except(|_| false);
+    }
+
+    pub(crate) fn stop_except(&self, finishing: impl Fn(i64) -> bool) {
+        for run in self.all().values() {
+            if !finishing(run.model) {
+                run.ask_to_end();
+            }
         }
     }
 
@@ -393,6 +403,15 @@ impl Keeper {
             note.over();
             return Is::failed("Couldn’t find the program’s folder. Choose llama-server again.");
         };
+        if self.is_to_end()
+            || self
+                .app
+                .upgrade()
+                .is_none_or(|app| app.store.work_stopped())
+        {
+            note.over();
+            return Is::Ended;
+        }
         let Ok(mut program) = Asked::start(command, Stdio::piped(), Stdio::from(input)) else {
             note.over();
             return Is::failed("The program is there but can't be started. Install it again.");
@@ -446,7 +465,9 @@ impl Keeper {
         let mut hurries: Option<Instant> = None;
         while !program.has_ended() {
             let app = self.app.upgrade();
-            if app.is_none_or(|app| app.own.runs.is_over.load(Ordering::SeqCst)) {
+            if app.is_none_or(|app| {
+                app.store.work_stopped() || app.own.runs.is_over.load(Ordering::SeqCst)
+            }) {
                 hurries.get_or_insert_with(Instant::now);
             }
             let is_late = asked.elapsed() >= self.line.ends_in.max(GRACE)

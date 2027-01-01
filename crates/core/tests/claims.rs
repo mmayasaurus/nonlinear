@@ -651,7 +651,12 @@ fn a_claim_lasts_exactly_as_long_as_its_limit() {
         b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.pass(limit);
         assert!(held(&b, &id), "still within {limit}");
-        b.pass(1);
+        b.clock.advance(1);
+        if watched {
+            // Its limit passed between the previous tick and the press.
+            b.store.block_work(&owner_ctx(), vec![]).unwrap();
+        }
+        b.store.tick().unwrap();
         assert!(!held(&b, &id), "past {limit}");
     }
 }

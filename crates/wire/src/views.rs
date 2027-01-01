@@ -397,7 +397,7 @@ pub struct AskView {
 
 /// What an agent hasn't heard: what became of its questions, which of its issues have
 /// another ID now, and what the owner did about an issue that it has or had.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
     /// Screen versions the owner changed by hand, for their designer.
@@ -442,6 +442,10 @@ pub struct Notice {
     // Saved changes in the work folder, acknowledged with the rest of this notice.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code: Vec<i64>,
+    // Acknowledges the stop for this shift alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub stop: Option<i64>,
 }
 
 /// One thing in a notice that is about a claim of the agent's.
