@@ -585,7 +585,7 @@ test.describe('words whose place has gone', () => {
     await answer.isHeld()
     await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).asks[0]?.answer).toBe('Blue, dark.')
     await waits.reload()
-    await expect(waits.getByText('Nothing needs your attention').or(waits.getByRole('listbox', { name: 'Items waiting for you' }))).toBeVisible()
+    await expect(waits.getByText('Nothing needs your attention')).toBeVisible()
     await expect.poll(() => drafts(nonlinear)).not.toContain('Blue, dark.')
     await expect(lost(waits)).toHaveCount(0)
 
