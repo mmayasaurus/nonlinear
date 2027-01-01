@@ -380,8 +380,18 @@ fn the_next_start_takes_away_what_a_hard_end_has_left() {
     for copy in &untouched {
         assert!(copy.exists());
     }
+    let scratch = s.store.dir().join("scratch");
+    let left = || fs::read_dir(&scratch).unwrap().count();
+    // As after a hard stop: nobody was left to take it away.
+    std::mem::forget(nonlinear_core::scratch_folder(s.store.dir()).unwrap());
+    fs::write(scratch.join("once-mine"), "mine").unwrap();
 
+    // Looking into a backup changes nothing in it.
+    let copy = CopyKind::Backup { of: 1 };
+    let s = Open::on(s.leave(), copy, |_| ());
+    assert_eq!(left(), 2);
     let s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    assert_eq!(left(), 1);
     // It does that beside everything else.
     until("the start to be tidied up", || {
         s.lines.all().join("\n").contains("things stay")

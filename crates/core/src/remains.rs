@@ -24,6 +24,8 @@ const CHATS: &str = "chats";
 /// Where Nonlinear notes which programs it started for the owner's own models, so that the next
 /// start finds one that outlived a hard stop.
 pub const ENGINES: &str = "engines";
+/// Where Nonlinear writes what another program reads a moment later. See `scratch.rs`.
+pub(crate) const SCRATCH: &str = "scratch";
 /// How the name of every copy begins that was made before an upgrade.
 pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 
@@ -41,6 +43,7 @@ const ONCE_THERE_IS_ONE: [&str; 15] = [
     FOR_OTHERS,
     CHATS,
     ENGINES,
+    SCRATCH,
     BACKUPS,
     COPIES,
     CREW_FILE,

@@ -2,13 +2,14 @@ import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, sayHeld, twoPalettes } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // How a model is set, with made-up models: `gallery.html?only=chats`.
 
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   // `LATE=1 npx playwright test tests/chat-tuning.spec.ts`: each yes comes before the chat as it is then.
   const query = new URLSearchParams({ only: 'chats', mode: 'light', ...(process.env['LATE'] && { late: '1' }), ...look })

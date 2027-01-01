@@ -521,7 +521,6 @@ impl Nonlinear {
                 notices: Arc::clone(&self.notices),
                 everyday: given.data.is_everyday(),
                 data: data.to_owned(),
-                programs: Mutex::default(),
             })
         };
         let me = Arc::clone(self);
