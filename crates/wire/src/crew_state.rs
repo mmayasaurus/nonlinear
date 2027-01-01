@@ -18,6 +18,9 @@ pub enum PlanLeft {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CrewPlan {
+    // What the current run uses, even if the next run will use another account.
+    pub account: String,
+    pub family: String,
     pub left: PlanLeft,
     pub model: Option<String>,
     pub resting: bool,

@@ -19,7 +19,7 @@ import { counted } from '../said/said.ts'
 import { HeardAt } from './heard.tsx'
 import type { CrewLinks, PullSaid } from './types.ts'
 import { checkWords, commentWords, pullKey, workPulls } from './pull-words.ts'
-import { doingFor } from './words.ts'
+import { doingFor, runningAs } from './words.ts'
 import './work-strip.css'
 
 interface WorkStripProps {
@@ -59,7 +59,8 @@ export function WorkStrip(props: WorkStripProps) {
 }
 
 function Strip({ profile, member, running, isKnown = true, missing, links, messageHref, rulesHref, saidOf, statusName, isAskedToStop, onClose, extra, place }: WorkStripProps) {
-  const { crew, last_heard, work } = member
+  const { last_heard, work } = member
+  const crew = runningAs(member)
   const now = doingFor(member, isAskedToStop)
   const { onIssue, others } = workPulls(work)
   const pullLine = (mark: PullMark, isOver: boolean, withRepo = false) => {

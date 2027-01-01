@@ -80,7 +80,7 @@ impl Store {
                     work.waiting_on_you = sign.waiting;
                     (work.pulls, work.pulls_in_all) = pulls.remove(&crew.id).unwrap_or_default();
                     Ok(CrewMember {
-                        plan: crate::resting::crew_plan(conn, crew.id, &crew.family, now)?,
+                        plan: crate::resting::crew_plan(conn, crew.id, now)?,
                         working: sign.working,
                         last_heard: sign.last_heard,
                         crew,

@@ -31,7 +31,7 @@ function proposal(row: IssueRow, members: readonly CrewMember[], accounts: CrewP
     const { crew, work, plan } = member
     if (!crew.on_shift || work.has.length || work.checks.length || work.waiting_on_you || isPaused(member, pauses, now)) continue
     if (!plan || !('fine' in plan.left) || plan.left.fine.costs_money || !crewNowOf([crew], members, row.team).length) continue
-    const account = accounts.find((one) => one.label === crew.account)
+    const account = accounts.find((one) => one.label === plan.account)
     if (!account || account.own_key || account.signed_in !== 'plan') continue
     const { name, used } = limitOf(plan.left.fine)
     if (used !== null) return { crew: crew.id, allowance: name, used }
@@ -75,8 +75,8 @@ export function LiveShift(props: CrewPageProps) {
   }
   const key = (one: NearlyUsed) => JSON.stringify([one.account, one.allowance, one.full_again, one.has.issue, held.get(one.has.issue)?.claim?.since])
   const nearly = members.flatMap(({ crew, work, plan }): NearlyUsed[] => {
-    const account = crew.account
-    if (!plan || !('nearly' in plan.left) || !account) return []
+    if (!plan || !('nearly' in plan.left)) return []
+    const { account } = plan
     const { name, used, runs_out, full_again } = limitOf(plan.left.nearly)
     if (used === null) return []
     return work.has.map((row) => ({

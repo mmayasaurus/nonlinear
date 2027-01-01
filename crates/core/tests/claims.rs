@@ -2680,6 +2680,121 @@ fn rest_keeps_the_claim_and_sleep_starts_the_grace_period_again() {
 }
 
 #[test]
+fn a_different_exhausted_window_cannot_borrow_a_reset() {
+    use nonlinear_core::{AiProgram, Limit, WhichAccount};
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let program = AiProgram::Codex;
+    b.store
+        .move_crew(&owner_ctx(), &[a.id], WhichAccount { program, id: None })
+        .unwrap();
+    let a = b.unseen(&a);
+    let issue = b.issue("Held");
+    b.store.claim(&a.ctx(), &issue, false, &[]).unwrap();
+    let window = |name: &str, full_again| {
+        Limit {
+            name: name.into(),
+            used: 100.0,
+            window: None,
+            full_again,
+        }
+        .into()
+    };
+    let save = |name: &str, full_again| {
+        b.store
+            .save_allowances(program, None, &[window(name, full_again)])
+            .unwrap()
+    };
+    let reset = b.store.now() + 7 * HOUR;
+    save("Week", Some(reset));
+    save("Week", None);
+    assert_eq!(view(&b, &issue).claim.unwrap().ends_at, reset + QUIET);
+    save("Model only", None);
+    let plan = b.store.member_at_work(a.id).unwrap().plan.unwrap();
+    assert!(
+        matches!(plan.left, nonlinear_wire::PlanLeft::Out { starts_anew: None, allowance: Some(name) } if name == "Model only")
+    );
+    assert!(plan.resting && !plan.out_of_plan);
+    assert!(b.store.open_asks().unwrap().is_empty());
+    assert_eq!(
+        view(&b, &issue).claim.unwrap().ends_at,
+        b.store.now() + QUIET
+    );
+
+    // A reset learned earlier for the same name still cannot settle a
+    // combined reading if a second exhausted window is now in play.
+    save("Week", Some(reset));
+    b.store
+        .save_allowances(
+            program,
+            None,
+            &[
+                window("Week", None),
+                window("Model only", Some(reset + HOUR)),
+            ],
+        )
+        .unwrap();
+    let plan = b.store.member_at_work(a.id).unwrap().plan.unwrap();
+    assert!(matches!(
+        plan.left,
+        nonlinear_wire::PlanLeft::Out {
+            starts_anew: None,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn moving_an_agent_does_not_change_the_account_of_a_live_run() {
+    use nonlinear_core::{AiProgram, Limit, WhichAccount};
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let assign = |program| {
+        b.store
+            .move_crew(&owner_ctx(), &[a.id], WhichAccount { program, id: None })
+            .unwrap()
+    };
+    assign(AiProgram::Codex);
+    let a = b.unseen(&a);
+    let issue = b.issue("Held");
+    b.store.claim(&a.ctx(), &issue, false, &[]).unwrap();
+    let reset = b.store.now() + 7 * HOUR;
+    let save = |program, used| {
+        b.store
+            .save_allowances(
+                program,
+                None,
+                &[Limit {
+                    name: "Week".into(),
+                    used,
+                    window: None,
+                    full_again: Some(reset),
+                }
+                .into()],
+            )
+            .unwrap()
+    };
+    let plan = || b.store.member_at_work(a.id).unwrap().plan.unwrap();
+    save(AiProgram::Codex, 90.0);
+    assign(AiProgram::Claude);
+    save(AiProgram::Claude, 100.0);
+    assert!(b.store.next_with_hold(&a.ctx(), None, 0).unwrap().nearly);
+    assert!(!plan().resting);
+    assert_eq!(
+        view(&b, &issue).claim.unwrap().ends_at,
+        b.store.now() + QUIET
+    );
+    save(AiProgram::Claude, 1.0);
+    save(AiProgram::Codex, 100.0);
+    b.store.tick().unwrap();
+    assert!(plan().out_of_plan);
+    assert_eq!(view(&b, &issue).claim.unwrap().ends_at, reset + QUIET);
+    assert_eq!(plan().account, "Codex");
+    assert_eq!(plan().family, "Codex");
+    assert_eq!(b.store.open_asks().unwrap().len(), 1);
+}
+
+#[test]
 fn an_unknown_reset_never_renews_a_claim_and_a_new_account_ends_rest() {
     use nonlinear_core::{AiProgram, Limit, WhichAccount};
     let b = Bench::new();

@@ -12,6 +12,23 @@ use serde_json::{Value, json};
 const FRESH: Ms = 20 * 60_000;
 const HOUR: Ms = 3_600_000;
 
+// A single window can prevent a return even when another one has a reset.
+fn exhausted(one: &Allowance, model: &str, family: &str, now: Ms) -> bool {
+    !one.costs_money
+        && matches!(
+            may_begin(
+                std::slice::from_ref(one),
+                model,
+                family,
+                false,
+                100,
+                false,
+                now
+            ),
+            MayBegin::NoRoom { .. }
+        )
+}
+
 /// First ask about actual exhaustion, then about the owner's early warning.
 /// A paid fallback is never permission to spend money.
 pub fn plan_left(
@@ -59,12 +76,9 @@ pub fn plan_left(
             // If two included windows are empty, both must start anew.
             let last = all
                 .iter()
-                .filter(|a| {
-                    a.starts_anew.is_some()
-                        && !a.costs_money
-                        && matches!(check(std::slice::from_ref(a), 100), MayBegin::NoRoom { .. })
-                })
-                .max_by_key(|a| a.starts_anew);
+                .filter(|a| exhausted(a, model, family, now))
+                // No return time is certain if any of them has none.
+                .max_by_key(|a| (a.starts_anew.is_none(), a.starts_anew));
             return PlanLeft::Out {
                 allowance: Some(last.map_or(allowance, |a| a.name.clone())),
                 starts_anew: last.map_or(starts_anew, |a| a.starts_anew),
@@ -119,6 +133,18 @@ struct Rest {
     until: Option<Ms>,
     notice: Option<i64>,
     awake: bool,
+}
+
+impl Rest {
+    // A hook can report a limit before it tells us the run’s model.
+    fn covers_run(&self, model: Option<&str>) -> bool {
+        self.allowance.is_none() && self.model.is_none() || self.model.as_deref() == model
+    }
+
+    fn current_at(&self, now: Ms) -> bool {
+        self.until
+            .map_or_else(|| now - self.at < FRESH, |reset| reset > now)
+    }
 }
 
 fn current(conn: &Connection) -> Result<Vec<Rest>, CoreError> {
@@ -194,24 +220,24 @@ pub(crate) fn for_session(
     now: Ms,
     nearly: Option<u8>,
 ) -> Result<PlanLeft, CoreError> {
-    let Some(account) = accounts::key_of(conn, crew)? else {
+    let Some(run) = accounts::for_session(conn, crew, session)? else {
         return Ok(PlanLeft::Unknown(NotKnownWhy::NotTold));
     };
-    let family: String =
-        conn.query_row("SELECT family FROM crew WHERE id=?1", [crew], |r| r.get(0))?;
+    let account = accounts::key(run.which());
     let model = model_of(conn, session)?;
-    if unnamed(&current(conn)?, &account, model.as_deref(), session) {
+    if unnamed(&current(conn)?, &account, model.as_deref(), session, now) {
         return Ok(PlanLeft::Out {
             allowance: None,
             starts_anew: None,
         });
     }
-    reading(conn, &account, model.as_deref(), &family, nearly, now)
+    reading(conn, &account, model.as_deref(), run.family(), nearly, now)
 }
 
-fn unnamed(rests: &[Rest], account: &str, model: Option<&str>, session: &str) -> bool {
+fn unnamed(rests: &[Rest], account: &str, model: Option<&str>, session: &str, now: Ms) -> bool {
     rests.iter().any(|r| {
         r.allowance.is_none()
+            && r.current_at(now)
             && r.account == account
             && (r.session == session && r.model.is_none()
                 || r.model
@@ -226,12 +252,13 @@ pub(crate) const LIMIT: &str = "The program reported a limit without naming the 
 pub(crate) fn check_new(tx: &Tx, crew: i64, session: &str) -> Result<(), CoreError> {
     let all = current(tx.conn)?;
     if all.iter().any(|r| r.allowance.is_none())
-        && let Some(account) = accounts::key_of(tx.conn, crew)?
+        && let Some(run) = accounts::for_session(tx.conn, crew, session)?
         && unnamed(
             &all,
-            &account,
+            &accounts::key(run.which()),
             model_of(tx.conn, session)?.as_deref(),
             session,
+            tx.now,
         )
     {
         return Err(CoreError::StandDown {
@@ -268,16 +295,12 @@ pub(crate) fn hears_only_owner(
 pub(crate) fn crew_plan(
     conn: &Connection,
     crew: i64,
-    family: &str,
     now: Ms,
 ) -> Result<Option<CrewPlan>, CoreError> {
-    let Some(account) = accounts::key_of(conn, crew)? else {
-        return Ok(None);
-    };
     let session: Option<(String, Ms)> = conn
         .prepare_cached(&format!(
             "SELECT id,last_heard FROM sessions WHERE crew_id=?1 AND {}
-         ORDER BY last_heard DESC LIMIT 1",
+         ORDER BY last_heard DESC, rowid DESC LIMIT 1",
             claims::ON_SHIFT
         ))?
         .query_row((crew, now), |r| Ok((r.get(0)?, r.get(1)?)))
@@ -285,23 +308,27 @@ pub(crate) fn crew_plan(
     let Some((session, heard)) = session else {
         return Ok(None);
     };
+    let Some(run) = accounts::for_session(conn, crew, &session)? else {
+        return Ok(None);
+    };
+    let account = accounts::key(run.which());
     let model = model_of(conn, &session)?;
     let numbers = crew_talk::settings(conn)?.numbers;
     let rests = current(conn)?;
     let rest = rests.iter().find(|r| {
         r.session == session
             && r.account == account
-            && r.model == model
+            && r.covers_run(model.as_deref())
             && !r.awake
             && heard <= r.at
-            && r.until.is_none_or(|t| t > now)
+            && r.current_at(now)
     });
     let left = if let Some(r) = rest {
         PlanLeft::Out {
             allowance: r.allowance.clone(),
             starts_anew: r.until,
         }
-    } else if unnamed(&rests, &account, model.as_deref(), &session) {
+    } else if unnamed(&rests, &account, model.as_deref(), &session, now) {
         PlanLeft::Out {
             allowance: None,
             starts_anew: None,
@@ -311,12 +338,14 @@ pub(crate) fn crew_plan(
             conn,
             &account,
             model.as_deref(),
-            family,
+            run.family(),
             numbers.nearly,
             now,
         )?
     };
     Ok(Some(CrewPlan {
+        family: run.family().into(),
+        account: run.label,
         left,
         model,
         resting: rest.is_some(),
@@ -330,20 +359,23 @@ pub(crate) fn read(tx: &Tx, account: &str, all: &[Allowance]) -> Result<(), Core
     let mut rests = current(tx.conn)?;
     let before = rests.clone();
     let mut q = tx.conn.prepare_cached(&format!(
-        "SELECT sessions.id,c.id,c.family FROM sessions JOIN crew c ON c.id=sessions.crew_id
-        WHERE c.trashed_at IS NULL AND c.account_label IS NOT NULL AND {}",
+        "SELECT sessions.id,c.id FROM sessions JOIN crew c ON c.id=sessions.crew_id
+        WHERE c.trashed_at IS NULL AND {} AND (sessions.account IS NULL OR sessions.account=?2)",
         claims::ON_SHIFT
     ))?;
-    let mut rows = q.query([tx.now])?;
+    let mut rows = q.query((tx.now, account))?;
     while let Some(row) = rows.next()? {
         let crew = row.get(1)?;
-        if accounts::key_of(tx.conn, crew)?.as_deref() != Some(account) {
+        let session: String = row.get(0)?;
+        let Some(run) = accounts::for_session(tx.conn, crew, &session)? else {
+            continue;
+        };
+        if accounts::key(run.which()) != account {
             continue;
         }
-        let session: String = row.get(0)?;
         let model = model_of(tx.conn, &session)?;
-        let family: String = row.get(2)?;
-        let left = plan_left(all, model.as_deref(), &family, false, None, tx.now);
+        let family = run.family();
+        let left = plan_left(all, model.as_deref(), family, false, None, tx.now);
         let old = rests.iter().position(|r| r.session == session);
         let PlanLeft::Out {
             allowance,
@@ -351,27 +383,22 @@ pub(crate) fn read(tx: &Tx, account: &str, all: &[Allowance]) -> Result<(), Core
         } = left
         else {
             if let Some(i) = old
-                && rests[i].until.is_none_or(|t| t > tx.now)
-                && let Some(name) = &rests[i].allowance
-                && all.iter().any(|a| {
-                    &a.name == name
-                        && a.models
-                            .covers(model.as_deref().unwrap_or_default(), &family, false)
-                })
                 && matches!(left, PlanLeft::Fine(_))
+                && rests[i].account == account
+                && rests[i].covers_run(model.as_deref())
+                && rests[i].current_at(tx.now)
+                && rests[i].allowance.as_ref().is_none_or(|name| {
+                    all.iter().any(|a| {
+                        &a.name == name
+                            && a.models
+                                .covers(model.as_deref().unwrap_or_default(), family, false)
+                    })
+                })
             {
                 finish(tx, &rests.remove(i), true)?;
             }
             continue;
         };
-        if let Some(i) = old
-            && rests[i].account == account
-            && rests[i].model == model
-            && rests[i].until >= until
-            && rests[i].allowance == allowance
-        {
-            continue;
-        }
         let mut rest = Rest {
             crew,
             session,
@@ -384,19 +411,40 @@ pub(crate) fn read(tx: &Tx, account: &str, all: &[Allowance]) -> Result<(), Core
             awake: false,
         };
         if let Some(i) = old {
-            let previous = rests.remove(i);
-            rest.notice = previous.notice;
-            if rest.allowance == previous.allowance
-                && rest.model == previous.model
-                && previous.until.is_none_or(|reset| reset > tx.now)
-            {
-                rest.at = previous.at;
-            }
-            rest.awake = previous.awake
+            let previous = &rests[i];
+            let same = previous.account == rest.account
                 && previous.model == rest.model
-                && (previous.allowance.is_none() || previous.allowance == rest.allowance);
-            if previous.until > until && previous.model == rest.model {
-                rest.until = previous.until;
+                && previous.allowance == rest.allowance
+                && previous.current_at(tx.now)
+                // One previous reset cannot speak for several exhausted windows.
+                && (until.is_some() || previous.until.is_none() || !all.iter().any(|a|
+                    Some(&a.name) != rest.allowance.as_ref()
+                    && exhausted(a, rest.model.as_deref().unwrap_or_default(), family, tx.now)));
+            if same
+                && previous
+                    .until
+                    .is_some_and(|reset| until.is_none_or(|new| reset >= new))
+            {
+                // Only this same uninterrupted exhaustion can keep a promised reset.
+                continue;
+            }
+            let previous = rests.remove(i);
+            if same {
+                rest.notice = previous.notice;
+                if until.is_some() {
+                    rest.at = previous.at;
+                }
+                rest.awake = previous.awake;
+            } else {
+                finish(
+                    tx,
+                    &previous,
+                    !previous.awake && previous.current_at(tx.now),
+                )?;
+                rest.awake = previous.awake
+                    && previous.allowance.is_none()
+                    && previous.account == rest.account
+                    && previous.model == rest.model;
             }
         }
         if !rest.awake
@@ -490,7 +538,18 @@ fn finish(tx: &Tx, rest: &Rest, early: bool) -> Result<(), CoreError> {
 /// A repeated reading of the same exhausted window must not silence a working run again.
 pub(crate) fn active(tx: &Tx, session: &str, sign: crate::Sign) -> Result<bool, CoreError> {
     let mut rests = current(tx.conn)?;
-    if let Some(rest) = rests.iter_mut().find(|r| r.session == session && !r.awake) {
+    if let Some(i) = rests.iter().position(|r| r.session == session) {
+        let rest = &mut rests[i];
+        // A request to claim work can itself be refused. It doesn't show that
+        // the program resumed. A working hook or a changed file does.
+        if rest.allowance.is_none() && matches!(sign, crate::Sign::Hook | crate::Sign::FileChange) {
+            rests.remove(i);
+            keep(tx, &rests)?;
+            return Ok(true);
+        }
+        if rest.awake {
+            return Ok(true);
+        }
         // The companion reports an open process every minute, including while
         // the agent sleeps. Only activity by the agent ends its rest.
         if sign == crate::Sign::Running {
@@ -527,11 +586,13 @@ pub(crate) fn clock(tx: &Tx) -> Result<(), CoreError> {
             )?
             .query_row(params![rest.session, tx.now], |r| r.get(0))?;
         let reset = rest.until.is_some_and(|t| t <= tx.now);
-        let moved = live && accounts::key_of(tx.conn, rest.crew)?.as_ref() != Some(&rest.account);
+        let moved = live
+            && accounts::for_session(tx.conn, rest.crew, &rest.session)?
+                .is_none_or(|run| accounts::key(run.which()) != rest.account);
         if (reset && rest.awake)
             || moved
             || !live
-            || rest.allowance.is_some() && rest.until.is_none() && tx.now - rest.at > FRESH
+            || rest.until.is_none() && !rest.current_at(tx.now)
         {
             finish(tx, &rest, !reset && live && !rest.awake)?;
             changed = true;
@@ -594,7 +655,7 @@ pub(crate) fn reported(tx: &Tx, crew: i64, session: &str) -> Result<(), CoreErro
         return Ok(());
     };
     if let Some(i) = rests.iter().position(|r| r.session == session) {
-        if !rests[i].awake && rests[i].until.is_none_or(|at| at > tx.now) {
+        if !rests[i].awake && rests[i].current_at(tx.now) {
             return Ok(());
         }
         finish(tx, &rests.remove(i), false)?;

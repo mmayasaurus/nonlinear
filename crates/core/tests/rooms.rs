@@ -254,6 +254,16 @@ fn a_circle_stops_delivery_without_losing_the_message_or_blocking_the_owner() {
     let z = b.agent("agent-b", "claude");
     let room = RoomId::Pair(z.id, a.id);
     let message = say(room.clone(), "A reply", vec![]);
+    let before = b.store.crew_talk().unwrap().settings;
+    let off = nonlinear_wire::CrewTalk {
+        talk: nonlinear_wire::Talk::Off,
+        ..before
+    };
+    b.store.set_crew_talk(&owner_ctx(), before, off).unwrap();
+    for from in [&a, &z] {
+        b.store.say(&from.ctx(), &message).unwrap();
+    }
+    b.store.set_crew_talk(&owner_ctx(), off, before).unwrap();
     for _ in 0..3 {
         for (from, to) in [(&a, &z), (&z, &a)] {
             b.store.say(&from.ctx(), &message).unwrap();
@@ -269,7 +279,7 @@ fn a_circle_stops_delivery_without_losing_the_message_or_blocking_the_owner() {
             .unwrap()
             .lines
             .len(),
-        7
+        9
     );
     let inbox = b
         .store
@@ -283,7 +293,7 @@ fn a_circle_stops_delivery_without_losing_the_message_or_blocking_the_owner() {
     let heard = b.store.crew_talk().unwrap().heard;
     let recipient = heard.iter().find(|h| h.crew == z.id).unwrap();
     assert_eq!((recipient.told, recipient.read), (3, 3));
-    assert_eq!(reads.said.len(), 8);
+    assert_eq!(reads.said.len(), 10);
     assert!(b.store.read_new(&z.ctx()).unwrap().said.is_empty());
     for _ in 0..3 {
         b.store.say(&a.ctx(), &message).unwrap();

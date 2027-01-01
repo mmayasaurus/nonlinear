@@ -77,8 +77,10 @@ fn circles(
     let mut next = to;
     let mut turns = 0_u64;
     while let Some(r) = rows.next()? {
-        if r.get::<_, Option<String>>(1)?.as_deref() == Some("rounds") {
-            return Ok(Some(false));
+        match r.get::<_, Option<String>>(1)?.as_deref() {
+            Some("rounds") => return Ok(Some(false)),
+            Some("talk_off") => continue,
+            _ => {}
         }
         if r.get::<_, i64>(0)? == next {
             turns += 1;

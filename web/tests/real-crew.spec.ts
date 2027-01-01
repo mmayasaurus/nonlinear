@@ -141,6 +141,9 @@ async function claimOnPlan(nonlinear: Nonlinear, left: number) {
   const a = await agentNamed(nonlinear, 'agent-a')
   if (!a) throw new Error('Missing agent')
   await nonlinear.call({ window: { move_crew: { crew: [a.id], account: { program: 'antigravity', id: null } } } })
+  // Start the session on this account, so a later move only changes the next run.
+  await agent.call('sign_off')
+  await agent.call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
   await claim(agent, id)
   return id
 }
@@ -194,6 +197,14 @@ test.describe('the crew', () => {
     await page.keyboard.press('Meta+z')
     await expect(out).toBeVisible()
     await expect(side).toHaveAccessibleName(/agent-a.*Out of plan/)
+    await expect(row(page, 'agent-a')).toContainText(id)
+    const a = await agentNamed(nonlinear, 'agent-a')
+    if (!a) throw new Error('Missing agent')
+    await nonlinear.call({ window: { move_crew: { crew: [a.id], account: { program: 'codex', id: null } } } })
+    expect((await agentNamed(nonlinear, 'agent-a'))?.account).toBe('Codex')
+    await page.reload()
+    await expect(out).toBeVisible()
+    await expect(row(page, 'agent-a')).toContainText('Antigravity')
     await expect(row(page, 'agent-a')).toContainText(id)
   })
 
