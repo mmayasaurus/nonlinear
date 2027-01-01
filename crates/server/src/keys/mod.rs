@@ -4,6 +4,7 @@ pub(crate) mod count;
 pub(crate) mod hosts;
 pub(crate) mod http;
 mod models;
+pub(crate) use models::public_prices;
 
 use crate::{App, AskFor, NotTyped, Secret, refusal::Refusal};
 use companies::{ALL, Check, company};

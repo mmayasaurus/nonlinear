@@ -28,6 +28,7 @@ test('an account that never said how full it is has no number, and no zero', () 
 })
 
 const said: Tokens = {
+  previous: [], spent: { reported: 0, estimated: 0, unknown: 0 }, sources: [],
   is_counting: true, from: 0, to: 1, days: [{ day: '2026-12-28', tokens: 30 }], agents: [], no_agent: counts(30),
   programs: [
     { program: 'claude', counts: counts(30), since: '2026-12-28', not_understood: 0, not_read: 2,

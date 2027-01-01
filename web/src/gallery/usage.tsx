@@ -1,10 +1,11 @@
 import { use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
-import { dayAt } from '../parts/days.ts'
+import { dayAt, later } from '../parts/days.ts'
 import { Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
-import type { Agent, Behind, Limit, NotCounting, PlanAccount, Span, Tokens, WorkNow, WorkStats } from '../screens/usage-and-files.ts'
+import type { Agent, Behind, Limit, NotCounting, PlanAccount, Period, Span, Tokens, WorkNow, WorkStats } from '../screens/usage-and-files.ts'
 import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
+import { PlanPrice, type PlanProps, type Unit } from '../screens/usage/at-prices.tsx'
 import type { Way } from '../screens/usage/tokens.tsx'
 import { called, ServerAway } from './called.ts'
 import { fileStates } from './files.tsx'
@@ -114,6 +115,64 @@ const tokens: Tokens = {
   files: null,
   missing: [],
 }
+// The examples from UsageAtPrices. The same sessions feed every breakdown.
+function atPrices(month: boolean): Tokens {
+  const november = [20, 30, 10, 40, 50, 30, 40, 20, 30, 50, 10, 30, 30, 40, 50, 20, 30, 10, 20, 40, 30, 10, 30, 50, 30, 10, 20, 30, 50, 40]
+  const cost = month ? november : [...november.slice(-12), 40, 60, 40, 30, 60, 50, 30, 50, 60, 40, 50, 50, 60, 30, 40, 50, 40, 60]
+  const daily = [3, 5, 2, 1, 4, 3, 4, 1, 2, 3, 5, 3, 4, 5, 4, 3, 6, 6, 3, 5, 6, 4, 5, 5, 6, 3, 4, 5, 4, 6]
+  const rows = [
+    { who: 1, account: 0, model: 'Opus', read: 20, written: 10, again: 100, sessions: 30, dollars: 400, issues: [14, 6] },
+    { who: 3, account: 0, model: 'Opus', read: 10, written: 5, again: 50, sessions: 15, dollars: 200, issues: [15] },
+    ...[4, 5].map((who) => ({ who, account: 2, model: 'GPT', read: 12, written: 8, again: 200, sessions: 20, dollars: 120, issues: [who === 4 ? 21 : 28] })),
+    { who: 8, account: 1, model: 'Sonnet', read: 5, written: 2, again: 50, sessions: 10, dollars: 60, issues: [-1] },
+    ...(month ? [{ who: 0, account: 1, model: 'Haiku', read: 6, written: 2, again: 40, sessions: 10, dollars: null, issues: [0] }] : [
+      { who: 0, account: 1, model: 'Opus', read: 10, written: 4, again: 60, sessions: 20, dollars: 180, issues: [0] },
+      { who: 2, account: 1, model: 'Sonnet', read: 10, written: 4, again: 100, sessions: 20, dollars: 120, issues: [32, 12] },
+    ]),
+  ]
+  const priced = (dollars: number, partial = false) => ({ would_have_cost: { micros: dollars * M, partial } })
+  const together = (group: typeof rows) => {
+    const much = (key: 'read' | 'written' | 'again' | 'sessions' | 'dollars') => group.reduce((n, r) => n + (r[key] ?? 0), 0)
+    return { ...counts(much('read') * K, much('written') * K, much('again'), much('sessions')), ...(group.some((r) => r.dollars !== null) && priced(much('dollars'), group.some((r) => r.dollars === null))) }
+  }
+  const issue = (n: number) => {
+    const row = rows.find((r) => r.issues.includes(n))
+    if (!row) return null
+    const parts = row.issues.length
+    return { tokens: (row.read + row.written) * M / parts, sessions: row.sessions / parts, ...(row.dollars !== null && priced(row.dollars / parts)) }
+  }
+  const first = month ? '2026-11-01' : '2026-11-19'
+  return {
+    ...tokens, span: month ? 'last' : '30',
+    days: cost.map((n, i) => ({ day: later(first, { days: i }), tokens: (month ? (i < 10 ? 4 : 3) : daily[i] ?? 0) * M, ...priced(n) })),
+    previous: cost.map((_, i) => ({ day: later(first, { days: i - 30 }), tokens: (i < 10 ? 4 : 3) * M, ...priced(month ? 25 : i < 10 ? 34 : 33) })),
+    agents: crew.map((person, who) => {
+      const group = rows.filter((r) => r.who === who)
+      return { ...person, model: group[0]?.model ?? null, counts: group.length ? together(group) : null }
+    }),
+    models: [...new Set(rows.map((r) => r.model))].map((name) => ({ name, counts: together(rows.filter((r) => r.model === name)) })),
+    accounts: tokens.accounts.slice(0, 3).map((account, i) => ({ ...account, counts: together(rows.filter((r) => r.account === i)) })),
+    programs: tokens.programs.map((program, i) => i >= 2 ? program : { ...program, counts: together(rows.filter((r) => (r.account === 2) === (i === 1))) }),
+    issues: tokens.issues.flatMap((item) => {
+      const group = issue(Number(item.id.slice(4)))
+      return group ? [{ ...item, ...group }] : []
+    }).sort((a, b) => b.tokens - a.tokens),
+    other_issues: { issues: 37, tokens: 0, sessions: 0, ...issue(0) },
+    no_issue: issue(-1),
+    would_have_cost: { dollars: month ? 900 : 1200, without: month ? ['Haiku'] : [] },
+    spent: { reported: month ? 60 * M : 115_600_000, estimated: month ? 0 : 2_800_000, unknown: 0 },
+    sources: [['Anthropic', '#anthropic', first, null], month ? ['OpenRouter', '#list', first, 'GPT'] : ['OpenAI', '#openai', first, null]],
+  }
+}
+
+const recent = atPrices(false)
+const lastMonth = atPrices(true)
+
+function ExamplePrice(props: PlanProps) {
+  const [cents, set] = useState<number | null>(props.account.key === '1' && /^(UsageAtPrices|UsageIssues)/.test(new URLSearchParams(window.location.search).get('show') ?? '') ? 20000 : null)
+  return <PlanPrice {...props} cents={cents} onPrice={(to, then) => { set(to); then() }} initialText={props.account.key === '2' && new URLSearchParams(window.location.search).get('show') === 'UsageAtPricesPlan' ? '100' : undefined} />
+}
+
 const folders = [{ program: 'Claude', folder: '~/.claude/projects' }, { program: 'Codex', folder: '~/.codex/sessions' }]
 const notCounting: NotCounting = { folders, counted_before: false }
 
@@ -164,8 +223,10 @@ const long: Tokens = {
 
 /** `then`: what the accounts answer when a test says that the server says something new. */
 function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[]; with: Tokens | NotCounting | null; asking?: string[]; then?: PlanAccount[] }) {
-  const [span, setSpan] = useState<Span>('30')
-  const [by, setBy] = useState<Way>('agent')
+  const [span, setSpan] = useState<Period>(counted === lastMonth ? 'last' : '30')
+  const [unit, setUnit] = useState<Unit>(counted === lastMonth || counted === recent ? 'prices' : 'tokens')
+  const [by, setBy] = useState<Way>(counted === lastMonth ? 'model' : new URLSearchParams(window.location.search).get('show') === 'UsageIssues' ? 'issue' : 'agent')
+  const [dates, setDates] = useState({ from: '2026-11-19', to: '2026-12-18' })
   const [asTable, setAsTable] = useState(false)
   const [now, setNow] = useState(counted)
   const [accounts, setAccounts] = useState(of)
@@ -174,7 +235,12 @@ function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[
   // come when a test says so.
   const holds = new URLSearchParams(window.location.search).has('hold')
   const chosen = useRef(span)
-  const [come] = useState(() => () => { setNow((had) => (had && 'days' in had ? { ...had, span: chosen.current } : had)) })
+  const [come] = useState(() => () => { setNow((had) => {
+    if (!had || !('days' in had)) return had
+    if (chosen.current === 'last') return lastMonth
+    if (chosen.current === '30' && (counted === recent || counted === lastMonth)) return recent
+    return { ...had, span: chosen.current }
+  }) })
   const turnOff = () => { setTurningOff(false); setNow({ folders, counted_before: true }) }
   const goOn = useEffectEvent(() => {
     come()
@@ -208,6 +274,11 @@ function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[
       onShowIssues={(issues, title) => { called('onShowIssues', `${title}: ${issues.join(', ')}`) }}
       issueHref={(id) => `#${id}`}
       tokens={now}
+      dates={dates}
+      onDates={(from, to) => { setDates({ from, to }) }}
+      unit={unit}
+      onUnit={setUnit}
+      Price={ExamplePrice}
       by={by}
       onBy={setBy}
       asTable={asTable}
@@ -281,6 +352,12 @@ const longStats: WorkStats = {
 
 /** By the names of the drawings. Those with others have no drawing. */
 const states: Record<string, ReactNode> = {
+  UsageAtPrices: <Plans of={accounts} with={recent} />,
+  UsageAtPricesDark: <Plans of={accounts} with={recent} />,
+  UsageAtPricesSmall: <Plans of={accounts} with={recent} />,
+  UsageAtPricesPlan: <Plans of={accounts} with={recent} />,
+  UsageAtPricesMonth: <Plans of={accounts} with={lastMonth} />,
+  UsageIssues: <Plans of={accounts} with={recent} />,
   Usage: <Plans of={accounts} with={tokens} />,
   UsageTrouble: <Plans of={troubled} then={troubled.map((one) => (one.id === '2' ? { ...one, answer: { kind: 'used_model', at: START, shows: '/usage', last: null } } : one))} with={{ ...tokens, paid_in_span: ['Codex'] }} />,
   UsageEmpty: <Plans of={accounts} then={[]} with={notCounting} />,
@@ -302,7 +379,11 @@ const PAGE = '/gallery.html?only=usage&show='
     place where the sidebar goes. Without `show` a list of them. */
 export function Screens() {
   const asked = new URLSearchParams(window.location.search)
-  useLook({ theme: asked.get('theme') ?? usualLook.theme, mode: asked.get('mode') === 'dark' ? 'dark' : 'light', font: usualLook.font })
+  const show = asked.get('show')
+  useEffect(() => {
+    if (show === 'UsageAtPricesSmall') document.querySelector('.tokens-all')?.scrollIntoView()
+  }, [show])
+  useLook({ theme: asked.get('theme') ?? usualLook.theme, mode: asked.get('mode') === 'dark' || show === 'UsageAtPricesDark' ? 'dark' : 'light', font: usualLook.font })
   const [isLeft, setLeft] = useState(false)
   // The tests say when somebody goes to another page.
   useEffect(() => {

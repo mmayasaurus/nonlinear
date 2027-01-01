@@ -133,6 +133,7 @@ fn counts(read: i64, written: i64, read_again: i64, sessions: i64) -> Counts {
         written,
         read_again,
         sessions,
+        would_have_cost: None,
     }
 }
 
@@ -615,7 +616,13 @@ fn an_answer_goes_to_the_agent_and_the_issue_of_its_run_at_that_moment() {
             (&*second, 11, 1, vec!["agent-a"])
         ]
     );
-    let no_issue = |tokens, sessions| Some(NoIssueTokens { tokens, sessions });
+    let no_issue = |tokens, sessions| {
+        Some(NoIssueTokens {
+            tokens,
+            sessions,
+            would_have_cost: None,
+        })
+    };
     assert_eq!(all.no_issue, no_issue(33, 2));
     adds_up(&all);
 }
@@ -648,6 +655,7 @@ fn adds_up(all: &Tokens) {
         let sessions = one.counts.sessions;
         assert_eq!(
             Counts {
+                would_have_cost: one.counts.would_have_cost,
                 sessions,
                 ..accounts
             },
@@ -684,6 +692,7 @@ fn an_answer_in_the_very_moment_that_a_claim_ends_isnt_for_that_issue() {
     let all = tokens(&b);
     assert_eq!(all.issues[0].tokens, 22);
     let left = NoIssueTokens {
+        would_have_cost: None,
         tokens: 22,
         sessions: 1,
     };
@@ -1120,6 +1129,7 @@ fn every_kind_of_token_stands_where_it_belongs() {
 #[test]
 fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
     let b = counting();
+    go_to(&b, "2026-12-31T09:00");
     let now = b.clock.now();
     let one = |id, model: &str, rate: &str, used| Answer {
         model: Some(model.into()),
@@ -1135,9 +1145,10 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
     };
     let cost = |answers: &[Answer]| {
         let b = counting();
+        go_to(&b, "2026-12-31T09:00");
         save(&b, "f", answers);
         let cost = tokens(&b).would_have_cost;
-        cost.map(|cost| (cost.micros, cost.without))
+        cost.and_then(|cost| Some((cost.micros?, cost.without)))
     };
     let opus = "claude-opus-5-5";
     let dollars = |cents: i64| Some((cents * 10_000, vec![]));
@@ -1173,7 +1184,7 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         (opus, ""),
         (opus, "standard kept-unsaid"),
         (opus, "standard tier-other"),
-        ("gpt-5.5", ""),
+        ("model-b", ""),
     ] {
         let odd = one(2, model, rate, used(7, 7));
         assert_eq!(cost(&[known.clone(), odd.clone()]), some(model), "{rate}");
@@ -1182,13 +1193,13 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
 
     // Opus 4.6 could be fast until 2026-06-29. Whoever said nothing after that wasn't.
     let old = "claude-opus-4-6";
-    assert_eq!(cost(&[one(1, old, "", used(million, 0))]), None);
+    assert_eq!(cost(&[one(1, old, "", used(million, 0))]), dollars(500));
     let later = counting();
     go_to(&later, "2026-06-30T09:00");
     let mut line = one(1, old, "", used(million, 0));
     line.at = later.clock.now();
     save(&later, "f", &[line]);
-    assert_eq!(tokens(&later).would_have_cost.unwrap().micros, 5_000_000);
+    assert_eq!(tokens(&later).would_have_cost.unwrap().micros, None);
     // What is less than the smallest number is still something.
     let cents = |answers: &[Answer]| cost(answers).map(|(micros, _)| micros);
     assert_eq!(
@@ -1253,6 +1264,7 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
             }
             lines[nameless].model = None;
             let b = counting();
+            go_to(&b, "2026-12-31T09:00");
             save(&b, "f", &lines);
             let rows = "SELECT group_concat(model || ' ' || rate, ', ') FROM token_days WHERE input + cache_write > 0";
             let rows = b
@@ -1285,9 +1297,18 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         .store
         .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
     assert_eq!(rows.unwrap(), ":0:0 fast:10:500");
-    assert_eq!(tokens(&b).models[0].counts, counts(10, 500, 0, 1));
+    assert_eq!(
+        tokens(&b).models[0].counts,
+        Counts {
+            would_have_cost: Some(nonlinear_core::TokenPrice {
+                micros: 20_080,
+                partial: false
+            }),
+            ..counts(10, 500, 0, 1)
+        }
+    );
     // 10 at 8 dollars a million, and 500 at 40.
-    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, 20_080);
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, Some(20_080));
 }
 
 #[test]
@@ -1402,4 +1423,107 @@ fn only_what_can_be_a_name_is_one() {
     ] {
         assert!(!is_a_models_name(no), "{no}");
     }
+}
+
+#[test]
+fn each_group_uses_the_days_prices_including_reads_from_cache() {
+    let b = counting();
+    go_to(&b, "2027-01-01T09:00");
+    let agent = agent_in(&b, "agent-a", "run");
+    claim(&b, &agent, &b.issue("one"));
+    b.pass(MINUTE);
+    assert!(b.store.begin_price_check().unwrap().is_some());
+    assert_eq!(b.store.begin_price_check().unwrap(), None);
+    let now = b.clock.now();
+    let one = |id, model: &str, at| Answer {
+        model: Some(model.into()),
+        used: Used {
+            input: 1_000_000,
+            cache_read: 1_000_000,
+            ..Used::default()
+        },
+        ..answer(id, "run", at)
+    };
+    let old = one(1, "gpt-6.2-sol", wall("2026-12-29T09:00"));
+    save(&b, "old", &[old]);
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, None);
+    save(&b, "new", &[one(2, "gpt-6.2-sol", now)]);
+    use nonlinear_core::prices::PublicRate;
+    for (day, input) in [("2026-12-31", 1_000_000), ("2027-01-01", 2_000_000)] {
+        b.store
+            .keep_public_prices(
+                day,
+                &[PublicRate {
+                    model: "model-a".into(),
+                    rate: nonlinear_wire::ModelPrice { input, output: 10 },
+                    cached: Some(100_000),
+                }],
+            )
+            .unwrap();
+    }
+    save(
+        &b,
+        "others",
+        &[
+            one(3, "model-a", now - DAY),
+            one(4, "model-a", now),
+            one(5, "model-b", now),
+        ],
+    );
+    let shown = tokens(&b);
+    let price = |p: Option<nonlinear_core::TokenPrice>| p.map_or(0, |p| p.micros);
+    let total = shown.would_have_cost.as_ref().unwrap();
+    assert_eq!(total.micros, Some(5_300_000));
+    assert_eq!(
+        total.without,
+        [Some("gpt-6.2-sol".into()), Some("model-b".into())]
+    );
+    assert_eq!(shown.days.last().unwrap().tokens, Some(3_000_000));
+    assert_eq!(
+        shown.days.last().unwrap().would_have_cost.unwrap().micros,
+        4_200_000
+    );
+    adds_up(&shown);
+    for group in [
+        shown
+            .days
+            .iter()
+            .map(|d| price(d.would_have_cost))
+            .sum::<i64>(),
+        shown
+            .programs
+            .iter()
+            .map(|p| price(p.counts.would_have_cost))
+            .sum(),
+        shown
+            .programs
+            .iter()
+            .flat_map(|p| &p.accounts)
+            .map(|a| price(a.counts.would_have_cost))
+            .sum(),
+        shown
+            .models
+            .iter()
+            .map(|m| price(m.counts.would_have_cost))
+            .sum(),
+        price(shown.no_issue.unwrap().would_have_cost) + price(shown.issues[0].would_have_cost),
+        price(shown.agents[0].counts.unwrap().would_have_cost),
+    ] {
+        assert_eq!(group, 5_300_000);
+    }
+    assert!(shown.issues[0].would_have_cost.unwrap().partial);
+    let today = tokens_from(&b, now - MINUTE);
+    assert_eq!(today.previous.len(), 1);
+    assert_eq!(today.previous[0].day, "2026-12-31");
+    assert_eq!(price(today.previous[0].would_have_cost), 1_100_000);
+    let mut fast = one(6, "gpt-6.2-sol", now);
+    fast.rate = "tier-priority over-272k".into();
+    save(&b, "fast", &[fast]);
+    assert_eq!(
+        tokens_from(&b, now - MINUTE)
+            .would_have_cost
+            .unwrap()
+            .micros,
+        Some(12_600_000)
+    );
 }

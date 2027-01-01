@@ -56,17 +56,9 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                         continue;
                     }
                     let is_from = row.strict_hosts.is_some();
-                    let rate = |field: &str| {
-                        model["pricing"][field]
-                            .as_str()?
-                            .parse::<f64>()
-                            .ok()
-                            .filter(|n| *n >= 0. && *n < 9000.)
-                            .map(|n| (n * 1e12).round() as u64)
-                    };
                     let price = if is_from {
-                        rate("prompt")
-                            .zip(rate("completion"))
+                        rate(model, "prompt")
+                            .zip(rate(model, "completion"))
                             .map(|(input, output)| ModelPrice { input, output })
                     } else {
                         super::price(&key.row.settings, name)
@@ -129,4 +121,63 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
         }
     }
     Ok(json!(list))
+}
+
+fn rate(model: &Value, field: &str) -> Option<u64> {
+    model["pricing"][field]
+        .as_str()?
+        .parse::<f64>()
+        .ok()
+        .filter(|n| *n >= 0. && *n < 9000.)
+        .map(|n| (n * 1e12).round() as u64)
+}
+
+/// Always ask for the whole list. Never send a key, a model name or a date.
+pub(crate) fn public_prices(
+    app: &App,
+) -> Result<Vec<nonlinear_core::prices::PublicRate>, &'static str> {
+    use nonlinear_core::prices::PublicRate;
+    let service = http::Service::public_models(app)?;
+    let response = service.get(
+        &http::agent(app.here.port),
+        service.row.list.ok_or(http::BROKEN)?,
+        true,
+    )?;
+    let mut rates = Vec::new();
+    let mut aliases = std::collections::BTreeMap::new();
+    for model in response["data"].as_array().ok_or(http::BROKEN)? {
+        let Some(name) = model["id"]
+            .as_str()
+            .filter(|s| nonlinear_core::is_a_models_name(s))
+        else {
+            continue;
+        };
+        let Some((input, output)) = rate(model, "prompt").zip(rate(model, "completion")) else {
+            continue;
+        };
+        let quote = PublicRate {
+            model: name.into(),
+            rate: ModelPrice { input, output },
+            cached: rate(model, "input_cache_read"),
+        };
+        // Session files often omit the provider. Never choose between two models of the same name.
+        if let Some((_, short)) = name.split_once('/') {
+            aliases
+                .entry(short)
+                .and_modify(|n| *n = None)
+                .or_insert(Some(rates.len()));
+        }
+        rates.push(quote);
+    }
+    for (model, index) in aliases {
+        if let Some(n) = index {
+            let p = &rates[n];
+            rates.push(PublicRate {
+                model: model.into(),
+                rate: p.rate,
+                cached: p.cached,
+            });
+        }
+    }
+    Ok(rates)
 }

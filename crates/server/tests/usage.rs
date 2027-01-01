@@ -215,6 +215,7 @@ fn counts(read: i64, written: i64, read_again: i64, sessions: i64) -> Counts {
         written,
         read_again,
         sessions,
+        would_have_cost: None,
     }
 }
 

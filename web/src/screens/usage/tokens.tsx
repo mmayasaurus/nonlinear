@@ -3,14 +3,16 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { DayRange } from '../../parts/day-pick.tsx'
+import { AccountPrices, money, priceOf, Sources, Summary, UsageUnits, usageSum, type PriceField, type Unit, type Units } from './at-prices.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import type { Agent, Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
+import type { Agent, Counts, NotCounting, Period, Span, Tokens as Counted } from '../usage-and-files.ts'
 import { Goes } from '../goes.tsx'
 import { Refused } from '../said/refused.tsx'
-import { few, listed } from '../../parts/listed.ts'
+import { listed } from '../../parts/listed.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
 import { Explained } from './explained.tsx'
@@ -26,15 +28,22 @@ export const spans: readonly { id: Span; name: string }[] = [
   { id: 'all', name: 'All' },
 ]
 
+export const periods: readonly { id: Period; name: string }[] = [
+  ...spans, { id: 'month', name: 'This month' }, { id: 'last', name: 'Last month' }, { id: 'custom', name: 'Custom' },
+]
+
 /** How the numbers are put together. */
 export type Way = 'agent' | 'program' | 'account' | 'model' | 'issue'
 
-export interface TokensProps {
+export interface TokensProps extends Units {
+  Price: PriceField
+  dates?: { from: string; to: string }
+  onDates?: (from: string, to: string) => void
   /** What was counted, or that nothing is. Nothing at all while it comes. */
   tokens: Counted | NotCounting | null
   tokenProblem?: string | undefined
-  span: Span
-  onSpan: (span: Span) => void
+  span: Period
+  onSpan: (span: Period) => void
   by: Way
   onBy: (by: Way) => void
   /** The days as a table, or else as a chart. */
@@ -58,7 +67,7 @@ export interface TokensProps {
 }
 
 /** What the agents read and wrote. */
-export function Tokens({ tokens, tokenProblem, span, onSpan, by, onBy, asTable, onAsTable, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, refused, issueHref, shownAbove = [], off }: TokensProps) {
+export function Tokens({ unit, onUnit, Price, dates, onDates, tokens, tokenProblem, span, onSpan, by, onBy, asTable, onAsTable, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, refused, issueHref, shownAbove = [], off }: TokensProps) {
   // The section stays whatever is in it, and has the focus when a button in it goes.
   const section = useRef<HTMLElement>(null)
   const notCounting = tokens !== null && 'folders' in tokens ? tokens : null
@@ -67,7 +76,7 @@ export function Tokens({ tokens, tokenProblem, span, onSpan, by, onBy, asTable, 
   return (
     <section aria-label="Tokens" className="tokens-all" ref={section} tabIndex={-1}>
       <div className="usage-head">
-        <h2>Tokens</h2>
+        {notCounting ? <h2>Tokens</h2> : <UsageUnits unit={unit} onUnit={onUnit} />}
         <Explained what="How tokens are counted">
           <p>AI programs measure text in <strong>tokens</strong>, which can be parts of words.</p>
           <p><strong>Read again</strong> is text a program reused from its cache.</p>
@@ -75,10 +84,16 @@ export function Tokens({ tokens, tokenProblem, span, onSpan, by, onBy, asTable, 
           <p><strong>Not counted</strong> means Nonlinear couldn’t match any usage to that agent.</p>
           <p>Claude Code also uses a small model for side jobs. That isn’t in these numbers.</p>
         </Explained>
-        <p className="usage-sub">{counted ? inAll(counted) : notCounting && 'Read and written by your agents'}</p>
+        {notCounting && <p className="usage-sub">Read and written by your agents</p>}
+        {!notCounting && <Segments label="How far back" choices={periods} value={span} onChange={onSpan} />}
+      </div>
+      {span === 'custom' && dates && onDates && !notCounting && <DayRange label="Custom dates" button={<Button>Choose dates…</Button>} {...dates} begin="from" isWhole
+        onChange={({ from, to }) => { if (from && to) onDates(from, to) }} />}
+      <div className="usage-current">
+        {counted && <Summary tokens={counted} unit={unit} />}
         {/* Quiet, beside what is read, and it costs no line. What was counted stays. */}
         {counted && <Goes to={section}><Button look="text" off={off} isPending={isTurningOff} onPress={() => { onStopCounting() }}>Stop counting</Button></Goes>}
-        {!notCounting && <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />}
+
       </div>
       {refused !== undefined && <Refused>{refused}</Refused>}
       {tokenProblem && <Refused what="Couldn’t load token counts.">{tokenProblem}</Refused>}
@@ -91,13 +106,16 @@ export function Tokens({ tokens, tokenProblem, span, onSpan, by, onBy, asTable, 
               {counted.files && ` ${counted.files.read.toLocaleString('en-US')} of ${many(counted.files.of, 'file')} ${counted.files.of === 1 ? 'is' : 'are'} read.`}
             </p>
           )}
-          <div className="tokens">
-            <ByDay days={counted.days} asTable={asTable} onAsTable={onAsTable} />
-            <ByWhat tokens={counted} by={by} onBy={onBy} issueHref={issueHref} shownAbove={shownAbove} />
+          <AccountPrices tokens={counted} off={off} Price={Price} />
+          <div className="tokens" data-unit={unit}>
+            <ByDay unit={unit} days={counted.days} asTable={asTable} onAsTable={onAsTable} />
+            <ByWhat unit={unit} tokens={counted} by={by} onBy={onBy} issueHref={issueHref} shownAbove={shownAbove} />
           </div>
           <p className="usage-foot">
-            Daily totals exclude tokens read again.
-            {counted.would_have_cost !== null && <> At the prices for paid keys this would have been {dollars(counted.would_have_cost.dollars)}. {unpriced(counted.would_have_cost.without)}{paid(counted.paid_in_span)}</>}
+            {unit === 'tokens' && <span className="usage-sub">{inAll(counted)}. </span>}
+            Read again is priced separately and stays out of the daily token count.
+            <Sources sources={counted.sources} />
+            {counted.paid_in_span?.length ? ` ${listed(counted.paid_in_span)} ran on a paid key in this time, so that part was paid. The rest is in your plans.` : ''}
           </p>
         </>
       )}
@@ -114,26 +132,8 @@ function inAll({ days, counted_programs, span, no_agent }: Counted): string {
   if (all === null) return who
   const known = days.filter((day) => day.tokens !== null).length
   const long = known < days.length ? `on the ${many(known, 'day')} that ${known === 1 ? 'was' : 'were'} counted, of ${days.length.toLocaleString('en-US')}`
-    : span === 'all' ? 'since the first day that was counted' : `in ${span} days`
+    : span === 'all' ? 'since the first day that was counted' : `in ${/^[0-9]+$/.test(span) ? span : String(days.length)} days`
   return `${who}: ${bigInWords(all)} ${long}`
-}
-
-function dollars(much: number): string {
-  if (much > 0 && much < 1) return 'less than $1'
-  return `$${Math.round(much).toLocaleString('en-US')}`
-}
-
-/** What isn't in that sum. It can be only a part of what a model read and wrote. */
-function unpriced(models: readonly string[]): string {
-  return models.length === 0 ? '' : `Some usage for ${few(models)} is excluded because the price is unknown. `
-}
-
-/** Who was paid for at any time in the span. Who is paid for now says nothing about last week.
-    If the server can't know, nothing is said. */
-function paid(programs: readonly string[] | null): string {
-  if (programs === null) return ''
-  if (programs.length === 0) return 'Your plans covered this usage. You didn’t pay extra.'
-  return `${listed(programs)} ran on a paid key in this time, so that part was paid. The rest is in your plans.`
 }
 
 const EACH_DAY = 'Tokens read and written per day'
@@ -142,30 +142,34 @@ interface DayRow {
   from: string
   to: string
   up: number | null
+  unknown?: string
   /** On how many of its days it was counted, if not on all of them. */
   part?: string
 }
 
-function ByDay({ days, asTable, onAsTable }: { days: Counted['days']; asTable: boolean; onAsTable: (asTable: boolean) => void }) {
+function ByDay({ unit, days, asTable, onAsTable }: { unit: Unit; days: Counted['days']; asTable: boolean; onAsTable: (asTable: boolean) => void }) {
+  const prices = unit === 'prices'
   const groups = inBars(days)
   const isWeeks = groups.length !== days.length
   const bars = groups.map((group): DayRow => {
-    const known = group.filter(({ tokens }) => tokens !== null).length
+    const known = group.filter((day) => prices ? !!day.would_have_cost : day.tokens !== null).length
+    const partial = prices && group.some((day) => day.would_have_cost?.partial)
     return {
       from: group[0]?.day ?? '',
       to: group.at(-1)?.day ?? '',
-      up: sum(group.map(({ tokens }) => tokens)),
+      up: usageSum(group, unit),
+      ...(prices && !known && { unknown: group.some((day) => day.tokens !== null) ? 'No price known' : 'Not counted' }),
       // A week of which only some days were counted is the sum of those, and says so.
-      ...(known > 0 && known < group.length && { part: `on ${String(known)} of ${String(group.length)} days` }),
+      ...(partial ? { part: 'partial' } : known > 0 && known < group.length && { part: `on ${String(known)} of ${String(group.length)} days` }),
     }
   })
-  const label = isWeeks ? 'Tokens read and written per week' : EACH_DAY
+  const label = prices ? `At API prices, each ${isWeeks ? 'week' : 'day'}` : isWeeks ? 'Tokens read and written per week' : EACH_DAY
   const values = bars.map(({ up }) => up ?? 0)
   const most = Math.max(0, ...values)
   const { at, top } = ticks(most)
   const last = bars.length - 1
   const isNarrow = use(Narrow)
-  const isKnown = bars.some(({ up }) => up !== null)
+  const isKnown = days.some((day) => day.tokens !== null || day.would_have_cost)
   return (
     <figure className="by-day" aria-label={label}>
       <figcaption>
@@ -173,23 +177,23 @@ function ByDay({ days, asTable, onAsTable }: { days: Counted['days']; asTable: b
         {isKnown && <Button look="text" onPress={() => { onAsTable(!asTable) }}>{asTable ? 'Show as a chart' : 'Show as a table'}</Button>}
       </figcaption>
       {!isKnown ? <p className="muted">Nothing was counted on these days.</p> : asTable ? (
-        <DayTable label={label} bars={bars} isWeeks={isWeeks} />
+        <DayTable prices={prices} label={label} bars={bars} isWeeks={isWeeks} />
       ) : (
-        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={big} up="tokens" unknown={isWeeks ? 'not counted in this week' : 'not counted on this day'} named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
+        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={prices ? money : big} up={prices ? '' : 'tokens'} unknown={prices ? 'no price known or no count' : isWeeks ? 'not counted in this week' : 'not counted on this day'} named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
       )}
     </figure>
   )
 }
 
-function DayTable({ label, bars, isWeeks }: { label: string; bars: DayRow[]; isWeeks: boolean }) {
+function DayTable({ prices, label, bars, isWeeks }: { prices: boolean; label: string; bars: DayRow[]; isWeeks: boolean }) {
   const names = useClock((now) => dayNames(bars, now).join('\n')).split('\n')
   return (
     <Scroller label={label} className="by-day-table" place="usage-days">
-      <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: 'Read and written', width: 190, isNumber: true }]}>
-        {bars.map(({ to, up, part }, i) => (
+      <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: prices ? 'At API prices' : 'Read and written', width: 190, isNumber: true }]}>
+        {bars.map(({ to, up, part, unknown }, i) => (
           <tr key={to}>
             <th scope="row">{names[i]}</th>
-            <td data-number>{up === null ? <span className="muted">Not counted</span> : <>{big(up)}{part !== undefined && <span className="muted">, {part}</span>}</>}</td>
+            <td data-number>{up === null ? <span className="muted">{unknown ?? 'Not counted'}</span> : <>{prices ? money(up) : big(up)}{part !== undefined && <span className="muted">, {part}</span>}</>}</td>
           </tr>
         )).reverse()}
       </Numbers>
@@ -209,10 +213,11 @@ const counted = [
   { name: 'Read', width: 62, isNumber: true },
   { name: 'Written', width: 68, isNumber: true },
   { name: 'Read again', width: 88, isNumber: true },
-  { name: 'Sessions', width: 72, isNumber: true },
+  { name: 'Sessions', width: 70, isNumber: true },
+  { name: 'At API prices', width: 115, isNumber: true },
 ]
 
-interface ByWhatProps extends Pick<TokensProps, 'issueHref'> {
+interface ByWhatProps extends Pick<TokensProps, 'issueHref' | 'unit'> {
   tokens: Counted
   by: Way
   onBy: (by: Way) => void
@@ -235,7 +240,7 @@ function apart(tokens: Counted, by: Way): string {
   return `The days add up to ${bigInWords(days)} and this table to ${bigInWords(table)}: ${bigInWords(Math.abs(days - table))} ${table < days ? 'less' : 'more'}.`
 }
 
-function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
+function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
   const rows: { key?: string; name: string; counts: Counts | null }[] = { agent: tokens.agents, program: tokens.programs, account: tokens.accounts, model: tokens.models, issue: [] }[by]
   const isLeftOut = by !== 'issue' && rows.some(({ counts }) => counts === null)
   const name = ways.find(({ id }) => id === by)?.name ?? ''
@@ -248,8 +253,8 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
       <div className="by-what-ways">
         <Segments label="Total" choices={ways} value={by} onChange={onBy} />
       </div>
-      {by === 'issue' ? <ByIssue tokens={tokens} issueHref={issueHref} /> : (
-        <Numbers label={`Tokens, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
+      {by === 'issue' ? <ByIssue unit={unit} tokens={tokens} issueHref={issueHref} /> : (
+        <Numbers label={`${unit === 'prices' ? 'At API prices' : 'Tokens'}, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
           {by === 'agent'
             ? (
               <>
@@ -257,13 +262,13 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
                   <tr key={agent.name}>
                     <th scope="row"><Person {...agent} /></th>
                     {agent.counts && <td>{agent.model === null ? <span className="muted">Unknown</span> : <Words>{agent.model}</Words>}</td>}
-                    <CountCells counts={agent.counts} wide={5} />
+                    <CountCells counts={agent.counts} wide={6} />
                   </tr>
                 ))}
                 {tokens.no_agent && (
                   <tr>
                     <th scope="row" colSpan={2}><span className="muted">Nobody in the crew</span></th>
-                    <CountCells counts={tokens.no_agent} wide={4} />
+                    <CountCells counts={tokens.no_agent} wide={5} />
                   </tr>
                 )}
               </>
@@ -272,8 +277,8 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
               <tr key={key ?? row}>
                 <th scope="row"><strong><Words>{row}</Words></strong></th>
                 {by === 'account' && counts?.sessions === 0
-                  ? <td colSpan={4} className="muted">Nothing {tokens.span === 'all' ? 'until now' : `in these ${tokens.span} days`}</td>
-                  : <CountCells counts={counts} wide={4} />}
+                  ? <td colSpan={5} className="muted">Nothing {tokens.span === 'all' ? 'until now' : `in these ${String(tokens.days.length)} days`}</td>
+                  : <CountCells counts={counts} wide={5} />}
               </tr>
             ))}
         </Numbers>
@@ -311,20 +316,22 @@ function CountCells({ counts, wide }: { counts: Counts | null; wide: number }) {
       <td data-number>{big(counts.written)}</td>
       <td data-number>{big(counts.read_again)}</td>
       <td data-number>{counts.sessions.toLocaleString('en-US')}</td>
+      <td data-number>{counts.sessions ? priceOf(counts.would_have_cost) : '—'}</td>
     </>
   )
 }
 
-function ByIssue({ tokens, issueHref }: { tokens: Counted; issueHref: (id: string) => string }) {
+function ByIssue({ unit, tokens, issueHref }: { unit: Unit; tokens: Counted; issueHref: (id: string) => string }) {
   const { issues, other_issues, no_issue } = tokens
-  const most = Math.max(1, ...issues.map((issue) => issue.tokens))
+  const value = (issue: Pick<Counted['issues'][number], 'tokens' | 'would_have_cost'>) => unit === 'tokens' ? issue.tokens : issue.would_have_cost?.micros
+  const most = Math.max(1, ...issues.map((issue) => value(issue) ?? 0))
   const rest = [
     ...(other_issues ? [{ name: many(other_issues.issues, 'other issue'), ...other_issues }] : []),
     ...(no_issue ? [{ name: 'Not on an issue', ...no_issue }] : []),
   ]
   return (
-    <Numbers label="Tokens, by issue" heads={[{ name: 'Issue' }, { name: 'Who', width: 52 }, { name: 'Read and written', width: 124 }, { name: 'Sessions', width: 72, isNumber: true }]}>
-      {issues.map(({ id, title, status_kind, agents, tokens: much, sessions }) => (
+    <Numbers label={unit === 'prices' ? 'At API prices, by issue' : 'Tokens, by issue'} heads={[{ name: 'Issue' }, { name: 'Who', width: 52 }, { name: 'Read and written', width: 124 }, ...counted.slice(-2)]}>
+      {issues.map(({ id, title, status_kind, agents, tokens: much, sessions, would_have_cost }) => (
         <tr key={id}>
           <th scope="row">
             <Leads href={issueHref(id)} className="token-issue">
@@ -336,18 +343,20 @@ function ByIssue({ tokens, issueHref }: { tokens: Counted; issueHref: (id: strin
           <td>{agents.length > 2 ? <span title={listed(agents.map(({ name }) => name))}>{agents.length}</span> : <Faces agents={agents} size={20} />}</td>
           <td>
             <span className="token-much">
-              <svg aria-hidden="true"><rect x="-4" width={`${String((much / most) * 100)}%`} height="8" rx="4" /></svg>
+              <svg aria-hidden="true"><rect x="-4" width={`${String(((unit === 'prices' ? would_have_cost?.micros ?? 0 : much) / most) * 100)}%`} height="8" rx="4" /></svg>
               <span>{big(much)}</span>
             </span>
           </td>
           <td data-number>{sessions.toLocaleString('en-US')}</td>
+          <td data-number>{priceOf(would_have_cost)}</td>
         </tr>
       ))}
-      {rest.map(({ name, tokens: much, sessions }) => (
+      {rest.map(({ name, tokens: much, sessions, would_have_cost }) => (
         <tr key={name}>
           <th scope="row" colSpan={2}><span className="muted">{name}</span></th>
           <td data-number>{big(much)}</td>
           <td data-number>{sessions.toLocaleString('en-US')}</td>
+          <td data-number>{priceOf(would_have_cost)}</td>
         </tr>
       ))}
     </Numbers>
@@ -363,7 +372,7 @@ function NotCounted({ folders, counted_before, onCount, isTurningOn, off, sectio
     <div className="not-counted">
       <div>
         <h3>{counted_before ? 'Counting is off' : 'Nothing is counted yet'}</h3>
-        {counted_before && <p>Previous counts are saved and will reappear when you turn counting back on.</p>}
+        {counted_before && <p>Previous counts will reappear when you turn counting back on.</p>}
         {folders.length === 0 ? (
           <p>Nonlinear couldn’t find session files in the locations it checks for your programs. There’s nothing to count yet.</p>
         ) : (

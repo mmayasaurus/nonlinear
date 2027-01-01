@@ -620,6 +620,19 @@ fn row_for(
     day: Date,
 ) -> Result<i64, CoreError> {
     let (crew, issue) = whose(conn, &answer.run, answer.at)?;
+    // DeepSeek's off-peak hours are in UTC. Keep them apart before adding up a day.
+    // In a possible peak window the holiday calendar would also be needed.
+    let mut rate = answer.rate.clone();
+    if matches!(
+        answer.model.as_deref(),
+        Some("deepseek-flash" | "deepseek-v4-pro")
+    ) {
+        let hour = answer.at.div_euclid(3_600_000);
+        let weekend = (hour.div_euclid(24) + 3).rem_euclid(7) >= 5;
+        if weekend || !matches!(hour.rem_euclid(24),1..=3 | 6..=9) {
+            rate = format!("tier-off-peak {rate}").trim_end().to_owned();
+        }
+    }
     let row = params![
         folder.program.word(),
         answer.run,
@@ -629,7 +642,7 @@ fn row_for(
         answer.model.as_deref().unwrap_or_default(),
         crew,
         issue,
-        answer.rate
+        rate
     ];
     conn.prepare_cached(
         "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,

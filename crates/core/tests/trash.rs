@@ -2233,6 +2233,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("company_keys", "item settings state models ends_in"),
         ("key_picks", "model"),
         ("key_holds", "model"),
+        ("price_checks", "day"),
+        ("public_prices", "model day"),
         ("own_tokens", "day what"),
         ("tuning_usual", "model program tuning"),
         // Readings: names of programs, limits, models and runs, hashes, and days.

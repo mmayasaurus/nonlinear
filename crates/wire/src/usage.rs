@@ -401,6 +401,23 @@ pub struct SessionFolder {
     pub folder: String,
 }
 
+/// The known part of a group. None means there was nothing we could price.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TokenPrice {
+    pub micros: i64,
+    pub partial: bool,
+}
+
+/// Charges reported or estimated for chats on keys, in millionths of a dollar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct KeySpend {
+    pub reported: i64,
+    pub estimated: i64,
+    pub unknown: i64,
+}
+
 /// How much was read and written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -411,6 +428,9 @@ pub struct Counts {
     /// Text kept from a moment before.
     pub read_again: i64,
     pub sessions: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub would_have_cost: Option<TokenPrice>,
 }
 
 /// What was read and written on one day.
@@ -423,6 +443,9 @@ pub struct TokenDay {
     /// whether there was anything at all on that day, which isn't the same as 0. For today it's
     /// what was found so far, by the last look.
     pub tokens: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub would_have_cost: Option<TokenPrice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -492,6 +515,9 @@ pub struct IssueTokens {
     /// Read and written, without what was read again.
     pub tokens: i64,
     pub sessions: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub would_have_cost: Option<TokenPrice>,
 }
 
 /// The issues that aren't listed one by one.
@@ -502,6 +528,9 @@ pub struct OtherTokens {
     pub issues: i64,
     pub tokens: i64,
     pub sessions: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub would_have_cost: Option<TokenPrice>,
 }
 
 /// What was read and written while nobody had claimed anything in that session.
@@ -510,14 +539,17 @@ pub struct OtherTokens {
 pub struct NoIssueTokens {
     pub tokens: i64,
     pub sessions: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub would_have_cost: Option<TokenPrice>,
 }
 
 /// What tokens would have cost, as far as their price is known.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WouldCost {
-    /// In millionths of a dollar.
-    pub micros: i64,
+    /// In millionths of a dollar. None if every price is missing.
+    pub micros: Option<i64>,
     /// The models of which some isn't in that, because its price isn't known. `null` is one
     /// whose name nobody said.
     pub without: Vec<Option<String>>,
@@ -561,8 +593,12 @@ pub struct Tokens {
     /// All others, and those in the trash.
     pub other_issues: Option<OtherTokens>,
     pub no_issue: Option<NoIssueTokens>,
-    /// What all of it would have cost at the prices for paid keys. `null` if there is no price
-    /// for any of it.
+    /// The same number of calendar days immediately before these.
+    pub previous: Vec<TokenDay>,
+    pub spent: KeySpend,
+    /// Company, page, effective day and (for a public list) model.
+    pub sources: Vec<(String, String, String, Option<String>)>,
+    /// None if nothing was counted.
     pub would_have_cost: Option<WouldCost>,
     /// Old files are still being read, so the numbers grow.
     pub is_reading: bool,

@@ -36,7 +36,7 @@ http://127.0.0.1:# | only text, never called (the address guard finds this form 
 http://127.0.0.1:* | nonlinear-server, non, and nonlinear-app; on every local command, window load, carrier example, and owner call (also in source format templates); sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.rs); when following Link: rel="next" pagination while polling a linked repository (about once a minute) or listing repositories from the GitHub page; sends the owner's local gh sign-in, ETag, and read-only repo or pull queries; unlink repositories or leave gh unconfigured to stop (* covers adjacent binary bytes after the / literal)
 https://api.linear.app/graphql | crates/linear/src/ask.rs sends the owner’s key and read-only queries when the owner checks the key, lists teams or fills Practice. Stop the copy and forget the key to stop requests. Change the address there if Linear moves its API.
-openrouter.ai | The server sends the key to check it or list models on request, and sends the selected chat and attachments only when you send a message. Forget the key to stop. Change the host in server/src/keys/companies.rs. The strict privacy check also reads the public list of hosts without a key.
+openrouter.ai | The server sends the key to check it or list models on request, and sends the selected chat and attachments only when you send a message. Forget the key to stop. Change the host in server/src/keys/companies.rs. The strict privacy check also reads the public list of hosts without a key. Usage and stats can read public model prices without a key once a day.
 
 # Nonlinear: only text, never called
 
@@ -176,3 +176,15 @@ http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd* | only text, never called (html5ev
 # Libraries: urlpattern (only text, never called)
 
 http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)
+
+# Usage and stats
+https://platform.claude.com/docs/en/about-claude/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://developers.openai.com/api/docs/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://developers.openai.com/api/docs/models/gpt-5-mini | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://aistudio.google.com/docs/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://docs.grok.com/developers/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://platform.kimi.ai/docs/pricing/chat | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://api-docs.deepseek.com/quick_start/pricing/ | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://docs.z.ai/guides/overview/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://dev.meta.ai/docs/pricing-rate-limits | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://openrouter.ai/api/v1/models | Usage and stats reads the public model list at most once a day when open, without a key or usage. Also links to the source.

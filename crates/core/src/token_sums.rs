@@ -11,14 +11,15 @@ use jiff::tz::TimeZone;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::accounts::{self, Account};
-use crate::days::beginning_of;
+use crate::days::{beginning_of, last_days};
 use crate::limits::number_in;
 use crate::prices;
 use crate::stats::{Span, everybody};
 use crate::tokens::is_counting;
 use crate::{
-    AccountTokens, Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, ModelTokens, Ms,
-    NoIssueTokens, OtherTokens, ProgramTokens, Store, TokenDay, Tokens, Used, WouldCost,
+    AccountTokens, Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, KeySpend,
+    ModelTokens, Ms, NoIssueTokens, OtherTokens, ProgramTokens, Store, TokenDay, TokenPrice,
+    Tokens, Used, WouldCost,
 };
 
 /// The programs whose session files are read, and how people call them.
@@ -42,13 +43,27 @@ impl Store {
     pub fn tokens_in(&self, zone: &TimeZone, from: Ms, to: Ms) -> Result<Tokens, CoreError> {
         let now = self.now();
         self.read(|conn| {
-            let beginning = first_day(conn, None)?.and_then(|day| beginning_of(day, zone));
+            let first_key: Option<Ms> = conn.query_row("SELECT min(at) FROM key_holds WHERE settled=1 AND said IS NOT NULL", [], |r| r.get(0))?;
+            let beginning = first_day(conn, None)?.and_then(|day| beginning_of(day, zone)).into_iter().chain(first_key).min();
             let span = Span::new(zone, (from, to), now, || beginning)?;
             let days: Vec<String> = span.days().map(|day| day.to_string()).collect();
+            let (begins, until) = span.whole_days();
+            let previous = if let Some(start) = last_days(days.len() as u32, begins - 1, zone).filter(|n| *n > 0) {
+                let before = Span::new(zone, (start,begins), now, || None)?;
+                let earlier: Vec<_> = before.days().map(|d| d.to_string()).collect();
+                let old = rows(conn, &earlier)?;
+                by_day(conn, &before, earlier, &old)?
+            } else { Vec::new() };
             let rows = rows(conn, &days)?;
             let (issues, other_issues) = by_issue(conn, &rows)?;
-            let (begins, until) = span.whole_days();
+            let sources: BTreeSet<_> = rows.iter().filter_map(|r|r.source.clone()).collect();
+            let spent = conn.query_row(
+                "SELECT coalesce(sum(cost) FILTER(WHERE reported),0),
+                    coalesce(sum(cost) FILTER(WHERE NOT reported),0), count(*) FILTER(WHERE cost IS NULL)
+                 FROM key_holds WHERE at>=?1 AND at<?2 AND settled=1 AND said IS NOT NULL",
+                params![begins,until], |r| Ok(KeySpend {reported:r.get(0)?,estimated:r.get(1)?,unknown:r.get(2)?}))?;
             Ok(Tokens {
+                spent, previous, sources:sources.into_iter().collect(),
                 is_counting: is_counting(conn)?,
                 from: begins,
                 to: until.min(now),
@@ -62,6 +77,7 @@ impl Store {
                 other_issues,
                 would_have_cost: would_have_cost(&rows),
                 no_issue: some(rows.iter().filter(|row| row.issue == 0)).map(|all| NoIssueTokens {
+                    would_have_cost: all.would_have_cost,
                     tokens: all.read + all.written,
                     sessions: all.sessions,
                 }),
@@ -97,7 +113,8 @@ struct Row {
     written: i64,
     read_again: i64,
     /// What it would have cost, as `prices::cost` says it.
-    cost: Option<i64>,
+    cost: Option<i128>,
+    source: Option<prices::Source>,
 }
 
 impl Row {
@@ -131,8 +148,11 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
             };
             let model: String = r.get(4)?;
             let day: String = r.get(2)?;
+            let (cost, source) =
+                prices::cost(conn, &model, &r.get::<_, String>(12)?, &used, &day)?.unzip();
             Ok(Row {
-                cost: prices::cost(&model, &r.get::<_, String>(12)?, &used, &day),
+                cost,
+                source,
                 program: r.get(0)?,
                 run: r.get(1)?,
                 day,
@@ -149,15 +169,41 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
     Ok(rows)
 }
 
+#[derive(Default)]
+struct Total {
+    known: Option<i128>,
+    missing: bool,
+}
+
+impl Total {
+    fn add(&mut self, row: &Row) {
+        if let Some(n) = row.cost {
+            *self.known.get_or_insert(0) += n;
+        } else {
+            self.missing = true;
+        }
+    }
+
+    fn price(&self) -> Option<TokenPrice> {
+        Some(TokenPrice {
+            micros: ((self.known? + 999_999) / 1_000_000).try_into().ok()?,
+            partial: self.missing,
+        })
+    }
+}
+
 fn sum<'a>(rows: impl Iterator<Item = &'a Row>) -> Counts {
     let mut counts = Counts::default();
+    let mut price = Total::default();
     let mut runs = BTreeSet::new();
     for row in rows {
+        price.add(row);
         counts.read += row.read;
         counts.written += row.written;
         counts.read_again += row.read_again;
         runs.insert((&row.program, &row.run));
     }
+    counts.would_have_cost = price.price();
     counts.sessions = i64::try_from(runs.len()).unwrap_or(i64::MAX);
     counts
 }
@@ -246,9 +292,11 @@ fn by_day(
     days: Vec<String>,
     rows: &[Row],
 ) -> Result<Vec<TokenDay>, CoreError> {
-    let mut sums: HashMap<&str, i64> = HashMap::new();
+    let mut sums: HashMap<&str, (i64, Total)> = HashMap::new();
     for row in rows {
-        *sums.entry(&row.day).or_default() += row.tokens();
+        let (tokens, price) = sums.entry(&row.day).or_default();
+        *tokens += row.tokens();
+        price.add(row);
     }
     let folders = Folder::all(conn, span)?;
     let is_looked_at = folders.iter().any(|folder| folder.left_on.is_none());
@@ -267,10 +315,21 @@ fn by_day(
     let of = |day: String| {
         let tokens = match sums.get(&*day) {
             _ if gaps.contains(&day) => None,
-            Some(sum) => Some(*sum),
+            Some((sum, _)) => Some(*sum),
             None => known(&day).then_some(0),
         };
-        TokenDay { day, tokens }
+        let would_have_cost = match sums.get(&*day) {
+            Some((_, cost)) => cost.price(),
+            None => tokens.map(|_| TokenPrice {
+                micros: 0,
+                partial: false,
+            }),
+        };
+        TokenDay {
+            day,
+            tokens,
+            would_have_cost,
+        }
     };
     Ok(days.into_iter().map(of).collect())
 }
@@ -366,17 +425,19 @@ fn by_model<'a>(rows: impl Iterator<Item = &'a Row>) -> Vec<ModelTokens> {
     models
 }
 
-/// At the prices for paid keys. Nothing if there is no price for anything.
+/// At the prices for paid keys. Keep the names even when no price is known.
 fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
-    let costs = rows.iter().filter_map(|row| row.cost);
-    let sum = costs.reduce(i64::saturating_add)?;
+    rows.first()?;
+    let mut total = Total::default();
+    for row in rows {
+        total.add(row);
+    }
     let unknown = rows.iter().filter(|row| row.cost.is_none());
     let without: BTreeSet<Option<String>> = unknown
         .map(|row| (!row.model.is_empty()).then(|| row.model.clone()))
         .collect();
     Some(WouldCost {
-        // What is less than one is still something.
-        micros: sum.saturating_add(999) / 1_000,
+        micros: total.price().map(|p| p.micros),
         without: without.into_iter().collect(),
     })
 }
@@ -415,19 +476,22 @@ fn by_issue(
             continue;
         };
         let had_it = |agent: &&Agent| rows.iter().any(|row| row.crew == agent.id);
+        let counts = sum(rows.iter().copied());
         listed.push(IssueTokens {
             id,
             title,
             status_kind,
             agents: everybody.iter().filter(had_it).cloned().collect(),
             tokens: much(&rows),
-            sessions: sum(rows.iter().copied()).sessions,
+            sessions: counts.sessions,
+            would_have_cost: counts.would_have_cost,
         });
     }
     let many = i64::try_from(others.len()).unwrap_or(i64::MAX);
     let all = some(others.iter().flatten().copied());
     let others = all.map(|all| OtherTokens {
         issues: many,
+        would_have_cost: all.would_have_cost,
         tokens: all.read + all.written,
         sessions: all.sessions,
     });

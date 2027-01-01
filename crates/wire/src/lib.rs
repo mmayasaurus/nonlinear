@@ -143,11 +143,11 @@ pub use trash::{
 pub use undone::{ChangedSince, HadIt, MovedOn, UndoAll, Undone};
 pub use usage::{
     AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
-    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens, KeySpend,
     KnownAllowances, KnownLimits, LOOK_BACK as USAGE_LOOK_BACK, Lasted, Limit, LimitView, MayBegin,
     ModelTokens, NoIssueTokens, NotKnownWhy, OLD as USAGE_OLD, OtherTokens, ProgramTokens,
-    ProjectStats, Reading, SessionFolder, StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
-    WouldCost, may_begin, room_for_time_left, runs_out,
+    ProjectStats, Reading, SessionFolder, StuckTimes, TokenDay, TokenPrice, Tokens, Took, WorkDay,
+    WorkStats, WouldCost, may_begin, room_for_time_left, runs_out,
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,

@@ -1,7 +1,8 @@
 //! Destinations for a key. Nothing supplied by a model, the window or an error
 //! can change a company's host or select a second form.
 use crate::talk::forms::Form::{self, Chat, Messages, Responses};
-use nonlinear_wire::{Company, KeySettings, ModelPrice, ServiceForm};
+use nonlinear_core::prices::{self, ApiRate};
+use nonlinear_wire::{Company, KeySettings, ServiceForm};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Auth {
@@ -42,14 +43,7 @@ pub(crate) struct CompanyRow {
     pub effort: Effort,
     pub levels: &'static [&'static str],
     // Standard input, output and cached input in millionths of a dollar per million.
-    pub prices: &'static [Price],
-}
-
-pub(crate) struct Price {
-    pub model: &'static str,
-    pub from: u64,
-    pub rate: ModelPrice,
-    pub cached: u64,
+    pub prices: &'static [ApiRate],
 }
 
 /// An address, or a name that looks like one. In the finished program one text stands right behind
@@ -58,15 +52,6 @@ macro_rules! apart {
     ($text:literal $(,)?) => {
         concat!("\n", $text, "\n").trim_ascii()
     };
-}
-
-const fn price(model: &'static str, from: u64, input: u64, output: u64, cached: u64) -> Price {
-    Price {
-        model,
-        from,
-        rate: ModelPrice { input, output },
-        cached,
-    }
 }
 
 const LEVELS: &[&str] = &["low", "medium", "high"];
@@ -94,10 +79,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Top,
         levels: LEVELS,
-        prices: &[
-            price("gemini-4-carbon", 0, 4_000_000, 20_000_000, 200_000),
-            price("gemini-4-neon", 0, 3_000_000, 15_000_000, 150_000),
-        ],
+        prices: prices::GOOGLE,
     },
     // 2026-12-30 https://docs.grok.com/developers/rest-api-reference/inference
     // (responses, models, other, legacy), /developers/cost-tracking and /developers/pricing
@@ -118,16 +100,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Reasoning,
         levels: LEVELS,
-        prices: &[
-            price("grok-4.7", 0, 2_000_000, 6_000_000, 500_000),
-            price("grok-4.7", 200_000, 4_000_000, 12_000_000, 1_000_000),
-            price("grok-4.6", 0, 2_000_000, 6_000_000, 500_000),
-            price("grok-4.6", 200_000, 4_000_000, 12_000_000, 1_000_000),
-            price("grok-4.5", 0, 2_000_000, 6_000_000, 300_000),
-            price("grok-4.5", 200_000, 4_000_000, 12_000_000, 600_000),
-            price("grok-4.3", 0, 1_250_000, 2_500_000, 200_000),
-            price("grok-4.3", 200_000, 2_500_000, 5_000_000, 400_000),
-        ],
+        prices: prices::XAI,
     },
     // 2026-12-30 https://dev.meta.ai/docs/api-reference, /docs/reasoning and /docs/pricing
     CompanyRow {
@@ -147,11 +120,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Top,
         levels: LEVELS,
-        prices: &[
-            price("muse-spark-1.3", 0, 1_250_000, 4_250_000, 150_000),
-            price("muse-spark-1.2", 0, 1_250_000, 4_250_000, 150_000),
-            price("muse-spark-1.1", 0, 1_250_000, 4_250_000, 150_000),
-        ],
+        prices: prices::META,
     },
     // 2026-12-30 https://docs.z.ai/api-reference/llm/chat-completion, /devpack/latest-model
     // and /guides/overview/pricing. No documented list or free check. Alternate paths from
@@ -173,11 +142,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Top,
         levels: &["low", "high", "max"],
-        prices: &[
-            price("glm-5.4", 0, 1_400_000, 4_400_000, 260_000),
-            price("glm-5.3", 0, 1_400_000, 4_400_000, 260_000),
-            price("glm-5.3-flash", 0, 150_000, 500_000, 30_000),
-        ],
+        prices: prices::ZAI,
     },
     // 2026-12-30 https://api-docs.deepseek.com/guides/build_a_chatbot/ and
     // /api/{list-models,get-user-balance,create-chat-completion}, /quick_start/pricing.
@@ -199,10 +164,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Top,
         levels: &["low", "high", "max"],
-        prices: &[
-            price("deepseek-flash", 0, 300_000, 1_200_000, 6_000),
-            price("deepseek-v4-pro", 0, 1_320_000, 3_960_000, 44_000),
-        ],
+        prices: prices::DEEPSEEK,
     },
     // 2026-12-30 https://platform.kimi.ai/docs/api, /docs/api/balance,
     // /docs/guide/kimi-k3-2-flash-quickstart and /docs/pricing/chat
@@ -223,11 +185,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Top,
         levels: LEVELS,
-        prices: &[
-            price("kimi-k3.2-flash", 0, 300_000, 1_200_000, 6_000),
-            price("kimi-k3.1-pro", 0, 2_000_000, 10_000_000, 200_000),
-            price("kimi-k3", 0, 3_000_000, 15_000_000, 300_000),
-        ],
+        prices: prices::MOONSHOT,
     },
     // 2026-12-30 https://openrouter.ai/docs/api_reference/limits, /docs/guides/routing/provider-selection,
     // /docs/guides/features/response-caching, /docs/api/api-reference/endpoints/list-endpoints-zdr,
@@ -286,17 +244,7 @@ pub(crate) static ALL: &[CompanyRow] = &[
         strict_hosts: None,
         effort: Effort::Reasoning,
         levels: LEVELS,
-        prices: &[
-            price("gpt-6.3-astra", 0, 8_000_000, 40_000_000, 400_000),
-            price("gpt-6.3-astra", 272_001, 16_000_000, 60_000_000, 800_000),
-            price("gpt-6.2-sol", 0, 2_000_000, 10_000_000, 100_000),
-            price("gpt-6.2-sol", 272_001, 4_000_000, 15_000_000, 200_000),
-            price("gpt-6.1-terra", 0, 1_000_000, 5_000_000, 50_000),
-            price("gpt-6.1-terra", 272_001, 2_000_000, 7_500_000, 100_000),
-            price("gpt-6-luna", 0, 100_000, 500_000, 10_000),
-            price("gpt-6-luna", 272_001, 200_000, 750_000, 20_000),
-            price("gpt-5-mini", 0, 250_000, 2_000_000, 25_000),
-        ],
+        prices: prices::OPENAI,
     },
     // Owner-supplied base address and form. No company documentation applies.
     CompanyRow {
@@ -327,7 +275,7 @@ pub(crate) fn company(settings: &KeySettings) -> Result<&'static CompanyRow, &'s
 }
 
 impl CompanyRow {
-    pub fn price(&self, name: &str, input: u64) -> Option<&Price> {
+    pub fn price(&self, name: &str, input: u64) -> Option<&ApiRate> {
         self.prices
             .iter()
             .filter(|p| p.model == name && p.from <= input)

@@ -8,7 +8,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { SessionFolder } from '../../wire/SessionFolder.ts'
 import type { Tokens as Said } from '../../wire/Tokens.ts'
 import type { WorkStats as Work } from '../../wire/WorkStats.ts'
-import type { Limit, NotCounting, PlanAccount, PlanAnswer, Span, Tokens, WorkNow, WorkStats } from '../usage-and-files.ts'
+import type { Limit, NotCounting, PlanAccount, PlanAnswer, Period, Span, Tokens, WorkNow, WorkStats } from '../usage-and-files.ts'
 
 // What the server says about usage and work, in the form in which the page shows it. Nothing is
 // added up here: each number is one that the server gave.
@@ -71,7 +71,7 @@ const isNothing = ({ read, written, read_again, sessions }: Counts) => read === 
     as long as it isn't known. */
 export function tokensOf(
   said: Said | undefined,
-  { span, limits, folders }: { span: Span; limits: readonly AccountLimits[]; folders: readonly SessionFolder[] | undefined },
+  { span, limits, folders }: { span: Period; limits: readonly AccountLimits[]; folders: readonly SessionFolder[] | undefined },
 ): Tokens | NotCounting | null {
   if (!said) return null
   // Also of a program whose files nobody reads something may be asked: "Not counted".
@@ -80,6 +80,9 @@ export function tokensOf(
   return {
     span,
     days: said.days,
+    previous: said.previous,
+    sources: said.sources,
+    spent: said.spent,
     agents: said.agents.map(({ agent, model, counts }) => ({ name: agent.name, portrait: agent.portrait, model, counts })),
     no_agent: said.no_agent,
     programs: [
@@ -90,7 +93,7 @@ export function tokensOf(
       ...said.programs.flatMap(({ program, accounts }) =>
         accounts
           .filter(({ name, counts }) => name !== null || !isNothing(counts))
-          .map(({ account, name, counts }) => ({ key: `${program} ${String(account)}`, name: name ?? 'Removed account', counts })),
+          .map(({ account, name, counts }) => ({ key: `${program} ${String(account)}`, name: name ?? 'Removed account', program: programs[program].name, counts })),
       ),
       ...others.map(({ program, account, name }) => ({ key: `${program} ${String(account)}`, name, counts: null })),
     ],
@@ -100,7 +103,7 @@ export function tokensOf(
     no_issue: said.no_issue,
     counted_programs: said.counted_programs,
     would_have_cost: said.would_have_cost && {
-      dollars: said.would_have_cost.micros / 1_000_000,
+      dollars: said.would_have_cost.micros === null ? null : said.would_have_cost.micros / 1_000_000,
       without: said.would_have_cost.without.map((name) => name ?? 'a model that isn’t named'),
     },
     // The server doesn't know who was paid for.

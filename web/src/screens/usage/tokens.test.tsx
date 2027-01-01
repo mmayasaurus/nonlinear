@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
+import { later } from '../../parts/days.ts'
+import { compare, monthsShown, periodDates, PlanPrice, type PlanProps, type Unit } from './at-prices.tsx'
 import { Tokens, type Way } from './tokens.tsx'
 
 const now = new Date(2026, 11, 26, 14, 46).getTime()
@@ -33,9 +35,10 @@ const some: Counted = {
   missing: [],
 }
 const nothing = () => undefined
-const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove: string[] = [], off?: string, by: Way = 'agent') =>
+const Price = (props: PlanProps) => <PlanPrice {...props} cents={null} onPrice={nothing} />
+const says = (tokens: Counted | NotCounting | null, span: Span = '7', shownAbove: string[] = [], off?: string, by: Way = 'agent', unit: Unit = 'tokens', asTable = false) =>
   renderToStaticMarkup(
-    <Tokens tokens={tokens} span={span} onSpan={nothing} by={by} onBy={nothing} asTable={false} onAsTable={nothing} onCount={nothing} onStopCounting={nothing} issueHref={() => '#'} shownAbove={shownAbove} off={off} />,
+    <Tokens unit={unit} onUnit={nothing} Price={Price} tokens={tokens} span={span} onSpan={nothing} by={by} onBy={nothing} asTable={asTable} onAsTable={nothing} onCount={nothing} onStopCounting={nothing} issueHref={() => '#'} shownAbove={shownAbove} off={off} />,
   )
     .replace(/<svg.*?<\/svg>/g, '')
     .replace(/<[^>]+>/g, ' ')
@@ -58,8 +61,8 @@ test('numbers for another span than the one that is chosen are never shown under
   expect(page).not.toContain('2.8 million')
   expect(page).not.toContain('in 30 days')
   // "How far back" stays meanwhile, and also while nothing has come yet.
-  expect(page).toContain('90 days All All Counting…')
-  expect(says(null)).toContain('90 days All All Counting…')
+  expect(page).toContain('Last month Last month Custom Custom Counting…')
+  expect(says(null)).toContain('Last month Last month Custom Custom Counting…')
 })
 
 test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and those that are stay', () => {
@@ -69,20 +72,15 @@ test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and t
   expect(says(some, '7', [], 'Not now')).toContain('2.8 million in 7 days')
 })
 
-test('what it would have cost: who was paid for at any time in the span, not who is now', () => {
-  expect(says(some)).toContain('At the prices for paid keys this would have been $198. Your plans covered this usage. You didn’t pay extra.')
-  expect(says({ ...some, paid_in_span: ['Codex'] })).toContain('this would have been $198. Codex ran on a paid key in this time, so that part was paid. The rest is in your plans.')
-  // The server can't say who was paid for then. So nothing is said about it.
-  const unknown = says({ ...some, paid_in_span: null })
-  expect(unknown).toContain('this would have been $198.')
-  expect(unknown).not.toContain('pay')
+test('what it would have cost keeps unknown models beside the subtotal', () => {
+  const mixed = { ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } }
+  expect(says(mixed, '7', [], undefined, 'model', 'prices')).toMatch(/\$198 .*No price known for model-b, model-c/)
+  expect(says({ ...some, would_have_cost: { dollars: null, without: ['model-b'] } })).toContain('No price known for model-b')
   expect(says({ ...some, would_have_cost: null })).not.toContain('$')
-  expect(says({ ...some, would_have_cost: { dollars: 0.000001, without: [] } })).toContain('would have been less than $1.')
-  expect(says({ ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } })).toContain('$198. Some usage for model-b and model-c is excluded because the price is unknown. Your plans covered this usage.')
 })
 
 test('read stands under Read and written under Written, and what is still coming is said', () => {
-  expect(says(some)).toContain('Agent Model Read Written Read again Sessions agent-a Opus 2.0M 800K 5.0M 9')
+  expect(says(some)).toContain('Agent Model Read Written Read again Sessions At API prices agent-a Opus 2.0M 800K 5.0M 9')
   expect(says(some)).not.toMatch(/still being read|Pieces of words|is text kept from a moment before/)
   expect(says({ ...some, is_reading: true })).toContain('Older files are still being read, so these numbers will grow.')
   expect(says({ ...some, is_reading: true, files: { read: 1200, of: 4300 } })).toContain('will grow. 1,200 of 4,300 files are read.')
@@ -120,7 +118,7 @@ test('what nobody in the crew read stands in its own line, so the table comes to
 
 test('by account: one with nothing says so, and one that nobody reads isn’t counted', () => {
   const page = says(some, '7', ['Gemini'], undefined, 'account')
-  expect(page).toContain('Account Read Written Read again Sessions Claude 2.0M 800K 0 1 For work Nothing in these 7 days Gemini Not counted')
+  expect(page).toContain('Account Read Written Read again Sessions At API prices Claude 2.0M 800K 0 1 No price known For work Nothing in these 7 days Gemini Not counted')
   expect(page).toContain('Not counted: only the files of Claude and Codex are read. The plan of Gemini is shown above.')
   expect(says({ ...some, span: 'all' }, 'all', [], undefined, 'account')).toContain('For work Nothing until now')
 })
@@ -130,4 +128,49 @@ test('what couldn’t be read is said, and of which program', () => {
   const page = says({ ...some, missing })
   expect(page).toContain('2 files or folders and 1 line of Claude couldn’t be read, so its numbers can be too low.')
   expect(page).toContain('3 lines of Codex couldn’t be read')
+})
+
+test('switching_units_keeps_every_group_in_step_with_the_days', () => {
+  const price = (dollars: number) => ({ micros: dollars * 1e6, partial: false })
+  const priced = { ...counts(2000, 800, 5_000_000), would_have_cost: price(28) }
+  const group = { name: 'model-a', counts: priced }
+  const usage: Counted = {
+    ...some, days: some.days.map((d, i) => ({ ...d, would_have_cost: price(i + 1) })),
+    agents: [{ ...group, model: 'model-a', portrait: null }], models: [group], programs: [group], accounts: [{ ...group, key: '1' }],
+    no_issue: { tokens: 2_800_000, sessions: 1, would_have_cost: price(28) }, would_have_cost: { dollars: 28, without: [] },
+  }
+  for (const by of ['agent', 'program', 'account', 'model', 'issue'] as const) {
+    const tokens = says(usage, '7', [], undefined, by)
+    expect(tokens).toContain('2.8M tokens')
+    expect(tokens).toContain('At API prices')
+    expect(tokens.match(/\$28/g)).toHaveLength(2)
+    const chart = says(usage, '7', [], undefined, by, 'prices')
+    expect(chart).toContain('At API prices, each day')
+    expect(chart.match(/\$28/g)).toHaveLength(3)
+    const table = says(usage, '7', [], undefined, by, 'prices', true)
+    expect(table).toMatch(/\$7 .*\$6 .*\$5 .*\$4 .*\$3 .*\$2 .*\$1 /)
+  }
+})
+
+test('a_pinned_period_compares_the_same_number_of_days', () => {
+  const pinned = '2024-02-29..2024-03-11'
+  const dates = periodDates('custom', pinned, '2026-12-31')
+  expect(dates).toEqual({ from: '2024-02-29', to: '2024-03-11' })
+  expect(periodDates('last', '', '2024-03-31')).toEqual({ from: '2024-02-01', to: '2024-02-29' })
+  const before = Array.from({ length: 12 }, (_, i) => ({ day: later(dates.from, { days: i - 12 }), tokens: 5 }))
+  const after = before.map((d) => ({ day: later(d.day, { days: 12 }), tokens: 6 }))
+  expect(after.at(-1)?.day).toBe(dates.to)
+  expect(compare(after, before, 'tokens')).toBe('20% more than the previous 12 days (60)')
+  expect(compare(after, before.slice(1), 'tokens')).toBe('')
+})
+
+test('a_plan_price_is_optional_and_only_the_days_shown_count', () => {
+  expect(says(some)).toContain('Add price…')
+  const days = Array.from({ length: 30 }, (_, i) => ({ day: later('2026-11-19', { days: i }), tokens: 1 }))
+  expect(monthsShown(days)).toBeCloseTo(12 / 30 + 18 / 31)
+  const account = { name: 'Claude', key: '1', counts: { ...counts(1, 2), would_have_cost: { micros: 600_000_000, partial: false } } }
+  const show = renderToStaticMarkup(<PlanPrice account={account} months={monthsShown(days)} cents={20000} onPrice={nothing} />)
+  expect(show).toContain('$200 a month')
+  expect(show).toContain('about 3 times that')
+  expect(show).not.toContain('$196')
 })

@@ -84,7 +84,7 @@ test.describe('AI plans', () => {
     await button(other, 'Stop counting').click()
     for (const window of [page, other]) {
       await expect(tokens(window)).toContainText('Counting is off')
-      await expect(tokens(window)).toContainText('Previous counts are saved')
+      await expect(tokens(window)).toContainText('Previous counts will reappear')
     }
     expect(await isCounting(nonlinear)).toBe(false)
     answers(nonlinear, 4)
@@ -97,12 +97,12 @@ test.describe('AI plans', () => {
     await nonlinear.call({ window: { count_tokens: { on: true } } })
     // Loading a page anew ends the stream that it had.
     const page = await openWindow({ path: '/usage', causes: [/^failed: \/v1\/changes$/] })
-    await expect(tokens(page).getByRole('table')).toBeVisible()
+    await expect(tokens(page).getByRole('table', { name: 'Tokens, by agent' })).toBeVisible()
     await radio(page, '7 days').click({ force: true })
     await radio(page, 'By account').click({ force: true })
     await button(page, 'Show as a table').click()
-    await expect(tokens(page).getByRole('row', { name: /^Claude/ })).toContainText('1K')
-    await expect(tokens(page).getByRole('row', { name: /^Codex/ })).toContainText('Nothing in these 7 days')
+    await expect(tokens(page).locator('.by-what').getByRole('row', { name: /^Claude/ })).toContainText('1K')
+    await expect(tokens(page).locator('.by-what').getByRole('row', { name: /^Codex/ })).toContainText('Nothing in these 7 days')
     await expect(tokens(page).getByRole('row', { name: /^Antigravity/ })).toContainText('Not counted')
     expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ days: '7', by: 'account', as: 'table' })
     await page.reload()
@@ -135,7 +135,7 @@ test.describe('AI plans', () => {
     await expect(tokens(page).getByRole('alert')).toBeVisible()
     // Pressed again, it works, and the no goes.
     await button(page, 'Turn on token counting').click()
-    await expect(tokens(page).getByRole('table')).toBeVisible()
+    await expect(tokens(page).getByRole('table', { name: 'Tokens, by agent' })).toBeVisible()
     await expect(tokens(page).getByRole('alert')).toHaveCount(0)
     // The answer comes when somebody is on the other page.
     let answer: () => void = () => undefined
@@ -810,7 +810,7 @@ for (const { name, ...look } of looks) {
       for (let i = 0; i < 20; i++) answers(nonlinear, (i * 7) % 11 + 1, { session: `session-${String(i)}`, at: new Date(Date.now() - i * day) })
       await nonlinear.call({ window: { count_tokens: { on: true } } })
       const page = await openWindow({ path: '/usage', ...look })
-      await expect(tokens(page).getByRole('table')).toBeVisible()
+      await expect(tokens(page).getByRole('table', { name: 'Tokens, by agent' })).toBeVisible()
       await expect(tokens(page)).not.toContainText('still being read')
       await expectWellMade(page)
       await picture(page, testInfo.outputPath('plans.png'))

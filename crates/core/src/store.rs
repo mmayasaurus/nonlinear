@@ -84,6 +84,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0028_updates.sql")),
     TableFile::new(include_str!("migrations/0029_cycles.sql")),
     TableFile::new(include_str!("migrations/0030_orchestrator.sql")),
+    TableFile::new(include_str!("migrations/0039_api_prices.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.

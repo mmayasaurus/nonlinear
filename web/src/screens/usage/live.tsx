@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useClock } from '../../parts/ago.tsx'
-import { useAnswer, useBasics, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
+import { keeps } from '../../store/ops.ts'
 import type { Op } from '../../wire/Op.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
-import { useChoice } from '../shell/router.tsx'
+import { useChoice, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
-import type { Span } from '../usage-and-files.ts'
+import type { Period, Span } from '../usage-and-files.ts'
 import { IssuesBehind, type Behind } from './behind.tsx'
 import { daysOf, nowOf, plansOf, tokensOf, workOf } from './from-server.ts'
-import { ways, type Way } from './tokens.tsx'
+import { dayAt, later } from '../../parts/days.ts'
+import { PlanPrice, periodDates, type PlanProps } from './at-prices.tsx'
+import { periods, ways, type Way } from './tokens.tsx'
 import { Usage } from './usage.tsx'
 import { UsageWork } from './work.tsx'
 
 // "Usage and stats" with what the server has. How far back it goes and how the numbers are put
 // together stand in the address, so both pages are about the same days.
 
-const SPANS: readonly Span[] = ['7', '30', '90', 'all']
+const SPANS = periods.map(({ id }) => id)
 const usual: Span = '30'
 const wayIds: readonly Way[] = ways.map(({ id }) => id)
 
@@ -27,18 +30,21 @@ export function UsageScreen({ page }: ScreenProps) {
 /** What both pages have: the days, where the other page is, and the list behind a number. */
 function useBoth() {
   const isBuilt = useIsBuilt()
-  const [span, onSpan] = useChoice<Span>('days', usual, SPANS)
+  const [period, onSpan] = useChoice<Period>('days', usual, SPANS)
+  const [unit, onUnit] = useChoice('unit', 'tokens', ['tokens', 'prices'])
+  const [custom, setCustom] = useWords('dates')
+  const span = period === 'last' || period === 'month' || period === 'custom' ? usual : period
   const [look, setLook] = useChoice('as', 'chart', ['chart', 'table'])
   const [behind, setBehind] = useKept<Behind | null>('behind', null)
   const [by, onBy] = useChoice<Way>('by', 'agent', wayIds)
   // What was chosen goes along to the other page, and is still so on the way back. The usual ones
   // aren't written.
-  const chosen = new URLSearchParams({ ...(span !== usual && { days: span }), ...(look !== 'chart' && { as: look }), ...(by !== 'agent' && { by }) }).toString()
+  const chosen = new URLSearchParams({ ...(period !== usual && { days: period }), ...(custom && { dates: custom }), ...(unit !== 'tokens' && { unit }), ...(look !== 'chart' && { as: look }), ...(by !== 'agent' && { by }) }).toString()
   const more = chosen === '' ? '' : `?${chosen}`
   // Nothing is a link that would lead nowhere: then only its words are left.
   const issueHref = (id: string) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : '')
   return {
-    isBuilt,
+    isBuilt, period, unit, onUnit, custom, setCustom,
     by,
     onBy,
     list: <IssuesBehind behind={behind} issueHref={issueHref} onClose={() => { setBehind(behind && { ...behind, isOpen: false }) }} />,
@@ -58,8 +64,22 @@ function useBoth() {
 
 const counts = (on: boolean): Op => ({ window: { count_tokens: { on } } })
 
+function Monthly(props: PlanProps) {
+  const key = 'usage.plan.' + props.account.key.replace(' ', '.')
+  const [cents] = usePref<number>(key, -1)
+  const writing = useDrafts('crew')
+  const sending = useSend()
+  return <PlanPrice {...props} cents={cents >= 0 ? cents : null} writing={writing} sending={sending}
+    onPrice={(to, then) => { sending.send(keeps(key, to, null), then) }} />
+}
+
 function Plans() {
-  const { isBuilt, by, onBy, list, props } = useBoth()
+  const { isBuilt, by, onBy, period, unit, onUnit, custom, setCustom, list, props } = useBoth()
+  const today = useClock(dayAt)
+  const dates = periodDates(period, custom, today)
+  useEffect(() => {
+    if (period === 'custom' && !custom) setCustom(`${dates.from}..${dates.to}`)
+  }, [period, custom, dates.from, dates.to, setCustom])
   const { crew } = useBasics()
   const rows = useRows()
   const store = useStore()
@@ -76,14 +96,15 @@ function Plans() {
   useEffect(() => {
     if (!props.off && next <= minute * 60_000) ask()
   }, [minute, next, ask, props.off])
-  const tokensOp = { window: { tokens: { days: daysOf[props.span] } } } as const
+  const range: [number, number] = [new Date(dates.from + 'T00:00').getTime(), new Date(later(dates.to, { days: 1 }) + 'T00:00').getTime()]
+  const tokensOp = { window: { tokens: period === props.span ? { days: daysOf[props.span] } : { days: null, range } } } as const
   // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
   // isn't among them yet.
   const named = store.answered(tokensOp).answer as { issues?: { id: string }[] } | undefined
   const { answer: said, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
   const { answer: folders, problem: folderProblem } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
   const accounts = useMemo(() => (limits ? plansOf(limits, crew, rows) : null), [limits, crew, rows])
-  const tokens = useMemo(() => tokensOf(said, { span: props.span, limits: limits ?? [], folders }), [said, props.span, limits, folders])
+  const tokens = useMemo(() => tokensOf(said, { span: period, limits: limits ?? [], folders }), [said, period, limits, folders])
   // On and off are one choice, so there is one sender for both: never two at the same time.
   const { send, isSaving, refused } = useSend()
   const isOff = tokens !== null && 'folders' in tokens
@@ -91,6 +112,13 @@ function Plans() {
     <>
       <Usage
         {...props}
+        span={period}
+        unit={unit}
+        onUnit={onUnit}
+        dates={dates}
+        onDates={(from, to) => { setCustom(`${from}..${to}`) }}
+        Price={Monthly}
+        spent={said?.spent}
         problem={problem}
         accounts={accounts}
         onAsk={accounts?.some((one) => one.canAsk) ? ask : undefined}

@@ -190,10 +190,46 @@ pub(crate) fn since(store: &Store, days: Option<u32>) -> Result<Ms, CoreError> {
 }
 
 /// What was read and written on the last so many days.
-pub(crate) fn tokens(app: &App, days: Option<u32>) -> Result<Tokens, CoreError> {
+pub(crate) fn tokens(
+    app: &Arc<App>,
+    days: Option<u32>,
+    range: Option<[Ms; 2]>,
+) -> Result<Tokens, CoreError> {
     let store = &app.store;
-    let from = since(store, days)?;
-    let mut tokens = store.tokens(from, store.now())?;
+    let (from, to) = match range {
+        Some([from, to])
+            if from > 0 && to > from && to - from <= (i64::from(MOST_DAYS) + 1) * 86_400_000 =>
+        {
+            (from, to)
+        }
+        Some(_) => {
+            return Err(CoreError::Invalid(
+                "Choose a period of up to 3,660 days.".into(),
+            ));
+        }
+        None => (since(store, days)?, store.now()),
+    };
+    let mut tokens = store.tokens(from, to)?;
+    if tokens.is_counting
+        && tokens
+            .models
+            .iter()
+            .filter_map(|m| m.name.as_deref())
+            .any(|name| !nonlinear_core::prices::has_own_price(name))
+        && crate::keys::http::Service::public_models(app).is_ok()
+        && let Ok(Some(day)) = store.begin_price_check()
+    {
+        // A slow or missing list must never hold up the page. Unknown prices stay visible.
+        let app = Arc::clone(app);
+        task::spawn_blocking(move || {
+            if let Ok(rates) = crate::keys::public_prices(&app)
+                && app.in_place().is_ok()
+                && app.store.keep_public_prices(&day, &rates).is_ok()
+            {
+                app.live.name(Part::Usage);
+            }
+        });
+    }
     let of = app.counting.files.load(Ordering::SeqCst);
     if tokens.is_reading && of > 0 {
         // Some can have gone since they were read, and others have come.
