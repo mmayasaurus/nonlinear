@@ -880,6 +880,28 @@ fn empty(
     }
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
+    for (kind, scope) in [
+        (TrashKind::Chat, "chat"),
+        (TrashKind::Project, "project"),
+        (TrashKind::Crew, "agent"),
+    ] {
+        for id in going.of(kind) {
+            for mode in ["work", "talk"] {
+                for field in ["memory", "rules"] {
+                    tx.conn.execute(
+                        "DELETE FROM prefs WHERE key=?1",
+                        [format!("chat-context.{mode}.{field}.{scope}.{id}")],
+                    )?;
+                }
+            }
+            if kind == TrashKind::Chat {
+                tx.conn.execute(
+                    "DELETE FROM prefs WHERE key=?1",
+                    [format!("chat-context.agent.{id}")],
+                )?;
+            }
+        }
+    }
     crate::prefs::remove_drafts(tx.conn, these, anyway, |kind, id| {
         going.0.get(&kind).is_some_and(|ids| ids.contains(&id))
     })?;

@@ -102,6 +102,7 @@ impl TalkWith for Prepared {
         }
         Ok((1..=2)
             .map(|id| ModelView {
+                can_work: None,
                 id,
                 name: id.to_string(),
                 place: ChatPlace::Account {

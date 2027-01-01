@@ -1754,6 +1754,40 @@ fn in_what_was_said_so_far_no_answer_can_pass_for_the_owners_words() {
 }
 
 #[test]
+fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one").id;
+    let work = |id| b.store.chat_to_run_in(id, Some(7)).unwrap().context;
+    let talk = |id| b.store.chat_to_run(id).unwrap().context;
+    let set = |key: &str, value: Value| {
+        b.store
+            .set_pref(&owner_ctx(), &format!("chat-context.{key}"), value)
+            .unwrap()
+    };
+    assert!(work(chat).memory && work(chat).rules);
+    assert!(!talk(chat).memory && !talk(chat).rules);
+    set("work.memory.all", json!("off"));
+    assert!(!work(chat).memory && work(chat).rules);
+    set("work.memory.project.7", json!("read"));
+    assert!(work(chat).read_only);
+    set(&format!("agent.{chat}"), json!(agent));
+    set(&format!("work.memory.agent.{agent}"), json!("app"));
+    assert!(work(chat).memory && !work(chat).read_only);
+    set(&format!("work.memory.chat.{chat}"), json!("off"));
+    set(&format!("talk.memory.chat.{chat}"), json!("read"));
+    assert!(!work(chat).memory && talk(chat).read_only && !talk(chat).rules);
+    set(&format!("work.memory.chat.{chat}"), json!("app"));
+    set("work.memory.project.7", json!("off"));
+    let next = new_chat(&b);
+    assert!(!work(next).memory && !talk(next).memory);
+    set("work.memory.project.7", json!("app"));
+    set(&format!("work.memory.agent.{agent}"), json!("off"));
+    set(&format!("agent.{next}"), json!(agent));
+    assert!(!work(next).memory && work(chat).memory);
+}
+
+#[test]
 fn the_usual_settings_dont_change_a_chat_that_is_there() {
     let b = Bench::quick();
     let usual = |model: &str| b.store.tuning_usual(&ON_AN_ACCOUNT, model).unwrap();
@@ -2585,8 +2619,16 @@ fn in_the_trash_and_back_with_its_files() {
     );
     assert_eq!((first.holds.messages, first.holds.files), (2, 1));
     assert_eq!((first.held.len(), first.copy_with), (0, vec![]));
-    b.store.chat_their_id(chat, Some("their-1")).unwrap();
+    // Forgetting an ID alone says nothing about copies. Starting a turn does,
+    // even when this chat must never resume the program’s conversation.
+    b.store.chat_their_id(chat, None).unwrap();
+    assert!(ask(&b).copy_with.is_empty());
+    b.store
+        .chat_started(chat, None, Some((coming, "model-a", AiProgram::Codex)))
+        .unwrap();
+    assert!(b.store.chat_to_run(chat).unwrap().their_id.is_none());
     assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    b.store.chat_their_id(chat, Some("their-1")).unwrap();
     // Another model goes on with it, on this Mac and then with another program. The copy of
     // the first one stays where it is, so it is still said, and each is said once.
     common::seed(
