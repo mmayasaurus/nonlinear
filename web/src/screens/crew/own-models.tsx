@@ -198,7 +198,7 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
     {engine?.is_ours === false && !row.is_away && row.loaded === undefined && <p>Open the program and check its port. If it restarted, choose Add a model and reconnect it.</p>}
     {row.size === null ? <p>Its size isn’t known.</p> : <p>Files on disk take {sizeInWords(row.size)}. Memory use may differ.</p>}
     {!row.is_away && <>
-      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Go on writing' : 'More options'}</Button>}
+      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Continue editing' : 'More options'}</Button>}
       <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} look="quiet" onPress={away}>Put away</Button></Goes>
     </>}
     <Refused what="Couldn’t change this model.">{change.refused}</Refused>
