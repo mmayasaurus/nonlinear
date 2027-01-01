@@ -49,7 +49,7 @@ export function LongList<T>({ label, rows, keyOf, first = 5, step = 100, keep, a
   const rest: T[] = []
   for (const row of rows) {
     // Unchecking a switch must leave it in place until focus leaves its line.
-    if (keep?.(row) || (focus?.kept && row === focused)) required.push(row)
+    if (keep?.(row) === true || (focus?.kept === true && row === focused)) required.push(row)
     else if (active?.(row)) inUse.push(row)
     else rest.push(row)
   }
@@ -58,7 +58,7 @@ export function LongList<T>({ label, rows, keyOf, first = 5, step = 100, keep, a
   const ordered = keep || active ? [...required, ...inUse, ...rest] : rows
   const end = onFewer ? rows.length : least + extra
   const visible = (row: T) => row === focused || chosen?.(row)
-  const shown = chosen || focus ? ordered.filter((row, i) => i < end || visible(row)) : ordered.slice(0, end)
+  const shown = chosen !== undefined || focus !== null ? ordered.filter((row, i) => i < end || visible(row)) : ordered.slice(0, end)
   const open = (onFewer !== undefined || extra > 0) && shown.length > least
   const all = total ?? rows.length
   const next = Math.min(100, Math.max(1, step), all - shown.length)
@@ -104,7 +104,7 @@ export function LongList<T>({ label, rows, keyOf, first = 5, step = 100, keep, a
     before.current = { keys: new Set(lines().map((one) => one.dataset['key'])), button, ...(count > rows.length && { asked: rows }) }
     // A chosen line beyond the cutoff was already visible. It doesn't count as a new line.
     let limit = count
-    if ((chosen || focus) && count < rows.length) {
+    if ((chosen !== undefined || focus !== null) && count < rows.length) {
       let left = next
       for (const [i, row] of ordered.entries()) {
         if (i < end || visible(row)) continue
