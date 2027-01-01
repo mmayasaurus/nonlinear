@@ -532,9 +532,9 @@ test.describe('⌘Z', () => {
     await title.isHeld()
     title.go('no')
     await expect(page.locator('.issue-top')).toContainText('The test said no.')
-    // Something else, so that the backup is other data.
-    await file(nonlinear.call, 'Card the fleece')
-    await expect.poll(async () => (await nonlinear.call({ window: { rows: { these: [id] } } })).rows.length).toBe(1)
+    // Something else, so that the backup is other data. That counts once the window has heard of it.
+    await nonlinear.call({ comment: { id, body: 'It takes a day.' } })
+    await expect(page.getByText('It takes a day.')).toBeVisible()
     await nonlinear.stop()
     await nonlinear.startAgain({ folder: before })
     await expect(button(page, 'Review change')).toBeVisible({ timeout: 30_000 })
