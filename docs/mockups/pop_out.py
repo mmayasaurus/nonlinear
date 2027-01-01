@@ -68,7 +68,7 @@ def kept_chat(p):
 
 def kept_tab(p):
     face, _ = ta.chat_tab(p, KEPT, f"{KEPT} needs you")
-    return (f'<span style="flex: 1"></span><a role="tab" aria-selected="true" tabindex="-1" aria-label="{KEPT} needs you, kept in view" '
+    return (f'<span style="flex: 1"></span><a role="tab" aria-selected="false" tabindex="-1" aria-label="{KEPT} needs you, kept in view" '
             f'style="flex: none; display: flex; align-items: center; gap: 8px; height: 32px; box-sizing: border-box; padding: 0 10px; '
             f'border-radius: 8px; background: var(--panel); --ko: var(--panel); box-shadow: 0 0 0 1px var(--line); font-weight: 600">'
             f'{face}{KEPT}<span title="Kept in view" style="display: flex; {MUT}">{keep_icon(15)}</span></a>')
@@ -171,7 +171,7 @@ def main_window(p, draw, place):
     for mine, theirs in ((p.icons, q.icons), (p.stats, q.stats), (p.avs, q.avs), (p.pris, q.pris)):
         for x in theirs:
             p._add(mine, x)
-    return (f'<div class="behind" aria-label="Nonlinear, main window" style="--ko: var(--side); position: absolute; {place}; width: {got["w"]}px; '
+    return (f'<div class="behind" aria-hidden="true" inert style="--ko: var(--side); position: absolute; {place}; width: {got["w"]}px; '
             f'display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; '
             f'background: var(--side); box-shadow: 0 18px 50px rgba(10, 14, 20, .22)">'
             f'<div style="flex: none; display: flex; align-items: center; height: 26px; padding: 0 14px">{DOTS}</div>'
@@ -220,7 +220,7 @@ def chatrow(p, key, words, when, on=False, state=""):
     says = {"": "", "asks": f'<span role="img" aria-label="Asks you something" style="display: flex; color: var(--ask)">{p.ic("waiting", 15)}</span>',
             "writes": '<span role="img" aria-label="Writing" style="width: 8px; height: 8px; border-radius: 4px; background: var(--prog)"></span>'}[state]
     look = "background: var(--sel); --ko: var(--sel)" if on else ""
-    return (f'<li><a aria-current="{"true" if on else "false"}" style="display: flex; gap: 10px; padding: 6px 10px; border-radius: 8px; {look}">'
+    return (f'<li><a{' aria-current="true"' if on else ""} style="display: flex; gap: 10px; padding: 6px 10px; border-radius: 8px; {look}">'
             f'<span style="flex: none; width: 22px; display: flex; justify-content: center; padding-top: 1px">{mark(p, key, 17)}</span>'
             f'<span style="flex: 1; min-width: 0; line-height: 1.38"><span style="display: flex; align-items: center; gap: 7px">'
             f'<strong style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{name}</strong>{says}'
