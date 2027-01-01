@@ -16,7 +16,12 @@ export type ChatOp = "models" | { "list": ChatFind } | { "open": { chat: number,
 /**
  * Changes to the usual settings, before the first start.
  */
-tuning?: Tuning, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, drawings?: Array<ChatDrawing>, purpose?: ChatPurpose, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
+tuning?: Tuning, 
+/**
+ * Skip the talk-only warmup while the owner chooses a folder.
+ * This flag never grants access.
+ */
+for_work?: boolean, } } | { "say": { chat: number, words: string, files: Array<NewChatFile>, drawings?: Array<ChatDrawing>, purpose?: ChatPurpose, } } | { "go_on": { chat: number, } } | { "ask_again": { chat: number, } } | { "stop": { chat: number, } } | { "tune": { chat: number, tuning: Tuning, 
 /**
  * `null`: they stay as they are.
  */
@@ -24,4 +29,4 @@ instructions: string | null, } } | { "model": { chat: number, model: number, } }
 /**
  * For which program, by its number in `MacEngines`.
  */
-engine: number, what: MacPick, } } | { "mac_add": { picked: number, } } | { "mac_change": { model: number, change: MacChange, } } | { "mac_start": { model: number, } } | { "mac_stop": { model: number, } } | { "mac_before": { model: number, } } | { "mac_key": { model: number, } } | { "plan": { project: number, } } | { "lead": { project: number, crew: number, model: number, tuning: Tuning, } } | { "offers": { chat: number, } } | { "take_offer": { id: number, seal: string, taken: Array<NoteTaken>, } } | { "leave_offer": { id: number, seal: string, } };
+engine: number, what: MacPick, } } | { "mac_add": { picked: number, } } | { "mac_change": { model: number, change: MacChange, } } | { "mac_start": { model: number, } } | { "mac_stop": { model: number, } } | { "mac_before": { model: number, } } | { "mac_key": { model: number, } } | { "work_pane": { chat: number, project: number | null, } } | { "plan": { project: number, } } | { "lead": { project: number, crew: number, model: number, tuning: Tuning, } } | { "offers": { chat: number, } } | { "take_offer": { id: number, seal: string, taken: Array<NoteTaken>, } } | { "leave_offer": { id: number, seal: string, } };

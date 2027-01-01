@@ -9,7 +9,8 @@ import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
 import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
-import { useAnswer, useDrafts, useLast, useNotNow, useSend, useStanding, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { ChatContext } from './context.tsx'
+import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useSend, useStanding, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { Store } from '../../store/store.ts'
@@ -381,6 +382,15 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
   } else if (older && serverPage && older.latest !== serverPage) {
     const full = withEarlier(older.full, serverPage)
     setOlder(full === serverPage ? undefined : { data, latest: serverPage, full })
+  } else if (older && !older.full.chat.work && older.full.said.some((one) => one.memory !== undefined)) {
+    // Drop private previews from retained pages, even if the folder is opened again.
+    const said = older.full.said.map((one) => {
+      if (one.memory === undefined) return one
+      const copy = { ...one }
+      delete copy.memory
+      return copy
+    })
+    setOlder({ ...older, full: { ...older.full, said } })
   }
   const opened = older?.full ?? serverPage
 
@@ -417,6 +427,13 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
   const askOpen = useCallback(() => {
     store.askAgain(openOp).catch(() => undefined)
   }, [store, openOp])
+
+  const working = !!serverPage?.chat.work
+  useEffect(() => {
+    if (!working) return
+    window.addEventListener('focus', askOpen)
+    return () => { window.removeEventListener('focus', askOpen) }
+  }, [askOpen, working])
 
   const onNews = useEffectEvent((news: ChatNews) => {
     if (news.chat !== chat) return
@@ -516,6 +533,7 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
 // ---------------------------------------------------------------- One live chat
 
 interface LiveChatProps {
+  takeProject?: (chat: number) => number | undefined
   children?: (props: ChatProps) => ReactNode
   isLoading: boolean
   modelProblem: string | undefined
@@ -589,13 +607,14 @@ function sendsOrChangesModel(op: Op, chat: number) {
   )
 }
 
-export function LiveChat({ chat, isLoading, modelProblem, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing, children }: LiveChatProps) {
+export function LiveChat({ chat, takeProject, isLoading, modelProblem, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, startTookByModel, off, onSignIn, onTrashed, standing, children }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
   const newIssues = useNewIssues()
   const sidebar = useLiveChatSidebar(chat, !children && (standing?.isActiveSurface ?? true))
+  const { projects } = useBasics()
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
 
   const draftAbout = `chat-${String(chat)}`
@@ -644,6 +663,13 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
     [readyFiles, uploading, pictures, chat],
   )
 
+  const workPane = useSend()
+  const openWork = (project: number | null) => { workPane.send({ window: { chats: { work_pane: { chat, project } } } }) }
+  const firstWork = useEffectEvent(openWork)
+  useEffect(() => {
+    const project = takeProject?.(chat)
+    if (project !== undefined) firstWork(project)
+  }, [chat, takeProject])
   const saySend = useSend()
   // Leaving Chats and coming back gives the field a new useSend. Its old request can
   // still be on the way, as can the change that decides who gets the next message.
@@ -720,6 +746,7 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
     usual: usualSend,
     model: modelQueued.sending,
     start_model: startModelSend,
+    work_pane: workPane,
   }
 
   const writePicks = (next: readonly ReadyFile[]) => {
@@ -727,6 +754,7 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
   }
 
   const does: ChatDoes = {
+    onWork: openWork,
     onSaveMarkdown: (words) => {
       saveMarkdown(store, chat, words).catch((error: unknown) => {
         toast({ text: 'Couldn’t save the chat.', note: error instanceof Error ? error.message : 'Try again.', wrong: true })
@@ -872,6 +900,8 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
   }
 
   const props: ChatProps = {
+    contextSettings: <ChatContext row={page.chat} />,
+    projectName: projects.find(({ id }) => id === page.chat.work?.project)?.name,
     isLoading, modelProblem, textOnly: 'account' in page.chat.place, sidebar, page, models, accounts, companyKeys, keyPrices,
     accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, moreOfChat, writing, files, saving, does, off, ...standing,
   }
@@ -899,10 +929,17 @@ const BY_LIST = { parts: [...BY_CHATS.parts, 'projects', 'crew', 'teams'] as con
 // The link disappears once its tab opens. Keep watching that tab until the list includes it.
 function UnlistedChat({ row, changed }: { row: ChatRow; changed: (chat: ChatRow) => void }) {
   const { answer, isGone } = useAnswer(openChat(row.id), BY_LIST)
-  const asks = isGone ? false : answer?.chat.has_open_ask
   useEffect(() => {
-    if (asks !== undefined && asks !== row.has_open_ask) changed({ ...row, has_open_ask: asks })
-  }, [asks, row, changed])
+    if (isGone) {
+      if (row.has_open_ask || row.work) {
+        const gone = { ...row, has_open_ask: false }
+        delete gone.work
+        changed(gone)
+      }
+    } else if (answer && (answer.chat.has_open_ask !== row.has_open_ask || answer.chat.work?.asking !== row.work?.asking)) {
+      changed(answer.chat)
+    }
+  }, [answer, isGone, row, changed])
   return null
 }
 
@@ -972,6 +1009,13 @@ export function ChatsScreen() {
   const problem = query === '' ? listProblem : searched?.problem
   const noSearch = problem === undefined ? undefined : { words: query, says: problem }
 
+  // The new chat owns the request and any refusal, including a later retry.
+  const projects = useRef(new Map<number, { data: number; project: number }>())
+  const takeProject = useCallback((chat: number) => {
+    const pending = projects.current.get(chat)
+    projects.current.delete(chat)
+    return pending?.data === data ? pending.project : undefined
+  }, [data])
   const starting = useSend()
   const opening = useSend()
   const many = useRef<ManyChatsRef>(null)
@@ -1030,9 +1074,10 @@ export function ChatsScreen() {
       accountsHref={accountsHref}
       {...{ isLoading, modelProblem }}
       off={off}
-      onNew={(model, tuning, then) => {
+      onNew={(model, tuning, then, project) => {
         const settings = tuning && Object.keys(tuning).length > 0 ? { tuning } : {}
-        starting.send({ window: { chats: { new: { model: model.id, ...settings } } } }, (chatId) => {
+        const work = project === undefined ? {} : { for_work: true }
+        starting.send({ window: { chats: { new: { model: model.id, ...settings, ...work } } } }, (chatId) => {
           if (typeof chatId !== 'number') return
           const created: ChatRow = {
             id: chatId,
@@ -1044,6 +1089,7 @@ export function ChatsScreen() {
             found: null,
             has_open_ask: false,
           }
+          if (project !== undefined) projects.current.set(chatId, { data, project })
           setUnlisted((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
           store.askAgain(LIST_OP).catch(() => undefined)
           then(chatId)
@@ -1058,6 +1104,7 @@ export function ChatsScreen() {
           {...{ isLoading, modelProblem }}
           key={chat}
           chat={chat}
+          takeProject={takeProject}
           fallback={unlisted.rows[chat]}
           models={models}
           accounts={accounts}

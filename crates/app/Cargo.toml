@@ -24,6 +24,7 @@ pages = ["nonlinear-server/pages"]
 everyday = ["nonlinear-core/everyday", "pages"]
 # For tries: the app does what it is told on standard input. Never together with `everyday`.
 trial = [
+    "nonlinear-core/testing",
     "objc2-app-kit/NSGraphics",
     "objc2-foundation/NSAppleEventDescriptor",
     "objc2-foundation/NSDate",
@@ -77,6 +78,9 @@ objc2-app-kit = { workspace = true, features = [
     "NSResponder",
     "NSScreen",
     "NSSecureTextField",
+    "NSScrollView",
+    "NSText",
+    "NSTextView",
     "NSTextField",
     "NSView",
     "NSWindow",

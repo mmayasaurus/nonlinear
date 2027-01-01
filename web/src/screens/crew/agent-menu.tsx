@@ -5,6 +5,7 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 
 export interface AgentMenuProps {
   name: string
+  onContext?: (() => void) | undefined
   rulesHref?: string | undefined
   onChange: () => void
   onShowSignOn: () => void
@@ -23,7 +24,7 @@ export interface AgentMenuProps {
 }
 
 /** What there is to do with an agent. */
-export function AgentMenu({ name, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
+export function AgentMenu({ name, onContext, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
   return (
     <Menu
       label={name}
@@ -34,6 +35,7 @@ export function AgentMenu({ name, rulesHref, onChange, onShowSignOn, onPause, on
       <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
         {isWriting ? 'Resume draft' : 'Edit'}
       </MenuItem>
+      {onContext && <MenuItem icon="brain" off={off} onAction={onContext}>Memory and rules…</MenuItem>}
       <MenuItem icon="send" onAction={onShowSignOn}>
         Sign-on instructions
       </MenuItem>
