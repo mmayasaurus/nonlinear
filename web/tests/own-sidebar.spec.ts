@@ -162,7 +162,11 @@ test('a rename draft stays with the original section', async ({ openWindow }) =>
     await place(page, '/waiting').press('Shift+F10')
     await action(page, 'New section').click()
     await name.fill('Daily')
-    await name.press('Enter')
+    // Enter rests for a moment after a line of a list has gone.
+    await expect(async () => {
+      await name.press('Enter', { timeout: 500 })
+      await expect(name).toHaveCount(0, { timeout: 500 })
+    }).toPass()
     await expect(folder(page, 'Daily')).toBeVisible()
   }
   const rename = async () => {
