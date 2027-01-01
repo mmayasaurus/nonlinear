@@ -1,4 +1,5 @@
 import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -83,7 +84,7 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
     <section className="page-notes" ref={visible} tabIndex={-1}>
       <h3>Notes{total !== undefined && ` (${String(total)})`}</h3>
       {problem && <Refused>{problem}</Refused>}
-      {!chosen && <p>{readOnly ? 'Select words and press N to leave a note.' : 'Select words and choose Note or press ⌥⌘M.'}</p>}
+      {!chosen && offToWrite(off) === undefined && <p>{readOnly ? 'Select words and press N to leave a note.' : 'Select words and choose Note or press ⌥⌘M.'}</p>}
       {drafts.length > 0 && <LongList label="Draft notes" rows={drafts} keep={trouble} step={15}>
         {(shown) => <div className="page-note-drafts">
           {shown.map((one) => (

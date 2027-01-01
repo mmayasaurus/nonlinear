@@ -246,7 +246,8 @@ export function Article(props: ArticleProps) {
     event.preventDefault()
     leaveNote(quote)
   })
-  const hasNotes = !!props.notes
+  // In a look at a backup nothing could save a note.
+  const hasNotes = !!props.notes && offToWrite(textOff) === undefined
   useEffect(() => {
     if (!readOnly || !hasNotes) return
     window.addEventListener('keydown', readNote)

@@ -261,7 +261,8 @@ test('Quote in a comment works by keyboard and button, never covers the selectio
   await expect(rich.locator(':scope > p').last()).toHaveText('Another answer.')
 
   // In a read-only backup copy where nothing can be written, the button and ⌘K item are absent.
-  // Shift earlier backup folders back so a fresh backup includes this issue.
+  const doc = await nonlinear.call({ new_page: { name: 'Seams', text: 'Above.\n\nCheck the seam twice.\n', project: null, parent: null, private: false } })
+  // Shift earlier backup folders back so a fresh backup includes this issue and page.
   const backupDir = join(nonlinear.folder, 'backups')
   for (const name of readdirSync(backupDir)) {
     const [, day, hour, minute, rest] = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)(.*)$/.exec(name) ?? []
@@ -293,5 +294,12 @@ test('Quote in a comment works by keyboard and button, never covers the selectio
   await expect(inside.getByRole('button', { name: 'Quote in a comment' })).toHaveCount(0)
   await inside.keyboard.press('Meta+k')
   await expect(inside.getByRole('dialog', { name: 'Command menu' }).getByRole('menuitem', { name: 'Quote in a comment' })).toHaveCount(0)
+
+  // Nor does N leave a note on a page there: nothing could save it.
+  await inside.goto(`http://127.0.0.1:${String(copy.port)}/docs?doc=${String(doc)}#key=${copy.key}`)
+  await inside.getByRole('group', { name: 'Seams, the text' }).getByText('Check the seam twice.').selectText()
+  await inside.keyboard.press('n')
+  await inside.waitForTimeout(300)
+  await expect(inside.getByRole('textbox', { name: /^Note on/ })).toHaveCount(0)
   await inside.close()
 })
