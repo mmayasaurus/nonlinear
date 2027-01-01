@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { useClock } from '../../parts/ago.tsx'
-import { useAnswer, useBasics, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useLast, useBasics, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
 import { keeps } from '../../store/ops.ts'
 import type { Op } from '../../wire/Op.ts'
 import { askAgain } from '../crew/live-asks.ts'
@@ -67,9 +68,8 @@ const counts = (on: boolean): Op => ({ window: { count_tokens: { on } } })
 function Monthly(props: PlanProps) {
   const key = 'usage.plan.' + props.account.key.replace(' ', '.')
   const [cents] = usePref<number>(key, -1)
-  const writing = useDrafts('crew')
   const sending = useSend()
-  return <PlanPrice {...props} cents={cents >= 0 ? cents : null} writing={writing} sending={sending}
+  return <PlanPrice {...props} cents={cents >= 0 ? cents : null} sending={sending}
     onPrice={(to, then) => { sending.send(keeps(key, to, null), then) }} />
 }
 
@@ -78,7 +78,7 @@ function Plans() {
   const today = useClock(dayAt)
   const dates = periodDates(period, custom, today)
   useEffect(() => {
-    if (period === 'custom' && !custom) setCustom(`${dates.from}..${dates.to}`)
+    if (period === 'custom' && custom !== `${dates.from}..${dates.to}`) setCustom(`${dates.from}..${dates.to}`)
   }, [period, custom, dates.from, dates.to, setCustom])
   const { crew } = useBasics()
   const rows = useRows()
@@ -97,11 +97,21 @@ function Plans() {
     if (!props.off && next <= minute * 60_000) ask()
   }, [minute, next, ask, props.off])
   const range: [number, number] = [new Date(dates.from + 'T00:00').getTime(), new Date(later(dates.to, { days: 1 }) + 'T00:00').getTime()]
-  const tokensOp = { window: { tokens: period === props.span ? { days: daysOf[props.span] } : { days: null, range } } } as const
+  const [limit, setLimit] = useState(7)
+  const writing = useDrafts('crew')
+  // Two prices brought back by Undo must never run together into a larger one.
+  const drop = useThrowAway({ ...writing, between: () => ' / ' })
+  const [plan, setPlan] = useWords('plan')
+  const issues: [boolean, number] = [unit === 'prices', limit]
+  const tokensOp = { window: { tokens: {
+    ...(period === props.span ? { days: daysOf[props.span] } : { days: null, range }),
+    ...(by === 'issue' && (unit === 'prices' || limit > 7) && { issues }),
+  } } } as const
   // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
   // isn't among them yet.
   const named = store.answered(tokensOp).answer as { issues?: { id: string }[] } | undefined
-  const { answer: said, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
+  const { answer: fresh, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash'], issues: (named?.issues ?? []).map(({ id }) => id) })
+  const said = useLast(fresh, period === 'custom' ? custom : period)
   const { answer: folders, problem: folderProblem } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
   const accounts = useMemo(() => (limits ? plansOf(limits, crew, rows) : null), [limits, crew, rows])
   const tokens = useMemo(() => tokensOf(said, { span: period, limits: limits ?? [], folders }), [said, period, limits, folders])
@@ -118,6 +128,8 @@ function Plans() {
         dates={dates}
         onDates={(from, to) => { setCustom(`${from}..${to}`) }}
         Price={Monthly}
+        planDrafts={{ writing, drop, plan, setPlan }}
+        onIssueLimit={setLimit}
         spent={said?.spent}
         problem={problem}
         accounts={accounts}

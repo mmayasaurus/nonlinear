@@ -498,7 +498,7 @@ fn add(
 ) -> Result<bool, CoreError> {
     let known = conn
         .prepare_cached(
-            "SELECT counted_in, input, output, cache_read, cache_write, cache_write_long
+            "SELECT counted_in, input, output, cache_read, cache_write, cache_write_long, at
              FROM token_answers WHERE id = ?1",
         )?
         .query_row([answer.id], |r| {
@@ -509,17 +509,21 @@ fn add(
                 cache_write: r.get(4)?,
                 cache_write_long: r.get(5)?,
             };
-            Ok((r.get::<_, i64>(0)?, used))
+            Ok((r.get::<_, i64>(0)?, used, r.get::<_, Ms>(6)?))
         })
         .optional()?;
-    let (was_in, had) = match known {
+    let (was_in, had, at) = match known {
         Some(known) => known,
         None if folder.leaves_out(conn, answer, day)? => return Ok(false),
-        None => (row_for(conn, folder, answer, day)?, Used::default()),
+        None => (
+            row_for(conn, folder, answer, day)?,
+            Used::default(),
+            answer.at,
+        ),
     };
     let used = had.most(answer.used);
     let counted_in = match known {
-        Some(_) => with_its_rate(conn, was_in, had, answer, used)?,
+        Some(_) => with_its_rate(conn, was_in, had, answer, used, at)?,
         None => was_in,
     };
     if known.is_some() && used == had && counted_in == was_in {
@@ -575,6 +579,21 @@ fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The first line might not name the model. Its time still decides the price.
+fn timed_rate(model: &str, at: Ms, mut rate: String) -> String {
+    if matches!(model, "deepseek-flash" | "deepseek-v4-pro") {
+        let hour = at.div_euclid(3_600_000);
+        let weekend = (hour.div_euclid(24) + 3).rem_euclid(7) >= 5;
+        if weekend || !matches!(hour.rem_euclid(24), 1..=3 | 6..=9) {
+            if !rate.is_empty() {
+                rate.push(' ');
+            }
+            rate.push_str("off-peak");
+        }
+    }
+    rate
+}
+
 /// The row that an answer belongs in which was counted in this one: the same with the rate that
 /// comes of what was known and what this line says, and with the model if only this line has it. `had` is what was counted, and `used` what
 /// it comes to now.
@@ -584,6 +603,7 @@ fn with_its_rate(
     had: Used,
     line: &Answer,
     used: Used,
+    at: Ms,
 ) -> Result<i64, CoreError> {
     let (was, named): (String, String) = conn
         .prepare_cached("SELECT rate, model FROM token_days WHERE id = ?1")?
@@ -592,6 +612,11 @@ fn with_its_rate(
     let model = match &line.model {
         Some(model) if named.is_empty() => model,
         _ => &named,
+    };
+    let rate = if named.is_empty() && !model.is_empty() {
+        timed_rate(model, at, rate)
+    } else {
+        rate
     };
     if was == rate && named == *model {
         return Ok(row);
@@ -620,19 +645,11 @@ fn row_for(
     day: Date,
 ) -> Result<i64, CoreError> {
     let (crew, issue) = whose(conn, &answer.run, answer.at)?;
-    // DeepSeek's off-peak hours are in UTC. Keep them apart before adding up a day.
-    // In a possible peak window the holiday calendar would also be needed.
-    let mut rate = answer.rate.clone();
-    if matches!(
-        answer.model.as_deref(),
-        Some("deepseek-flash" | "deepseek-v4-pro")
-    ) {
-        let hour = answer.at.div_euclid(3_600_000);
-        let weekend = (hour.div_euclid(24) + 3).rem_euclid(7) >= 5;
-        if weekend || !matches!(hour.rem_euclid(24),1..=3 | 6..=9) {
-            rate = format!("tier-off-peak {rate}").trim_end().to_owned();
-        }
-    }
+    let rate = timed_rate(
+        answer.model.as_deref().unwrap_or_default(),
+        answer.at,
+        answer.rate.clone(),
+    );
     let row = params![
         folder.program.word(),
         answer.run,

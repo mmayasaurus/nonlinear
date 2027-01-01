@@ -354,6 +354,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Tokens {
             days: Some(7),
             range: None,
+            issues: None,
         },
         WindowOp::SessionFolders,
         WindowOp::CountTokens { on: true },

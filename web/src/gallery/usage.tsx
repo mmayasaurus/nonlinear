@@ -106,7 +106,7 @@ const tokens: Tokens = {
     titled('TST-28', 'Work without the internet, and catch up later on by itself', 'todo', some(5), 800, 4),
     titled('TST-12', 'Drag a card between columns', 'todo', some(2), 700, 3),
   ],
-  other_issues: { issues: 37, tokens: 6 * M, sessions: 72 },
+  other_issues: { more: 0, issues: 37, tokens: 6 * M, sessions: 72 },
   no_issue: { tokens: 1980 * K, sessions: 28 },
   counted_programs: ['Claude', 'Codex'],
   would_have_cost: { dollars: 198, without: [] },
@@ -157,7 +157,7 @@ function atPrices(month: boolean): Tokens {
       const group = issue(Number(item.id.slice(4)))
       return group ? [{ ...item, ...group }] : []
     }).sort((a, b) => b.tokens - a.tokens),
-    other_issues: { issues: 37, tokens: 0, sessions: 0, ...issue(0) },
+    other_issues: { more: 0, issues: 37, tokens: 0, sessions: 0, ...issue(0) },
     no_issue: issue(-1),
     would_have_cost: { dollars: month ? 900 : 1200, without: month ? ['Haiku'] : [] },
     spent: { reported: month ? 60 * M : 115_600_000, estimated: month ? 0 : 2_800_000, unknown: 0 },

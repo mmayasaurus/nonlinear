@@ -108,6 +108,7 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
           onBlur={() => {
             setAt(null)
           }}
+          onPointerEnter={point}
           onPointerMove={point}
           onPointerDown={point}
           onPointerLeave={() => {

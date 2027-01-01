@@ -526,6 +526,8 @@ pub struct IssueTokens {
 pub struct OtherTokens {
     /// How many issues that are.
     pub issues: i64,
+    // How many more can be shown by name. The rest are in the trash.
+    pub more: i64,
     pub tokens: i64,
     pub sessions: i64,
     #[serde(skip_serializing_if = "Option::is_none")]

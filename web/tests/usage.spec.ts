@@ -145,9 +145,15 @@ test('the comparison is separate from the plan and the explanation says what it 
 test('the chart says each day, with the pointer and with the keys', async ({ page }) => {
   await open(page, 'Usage')
   const chart = page.getByRole('slider', { name: 'Tokens read and written per day' })
+  // Account rows can put the chart below the visible part of the page.
+  await chart.scrollIntoViewIfNeeded()
+  await expect(chart).toBeInViewport({ ratio: 0.99 })
   const box = await chart.boundingBox()
   if (!box) throw new Error('There is no chart.')
-  await page.mouse.move(box.x + (box.width * 13.5) / 30, box.y + 20)
+  const x = box.x + (box.width * 13.5) / 30
+  const y = box.y + 20
+  expect(await chart.evaluate((plot, point) => plot.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true)
+  await page.mouse.move(x, y)
   const says = page.locator('.day-chart-says')
   await expect(says).toContainText('781K tokens')
   await expect(says).toContainText('Thursday, December 10')
@@ -393,11 +399,11 @@ test('plan prices, key charges and unknown models stay separate in both units', 
   const amounts = page.locator('.usage-amounts')
   await expect(amounts).toContainText('At API prices: $1,200. Spent with keys: $118.40, $2.80 of it estimated.')
   await expect(page.locator('.usage-summary')).toContainText('20% more than the previous 30 days ($1,000)')
-  await button(page, 'Add plan price for Claude, account 2').click()
+  await button(page, 'Add price… for Claude, account 2').click()
   const dialog = page.getByRole('dialog', { name: 'What does your plan cost?' })
   await dialog.getByRole('textbox', { name: 'Monthly price' }).fill('100')
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(button(page, 'Change plan price for Claude, account 2, $100 a month')).toContainText('$100 a month')
+  await expect(button(page, '$100 a month for Claude, account 2')).toContainText('$100 a month')
   await page.getByRole('radio', { name: 'By issue' }).click()
   await button(page, 'Show as a table').click()
   await expect(page.getByRole('table', { name: 'At API prices, each day' }).locator('tbody tr').first()).toContainText('$60')

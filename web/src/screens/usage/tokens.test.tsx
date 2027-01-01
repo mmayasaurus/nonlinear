@@ -76,7 +76,12 @@ test('what it would have cost keeps unknown models beside the subtotal', () => {
   const mixed = { ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } }
   expect(says(mixed, '7', [], undefined, 'model', 'prices')).toMatch(/\$198 .*No price known for model-b, model-c/)
   expect(says({ ...some, would_have_cost: { dollars: null, without: ['model-b'] } })).toContain('No price known for model-b')
-  expect(says({ ...some, would_have_cost: null })).not.toContain('$')
+  const empty = { ...some, would_have_cost: null, accounts: [], agents: [], models: [], programs: [] }
+  const zero = { ...empty, days: [{ ...day(0, 0), would_have_cost: { micros: 0, partial: false } }] }
+  expect(says(zero, '7', [], undefined, 'model', 'prices')).toContain('$0.00')
+  const unknown = says({ ...empty, days: [day(0, null)] }, '7', [], undefined, 'model', 'prices')
+  expect(unknown).toContain('Not counted')
+  expect(unknown).not.toMatch(/\$|No price known/)
 })
 
 test('read stands under Read and written under Written, and what is still coming is said', () => {
@@ -156,6 +161,7 @@ test('a_pinned_period_compares_the_same_number_of_days', () => {
   const pinned = '2024-02-29..2024-03-11'
   const dates = periodDates('custom', pinned, '2026-12-31')
   expect(dates).toEqual({ from: '2024-02-29', to: '2024-03-11' })
+  expect(periodDates('custom', pinned, '2024-03-01').to).toBe('2024-03-01')
   expect(periodDates('last', '', '2024-03-31')).toEqual({ from: '2024-02-01', to: '2024-02-29' })
   const before = Array.from({ length: 12 }, (_, i) => ({ day: later(dates.from, { days: i - 12 }), tokens: 5 }))
   const after = before.map((d) => ({ day: later(d.day, { days: 12 }), tokens: 6 }))
@@ -168,9 +174,10 @@ test('a_plan_price_is_optional_and_only_the_days_shown_count', () => {
   expect(says(some)).toContain('Add price…')
   const days = Array.from({ length: 30 }, (_, i) => ({ day: later('2026-11-19', { days: i }), tokens: 1 }))
   expect(monthsShown(days)).toBeCloseTo(12 / 30 + 18 / 31)
+  expect(monthsShown(days.map((d, i) => i < 2 ? { ...d, tokens: null } : d))).toBeCloseTo(10 / 30 + 18 / 31)
   const account = { name: 'Claude', key: '1', counts: { ...counts(1, 2), would_have_cost: { micros: 600_000_000, partial: false } } }
   const show = renderToStaticMarkup(<PlanPrice account={account} months={monthsShown(days)} cents={20000} onPrice={nothing} />)
   expect(show).toContain('$200 a month')
-  expect(show).toContain('about 3 times that')
+  expect(show).toContain('about 3 times what you pay')
   expect(show).not.toContain('$196')
 })

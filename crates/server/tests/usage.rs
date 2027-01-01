@@ -942,7 +942,8 @@ fn the_price_of_an_answer_goes_by_all_of_it_and_by_its_parts() {
             "beside-fast geo-us 20 0 0",
             "fast tier-priority geo-us 1 0 0",
             "standard geo-us 20 0 0",
-            "standard tier-priority geo-us 120002 0 0",
+            "standard tier-priority geo-us 1 0 0",
+            "standard tier-priority geo-us over-32k 120001 0 0",
             "standard tier-priority geo-us over-some 300006 0 0",
             "tier-priority 30 0 0",
         ]

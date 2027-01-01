@@ -8,4 +8,4 @@ export type OtherTokens = {
 /**
  * How many issues that are.
  */
-issues: number, tokens: number, sessions: number, would_have_cost?: TokenPrice, };
+issues: number, more: number, tokens: number, sessions: number, would_have_cost?: TokenPrice, };

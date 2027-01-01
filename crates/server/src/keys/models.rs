@@ -57,8 +57,8 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                     }
                     let is_from = row.strict_hosts.is_some();
                     let price = if is_from {
-                        rate(model, "prompt")
-                            .zip(rate(model, "completion"))
+                        rate(&model["pricing"], "prompt")
+                            .zip(rate(&model["pricing"], "completion"))
                             .map(|(input, output)| ModelPrice { input, output })
                     } else {
                         super::price(&key.row.settings, name)
@@ -123,8 +123,8 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
     Ok(json!(list))
 }
 
-fn rate(model: &Value, field: &str) -> Option<u64> {
-    model["pricing"][field]
+fn rate(pricing: &Value, field: &str) -> Option<u64> {
+    pricing[field]
         .as_str()?
         .parse::<f64>()
         .ok()
@@ -152,13 +152,48 @@ pub(crate) fn public_prices(
         else {
             continue;
         };
-        let Some((input, output)) = rate(model, "prompt").zip(rate(model, "completion")) else {
+        let Some((input, output)) =
+            rate(&model["pricing"], "prompt").zip(rate(&model["pricing"], "completion"))
+        else {
             continue;
         };
+        let pricing = &model["pricing"];
+        let mut long = Vec::new();
+        if let Some(overrides) = pricing["overrides"].as_array() {
+            for entry in overrides {
+                let price = |field| {
+                    rate(
+                        if entry.get(field).is_some() {
+                            entry
+                        } else {
+                            pricing
+                        },
+                        field,
+                    )
+                };
+                let Some((min, (input, output))) = entry["min_prompt_tokens"]
+                    .as_i64()
+                    .filter(|n| {
+                        *n > 0
+                            && entry.get("utc_days").is_none()
+                            && entry.get("utc_start").is_none()
+                            && entry.get("utc_end").is_none()
+                    })
+                    .zip(price("prompt").zip(price("completion")))
+                else {
+                    // A day and a length alone can't select a time-dependent override.
+                    long.clear();
+                    break;
+                };
+                long.push((min, ModelPrice { input, output }, price("input_cache_read")));
+            }
+            long.sort_by_key(|(min, ..)| *min);
+        }
         let quote = PublicRate {
             model: name.into(),
             rate: ModelPrice { input, output },
-            cached: rate(model, "input_cache_read"),
+            cached: rate(pricing, "input_cache_read"),
+            long,
         };
         // Session files often omit the provider. Never choose between two models of the same name.
         if let Some((_, short)) = name.split_once('/') {
@@ -176,6 +211,7 @@ pub(crate) fn public_prices(
                 model: model.into(),
                 rate: p.rate,
                 cached: p.cached,
+                long: p.long.clone(),
             });
         }
     }

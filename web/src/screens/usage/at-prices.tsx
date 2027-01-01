@@ -1,5 +1,7 @@
-import { useState, type ComponentType } from 'react'
+import { useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { dayInWords, isDay, useClock } from '../../parts/ago.tsx'
+import { offToWrite } from '../../parts/away.ts'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Button } from '../../parts/button.tsx'
 import { dayAt, endOfMonth, later } from '../../parts/days.ts'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
@@ -33,11 +35,11 @@ export function periodDates(period: Period, dates: string, today: string) {
   if (period === 'month') return { from: first, to: today }
   if (period === 'last') return { from: later(first, { months: -1 }), to: later(first, { days: -1 }) }
   const [from, to] = dates.split('..')
-  if (from && to && isDay(from) && isDay(to) && from <= to) return { from, to }
+  if (from && to && isDay(from) && isDay(to) && from <= to) return { from: from > today ? today : from, to: to > today ? today : to }
   return { from: later(today, { days: -29 }), to: today }
 }
 
-export const money = (micros: number) => formatMoney(micros).replace(/\.00$/, '')
+export const money = (micros: number) => micros === 0 ? formatMoney(0) : formatMoney(micros).replace(/\.00$/, '')
 export const priceOf = (price?: TokenPrice) => price ? money(price.micros) + (price.partial ? ' (partial)' : '') : 'No price known'
 
 export function usageSum(days: Tokens['days'], unit: Unit) {
@@ -47,8 +49,8 @@ export function usageSum(days: Tokens['days'], unit: Unit) {
 export function compare(days: Tokens['days'], before: Tokens['days'], unit: Unit) {
   const now = usageSum(days, unit)
   const previous = usageSum(before, unit)
-  if (now === null || before.length !== days.length) return ''
-  if (previous === null) return `No ${unit === 'prices' ? 'price' : 'count'} known for the previous ${many(before.length, 'day')}.`
+  if (!before.length || now === null || before.length !== days.length) return ''
+  if (previous === null) return `No ${unit === 'prices' && before.some((day) => day.tokens !== null) ? 'price' : 'count'} known for the previous ${many(before.length, 'day')}.`
   const known = (day: Tokens['days'][number]) => unit === 'tokens' ? day.tokens !== null : day.would_have_cost && !day.would_have_cost.partial
   const amount = unit === 'prices' ? money(previous) : big(previous)
   const period = `previous ${many(before.length, 'day')}`
@@ -59,12 +61,17 @@ export function compare(days: Tokens['days'], before: Tokens['days'], unit: Unit
   return `${change < 1 ? 'Under 1' : String(Math.round(change))}% ${now > previous ? 'more' : 'less'} than the ${period} (${amount})`
 }
 
+function periodPrice({ would_have_cost: price, days }: Tokens) {
+  if (price) return price.dollars === null ? 'No price known' : money(price.dollars * 1e6)
+  return usageSum(days, 'prices') === 0 ? money(0) : 'Not counted'
+}
+
 export function Amounts({ tokens, spent }: { tokens: Tokens | null; spent: Tokens['spent'] }) {
   const price = tokens?.would_have_cost
   const amount = price?.dollars
   const missing = price?.without ?? []
   return <div className="usage-amounts">
-    {tokens && <>At API prices: <strong>{amount == null ? 'No price known' : money(amount * 1e6)}</strong>{amount != null && missing.length > 0 && (missing.length === 1 ? <> (excluding <Words>{missing[0] ?? ''}</Words>)</> : ' (partial)')}. </>}
+    {tokens && <>At API prices: <strong>{periodPrice(tokens)}</strong>{amount != null && missing.length > 0 && (missing.length === 1 ? <> (excluding <Words>{missing[0] ?? ''}</Words>)</> : ' (partial)')}. </>}
     {spent && <>Spent with keys: <strong>{spent.unknown && !spent.reported && !spent.estimated ? 'Unknown' : formatMoney(spent.reported + spent.estimated)}
       {spent.estimated > 0 && `, ${formatMoney(spent.estimated)} of it estimated`}</strong>.{spent.unknown > 0 && ` No price known for ${many(spent.unknown, 'reply', 'replies')}.`}</>}
   </div>
@@ -79,10 +86,10 @@ export function Summary({ tokens, unit }: { tokens: Tokens; unit: Unit }) {
   const comparison = previous && compare(days, previous, unit)
   const missing = price?.without ?? []
   return <div className="usage-summary">
-    <strong>{unit === 'tokens' ? count === null ? 'Not counted' : `${big(count)} tokens` : price?.dollars == null ? 'No price known' : money(price.dollars * 1e6)}</strong>
+    <strong>{unit === 'tokens' ? count === null ? 'Not counted' : `${big(count)} tokens` : periodPrice(tokens)}</strong>
     {first && last && <span>{dayInWords(first, today, 'plain')}{first !== last && ` – ${dayInWords(last, today, 'plain')}`}{comparison && ` · ${comparison}`}</span>}
     {missing.length > 0 && <span>No price known for <Words>{missing.join(', ')}</Words></span>}
-    <span>Included in your plan</span>
+    {!tokens.paid_in_span?.length && <span>Included in your plan</span>}
   </div>
 }
 
@@ -98,7 +105,9 @@ export function Sources({ sources }: Pick<Tokens, 'sources'>) {
 type Account = Tokens['accounts'][number]
 export interface PlanProps {
   account: Account
+  planDrafts?: { writing: Drafting; drop: (field: string) => void; plan: string; setPlan: (plan: string) => void } | undefined
   months: number
+  countedDays?: number | undefined
   off?: string | undefined
 }
 export type PriceField = ComponentType<PlanProps>
@@ -109,75 +118,140 @@ export function monthsShown(days: Tokens['days']) {
   for (let i = 0; i < days.length;) {
     const first = days[i]?.day
     if (!first) break
-    const length = Number(endOfMonth(first).slice(-2))
-    const n = Math.min(days.length - i, length - Number(first.slice(-2)) + 1)
-    months += n / length
-    i += n
+    const end = endOfMonth(first)
+    let counted = 0
+    while (i < days.length && (days[i]?.day ?? '') <= end) {
+      if (days[i]?.tokens !== null) counted++
+      i++
+    }
+    months += counted / Number(end.slice(-2))
   }
   return months
 }
 
-export function PlanPrice({ account, months, cents, onPrice, off, writing, sending, initialText }: PlanProps & {
+function comparedWithPlan(ratio: number) {
+  const times = Math.round(ratio * 10) / 10
+  if (ratio < 1) return ratio > 0 && ratio < 0.01 ? 'less than 1% of what you pay' : `about ${String(Math.round(ratio * 100))}% of what you pay`
+  if (times === 1) return 'about the same as what you pay'
+  return `about ${String(ratio >= 2 ? Math.round(ratio) : times)} times what you pay`
+}
+
+function monthly(text: string) {
+  return /^\$?0(?:\.0{1,2})?$/.test(text.trim()) ? 0 : parseDollarCents(text)
+}
+
+export function PlanPrice({ account, months, countedDays, cents, onPrice, off, planDrafts, sending, initialText }: PlanProps & {
   cents: number | null
   onPrice: (value: number | null, then: () => void) => void
   initialText?: string | undefined
-  writing?: Drafting
   sending?: Sending
 }) {
-  const [open, setOpen] = useState(initialText !== undefined)
+  const [openedHere, setOpen] = useState(initialText !== undefined)
+  const chosen = planDrafts?.plan === account.key && !offToWrite(off)
+  const open = openedHere || chosen
+  const writing = planDrafts?.writing
   const [typedHere, setText] = useState(initialText ?? '')
+  const revision = useRef(0)
   const field = `monthly ${account.key}`
   const draft = writing?.drafts[field]
   const text = draft?.text ?? typedHere
   const price = account.counts?.would_have_cost
   const ratio = cents && months && price && !price.partial ? price.micros / (10_000 * cents * months) : null
-  const shown = cents === null ? 'Add price…' : `${formatLimit({ cents })} a month`
-  const typed = text.trim() === '' ? null : /^\$?0(?:\.0{1,2})?$/.test(text.trim()) ? 0 : parseDollarCents(text)
+  const shown = draft && !open ? 'Go on writing' : cents === null ? 'Add price…' : `${formatLimit({ cents })} a month`
+  const typed = monthly(text)
   const wrong = typed === null && text.trim() !== ''
-  const close = () => { setOpen(false); sending?.forget?.() }
-  const save = () => {
-    if (wrong || off || sending?.isSaving) return
-    onPrice(typed, () => {
-      writing?.putAway(field, text)
-      setOpen(false)
+  const close = () => {
+    setOpen(false)
+    sending?.forget?.()
+    if (chosen) planDrafts.setPlan('')
+  }
+  const edit = () => {
+    setText(cents === null ? '' : String(cents / 100))
+    // Keep the row in sight even if clearing the field takes it out of Drafts.
+    if (planDrafts) planDrafts.setPlan(account.key)
+    else setOpen(true)
+  }
+  const discard = () => {
+    planDrafts?.drop(field)
+    close()
+  }
+  const save = (value: number | null) => {
+    if (off || sending?.isSaving) return
+    const sent = revision.current
+    onPrice(value, () => {
+      writing?.putAway(field, text, account.name)
+      if (revision.current === sent) close()
     })
   }
+  const change = (value: string) => {
+    revision.current++
+    setText(value)
+    sending?.changed?.()
+    if (!value.trim() || (cents !== null && monthly(value) === cents && !sending?.isSaving)) writing?.throwAway(field)
+    else writing?.write(field, value, account.name)
+  }
   return <>
-    <Button look="text" label={draft ? `Go on writing the plan price for ${account.name}` : `${cents === null ? 'Add' : 'Change'} plan price for ${account.name}${cents === null ? '' : ', ' + shown}`} onPress={() => { setText(cents === null ? '' : String(cents / 100)); setOpen(true) }}>{draft && !open ? 'Go on writing' : shown}</Button>
-    {ratio !== null && <span className="muted"> · {ratio > 0 && ratio < 0.1 ? 'less than 0.1' : `about ${String(ratio >= 2 ? Math.round(ratio) : Math.round(ratio * 10) / 10)}`} times that</span>}
+    <Button look="text" off={offToWrite(off)} label={`${shown} for ${account.name}`} onPress={edit}>{shown}</Button>
+    {ratio !== null && <span className="muted"> · {comparedWithPlan(ratio)}{countedDays !== undefined && `, for the ${many(countedDays, 'day')} that ${countedDays === 1 ? 'was' : 'were'} counted`}</span>}
     <Dialog isOpen={open} width={430} title="What does your plan cost?" sub={account.name} onClose={close}
-      note="Optional. We’ll only ask once." actions={<><Button onPress={close}>{cents === null ? 'Skip' : 'Cancel'}</Button>
-        <Button look="primary" off={off} isPending={sending?.isSaving ?? false} isDisabled={wrong} onPress={save}>Save</Button></>}>
+      note="Optional." actions={<>
+        {draft && <Button off={offToWrite(off)} isDisabled={sending?.isSaving ?? false} onPress={discard}>Discard</Button>}
+        {cents !== null && <Button off={off} isDisabled={sending?.isSaving ?? false} onPress={() => { save(null) }}>Remove price</Button>}
+        <Button onPress={close}>{cents === null ? 'Skip' : 'Cancel'}</Button>
+        <Button look="primary" off={off} isPending={sending?.isSaving ?? false} isDisabled={typed === null || typed === cents} onPress={() => { if (typed !== null) save(typed) }}>Save</Button></>}>
       <div className="usage-monthly"><span>Monthly price</span> $
-        <Field label="Monthly price" hideLabel inputMode="decimal" autoFocus value={text} width={110} onChange={(value) => { setText(value); sending?.changed?.(); writing?.write(field, value) }} off={off}
-          error={wrong ? 'Enter a price in dollars and cents.' : sending?.refused} onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
+        <Field label="Monthly price" hideLabel inputMode="decimal" autoFocus value={text} width={110} onChange={change} off={off}
+          error={wrong ? 'Enter a price in dollars and cents.' : sending?.refused} onKeyDown={(e) => { if (e.key === 'Enter' && typed !== null && typed !== cents) save(typed) }} />
       </div>
     </Dialog>
   </>
 }
 
-export function AccountPrices({ tokens, Price, off }: { tokens: Tokens; Price: PriceField; off: string | undefined }) {
+function Fold({ name, press, returnTo }: { name: string; press: () => void; returnTo: () => HTMLElement | null }) {
+  const box = useGoesAway<HTMLSpanElement>(returnTo)
+  return <span ref={box}><Button look="text" again onPress={press}>{name}</Button></span>
+}
+
+export function UsageRows({ first, limit, more, onLimit, children }: {
+  first: number; limit: number; more: number; onLimit: (limit: number) => void; children: ReactNode
+}) {
+  const rows = useRef<HTMLDivElement>(null)
+  const controls = useRef<HTMLDivElement>(null)
+  const button = () => controls.current?.querySelector('button') ?? null
+  const next = () => rows.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${String(limit + 1)}) :is(button, a)`) ?? button()
+  return <>
+    <div className="usage-price-rows" tabIndex={limit > first ? 0 : undefined} ref={rows}>{children}</div>
+    <div ref={controls}>
+      {more > 0 && <Fold key={limit} name={`Show ${String(Math.min(100, more))} more`} press={() => { onLimit(limit + 100) }} returnTo={next} />}
+      {limit > first && <Fold name="Show fewer" press={() => { onLimit(first) }} returnTo={button} />}
+    </div>
+  </>
+}
+
+export function AccountPrices({ tokens, Price, off, planDrafts }: Pick<PlanProps, 'planDrafts' | 'off'> & { tokens: Tokens; Price: PriceField }) {
   const [limit, setLimit] = useState(6)
-  const accounts = tokens.accounts.filter((a) => a.counts)
+  const priority = (a: Account) => planDrafts?.plan === a.key || planDrafts?.writing.drafts[`monthly ${a.key}`] ? 0 : a.counts?.sessions ? 1 : 2
+  const accounts = tokens.accounts.filter((a) => a.counts).sort((a, b) => priority(a) - priority(b))
+  const first = Math.max(6, accounts.filter((a) => priority(a) === 0).length)
+  const shown = Math.max(limit, first)
+  const days = tokens.days.filter((day) => day.tokens !== null).length
   if (!accounts.length) return null
   const months = monthsShown(tokens.days)
   return <div className="usage-accounts">
-    <div className="usage-price-rows">
+    <UsageRows first={first} limit={shown} more={accounts.length - shown} onLimit={setLimit}>
       <Numbers label="Plan usage by account" heads={[{ name: 'Account' }, { name: 'Tokens', width: 76, isNumber: true }, { name: 'At API prices', width: 132, isNumber: true }, { name: 'Your plan', width: 286 }]}>
-        {accounts.slice(0, limit).map((account) => {
+        {accounts.slice(0, shown).map((account) => {
           const counts = account.counts
           if (!counts) return null
           const name = account.program && !account.name.startsWith(account.program) ? `${account.program}, ${account.name}` : account.name
           return <tr key={account.key} data-key={account.key}>
             <th scope="row"><Words>{name}</Words></th>
-            <td data-number>{big(counts.read + counts.written)}</td>
-            <td data-number>{counts.sessions ? priceOf(counts.would_have_cost) : '—'}</td>
-            <td><Price account={account} months={months} off={off} /></td>
+            <td data-number>{days ? big(counts.read + counts.written) : 'Not counted'}</td>
+            <td data-number>{days ? counts.sessions ? priceOf(counts.would_have_cost) : money(0) : 'Not counted'}</td>
+            <td><Price account={account} planDrafts={planDrafts} months={months} countedDays={days < tokens.days.length ? days : undefined} off={off} /></td>
           </tr>
         })}
       </Numbers>
-    </div>
-    {limit < accounts.length && <Button look="text" again onPress={() => { setLimit(limit + 100) }}>Show {Math.min(100, accounts.length - limit)} more</Button>}
-    {limit > 6 && <Button look="text" onPress={() => { setLimit(6) }}>Show fewer</Button>}
+    </UsageRows>
   </div>
 }

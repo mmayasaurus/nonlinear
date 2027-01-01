@@ -5,7 +5,7 @@
 
 use crate::{CoreError, Store, Used};
 use nonlinear_wire::ModelPrice;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 /// The words of a rate. The first two are Claude Code's own, in `usage.speed` of each answer.
 /// Its documentation calls the form of its files its own affair. That the word stands there is
@@ -23,19 +23,21 @@ const KEPT_UNSAID: &str = "kept-unsaid";
 /// The whole question was longer than this. These are the marks at which a price changes on the
 /// pages of those who make models, as they were on 2026-12-30. A mark that isn't here can't be
 /// asked for later, so there are more than today's prices need:
+/// - 32,000: the first long prompt rates in the public OpenRouter list.
 /// - 100,000: Haiku 5.5. No other model of Anthropic's has a mark any more. Early in 2026 some of
 ///   them had one at 200,000.
 /// - 128,000 and 256,000: models of Alibaba (alibabacloud.com/help/en/model-studio/model-pricing).
 /// - 200,000: Gemini 3.1 Pro (aistudio.google.com/docs/pricing) and Grok 4
 ///   (docs.grok.com/docs/models).
 /// - 272,000: OpenAI (developers.openai.com/api/docs/pricing).
-const OVER: [(i64, &str); 6] = [
+const OVER: [(i64, &str); 7] = [
     (272_000, "over-272k"),
     (256_000, "over-256k"),
     (200_000, "over-200k"),
     (199_999, "at-200k"),
     (128_000, "over-128k"),
     (100_000, "over-100k"),
+    (32_000, "over-32k"),
 ];
 /// The answer came from several questions, and they weren't all on the same side of each mark, or
 /// not all of them can be read.
@@ -114,6 +116,7 @@ struct Words<'a> {
     tier: Option<&'a str>,
     geo: Option<&'a str>,
     kept_unsaid: bool,
+    off_peak: bool,
     over: Option<&'a str>,
 }
 
@@ -123,6 +126,7 @@ impl<'a> Words<'a> {
         for word in rate.split(' ').filter(|word| !word.is_empty()) {
             match word {
                 KEPT_UNSAID => words.kept_unsaid = true,
+                "off-peak" | "tier-off-peak" => words.off_peak = true,
                 _ if word.starts_with("tier-") => words.tier = Some(word),
                 _ if word.starts_with("geo-") => words.geo = Some(word),
                 _ if word.starts_with("over-") || word == "at-200k" => words.over = Some(word),
@@ -163,6 +167,7 @@ pub(crate) fn joined(first: (&str, &Used), second: (&str, &Used), used: &Used) -
         one.speed.or(other.speed),
         one.tier.or(other.tier),
         one.geo.or(other.geo),
+        (one.off_peak || other.off_peak).then_some("off-peak"),
         (used.cache_write > 0 && !says_how_long).then_some(KEPT_UNSAID),
         over.unwrap_or_else(|| mark(asked(used))),
     ];
@@ -213,9 +218,6 @@ const fn price(input: i64, write: i64, write_long: i64, read: i64, output: i64) 
 enum Fast {
     /// Everything costs twice as much then.
     Double,
-    /// It could until this day, and that price isn't on the page any more. The days are from
-    /// platform.claude.com/docs/en/release-notes/overview.
-    Until(&'static str),
     No,
 }
 
@@ -230,9 +232,9 @@ const PRICES: [(&str, Fast, Price); 20] = [
     ("claude-opus-5-6", Fast::Double, price(4_000, 5_000, 8_000, 200, 20_000)),
     ("claude-opus-5-5", Fast::Double, price(4_000, 5_000, 8_000, 200, 20_000)),
     ("claude-opus-5", Fast::Double, price(5_000, 6_250, 10_000, 500, 25_000)),
-    ("claude-opus-4-8", Fast::Until("2026-11-30"), price(5_000, 6_250, 10_000, 500, 25_000)),
-    ("claude-opus-4-7", Fast::Until("2026-07-24"), price(5_000, 6_250, 10_000, 500, 25_000)),
-    ("claude-opus-4-6", Fast::Until("2026-06-29"), price(5_000, 6_250, 10_000, 500, 25_000)),
+    ("claude-opus-4-8", Fast::No, price(5_000, 6_250, 10_000, 500, 25_000)),
+    ("claude-opus-4-7", Fast::No, price(5_000, 6_250, 10_000, 500, 25_000)),
+    ("claude-opus-4-6", Fast::No, price(5_000, 6_250, 10_000, 500, 25_000)),
     ("claude-opus-4-5", Fast::No, price(5_000, 6_250, 10_000, 500, 25_000)),
     ("claude-sonnet-5-6", Fast::No, price(2_000, 2_500, 4_000, 100, 10_000)),
     ("claude-sonnet-5-5", Fast::No, price(2_000, 2_500, 4_000, 100, 10_000)),
@@ -276,12 +278,11 @@ pub fn message_cost(model: &str, used: &Used) -> Option<u64> {
         },
         used,
     );
-    claude_cost(model, &rate, used, "").map(|n| (n as u64).div_ceil(1000))
+    claude_cost(model, &rate, used).map(|n| (n as u64).div_ceil(1000))
 }
 
-/// What this would have cost, in billionths of a dollar. Nothing if that can't be told. `day` is
-/// the one that it was on.
-fn claude_cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i128> {
+/// What this would have cost, in billionths of a dollar. Nothing if that can't be told.
+fn claude_cost(model: &str, rate: &str, used: &Used) -> Option<i128> {
     let name = without_its_day(model);
     let (_, fast, mut price) = *PRICES.iter().find(|(one, ..)| *one == name)?;
     let (mut speed, mut in_the_us) = (None, false);
@@ -291,7 +292,7 @@ fn claude_cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i128> 
             FAST => speed = Some(true),
             BESIDE_FAST => speed = None,
             IN_THE_US => in_the_us = true,
-            // Every mark is at 100,000 or above it.
+            "over-32k" => {}
             word if OVER.iter().any(|(_, over)| *over == word) => {
                 if name == HAIKU_5_5 {
                     price = HAIKU_5_5_OVER_100K;
@@ -305,10 +306,7 @@ fn claude_cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i128> 
     let times = match (fast, speed) {
         (_, Some(false)) | (Fast::No, None) => 1,
         (Fast::Double, Some(true)) => 2,
-        (Fast::Until(last), None) if day > last => 1,
-        (Fast::Double | Fast::Until(_), None) | (Fast::No | Fast::Until(_), Some(true)) => {
-            return None;
-        }
+        (Fast::Double, None) | (Fast::No, Some(true)) => return None,
     };
     let sum = i128::from(used.input) * i128::from(price.input)
         + i128::from(used.cache_write - used.cache_write_long) * i128::from(price.write)
@@ -478,7 +476,7 @@ pub(crate) fn cost(
         (list.company.into(), page.into(), list.since.into(), None)
     };
     if message_price(model).is_some() {
-        return Ok(claude_cost(model, rate, used, day)
+        return Ok(claude_cost(model, rate, used)
             .filter(|_| day >= CLAUDE.since)
             .map(|n| (n * 1000, source(&CLAUDE))));
     }
@@ -489,7 +487,7 @@ pub(crate) fn cost(
         match word {
             STANDARD | "tier-default" | "tier-standard" => (),
             OVER_SOME => length = None,
-            "tier-off-peak" if model.starts_with("deepseek-") => off_peak = true,
+            "off-peak" | "tier-off-peak" if model.starts_with("deepseek-") => off_peak = true,
             "tier-fast" | "tier-priority" if model.starts_with("gpt-") => fast = true,
             _ => match OVER.iter().find(|(_, mark)| *mark == word) {
                 Some((n, _)) => length = Some((*n + 1) as u64),
@@ -525,7 +523,7 @@ pub(crate) fn cost(
             if list.company != "Moonshot" {
                 return Ok(None);
             }
-            n += i128::from(used.cache_write + used.cache_write_long) * i128::from(p.rate.input);
+            n += i128::from(used.cache_write) * i128::from(p.rate.input);
         }
         if fast {
             // OpenAI calls priority and fast the same tier. Older models list only short contexts.
@@ -548,41 +546,93 @@ pub(crate) fn cost(
     if fast || off_peak || used.cache_write != 0 || model.is_empty() {
         return Ok(None);
     }
-    let mut get = conn.prepare_cached(
-        "SELECT day,input,output,cached FROM public_prices
-        WHERE model=?1 AND day<=?2 ORDER BY day DESC LIMIT 1",
-    )?;
-    let row = get
-        .query_row(params![model, day], |r| {
-            let from: String = r.get(0)?;
-            let cost = amount(
-                r.get::<_, i64>(1)? as u64,
-                r.get::<_, i64>(2)? as u64,
-                r.get::<_, Option<i64>>(3)?.map(|n| n as u64),
-            );
-            Ok(cost.map(|n| {
-                (
-                    n,
-                    (
-                        "OpenRouter".into(),
-                        concat!("\n", "https://openrouter.ai/api/v1/models", "\n")
-                            .trim()
-                            .into(),
-                        from,
-                        Some(model.into()),
-                    ),
-                )
-            }))
-        })
-        .optional()?;
-    Ok(row.flatten())
+    let Some(length) = length else {
+        return Ok(None);
+    };
+    let Some((from, quote)) = public_rate(conn, model, day)? else {
+        return Ok(None);
+    };
+    if length > 0
+        && (quote.long.is_empty()
+            || quote
+                .long
+                .iter()
+                .any(|(min, ..)| !OVER.iter().any(|(n, _)| n == min)))
+    {
+        return Ok(None);
+    }
+    let (_, rate, cached) = quote
+        .long
+        .into_iter()
+        .filter(|(min, ..)| *min < length as i64)
+        .max_by_key(|(min, ..)| *min)
+        .unwrap_or((0, quote.rate, quote.cached));
+    Ok(amount(rate.input, rate.output, cached).map(|n| {
+        (
+            n,
+            (
+                "OpenRouter".into(),
+                concat!("\n", "https://openrouter.ai/api/v1/models", "\n")
+                    .trim()
+                    .into(),
+                from,
+                Some(model.into()),
+            ),
+        )
+    }))
 }
 
 /// No account, key or usage goes into this list.
+#[derive(PartialEq, Eq)]
 pub struct PublicRate {
     pub model: String,
     pub rate: ModelPrice,
     pub cached: Option<u64>,
+    /// Rates above each prompt length, in ascending order.
+    pub long: Vec<(i64, ModelPrice, Option<u64>)>,
+}
+
+// A space can't occur in a model name. Keep all thresholds alongside the base row on
+// the same date, so a threshold that goes away never survives a change of schedule.
+fn public_rate(
+    conn: &Connection,
+    model: &str,
+    day: &str,
+) -> rusqlite::Result<Option<(String, PublicRate)>> {
+    let mut get = conn.prepare_cached(
+        "SELECT day,CAST(substr(model,length(?1)+2) AS INTEGER),input,output,cached
+         FROM public_prices WHERE model>=?1 AND model<?1||'!'
+         AND day=(SELECT max(day) FROM public_prices WHERE model=?1 AND day<=?2)
+         ORDER BY 2",
+    )?;
+    let mut rows = get.query_map(params![model, day], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            ModelPrice {
+                input: r.get::<_, i64>(2)? as u64,
+                output: r.get::<_, i64>(3)? as u64,
+            },
+            r.get::<_, Option<i64>>(4)?.map(|n| n as u64),
+        ))
+    })?;
+    let Some((from, _, rate, cached)) = rows.next().transpose()? else {
+        return Ok(None);
+    };
+    let mut long = Vec::new();
+    for row in rows {
+        let (_, min, price, read) = row?;
+        long.push((min, price, read));
+    }
+    Ok(Some((
+        from,
+        PublicRate {
+            model: model.into(),
+            rate,
+            cached,
+            long,
+        },
+    )))
 }
 
 impl Store {
@@ -605,14 +655,33 @@ impl Store {
 
     pub fn keep_public_prices(&self, day: &str, rates: &[PublicRate]) -> Result<(), CoreError> {
         self.without_history(|tx| {
-            let mut add = tx.conn.prepare("INSERT INTO public_prices(model,day,input,output,cached)
-                SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS (
-                    SELECT 1 FROM (SELECT * FROM public_prices WHERE model=?1 AND day<=?2 ORDER BY day DESC LIMIT 1)
-                    WHERE input=?3 AND output=?4 AND cached IS ?5)
-                ON CONFLICT DO NOTHING")?;
+            let mut add = tx.conn.prepare(
+                "INSERT INTO public_prices(model,day,input,output,cached)
+                VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO NOTHING",
+            )?;
             for p in rates {
-                if crate::is_a_models_name(&p.model) && !has_own_price(&p.model) {
-                    add.execute(params![p.model,day,p.rate.input as i64,p.rate.output as i64,p.cached.map(|n|n as i64)])?;
+                if !crate::is_a_models_name(&p.model)
+                    || has_own_price(&p.model)
+                    || public_rate(tx.conn, &p.model, day)?
+                        .is_some_and(|(from, old)| from == day || old == *p)
+                {
+                    continue;
+                }
+                add.execute(params![
+                    p.model,
+                    day,
+                    p.rate.input as i64,
+                    p.rate.output as i64,
+                    p.cached.map(|n| n as i64)
+                ])?;
+                for (min, rate, cached) in &p.long {
+                    add.execute(params![
+                        format!("{} {min}", p.model),
+                        day,
+                        rate.input as i64,
+                        rate.output as i64,
+                        cached.map(|n| n as i64)
+                    ])?;
                 }
             }
             Ok(())

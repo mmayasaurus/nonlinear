@@ -42,6 +42,7 @@
       position: absolute;
       inset: 0;
       height: 100%;
+      pointer-events: none;
     }
   }
 

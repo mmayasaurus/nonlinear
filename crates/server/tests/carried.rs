@@ -4259,7 +4259,11 @@ async fn what_was_used_and_what_was_done() {
         ask(
             &s,
             &window,
-            Op::Window(WindowOp::Tokens { days, range: None }),
+            Op::Window(WindowOp::Tokens {
+                days,
+                range: None,
+                issues: None,
+            }),
         )
         .await
     };
@@ -4283,6 +4287,7 @@ async fn what_was_used_and_what_was_done() {
         WindowOp::Tokens {
             days: Some(7),
             range: None,
+            issues: None,
         },
         WindowOp::SessionFolders,
         WindowOp::CountTokens { on: true },

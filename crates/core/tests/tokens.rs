@@ -1191,15 +1191,10 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         assert_eq!(cost(&[odd]), None);
     }
 
-    // Opus 4.6 could be fast until 2026-06-29. Whoever said nothing after that wasn't.
-    let old = "claude-opus-4-6";
-    assert_eq!(cost(&[one(1, old, "", used(million, 0))]), dollars(500));
-    let later = counting();
-    go_to(&later, "2026-06-30T09:00");
-    let mut line = one(1, old, "", used(million, 0));
-    line.at = later.clock.now();
-    save(&later, "f", &[line]);
-    assert_eq!(tokens(&later).would_have_cost.unwrap().micros, None);
+    // The first dated list says nothing about earlier work.
+    let mut early = one(1, "claude-opus-4-6", "", used(million, 0));
+    early.at = wall("2026-12-29T09:00");
+    assert_eq!(cost(&[early]), None);
     // What is less than the smallest number is still something.
     let cents = |answers: &[Answer]| cost(answers).map(|(micros, _)| micros);
     assert_eq!(
@@ -1436,6 +1431,12 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
     assert_eq!(b.store.begin_price_check().unwrap(), None);
     let now = b.clock.now();
     let one = |id, model: &str, at| Answer {
+        rate: if model.starts_with("model-") {
+            "over-272k"
+        } else {
+            ""
+        }
+        .into(),
         model: Some(model.into()),
         used: Used {
             input: 1_000_000,
@@ -1453,11 +1454,27 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
         b.store
             .keep_public_prices(
                 day,
-                &[PublicRate {
-                    model: "model-a".into(),
-                    rate: nonlinear_wire::ModelPrice { input, output: 10 },
-                    cached: Some(100_000),
-                }],
+                &[
+                    PublicRate {
+                        model: "model-b".into(),
+                        rate: nonlinear_wire::ModelPrice { input, output: 10 },
+                        cached: Some(100_000),
+                        long: vec![],
+                    },
+                    PublicRate {
+                        model: "model-a".into(),
+                        rate: nonlinear_wire::ModelPrice {
+                            input: 500_000,
+                            output: 10,
+                        },
+                        cached: Some(100_000),
+                        long: vec![(
+                            272_000,
+                            nonlinear_wire::ModelPrice { input, output: 10 },
+                            Some(100_000),
+                        )],
+                    },
+                ],
             )
             .unwrap();
     }
@@ -1526,4 +1543,42 @@ fn each_group_uses_the_days_prices_including_reads_from_cache() {
             .micros,
         Some(12_600_000)
     );
+}
+
+#[test]
+fn moonshot_counts_long_cache_writes_once() {
+    let b = counting();
+    go_to(&b, "2027-01-01T09:00");
+    let line = Answer {
+        model: Some("kimi-k3".into()),
+        used: Used {
+            cache_write: 1_000_000,
+            cache_write_long: 600_000,
+            ..Used::default()
+        },
+        ..answer(1, "run", b.clock.now())
+    };
+    save(&b, "f", &[line]);
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, Some(3_000_000));
+}
+
+#[test]
+fn a_day_with_a_gap_has_neither_a_count_nor_a_price() {
+    let b = counting();
+    go_to(&b, "2027-01-15T09:00");
+    let at = b.clock.now() - 8 * DAY;
+    let line = Answer {
+        model: Some("gpt-6.2-sol".into()),
+        ..answer(1, "run", at)
+    };
+    save(&b, "f", &[line]);
+    read_all(&b, &["f"]);
+    assert!(tokens(&b).days[0].would_have_cost.is_some());
+    save(&b, "late", &[answer(2, "another-run", at)]);
+    let shown = tokens(&b);
+    assert!(shown.previous.is_empty());
+    assert!(shown.would_have_cost.is_none());
+    let day = &shown.days[0];
+    assert_eq!(day.tokens, None);
+    assert_eq!(day.would_have_cost, None);
 }

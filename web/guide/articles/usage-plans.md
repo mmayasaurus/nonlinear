@@ -20,5 +20,5 @@ This screen shows how much room is left on each of your AI plans and, once you t
 - Token counting starts off. When you turn it on, Nonlinear reads local `word:session` files. Your counts stay on your Mac. Nonlinear keeps no conversation text from these files.
 - Pick a period or choose `button:Custom` and select both dates. The comparison covers the same number of days immediately before it. Pin the page to keep your choices.
 - Switch from `button:Tokens` to `button:At API prices` to see what the same usage would cost with a key. **Read again** counts at its own rate and stays out of new token counts. **Spent with keys** shows actual key use separately, including estimates.
-- Press `button:Add price…` beside an account to compare with your monthly price. Press the price to change it. Each month counts only for the days shown.
+- Press `button:Add price…` beside an account to compare with your monthly price. Press the price to change it or choose **Remove price**. The comparison uses only days that were counted. It stays blank if any of the account’s prices are unknown.
 - For models without company prices, Nonlinear can check OpenRouter’s public list once a day while this page is open. It sends no key or usage. **No price known** leaves those tokens in the count and out of the dollar total.

@@ -41,6 +41,16 @@ impl Store {
     /// The same by the days of another time zone. An answer stays on the day that it was put on
     /// when it was counted.
     pub fn tokens_in(&self, zone: &TimeZone, from: Ms, to: Ms) -> Result<Tokens, CoreError> {
+        self.tokens_with_issues(zone, from, to, None)
+    }
+
+    pub fn tokens_with_issues(
+        &self,
+        zone: &TimeZone,
+        from: Ms,
+        to: Ms,
+        issues: Option<(bool, u32)>,
+    ) -> Result<Tokens, CoreError> {
         let now = self.now();
         self.read(|conn| {
             let first_key: Option<Ms> = conn.query_row("SELECT min(at) FROM key_holds WHERE settled=1 AND said IS NOT NULL", [], |r| r.get(0))?;
@@ -48,14 +58,15 @@ impl Store {
             let span = Span::new(zone, (from, to), now, || beginning)?;
             let days: Vec<String> = span.days().map(|day| day.to_string()).collect();
             let (begins, until) = span.whole_days();
-            let previous = if let Some(start) = last_days(days.len() as u32, begins - 1, zone).filter(|n| *n > 0) {
+            let previous = if from != 0 && let Some(start) = last_days(days.len() as u32, begins - 1, zone).filter(|n| *n > 0) {
                 let before = Span::new(zone, (start,begins), now, || None)?;
                 let earlier: Vec<_> = before.days().map(|d| d.to_string()).collect();
                 let old = rows(conn, &earlier)?;
                 by_day(conn, &before, earlier, &old)?
             } else { Vec::new() };
             let rows = rows(conn, &days)?;
-            let (issues, other_issues) = by_issue(conn, &rows)?;
+            let days = by_day(conn, &span, days, &rows)?;
+            let (issues, other_issues) = by_issue(conn, &rows, issues)?;
             let sources: BTreeSet<_> = rows.iter().filter_map(|r|r.source.clone()).collect();
             let spent = conn.query_row(
                 "SELECT coalesce(sum(cost) FILTER(WHERE reported),0),
@@ -67,7 +78,7 @@ impl Store {
                 is_counting: is_counting(conn)?,
                 from: begins,
                 to: until.min(now),
-                days: by_day(conn, &span, days, &rows)?,
+                days,
                 agents: by_agent(conn, begins, until, &rows)?,
                 no_agent: some(rows.iter().filter(|row| row.crew == 0)),
                 programs: by_program(conn, &rows)?,
@@ -112,6 +123,8 @@ struct Row {
     read: i64,
     written: i64,
     read_again: i64,
+    // A gap leaves the recorded tokens in their groups, but the day has no price.
+    gap: bool,
     /// What it would have cost, as `prices::cost` says it.
     cost: Option<i128>,
     source: Option<prices::Source>,
@@ -133,7 +146,8 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
                  SELECT sessions.crew_id FROM session_runs
                  JOIN sessions ON sessions.id = session_id
                  WHERE session_runs.run = token_days.run ORDER BY started_at LIMIT 1), 0)),
-             issue_id, input, output, cache_read, cache_write, cache_write_long, rate
+             issue_id, input, output, cache_read, cache_write, cache_write_long, rate,
+             day IN (SELECT day FROM token_gaps)
          FROM token_days WHERE day BETWEEN ?1 AND ?2
              AND input + output + cache_read + cache_write > 0",
     )?;
@@ -148,9 +162,14 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
             };
             let model: String = r.get(4)?;
             let day: String = r.get(2)?;
-            let (cost, source) =
-                prices::cost(conn, &model, &r.get::<_, String>(12)?, &used, &day)?.unzip();
+            let gap = r.get(13)?;
+            let (cost, source) = if gap {
+                (None, None)
+            } else {
+                prices::cost(conn, &model, &r.get::<_, String>(12)?, &used, &day)?.unzip()
+            };
             Ok(Row {
+                gap,
                 cost,
                 source,
                 program: r.get(0)?,
@@ -179,7 +198,7 @@ impl Total {
     fn add(&mut self, row: &Row) {
         if let Some(n) = row.cost {
             *self.known.get_or_insert(0) += n;
-        } else {
+        } else if !row.gap {
             self.missing = true;
         }
     }
@@ -319,6 +338,7 @@ fn by_day(
             None => known(&day).then_some(0),
         };
         let would_have_cost = match sums.get(&*day) {
+            _ if gaps.contains(&day) => None,
             Some((_, cost)) => cost.price(),
             None => tokens.map(|_| TokenPrice {
                 micros: 0,
@@ -427,15 +447,17 @@ fn by_model<'a>(rows: impl Iterator<Item = &'a Row>) -> Vec<ModelTokens> {
 
 /// At the prices for paid keys. Keep the names even when no price is known.
 fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
-    rows.first()?;
     let mut total = Total::default();
-    for row in rows {
+    let mut without = BTreeSet::new();
+    for row in rows.iter().filter(|row| !row.gap) {
         total.add(row);
+        if row.cost.is_none() {
+            without.insert((!row.model.is_empty()).then(|| row.model.clone()));
+        }
     }
-    let unknown = rows.iter().filter(|row| row.cost.is_none());
-    let without: BTreeSet<Option<String>> = unknown
-        .map(|row| (!row.model.is_empty()).then(|| row.model.clone()))
-        .collect();
+    if total.known.is_none() && !total.missing {
+        return None;
+    }
     Some(WouldCost {
         micros: total.price().map(|p| p.micros),
         without: without.into_iter().collect(),
@@ -446,6 +468,7 @@ fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
 fn by_issue(
     conn: &Connection,
     rows: &[Row],
+    listing: Option<(bool, u32)>,
 ) -> Result<(Vec<IssueTokens>, Option<OtherTokens>), CoreError> {
     let mut issues: BTreeMap<i64, Vec<&Row>> = BTreeMap::new();
     for row in rows.iter().filter(|row| row.issue != 0) {
@@ -453,7 +476,14 @@ fn by_issue(
     }
     let much = |rows: &[&Row]| rows.iter().map(|row| row.tokens()).sum::<i64>();
     let mut issues: Vec<(i64, Vec<&Row>)> = issues.into_iter().collect();
-    issues.sort_by_key(|(_, rows)| Reverse(much(rows)));
+    let (by_price, limit) = listing.unwrap_or((false, LISTED as u32));
+    if by_price {
+        issues.sort_by_cached_key(|(_, rows)| {
+            Reverse(rows.iter().filter_map(|r| r.cost).reduce(|a, b| a + b))
+        });
+    } else {
+        issues.sort_by_cached_key(|(_, rows)| Reverse(much(rows)));
+    }
     let everybody: Vec<Agent> = everybody(conn)?
         .into_iter()
         .map(|(agent, _)| agent)
@@ -464,14 +494,16 @@ fn by_issue(
          WHERE issues.id = ?1 AND issues.trashed_at IS NULL AND teams.trashed_at IS NULL",
     )?;
     let (mut listed, mut others) = (Vec::new(), Vec::new());
+    let mut more = 0;
     for (issue, rows) in issues {
-        let shown: Option<(String, String, String)> = match listed.len() < LISTED {
-            true => statement
-                .query_row([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-                .optional()?,
-            false => None,
-        };
-        let Some((id, title, status_kind)) = shown else {
+        let shown: Option<(String, String, String)> = statement
+            .query_row([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?;
+        let full = listed.len() >= limit as usize;
+        if full && shown.is_some() {
+            more += 1;
+        }
+        let Some((id, title, status_kind)) = shown.filter(|_| !full) else {
             others.push(rows);
             continue;
         };
@@ -491,6 +523,7 @@ fn by_issue(
     let all = some(others.iter().flatten().copied());
     let others = all.map(|all| OtherTokens {
         issues: many,
+        more,
         would_have_cost: all.would_have_cost,
         tokens: all.read + all.written,
         sessions: all.sessions,

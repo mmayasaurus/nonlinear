@@ -194,6 +194,7 @@ pub(crate) fn tokens(
     app: &Arc<App>,
     days: Option<u32>,
     range: Option<[Ms; 2]>,
+    issues: Option<(bool, u32)>,
 ) -> Result<Tokens, CoreError> {
     let store = &app.store;
     let (from, to) = match range {
@@ -209,7 +210,7 @@ pub(crate) fn tokens(
         }
         None => (since(store, days)?, store.now()),
     };
-    let mut tokens = store.tokens(from, to)?;
+    let mut tokens = store.tokens_with_issues(&TimeZone::system(), from, to, issues)?;
     if tokens.is_counting
         && tokens
             .models
