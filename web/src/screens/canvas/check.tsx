@@ -35,10 +35,10 @@ type Status = 'checking' | 'failed'
 
 export function checkLine(report: Report | undefined, status?: Status) {
   if (status === 'checking') return 'Checking…'
-  if (status === 'failed') return 'Couldn’t check'
+  if (status === 'failed') return 'Couldn’t check this screen'
   if (!report) return 'Not checked yet'
-  if (!report.rows.length && report.unknown) return 'Some checks are unknown'
-  return `${counted(report.rows.length, 'thing')} to look at`
+  if (!report.rows.length && report.unknown) return 'Couldn’t check all text contrast'
+  return counted(report.rows.length, 'finding')
 }
 
 export function handoff(things: readonly CanvasThing[], reports: ReadonlyMap<string, Report>, status: ReadonlyMap<string, Status>, ids: readonly string[] | null) {
@@ -54,21 +54,21 @@ export function handoff(things: readonly CanvasThing[], reports: ReadonlyMap<str
   const count = known.reduce((sum, one) => sum + one.rows.length, 0)
   const partial = pending === 'failed' ? 'Couldn’t check some screens.' : pending === 'checking' ? 'Checking the rest…' :
     known.length < screens.length ? 'Some screens haven’t been checked yet.' :
-    known.some((one) => one.unknown) ? 'Some checks are unknown.' : ''
-  return [`${counted(count, 'thing')} to look at.`, partial].filter(Boolean).join(' ')
+    known.some((one) => one.unknown) ? 'Couldn’t check all text contrast.' : ''
+  return [`${counted(count, 'finding')}.`, partial].filter(Boolean).join(' ')
 }
 
 function reason(what: ScreenFault) {
   if ('look' in what) {
     const { property, name, expected } = what.look
-    if (property === 'font-family') return `This font isn’t in your project’s look. Try “${name}” (${expected}).`
+    if (property === 'font-family') return `This font isn’t in the project’s styles. Try “${name}” (${expected}).`
     const which = property === 'font-size' ? 'text size' : property === 'color' ? 'text color' : 'background color'
-    return `This ${which} isn’t in your project’s look. The closest is “${name}” (${expected}).`
+    return `This ${which} isn’t in the project’s styles. The closest match is “${name}” (${expected}).`
   }
-  if ('contrast' in what) return 'Hard to read. The text and background are too close in color.'
+  if ('contrast' in what) return 'The text doesn’t stand out enough against the background.'
   if ('cut_off' in what) return 'Part of this is cut off.'
-  if ('overflow' in what) return what.overflow.side === 'width' ? 'Content runs past the side of the screen.' : 'Content runs below the screen.'
-  if ('small' in what) return 'Too small to press with a finger.'
+  if ('overflow' in what) return what.overflow.side === 'width' ? 'Content extends beyond the screen’s edge.' : 'Content extends below the screen.'
+  if ('small' in what) return 'Too small to tap comfortably.'
   if ('link' in what) return 'This link leads nowhere.'
   if ('picture' in what) return 'This picture has no description.'
   return 'Two parts overlap here.'
@@ -161,7 +161,7 @@ function requestFor(thing: CanvasThing, screen: Shown, report: Report, rows: Row
       ...(part && !ambiguous && { part }),
     }
     const name = ambiguous ? part.name : row.missing
-    const label = name ? `The design calls this part ${JSON.stringify(name)}. ` : ''
+    const label = name ? `Part name: ${JSON.stringify(name)}. ` : ''
     return { id: row.id, on, body: `${label}${reason(row.what)} (${where(row)})`, label: part ? titledPart(part) : name ?? thing.name }
   })
   return { key: report.key, id: thing.id, notes, maker: screen.view.by ?? thing.screen?.by }
@@ -208,10 +208,10 @@ export function AskFix({ request, onClose, askable, people, off, onNote, stale }
     </Button>
   </>}>
     <div className="canvas-form">
-      <p><Words>{notes.length === 1 && notes[0] ? notes[0].body : `Each of the ${String(notes.length)} findings gets a note where it was found.`}</Words></p>
-      {askable.length === 0 ? <p>Add an agent in Crew and accounts first.</p> : <AskWhom label="Who is it for?" {...{ askable, people }} value={who} onChange={choose} />}
+      {!problem && sent === 0 && <p><Words>{notes.length === 1 && notes[0] ? notes[0].body : `You’ll send ${String(notes.length)} notes, one at the location of each finding.`}</Words></p>}
+      {askable.length === 0 ? <p>Add an agent in Crew and accounts first.</p> : <AskWhom label="Send to" {...{ askable, people }} value={who} onChange={choose} />}
       {(sent > 0 || problem) && <p role="status">{counted(sent, 'note')} sent.</p>}
-      {stale && !isSending && <p role="status">The screen changed. Check the findings before sending.</p>}
+      {stale && !isSending && <p role="status">The screen changed. Close this dialog and review the findings again.</p>}
       {problem && <>
         <p>{counted(notes.length - sent, 'note')} not sent.</p>
         <LongList label="Notes not sent" rows={notes.slice(sent)} first={10} step={15}>
@@ -236,9 +236,9 @@ function UseStyle({ change, screen, path, onUse, editingOff }: Change & {
   const style = element && screen.doc.defaultView?.getComputedStyle(element)
   const to = style && replacement(change, style)
   const off = editingOff ?? (part ? cannotEdit(screen, part) : 'This part needs a unique name before you can edit it.') ??
-    (!to ? 'This screen overrides the project value. Ask the designer to change it.' :
+    (!to ? 'This screen uses its own style. Ask the designer to change it.' :
       lockedStyle((element as HTMLElement).style, change.property) ? 'This style is locked. Ask the designer to change it.' : undefined)
-  return <Button size="small" off={off} onPress={() => { if (part && to) onUse(part, to) }}>Use that one</Button>
+  return <Button size="small" off={off} onPress={() => { if (part && to) onUse(part, to) }}>Use suggested style</Button>
 }
 
 export function CheckPanel({ thing, screen, report, onPick, onAgain, onDismiss, onUse, editingOff, off, onAsk, status }: Change & {
@@ -253,16 +253,16 @@ export function CheckPanel({ thing, screen, report, onPick, onAgain, onDismiss, 
   return <div className="canvas-check" ref={list} tabIndex={-1}>
     <h3 aria-live="polite">{checkLine(report, status)}</h3>
     <p><Words>{thing.name}</Words>{` · Version ${String(thing.screen?.version)}`}</p>
-    {report?.draft && <p>Checking unsaved changes.</p>}
+    {report?.draft && <p>These results include unsaved changes.</p>}
     {!report && status !== 'checking' && <Button onPress={onAgain}>Check again</Button>}
-    {report?.unknown && <p>Contrast isn’t known for some text.</p>}
-    {report && <LongList label="Things to look at" rows={report.rows} first={10} step={15}>
+    {report?.unknown && report.rows.length > 0 && <p>Nonlinear couldn’t measure the contrast of some text.</p>}
+    {report && <LongList label="Findings" rows={report.rows} first={10} step={15}>
       {(shown) => shown.map((row, i) => <div key={row.id} data-key={row.id}>
         <Button look="plain" onPress={() => { onPick(row) }}>
           <NoteSign number={i + 1} state="open" found="sure" />
           <span><strong><Words>{row.part ? titledPart(row.part) : row.missing ?? thing.name}</Words></strong>
             <span><Words>{reason(row.what)}</Words></span>
-            {'look' in row.what && <small><Words>{`Now ${row.what.look.actual}`}</Words></small>}<small>{importance(row.what)} · {where(row)}</small>
+            {'look' in row.what && <small><Words>{`Current value: ${row.what.look.actual}`}</Words></small>}<small>{importance(row.what)} · {where(row)}</small>
           </span>
         </Button>
         <div className="canvas-check-actions">
@@ -272,7 +272,7 @@ export function CheckPanel({ thing, screen, report, onPick, onAgain, onDismiss, 
         </div>
       </div>)}
     </LongList>}
-    {report && report.rows.length > 1 && <Button look="primary" off={off} onPress={() => { if (screen) onAsk(requestFor(thing, screen, report, report.rows)) }}>Ask for a fix for all…</Button>}
+    {report && report.rows.length > 1 && <Button look="primary" off={off} onPress={() => { if (screen) onAsk(requestFor(thing, screen, report, report.rows)) }}>Ask to fix all…</Button>}
   </div>
 }
 

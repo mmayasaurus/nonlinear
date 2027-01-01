@@ -663,7 +663,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     }
     apply(true)
     const active = dismissals.current
-    const close = toast({ text: 'Finding put away.', action: { name: 'Undo', icon: 'undo', onPress: () => { apply(false) } },
+    const close = toast({ text: 'Finding dismissed.', action: { name: 'Undo', icon: 'undo', onPress: () => { apply(false) } },
       onGone: () => { active.delete(close) } })
     active.set(close, { id, stamps })
   }
@@ -1785,7 +1785,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         {hasSide && (
           <aside className="canvas-side" ref={panel} tabIndex={-1} inert={touching !== null} aria-label={{ check: 'Check', talk: 'Talk', notes: 'Notes', changes: 'Changes', things: 'Things' }[side]}>
             <div className="canvas-side-head">
-              {side === 'check' ? <Button size="small" look="quiet" onPress={() => { panel.current?.focus(); setSide('notes') }}>Back to notes</Button> : <Segments
+              {side === 'check' ? <Button size="small" look="quiet" onPress={() => { panel.current?.focus(); setSide('notes') }}>Show notes</Button> : <Segments
                 label="Beside the canvas"
                 choices={[{ id: 'talk', name: 'Talk' }, { id: 'notes', name: openCount === 0 ? 'Notes' : `Notes ${String(openCount)}` }, { id: 'changes', name: 'Changes' }, { id: 'things', name: 'Things' }]}
                 value={side}
@@ -2454,8 +2454,8 @@ function NewNoteForm({ where, asks, isDrawn: withDrawing, preview, goesOn, text,
       <div className="canvas-new-note">
         <Field label={asks} hideLabel placeholder={asks} lines={3} look="medium" autoFocus value={text} onChange={onWrite} off={off} />
         {askable.length > 0 && (
-          <Menu label="Who is it for?" side="bottom start" width={300} button={<Button size="small" icon={asked === null ? 'person' : <Face who={asked} people={people} size={18} />}>{asked === null ? 'Whoever works on it' : `For ${asked}`}</Button>}>
-            <MenuSection title="Who is it for?" value={asked} onChange={onAsk}>
+          <Menu label="Send to" side="bottom start" width={300} button={<Button size="small" icon={asked === null ? 'person' : <Face who={asked} people={people} size={18} />}>{asked === null ? 'Whoever works on it' : `For ${asked}`}</Button>}>
+            <MenuSection title="Send to" value={asked} onChange={onAsk}>
               {askable.map(({ name, portrait, says }) => <MenuItem key={name} id={name} text={name} icon={<Face who={name} people={{ ...people, crew: [{ name, portrait }] }} size={22} />} note={says}><Words>{name}</Words></MenuItem>)}
             </MenuSection>
           </Menu>

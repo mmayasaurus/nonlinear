@@ -155,7 +155,7 @@ test('Check and the agent find the same parts, including those past the first pa
     <button data-name="next" style="left:80px" data-go="Missing">Next</button>`
   await agent.call({ canvas_screen: { canvas, name: 'Form', html: pageText, part: null, size: [390, 844], seen: null, say: '', note: null } })
   const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
-  const count = page.getByRole('button', { name: '29 things to look at' })
+  const count = page.getByRole('button', { name: '29 findings' })
   await expect(count).toBeVisible()
   const { measured } = await agent.call({ canvas_check: { canvas, thing: 'Form', seen: null, after: 20 } })
   expect(measured.total).toBe(29)
@@ -171,11 +171,11 @@ test('Check and the agent find the same parts, including those past the first pa
 
   // The decision belongs to that button, even after a reload and a change somewhere else.
   await panel.locator('[data-key]').filter({ hasText: 'This link leads nowhere.' }).getByRole('button', { name: 'Not a problem' }).click()
-  await expect(panel.getByText('28 things to look at')).toBeVisible()
+  await expect(panel.getByText('28 findings')).toBeVisible()
   const countForAgent = async () => (await agent.call({ canvas_check: { canvas, thing: 'Form', seen: null, after: 0 } })).measured.total
   await expect.poll(countForAgent).toBe(28)
   await page.reload()
-  await expect(page.getByRole('button', { name: '28 things to look at' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '28 findings' })).toBeVisible()
   const revise = async (html: string) => {
     const seen = (await agent.call({ canvas: { id: canvas, at: null } })).canvas.change
     await agent.call({ canvas_screen: { canvas, name: 'Form', html, part: null, size: null, seen, say: '', note: null } })
@@ -183,7 +183,7 @@ test('Check and the agent find the same parts, including those past the first pa
   const revised = pageText.replace('Line 0', 'Line one')
   await revise(revised)
   await expect(page.getByText('Version 2', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: '28 things to look at' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '28 findings' })).toBeVisible()
   await revise(revised.replace('>Next<', '>Go on<'))
   await expect(count).toBeVisible()
 })
@@ -196,7 +196,7 @@ test('a problem only on the phone opens that width and follows the part through 
   const css = '<style>@media(max-width: 400px) { div { width: 48px; overflow: hidden; white-space: nowrap } }</style>'
   await agent.call({ canvas_screen: { canvas, name: 'Days', html: css + text, part: null, size: [768, 844], seen: null, say: '', note: null } })
   const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
-  await page.getByRole('button', { name: '1 thing to look at' }).click()
+  await page.getByRole('button', { name: '1 finding' }).click()
   const panel = page.getByRole('complementary', { name: 'Check' })
   const line = panel.getByRole('button', { name: /cut off.*Phone/ })
   await expect(line).not.toContainText('Tablet')
@@ -204,7 +204,7 @@ test('a problem only on the phone opens that width and follows the part through 
   await expect(page.getByRole('region', { name: 'Preview at Phone · 390 px' }).locator('.canvas-ring')).toBeVisible()
   await page.getByRole('region', { name: /^Compare/ }).getByRole('button', { name: 'Done', exact: true }).click()
   await panel.getByRole('button', { name: 'Not a problem' }).click()
-  await expect(panel.getByText('0 things to look at')).toBeVisible()
+  await expect(panel.getByText('0 findings')).toBeVisible()
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
   await expect(line).toBeVisible()
   await panel.getByRole('button', { name: 'Ask for a fix…' }).click()
@@ -213,12 +213,12 @@ test('a problem only on the phone opens that width and follows the part through 
   await expect.poll(notes).toMatchObject([{ for_who: 'agent-a', pin: { canvas: { spot: { on: [{ part: { name: 'days' }, preview: { width: 390, version: 1 } }] } } } }])
   await page.getByRole('button', { name: 'Turn into issues…' }).click()
   const handoff = page.getByRole('dialog', { name: 'Turn into issues' })
-  await expect(handoff.getByText('1 thing to look at.')).toBeVisible()
+  await expect(handoff.getByText('1 finding.')).toBeVisible()
   await expect(handoff.getByRole('button', { name: 'Create 1 issue' })).toBeEnabled()
   await handoff.getByRole('button', { name: 'Cancel' }).click()
   const seen = (await agent.call({ canvas: { id: canvas, at: null } })).canvas.change
   await agent.call({ canvas_screen: { canvas, name: 'Days', html: text, part: null, size: null, seen, say: '', note: null } })
-  await expect(panel.getByText('0 things to look at')).toBeVisible()
-  await panel.getByRole('button', { name: 'Back to notes' }).click()
+  await expect(panel.getByText('0 findings')).toBeVisible()
+  await panel.getByRole('button', { name: 'Show notes' }).click()
   await expect(page.getByText('Done. Review changes').first()).toBeVisible()
 })
