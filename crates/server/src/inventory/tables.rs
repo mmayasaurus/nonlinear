@@ -169,6 +169,7 @@ pub(super) fn read(text: &str) -> Option<(List, Options)> {
             "url" => tool.url = Some(Address(Target::address(&Zeroizing::new(string(&value)?)))),
             "command" => tool.command = Some(Command::new(&Zeroizing::new(string(&value)?))),
             "args" => array(&value, |arg| tool.args.push(arg))?,
+            "cwd" => tool.cwd = Some(string(&value)?),
             "env" => {
                 let mut rest = value.strip_prefix('{')?.strip_suffix('}')?.trim();
                 while !rest.is_empty() {

@@ -459,7 +459,7 @@ pub(super) struct Tool {
     pub command: Option<Command>,
     pub args: Arguments,
     /// The folder it is started in.
-    cwd: Option<String>,
+    pub cwd: Option<String>,
     pub enabled: Option<bool>,
     pub disabled: bool,
     #[serde(alias = "http_headers")]

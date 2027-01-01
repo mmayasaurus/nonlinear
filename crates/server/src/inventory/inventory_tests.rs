@@ -219,6 +219,15 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     let started_in = |folder: &str| read(&format!(r#"{{"command":"db","cwd":"{folder}"}}"#));
     assert_ne!(started_in("/a").mark, started_in("/b").mark);
     assert!(!started_in("/a").is_from_here);
+    // The same from a settings file of Codex.
+    let codex = |folder: &str| {
+        let text = format!("[mcp_servers.db]\ncommand = \"db\"\ncwd = \"{folder}\"\n");
+        let (mut list, _) = super::tables::read(&text).unwrap();
+        list.mcp_servers.remove("db").unwrap().target().unwrap()
+    };
+    assert_eq!(codex("/a").mark, started_in("/a").mark);
+    assert_ne!(codex("/a").mark, codex("/b").mark);
+    assert!(codex("server").is_from_here);
     assert_eq!(a.mark, b.mark);
     assert_ne!(a.version, b.version);
     assert_eq!(a.package, c.package);
