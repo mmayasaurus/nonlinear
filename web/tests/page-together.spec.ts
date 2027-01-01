@@ -347,6 +347,19 @@ test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ non
   await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('My words. Again.')
   await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('Their words.')
   await expect(bar).toHaveCount(0)
+
+  // The plain field keeps the draft on screen while another writer changes the page.
+  await page.getByRole('button', { name: 'More about this page' }).click()
+  await page.getByRole('menuitem', { name: 'Show as text' }).click()
+  const plain = page.getByRole('textbox', { name: 'Notes, as text' })
+  refuse = true
+  const draft = 'A new line.\n' + await plain.inputValue()
+  await plain.fill(draft)
+  await write((text) => text.replace('Their words.', 'Another sentence.'))
+  await bar.getByRole('button', { name: 'agent-a edited “Later”' }).click()
+  await expect(plain).toHaveValue(draft)
+  await expect(plain).toBeFocused()
+  expect(await plain.evaluate((field: HTMLTextAreaElement) => field.selectionStart)).toBe(draft.indexOf('Second paragraph.'))
 })
 
 test('a rename opens from the time below the title and puts back only the name', async ({ nonlinear, openWindow }) => {

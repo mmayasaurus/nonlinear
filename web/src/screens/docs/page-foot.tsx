@@ -7,6 +7,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { StillWrites } from '../../parts/off.tsx'
 import { Popup, useHeld } from '../../parts/popup.tsx'
+import { draftOffset } from '../folders/written-lines.ts'
 import { About } from '../said/about.tsx'
 import { counted } from '../said/said.ts'
 import { useCount } from './use-count.ts'
@@ -71,7 +72,7 @@ function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'>
     while the page was open, and only while its writer is still here. */
 function OtherWriter({ page, root, blockAt }: { page: PageView } & Pick<Edit, 'root' | 'blockAt'>) {
   const [before, remember] = useState(page.text)
-  const [last, changed] = useState<{ writer: string; heading: string; at: number }>()
+  const [last, changed] = useState<{ writer: string; heading: string; at: number; source: string }>()
   if (before !== page.text) {
     remember(page.text)
     if (page.writer !== 'owner' && page.here.some(({ name }) => name === page.writer)) {
@@ -84,14 +85,14 @@ function OtherWriter({ page, root, blockAt }: { page: PageView } & Pick<Edit, 'r
         if (lines[line] !== text) break
         at += text.length + 1
       }
-      changed({ writer: page.writer, heading: plainWords(heading), at })
+      changed({ writer: page.writer, heading: plainWords(heading), at, source: page.text })
     }
   }
   if (!last || !page.here.some(({ name }) => name === last.writer)) return null
   const go = () => {
     const field = root.current?.querySelector('.page-plain textarea')
     if (field instanceof HTMLTextAreaElement) {
-      const at = page.text.slice(0, last.at).replace(/\r\n/g, '\n').length
+      const at = draftOffset(last.source, last.at, field.value)
       field.focus()
       field.setSelectionRange(at, at)
       return

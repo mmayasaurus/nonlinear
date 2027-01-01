@@ -24,3 +24,23 @@ export function changedLines(was: string[], is: string[]): Hunk[] {
   const changes = diffArrays(oldPart, newPart, { timeout: TIMEOUT })
   return changes ? hunksOf(changes, start, start) : [{ a0: start, a1: was.length - end, b0: start, b1: is.length - end }]
 }
+
+/** The start of the saved line in the textarea, which counts CRLF as one character. */
+export function draftOffset(saved: string, at: number, draft: string): number {
+  if (saved === draft) return Math.min(at, draft.length)
+  const before = saved.replace(/\r?\n$/, '').split(/\r?\n/)
+  const after = draft.replace(/\n$/, '').split('\n')
+  const line = Math.min(before.length - 1, saved.slice(0, at).split('\n').length - 1)
+  let target = line
+  for (const { a0, a1, b0, b1 } of changedLines(before, after)) {
+    if (line < a0) break
+    if (line < a1) {
+      // Use the corresponding replacement, or the nearer surviving neighbour.
+      if (b0 < b1) target = Math.min(b0 + line - a0, b1 - 1)
+      else target = b0 > 0 && (b0 === after.length || line - a0 + 1 < a1 - line) ? b0 - 1 : b0
+      break
+    }
+    target = line + b1 - a1
+  }
+  return after.slice(0, target).reduce((offset, text) => offset + text.length + 1, 0)
+}

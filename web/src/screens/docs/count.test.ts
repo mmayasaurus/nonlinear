@@ -24,6 +24,13 @@ test('the comparison keeps the starting page across saves, incoming edits and un
   editing.write(middle, 'Above.\n' + middle)
   editing.write('Above.\n' + middle, 'Above.\n' + middle + '\nBelow.')
   expect(count('Above.\n' + middle + '\nBelow.')).toMatchObject({ mine: 'Above.\n' + start + '\nBelow.', added: 2, removed: 0 })
+
+  // A shared prefix or suffix doesn't make part of the replaced word ours.
+  const replace = (shown: string, typed: string) => new Counter('X old').count(typed, [{ shown, typed }])
+  expect(replace('X theirs', 'X yours')).toMatchObject({ mine: 'X yours', added: 1, removed: 1 })
+  expect(replace('X ol', 'X new')).toMatchObject({ mine: 'X new', added: 1, removed: 1 })
+  expect(replace('X other', 'X old')).toMatchObject({ mine: 'X old', added: 0, removed: 0 })
+  expect(replace('X their own words', 'X their new words')).toMatchObject({ lost: true, total: 4 })
 })
 
 test('on a page of 100,000 words, keys queue a single update and only changed words need recounting', () => {
