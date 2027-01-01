@@ -35,6 +35,7 @@ interface MonthProps {
   elsewhere: string | undefined
   /** No day before this one can be pressed. */
   least?: string | undefined
+  most?: string | undefined
   /** A band from one day to another. `looked` is the one that is looked at. */
   band?: (looked: string | undefined) => readonly [string, string] | undefined
   onPick: (day: string) => void
@@ -46,7 +47,7 @@ interface MonthProps {
 /** Always six weeks, so that nothing jumps from month to month. The week begins as in the
     region that React Aria knows of. The words are English in every region. */
 export function Month(props: MonthProps) {
-  const { label, today, chosen, isRange = false, at, onAt, elsewhere, least, band, onPick, foot, ref } = props
+  const { label, today, chosen, isRange = false, at, onAt, elsewhere, least, most, band, onPick, foot, ref } = props
   const { locale: region } = useLocale()
   const days = chosen.map(({ day }) => parseDate(day))
   const isChosen = (day: string) => chosen.some((one) => one.day === day)
@@ -68,6 +69,7 @@ export function Month(props: MonthProps) {
         onFocusChange={(day) => {
           onAt(day.toString())
         }}
+        maxValue={most === undefined ? null : parseDate(most)}
         minValue={least === undefined ? null : parseDate(least)}
         firstDayOfWeek={weekBegins(region)}
         weeksInMonth={6}
@@ -96,7 +98,7 @@ export function Month(props: MonthProps) {
                     const day = date.toString()
                     const marked = chosen.find((one) => one.day === day)
                     const isNow = day === today
-                    const isOff = least !== undefined && day < least
+                    const isOff = (least !== undefined && day < least) || (most !== undefined && day > most)
                     const said = [inFull(day), isNow && 'today', marked?.as].filter(Boolean).join(', ')
                     const now = isNow ? 'date' : undefined
                     const look = {
