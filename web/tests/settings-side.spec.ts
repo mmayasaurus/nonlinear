@@ -230,6 +230,8 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   await page.keyboard.press('ArrowDown')
   await expect(backups).toBeFocused()
   await page.keyboard.press('ArrowDown')
+  await expect(side.getByRole('link', { name: 'Finding', exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(crew).toBeFocused()
   await page.keyboard.press('End')
   await expect(tools).toBeFocused()
