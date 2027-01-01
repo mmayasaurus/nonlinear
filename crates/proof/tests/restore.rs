@@ -1101,7 +1101,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
         let store = open(place);
         let list = store.chats(&ChatFind::default()).unwrap();
         assert_eq!(list.chats.len(), 3);
-        assert_eq!(list.in_trash, 1);
+        assert_eq!(list.in_trash, Some(1));
         let ordinary = list
             .chats
             .iter()

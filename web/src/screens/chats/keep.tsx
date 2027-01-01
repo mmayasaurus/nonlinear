@@ -69,7 +69,7 @@ export function KeepConversations() {
         <Refused what="Couldn’t save how long to keep conversations.">{trash.refused}</Refused>
         {seen && !invalid && <p role="status">{counted(seen.count, 'conversation')} {seen.count === 1 ? 'uses' : 'use'} {sizeInWords(seen.bytes)} of text. {seen.due.length} would move to Trash.</p>}
         {seen?.paused && <p role="status">This time limit was restored. Nothing moves until you confirm it.</p>}
-        <p>Nonlinear checks every day. Chats with drafts, waiting messages or linked canvases stay here. You can restore a chat from Trash.</p>
+        <p>Nonlinear checks every day. Project lead chats and chats with drafts, waiting messages or linked canvases stay here. You can restore a chat from Trash.</p>
         <Button ref={refreshButton} look="quiet" onPress={refresh} isDisabled={trash.isSaving}>Refresh</Button>
         {!invalid && current && seen && current.revision === seen.revision && (changed || seen.paused || seen.due.length > 0) &&
           <Goes returnTo={() => refreshButton.current}><Button look="primary" off={off} isPending={trash.isSaving} onPress={() => {

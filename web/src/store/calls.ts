@@ -1053,7 +1053,10 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (typeof chats === 'object') {
-    if ('bring_look' in chats && (chats.bring_look.more || chats.bring_look.words !== null)) return undefined
+    if ('bring_look' in chats) {
+      if (chats.bring_look.more !== undefined) return undefined
+      if (chats.bring_look.words !== null) return undefined
+    }
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'

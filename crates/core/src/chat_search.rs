@@ -82,7 +82,7 @@ pub(crate) fn found(
     conn: &Connection,
     typed: &[String],
     limit: u32,
-    after: Option<i64>,
+    after: Option<(i64, i64)>,
 ) -> Result<Found, CoreError> {
     let query = query_of(typed, " ");
     // Of each chat the row with the highest number that has them: mostly its newest message.
@@ -92,10 +92,18 @@ pub(crate) fn found(
              GROUP BY chat)
          SELECT chats.id, hits.hit, chats.trashed_at IS NOT NULL FROM hits
          JOIN chats ON chats.id = hits.chat
-         WHERE chats.emptied_at IS NULL ORDER BY chats.used_at DESC, chats.id DESC",
+         WHERE chats.emptied_at IS NULL AND (chats.used_at,chats.id) < (?2,?3)
+           AND (?4 < 0 OR chats.trashed_at IS NULL)
+         ORDER BY chats.used_at DESC, chats.id DESC LIMIT ?4",
     )?;
-    let mut rows = statement.query([&query])?;
-    let mut past = after.is_none();
+    // Only the first part counts all matches, including the ones in Trash.
+    let (used, id) = after.unwrap_or((i64::MAX, i64::MAX));
+    let take = if after.is_none() {
+        -1
+    } else {
+        i64::from(limit)
+    };
+    let mut rows = statement.query((&query, used, id, take))?;
     let mut total = 0;
     let (mut hits, mut in_trash) = (Vec::new(), 0);
     while let Some(row) = rows.next()? {
@@ -104,10 +112,9 @@ pub(crate) fn found(
         } else {
             total += 1;
             let id = row.get(0)?;
-            if past && hits.len() < limit as usize {
+            if hits.len() < limit as usize {
                 hits.push((id, row.get(1)?));
             }
-            past |= after == Some(id);
         }
     }
     let mut chats = Vec::new();
