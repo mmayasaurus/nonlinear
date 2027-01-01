@@ -447,4 +447,17 @@ test('a suggested project size previews as one hand edit and Check follows Undo'
   await page.getByRole('button', { name: 'Undo screen edit' }).click()
   await expect(clock).toHaveCSS('font-size', '58px')
   await expect(line).toBeVisible()
+
+  await open(page, { backup: '1' })
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Check', exact: true }).click()
+  for (const words of ['Use suggested style', 'Ask for a fix…', 'Not a problem']) {
+    const action = line.getByRole('button', { name: words })
+    await expect(action).toHaveAccessibleName(new RegExp(words + '.*2:47'))
+    await expect(action).toHaveAccessibleDescription('This is a backup. Nothing can be changed in it.')
+    await action.press('Enter')
+  }
+  await expect(clock).toHaveCSS('font-size', '58px')
+  await expect(line).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Ask for a fix' })).toHaveCount(0)
 })

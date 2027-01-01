@@ -1,3 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Locations } from './check.tsx'
+import type { Shown } from './screens.tsx'
 import { expect, test, vi } from 'vitest'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
@@ -70,7 +74,7 @@ test('a fix needs a visible measurement at the original widths and in the origin
   const state = () => checkedNotes([note], [{ thing }], new Map([['s', report]]))[0]?.state
   const seen = new Set<string>()
   const measured = { width: 390, version: 2, dark: true, height: 844, unknown: 0, findings: [], total: 0 }
-  report.layouts.push({ measured, tested: new Map([['0', seen]]), uncertain: new Set(), appearance: 'a', missing: new Map(), sources: [], stamps: [] })
+  report.layouts.push({ measured, tested: new Map([['0', seen]]), uncertain: new Set(), appearance: 'a', markers: new Map(), missing: new Map(), sources: [], stamps: [] })
   expect(state()).toBe('open')
   seen.add('cut')
   measured.dark = false
@@ -101,11 +105,12 @@ function controls(top: number, partner = '') {
   body.children = ['same', 'same'].map((name, i) => ({
     parentElement: body, ownerDocument: doc, contains: () => false, outerHTML: `<button data-name="${name}">${i ? '' : partner}</button>`,
     matches: (selector: string) => selector.includes(',button,'), getAttribute: () => name,
-    getBoundingClientRect: () => ({ left: i * 8, top, width: 20, height: 20, right: i * 8 + 20, bottom: top + 20 }),
+    getBoundingClientRect: () => ({ x: i * 8, y: top, left: i * 8, top, width: 20, height: 20, right: i * 8 + 20, bottom: top + 20 }),
   }))
   vi.spyOn(frames, 'inFrame').mockImplementation((_html, _css, _dark, _w, _h, _signal, work) => Promise.resolve(work(doc as unknown as Document)))
-  return (width: number, dark = false) => checkScreen({ version: 1, change: 1, html: '', thing: 1, name: '', parts: [], versions: [] },
+  const read = (width: number, dark = false) => checkScreen({ version: 1, change: 1, html: '', thing: 1, name: '', parts: [], versions: [] },
     null, dark, width, 500, new Map(), new AbortController().signal)
+  return Object.assign(read, { doc })
 }
 
 test('a dismissal belongs to one copy, width, mode and overlap partner', async () => {
@@ -127,10 +132,51 @@ test('a dismissal belongs to one copy, width, mode and overlap partner', async (
 
 test('overlaps remain measurable below the first viewport', async () => {
   try {
-    const result = await controls(600)(390)
+    const check = controls(600)
+    const result = await check(390)
     expect(result.measured.findings.map((one) => one.what)).toContainEqual({ overlap: { w: 12, h: 20 } })
+    // Neither control has a saved part. The overflow of the whole screen has no spot.
+    const rows = together([result], new Set())
+    const report = { rows, layouts: [result], key: '', draft: null, agentVersion: 1, unknown: false }
+    const html = renderToStaticMarkup(createElement(Locations, { report, screen: { doc: check.doc } as unknown as Shown,
+      at: { x: 0, y: 0 }, width: 390, zoom: 1, selected: undefined }))
+    expect(html.match(/canvas-location/g)).toHaveLength(3)
+    expect(html).toContain('left:20px;top:600px')
+    expect(html).toContain('left:28px;top:600px')
   } finally {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('styles skip fully clipped words and backgrounds but include those below the first viewport', () => {
+  vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 })
+  try {
+    const style = { getPropertyValue: () => '', getPropertyPriority: () => '', setProperty: () => undefined, removeProperty: () => '' }
+    const paint = { outlineColor: 'rgb(255, 255, 255)', visibility: 'visible', opacity: '1', display: 'block', overflowX: 'visible', overflowY: 'visible',
+      backgroundImage: 'none', backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(90, 90, 90)', fontSize: '18px', fontFamily: 'serif' }
+    const box = { left: 0, top: 700, right: 100, bottom: 720, width: 100, height: 20 }
+    const children: unknown[] = []
+    const body = { style, matches: () => false, parentElement: null, getClientRects: () => [], querySelectorAll: (s: string) => s === '*' ? children : [] }
+    const parent = { parentElement: body, getBoundingClientRect: () => ({ ...box, top: 0, bottom: 20 }) }
+    const child = { parentElement: parent, matches: () => false, closest: () => null, getClientRects: () => [box], getBoundingClientRect: () => box }
+    let clipped = true
+    const doc = { body, documentElement: body, defaultView: { getComputedStyle: (el: unknown) => el === parent && clipped ? { ...paint, overflowY: 'hidden' } : paint },
+      createTreeWalker: () => { const text = { textContent: 'Next', parentElement: child }; const nodes = [text]; return { currentNode: text, nextNode: () => nodes.pop() } },
+      createRange: () => ({ selectNodeContents: () => undefined, getClientRects: () => [box] }), elementsFromPoint: () => [] }
+    children.push(child)
+    Object.assign(body, { children: [parent] })
+    Object.assign(parent, { ownerDocument: doc, children: [child] })
+    Object.assign(child, { ownerDocument: doc })
+    const look = { colors: [{ name: 'ink', light: '#000', dark: '#fff' }], fonts: [{ name: 'body', value: 'sans-serif' }], sizes: [{ name: 'body', value: '16px' }], corners: [] }
+    const styles = () => measure(doc as unknown as Document, new Map(), 1, 390, 500, false, { look }).findings.flatMap(({ what }) => 'look' in what ? [what.look.property] : [])
+    expect(styles()).toEqual([])
+    clipped = false
+    expect(styles()).toEqual(['background', 'color', 'font-family', 'font-size'])
+    box.left = 400
+    box.right = 500
+    expect(styles()).toEqual([])
+  } finally {
     vi.unstubAllGlobals()
   }
 })

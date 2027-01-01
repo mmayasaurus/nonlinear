@@ -72,7 +72,8 @@ export function checkScreen(page: ScreenView, look: ProjectLook | null | undefin
     const parts = new Map(current.map((part) => [part.path, part]))
     await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
     signal.throwIfAborted()
-    const stamps: Promise<string>[] = []
+    const stamps: string[] = []
+    const markers = new Map<number, string>()
     const sources: string[] = []
     const missing = new Map<number, string>()
     const uncertain = new Set<string | undefined>()
@@ -80,18 +81,38 @@ export function checkScreen(page: ScreenView, look: ProjectLook | null | undefin
     const names = uniqueNames(doc)
     const appearance = await fingerprint(JSON.stringify(look ?? null))
     const context = [Math.round(w), dark, appearance]
-    const identity = (node: Element) => {
+    const found: Found[] = []
+    const result = measure(doc, parts, page.version, w, h, dark, { targets, names, look, uncertain, tested, found })
+    // A dense group can have many pairs. Read each element once and let the
+    // window handle input between batches of fingerprints, keeping their order.
+    const describe = (node: Element) => {
       const name = node.getAttribute('data-name')
-      return name && names.get(name) === node ? ['name', name] : ['path', pathOf(node)]
+      const path = pathOf(node)
+      const identity = name && names.get(name) === node ? ['name', name] : ['path', path]
+      const style = doc.defaultView?.getComputedStyle(node)
+      return { path, identity, html: node.outerHTML, style: [style?.color, style?.backgroundColor, style?.fontFamily, style?.fontSize, style?.width, style?.height] }
     }
-    const result = measure(doc, parts, page.version, w, h, dark, { targets, names, look, uncertain, tested, identify(el, what, other) {
-      const at = el ?? doc.body
-      const style = doc.defaultView?.getComputedStyle(at)
-      const source = JSON.stringify([identity(at), other && identity(other)])
-      sources.push(source)
-      stamps.push(fingerprint(JSON.stringify([context, source, at.outerHTML, other?.outerHTML, what,
-        style?.color, style?.backgroundColor, style?.fontFamily, style?.fontSize, style?.width, style?.height])))
-    } })
+    const known = new Map<Element, ReturnType<typeof describe>>()
+    const details = (node: Element) => {
+      const saved = known.get(node)
+      if (saved) return saved
+      const one = describe(node)
+      known.set(node, one)
+      return one
+    }
+    const batch = 1024
+    for (let i = 0; i < found.length; i += batch) {
+      signal.throwIfAborted()
+      const fingerprints = found.slice(i, i + batch).map(({ el, what, other }, j) => {
+        const at = details(el ?? doc.body)
+        const partner = other && details(other)
+        if (el && !result.findings[i + j]?.part) markers.set(i + j, at.path)
+        const source = JSON.stringify([at.identity, partner?.identity])
+        sources.push(source)
+        return fingerprint(JSON.stringify([context, source, at.html, partner?.html, what, ...at.style]))
+      })
+      stamps.push(...await Promise.all(fingerprints))
+    }
     for (const name of page.missing_links ?? []) {
       if (result.findings.some((one) => 'link' in one.what && one.part?.name === name)) continue
       const candidate = current.find((part) => part.name === name)
@@ -99,10 +120,10 @@ export function checkScreen(page: ScreenView, look: ProjectLook | null | undefin
       missing.set(result.total, name)
       result.findings.push({ part: candidate && at ? { ...candidate, at } : null, what: { link: {} } })
       sources.push(JSON.stringify(['missing', name]))
-      stamps.push(fingerprint(JSON.stringify([context, 'missing', name, page.version])))
+      stamps.push(await fingerprint(JSON.stringify([context, 'missing', name, page.version])))
       result.total++
     }
-    return { measured: result, uncertain, tested, appearance, missing, sources, stamps: await Promise.all(stamps) }
+    return { measured: result, uncertain, tested, appearance, missing, sources, stamps, markers }
   }, patience)
 }
 
@@ -117,11 +138,11 @@ type Found = { el: Element | null; what: ScreenFault; other: Element | undefined
 /** How much of a box is left in what it is cut off by. */
 const shown = (from: number, to: number, start: number, end: number) => Math.min(to, end) - Math.max(from, start)
 
-export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, version: number, w: number, h: number, dark: boolean, { targets, names, identify, look, uncertain, tested }: {
+export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, version: number, w: number, h: number, dark: boolean, { targets, names, found = [], look, uncertain, tested }: {
   names?: ReturnType<typeof uniqueNames>
   tested?: Map<string, Set<string>>
   targets?: ReturnType<typeof targetsOf>
-  identify?: (el: Element | null, what: ScreenFault, other: Element | undefined) => void
+  found?: Found[]
   look?: ProjectLook | null | undefined
   uncertain?: Set<string | undefined>
 } = {}): Measured {
@@ -143,16 +164,23 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
   set(root, 'outline-color', 'canvas')
   const plain = inkOf(styleOf(root).outlineColor)
 
-  const found: Found[] = []
   const unknown: Element[] = []
   const add = (el: Element | null, what: ScreenFault, other?: Element) => { found.push({ el, what, other }) }
   // Absence from the findings is evidence only for a check that actually ran here.
+  const paths = new Map<Element, string>()
+  const path = (el: Element) => {
+    const saved = paths.get(el)
+    if (saved !== undefined) return saved
+    const value = pathOf(el)
+    paths.set(el, value)
+    return value
+  }
   const saw = (el: Element, ...kinds: string[]) => {
     if (!tested) return
-    const path = pathOf(el)
-    const checks = tested.get(path) ?? new Set<string>()
+    const key = path(el)
+    const checks = tested.get(key) ?? new Set<string>()
     for (const kind of kinds) checks.add(kind)
-    tested.set(path, checks)
+    tested.set(key, checks)
   }
 
   // ---- The screen as a whole ----
@@ -207,6 +235,10 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     // What lies outside of the screen is told once, for the screen.
     return { is: clipped ?? (no === 'gone' ? null : no), left, content }
   }
+
+  // Use the visible width, but keep content that can be reached by scrolling down.
+  const onPage = ({ is, left, content }: ReturnType<typeof cutOff>) =>
+    is !== 'gone' && left.right > left.left && content.bottom > Math.max(0, content.top)
 
   // ---- What a text stands on ----
 
@@ -295,19 +327,21 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     const link = el.matches('a,[role=link],[data-go]:not([data-go=""])')
     if ((!boxes && !isPressed && !picture && !link && !styles) || !isSeen(el)) continue
     const style = styleOf(el)
+    const size = parseFloat(style.fontSize)
+    // Letters can stand out of a tight line a little without being cut off.
+    const text = boxes && cutOff(el, around(boxes), size / 4)
     if (styles && el.getClientRects().length > 0) {
       const suggest = (look: Suggestion | undefined) => { if (look) add(el, { look }) }
       const ground = style.backgroundImage === 'none' && inkOf(style.backgroundColor)
       const box = cutOff(el, boxOf(el.getBoundingClientRect()), 2)
-      const visible = box.is !== 'gone' && box.left.right > box.left.left && box.left.bottom > box.left.top
-      if (visible && ground) saw(el, 'look-background')
-      if (ground) suggest(styles.color('background', ground))
-      if (boxes) {
+      if (ground && onPage(box)) {
+        saw(el, 'look-background')
+        suggest(styles.color('background', ground))
+      }
+      if (text && onPage(text)) {
         const ink = inkOf(style.color)
-        if (visible) {
-          if (ink) saw(el, 'look-color')
-          saw(el, 'look-font-family', 'look-font-size')
-        }
+        if (ink) saw(el, 'look-color')
+        saw(el, 'look-font-family', 'look-font-size')
         if (ink) suggest(styles.color('color', ink))
         suggest(styles.font(style.fontFamily))
         suggest(styles.size(style.fontSize, parseFloat(styleOf(el.parentElement ?? root).fontSize)))
@@ -330,7 +364,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
             !el.querySelector('title')?.textContent.trim()) add(el, { picture: {} })
           if (link && targets && names) {
             const go = el.getAttribute('data-go')
-            const to = go && linkOf(el, parts.get(pathOf(el)), names, targets)
+            const to = go && linkOf(el, parts.get(path(el)), names, targets)
             const href = el.getAttribute('href')
             const local = !go && href?.startsWith('#') && doc.getElementById(href.slice(1))
             if (!local && (!to || to === 'name')) add(el, { link: {} })
@@ -339,10 +373,8 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
         }
       }
     }
-    const size = parseFloat(style.fontSize)
-    if (boxes) {
-      // Letters stand out of a tight line by a little, and nothing of them is lost.
-      const { is: cut, left, content } = cutOff(el, around(boxes), size / 4)
+    if (boxes && text) {
+      const { is: cut, left, content } = text
       const isShort = style.overflowX !== 'visible' && !scrolls(style.overflowX) && style.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1
       if (cut !== 'gone') {
         if (left.right > left.left && left.bottom > left.top) saw(el, 'cut', 'overlap')
@@ -396,7 +428,8 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
       const w = shown(box.left, box.right, by.left, by.right)
       const h = shown(box.top, box.bottom, by.top, by.bottom)
       if (w <= 2 || h <= 2 || el.contains(other) || other.contains(el)) continue
-      if (pairs.get(el)?.has(other) || pairs.get(other)?.has(el)) continue
+      if (pairs.get(el)?.has(other)) continue
+      if (pairs.get(other)?.has(el)) continue
       const met = pairs.get(el) ?? new Set<Element>()
       met.add(other)
       pairs.set(el, met)
@@ -409,18 +442,22 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
   }
   for (const back of undo) back()
 
+  const placed = new Map<ScreenPart, ScreenPart>()
   const partOf = (el: Element | null): ScreenPart | null => {
     for (let one = el; one && one !== doc.body; one = one.parentElement) {
-      const part = parts.get(pathOf(one))
+      const part = parts.get(path(one))
       if (!part) continue
+      const measured = placed.get(part)
+      if (measured) return measured
       const { x, y, width, height } = one.getBoundingClientRect()
-      return { ...part, at: { x, y, w: width, h: height } }
+      const here = { ...part, at: { x, y, w: width, h: height } }
+      placed.set(part, here)
+      return here
     }
     return null
   }
-  if (identify) for (const { el, what, other } of found) identify(el, what, other)
   if (uncertain) for (const el of unknown) uncertain.add(partOf(el)?.path)
   // Somebody can have pulled a frame to any size, and the server takes only whole ones from 0 on.
   const whole = (side: number) => Math.min(Math.max(Math.round(side), 0), 2 ** 32 - 1)
-  return { version, width: whole(w), height: whole(h), dark, unknown: unknown.length, total: found.length, findings: found.map(({ el, what }) => ({ part: 'look' in what && el && !parts.has(pathOf(el)) ? null : partOf(el), what })) }
+  return { version, width: whole(w), height: whole(h), dark, unknown: unknown.length, total: found.length, findings: found.map(({ el, what }) => ({ part: 'look' in what && el && !parts.has(path(el)) ? null : partOf(el), what })) }
 }

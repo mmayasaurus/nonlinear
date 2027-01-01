@@ -153,9 +153,9 @@ function requestFor(thing: CanvasThing, screen: Shown, report: Report, rows: Row
     const layout = report.layouts.find((one) => one.measured.width === width)
     const part = row.part
     const ambiguous = part?.name && (!names.get(part.name) || names.get(part.name) !== elementOf(screen.doc, part.path))
-    const whereOnScreen = ambiguous && within(part.at, { x: 0, y: 0, w: width, h: layout?.measured.height ?? 0 })
+    const whereOnScreen = ambiguous ? within(part.at, { x: 0, y: 0, w: width, h: layout?.measured.height ?? 0 }) : null
     const on: On = {
-      thing: thing.n, html: screen.html, within: whereOnScreen || { x: 0, y: 0, w: 1, h: 1 },
+      thing: thing.n, html: screen.html, within: whereOnScreen ?? { x: 0, y: 0, w: 1, h: 1 },
       preview: { width, widths: row.widths, version: screen.view.version, finding: kind(row.what),
         ...(layout && { dark: layout.measured.dark, look: layout.appearance }) },
       ...(part && !ambiguous && { part }),
@@ -186,7 +186,7 @@ export function AskFix({ request, onClose, askable, people, off, onNote, stale }
   }, [])
   const close = () => { if (!isSending) onClose() }
   const submit = () => {
-    if (!who || stale) return
+    if (!who || stale || off !== undefined) return
     send('fix', async () => {
       let done = sent
       try {
@@ -228,7 +228,8 @@ interface Change {
   editingOff: string | undefined
 }
 
-function UseStyle({ change, screen, path, onUse, editingOff }: Change & {
+function UseStyle({ change, screen, path, onUse, editingOff, finding }: Change & {
+  finding: string
   change: Suggestion; screen: Shown; path: string | undefined
 }) {
   const part = path === undefined ? undefined : screen.parts.get(path)
@@ -238,7 +239,7 @@ function UseStyle({ change, screen, path, onUse, editingOff }: Change & {
   const off = editingOff ?? (part ? cannotEdit(screen, part) : 'This part needs a unique name before you can edit it.') ??
     (!to ? 'This screen uses its own style. Ask the designer to change it.' :
       lockedStyle((element as HTMLElement).style, change.property) ? 'This style is locked. Ask the designer to change it.' : undefined)
-  return <Button size="small" off={off} onPress={() => { if (part && to) onUse(part, to) }}>Use suggested style</Button>
+  return <Button size="small" label={`Use suggested style for ${finding}`} off={off} onPress={() => { if (off === undefined && part && to) onUse(part, to) }}>Use suggested style</Button>
 }
 
 export function CheckPanel({ thing, screen, report, onPick, onAgain, onDismiss, onUse, editingOff, off, onAsk, status }: Change & {
@@ -257,22 +258,27 @@ export function CheckPanel({ thing, screen, report, onPick, onAgain, onDismiss, 
     {!report && status !== 'checking' && <Button onPress={onAgain}>Check again</Button>}
     {report?.unknown && report.rows.length > 0 && <p>Nonlinear couldn’t measure the contrast of some text.</p>}
     {report && <LongList label="Findings" rows={report.rows} first={10} step={15}>
-      {(shown) => shown.map((row, i) => <div key={row.id} data-key={row.id}>
-        <Button look="plain" onPress={() => { onPick(row) }}>
-          <NoteSign number={i + 1} state="open" found="sure" />
-          <span><strong><Words>{row.part ? titledPart(row.part) : row.missing ?? thing.name}</Words></strong>
-            <span><Words>{reason(row.what)}</Words></span>
-            {'look' in row.what && <small><Words>{`Current value: ${row.what.look.actual}`}</Words></small>}<small>{importance(row.what)} · {where(row)}</small>
-          </span>
-        </Button>
-        <div className="canvas-check-actions">
-          {screen && 'look' in row.what && <UseStyle {...{ screen, onUse, editingOff }} change={row.what.look} path={row.part?.path} />}
-          <Button look="text" size="small" off={off} onPress={() => { if (screen) onAsk(requestFor(thing, screen, report, [row])) }}>Ask for a fix…</Button>
-          <Button look="quiet" size="small" off={off} onPress={() => { onDismiss(row.stamps) }}>Not a problem</Button>
+      {(shown) => shown.map((row, i) => {
+        const title = row.part ? titledPart(row.part) : row.missing ?? thing.name
+        const why = reason(row.what)
+        const finding = `finding ${String(i + 1)}, ${title}. ${why}`
+        return <div key={row.id} data-key={row.id}>
+          <Button look="plain" onPress={() => { onPick(row) }}>
+            <NoteSign number={i + 1} state="open" found="sure" />
+            <span><strong><Words>{title}</Words></strong>
+              <span><Words>{why}</Words></span>
+              {'look' in row.what && <small><Words>{`Current value: ${row.what.look.actual}`}</Words></small>}<small>{importance(row.what)} · {where(row)}</small>
+            </span>
+          </Button>
+          <div className="canvas-check-actions">
+            {screen && 'look' in row.what && <UseStyle {...{ screen, onUse, editingOff, finding }} change={row.what.look} path={row.part?.path} />}
+            <Button look="text" size="small" label={`Ask for a fix… ${finding}`} off={off} onPress={() => { if (off === undefined && screen) onAsk(requestFor(thing, screen, report, [row])) }}>Ask for a fix…</Button>
+            <Button look="quiet" size="small" label={`Not a problem, ${finding}`} off={off} onPress={() => { if (off === undefined) onDismiss(row.stamps) }}>Not a problem</Button>
+          </div>
         </div>
-      </div>)}
+      })}
     </LongList>}
-    {report && report.rows.length > 1 && <Button look="primary" off={off} onPress={() => { if (screen) onAsk(requestFor(thing, screen, report, report.rows)) }}>Ask to fix all…</Button>}
+    {report && report.rows.length > 1 && <Button look="primary" off={off} onPress={() => { if (off === undefined && screen) onAsk(requestFor(thing, screen, report, report.rows)) }}>Ask to fix all…</Button>}
   </div>
 }
 
@@ -280,11 +286,13 @@ export function Locations({ report, screen, at, zoom, selected, width }: {
   selected: string | undefined; width: number
   report: Report; screen: Shown; at: { x: number; y: number }; zoom: number
 }) {
-  return report.rows.map(({ id, part, widths }, i) => {
+  return report.rows.map(({ id, part, widths, marker }, i) => {
     if (!widths.includes(Math.round(width)) || (i >= 10 && (!part || selected !== part.path))) return null
-    const box = part && areaOfPart(screen.doc, part.path)
-    if (part && !box) return null
-    return <span key={id} className="canvas-location" style={{ left: at.x + (box ? box.x + box.w : 0) * zoom, top: at.y + (box?.y ?? 0) * zoom }}>
+    const path = part?.path ?? marker
+    if (path === undefined) return null
+    const box = areaOfPart(screen.doc, path)
+    if (!box) return null
+    return <span key={id} className="canvas-location" style={{ left: at.x + (box.x + box.w) * zoom, top: at.y + box.y * zoom }}>
       <NoteSign number={i + 1} state="open" found="sure" />
     </span>
   })

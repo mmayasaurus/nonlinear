@@ -5,7 +5,7 @@ import type { ScreenFinding } from '../../wire/ScreenFinding.ts'
 import type { Preview } from './hand.ts'
 import type { checkScreen } from './measure.ts'
 
-export interface Row extends ScreenFinding { id: string; widths: number[]; stamps: string[]; missing: string | undefined }
+export interface Row extends ScreenFinding { id: string; widths: number[]; stamps: string[]; missing: string | undefined; marker?: string | undefined }
 export type Layout = Awaited<ReturnType<typeof checkScreen>>
 export interface Report {
   key: string
@@ -26,7 +26,7 @@ export function kind(what: ScreenFault) {
 /** Keep separate occurrences on a part, but count the same problem at several widths once. */
 export function together(layouts: Layout[], hidden: ReadonlySet<string>) {
   const rows = new Map<string, Row>()
-  for (const { measured: { findings, width }, stamps, sources, missing } of layouts) {
+  for (const { measured: { findings, width }, stamps, sources, missing, markers } of layouts) {
     const seen = new Map<string, number>()
     for (const [i, one] of findings.entries()) {
       const place = JSON.stringify([sources[i], one.part?.path, kind(one.what), 'look' in one.what ? one.what.look : null])
@@ -40,7 +40,7 @@ export function together(layouts: Layout[], hidden: ReadonlySet<string>) {
         if ('contrast' in one.what && 'contrast' in was.what && one.what.contrast.is < was.what.contrast.is) was.what = one.what
         was.widths.push(width)
         was.stamps.push(stamp)
-      } else rows.set(id, { ...one, id, missing: missing.get(i), widths: [width], stamps: [stamp] })
+      } else rows.set(id, { ...one, id, missing: missing.get(i), marker: markers.get(i), widths: [width], stamps: [stamp] })
     }
   }
   return [...rows.values()].sort((a, b) => importance(a.what).localeCompare(importance(b.what)))
@@ -65,7 +65,9 @@ export function checkedNotes(notes: readonly CanvasNote[], places: readonly { th
     const open: CanvasNote = note.state === 'open' ? note : { ...note, state: 'open' }
     const thing = places.find(({ thing }) => thing.n === on.thing)?.thing
     const report = thing && reports.get(thing.id)
-    if (!report || report.draft || !thing.screen || note.found !== 'sure' || thing.screen.version <= preview.version ||
+    if (!report || !thing.screen) return open
+    if (report.draft) return open
+    if (note.found !== 'sure' || thing.screen.version <= preview.version ||
       (preview.rejected_through !== undefined && report.agentVersion <= preview.rejected_through)) return open
     const check = checkOf(preview.finding)
     const path = on.part?.path

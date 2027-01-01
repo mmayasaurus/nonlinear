@@ -1804,7 +1804,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   screen={checkedScreen} off={readOnly ?? off ?? (checkedScreen?.draft ? previewOff : undefined)}
                   editingOff={busy ?? (pending || writing ? 'Finish editing the text first.' : hand.draft && checkedScreen && !sameScreen(hand.draft, checkedScreen) ? previewOff : undefined)}
                   onUse={(part, to) => {
-                    if (!checkedScreen || !part.name || !allowed(to) || cannotEdit(checkedScreen, part)) return
+                    if (readOnly !== undefined || !checkedScreen || !part.name || !allowed(to) || cannotEdit(checkedScreen, part)) return
                     setChosen({ id: checking, path: part.path })
                     panel.current?.focus()
                     hand.step(checkedScreen, [{ name: part.name, path: checkedScreen.originals.get(part)?.path ?? part.path, to }])
