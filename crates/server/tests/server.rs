@@ -1343,6 +1343,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Folders, true),
         (
+            Op::EditFolder {
+                name: "absent".into(),
+                path: "test.md".into(),
+                from: String::new(),
+                text: String::new(),
+            },
+            false,
+        ),
+        (
             Op::Folder {
                 name: "absent".into(),
                 path: String::new(),
@@ -1373,6 +1382,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 text: "priority: urgent".into(),
             },
             true,
+        ),
+        (
+            Op::AttachText {
+                file: 9999,
+                from: 1,
+                text: "Revised".into(),
+            },
+            false,
         ),
         (
             Op::AttachToPage {
@@ -1646,10 +1663,13 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             // No vote runs.
             Op::Vote { .. } => 400,
             // There is no such folder.
-            Op::Folder { .. } => 400,
+            Op::Folder { .. } | Op::EditFolder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
-            Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
+            Op::Attach { .. }
+            | Op::AttachToPage { .. }
+            | Op::AttachText { .. }
+            | Op::CanvasPicture(_) => 404,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
@@ -1693,8 +1713,12 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Check { .. }
             | Op::Judge { .. }
             | Op::Vote { .. }
-            | Op::Folder { .. } => 400,
-            Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
+            | Op::Folder { .. }
+            | Op::EditFolder { .. } => 400,
+            Op::Attach { .. }
+            | Op::AttachToPage { .. }
+            | Op::AttachText { .. }
+            | Op::CanvasPicture(_) => 404,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,
@@ -3932,6 +3956,8 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::ShowDocsItem { .. }
             | WindowOp::AddDocsFolder { .. }
             | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::WriteDocsText { .. }
+            | WindowOp::DocsChanges { .. }
             | WindowOp::ReadDocsFolder { .. }
             | WindowOp::SaveCompanyKey { .. }
             | WindowOp::AskCompanyKey { .. }
@@ -4054,6 +4080,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AnswerNameFolder { .. }
         | WindowOp::AddDocsFolder { .. }
         | WindowOp::ChangeDocsFolder { .. }
+        | WindowOp::WriteDocsText { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SaveCompanyKey { .. }
         | WindowOp::AskCompanyKey { .. }
@@ -4145,6 +4172,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::LinearKey
         | WindowOp::PickDocsFolder { .. }
         | WindowOp::ShowDocsItem { .. }
+        | WindowOp::DocsChanges { .. }
         | WindowOp::ReadDocsFolder { .. }
         | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
@@ -4442,6 +4470,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::FarPicture { .. }
             | WindowOp::PickDocsFolder { .. }
             | WindowOp::ShowDocsItem { .. }
+            | WindowOp::DocsChanges { .. }
             | WindowOp::ReadDocsFolder { .. } => 400,
             WindowOp::RunningText { .. } | WindowOp::PageFile { .. } => 404,
             WindowOp::CanvasSince { .. }

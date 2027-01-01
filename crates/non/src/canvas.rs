@@ -85,6 +85,25 @@ fn thread(show: &Show, note: &NoteView) -> String {
     let text = match &note.pin {
         PinnedTo::Canvas { canvas, spot } => on_canvas(show, note, *canvas, spot, state),
         PinnedTo::Lines(spot) => on_code(note, spot, state),
+        PinnedTo::Page {
+            page,
+            version,
+            from,
+            to,
+            quote,
+            ..
+        } => {
+            let place = match note.found {
+                Found::Sure => nonlinear_wire::lines_called(*from, *to),
+                Found::Guess => format!("{}?", nonlinear_wire::lines_called(*from, *to)),
+                Found::Lost => "original passage not found".into(),
+            };
+            format!(
+                "Note {} on page {page}, from version {version}, {place}, {state}\n{}",
+                note.id,
+                quoted("Original passage: ", &quote.lines)
+            )
+        }
     };
     said(show, note, text)
 }
@@ -652,6 +671,43 @@ impl Ready {
     }
 
     pub(crate) fn threads(&mut self, command: &Command, of: NotesOf) -> Result<Done, Failed> {
+        if let NotesOf::PagePart {
+            page,
+            limit,
+            before,
+            ..
+        } = of
+        {
+            let part = self.look(
+                command,
+                Op::Notes(of),
+                |show, notes: nonlinear_wire::NotesPart| {
+                    let mut lines = vec![format!(
+                        "Showing {} of {} notes.",
+                        notes.lines.len(),
+                        notes.total
+                    )];
+                    lines.extend(notes.lines.iter().map(|note| thread(show, note)));
+                    if notes.more
+                        && let Some(last) = notes.lines.last()
+                    {
+                        lines.push(format!(
+                            "Continue with non notes --page {page} --before {} --limit {limit}.",
+                            last.id
+                        ));
+                    }
+                    lines.join("\n")
+                },
+            );
+            return part.map_err(|mut error| {
+                if before.is_some()
+                    && let Some(what) = error.message.strip_suffix("Open the page again.")
+                {
+                    error.message = format!("{what}Start again without --before.");
+                }
+                error
+            });
+        }
         self.look(command, Op::Notes(of), |show, notes: Vec<NoteView>| {
             if notes.is_empty() {
                 "No notes found.".into()

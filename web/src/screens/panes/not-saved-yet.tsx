@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import type { FocusEditor } from '../../parts/page/page-text.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Writing } from './store.ts'
 import '../project/project.css'
@@ -12,12 +13,13 @@ interface NotSavedYetProps {
   isSaving: boolean
   /** The field. It has the focus once the button for it has gone. */
   field: RefObject<HTMLInputElement | null>
+  focusRef?: RefObject<FocusEditor | null>
 }
 
 /** Beside a field that saves itself once it is left: what somebody wrote there isn't saved, with
     the button for it. While Nonlinear is away the field says it of what was written since, and
     then this isn't shown: see the styles. */
-export function NotSavedYet({ writing, off, isIn, isSaving, field }: NotSavedYetProps) {
+export function NotSavedYet({ writing, off, isIn, isSaving, field, focusRef }: NotSavedYetProps) {
   if (!writing.isWritten || isIn || isSaving) return null
   return (
     <p className="project-set-unsaved">
@@ -28,7 +30,8 @@ export function NotSavedYet({ writing, off, isIn, isSaving, field }: NotSavedYet
         off={off}
         onPress={() => {
           writing.saveShown()
-          field.current?.focus()
+          if (focusRef?.current) focusRef.current()
+          else field.current?.focus()
         }}
       >
         Save

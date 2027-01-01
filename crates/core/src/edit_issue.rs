@@ -88,6 +88,31 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
     }))
 }
 
+/// A draft and another writer may have changed different pieces. Leave a real
+/// disagreement to the usual comparison, which shows both whole texts.
+pub(crate) fn join_description(
+    tx: &Tx,
+    issue: &Thing,
+    change: &mut std::borrow::Cow<'_, Change>,
+) -> Result<(), CoreError> {
+    let current = now(tx.conn, issue, Field::Description)?;
+    if current != change.from
+        && current != change.to
+        && let (Some(base), Some(first), Some(second)) =
+            (change.from.as_str(), current.as_str(), change.to.as_str())
+    {
+        fits_description(base)?;
+        fits_description(second)?;
+        let joined = crate::pages::join(base, first, second);
+        if joined.places.is_empty() {
+            let change = change.to_mut();
+            change.from = current;
+            change.to = Value::String(joined.text);
+        }
+    }
+    Ok(())
+}
+
 /// Whether what is there is what the asker saw, or already what they want.
 pub(crate) fn as_seen(
     tx: &Tx,

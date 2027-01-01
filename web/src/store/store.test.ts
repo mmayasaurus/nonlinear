@@ -812,7 +812,7 @@ test('what opens something on the Mac is never asked for twice', async () => {
   server.byHand.add('pick_folder')
   const picked = outcome(store.call({ window: { pick_folder: { why: 'Where to' } } }))
   held(server).lose()
-  expect(await picked).toEqual(new Lost(words.unsureOnce))
+  expect(await picked).toEqual(new Lost(words.unsureOnce, true))
   expect(server.names().filter((name) => name === 'pick_folder')).toHaveLength(1)
 })
 
@@ -921,7 +921,7 @@ test('Nonlinear was started again: this window says so, and keeps what is only h
   server.isGone = false
   await until('the window to notice', () => store.standing().is === 'over')
   expect(store.standing()).toMatchObject({ is: 'over', says: 'Nonlinear was started again.' })
-  expect(await comment).toEqual(new Lost(words.overUnsure))
+  expect(await comment).toEqual(new Lost(words.overUnsure, true))
   expect(store.notNow()).toBe(words.notInThisWindow)
   expect(store.drafts('TST-1').drafts['description']?.text).toBe('A long text')
   expect(store.drafts('TST-1').states['description']).toEqual({ state: 'only_here', says: words.over })
@@ -4966,6 +4966,65 @@ test('each late draft stays under the old ID until its own copy is saved', async
   expect(draftOn(server, 'draft.TST-1.title')).toBe('title')
 })
 
+test.each(['Sent and more', 'Sent and more!'])('a file draft stays until both versions have confirmed the last letters (%s)', async (latest) => {
+  const server = one()
+  const store = await open(server)
+  const old = 'file 1 version 1'
+  const next = 'file 1 version 2'
+  const key = `draft.TST-1.${old}`
+  const to = `draft.TST-1.${next}`
+  server.byHand.add('set_draft')
+  store.write('TST-1', old, 'Sent', 'Original')
+  await until('the first letters', () => server.held.length === 1)
+  store.write('TST-1', old, 'Sent and more', 'Original')
+  expect(store.continueDraft('TST-1', old, next, 'Sent')).toBe(true)
+  await until('the copy', () => server.held.some(({ call }) => prefOf(call.op)?.key === to))
+  held(server).answer()
+  await until('the later letters', () => server.held.some(({ call }) => prefOf(call.op)?.key === key))
+  const later = server.held.find(({ call }) => prefOf(call.op)?.key === key)
+  if (!later) throw new Error('Missing the later letters.')
+  expect(prefOf(later.call.op)?.value).toEqual({ from: 'Original', text: 'Sent and more' })
+  later.answer()
+  await until('the original to be saved', () => store.drafts('TST-1').states[old]?.state === 'saved')
+  expect(server.held).toHaveLength(1)
+  if (latest !== 'Sent and more') store.write('TST-1', next, latest)
+  held(server).answer()
+  if (latest !== 'Sent and more') {
+    await until('the next letter', () => server.held.some(({ call }) => prefOf(call.op)?.key === to))
+    held(server).answer()
+  }
+  await until('the checked removal', () => server.held.length === 1)
+  expect(draftOn(server, to)).toBe(latest)
+  expect(draftOn(server, key)).toBe('Sent and more')
+  held(server).answer()
+  await until('the old draft to go', () => !server.drafts.has(key))
+  expect(store.drafts('TST-1').drafts[next]).toEqual({ from: 'Sent', text: latest })
+})
+
+test('a missing first read of a copied file draft is retried on the next reload', async () => {
+  const server = one()
+  const store = await open(server)
+  const key = 'draft.TST-1.file 1 version 1'
+  const to = 'draft.TST-1.file 1 version 2'
+  store.write('TST-1', 'file 1 version 1', 'Sent and more', 'Original')
+  await until('the first draft', () => store.drafts('TST-1').states['file 1 version 1']?.state === 'saved')
+  server.byHand.add('drafts_named')
+  expect(store.continueDraft('TST-1', 'file 1 version 1', 'file 1 version 2', 'Sent')).toBe(true)
+  await until('the copy to be read back', () => server.held.length === 1)
+  server.drafts.delete(to)
+  server.byHand.delete('drafts_named')
+  held(server).answer()
+  await until('the copy to leave the queue', () => store.unsaved().length === 0 && !store.drafts('TST-1').drafts['file 1 version 2'])
+  expect(draftOn(server, key)).toBe('Sent and more')
+  server.byHand.add('set_draft')
+  server.changeDraft(to, 'Sent and more')
+  await until('the destination to reload', () => store.drafts('TST-1').drafts['file 1 version 2']?.text === 'Sent and more')
+  expect(server.held).toHaveLength(1)
+  held(server).answer()
+  await until('the confirmed copy to take over', () => !server.drafts.has(key))
+  expect(draftOn(server, to)).toBe('Sent and more')
+})
+
 test('a late cleanup cannot remove the only copy after the issue moved back', async () => {
   const server = one()
   const key = 'draft.TST-1.comment'
@@ -6911,6 +6970,16 @@ test.each([401, 409, 500])('after an uncertain edit only a core conflict settles
   expect(store.unsaved()[0]?.mayBeDone).toBe(status !== 409)
   store.unsaved()[0]?.again()
   expect(held(server).call.request_id === id).toBe(status !== 409)
+})
+
+test('an unconfirmed folder save stays in doubt even on the first refusal', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('write_docs_text')
+  const save = outcome(store.call({ window: { write_docs_text: { id: 1, revision: 0, edit: { restore: { change: 1 } } } } }))
+  held(server).refuse(400, 'Check the file.', { uncertain: true })
+  await save
+  expect(store.unsaved()[0]?.mayBeDone).toBe(true)
 })
 
 test('after a lost reply an early refusal still leaves the request in doubt', async () => {

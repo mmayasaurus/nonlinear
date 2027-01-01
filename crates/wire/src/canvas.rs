@@ -264,6 +264,9 @@ pub struct CanvasNews {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub issue: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page: Option<i64>,
 }
 
 /// HTML and CSS on a canvas. A name that is taken there means a new version of that screen, which

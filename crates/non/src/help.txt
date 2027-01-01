@@ -38,6 +38,7 @@ Find and work on issues:
                Continue the second list: non page TITLE --live --live-list 2 --live-offset 50
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
+  edit-folder  Edit an existing file in a Docs folder
   mine         Show issues you own or have claimed
   search       Search issues, comments, pages, files, notes, decisions and facts
   map          Show the page tree or start at a page by title or number
@@ -68,7 +69,7 @@ Find and work on issues:
   create       File a new issue
 Canvases and notes:
   canvas       List, read, create or edit canvases, look at screens and check them
-  notes        Read notes on canvases and code
+  notes        Read notes on pages, canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
 Ask and tell:

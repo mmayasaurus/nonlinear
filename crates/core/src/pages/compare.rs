@@ -65,7 +65,7 @@ fn without_line_end(line: &str) -> &str {
 }
 
 /// The same with `\n` at the end of each line.
-pub(super) fn plain_ends(words: &str) -> Cow<'_, str> {
+pub(crate) fn plain_ends(words: &str) -> Cow<'_, str> {
     if words.contains('\r') {
         Cow::Owned(words.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
@@ -74,7 +74,7 @@ pub(super) fn plain_ends(words: &str) -> Cow<'_, str> {
 }
 
 /// The line end of a text that has only one kind.
-pub(super) fn only_line_end(text: &str) -> Option<&'static str> {
+pub(crate) fn only_line_end(text: &str) -> Option<&'static str> {
     if !text.contains(['\r', '\n']) {
         return None;
     }
@@ -90,7 +90,7 @@ pub(super) fn only_line_end(text: &str) -> Option<&'static str> {
 }
 
 /// The same words with these line ends, or as they are.
-pub(super) fn with_ends<'w>(words: &'w str, line_end: Option<&str>) -> Cow<'w, str> {
+pub(crate) fn with_ends<'w>(words: &'w str, line_end: Option<&str>) -> Cow<'w, str> {
     match line_end {
         Some("\n") => plain_ends(words),
         Some(end) if words.contains(['\r', '\n']) => {

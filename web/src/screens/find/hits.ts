@@ -22,7 +22,7 @@ export const alreadyShown = (hit: Hit, instant: ReadonlySet<string>) =>
 export type HitGroup = 'issues' | 'comments' | 'files' | 'brain' | 'pages' | 'chats' | 'notes'
 export type HitChoice = 'all' | HitGroup
 
-const names: Record<HitGroup, string> = { issues: 'Issues', comments: 'Comments', files: 'Files', brain: 'Shared brain', pages: 'Pages', chats: 'Chats', notes: 'Code notes' }
+const names: Record<HitGroup, string> = { issues: 'Issues', comments: 'Comments', files: 'Files', brain: 'Shared brain', pages: 'Pages', chats: 'Chats', notes: 'Notes' }
 const order = Object.keys(names) as HitGroup[]
 export const hitChoices: readonly { id: HitChoice; name: string }[] = [
   { id: 'all', name: 'Everything' },
@@ -30,7 +30,7 @@ export const hitChoices: readonly { id: HitChoice; name: string }[] = [
 ]
 
 const groupOf = ({ kind }: Hit): HitGroup =>
-  kind === 'chat' ? 'chats' : kind === 'code_note' ? 'notes' : kind === 'issue' ? 'issues' : kind === 'comment' ? 'comments' : kind === 'file' ? 'files' : kind === 'page' || kind === 'folder_note' ? 'pages' : 'brain'
+  kind === 'chat' ? 'chats' : kind === 'code_note' || kind === 'page_note' ? 'notes' : kind === 'issue' ? 'issues' : kind === 'comment' ? 'comments' : kind === 'file' ? 'files' : kind === 'page' || kind === 'folder_note' ? 'pages' : 'brain'
 
 export function countOf(hits: readonly SearchHit[], choice: HitChoice): number {
   return choice === 'all' ? hits.length : hits.filter((one) => groupOf(one) === choice).length
@@ -113,7 +113,7 @@ export function whoOf({ kind, row, by }: SearchHit): string | undefined {
 }
 
 /** Of anything else it is the shared brain's. */
-export const hitIcons: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs', folder_note: 'folder', chat: 'comment', code_note: 'comment' }
+export const hitIcons: Record<string, IconName | undefined> = { issue: 'todo', comment: 'comment', file: 'file', page: 'docs', folder_note: 'folder', chat: 'comment', code_note: 'comment', page_note: 'comment' }
 
 export const reasons: Record<FindHit['why'], string> = {
   words: 'Same words',
@@ -128,6 +128,6 @@ export const keyOf = ({ hit, at }: FindHit) => [hit.kind, hit.id, at.id, at.from
 export const withPlace = (match: FindHit): SearchHit => ({ ...match.hit, match })
 
 export const kindOf = (kind: string) => ({
-  issue: 'Issue', comment: 'Comment', file: 'File', page: 'Page', folder_note: 'Note', code_note: 'Code note',
+  issue: 'Issue', comment: 'Comment', file: 'File', page: 'Page', folder_note: 'Note', code_note: 'Code note', page_note: 'Page note',
   chat: 'Chat', decision: 'Decision', rule: 'Rule', learned: 'Shared brain',
 } as Record<string, string>)[kind] ?? 'Result'

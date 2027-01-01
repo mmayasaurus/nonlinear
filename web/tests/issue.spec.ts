@@ -241,6 +241,37 @@ test.describe('its texts', () => {
     await lastCall(page, ['edit', { field: 'title', from: `${old} twice`, to: 'One two!' }])
   })
 
+  test('the page editor writes into the comment draft and sends the Markdown once', async ({ page }) => {
+    await open(page)
+    await field(page, 'Comment').press('/')
+    const editor = page.locator('.issue-say .page-write')
+    await expect(editor).toBeFocused()
+    await page.getByRole('option', { name: 'Heading', exact: true }).click()
+    await page.keyboard.type('Review')
+    await page.keyboard.press('Shift+Home')
+    await expect(page.getByRole('toolbar', { name: 'Format' })).toBeVisible()
+    await page.keyboard.press('ArrowRight')
+    await editor.press('Meta+Enter')
+    await expect.poll(async () => (await calls(page)).filter(([what]) => what === 'comment')).toEqual([['comment', '## Review']])
+    await expect(editor).toHaveText('')
+  })
+
+  test('Turn into keeps a description open until the editor is left', async ({ page }) => {
+    await open(page)
+    await button(page, 'Change the description').click()
+    await page.locator('.issue-text-field').getByRole('button', { name: 'Format text' }).click()
+    const editor = page.locator('.issue-text-field .page-write')
+    await expect(editor).toBeFocused()
+    const paragraph = editor.getByText('Today an agent checks who owns an issue')
+    await paragraph.click()
+    await paragraph.selectText()
+    await page.getByRole('button', { name: /^Turn into, currently/ }).click()
+    await page.getByRole('menu', { name: 'Turn into' }).getByText('Heading', { exact: true }).click()
+    await expect(editor).toBeFocused()
+    await expect(editor.getByRole('heading').filter({ hasText: 'Today an agent checks' })).toBeVisible()
+    await expectCalls(page)
+  })
+
   test('the description is saved when its field is left, with what stood there before', async ({ page }) => {
     await open(page)
     // Leaving a field in which nothing changed saves nothing.

@@ -601,6 +601,21 @@ pub enum Op {
         until: Option<crate::Ms>,
         resume: bool,
     },
+    /// Edit the text of an issue attachment. The starting text always comes
+    /// from this file's own history. Answers Attached.
+    AttachText {
+        file: i64,
+        from: u32,
+        text: String,
+    },
+    /// Replace the text read from a shared folder. The stamp binds this
+    /// version to the owner's current grant, folder and relative path.
+    EditFolder {
+        name: String,
+        path: String,
+        from: String,
+        text: String,
+    },
     /// Answers Finds. Zero takes every result, no number uses the owner's choice.
     Find {
         words: String,

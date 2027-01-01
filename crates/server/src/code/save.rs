@@ -9,6 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use nonlinear_core::code::{CodeSave, join_code};
+use nonlinear_core::file_attributes::writable;
 use nonlinear_wire::{CodeBuffer, CodeDraft, CodeEdit, CodeLate, hex, repository_at};
 use rustix::fs::{Access, AtFlags, Mode, OFlags, RenameFlags, open, openat, renameat_with, statat};
 use sha2::{Digest, Sha256};
@@ -43,7 +44,7 @@ fn protected() -> Refusal {
     Refusal::forbidden("This file may hold passwords. Open it in the list of changes to read it.")
 }
 
-fn asks(path: &str) -> bool {
+pub(crate) fn asks(path: &str) -> bool {
     let mut parts = path.split('/').map(nonlinear_wire::name_key);
     let name = parts.next_back().unwrap_or_default();
     let parent = parts.next_back().unwrap_or_default();
@@ -212,12 +213,6 @@ impl Place {
 
 pub(crate) fn stamp(app: &App, root: &Fenced, path: &str) -> Result<String, Refusal> {
     Ok(Place::at(&Folder::at(app, root)?, path)?.stamp)
-}
-
-fn writable(info: &std::fs::Metadata) -> bool {
-    info.uid() == rustix::process::geteuid().as_raw()
-        && info.mode() & 0o200 != 0
-        && info.mode() & 0o7000 == 0
 }
 
 fn copy_attributes(old: &File, next: &File) -> Result<(), Refusal> {
@@ -522,6 +517,20 @@ pub(crate) fn for_tool(app: &App, root: &Fenced, path: &str) -> Result<File, Ref
 // containing it. A save itself changes the file's inode.
 pub(crate) type Target = (PathBuf, (u64, u64));
 
+pub(crate) fn approved(app: &App, target: &Target) -> Result<bool, Refusal> {
+    app.store.takes_changes()?;
+    match app
+        .code_answers
+        .lock()
+        .map_err(|_| Refusal::crashed())?
+        .get(target)
+    {
+        Some(true) => Ok(true),
+        Some(false) => Err(declined()),
+        None => Ok(false),
+    }
+}
+
 pub(crate) struct Work<'a> {
     pub app: &'a App,
     pub id: &'a str,
@@ -772,23 +781,14 @@ impl Work<'_> {
                 }
                 place.check()?;
                 let target = (root.path().join(path), number(parent).map_err(cannot_save)?);
-                if asks(path)
+                if (asks(path)
                     || here
                         .git
                         .in_hooks(&target.0, here.until)
-                        .ok_or_else(|| here.no_answer())?
+                        .ok_or_else(|| here.no_answer())?)
+                    && !approved(app, &target)?
                 {
-                    app.store.takes_changes()?;
-                    match app
-                        .code_answers
-                        .lock()
-                        .map_err(|_| Refusal::crashed())?
-                        .get(&target)
-                    {
-                        Some(true) => {}
-                        Some(false) => return Err(declined()),
-                        None => return Ok((buffer, Some(target))),
-                    }
+                    return Ok((buffer, Some(target)));
                 }
                 let hashes = app.store.keep_code(ctx, &buffer.text, &buffer.tail)?;
                 let key = Uuid::new_v4();
