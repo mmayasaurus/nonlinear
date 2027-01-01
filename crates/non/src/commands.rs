@@ -810,7 +810,7 @@ impl Ready {
                 },
                 |_, all: Vec<nonlinear_wire::Cycle>| {
                     if all.is_empty() {
-                        return "No cycles for this team.".into();
+                        return "No cycles to show. Only cycles on your teams appear here.".into();
                     }
                     all.into_iter()
                         .map(|c| {
