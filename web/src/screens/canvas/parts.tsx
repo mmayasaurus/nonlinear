@@ -98,6 +98,10 @@ type Property = keyof typeof rows
 const weights = { '300': 'Light', '400': 'Regular', '500': 'Medium', '600': 'Semibold', '700': 'Bold', '800': 'Extra bold' }
 const borders = { none: 'None', '1px solid': 'Thin', '2px solid': 'Thick', '1px dashed': 'Dashed' }
 
+/** A value as the browser has it, as somebody would write it: "50.390625px" is "50.4 px". */
+const measured = (value: string) => ({ '': 'Default', normal: 'None', auto: 'Automatic' })[value]
+  ?? value.replace(/(\d+(?:\.\d+)?)px/g, (_, n: string) => `${String(Math.round(Number(n) * 10) / 10)} px`)
+
 function Setting({ styles, property, look, off, onTo }: {
   styles: CSSStyleDeclaration[]
   property: Property
@@ -106,7 +110,8 @@ function Setting({ styles, property, look, off, onTo }: {
   onTo: PartDoes['onTo']
 }) {
   const label = rows[property]
-  const values = styles.map((style) => property === 'border' && style.borderStyle === 'none' ? 'none' : style.getPropertyValue(property))
+  const values = styles.map((style) => property !== 'border' ? style.getPropertyValue(property)
+    : style.borderTopStyle === 'none' ? 'none' : `${style.borderTopWidth} ${style.borderTopStyle}`)
   const first = values[0] ?? ''
   const fixed = property === 'border' ? borders : property === 'font-weight' ? weights : null
   const named = property === 'border-radius' ? look?.corners : look?.sizes
@@ -115,7 +120,7 @@ function Setting({ styles, property, look, off, onTo }: {
     ...[0, 4, 8, 10, 12, 14, 16, 20, 24, 32, 40, 48, 56, 64].map((n) => ({ id: `${String(n)}px`, name: `${String(n)} px` })),
     { id: 'other', name: 'Another size…' },
   ]
-  const shown = values.some((value) => value !== first) ? 'Mixed' : options.find(({ id }) => id === first)?.name ?? (first || 'Default')
+  const shown = values.some((value) => value !== first) ? 'Mixed' : options.find(({ id }) => id === first)?.name ?? measured(first)
   const [own, setOwn] = useState<string | null>(null)
   const size = own?.trim() ?? ''
   const value = /^\d+(?:\.\d+)?$/.test(size) ? `${size}px` : size

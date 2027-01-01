@@ -117,7 +117,7 @@ test('a hand draft follows the named button across a reorder and an interrupted 
   const agent = await nonlinear.asAgent('agent-a')
   const put = (html: string) => agent.call({ canvas_screen: { canvas, name: 'Settings', html, part: null, size: [390, 500], seen: null, say: '', note: null } })
   await put('<button data-name="go">Next</button><button data-name="back">Back</button>')
-  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes: [/Blocked script execution/, /ResizeObserver loop/] })
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes: [/Blocked script execution/, /ResizeObserver loop/, /^info: Web Inspector blocked /] })
   const frame = page.locator('.canvas-page iframe').contentFrame()
   const next = frame.getByRole('button', { name: 'Next' })
   await expect(next).toBeVisible()

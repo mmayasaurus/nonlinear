@@ -232,7 +232,7 @@ test('two selected labels use the dark project color together and save as one ve
   await expect(label.locator('b')).toHaveCount(0)
   const panel = page.getByRole('group', { name: '2 parts selected', exact: true })
   await panel.getByRole('button', { name: 'More', exact: true }).click()
-  await panel.getByRole('radio', { name: 'accent' }).click()
+  await panel.getByRole('radio', { name: 'accent' }).press('Space')
   for (const part of [label, remove]) await expect(part).toHaveCSS('color', 'rgb(143, 176, 255)')
   await expect(page.getByText('2 changes, not saved as a version yet')).toBeVisible()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
