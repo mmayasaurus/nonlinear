@@ -1689,6 +1689,9 @@ pub(crate) async fn answer(
                 () = app.live.over() => Err(CoreError::Stopping.into()),
             }
         }
+        WindowOp::SetChatContext { key, from, to } => {
+            at_the_store(app, move |app| value(app.store.set_chat_context(&ctx, &key, &from, &to))).await
+        }
         WindowOp::SameTool { pair, same } => {
             at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await
         }

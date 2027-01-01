@@ -1285,6 +1285,8 @@ fn is_the_same(old: &Look, new: &Look) {
             "inbox" => 2,
             // From when on GitHub's changes count again.
             "settings" => 2,
+            // Memory and rule files stay off, and saving asks, until the owner chooses again.
+            "prefs" => 3,
             "events" => since.len(),
             _ => 0,
         };
@@ -1326,6 +1328,22 @@ fn is_the_same(old: &Look, new: &Look) {
                 vec![Cell::Text("pulls.github".into()), Cell::Text(String::new())],
             ];
             assert_eq!(&is[was.len()..], &expected_settings, "settings");
+        }
+        if table == "prefs" {
+            let mut off: Vec<_> = is[was.len()..]
+                .iter()
+                .map(|row| row[..2].to_vec())
+                .collect();
+            off.sort_by_key(|row| format!("{row:?}"));
+            let text = |one: &str| Cell::Text(one.into());
+            let expected =
+                [("ask", "always"), ("memory", "off"), ("rules", "off")].map(|(field, value)| {
+                    vec![
+                        text(&format!("chat-context.work.{field}.all")),
+                        text(&format!("\"{value}\"")),
+                    ]
+                });
+            assert_eq!(off, expected, "prefs");
         }
     }
 }

@@ -4086,6 +4086,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CanvasWasSent { .. }
         | WindowOp::StopAll { .. }
         | WindowOp::ResumeAll { .. }
+        | WindowOp::SetChatContext { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }

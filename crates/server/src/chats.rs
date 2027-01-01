@@ -418,7 +418,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let work = book.work.get(chat).cloned();
             drop(book);
             if let Some(work) = work {
-                work.fill(&mut page);
+                work.fill(app, &mut page);
             }
             return Ok(json!(page));
         }
@@ -1283,7 +1283,9 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         if book.running.get(&chat).is_some_and(|r| {
             reload
                 || r.program.has_ended()
-                || initial.as_ref().is_ok_and(|now| now.context != r.context)
+                || initial
+                    .as_ref()
+                    .is_ok_and(|now| !now.context.same_start(r.context))
         }) {
             book.take_program(chat)
         } else {

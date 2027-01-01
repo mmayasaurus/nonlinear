@@ -120,7 +120,8 @@ what you lost, leave everything as it is.
 
 If you took nonlinear.db from a backup, Nonlinear shows the time of the last
 change in that backup. All claims have ended. Each agent must sign on again
-before resuming work.
+before resuming work. Memory and rule files are off in chats. Ask before saving
+memories is set to Always. To change these settings, open Memory and rules in Crew.
 
 If an attached file is missing after that, look into the folder "backups": the
 folder "files" in there has the attached files. It also contains chat files.

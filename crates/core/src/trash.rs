@@ -703,6 +703,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Fact => return brain::trash(tx, None, one.id),
         TrashKind::Project => {
             one.mark(tx, Some(tx.now))?;
+            crate::chat_context::revoke(tx, "project", one.id)?;
             tx.conn.execute(
                 "UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE project_id=?1 AND (agents OR write_allowed)",
                 [one.id],
@@ -721,6 +722,12 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Team => {
             pass_projects(tx.conn, one.id, Lead::Trash)?;
             // Only projects with no other live team still have this lead.
+            let mut projects = tx
+                .conn
+                .prepare("SELECT id FROM projects WHERE team_id=?1")?;
+            for project in projects.query_map([one.id], |r| r.get(0))? {
+                crate::chat_context::revoke(tx, "project", project?)?;
+            }
             tx.conn.execute("UPDATE docs_folders SET agents=0,write_allowed=0,revision=revision+1 WHERE (agents OR write_allowed) AND project_id IN (SELECT id FROM projects WHERE team_id=?1)", [one.id])?;
         }
         TrashKind::Issue
