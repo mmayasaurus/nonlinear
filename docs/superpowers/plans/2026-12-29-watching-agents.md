@@ -262,7 +262,7 @@ Nothing here has to be done before a builder begins: each line names what is bui
 
 ### Task 4: App: the view, its bar, and who has the page
 
-**Files:** Create: `crates/app/src/web_view.rs`, `crates/server/src/web/turns.rs`, `web/src/screens/chats/browser.tsx`. Modify: `pane.rs`, `web/pane/`, `desk.rs`, `mac.rs` (`close_off` for a view), `chat.tsx`. Test: `crates/server/tests/web_turns.rs`, `crates/app/src/web_view_tests.rs`, `crates/app/tests/` (the tries with the real app), `web/tests/browser.spec.ts`. **Waits for:** 3a, and a pane: stage 11's Task 11 or 12b's Task 11, whichever is first. Nothing of 12b else, so the running app doesn't wait for the chats.
+**Files:** Create: `crates/app/src/web_view.rs`, `crates/server/src/web/turns.rs`, `web/src/screens/chats/browser.tsx`. Modify: `pane.rs`, `web/pane/`, `desk.rs`, `mac.rs` (`close_off` for a view), `chat.tsx`. Test: `crates/server/tests/web_turns.rs`, `crates/app/src/web_view_tests.rs`, `crates/app/tests/` (the tries with the real app), `web/tests/browser.spec.ts`. **Waits for:** 3a and stage 11's Task 11 for the shared pane. Chats use that same pane.
 
 **Interfaces. Produces:**
 ```rust
@@ -305,7 +305,7 @@ pub enum WebWaits { YourAnswer, OwnerHasIt, StillLoading, NoSuchWordsYet }      
 
 ### Task 6: Attack it, prove it, and ask
 
-**Files:** Create: `docs/notes/watching-results.md`. Modify: `watching-threats.md`. **Waits for:** 5
+**Files:** Create: `docs/notes/watching-results.md`. Modify: `watching-threats.md`. **Waits for:** 5 and 3b for website permissions.
 
 - [ ] **Step 1: The attack,** by a fresh agent with the threat model and none of the builders' talk. On a test copy it holds in turn: a website, an agent's key, the window's key, an app under work, a program in a sandbox without the web. **Its first three goals: end the app, cover or fake the bar, reach anything that our own pages reach.** Then: read a marker in another agent's storage; reach a server on this Mac; send a marker to a host under "Never open"; press after a take-over; get a yes that nobody gave. What it finds is mended, with a test, and attacked once more.
 - [ ] **Step 2: Real use:** agents of three AI programs each fill in a form, find an answer in a long page and try an app under work, ten times. How often did it work, and what did it use of the plan? **Step 3: A long day:** ten tabs, a sleep, a locked screen. Memory is written down.

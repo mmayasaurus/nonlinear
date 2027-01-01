@@ -61,6 +61,8 @@ We found no trial that shows that meaning search makes agents *finish* more work
 6. **Too weak is no hit.** A hit by meaning alone needs a likeness of about 0.696330 (Task 4). That limit never takes away a hit by words, even on the last page of results. With no hits say "Nothing fits." A near miss may stand apart as "Closest by words". It never counts as a hit.
 7. **Each hit says** what it is, its name and heading, the passage, who wrote it, whether it is from outside, whether it is checked ("Due since 3 March"), and why it is there: "the same words", "Some of the words", "means nearly the same", or both. And it knows its exact place, also when a heading or a paragraph is there twice.
 
+For an agent, search returns matching passages of about 300 words from pages it can see, never whole pages. Respect "Only some…" in Share (Stage 7, Task 9b).
+
 **A passage** is what stands under one heading, cut at paragraphs, about 300 words at most. Use the pieces of stage 7's Task 3. Its place is the same however many pieces the model needs. The page's name and headings go before each piece. Task 4 checks what changes if the model reads the whole passage at once.
 
 ## The map
@@ -146,7 +148,7 @@ Those of 1b, 7, 11 and 12, and:
 - **Shut each program we start in separately.** If that fails, leave that part off and say why. Never try again with fewer rules. A model we start can answer on its one port and make no connection of its own. For an engine already running, show the warning in (b) before sending any text. Never use `RunsWhere` as permission or as a reason to refuse the owner's choice.
 - **What it makes is never the truth:** `finding.db` in the data folder, rights 0600, left out of backups, exports, the phone and every carrier. It has no event, like the readings in the design's 2.5. It stands in `ONCE_THERE_IS_ONE` in `remains.rs`, along with `models/`, or a data folder that lost its database would look like a new one.
 - **`exit 2` stays with words.** `non create` stops for a likely duplicate as today. Duplicates by meaning come later, with 9a.
-- **Chats keep stage 12's rules.** Their search stays apart and goes by words. Old conversations that the owner brought into a project are found there as that plan says.
+- **Chats keep stage 12's rules.** Their search stays apart and goes by words. Agents may search or read imported chats and use them in the shared brain only if the owner has ticked that chat for its project (12/9b).
 - **Text on a page is somebody's words.** A hit is quoted, with who wrote it. What came from outside is marked.
 - **No name of a company or model in the screens' code.** They come from the list of engines or the two files named in (a).
 - The [trial](../../notes/finding-trial.md#tree-sitter) used `tree-sitter` and `tree-sitter-tags` 0.26.13. Task 9 pins the versions with their licenses, also for Rust, TypeScript, Python, Go, Swift and Java.
@@ -374,6 +376,8 @@ ten_searches_a_second_with_50000_passages()      // each within 100 ms, not coun
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 adds one more reason for a page in a brief: it describes the files of this work. Its Task 21 takes pairs of close passages from the search by meaning.*
 
 **Files:** Create: `crates/non/src/find.rs`, `crates/core/src/find/map.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `show.rs`, `brief_parts.rs`, `docs/guide/for-agents.md`. Test: `crates/non/tests/find.rs`, `crates/core/tests/map.rs`
+
+Test the shared `non` list output from Stage 1a, Task 13 here. `non_gives_the_total_and_a_way_to_every_part` follows each next command to the end and checks that no visible result is lost and no hidden result counts.
 
 Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. As MCP tools: `search` grows, `map` is new. The guide gets three sentences: look at the map first, search in your own words, open what fits.
 ```

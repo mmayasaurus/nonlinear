@@ -21,13 +21,15 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Filter`, `FilterDark`, `FilterSmall` | Filter menu with submenu and active chips | built | `/team/:team/issues`, `/project/:project/issues` (filter.tsx) | |
 | `Display`, `DisplaySmall` | Display popover for grouping, sorting, card fields | built | `/team/:team/issues`, `/project/:project/issues` (display.tsx) | |
 | `Several`, `SeveralDark`, `SeveralSmall` | Multi-select action bar and bulk trash prompt | built | `/team/:team/issues`, `/project/:project/issues`, `/mine` (several.tsx, trash-question.tsx) | |
-| `SeveralMore` | Multi-select More menu for team move, flag, copy | built | `/team/:team/issues`, `/project/:project/issues`, `/mine` (several.tsx) | |
+| `SeveralMore` | Multi-select More menu including “Do this for each…” | begun | `/team/:team/issues`, `/project/:project/issues`, `/mine` (several.tsx) | |
 | `Command`, `CommandDark`, `CommandSmall` | Command menu with contextual issue actions | built | Always-on (`⌘K`) (command-menu.tsx, live.tsx) | |
 | `CommandFind` | Command menu issue search results | built | Always-on (`⌘K`) (command-menu.tsx) | |
 | `Both`, `BothDark`, `BothSmall` | Long-text edit conflict dialog with diff | built | Window-wide (not-saved.tsx, both-values.tsx) | |
 | `BothShort` | Short-value edit conflict two-choice dialog | built | Window-wide (not-saved.tsx, both-values.tsx) | |
 | `Inbox`, `InboxDark`, `InboxSmall` | Inbox split view with activity and reply | built | `/inbox` (inbox.tsx, live.tsx) | |
-| `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` | Inbox filter tabs and unified Suggested queue | not built | — | Whole tab switcher (`What matters` / `The rest` / `Suggested`) and suggestion detail panel missing. |
+| `AskedForAccess` | Nora asks to suggest changes to a page | not built | `/inbox` | Allow or refuse with an optional reply. |
+| `ProjectHandOver` | Receiving a project offer | not built | `/inbox` | Accept or decline before the deadline. |
+| `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` | Inbox > Suggested with a proposed sentence from How claims work | not built | — | Whole tab switcher (`What matters` / `The rest` / `Suggested`) and suggestion detail panel missing. |
 | `Notice` | macOS system notification banner with Dock badge | built | Native app (notice_center.rs, notices.rs) | ? (Live macOS banner untested in automated test builds per done.md). |
 | `MyIssues`, `MyIssuesSmall` | My issues with layout, Display and search controls | built | `/mine` (mine.tsx, live.tsx) | |
 | `CrewWork`, `CrewWorkDark`, `CrewWorkSmall` | Agent work with links to messages, questions and rules | built | `/crew` (work-strip.tsx, live-crew.tsx) | |
@@ -177,14 +179,14 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `AgentAdd`, `AgentAddDark`, `AgentAddSmall` | Dialog adding an agent (and taken name) | built | `/crew`, agent-form.tsx | |
 | `AgentSignOn` | Dialog with sign-on text for new agent | built | `/crew`, agent-sign-on.tsx | |
 | `AgentSignOnRun` | Sign-on dialog using `non run` command | built | `/crew`, agent-sign-on.tsx | |
-| `AgentAddPaid` | Add agent warning for paid-key account | built | `/crew`, agent-form.tsx | |
+| `AgentAddPaid` | Paid key, selected model and price in pages | begun | `/crew`, agent-form.tsx | Missing the price and model link. |
 | `AgentMenu` | Agent row overflow menu on Crew | built | `/crew`, agent-menu.tsx | |
 | `AgentRetire`, `AgentRetireSmall` | Dialog confirming retiring an agent | built | `/crew`, agent-retire.tsx | |
 | `AgentRetired` | Retired agents section with Bring back | built | `/crew`, crew-page.tsx | |
 | `AccountMenu` | Overflow menu on an AI account row | built | `/crew/accounts`, accounts-page.tsx | |
 | `AccountRename` | Dialog renaming an AI account | built | `/crew/accounts`, account-rename.tsx | |
 | `AccountRemove`, `AccountRemoveSmall` | Dialog removing account and reassigning agents | built | `/crew/accounts`, account-remove.tsx | |
-| `AgentAccount` | Runs-on picker showing usage bars and reset | built | `/crew`, account-state.tsx | |
+| `AgentAccount` | Runs-on picker showing usage, reset and model prices | begun | `/crew`, account-state.tsx | Missing model prices. |
 | `CrewMove`, `CrewMoveSmall` | Multi-select agents bar to move accounts | built | `/crew`, crew-page.tsx, live-crew.tsx | |
 | `AccountsSuggest` | AI accounts nearly-full suggestion and choice | not built | | |
 | `AccountsAuto`, `AccountsAutoDark`, `AccountsAutoSmall` | AI accounts auto-move setting with checkboxes | not built | | |
@@ -199,7 +201,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LabelJoin` | Dialog joining one label into another | built | `/team/:team/settings/labels`, join.tsx | |
 | `TeamProof`, `TeamProofSmall` | Team Proof levels and Who checks summary | built | `/team/:team/settings/proof`, proof.tsx | Inline full table instead of `Per project, type or pull requests…` link; no folded `More options` (`Required before moving`, `Branch checks`) |
 | `ProjectMenu` | Project menu with Rules and Settings on the title and in `/projects` | built | project/top.tsx, project/menu.tsx, projects/live-actions.tsx | |
-| `ProjectSettings`, `ProjectSettingsDark`, `ProjectSettingsSmall` | Project settings: name, goal, mark, state, dates, lead | built | `/project/:project/settings`, settings.tsx | `From, to` uses one combined button instead of two separate start/end buttons |
+| `ProjectSettings`, `ProjectSettingsDark`, `ProjectSettingsSmall` | Project settings: name, goal, mark, state, dates, lead | built | `/project/:project/settings`, settings.tsx | Which imported chats agents can search is drawn only. `From, to` uses one combined button instead of two separate start/end buttons |
 | `ProjectWho`, `ProjectWhoDark`, `ProjectWhoSmall` | Project settings, People | not built | settings.tsx | Four audiences with counts, one list of teams and people, separate choice for agent conversations. |
 | `ProjectCode` | Project settings, Code | not built | settings.tsx | Two folders on this Mac, one linked to GitHub. |
 | `ProjectTrash` | Dialog confirming putting project in trash | built | putting.tsx | |
@@ -207,8 +209,11 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `GitHubAdd` | Dialog searching and linking GitHub repositories | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubSignIn` | GitHub tab when `gh` is signed out | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubMissing` | GitHub tab when `gh` is not installed | built | `/team/:team/settings/github`, github.tsx | |
-| `Usage`, `UsageDark`, `UsageSmall`, `UsageSmallDown` | Usage and stats: AI plans and tokens | built | `/usage`, usage.tsx | |
-| `UsageIssues` | Usage tokens by issue with day tooltip | built | `/usage`, tokens.tsx | |
+| `Usage`, `UsageDark`, `UsageSmall`, `UsageSmallDown` | Usage and stats, Tokens | begun | `/usage`, usage.tsx | Missing the unit switch, cost column, added periods and account comparisons. |
+| `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` | AI plans at API prices | not built | `/usage` | Daily costs and the account table with tokens, API cost and editable monthly prices, separate from paid key charges. Small shows the usage section scrolled into view. |
+| `UsageAtPricesPlan` | Enter a monthly plan price | not built | `/usage` | Optional, asked once per account. |
+| `UsageAtPricesMonth` | Last month by model | not built | `/usage` | Known subtotal, missing Haiku price and a rate from OpenRouter. |
+| `UsageIssues` | Usage by issue with day tooltip, the same 30-day total, units and price column as By agent | built | `/usage`, tokens.tsx | |
 | `UsageTrouble` | Usage when account didn't answer or paid | built | `/usage`, plans.tsx | Missing inline per-account `Ask again` button on the `Didn't answer` row |
 | `UsageEmpty` | Usage before token counting is turned on | built | `/usage`, tokens.tsx | |
 | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` | Usage Work tab: throughput, waits, checks, tables | built | `/usage/work`, work.tsx | |
@@ -237,7 +242,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PreferencesEasyChanged` | Folded Preferences showing `2 changed` count | not built | | |
 | `CommandSetting` | Command menu finding a folded Preferences setting | begun | command/settings.ts | Finds and focuses indexed settings. No current values |
 | `SettingsGeneral`, `SettingsGeneralDark`, `SettingsGeneralSmall` | Full Preferences General in grouped left list | begun | `/preferences`, shell.tsx, settings-side.tsx, general.tsx | The grouped list is live. General still lacks the drawn cards. |
-| `SettingsNotices` | Standalone Notices page in Preferences left list | not built | | |
+| `SettingsNotices` | Preferences > Notices | not built | | Suggested changes from people start on, those from agents off. |
 | `SettingsAppearance` | Appearance, custom colors, saved looks, fonts and icons | built | `/preferences/look`, appearance/live.tsx, appearance.tsx | Colors, fonts and icons use tabs. The separate Text size and More options rows are missing. |
 | `SettingsSeeWhat`, `SettingsSeeWhatSmall` | Preferences: Who can see what honesty page | not built | | |
 | `CrewList`, `CrewListSmall` | Crew `Who is there` in left-list frame | replaced | Replaced by `CrewWays`, `CrewNearly`, `FolderWay` | |
@@ -276,7 +281,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `QuietHours`, `QuietHoursDark` | AI accounts quiet hours under More options | not built | | |
 | `ChangedMeanwhile` | Notice when account setting changed elsewhere | not built | | |
 | `HooksMany` | Hooks page listing six AI programs | not built | | |
-| `AgentRunsOn` | Agent Runs-on picker grouped by company | built | `/crew`, agent-form.tsx, account-state.tsx | Accounts are grouped when there are more than six. |
+| `AgentRunsOn` | Agent Runs-on picker with prices by company | begun | `/crew`, agent-form.tsx, account-state.tsx | Accounts are grouped when there are more than six. Missing model prices. |
 | `UsageNotTold` | Usage page when programs don't report limits | begun | `/usage`, plans.tsx | Shows `"doesn't tell Nonlinear"` line, but missing external `Open <Company>'s page` links |
 | `Keys`, `KeysDark`, `KeysSmall` | API keys sub-page listing keys and spend | built | `/crew/accounts`, keys-section.tsx | Keys are part of Accounts. No separate key pages or folded More options. |
 | `KeysNone` | AI accounts with empty API keys card | built | `/crew/accounts`, keys-section.tsx | |
@@ -302,9 +307,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ProjectPaidBy`, `ProjectPaidBySmall` | Project settings allowing specific API keys | not built | | |
 | `IssueWentOn` | Issue notice after run continued on key | not built | | |
 | `AgentOnKey` | Agent form running on an API key | not built | | |
-| `RunOnKey` | Agent run on API key with live dollars | begun | `/chats`, chat-spend.tsx | Built for talk chats (spend line + per-reply bill); missing agent issue-run header, tool-step costs, and sidebar dollar counts |
-| `RunStopped` | Stopped API-key run with spend breakdown | begun | `/chats`, trouble.tsx | Talk chats show basic `Stopped here`; missing run spend breakdown card, right-hand spend summary, and `Go on on my plan` |
-| `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall` | Usage and stats: API keys dollar chart | not built | | |
+| `RunOnKey` | Agent run with spend and an unreported model price | begun | `/chats`, chat-spend.tsx | Built for talk chats (spend line + per-reply bill); missing agent issue-run header, tool-step costs, and sidebar dollar counts |
+| `RunStopped` | Stopped API-key run with spend and an unreported model price | begun | `/chats`, trouble.tsx | Talk chats show basic `Stopped here`; missing run spend breakdown card, right-hand spend summary, and `Go on on my plan` |
+| `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall` | Usage and stats: API keys dollar chart | not built | | Spent with keys includes the estimated part. It and At API prices stay separate for the selected period. |
 | `UsageDollarsTable` | Usage and stats: API keys table view | not built | | |
 | `SettingCareful`, `SettingCarefulDark` | Careful default setting before changing | not built | | |
 | `SettingCarefulChanged` | Careful setting after owner changed it | not built | | |
@@ -314,7 +319,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PlacesMore` | Places settings with More options open | not built | | |
 | `ProfileMineMore` | Own profile with More options open | not built | | |
 | `AddOpenRouter` | Dialog adding OpenRouter via sign-in or key | not built | | |
-| `ModelList`, `ModelListDark` | Searchable API-key model list with page prices | begun | `/crew/accounts`, key-models.tsx | Missing `Free N` count, `Any price`/`Any length` filters, `Chats only` badge, deprecation date, free-request count, and `Make an agent of it` |
+| `ModelList`, `ModelListDark` | Searchable model list with dated token and page prices | begun | `/crew/accounts`, key-models.tsx | Missing price sort, model links, `Free N` count, `Any price`/`Any length` filters, `Chats only` badge, deprecation date, free-request count, and `Make an agent of it` |
+| `ModelRightClick` | Right-click a model in a chat picker | not built | `/chats`, pick.tsx | The menu and the price below the list both offer “More on OpenRouter ↗”. The previous choice stays selected. |
 | `ModelToAgent` | Dialog turning an API model into agent | not built | | |
 | `AddAnother` | Adding custom service with auto-probed API forms | begun | `/crew/accounts`, key-form.tsx | Owner must pick API format manually; no auto-probe `"What was found"` checklist or `Try it again` |
 | `OwnModels`, `OwnModelsDark`, `OwnModelsSmall` | Your own models: this Mac and computers | not built | | |
@@ -330,12 +336,12 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `EngineCare` | Four local-engine care states on Mac | not built | | |
 | `OllamaCloud` | Ollama cloud models hidden and revealed | not built | | |
 | `ProgramAdd` | Adding an unknown local model program | not built | | |
-| `ChatNewOwn` | New chat picker grouped by computer | begun | `/chats`, pick.tsx | Grouping and `Costs money by use` props exist; live server only exposes Splash, not other computers/Ollama cloud |
+| `ChatNewOwn` | New chat picker with prices, grouped by computer | begun | `/chats`, pick.tsx | Grouping and `Costs money by use` props exist; live server only exposes Splash, not other computers/Ollama cloud |
 | `ChatTunesOwn` | Tuning popover for Splash, Ollama, remote, cloud | begun | `/chats`, tune.tsx | Dynamic tuning and `Costs money by use` banner exist; `Longest answer` / remote-computer tuning not wired live |
 | `ChatElsewhere`, `ChatElsewhereDark`, `ChatElsewhereSmall` | Chat on another computer and no-answer state | begun | `/chats`, chat.tsx, trouble.tsx | Away-computer trouble state exists in components, not wired to live remote computers yet |
 | `ChatBigOwn` | Dialog before starting big model on Mac | page ready | big-start.tsx, chats.tsx | Built in gallery only; not wired to live `/chats` |
 | `OwnLine` | Waiting in line across chat, agent, page | begun | `/chats`, trouble.tsx | Chat queue banner exists; agent queue card and Your own models queue list not built |
-| `AgentRunsOnOwn`, `AgentRunsOnOwnDark`, `AgentRunsOnOwnSmall` | Choosing own model in Runs-on picker | not built | | |
+| `AgentRunsOnOwn`, `AgentRunsOnOwnDark`, `AgentRunsOnOwnSmall` | Runs-on picker with local and paid models and prices | not built | | |
 | `NobodyChecked` | Issue notice when own model ran unchecked | not built | | |
 | `HelperMoves` | Moving local helper model to another computer | not built | | |
 | `AgentMayAsk` | Agent switch allowing helper model requests | not built | | |
@@ -343,12 +349,12 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `OwnUsage`, `OwnUsageDark` | Usage and stats for your own models | not built | | |
 | `Jobs`, `JobsSmall` | Crew: Who does what job assignments | not built | | |
 | `JobWho` | Editing who does one kind of job | replaced | Replaced by `JobWhoNow` | |
-| `MainAgent` | Choosing the main agent among accounts/models | not built | | |
+| `MainAgent` | Choosing the main agent with prices by model | not built | | |
 | `JobsTurnOn` | Confirmation before main agent picks automatically | replaced | Replaced by `JobsTurnOnNow` | |
 | `HandedOn` | Main agent handing work on in chat | not built | | |
 | `HandedWhy` | Explanation why main agent chose an agent | not built | | |
 | `ChatAutomatic` | Chat picking its own model automatically | not built | | |
-| `Ways` | Crew: Ways of working workflow list | not built | | |
+| `Ways` | Crew: Ways of working workflow list | not built | | Quick includes the reviews set in Proof. |
 | `Way`, `WayDark`, `WaySmall` | One way of working opened with steps | not built | | |
 | `WayMore` | Way of working with all options open | replaced | Replaced by `WayMoreNow` | |
 | `WayStep` | Dialog adding a step to a way | not built | | |
@@ -378,8 +384,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `RevisePane` | Native pane confirming Revise it / Use mine | not built | | |
 | `IssueRunsOnNow` | Issue runs-on with wait-for-plan toggle | not built | | |
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |
-| `WayMoreNow` | Way of working with review round options | not built | | |
+| `WayMoreNow` | Way of working with review round options | not built | | The last review covers the commit sent to GitHub, even if only one line changed. |
 | `IssueStepsNow`, `IssueStepsNowSmall` | Issue steps with joined agent and switch | not built | | |
+| `ReviewRunning` | Reviews before a pull request | not built | Issue steps | The project asks for two reviews even on Usual. Merino is fixing three problems Gemini found. The next reviewer waits for the fixes. |
 | `ReviewLastRound` | Question after last review round (4 buttons) | not built | | |
 | `OpenedEarly` | Notice when PR opened before review rounds | not built | | |
 | `CommandsPane` | Native pane approving owner's own commands | not built | | |
@@ -391,8 +398,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LiveKeyHeld` | Typing notice holding back suspected secret key | not built | | |
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
 | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/proof`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. |
+| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | not built | proof.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The team asks for one review and Claims and status asks for two. Reviewers show rates and the average cost after ten reviews. |
+| `ReviewersAdd` | Add reviewer | not built | Team settings > Proof | Search accounts, models and agents. The highlighted model shows its price in pages and a link to OpenRouter. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
-| `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` | Inbox Suggested tab with Take/Change/Leave | not built | | |
+| `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` | Review a passage in Inbox > Suggested | not built | | One notice for two changes by Shetland. Accept, Edit or Decline each passage here or on the page. |
 | `PracticeFind` | Practice section in Preferences General | built | `/preferences`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
 | `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/preferences/practice`, practice.tsx | |
 | `PracticeKeyWrong` | Practice step 1 after Linear rejected key | built | `/preferences/practice`, practice.tsx | |
@@ -412,8 +421,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | Drawings | What it shows | State | Where | Drawn, and missing in what is built |
 |---|---|---|---|---|
 | `Chats`, `ChatsDark`, `ChatsSmall` | Multiple chats tiled beside each other with tabs | `begun` | `/chats`, live.tsx, many.tsx, chat.tsx | The agent’s issue and pull request strip and tool steps are missing. |
-| `ChatNew` | New chat model picker and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | The company header lacks an account switcher. Work in a project is disabled. |
-| `ChatNewWork` | New local-model chat set to work in project | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
+| `ChatNew` | New chat model picker with prices and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | Missing prices and the company account switcher. Work in a project is disabled. |
+| `ChatNewWork` | Chat picker with prices and a local model chosen for project work | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
 | `ChatNewCode` | A new conversation in a project | not built | chat.tsx | Change the folder, starting branch or copy above the first message. |
 | `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | Message actions in a project chat | begun | `/chats`, said.tsx, write.tsx | Copy exists. The time, new chat, menu, file counts and work lines are missing. |
 | `ChatMessageMore` | Message menu | not built | said.tsx | The same choices appear on right-click. |
@@ -423,15 +432,20 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Set the new chat reminder (80% at first). Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
 | `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this chat | not built | `/chats` | Six are on. Only Notion shows “Changed for this chat” and Reset. Sentry needs a new sign-in. |
 | `ChatToolsMore`, `ChatToolsMany` | A longer list, collapsed and expanded | not built | `/chats` | Scroll through all 18 tools by keyboard to reach “Show fewer”. The next message waits for the restart. |
 | `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in this chat | not built | `/chats` | Only the owner can open the permissions panel. The remaining time stays visible. |
 | `ChatGoAheadAll` | Go ahead for all chats | not built | `/chats` | This chat still asks before risky actions. |
 | `ChatGoAheadTime` | Custom time in the smallest window | not built | `/chats` | Choose minutes, hours, days or a time to stop. |
-| `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | “All chats” sets the default. Each AI, project, chat, team and agent can override it. |
+| `ChatTimeUp` | Go ahead expired | not built | `/chats` | This chat now asks. The owner can return to the project setting. |
+| `TokenUse`, `TokenUseDark`, `TokenUseSmall` | Preferences, Token use | not built | Preferences | Switch between Tokens and At API prices or open Usage and stats. The total is exact. Parts are approximate. The first day shows when counting began. Each setting links to its other location. |
+| `TokenUseLess` | Use less | not built | Preferences | Compare five changes including one step less effort and up to five tools described at the start. |
+| `TokenUseAtPrices` | The same project at API prices | not built | Preferences | Seven days, 12 finished issues. Room messages have no price and stay out of the sum and shares. |
+| `TokenUseCustom` | Token use for one project | not built | Preferences | Tokens per finished issue and Reset for the project’s tool setting. |
+| `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | By AI links to the group on this page when more than one AI is connected. “All chats” sets the default. Each AI, project, chat, team and agent can override it. |
 | `AgentsMayMatch` | When a project and an AI don’t match | not built | Preferences | Three choices, and an example that says what will happen. |
-| `AgentsMayProject` | One project’s permissions | not built | Preferences | “Different for one AI…” stands at the end. |
+| `AgentsMayProject` | One project’s permissions | not built | Preferences | The project can use Default or set its own permissions. |
 | `AgentsMayAll` | Apply to all | not built | Preferences | Lists the AI, team, project, agent and chat settings that will change. Undo restores them all. |
 | `ChatMods`, `ChatModsDark` | Add to this chat | not built | `/chats` | Ten add-ons for this chat, all chats or a project. |
 | `ChatModOwn` | Create a button | not built | Add to this chat | The built-in button needs no permissions. Clicking it inserts a command in this chat without sending it. |
@@ -462,7 +476,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `StopAll` | Confirmation dialog before stopping all agents | `page ready` | stop-all.tsx | |
 | `StopDone` | Crew page after everything was stopped | `replaced` | `lead_more.py` (`LeadStopped`) | Replaced by `LeadStopped` (README table) |
 | `LeadNone` | Project Plan empty state without an orchestrator | `page ready` | lead-set.tsx | |
-| `LeadSet` | Dialog assigning project orchestrator, face, and model | `page ready` | lead-set.tsx | Custom face `+` slot; model/effort pickers sit above account list rather than inline on the selected account card |
+| `LeadSet` | Project orchestrator, face and model with prices | `begun` | lead-set.tsx | Missing prices. Custom face `+` slot; model/effort pickers sit above account list rather than inline on the selected account card |
 | `LeadChat` | Orchestrator chat in Chats with goal summary sidebar | `begun` | talk.tsx | Right-hand goal progress sidebar (`Open the plan`, `Pause`, working agents, `At once`/`Runs on`/`Used of the week`, `What it may do by itself`) |
 | `LeadAgents`, `LeadAgentsDark` | Goal and agents beside the main conversation | not built | talk.tsx | Needs you, Working, Waiting with reasons, Finished folded. |
 | `LeadAgentOpen` | An agent’s conversation in the panel | not built | talk.tsx | Issue, pull request, Open as a tab and a field to write in. |
@@ -519,7 +533,13 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LeadStates` | Extra orchestrator states: options, changes, replies, empty/loading | `begun` | goal-new.tsx, plan-changed.tsx, offer.tsx | Unfolded goal options, goal usage card, `Left out`/`Checked by` changes, unfolded unchanged pieces, reply-marked choices, board/chat notes offer card, empty/loading plan states |
 | `LeadFailedButtonsSmall` | Small-window three-tries screen with Pause and Stop | `page ready` | several.tsx, plan-runs.tsx | |
 | `PageMove` | Moving and folding pages inside a nested tree | `built` | `/docs`, page-tree.tsx, moving.ts | |
+| `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` | Three suggestions on How claims work | not built | Docs, Stage 9i Task 22b | One new sentence, one replacement in two places and one table cell. |
+| `PageSuggestMode` | Suggesting mode | not built | Docs | Draft a change and give a reason. |
+| `PageSuggestChanged` | The passage changed | not built | Docs | Compare the current and suggested texts before accepting. |
+| `PageSuggestBig` | Rewrite of more than half the page | not built | Docs | Compare sections side by side. |
+| `PageSuggestAgents` | Share… > Your agents | not built | Docs | The owner chooses who can decide suggestions on this page. Send to… stays in the scrolling window. Agents can’t decide on changes they wrote or helped with. |
 | `PageShare` | Sharing a page with agents and other people | `begun` | `/project/:project/pages`, article.tsx, share.tsx | Agents can be kept out, read only or edit. No `Can suggest` or sharing with people. |
+| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives Merino read access and lets Shetland suggest changes. “Send to…” sends one of them a link with a message. |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |
@@ -543,6 +563,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CodeNotes` | Answered line note thread and right-hand notes list | `begun` | `/issue/:issue?view=code`, notes.tsx, use-notes.tsx | The thread is the one of the canvas, with its own head and buttons |
 | `CodeAgents` | At-work view showing several agents' live diffs | `not built` | | Multi-agent side-by-side live workbench screen |
 | `CodeChat` | Agent chat and work strip beside issue code | `not built` | | Three-pane code + chat + work-strip layout |
+| `QuoteGone` | A sent code quote has changed | not built | Code | Original excerpt, issue and folder beside the current file. |
 | `CodeEdit` | Editing a file while an agent edits elsewhere | `not built` | | In-app code editor, Save `⌘S`, live join banner, and author line badges |
 | `CodeBoth` | Resolving overlapping edits by owner and agent | `not built` | | Side-by-side conflict resolver ("Take mine" / "Take both" / "Ask … to join") |
 | `CodeGone` | Alert when agent's write removes owner's lines | `not built` | | Removed-lines banner ("Put them back" / "Leave them out") and Earlier versions |
@@ -591,7 +612,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CanvasIssue` | Canvases section on an issue page | `built` | `/issue/:issue`, all.tsx, screen.tsx | |
 | `CanvasNoAnswer`, `CanvasNoAnswerDark` | Offline canvas editing and unsaved state | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | New note field and "Add note" are disabled offline instead of queueing locally; missing on-canvas "Not saved yet" pill, header "Nothing new since…", and Changes-tab "This still works / This waits" block plus local unsaved rows. |
 | `CanvasNoAnswerClose` | Window close warning listing unsaved canvas work | `begun` | leaving.rs, quit.rs, live.tsx | Generic app quit/close check instead of in-window sheet listing the specific unsaved strokes and notes with "Close it anyway" / "Keep it open". |
-| `PageWrite`, `PageWriteDark`, `PageWriteSmall` | Project page tree and rich block editor | `built` | `/project/:project/pages`, pages.tsx, article.tsx, page-tree.tsx | The tree lacks Mockups and New mockup. |
+| `PageFoot`, `PageFootDark`, `PageFootSmall` | Word count while editing | not built | Docs, Stage 7 Task 7 | Compare changes since editing began or go to another editor’s section. Only words and save status in narrow windows. |
+| `PageFootWords` | Word count window | not built | Docs, Stage 7 Task 7 | Selection, reading time and about how many tokens the whole page takes. |
+| `PageFootLong` | Long page | not built | Docs, Stage 7 Task 7 | A one-time hint when agents get headings first. |
+| `PageWrite`, `PageWriteDark`, `PageWriteSmall` | Project page tree and rich block editor | `built` | `/project/:project/pages`, pages.tsx, article.tsx, page-tree.tsx | The edit time opens Versions. The writer links to a profile. This line, Mockups and New mockup are missing in the app. |
 | `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagrams and mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
@@ -611,7 +635,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `DocsFolderText`, `DocsFolderTextDark` | Plain-text code file editor with Save | `begun` | `/docs`, folders/live.tsx, preview.tsx | Text files open read-only. No Save or app picker. |
 | `DocsFolderBack` | Nonlinear's folder changes with Put back | `page ready` | way-back.tsx, folders.tsx | Not connected to live app/server. |
 | `DocsFolderGrid` | Table/CSV file grid editor with Save | `begun` | `/docs`, folders/live.tsx, preview.tsx, grid.tsx | Tables open read-only. No Save or app picker. |
-| `DocsFolderOutside` | Note edited outside showing removed lines | `page ready` | note.tsx, left-out.tsx, folders.tsx | Not connected to live app/server. |
+| `DocsFolderOutside` | Note edited outside Nonlinear, without a byline | `page ready` | note.tsx, left-out.tsx, folders.tsx | Not connected to live app/server. |
 | `DocsFolderAway` | Unmounted disk banner over cached listing | `built` | `/docs`, folders/live.tsx, listing.tsx | |
 | `FindHits`, `FindHitsDark`, `FindHitsSmall` | Split-pane search by words and meaning | `not built` | — | Missing split preview pane with highlighted passage, "Means nearly the same" / "Same words" tags, "By words and by meaning" indicator, and collapsed author hits ("Show them"). |
 | `FindNothing`, `FindNothingDark` | No meaning hit, showing closest word match | `not built` | — | Missing "Nothing fits" view with "Closest by words" card ("Only 1 word matched"). |
@@ -662,7 +686,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CycleDays` | Confirm changed dates | begun | cycles/screen.tsx | Preview the neighboring cycles. The following cycle keeps its end date. |
 | `CycleOver` | Finished cycle: moved-on, done, canceled, past list | built | over.tsx, planning.tsx | Live in Cycles |
 | `PlanEmpty` | Empty states for all Stage 9a planning pages | begun | triage.tsx, templates.tsx, planning.tsx | Triage/Templates/Milestones/Updates/Cycles/Roadmap live. See AutomationsEmpty below. |
-| `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab with a kind filter | built | `/team/:team/settings/automations` (rules/rules.tsx, rules/live.tsx) | Each automation belongs to one team. Run limits are set per automation. Saved view bells are unavailable. |
+| `Automations`, `AutomationsSmall`, `AutomationsDark` | Team Automations tab with a kind filter | built | `/team/:team/settings/automations` (rules/rules.tsx, rules/live.tsx) | The Long jobs link is drawn only. Each automation belongs to one team. Run limits are set per automation. Saved view bells are unavailable. |
+| `LongJobNew` | Do this for each… | not built | Automations | Check the first 3 results before running the other 21. |
+| `LongJobs` | Long jobs | not built | Automations | Progress, Stop, Resume and results. |
 | `AutomationNew`, `AutomationNewSmall`, `AutomationNewDark` | New automation dialog with When, Only if, Then and a preview | built | rules/rule-form.tsx | The name is required. Schedules open their own editor. The engine has no GitHub, saved view or pull request triggers. Sent back twice has a fixed count. |
 | `AutomationBack`, `AutomationBackSmall` | Recurring issue detail with skip, schedule and preview | built | rules/live.tsx, repeats/come-back.tsx | Choose a template and save changes explicitly. Edit templates opens the team’s template list. |
 | `AutomationBell` | Saved view bell popover linking to Automations | not built | | The engine can’t trigger an automation from a saved view yet. |
@@ -779,7 +805,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` | Find more in Tools and skills | not built | | Suggestions and the Registry switch move here from `ToolsUpdated`. GitHub is already set up through `gh`. Oak Reports needs a key. |
 | `ToolStoreOpen` | Setting up a database tool | not built | | One sign-in for three AIs, with a choice of where to use it. |
 | `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | Paste the key in Nonlinear’s own panel. Import both skills into Codex. |
-| `ToolsWhere` | Where Notion is enabled | not built | | “All chats” sets the default. Projects and chats offer Default, On and Off. More options covers teams and agents. |
+| `ToolsWhere` | Where Notion is enabled | not built | | By AI links to the group on this page when more than one AI is connected. “All chats” sets the default. Projects and chats offer Default, On and Off. More options covers teams and agents. |
 | `ToolOpenTwoGroups`, `ToolOpenTwoGroupsDark`, `ToolOpenTwoGroupsSmall` | Tool detail with Only reads and Can change groups | not built | | |
 | `ToolAddChecked` | Pane confirmation for adding an unchecked tool | not built | | |
 | `ToolChanged` | Diff pane when a connected tool's description changed | not built | | |
@@ -873,9 +899,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `BringRemembers`, `BringRemembersDark` | Review seven lines pasted from Claude | not built | | Choose who gets each note. The email address and another person’s name start unchecked. |
 | `ChatsBringClaude` | Importing a Claude export with drop zone and missing file | not built | | |
 | `ChatsBringMac` | Local Claude Code and Codex chats found on Mac | not built | | |
-| `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking conversations to import with search and project | not built | | |
+| `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking chats to import with search and project | not built | | The tick counts for the chats chosen here, not for earlier or later ones. |
 | `ChatBrought`, `ChatBroughtDark`, `ChatBroughtSmall` | Imported conversation with missing picture and Go on | not built | | |
-| `ChatsNoneBring` | Empty Chats screen offering Bring in conversations | not built | | |
+| `ChatsNoneBring` | Empty Chats screen offering Bring in chats | not built | | |
 | `DiskImage` | macOS DMG Finder window dragging app to Applications | not built | | |
 | `AppWrongPlace` | Warning when app is opened outside Applications | not built | | |
 | `VersionNew`, `VersionNewDark` | Preferences Version showing available update and changelog | not built | | |

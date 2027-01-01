@@ -173,7 +173,7 @@ def _toolbar(p, scope="For: this team", small=False, show_new=True, kind_filter=
     )
     return (
         f'<div style="display: flex; align-items: center; gap: 10px; margin-bottom: {10 if small else 14}px">'
-        f'{sw}{filt}<span style="flex: 1"></span>{add_btn}</div>'
+        f'{sw}{filt}<span style="flex: 1"></span><a href="LongJobs.dc.html" style="{LINK}">Long jobs</a>{add_btn}</div>'
     )
 
 def _auto_row(p, item, first=False, small=False, refused_box=""):

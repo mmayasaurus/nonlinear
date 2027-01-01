@@ -316,6 +316,8 @@ nobody_looks_nobody_watches()                        // after the last window cl
 
 ### Task 6b: A sidebar with tabs beside a chat
 
+A sent code quote keeps the original excerpt, issue and folder. Use Task 3’s line matching when the file changes or moves. If the lines have changed or left the diff, say "These lines have changed since" beside the original and show the current file alongside (`QuoteGone`). If the file or working copy is gone, explain why the original is all that remains.
+
 *(Added on 2026-12-30, asked for by the owner: follow along in the changes and talk to the AIs at the same time, "similar to claude code, where you can have a sidebar with tabs on it, and each tab can be a different diff, or it can show background tasks, or files".)*
 
 **Waits for:** 6, 5/5. What is in the background comes from `watching/7`. **Files:** Create: `web/src/parts/side-tabs/*`, `web/src/gallery/side-tabs-samples.tsx`. Modify: `web/src/screens/{code,rooms,chats,crew,project}/`, `web/src/icons/icons.ts`, `web/src/keys.ts`, `web/src/gallery/{rooms,chats}.tsx`, `web/guide/articles/`. Test: `web/src/parts/side-tabs/side-tabs.test.ts`, `web/tests/chat-sidebar.spec.ts`.

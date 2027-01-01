@@ -151,8 +151,9 @@ def SeveralMore():
     """The smallest window: what else can be done with several issues at once."""
     p = Page()
     b = severalbar(p, True)
-    menu = f'<span role="menu" aria-label="More for 3 issues" style="{POP}; position: absolute; right: -6px; bottom: calc(100% + 12px); width: 262px">{menuline(p.ic("folder", 17), "Move them to another team…", on=True)}{menuline(p.ic("flag", 17), "Put your flag on them")}{menuline(p.ic("docs", 17), "Copy as Markdown")}</span>'
-    more = f'<span style="position: relative"><button aria-label="More" aria-expanded="true" style="--ko: var(--sel); width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 7px; background: var(--sel)">{p.ic("more", 17)}</button>{menu}</span>'
+    menu = f'<span role="menu" aria-label="More for 3 issues" style="{POP}; position: absolute; right: -6px; bottom: calc(100% + 12px); width: 262px">{menuline(p.ic("folder", 17), "Move them to another team…", on=True)}{menuline(p.ic("flag", 17), "Put your flag on them")}{menuline(p.ic("list", 17), "Do this for each…")}{menuline(p.ic("docs", 17), "Copy as Markdown")}</span>'
+    menu = menu.replace("<button ", '<button role="menuitem" ')
+    more = f'<span style="position: relative"><button aria-label="More" aria-haspopup="menu" aria-expanded="true" style="--ko: var(--sel); width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 7px; background: var(--sel)">{p.ic("more", 17)}</button>{menu}</span>'
     mark = '<button aria-label="Select none"'
     assert mark in b, "The bar for several issues has no button to select none. Look at severalbar in daily.py."
     over = f'<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">{listbody(p, True, ticked=PICKED)}{b.replace(mark, more + mark, 1)}</div>'
