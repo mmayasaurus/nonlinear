@@ -25,7 +25,7 @@ test('an agent’s number stays hidden until the vote is over, and only the owne
   await expect(tick).toBeChecked()
   const other = ask.getByRole('checkbox', { name: 'Ask agent-b to vote' })
   if (await other.isVisible() && await other.isChecked()) await other.press('Space')
-  await ask.getByRole('radio', { name: 'No deadline' }).press('Space')
+  await ask.getByRole('radio', { name: 'None' }).press('Space')
   await ask.getByRole('button', { name: 'Start vote' }).press('Enter')
   const vote = page.getByRole('region', { name: 'Vote on the estimate' })
   await expect(vote).toContainText('0 of 1 agent has responded.')
@@ -33,7 +33,12 @@ test('an agent’s number stays hidden until the vote is over, and only the owne
   await agent.call({ vote: { id, size: 5, why: 'Two screens and a table.' } })
   await expect(vote).toContainText('1 of 1 agent has responded.')
   await expect(page.locator('main')).not.toContainText('Two screens and a table.')
-  await vote.getByRole('radio', { name: '5', exact: true }).press('Space')
+  // The keys rest for a moment after the question has closed.
+  const five = vote.getByRole('radio', { name: '5', exact: true })
+  await expect(async () => {
+    await five.press('Space')
+    await expect(five).toBeChecked({ timeout: 200 })
+  }).toPass({ intervals: [450] })
   await vote.getByRole('button', { name: 'Vote 5' }).press('Enter')
 
   // Both have voted, so it is over. Nothing is set by that.

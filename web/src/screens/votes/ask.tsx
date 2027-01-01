@@ -89,7 +89,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
       <div ref={times} className="vote-until">
         <Segments<Until>
           label="Voting deadline"
-          choices={[{ id: 'hour', name: '1 hour' }, { id: 'today', name: 'Today' }, ...(until === 'day' ? [{ id: 'day', name: dayInWords(day, today, 'plain') } as const] : []), { id: 'other', name: 'Other…' }, { id: 'none', name: 'No deadline' }]}
+          choices={[{ id: 'hour', name: '1 hour' }, { id: 'today', name: 'Today' }, ...(until === 'day' ? [{ id: 'day', name: dayInWords(day, today, 'plain') } as const] : []), { id: 'other', name: 'Other…' }, { id: 'none', name: 'None' }]}
           value={until}
           onChange={(to) => {
             if (to === 'other') setPicking(true)

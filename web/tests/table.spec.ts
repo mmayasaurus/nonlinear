@@ -500,8 +500,9 @@ for (const { how, key, size, all } of [
     for (const column of [...columns].reverse().slice(1)) {
       if (key === 'Shift+Tab') {
         // In a day Tab leads to its month, a box is never open, and some can't be changed.
+        // This team uses no estimates.
         const has = (await at(page))?.slice('TST-14 '.length) ?? ''
-        const opens = !['start', 'due', 'who', 'in_status', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
+        const opens = !['estimate', 'start', 'due', 'who', 'in_status', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
         if (opens) {
           await page.keyboard.press('Enter')
           await isOpen(page, has)
