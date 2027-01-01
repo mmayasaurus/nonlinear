@@ -255,6 +255,14 @@ impl Open {
         keys["AGENT-A"].as_str().unwrap().into()
     }
 
+    /// The key of another agent, who is added for it.
+    pub fn another_key(&self) -> String {
+        self.window(&json!({ "owner": { "add_crew": { "name": "agent-b", "family": "two" } } }))
+            .ok();
+        let keys: Value = serde_json::from_str(&self.file("keys.json")).unwrap();
+        keys["AGENT-B"].as_str().unwrap().into()
+    }
+
     pub fn here(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }

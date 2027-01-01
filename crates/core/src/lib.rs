@@ -257,7 +257,7 @@ pub use prices::{
 pub use remains::{ENGINES, FOR_OTHERS, PROJECT_RULES, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};
-pub use store::{Store, Tx};
+pub use store::{Store, Tx, for_agent};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{
     Answer, FilePart, MOST_IN_ONE, Mark, TokenFolder, Used, is_a_models_name, is_a_runs_name,

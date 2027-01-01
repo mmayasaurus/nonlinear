@@ -355,6 +355,15 @@ fn a_template_copies_the_work_without_bypassing_triage() {
     assert!(filed.in_triage);
     assert_eq!(filed.template, Some(form.id));
     assert_eq!(view(&b, &filed.id).labels, ["Report"]);
+    let listed = b
+        .store
+        .create_many(&a.ctx(), vec![request.clone()], vec![None], true)
+        .unwrap();
+    let (one, listed) = (view(&b, &filed.id), view(&b, &listed[0]));
+    assert_eq!(
+        (&listed.labels, &listed.owners, listed.done_means.len()),
+        (&one.labels, &one.owners, one.done_means.len())
+    );
     b.store.trash(&owner_ctx(), TrashKind::Label, "1").unwrap();
     let explicit = b
         .store
