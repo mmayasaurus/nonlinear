@@ -240,7 +240,14 @@ fn json_is_valid_for_every_command() {
     let mut json = |who: &common::Agent, words: &[&str]| {
         let (code, value) = who.json(words);
         let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["notice", "ok"], "{words:?}: {value}");
+        // A search also says how much it found and how it looked, beside its hits.
+        let beside: &[&str] = match words[0] {
+            "search" => &["by_words_only", "closest", "more_from", "progress", "total"],
+            _ => &[],
+        };
+        let mut wanted = [&["notice", "ok"], beside].concat();
+        wanted.sort_unstable();
+        assert_eq!(keys, wanted, "{words:?}: {value}");
         assert_eq!(code, 0, "{words:?}: {value}");
         let name = match words {
             ["ask", second @ ("list" | "answered"), ..] => format!("ask {second}"),
