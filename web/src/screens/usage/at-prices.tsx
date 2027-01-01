@@ -1,7 +1,7 @@
-import { useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useRef, useState, type ComponentType } from 'react'
 import { dayInWords, isDay, useClock } from '../../parts/ago.tsx'
 import { offToWrite } from '../../parts/away.ts'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt, endOfMonth, later } from '../../parts/days.ts'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
@@ -213,51 +213,30 @@ export function PlanPrice({ account, months, countedDays, cents, onPrice, off, p
   </>
 }
 
-function Fold({ name, press, returnTo }: { name: string; press: () => void; returnTo: () => HTMLElement | null }) {
-  const box = useGoesAway<HTMLSpanElement>(returnTo)
-  return <span ref={box}><Button look="text" again onPress={press}>{name}</Button></span>
-}
-
-export function UsageRows({ first, limit, more, onLimit, children }: {
-  first: number; limit: number; more: number; onLimit: (limit: number) => void; children: ReactNode
-}) {
-  const rows = useRef<HTMLDivElement>(null)
-  const controls = useRef<HTMLDivElement>(null)
-  const button = () => controls.current?.querySelector('button') ?? null
-  const next = () => rows.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${String(limit + 1)}) :is(button, a)`) ?? button()
-  return <>
-    <div className="usage-price-rows" tabIndex={limit > first ? 0 : undefined} ref={rows}>{children}</div>
-    <div ref={controls}>
-      {more > 0 && <Fold key={limit} name={`Show ${String(Math.min(100, more))} more`} press={() => { onLimit(limit + 100) }} returnTo={next} />}
-      {limit > first && <Fold name="Show fewer" press={() => { onLimit(first) }} returnTo={button} />}
-    </div>
-  </>
-}
-
 export function AccountPrices({ tokens, Price, off, planDrafts }: Pick<PlanProps, 'planDrafts' | 'off'> & { tokens: Tokens; Price: PriceField }) {
-  const [limit, setLimit] = useState(6)
-  const priority = (a: Account) => planDrafts?.plan === a.key || planDrafts?.writing.drafts[`monthly ${a.key}`] ? 0 : a.counts?.sessions ? 1 : 2
-  const accounts = tokens.accounts.filter((a) => a.counts).sort((a, b) => priority(a) - priority(b))
-  const first = Math.max(6, accounts.filter((a) => priority(a) === 0).length)
-  const shown = Math.max(limit, first)
+  const accounts = tokens.accounts.filter((a) => a.counts)
   const days = tokens.days.filter((day) => day.tokens !== null).length
   if (!accounts.length) return null
   const months = monthsShown(tokens.days)
   return <div className="usage-accounts">
-    <UsageRows first={first} limit={shown} more={accounts.length - shown} onLimit={setLimit}>
-      <Numbers label="Plan usage by account" heads={[{ name: 'Account' }, { name: 'Tokens', width: 76, isNumber: true }, { name: 'Estimated API cost', width: 132, isNumber: true }, { name: 'Your plan', width: 286 }]}>
-        {accounts.slice(0, shown).map((account) => {
-          const counts = account.counts
-          if (!counts) return null
-          const name = account.program && !account.name.startsWith(account.program) ? `${account.program}, ${account.name}` : account.name
-          return <tr key={account.key} data-key={account.key}>
-            <th scope="row"><Words>{name}</Words></th>
-            <td data-number>{days ? big(counts.read + counts.written) : 'Not counted'}</td>
-            <td data-number>{days ? counts.sessions ? priceOf(counts.would_have_cost) : money(0) : 'Not counted'}</td>
-            <td><Price account={account} planDrafts={planDrafts} months={months} countedDays={days < tokens.days.length ? days : undefined} off={off} /></td>
-          </tr>
-        })}
-      </Numbers>
-    </UsageRows>
+    <LongList label="Plan usage by account" rows={accounts} first={6}
+      keep={({ key }) => planDrafts?.plan === key || !!planDrafts?.writing.drafts[`monthly ${key}`]}
+      active={({ counts }) => !!counts?.sessions}>
+      {(shown) => (
+        <Numbers label="Plan usage by account" heads={[{ name: 'Account' }, { name: 'Tokens', width: 76, isNumber: true }, { name: 'Estimated API cost', width: 132, isNumber: true }, { name: 'Your plan', width: 286 }]}>
+          {shown.map((account) => {
+            const counts = account.counts
+            if (!counts) return null
+            const name = account.program && !account.name.startsWith(account.program) ? `${account.program}, ${account.name}` : account.name
+            return <tr key={account.key} data-key={account.key}>
+              <th scope="row"><Words>{name}</Words></th>
+              <td data-number>{days ? big(counts.read + counts.written) : 'Not counted'}</td>
+              <td data-number>{days ? counts.sessions ? priceOf(counts.would_have_cost) : money(0) : 'Not counted'}</td>
+              <td><Price account={account} planDrafts={planDrafts} months={months} countedDays={days < tokens.days.length ? days : undefined} off={off} /></td>
+            </tr>
+          })}
+        </Numbers>
+      )}
+    </LongList>
   </div>
 }

@@ -373,6 +373,10 @@
       }
     }
   }
+  .page-issues-rows {
+    max-height: 50vh;
+    overflow: auto;
+  }
   .page-issues-head {
     display: flex;
     flex-wrap: wrap;

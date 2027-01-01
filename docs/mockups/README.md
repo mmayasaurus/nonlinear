@@ -768,6 +768,29 @@ Find more takes the place of the suggestions and Registry search in `ToolsUpdate
 
 Token use shares its bars and the Tokens / At API prices switch with Usage and stats. The link opens that page. Effort uses the count for Thinking and answers. Use less lowers effort by one step. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset how many tools are described at the start.
 
+### Set `refresh31` · Refresh context in the same chat
+
+| Stage 9i, Tasks 7, 7b and 7c | Drawings |
+| --- | --- |
+| Preferences > Chats, with “Refresh context automatically” selected | `LongChatSet`, `LongChatSetSmall` |
+| Wait for the answer, or skip this time | `ChatFreshSoon` |
+| Messages before and after the refresh | `ChatFresh`, `ChatFreshDark` |
+| Read and edit the handoff beside the chat | `ChatHandoff` |
+| The handoff failed and the conversation continues | `ChatFreshFailed` |
+
+“When a conversation gets long” is one setting in Chats and Token use. It starts at “Remind me at 80% full”. The reminder says “This chat is 80% full” with “Refresh context” beside it. The manual action is “Refresh context now”. In `context_refresh.py` the owner chose to wait for two shortenings and then reach 80% again. “Handoff” opens the side panel. The arrow beside it offers “Go on with the old conversation” while that is still possible.
+
+### Set `opinions31` · Ask for opinions
+
+| Stage 9a, Task 14b | Drawings |
+| --- | --- |
+| Ask from an issue or write an idea from ⌘K | `OpinionsAsk`, `OpinionsIdea` |
+| Progress while the answers are private | `OpinionsWait` |
+| Agreement, differences and the owner’s decision, with the dissenting opinion open | `OpinionsBack`, `OpinionsBackDark`, `OpinionsBackSmall` |
+| Preview the description, “Done means” and sub-issues | `OpinionsBuild` |
+
+`opinions.py` follows NON-19. An idea written from ⌘K goes to Triage when sent. The canvas uses the same window with a screen selected. A second opinion on work uses the individual answer. Votes on estimates stay separate.
+
 ### Set `foot31` · Word count while editing
 
 | Stage 7, Task 7 | Drawings |

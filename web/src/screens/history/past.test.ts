@@ -219,7 +219,7 @@ test('why something can’t be undone is said once for all that have it, and not
   ])
   expect(whyNotUndone([line('folder.name'), line('folders.ask')])).toEqual([
     'You can’t undo a folder decision. Change your answer for that folder instead.',
-    'You can’t undo settings changes here. Change them back in Preferences.',
+    'Change this setting in Crew and accounts > Crew > Agent names in folders.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })

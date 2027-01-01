@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::note::Note;
 use crate::outside::Outside;
-use crate::words::{Card, NAME, clean};
+use crate::words::{Card, NAME, clean, destination};
 
 /// What comes within this time after a notice becomes one with it.
 const TOGETHER: Duration = Duration::from_secs(30);
@@ -131,7 +131,7 @@ pub struct Notices {
     pub above: Option<&'static str>,
     /// Held while something is done with notices on the Mac, so that one thing comes after the
     /// other. Never while the owner is waited for.
-    pub coming: Mutex<Option<Coming>>,
+    pub coming: Mutex<Vec<Coming>>,
     /// Only held for a moment.
     pub known: Mutex<Known>,
     /// Held while the Mac is asked how it is, or an old answer could come last.
@@ -140,6 +140,7 @@ pub struct Notices {
 
 /// A notice that was shown a moment ago, and what came since.
 pub struct Coming {
+    destination: String,
     name: String,
     shown: Vec<MacNotice>,
     since: Vec<MacNotice>,
@@ -181,7 +182,7 @@ impl Notices {
     pub fn tell(self: &Arc<Self>, notice: &MacNotice) -> Result<Told, String> {
         if self.somebody_sees_us() && self.say_in_the_page(std::slice::from_ref(notice)) {
             // It is told now, so it waits for no notice any more.
-            if let Some(coming) = self.coming().as_mut() {
+            for coming in self.coming().iter_mut() {
                 coming.since.retain(|one| one.line != notice.line);
             }
             self.somebody_looks();
@@ -198,10 +199,11 @@ impl Notices {
             MacShows::Off => return Ok(Told::Off),
             MacShows::Unable => return Ok(Told::Unable),
         }
-        if let Some(coming) = &mut *coming {
+        let to = destination(notice);
+        if let Some(coming) = coming.iter_mut().find(|one| one.destination == to) {
             let has_it = coming.shown.iter().any(|one| one.line == notice.line);
             if has_it && coming.since.is_empty() {
-                let there = self.standing(Some(coming));
+                let there = self.standing(std::slice::from_ref(coming));
                 if there.iter().any(|one| one.name == coming.name) {
                     return Ok(Told::Shown);
                 }
@@ -210,7 +212,7 @@ impl Notices {
             coming.since.push(notice.clone());
             return Ok(Told::WithOthers);
         }
-        *coming = Some(self.show(vec![notice.clone()])?);
+        coming.push(self.show(vec![notice.clone()])?);
         Ok(Told::Shown)
     }
 
@@ -231,6 +233,7 @@ impl Notices {
             wait
         };
         Ok(Coming {
+            destination: destination(&all[0]),
             name: card.name,
             shown: all,
             since: Vec::new(),
@@ -255,8 +258,8 @@ impl Notices {
     /// The owner has clicked a notice, or is at a window of ours.
     fn somebody_looks(self: &Arc<Self>) {
         let mut coming = self.coming();
-        self.known().unseen = usize::from(coming.is_some());
-        if let Some(coming) = coming.as_mut().filter(|coming| coming.wait > TOGETHER) {
+        self.known().unseen = usize::from(!coming.is_empty());
+        for coming in coming.iter_mut().filter(|coming| coming.wait > TOGETHER) {
             coming.wait = TOGETHER;
             coming.turn = self.keep_for(TOGETHER);
         }
@@ -271,9 +274,10 @@ impl Notices {
     /// owner has clicked the last one or thrown it away, it isn't in it any more.
     fn put_together(self: &Arc<Self>, turn: u64) {
         let mut coming = self.coming();
-        let Some(last) = coming.take_if(|coming| coming.turn == turn) else {
+        let Some(index) = coming.iter().position(|coming| coming.turn == turn) else {
             return;
         };
+        let last = coming.swap_remove(index);
         if last.since.is_empty() {
             return;
         }
@@ -292,7 +296,7 @@ impl Notices {
             }
             Err(why) => return self.once_more(&mut coming, last, &why),
         }
-        let there = self.standing(Some(&last));
+        let there = self.standing(std::slice::from_ref(&last));
         let is_there = there.iter().any(|one| one.name == last.name);
         let mut all = Vec::new();
         if is_there {
@@ -308,14 +312,14 @@ impl Notices {
                 if is_there && shown.name != last.name {
                     self.center.take_away(&[last.name]);
                 }
-                *coming = Some(shown);
+                coming.push(shown);
             }
             Err(why) => self.once_more(&mut coming, last, &why),
         }
     }
 
     /// The Mac didn't take it. What waits is kept, and tried again after a while.
-    fn once_more(self: &Arc<Self>, coming: &mut Option<Coming>, mut last: Coming, why: &str) {
+    fn once_more(self: &Arc<Self>, coming: &mut Vec<Coming>, mut last: Coming, why: &str) {
         last.failed += 1;
         if last.failed == TRIES {
             return self.log.line(format!(
@@ -329,7 +333,7 @@ impl Notices {
             ));
         }
         (last.wait, last.turn) = (TOGETHER, self.keep_for(TOGETHER));
-        *coming = Some(last);
+        coming.push(last);
     }
 
     /// Nothing more is told after this. What waits now never comes on the Mac, and the log says so.
@@ -346,10 +350,10 @@ impl Notices {
             }
         };
         // Taken out, so that a timer that is still on its way finds nothing.
-        let waited = coming
-            .as_mut()
-            .map(|coming| std::mem::take(&mut coming.since));
-        let many = waited.map_or(0, |waited| waited.len());
+        let many = coming
+            .iter_mut()
+            .map(|one| std::mem::take(&mut one.since).len())
+            .sum();
         if many > 0 {
             self.log.line(format!(
                 "the app ended before the Mac was told everything, so {} only in Nonlinear itself",
@@ -377,7 +381,7 @@ impl Notices {
 
     /// Our own notices in Notification Center. If the Mac doesn't say, the last one that was shown
     /// counts as there: taking away what isn't there does no harm.
-    fn standing(&self, last: Option<&Coming>) -> Vec<Standing> {
+    fn standing(&self, last: &[Coming]) -> Vec<Standing> {
         match self.center.there() {
             Ok(mut there) => {
                 there.retain(|one| self.is_ours(&one.name));
@@ -387,11 +391,11 @@ impl Notices {
                 self.log.line(format!(
                     "the Mac doesn't say which notices stand there: {why}"
                 ));
-                let shown = last.map(|last| Standing {
+                let shown = last.iter().map(|last| Standing {
                     name: last.name.clone(),
                     lines: last.shown.iter().map(|one| one.line).collect(),
                 });
-                shown.into_iter().collect()
+                shown.collect()
             }
         }
     }
@@ -405,9 +409,9 @@ impl Notices {
     /// The lines that a notice stands for now, or will in a moment.
     pub fn there(&self) -> Vec<i64> {
         let coming = self.coming();
-        let there = self.standing(coming.as_ref());
+        let there = self.standing(&coming);
         let mut lines: Vec<i64> = there.into_iter().flat_map(|one| one.lines).collect();
-        if let Some(coming) = &*coming {
+        for coming in &*coming {
             lines.extend(coming.since.iter().map(|one| one.line));
         }
         lines.sort_unstable();
@@ -418,17 +422,18 @@ impl Notices {
     /// Takes away each notice of which all lines are over.
     pub fn over(&self, over: &[i64]) {
         let mut coming = self.coming();
-        let mut there = self.standing(coming.as_ref());
+        let mut there = self.standing(&coming);
         // The last one may be on its way: the Mac has taken it, and it doesn't stand there yet.
-        if let Some(last) = &*coming
-            && there.iter().all(|one| one.name != last.name)
-        {
+        for last in &*coming {
+            if there.iter().any(|one| one.name == last.name) {
+                continue;
+            }
             there.push(Standing {
                 name: last.name.clone(),
                 lines: last.shown.iter().map(|one| one.line).collect(),
             });
         }
-        if let Some(coming) = &mut *coming {
+        for coming in &mut *coming {
             coming.since.retain(|one| !over.contains(&one.line));
             // What is put together later counts only what still is so.
             coming.shown.retain(|one| !over.contains(&one.line));
@@ -537,7 +542,7 @@ impl Notices {
         }
     }
 
-    fn coming(&self) -> MutexGuard<'_, Option<Coming>> {
+    fn coming(&self) -> MutexGuard<'_, Vec<Coming>> {
         self.coming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

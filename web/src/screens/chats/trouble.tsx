@@ -238,7 +238,7 @@ export function Trouble({ page, accounts, companyKeys, accountsHref, model, more
           title={`“${keyRow.settings.name}” is paused`}
           actions={<>{keyLink('Open AI accounts', true)}{other}</>}
         >
-          This API key was paused after restoring from a backup. Confirm it under AI accounts to use it again, or continue with another model.
+          This API key was paused after restoring from a backup. In AI accounts, choose Re-enter key… or Use again, or continue with another model.
         </Halt>
       )
     }

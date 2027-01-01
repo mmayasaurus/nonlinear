@@ -820,6 +820,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::DuplicatePage { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::SaveMilestone { .. }
+                | OwnerOp::DiscardUpdate { .. }
                 | OwnerOp::PublishUpdate { .. }
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -971,6 +972,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CodeFolders { .. }
                 | WindowOp::CodeLook { .. }
                 | WindowOp::CodeFile { .. }
+                | WindowOp::CodeFind { .. }
+                | WindowOp::CodeOpen { .. }
+                | WindowOp::CodeDrafts { .. }
+                | WindowOp::CodeDraft { .. }
+                | WindowOp::CodeSave { .. }
                 | WindowOp::CodeTree { .. }
                 | WindowOp::OpenTool { .. }
                 | WindowOp::AtLogin { .. }
@@ -1011,6 +1017,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::RunningText { .. }
                 | WindowOp::StopRunning { .. }
                 | WindowOp::Lately => "nothing",
+                WindowOp::Tools | WindowOp::SameTool { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }

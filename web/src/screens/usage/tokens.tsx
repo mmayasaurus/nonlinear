@@ -1,11 +1,12 @@
-import { use, useRef, useState, type RefObject } from 'react'
+import { use, useRef, type RefObject } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { DayRange } from '../../parts/day-pick.tsx'
-import { AccountPrices, money, priceOf, Sources, Summary, UsageRows, UsageUnits, usageSum, type PlanProps, type PriceField, type Unit, type Units } from './at-prices.tsx'
+import { AccountPrices, money, priceOf, Sources, Summary, UsageUnits, usageSum, type PlanProps, type PriceField, type Unit, type Units } from './at-prices.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
@@ -255,12 +256,8 @@ function apart(tokens: Counted, by: Way): string {
 }
 
 function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove, onIssueLimit }: ByWhatProps) {
-  const rows: { key?: string; name: string; counts: Counts | null }[] = { agent: tokens.agents, program: tokens.programs, account: tokens.accounts, model: tokens.models, issue: [] }[by]
-  const [limit, setLimit] = useState(9)
-  const more = by === 'issue' ? tokens.other_issues?.more ?? 0 : rows.length - limit
-  const first = by === 'issue' ? 7 : 9
-  const shown = by === 'issue' ? Math.max(7, tokens.issues.length) : limit
-  const activeFirst = (a: { counts: Counts | null }, b: { counts: Counts | null }) => Number(!!b.counts?.sessions) - Number(!!a.counts?.sessions)
+  const rows: (Counted['agents'][number] | { key?: string; name: string; counts: Counts | null })[] =
+    { agent: tokens.agents, program: tokens.programs, account: tokens.accounts, model: tokens.models, issue: [] }[by]
   const isLeftOut = by !== 'issue' && rows.some(({ counts }) => counts === null)
   const name = ways.find(({ id }) => id === by)?.name ?? ''
   const head = { agent: 'Agent', program: 'Program', account: 'Account', model: 'Model', issue: 'Issue' }[by]
@@ -272,38 +269,38 @@ function ByWhat({ unit, tokens, by, onBy, issueHref, shownAbove, onIssueLimit }:
       <div className="by-what-ways">
         <Segments label="Total" choices={ways} value={by} onChange={onBy} />
       </div>
-      <UsageRows first={first} limit={shown} more={more} onLimit={by === 'issue' ? onIssueLimit ?? setLimit : setLimit}>
-        {by === 'issue' ? <ByIssue unit={unit} tokens={tokens} issueHref={issueHref} /> : (
-          <Numbers label={`${unit === 'prices' ? 'Estimated API cost' : 'Tokens'}, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
-            {by === 'agent'
-              ? (
-                <>
-                  {(rows.length > first ? [...tokens.agents].sort(activeFirst) : tokens.agents).slice(0, limit).map((agent) => (
-                    <tr key={agent.name}>
-                      <th scope="row"><Person {...agent} /></th>
-                      {agent.counts && <td>{agent.model === null ? <span className="muted">Unknown</span> : <Words>{agent.model}</Words>}</td>}
-                      <CountCells counts={agent.counts} wide={6} />
-                    </tr>
-                  ))}
-                  {tokens.no_agent && (
-                    <tr>
-                      <th scope="row" colSpan={2}><span className="muted">Nobody in the crew</span></th>
-                      <CountCells counts={tokens.no_agent} wide={5} />
-                    </tr>
-                  )}
-                </>
-              )
-              : (rows.length > first ? [...rows].sort(activeFirst) : rows).slice(0, limit).map(({ key, name: row, counts }) => (
-                <tr key={key ?? row}>
-                  <th scope="row"><strong><Words>{row}</Words></strong></th>
-                  {by === 'account' && counts?.sessions === 0
-                    ? <td colSpan={5} className="muted">No usage {tokens.span === 'all' ? 'yet' : ['7', '30', '90'].includes(tokens.span) ? `in the past ${many(tokens.days.length, 'day')}` : 'during this period'}</td>
-                    : <CountCells counts={counts} wide={5} />}
+      {by === 'issue' ? <ByIssue unit={unit} tokens={tokens} issueHref={issueHref} onIssueLimit={onIssueLimit} /> : (
+        <LongList key={by} label={name} rows={rows} first={9} active={({ counts }) => !!counts?.sessions}>
+          {(shown) => (
+            <Numbers label={`${unit === 'prices' ? 'Estimated API cost' : 'Tokens'}, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
+              {shown.map((row) => {
+                const { name, counts } = row
+                const key = 'key' in row ? row.key ?? name : name
+                return 'model' in row ? (
+                  <tr key={key} data-key={key}>
+                    <th scope="row"><Person {...row} /></th>
+                    {counts && <td>{row.model === null ? <span className="muted">Unknown</span> : <Words>{row.model}</Words>}</td>}
+                    <CountCells counts={counts} wide={6} />
+                  </tr>
+                ) : (
+                  <tr key={key} data-key={key}>
+                    <th scope="row"><strong><Words>{name}</Words></strong></th>
+                    {by === 'account' && counts?.sessions === 0
+                      ? <td colSpan={5} className="muted">No usage {tokens.span === 'all' ? 'yet' : ['7', '30', '90'].includes(tokens.span) ? `in the past ${many(tokens.days.length, 'day')}` : 'during this period'}</td>
+                      : <CountCells counts={counts} wide={5} />}
+                  </tr>
+                )
+              })}
+              {by === 'agent' && tokens.no_agent && (
+                <tr>
+                  <th scope="row" colSpan={2}><span className="muted">Nobody in the crew</span></th>
+                  <CountCells counts={tokens.no_agent} wide={5} />
                 </tr>
-              ))}
-          </Numbers>
-        )}
-      </UsageRows>
+              )}
+            </Numbers>
+          )}
+        </LongList>
+      )}
       <p className="usage-foot">
         {tokens.counted_programs.length === 0 ? 'Nonlinear isn’t reading any program’s files.'
           // An agent that isn't counted can run on one of these too: then this isn't why. What it
@@ -342,7 +339,7 @@ function CountCells({ counts, wide }: { counts: Counts | null; wide: number }) {
   )
 }
 
-function ByIssue({ unit, tokens, issueHref }: { unit: Unit; tokens: Counted; issueHref: (id: string) => string }) {
+function ByIssue({ unit, tokens, issueHref, onIssueLimit }: Pick<ByWhatProps, 'unit' | 'tokens' | 'issueHref' | 'onIssueLimit'>) {
   const { other_issues, no_issue } = tokens
   const value = (issue: Pick<Counted['issues'][number], 'tokens' | 'would_have_cost'>) => unit === 'tokens' ? issue.tokens : issue.would_have_cost?.micros
   const issues = [...tokens.issues].sort((a, b) => (value(b) ?? -1) - (value(a) ?? -1))
@@ -356,31 +353,36 @@ function ByIssue({ unit, tokens, issueHref }: { unit: Unit; tokens: Counted; iss
     ...(no_issue ? [{ name: 'Not on an issue', ...no_issue }] : []),
   ]
   return (
-    <Numbers label={unit === 'prices' ? 'Estimated API cost, by issue' : 'Tokens, by issue'} heads={[{ name: 'Issue' }, { name: 'Who', width: 52 }, { name: 'Read and written', width: 124, isNumber: true }, { name: 'Sessions', width: 70, isNumber: true }, { name: 'Estimated API cost', width: unit === 'prices' ? 156 : 115, isNumber: true }]}>
-      {issues.map(({ id, title, status_kind, agents, tokens: much, sessions, would_have_cost }) => (
-        <tr key={id}>
-          <th scope="row">
-            <Leads href={issueHref(id)} className="token-issue">
-              <StatusMark kind={status_kind} size={16} />
-              <span className="muted">{id}</span>
-              <strong><Words>{title}</Words></strong>
-            </Leads>
-          </th>
-          <td>{agents.length > 2 ? <span title={listed(agents.map(({ name }) => name))}>{agents.length}</span> : <Faces agents={agents} size={20} />}</td>
-          <td data-number>{unit === 'tokens' ? bar(much, big(much)) : big(much)}</td>
-          <td data-number>{sessions.toLocaleString('en-US')}</td>
-          <td data-number>{unit === 'prices' && would_have_cost ? bar(would_have_cost.micros, priceOf(would_have_cost)) : priceOf(would_have_cost)}</td>
-        </tr>
-      ))}
-      {rest.map(({ name, tokens: much, sessions, would_have_cost }) => (
-        <tr key={name}>
-          <th scope="row" colSpan={2}><span className="muted">{name}</span></th>
-          <td data-number>{big(much)}</td>
-          <td data-number>{sessions.toLocaleString('en-US')}</td>
-          <td data-number>{priceOf(would_have_cost)}</td>
-        </tr>
-      ))}
-    </Numbers>
+    <LongList label="Issues" rows={issues} first={7} total={issues.length + (other_issues?.more ?? 0)}
+      onMore={onIssueLimit} onFewer={onIssueLimit && (() => { onIssueLimit(7) })}>
+      {(shown) => (
+        <Numbers label={unit === 'prices' ? 'Estimated API cost, by issue' : 'Tokens, by issue'} heads={[{ name: 'Issue' }, { name: 'Who', width: 52 }, { name: 'Read and written', width: 124, isNumber: true }, { name: 'Sessions', width: 70, isNumber: true }, { name: 'Estimated API cost', width: unit === 'prices' ? 156 : 115, isNumber: true }]}>
+          {shown.map(({ id, title, status_kind, agents, tokens: much, sessions, would_have_cost }) => (
+            <tr key={id} data-key={id}>
+              <th scope="row">
+                <Leads href={issueHref(id)} className="token-issue">
+                  <StatusMark kind={status_kind} size={16} />
+                  <span className="muted">{id}</span>
+                  <strong><Words>{title}</Words></strong>
+                </Leads>
+              </th>
+              <td>{agents.length > 2 ? <span title={listed(agents.map(({ name }) => name))}>{agents.length}</span> : <Faces agents={agents} size={20} />}</td>
+              <td data-number>{unit === 'tokens' ? bar(much, big(much)) : big(much)}</td>
+              <td data-number>{sessions.toLocaleString('en-US')}</td>
+              <td data-number>{unit === 'prices' && would_have_cost ? bar(would_have_cost.micros, priceOf(would_have_cost)) : priceOf(would_have_cost)}</td>
+            </tr>
+          ))}
+          {rest.map(({ name, tokens: much, sessions, would_have_cost }) => (
+            <tr key={name}>
+              <th scope="row" colSpan={2}><span className="muted">{name}</span></th>
+              <td data-number>{big(much)}</td>
+              <td data-number>{sessions.toLocaleString('en-US')}</td>
+              <td data-number>{priceOf(would_have_cost)}</td>
+            </tr>
+          ))}
+        </Numbers>
+      )}
+    </LongList>
   )
 }
 

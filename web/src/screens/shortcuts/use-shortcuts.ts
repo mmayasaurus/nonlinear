@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from 'react'
 import { readKey, type Does, type Where } from '../../keys.ts'
+import { focused } from '../../parts/hanging.ts'
 import { isComposing } from '../../parts/composing.ts'
 
 /** Something to write in. A box to tick is an `input` too, but nobody types there. */
@@ -25,7 +26,7 @@ export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: 
       // Touching up a picture is a layer of its own, too.
       where: document.querySelector('.veil, .pop, .picture-editor') !== null ? 'dialog' : where(),
       // React Aria sends each key in a search on to the line that is marked. It is still typed.
-      isTyping: [event.target, document.activeElement].some((at) => at instanceof Element && at.closest(WRITING) !== null),
+      isTyping: [event.composedPath()[0], focused(document.activeElement)].some((at) => at instanceof Element && at.closest(WRITING) !== null),
       begun: begun.current,
       now: event.timeStamp,
     })

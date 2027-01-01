@@ -1666,6 +1666,7 @@ pub(crate) enum Of {
     Chat(i64),
     Canvas(i64),
     Font(i64),
+    Code(i64),
     Draft,
     /// Something in a draft that looks like the hash of a file. If there is no such file,
     /// nothing is missing: it was something else.
@@ -1692,10 +1693,13 @@ pub(crate) enum FileTable {
     Chats,
     Canvases,
     Fonts,
+    Code,
 }
 
 /// The first version of the database that has fonts: the number of the table file that makes them.
 pub(crate) const FONTS_SINCE: i64 = 6;
+/// The same for versions of code. Whoever gives that table file another number changes this too.
+const CODE_SINCE: i64 = 31;
 
 impl FileTable {
     pub(crate) fn names(self) -> (&'static str, &'static str) {
@@ -1703,6 +1707,7 @@ impl FileTable {
             Self::Versions => ("attachment_versions", "versions_by_sha"),
             Self::Canvases => ("canvas_files", "canvas_files_by_sha"),
             Self::Chats => ("chat_files", "chat_files_by_sha"),
+            Self::Code => ("code_versions", "code_versions_by_sha"),
             Self::Fonts => ("font_files", "fonts_by_sha"),
         }
     }
@@ -1713,6 +1718,7 @@ pub(crate) const FILE_TABLES: &[FileTable] = &[
     FileTable::Chats,
     FileTable::Canvases,
     FileTable::Fonts,
+    FileTable::Code,
 ];
 
 /// Read a table even if the version says it shouldn't be there. A wrong version must never hide a file.
@@ -1727,8 +1733,11 @@ pub(crate) fn file_tables(
             |row| row.get::<_, bool>(0),
         )
     };
-    if version >= FONTS_SINCE || has(FileTable::Fonts)? {
+    if version >= CODE_SINCE || has(FileTable::Code)? {
         return Ok(FILE_TABLES);
+    }
+    if version >= FONTS_SINCE || has(FileTable::Fonts)? {
+        return Ok(&FILE_TABLES[..4]);
     }
     if version >= 4 || has(FileTable::Canvases)? {
         return Ok(&FILE_TABLES[..3]);
@@ -1760,6 +1769,9 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 "SELECT s.chat_id, f.sha, f.size FROM {table} f JOIN chat_said s ON s.id = f.said_id
                  ORDER BY s.chat_id, f.id"
             ),
+            FileTable::Code => {
+                format!("SELECT event, sha, size FROM {table} ORDER BY event, after_save")
+            }
             FileTable::Fonts => {
                 format!("SELECT font_id, sha, size FROM {table} ORDER BY font_id, id")
             }
@@ -1773,6 +1785,7 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 FileTable::Versions => (Of::Attachment(id), row.get(3)?),
                 FileTable::Canvases => (Of::Canvas(id), file_of_canvas(id)),
                 FileTable::Chats => (Of::Chat(id), file_of_chat(id)),
+                FileTable::Code => (Of::Code(id), format!("Code version {id}")),
                 FileTable::Fonts => (Of::Font(id), file_of_font(id)),
             };
             files.push(StoredFile {
@@ -1906,6 +1919,7 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
                UNION ALL SELECT size FROM chat_files WHERE sha = ?1
                UNION ALL SELECT size FROM canvas_files WHERE sha = ?1
+               UNION ALL SELECT size FROM code_versions WHERE sha = ?1
                UNION ALL SELECT size FROM font_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),

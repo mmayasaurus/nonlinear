@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useStore } from '../../store/hooks.tsx'
+import { anything } from './anything.ts'
 import { answerIn, inParts, type ReadInParts } from '../../store/in-parts.ts'
 import type { Answered } from '../../store/store.ts'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
@@ -19,8 +21,22 @@ export type Read = Omit<ReadInParts<Part, HistoryLine[], HistoryLine>, 'answers'
 /** Puts the newest lines of a history together out of what the store has. */
 export function reader(answered: (part: Part) => Answered<HistoryLine[]>) {
   const read = inParts(answered, (lines) => lines, ({ event }: HistoryLine) => event)
-  return (issue: string | null, by: HistoryBy, count: number, data: number): Read =>
-    read(JSON.stringify([issue, by]), data, (before, limit) => ({ window: { history: { issue, before, limit, by } } }), count)
+  return (issue: string | null, by: HistoryBy, count: number, data: number, start: number | null = null): Read =>
+    read(JSON.stringify([issue, by, start]), data, (before, limit) => ({ window: { history: { issue, before: before ?? start, limit, by } } }), count)
+}
+
+export function useHistoryLines(issue: string | null, by: HistoryBy, count: number, data: number, start: number | null = null): Read {
+  const store = useStore()
+  const read = useMemo(() => reader((part) => store.answered(part) as ReturnType<Parameters<typeof reader>[0]>), [store])
+  const now = useSyncExternalStore(store.subscribe, () => read(issue, by, count, data, start))
+  const asked = JSON.stringify(now.parts)
+  useEffect(() => {
+    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, { anyIssue: true, parts: anything }))
+    return () => {
+      for (const end of ends) end()
+    }
+  }, [store, asked])
+  return now
 }
 
 /** Activity and the window's Undo both ask for a longer page while keeping the last one. */

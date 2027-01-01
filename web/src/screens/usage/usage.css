@@ -351,22 +351,14 @@
       text-align: right;
     }
   }
-  .usage-price-rows {
-    &[tabindex] {
-      max-height: 250px;
-      overflow-y: auto;
-    }
-
-    thead {
-      position: sticky;
-      z-index: 1;
-      top: 0;
-      background: var(--panel);
-    }
-
-    .numbers td:last-child {
-      white-space: normal;
-    }
+  .tokens-all .long-scroll thead {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    background: var(--panel);
+  }
+  .usage-accounts .numbers td:last-child {
+    white-space: normal;
   }
   .tokens[data-unit='prices'] .by-what td:last-child {
     font-weight: 600;

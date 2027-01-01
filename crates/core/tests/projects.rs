@@ -332,6 +332,72 @@ fn an_issue_is_in_a_milestone_of_its_own_project_only() {
 }
 
 #[test]
+fn discarding_a_saved_update_keeps_its_history_and_frees_its_place() {
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("One"))
+        .unwrap();
+    let write = || {
+        b.store
+            .draft_update(&agent.ctx(), "One", None, ProjectHealth::OnTrack, "First")
+    };
+    let first = write().unwrap();
+    let saved = b
+        .store
+        .draft_update(
+            &owner_ctx(),
+            "One",
+            Some(first),
+            ProjectHealth::OnTrack,
+            "Second",
+        )
+        .unwrap();
+    assert!(write().is_err());
+    assert!(
+        b.store
+            .discard_update(&agent.ctx(), project, saved)
+            .is_err()
+    );
+    assert!(
+        b.store
+            .discard_update(&owner_ctx(), project, first)
+            .is_err()
+    );
+    let discard = || {
+        b.store
+            .discard_update(&owner_ctx(), project, saved)
+            .unwrap()
+    };
+    let notice = || {
+        b.store
+            .inbox(InboxFilter::Happened, None, 1)
+            .unwrap()
+            .lines
+            .remove(0)
+    };
+    let event = discard();
+    assert!(notice().done_at.is_some());
+    let draft = || b.store.project_plan(&owner_ctx(), "One").unwrap().draft;
+    assert!(draft().is_none());
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert!(notice().done_at.is_none());
+    assert_eq!(draft().unwrap().text, "Second");
+    seed(
+        &b,
+        "seed",
+        "UPDATE inbox SET done_at = 1 WHERE kind = 'update_drafted'",
+    );
+    b.store.undo(&owner_ctx(), discard(), None).unwrap();
+    assert_eq!(notice().done_at, Some(1));
+    let event = discard();
+    write().unwrap();
+    assert!(b.store.undo(&owner_ctx(), event, None).is_err());
+    assert_eq!(draft().unwrap().text, "First");
+}
+
+#[test]
 fn an_agent_drafts_an_update_and_the_owner_publishes_it() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "ELSE", "Elsewhere").unwrap();

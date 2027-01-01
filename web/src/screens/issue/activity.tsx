@@ -29,7 +29,7 @@ import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
-interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder' | 'onShowTexts'> {
+interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underReport' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder' | 'onShowTexts'> {
   onAttach: (files: File[]) => void
   days: readonly OneDay[]
   commentIsGoing: boolean
@@ -90,7 +90,7 @@ export function Activity({ days, isMore, people, to, writing, commentField, ...d
 
 type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 
-function One({ one, people, to, writing, reactions, talkHref, underComment, onEditComment, onTrashComment, onShowTexts }: OneProps) {
+function One({ one, people, to, writing, reactions, talkHref, underReport, underComment, onEditComment, onTrashComment, onShowTexts }: OneProps) {
   const under = (about: string, what: ReactsTo) => reactions && <Under about={about} what={what} reactions={reactions} />
   const { at, by } = one
   if (one.is === 'talk') {
@@ -116,7 +116,7 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
     )
   }
   const said = (title: string, inner: ReactNode, outside = false) => (
-    <li data-key={one.key} className="issue-said">
+    <li data-key={one.key} tabIndex={one.is === 'ask' ? -1 : undefined} className="issue-said">
       {/* Somebody outside can have the name of an agent, and doesn't get its face. */}
       {outside ? <Portrait name={by} size={22} silent /> : <Face of={by} people={people} plain={one.is === 'comment' && one.comment.author_is_person} />}
       <div className="issue-said-all">
@@ -133,7 +133,7 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
       </div>
     </li>
   )
-  if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
+  if (one.is === 'ask') return said(askTitle(one.ask), <><Asked ask={one.ask} people={people} />{one.ask.reported_by !== null && underReport?.(one.ask)}</>)
   if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{!reactions?.onIssue && under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
   const author = comment.outside ? by : called(by)

@@ -47,7 +47,7 @@
   .chats-no {
     text-align: center;
 
-    > .refused:not(:empty) {
+    > .refused:not([data-empty]) {
       padding: 10px 28px;
     }
   }

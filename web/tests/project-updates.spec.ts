@@ -176,7 +176,7 @@ test('if the draft is published elsewhere while the owner writes, their words ar
   await open(page, 'UpdateWrite')
   await words(page).fill('My own words.')
   await others(page, { draft: null })
-  await expect(page.getByText('This draft was published without your local edits. Your text is still here.')).toBeVisible()
+  await expect(page.getByText('The saved draft is gone. Your text is still here.')).toBeVisible()
   await expect(button(page, 'Publish')).toBeDisabled()
   // Right after a change the page takes no press.
   await page.waitForTimeout(500)

@@ -658,6 +658,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 17.
 
+Show a second opinion with the same individual answer as in stage 9a, Task 14b, keeping its evidence or “Nothing found” and the single independent reader.
+
 **Interfaces — Produces:** `checks(issue_id, commit, crew_id, pass, text, comments_read_until, at)`: a verdict belongs to a commit; `pick_checker(piece) -> Checker` with `enum Checker { Crew(i64), SameFamily(i64), Owner, Nobody(String) }`; `Op::Opinion { text: String, shows: Shown }` with `enum Shown { FailingTest(String), Line { path, line }, Case(String), NothingFound }`; `Store::opinion(piece) -> Option<OpinionView>`.
 
 - [ ] **Step 1: Write the failing tests:**

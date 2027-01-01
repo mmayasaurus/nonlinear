@@ -41,7 +41,7 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
   const list = useNextLine()
   const throwAway = useThrownDrafts(throwing)
   return (
-    <Screen title="Drafts" sub={drafts.length > 0 && 'Unsent drafts'}>
+    <Screen title="Drafts" sub={drafts.length === 1 ? '1 unsent draft' : `${String(drafts.length)} unsent drafts`}>
       <div className="drafts-page" data-place="drafts">
         <ul ref={list} tabIndex={-1} aria-label="Drafts" data-plain-list>
           {drafts.map(({ id, title, words, savedAt, refused, isUnclear, gone, onOpen }) => (

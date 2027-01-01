@@ -154,7 +154,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::PracticeAgents { since: 1, on: true },
         WindowOp::PracticeDiscard,
         WindowOp::PracticeSaveReport { since: 1 },
-        WindowOp::PracticeIssueUrl { id: "TST-1".into() },
+        WindowOp::PracticeIssueUrl {
+            id: "TST-1".into(),
+            since: None,
+        },
         WindowOp::ProjectCourse { project: 1 },
         WindowOp::ProjectDay {
             project: 1,
@@ -459,6 +462,46 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             against: nonlinear_wire::Against::Start,
             anyway: false,
         },
+        WindowOp::CodeOpen {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            edit: None,
+            older: None,
+        },
+        WindowOp::CodeSave {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            edit: nonlinear_wire::CodeEdit {
+                stamp: word.into(),
+                from: word.into(),
+                to: word.into(),
+            },
+        },
+        WindowOp::CodeDrafts {
+            id: "TST-1".into(),
+            after: None,
+        },
+        WindowOp::CodeDraft {
+            id: "TST-1".into(),
+            key: uuid::Uuid::nil(),
+            seen: None,
+            draft: None,
+        },
+        WindowOp::CodeFind {
+            id: "TST-1".into(),
+            folder: word.into(),
+            query: nonlinear_wire::CodeQuery {
+                words: word.into(),
+                pattern: false,
+                case: false,
+                only: None,
+                changed: false,
+            },
+            next: None,
+            offset: None,
+        },
         WindowOp::CodeTree {
             id: "TST-1".into(),
             folder: word.into(),
@@ -466,6 +509,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenTool {
             id: "TST-1".into(),
             folder: word.into(),
+            path: None,
         },
         WindowOp::Fit {
             folder: format!("/{word}").into(),
@@ -524,6 +568,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Tools,
+        WindowOp::SameTool {
+            pair: nonlinear_wire::ToolPair {
+                one: "a".repeat(64),
+                other: "b".repeat(64),
+                same: None,
+            },
+            same: Some(false),
+        },
     ]);
     ops
 }

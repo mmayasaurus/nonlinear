@@ -246,6 +246,9 @@ pub(crate) fn reverse(
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),
+            Way::DiscardUpdate => said
+                .also
+                .push((None, crate::updates::take_back(tx, &event)?)),
             Way::Milestone => said
                 .also
                 .push((None, crate::milestones::take_back(tx, &event)?)),
@@ -383,6 +386,9 @@ pub(crate) fn reverse(
             Way::Favorites => said
                 .also
                 .push((None, crate::favorites::take_back(tx, &event)?)),
+            Way::SameTool => said
+                .also
+                .push((None, crate::tools_same::take_back(tx, &event)?)),
             Way::Snooze => said
                 .also
                 .push((None, crate::snooze::take_back(tx, &event)?)),

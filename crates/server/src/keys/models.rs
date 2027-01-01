@@ -1,6 +1,6 @@
 use super::{companies::Auth, http, service};
 use crate::{App, refusal::Refusal};
-use nonlinear_wire::{KeyModel, KeyModels, ModelPrice};
+use nonlinear_wire::{KeyModel, KeyModelFee, KeyModels, ModelPrice};
 use serde_json::{Value, json};
 
 pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> {
@@ -56,12 +56,10 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                         continue;
                     }
                     let is_from = row.strict_hosts.is_some();
-                    let price = if is_from {
-                        rate(&model["pricing"], "prompt")
-                            .zip(rate(&model["pricing"], "completion"))
-                            .map(|(input, output)| ModelPrice { input, output })
+                    let (price, fees, variable_price) = if is_from {
+                        model_price(&model["pricing"])
                     } else {
-                        super::price(&key.row.settings, name)
+                        (super::price(&key.row.settings, name), Vec::new(), false)
                     };
                     models.push(KeyModel {
                         name: name.into(),
@@ -76,6 +74,8 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                             .as_array()
                             .map(|a| a.iter().any(|v| v == "tools")),
                         price,
+                        fees,
+                        variable_price,
                         is_from: is_from
                             || row.prices.iter().any(|p| p.model == name && p.from > 0),
                     });
@@ -123,13 +123,43 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
     Ok(json!(list))
 }
 
+fn quoted(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_str()?.parse().ok())
+}
+
 fn rate(pricing: &Value, field: &str) -> Option<u64> {
-    pricing[field]
-        .as_str()?
-        .parse::<f64>()
-        .ok()
+    quoted(&pricing[field])
         .filter(|n| *n >= 0. && *n < 9000.)
-        .map(|n| (n * 1e12).round() as u64)
+        .map(|n| {
+            if n == 0. {
+                0
+            } else {
+                ((n * 1e12).round() as u64).max(1)
+            }
+        })
+}
+
+fn model_price(pricing: &Value) -> (Option<ModelPrice>, Vec<KeyModelFee>, bool) {
+    let fees: Vec<_> = [
+        ("request", KeyModelFee::Request),
+        ("image", KeyModelFee::Image),
+        ("web_search", KeyModelFee::WebSearch),
+        ("internal_reasoning", KeyModelFee::InternalReasoning),
+    ]
+    .into_iter()
+    .filter_map(|(field, fee)| {
+        quoted(&pricing[field])
+            .is_some_and(|n| n.is_finite() && n != 0.)
+            .then_some(fee)
+    })
+    .collect();
+    let price = rate(pricing, "prompt")
+        .zip(rate(pricing, "completion"))
+        .filter(|rates| *rates != (0, 0) || fees.is_empty())
+        .map(|(input, output)| ModelPrice { input, output });
+    let variable =
+        quoted(&pricing["prompt"]) == Some(-1.) || quoted(&pricing["completion"]) == Some(-1.);
+    (price, fees, variable)
 }
 
 /// Always ask for the whole list. Never send a key, a model name or a date.
@@ -152,12 +182,10 @@ pub(crate) fn public_prices(
         else {
             continue;
         };
-        let Some((input, output)) =
-            rate(&model["pricing"], "prompt").zip(rate(&model["pricing"], "completion"))
-        else {
+        let pricing = &model["pricing"];
+        let (Some(base), _, _) = model_price(pricing) else {
             continue;
         };
-        let pricing = &model["pricing"];
         let mut long = Vec::new();
         if let Some(overrides) = pricing["overrides"].as_array() {
             for entry in overrides {
@@ -191,7 +219,7 @@ pub(crate) fn public_prices(
         }
         let quote = PublicRate {
             model: name.into(),
-            rate: ModelPrice { input, output },
+            rate: base,
             cached: rate(pricing, "input_cache_read"),
             long,
         };

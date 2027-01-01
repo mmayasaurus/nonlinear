@@ -15,6 +15,7 @@ import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
 import { companyOfChat } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
 import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
+import { openQuoteIn } from '../../parts/side-tabs/talk-sidebar.ts'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
@@ -28,7 +29,7 @@ import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { Fine } from './fine.tsx'
-import { useFollowing } from './following.ts'
+import { useChatTools } from './conversation.tsx'
 import { plainWords } from './heard.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
@@ -73,7 +74,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
   const last = said.at(-1)
-  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const { box, ...tools } = useChatTools({ page, does, off, saving, sendOff }, setOpens)
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -136,19 +137,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
     }
   }
 
-  const handleOpenQuote = sidebar
-    ? (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
-        const issue = quote.issue ?? sidebar.quoteIssue
-        if (!issue) return
-        sidebar.controller.open({
-          kind: 'diff',
-          issue,
-          folder: quote.folder,
-          path: quote.path,
-          lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
-        })
-      }
-    : undefined
+  const handleOpenQuote = sidebar && openQuoteIn(sidebar)
 
   const defaultOverview = sidebar && (
     <div className="stabs-overview">
@@ -231,6 +220,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
             <MenuItem icon="link" onAction={() => { copyLater('the chat link', Promise.resolve(chatHref(chat.id))) }}>Copy link</MenuItem>
+            {tools.menu}
             {does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
@@ -242,6 +232,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
       </header>
       {!isNaming && renameNo !== undefined && <div className="chat-no"><Refused what="Not renamed.">{renameNo}</Refused></div>}
 
+      {tools.search}
       <div ref={box} className="chat-said" role="group" aria-label="What was said" tabIndex={0}>
         <div>
           {page.more && (
@@ -251,10 +242,11 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
             </>
           )}
           <ol>
-            {said.flatMap((one) => [
+            {said.flatMap((one, i) => [
+              tools.day(i, one.at),
               <Said
                 key={one.id}
-                one={one}
+                one={one} {...tools.message(one.id)}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === last}
@@ -287,8 +279,9 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
+      {tools.end}
       <AllOff value={modelOff}>
-        <Write
+        <Write said={said}
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}

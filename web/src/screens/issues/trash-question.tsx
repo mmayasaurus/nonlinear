@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import type { Anchor, ReturnTo } from '../../parts/hanging.ts'
-import { few } from '../../parts/listed.ts'
+import { listed } from '../../parts/listed.ts'
+import { LongList } from '../../parts/long-list.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { hadOf } from '../../store/ops.ts'
@@ -50,11 +52,20 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
   const [first, ...others] = rows
   const isOne = others.length === 0
   const them = isOne ? 'it' : 'them'
+  const claims = rows.length > 3 ? rows.filter(({ claim }) => claim !== null) : []
+  const hasClaims = claims.length > 0
   return (
     <Ask
       {...where}
       title={`Put ${isOne ? (first?.id ?? 'it') : issues(rows.length)} in the trash?`}
-      about={isOne ? (first?.title ?? '') : few(rows.map(({ id }) => id))}
+      about={isOne ? (first?.title ?? '') : hasClaims ? null : rows.map(({ id }) => id)}
+      details={hasClaims && (
+        <LongList label="Issues" rows={rows} first={3} keep={({ claim }) => claim !== null}>
+          {(shown) => <ul>{shown.map(({ id, claim }) => (
+            <li key={id} data-key={id}><Words>{claim ? `${id} (${whoName(claim.crew)})` : id}</Words></li>
+          ))}</ul>}
+        </LongList>
+      )}
       width={348}
       isOpen={isOpen}
       onClose={onClose}
@@ -74,11 +85,12 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
         </>
       }
     >
-      {claimsOf(rows).map(({ crew, ids }) => (
+      {hasClaims && <span>{claims.length === 1 ? 'One claim ends. The agent is told' : `${String(claims.length)} claims end. Each agent is told`} at its next step.{' '}</span>}
+      {rows.length <= 3 && claimsOf(rows).map(({ crew, ids }) => (
         <span key={crew} className="issue-several-claim">
           <Face name={crew} known={known} size={22} />
           <span>
-            <strong>{whoName(crew)} has {few(ids)}.</strong> {ids.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(crew)} is told at its next step.
+            <strong>{whoName(crew)} has {listed(ids)}.</strong> {ids.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(crew)} is told at its next step.
           </span>
         </span>
       ))}

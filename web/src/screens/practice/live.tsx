@@ -85,7 +85,7 @@ function Everyday({ general = false }: { general?: boolean }) {
   const here = useStanding().is === 'here'
   const [askedAway, setAskedAway] = useWords('away')
   const [view, setView] = useState<Snapshot>()
-  const [report, setReport] = useState<{ since: number; answer: PracticeProps['report']; urls: Record<string, string> }>()
+  const [report, setReport] = useState<{ since: number; answer: PracticeProps['report']; missingUrl: PracticeProps['missingUrl'] }>()
   const [problem, setProblem] = useState<PracticeProps['error']>()
   const [error, setError] = useState<PracticeProps['error']>()
   const [pending, setPending] = useState(false)
@@ -115,21 +115,22 @@ function Everyday({ general = false }: { general?: boolean }) {
       if (mine !== turn.current) return
       setView({ saved, look, progress })
       setProblem(keyProblem)
+      if (!look) setReport(undefined)
       if (!general && look && report?.since !== look.since && (!progress || progress.phase === 'done')) {
         const answer = await store.call({ window: 'practice_report' })
         if (mine !== turn.current) return
-        const urls: Record<string, string> = {}
-        if (answer && 'missing' in answer && answer.missing.length > 0) {
-          const ids = [...new Set(answer.missing.map((item) => item.id).filter(Boolean))].slice(0, 20)
-          const found = await Promise.all(ids.map((id) =>
-            store.call({ window: { practice_issue_url: { id } } }).then((url) => [id, url] as const, () => [id, null] as const),
-          ))
-          if (mine !== turn.current) return
-          for (const [id, url] of found) {
-            if (url) urls[id] = url
-          }
-        }
-        setReport({ since: look.since, answer, urls })
+        // The same ID can belong to another workspace in the next copy.
+        const urls = new Map<string, Promise<string | null>>()
+        setReport({ since: look.since, answer, missingUrl: (id) => {
+          const known = urls.get(id)
+          if (known) return known
+          const reading = store.call({ window: { practice_issue_url: { id, since: look.since } } }).catch(() => {
+            urls.delete(id)
+            return null
+          })
+          urls.set(id, reading)
+          return reading
+        } })
       }
     } catch (why) {
       if (mine === turn.current) throw why
@@ -175,7 +176,7 @@ function Everyday({ general = false }: { general?: boolean }) {
   const props: PracticeProps = {
     ...view, crew: crew.map(({ name }) => name), off, pending, error: error ?? problem,
     report: report && report.since === view.look?.since ? report.answer : undefined,
-    missingUrls: report && report.since === view.look?.since ? report.urls : undefined,
+    missingUrl: report?.missingUrl,
     teams: (then) => { run(async () => { then(await store.call({ window: 'practice_teams' })) }) },
     send: (action, then) => {
       run(async () => {

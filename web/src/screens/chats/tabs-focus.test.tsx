@@ -24,7 +24,7 @@ vi.mock('../../parts/menu.tsx', () => ({
 function tab(id: number, more: { isShown?: boolean; says?: TabHere['says'] } = {}): TabHere {
   const chat: ChatRow = {
     id, name: `Chat ${String(id)}`, place: { account: { program: 'claude', account: null } },
-    model: 'Model A', used_at: 0, state: 'quiet', found: null,
+    model: 'Model A', used_at: 0, state: 'quiet', found: null, has_open_ask: false,
   }
   return { chat, isShown: more.isShown ?? false, hasWindow: false, says: more.says }
 }

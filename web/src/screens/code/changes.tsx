@@ -18,11 +18,13 @@ import { useStays } from './stays.ts'
 export type Side = 'one' | 'two'
 
 export interface LineRange {
+  side?: Marked['side'] | undefined
   from: number
   to: number
 }
 
 export interface QuotedLines {
+  side: Marked['side']
   from: number
   to: number
   code: string
@@ -126,28 +128,14 @@ function Pictures({ file: { before, now } }: { file: CodeFile }) {
 /** Rows that are marked. `before` is said only side by side, where somebody marks the old lines. */
 interface Range { start: number; end: number; side?: Marked['side'] | undefined }
 
-function lineOfRow(row: Row, beside: boolean, side?: Marked['side']): Line | undefined {
-  if (side === 'before') return row.left
-  return beside ? (row.right ?? row.left) : row.left
-}
-
 /** Where the focus goes when what stood above the lines is gone. */
 export const readingIn = (around: HTMLElement) => around.querySelector<HTMLElement>('.code-reading')
 
-function lineNumberOf(row: Row, beside: boolean): number | undefined {
-  const line = lineOfRow(row, beside)
-  return line?.after ?? line?.before
-}
-
-function quoteFromRows(rows: readonly Row[], start: number, end: number, beside: boolean, side?: Marked['side']): QuotedLines | null {
-  const slice = rows.slice(Math.max(0, start), Math.min(rows.length, end + 1))
-  const lines = slice.map((row) => lineOfRow(row, beside, side)).filter((line): line is Line => line !== undefined)
-  if (lines.length === 0) return null
-  const numbers = lines.map((line) => side === 'before' ? line.before : line.after ?? line.before).filter((n): n is number => n !== undefined)
-  const from = numbers[0] ?? 1
-  const to = numbers.at(-1) ?? from
-  const code = lines.map((line) => line.text.replace(/\r?\n$/, '')).join('\n')
-  return { from, to, code }
+export function quoteFromRows(rows: readonly Row[], range: Range, texts: Record<Marked['side'], readonly string[]>): QuotedLines | null {
+  const marked = markedIn(rows, range, texts)
+  if (!marked) return null
+  const { side, from, to, quote } = marked
+  return { side, from, to, code: quote.lines }
 }
 
 const bare = (line: string) => line.replace(/\r?\n$/, '')
@@ -184,15 +172,15 @@ function stillAt({ side, from, to, quote }: Marked, texts: Record<Marked['side']
   return best === undefined ? null : { side, from: best, to: best + to - from, quote }
 }
 
-function quoteWholeFile(rows: readonly Row[], beside: boolean): QuotedLines | null {
+function quoteWholeFile(rows: readonly Row[], texts: Record<Marked['side'], readonly string[]>): QuotedLines | null {
   if (rows.length === 0) return null
   // Prefer the first changed region when the file is long.
   if (rows.length > MAX_WHOLE_QUOTE_LINES) {
     const firstChanged = rows.findIndex((row) => !row.isSame)
     const start = firstChanged >= 0 ? Math.max(0, firstChanged - 3) : 0
-    return quoteFromRows(rows, start, Math.min(rows.length - 1, start + MAX_WHOLE_QUOTE_LINES - 1), beside)
+    return quoteFromRows(rows, { start, end: Math.min(rows.length - 1, start + MAX_WHOLE_QUOTE_LINES - 1) }, texts)
   }
-  return quoteFromRows(rows, 0, rows.length - 1, beside)
+  return quoteFromRows(rows, { start: 0, end: rows.length - 1 }, texts)
 }
 
 function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified, notes }: ChangesProps) {
@@ -213,7 +201,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   const { rows, added, removed, isGuess } = useMemo(() => compare(before ?? '', next, beside), [before, next, beside])
 
   // Track user-marked range (row indices) and highlightLines from a clicked chat quote tag.
-  const highlightKey = highlightLines ? `${String(highlightLines.from)}-${String(highlightLines.to)}` : ''
+  const highlightKey = highlightLines ? `${highlightLines.side ?? 'now'}-${String(highlightLines.from)}-${String(highlightLines.to)}` : ''
   const [marked, setMarked] = useState<Range & { anchor: number } | null>(null)
   const [dismissedHighlight, setDismissedHighlight] = useState<string>('')
   const [cursorRow, setCursorRow] = useState<number | null>(null)
@@ -228,17 +216,8 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
 
   const highlightedRows = useMemo((): Range | null => {
     if (!highlightLines || dismissedHighlight === highlightKey) return null
-    let first = -1
-    let last = -1
-    rows.forEach((row, index) => {
-      const n = lineNumberOf(row, beside)
-      if (n !== undefined && n >= highlightLines.from && n <= highlightLines.to) {
-        if (first === -1) first = index
-        last = index
-      }
-    })
-    return first >= 0 ? { start: first, end: last } : null
-  }, [highlightLines, highlightKey, dismissedHighlight, rows, beside])
+    return rowsOf(rows, { ...highlightLines, side: highlightLines.side ?? 'now' })
+  }, [highlightLines, highlightKey, dismissedHighlight, rows])
 
   const activeMark: Range & { anchor: number } | null = marked ?? (highlightedRows ? { ...highlightedRows, anchor: highlightedRows.start } : null)
 
@@ -400,10 +379,10 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
     }
   }
 
-  const activeQuoted = activeMark ? quoteFromRows(rows, activeMark.start, activeMark.end, beside, activeMark.side) : null
+  const activeQuoted = activeMark ? quoteFromRows(rows, activeMark, texts) : null
   const handleQuote = () => {
     if (!onQuote) return
-    const payload = activeQuoted ?? quoteWholeFile(rows, beside)
+    const payload = activeQuoted ?? quoteWholeFile(rows, texts)
     if (!payload) return
     onQuote(payload)
     clearMark()
@@ -575,7 +554,7 @@ export function Cell({ line, side, color, writer, marked = false, signs, onGutte
         <b>{change === 'added' ? '+' : change === 'removed' ? '−' : ''}</b>
       </span>
       <code>
-        {body.length > LETTERS ? <LongLine body={body} color={color} /> : <Source text={asOneLine(body)} color={color} />}
+        <CodeLine body={body} color={color} />
         {writer && <span className="code-cursor" aria-hidden="true" />}
         {!text.endsWith('\n') && <small> No line break at the end</small>}
       </code>
@@ -583,6 +562,10 @@ export function Cell({ line, side, color, writer, marked = false, signs, onGutte
       {signs}
     </div>
   )
+}
+
+export function CodeLine({ body, color }: { body: string; color: boolean }) {
+  return body.length > LETTERS ? <LongLine body={body} color={color} /> : <Source text={asOneLine(body)} color={color} />
 }
 
 /** Keep the control at the start so expanding a generated line doesn't move the focus far away. */

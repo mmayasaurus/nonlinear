@@ -170,7 +170,7 @@ test('a paid switch is told from the other settings, and so is one of which nobo
 })
 
 const page: ChatPage = {
-  chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: 'writes', found: null },
+  chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: 'writes', found: null, has_open_ask: false },
   tuning: {}, instructions: '', more: false, limit: null,
   said: [
     { id: 1, by: 'owner', words: 'One?\nTwo?', files: [], state: 'whole', model: null, at: 0 },

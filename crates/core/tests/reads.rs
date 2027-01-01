@@ -1013,6 +1013,30 @@ fn decided(b: &Bench, agent: &Agent, issue: &str, answer: &str) -> i64 {
 
 /// The page of a project shows all that counts there, and nothing of another project.
 #[test]
+fn an_old_relay_still_has_its_question_and_can_be_disputed() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let issue = b.issue("One");
+    let ask = b.store.ask(&a.ctx(), common::question(&issue)).unwrap();
+    b.store
+        .report_answer(&a.ctx(), &issue, Some("Green."))
+        .unwrap();
+    b.clock.advance(8 * DAY);
+    assert!(b.store.waiting().unwrap().asks.is_empty());
+    let line = brain(&b, None).remove(0);
+    assert!(line.reported);
+    assert_eq!(line.asked.unwrap().ask, ask);
+    assert!(
+        b.store.view_issue(&issue).unwrap().asks[0]
+            .reported_by
+            .is_some()
+    );
+    b.store.reject_report(&owner_ctx(), ask).unwrap();
+    assert!(brain(&b, None).is_empty());
+    assert_eq!(b.store.waiting().unwrap().asks[0].id, ask);
+}
+
+#[test]
 fn the_shared_brain_of_a_project_is_what_counts_there() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Others").unwrap();

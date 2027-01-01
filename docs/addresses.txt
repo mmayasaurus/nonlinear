@@ -36,6 +36,7 @@ http://127.0.0.1:# | only text, never called (the address guard finds this form 
 http://127.0.0.1:* | nonlinear-server, non, and nonlinear-app; on every local command, window load, carrier example, and owner call (also in source format templates); sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.rs); when following Link: rel="next" pagination while polling a linked repository (about once a minute) or listing repositories from the GitHub page; sends the owner's local gh sign-in, ETag, and read-only repo or pull queries; unlink repositories or leave gh unconfigured to stop (* covers adjacent binary bytes after the / literal)
 https://api.linear.app/graphql | crates/linear/src/ask.rs sends the owner’s key and read-only queries when the owner checks the key, lists teams or fills Practice. Stop the copy and forget the key to stop requests. Change the address there if Linear moves its API.
+https://openrouter.ai/api/v1/models | Usage and stats reads the public model list at most once a day when open, without a key or usage. Also links to the source.
 openrouter.ai | The server sends the key to check it or list models on request, and sends the selected chat and attachments only when you send a message. Forget the key to stop. Change the host in server/src/keys/companies.rs. The strict privacy check also reads the public list of hosts without a key. Usage and stats can read public model prices without a key once a day.
 
 # Nonlinear: only text, never called
@@ -49,12 +50,19 @@ example.com | only text, never called (crates/server/src/talk/splash_options.rs:
 gems.contribsys.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
 hooks.slack.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
 https://aistudio.google.com/apikey | only text, never called (crates/server/src/keys/companies.rs: opens Google AI Studio’s key page when clicked)
+https://aistudio.google.com/docs/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://api-docs.deepseek.com/quick_start/pricing/ | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
 https://app.example | only text, never called (crates/carrier/src/boxes.rs and online/src/boxes.ts: example address in an error message for app_at)
 https://cli.github.com | only text, never called (web/src/screens/team/github.tsx: the page where GitHub's own program can be had, opened in the browser only when clicked)
 https://console.x.ai | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
 https://dev.meta.ai/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
+https://dev.meta.ai/docs/pricing-rate-limits | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://developers.openai.com/api/docs/models/gpt-5-mini | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://developers.openai.com/api/docs/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
+https://docs.grok.com/developers/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
 https://docs.z.ai/devpack/tool/claude* | only text, never called (crates/wire/src/programs.rs: link to the GLM setup guide for own-key GLM accounts, opened in the browser only when clicked; * covers adjacent binary bytes)
 https://docs.z.ai/devpack/tool/codex* | only text, never called (crates/wire/src/programs.rs: opens the GLM setup guide for Codex when clicked)
+https://docs.z.ai/guides/overview/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
 https://example.com | only text, never called (crates/server/src/talk/splash_options.rs: example of a web page that may use a model; web/src/screens/table/typed.ts: an example in the sentence about a link that isn't whole)
 https://example.org | only text, never called (crates/core/src/pages/samples.rs: a link in a made-up page that only the tests read)
 https://example.org/away | only text, never called (crates/linear/tests/translate.rs: an invented issue outside the copy)
@@ -66,13 +74,15 @@ https://linear.app/test/issue/* | only text, never called (crates/linear/tests/t
 https://linear.app/test/profiles/captain | only text, never called (crates/linear/tests/translate.rs: an invented mention)
 https://linear.app/test/profiles/guest | only text, never called (crates/linear/tests/translate.rs: an invented outside mention)
 https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
-https://openrouter.ai/ | only text, never called (opens the selected model’s page in the browser on request, using its ID from OpenRouter’s list)
+https://openrouter.ai/ | only text, never called (web/src/screens/keys/model-price.tsx: opens the selected model’s page in the browser on request)
 https://openrouter.ai/settings/credits | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://openrouter.ai/settings/keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
+https://platform.claude.com/docs/en/about-claude/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
 https://platform.claude.com/keys/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
 https://platform.claude.com/settings/billing | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://platform.deepseek.com/api_keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
 https://platform.kimi.ai/console/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)
+https://platform.kimi.ai/docs/pricing/chat | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
 https://platform.openai.com/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://platform.openai.com/settings/organization/billing/overview | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://uploads.linear.app/* | only text, never called by the translator (crates/linear/src/text.rs: match a link to a file already saved in the copy; * covers adjacent binary bytes after the / literal)
@@ -177,14 +187,8 @@ http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd* | only text, never called (html5ev
 
 http://dummy.test* | only text, never called (urlpattern crate inside nonlinear-app: placeholder base URL used locally to parse URL patterns; * covers adjacent binary bytes)
 
-# Usage and stats
-https://platform.claude.com/docs/en/about-claude/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://developers.openai.com/api/docs/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://developers.openai.com/api/docs/models/gpt-5-mini | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://aistudio.google.com/docs/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://docs.grok.com/developers/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://platform.kimi.ai/docs/pricing/chat | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://api-docs.deepseek.com/quick_start/pricing/ | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://docs.z.ai/guides/overview/pricing | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://dev.meta.ai/docs/pricing-rate-limits | only text, never called (crates/core/src/prices.rs: opens the company’s pricing page when clicked)
-https://openrouter.ai/api/v1/models | Usage and stats reads the public model list at most once a day when open, without a key or usage. Also links to the source.
+# Libraries: CodeMirror (only text, never called)
+
+POOO1G.i1G.iO | only text, never called (Lezer’s Rust parser table in web/dist)
+SOOQO1G.i1G.iO | only text, never called (Lezer’s Java parser table in web/dist)
+vOOQO-E9Y-E9YOOQS1G.i1G.iO | only text, never called (Lezer’s CSS parser table in web/dist)
