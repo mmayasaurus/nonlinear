@@ -2623,7 +2623,7 @@ fn a_folder_save_never_reads_or_writes_oversized_text() {
             .store
             .write_docs_text(&owner_ctx(), id, 0, &edit, |_| unreachable!())
             .unwrap_err();
-        assert!(error.to_string().contains("too large"));
+        assert!(error.to_string().contains("up to 1 MB"));
         assert_eq!(fs::read_to_string(&file).unwrap(), base);
         assert!(
             b.store

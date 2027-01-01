@@ -657,7 +657,7 @@ impl Store {
                 }
                 if let Some(id) = before {
                     let at = result.iter().position(|n| n.id == id).ok_or_else(|| {
-                        CoreError::Invalid(format!("Note {id} isn’t on this page any more. Open the page again."))
+                        CoreError::Invalid(format!("Note {id} is no longer on this page. Open the page again."))
                     })?;
                     result.drain(..=at);
                 }

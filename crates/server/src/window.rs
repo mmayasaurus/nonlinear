@@ -900,16 +900,16 @@ pub(crate) async fn answer(
             .await?;
             let replacing = matches!(&op, WindowOp::ChangeDocsFolder { pick: Some(_), .. });
             if agent_write && !(write && agents) {
-                return Err(Refusal::invalid("Allow Nonlinear to edit this folder first."));
+                return Err(Refusal::invalid("In Folder settings, choose Read and write for Nonlinear first."));
             }
             if write && (replacing || !folder.write || (hidden && !folder.hidden)) {
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("write docs folder")?;
-                let words = format!("Allow Nonlinear to create, edit, rename and move text files here to the Mac’s Trash? It will keep earlier text in your workspace and a hidden copy beside each changed file.\n\n{}", folder.path);
+                let words = format!("Allow Nonlinear to create, edit and rename text files in this folder and move them to your Mac’s Trash? Nonlinear keeps previous text in your workspace. When it edits a file, it also leaves a hidden copy beside it. It may remove that copy after an hour if it’s unchanged and no longer in use.\n\n{}", folder.path);
                 if ask(&app, window, turn, nothing_first, move |desk, ()| {
                     Ok(json!(desk.yes(&words, "Allow editing")))
                 }).await? != json!(true) {
-                    return Err(Refusal::invalid("Editing wasn’t allowed. Choose Only look or confirm editing on your Mac."));
+                    return Err(Refusal::invalid("Editing wasn’t allowed. Choose Read only or approve editing on your Mac."));
                 }
             }
             if (replacing && agents) || (agent_write && !folder.agent_write) || folder.increases_access(project, agents, hidden) {

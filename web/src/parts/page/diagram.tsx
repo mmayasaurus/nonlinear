@@ -58,7 +58,7 @@ export function Diagram({ text, onText }: IssuesBlockProps) {
   useEffect(() => {
     if (!text) return
     const time = setTimeout(() => {
-      setResult({ text, drawn: { problem: 'The drawing is taking a while. Check the text or reopen this page.' } })
+      setResult({ text, drawn: { problem: 'The diagram is taking longer than expected. Try reopening the page.' } })
     }, 10000)
     const stop = draw(text, (drawn) => {
       clearTimeout(time)
@@ -76,7 +76,7 @@ export function Diagram({ text, onText }: IssuesBlockProps) {
       {shown && 'picture' in shown && <img alt="Diagram" src={shown.picture} />}
       {problem !== undefined && <p role="status">Check the diagram text. <Words>{problem}</Words></p>}
       {onText && (edit || !text) ? (
-        <Field label="Diagram text" lines={4} value={text} onChange={onText} placeholder={'flowchart LR\n  A --> B'} />
+        <Field label="Mermaid diagram text" lines={4} value={text} onChange={onText} placeholder={'flowchart LR\n  A --> B'} />
       ) : (!shown || problem !== undefined) && <pre><code><Words>{text}</Words></code></pre>}
       {onText && <Button size="small" look="quiet" icon="write" isDisabled={!text} onPress={() => { setEdit(!edit) }}>{edit ? 'Hide text' : 'Edit diagram'}</Button>}
     </div>

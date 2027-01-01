@@ -42,7 +42,7 @@ impl Grant {
 
 fn too_large() -> CoreError {
     CoreError::Invalid(
-        "This file is too large to edit in Docs (over 1 MB). Edit it in another app.".into(),
+        "Docs can edit files up to 1 MB. Open this larger file in another app.".into(),
     )
 }
 
@@ -66,7 +66,8 @@ fn only_documents() -> CoreError {
 
 fn changed() -> CoreError {
     CoreError::Invalid(
-        "The folder or file changed. Reopen it and compare your draft before saving.".into(),
+        "The file or folder changed. Reopen the file and compare it with your draft before saving."
+            .into(),
     )
 }
 fn private() -> CoreError {
@@ -518,7 +519,7 @@ impl Store {
                     || crate::file_name(name).is_err())
             {
                 return Err(CoreError::Invalid(
-                    "Choose a file name without slashes, colons or spaces at either end.".into(),
+                    "Choose a filename without slashes, backslashes or colons. Don’t start or end it with a space, or use “.” or “..” as the name.".into(),
                 ));
             }
         }
@@ -526,7 +527,7 @@ impl Store {
             validate(&folder, to)?;
             if split(path).0 != split(to).0 {
                 return Err(CoreError::Invalid(
-                    "Choose a name in the same folder.".into(),
+                    "Rename the file without moving it to another folder.".into(),
                 ));
             }
         }
@@ -890,7 +891,7 @@ fn metadata(from: &File, to: &File) -> io::Result<()> {
 type Identity = (u64, u64);
 
 fn taken() -> CoreError {
-    CoreError::Invalid("That name is already in use. Choose another name.".into())
+    CoreError::Invalid("That name is already in use. Choose another.".into())
 }
 
 fn action(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<DocsAction> {

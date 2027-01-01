@@ -95,7 +95,7 @@ fn thread(show: &Show, note: &NoteView) -> String {
             let place = match note.found {
                 Found::Sure => nonlinear_wire::lines_called(*from, *to),
                 Found::Guess => format!("{}?", nonlinear_wire::lines_called(*from, *to)),
-                Found::Lost => "original words no longer found".into(),
+                Found::Lost => "original passage not found".into(),
             };
             format!(
                 "Note {} on page {page}, from version {version}, {place}, {state}\n{}",

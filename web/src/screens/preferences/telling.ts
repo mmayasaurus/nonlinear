@@ -66,7 +66,7 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
     case 'automation':
       return 'An automation sent you an alert'
     case 'page_note':
-      return `${who} left a note on a page`
+      return `${who} added a note or reply on a page`
     case 'update_drafted':
       return `${who} drafted a project update`
   }

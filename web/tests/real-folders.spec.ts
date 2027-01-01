@@ -152,7 +152,7 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('ONE\r\ntwo\r\nTHREE\r\n')
   await expect(text).toHaveValue('ONE\ntwo\nTHREE\n')
   writeFileSync(file, 'one\r\ntwo\r\nTHREE\r\n')
-  await page.getByRole('button', { name: 'Restore in draft' }).click()
+  await page.getByRole('button', { name: 'Restore as draft' }).click()
   await expect(text).toHaveValue('ONE\ntwo\nTHREE\n')
   expect(readFileSync(file, 'utf8')).toBe('one\r\ntwo\r\nTHREE\r\n')
   const earlier = new Set(readdirSync(picked))

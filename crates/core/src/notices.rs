@@ -457,7 +457,7 @@ fn notice(
     for one in &notes {
         let note = one.note;
         parts.push(match &one.on {
-            crate::notes::On::Page(page) => format!("New note or reply on page {page}. Run `non notes --page {page}` to read note {note}."),
+            crate::notes::On::Page(page) => format!("New note or reply on page {page}. Run `non notes --page {page}` and look for note {note}. If it isn’t listed, follow the command at the end to see older notes."),
             crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
             // The name of a file is somebody's words too, so it has a line of its own.
             crate::notes::On::Lines(spot) => format!(

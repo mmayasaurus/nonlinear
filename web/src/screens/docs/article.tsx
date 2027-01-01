@@ -194,7 +194,7 @@ export function Article(props: ArticleProps) {
     // Formatting can split the chosen words in Markdown. A selection within
     // one known line still identifies that line without matching its spelling.
     if (value !== page.text || (!exact && (!block || within.trimEnd().includes('\n')))) {
-      toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save or choose the lines in Show as text.' })
+      toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save, or choose Show as text and select the lines again.' })
       return
     }
     const start = begins + (block?.from ?? 0) + (exact ? index : 0)
@@ -396,7 +396,7 @@ export function Article(props: ArticleProps) {
               // A textarea counts CRLF as one character.
               const from = plain.slice(0, selectionStart).split('\n').length
               if (value !== page.text || plain !== value.replace(/\r\n?/g, '\n')) {
-                toast({ text: 'This page is still saving.', note: 'Wait for it to save, then select the passage again.' })
+                toast({ text: 'This page is still saving.', note: 'When the save finishes, select the passage again.' })
                 return
               }
               setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })

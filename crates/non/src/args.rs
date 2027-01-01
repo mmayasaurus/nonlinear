@@ -176,7 +176,7 @@ pub(crate) enum Command {
         /// Page number
         #[arg(long, conflicts_with_all = ["canvas", "issue"])]
         page: Option<i64>,
-        /// Continue after this note in the list for a page
+        /// Show older page notes after this note ID
         #[arg(long, requires = "page")]
         before: Option<i64>,
         /// How many page notes to show at once
@@ -343,7 +343,7 @@ pub(crate) enum Command {
         #[arg(long)]
         offset: Option<u32>,
     },
-    /// Edit a file read with non folder
+    /// Edit an existing file in a Docs folder
     #[command(after_help = "Example:\n  non edit-folder Notes ideas.md --from STAMP --text -")]
     EditFolder {
         /// Name from non folders

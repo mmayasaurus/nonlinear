@@ -78,7 +78,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
             {choosing.problem !== undefined && <Refused what="No other folder was chosen.">{choosing.problem}</Refused>}
             <div className="folder-agents">
               <Choices
-                label="May Nonlinear write here?"
+                label="Nonlinear’s access to this folder"
                 look="beside"
                 value={write ? 'write' : 'read'}
                 onChange={(choice) => {
@@ -86,11 +86,11 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
                   if (choice !== 'write' && agents === 'write') setAgents('read')
                 }}
                 choices={[
-                  { id: 'read', name: 'Only look', note: 'Leave the files as they are.' },
-                  { id: 'write', name: 'Read and write', note: 'Create, edit, rename and move text files to Trash. Keep earlier versions.' },
+                  { id: 'read', name: 'Read only', note: 'Leave the files as they are.' },
+                  { id: 'write', name: 'Read and write', note: 'Nonlinear can create, edit and rename text files and move them to your Mac’s Trash. It keeps earlier versions.' },
                 ]}
               />
-              {write && <small>Each save keeps a hidden copy beside the file. Files that may contain passwords stay read only.</small>}
+              {write && <small>When Nonlinear edits a file, it leaves a hidden copy beside it. After an hour, Nonlinear may remove the copy if it’s unchanged and no longer in use. Files that may contain passwords stay read-only.</small>}
             </div>
             {changed && <p role="alert">Folder settings changed in another window. Review the new settings before saving.</p>}
             <div className="folder-agents">
@@ -104,7 +104,7 @@ export function AddFolder({ choice: { name: given, path, notes }, projects, curr
                   { id: 'read', name: 'Agents can read', note: 'Agents send what they read to their AI provider.' },
                   {
                     id: 'write', name: 'Agents can read and write', isDisabled: !write,
-                    note: write ? 'Agents can edit existing text files and send what they read to their AI provider.' : 'Allow Nonlinear to write here first.',
+                    note: write ? 'Agents can edit existing text files and send what they read to their AI provider.' : 'Choose Read and write for Nonlinear first.',
                   },
                 ]}
               />
