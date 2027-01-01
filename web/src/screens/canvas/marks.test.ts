@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
-import { liesOn, markNow, pathOf, strokesOver } from './marks.ts'
+import { liesOn, markNow, pathOf, storedMark, strokesOver } from './marks.ts'
 import type { Shape } from './sync.ts'
 
 test('a note on a turned shape lies on what is seen, and turns with it', () => {
@@ -24,6 +24,11 @@ test('a note on a turned shape lies on what is seen, and turns with it', () => {
   const path: [number, number][][] = [[[50, 55], [50, 10]]]
   expect(liesOn({ strokes: path }, [up], things)).toHaveLength(1)
   const strokes = strokesOver(path, { x: 0, y: 0, w: 100, h: 20 }, up)
+  const anchor = { shape: up, area: { x: 0, y: 0, w: 100, h: 20 } }
+  const attached = storedMark({ strokes: path }, anchor)
+  expect(attached).toEqual({ strokes })
+  expect(pathOf(storedMark(attached, null, anchor))).toBe(pathOf({ strokes: path }))
+  expect(storedMark(attached, { ...anchor, shape: flat }, anchor)).toEqual(attached)
   const drawn = { pin: { canvas: { spot: { mark: { strokes }, on } } } } as unknown as CanvasNote
   const strokeAt = (now: Shape) => pathOf(markNow(drawn, new Map([[1, now]])))
   expect(strokeAt(up)).toEqual(pathOf({ strokes: path }))

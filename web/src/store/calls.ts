@@ -251,7 +251,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   settle_note: null
   place_note: null
-  change_part: ScreenSaved
+  change_part: ScreenSaved | null
   screen_back: ScreenSaved
   ask_screens: ScreensAsked
   ask_opinions: number[]
@@ -1037,7 +1037,7 @@ export function kindOf(op: Op): Kind {
 function readsCode(op: Op): boolean {
   if (typeof op !== 'object') return false
   if ('notes' in op) return typeof op.notes === 'object' && !('canvas' in op.notes)
-  return 'add_note' in op ? 'lines' in op.add_note.pin : callName(op) === 'place_note'
+  return 'add_note' in op ? 'lines' in op.add_note.pin : 'owner' in op && typeof op.owner === 'object' && 'place_note' in op.owner && 'issue' in op.owner.place_note.at
 }
 
 export function asksOthers(op: Op): boolean {

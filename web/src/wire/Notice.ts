@@ -10,6 +10,10 @@ import type { PullVerdict } from "./PullVerdict.ts";
  */
 export type Notice = { 
 /**
+ * Screen versions the owner changed by hand, for their designer.
+ */
+screens?: Array<number>, 
+/**
  * Claim and the change that brought a shared path to its attention.
  */
 overlaps?: Array<[number, number]>, 

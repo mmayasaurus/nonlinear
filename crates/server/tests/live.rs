@@ -720,7 +720,9 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
     };
     // So the window is asked once more.
     let shown = waits(&shot, &|ask| {
-        let now = screen("<main><button data-name=keep>Keep</button></main>");
+        let now = screen(
+            "<main><button data-name=keep>Keep</button><button data-name=back>Back</button></main>",
+        );
         answer(ask, picture(first));
         answer(&asked()[0], picture(now));
     })
@@ -784,16 +786,19 @@ fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
         json!({"point_at":{"canvas":canvas,"window":window,"on":on}})
     };
     let part = json!({"name":"keep","id":null,"role":"button","text":"Keep","path":"0/0","at":{"x":0.0,"y":0.0,"w":9.0,"h":9.0}});
+    let back = json!({"name":"back","id":null,"role":"button","text":"Back","path":"0/1","at":{"x":9.0,"y":0.0,"w":9.0,"h":9.0}});
     let mark = agent(json!({"canvas":{"id":canvas}})).ok()["things"][0]["screen"]["html"].clone();
     let all = json!({"x":0.0,"y":0.0,"w":1.0,"h":1.0});
     window(point(
         "1",
-        json!([{"thing":1,"within":all,"part":part,"html":mark}]),
+        json!([{"thing":1,"within":all,"part":part,"html":mark},
+               {"thing":1,"within":all,"part":back,"html":mark}]),
     ))
     .ok();
-    screen("<main><p>New</p><button data-name=keep>Keep</button></main>");
+    screen("<main><button data-name=back>Back</button><button data-name=keep>Keep</button></main>");
     let selected = || agent(json!({"canvas":{"id":canvas}})).ok()["pointing"].clone();
     assert_eq!(selected()[0]["part"]["path"], "0/1");
+    assert_eq!(selected()[1]["part"]["path"], "0/0");
     // Only what is asked for must not have changed since, and here that is the screen alone.
     let last = agent(json!({"canvas":{"id":canvas}})).ok()["things"][0]["change"].clone();
     draw("three");
