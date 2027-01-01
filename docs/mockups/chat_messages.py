@@ -349,20 +349,23 @@ def settings_group(heading, names):
     return f'<h3 style="font-size: 14px; margin: 20px 0 8px">{heading}</h3>' + card(rows, heading)
 
 
+LONG_CHAT = "When a conversation gets long"
+
+
 def ChatAroundSet():
-    from agents_may import value
     p = Page()
     side = settings_list.settings_side(p, "prefs", "chats")
     preview = field(p, work_line(), suggestions(p) + running(p, True))
     body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px">'
-            f'<strong>When to suggest a new chat</strong>{value(p, "Suggest a new chat at", "80% context used")}</div>'
+            f'<a href="LongChatSet.dc.html"><strong>{LONG_CHAT}</strong></a>'
+            f'<span style="{QUIET}; gap: 7px">Remind me at 80% full{p.ic("chevron", 13)}</span></div>'
             f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px">'
             f'<h2 style="margin: 0; font-size: 17px">Around the text field</h2>'
             f'<a href="ChatMods.dc.html" style="{SEC}">{p.ic("plus", 16)}Add to this chat…</a></div>'
             f'<div inert style="border: 1px solid var(--line); border-radius: 10px; padding-top: 14px; background: var(--well)">{preview}</div>'
             + settings_group("Above the text field", ["Suggestions", "In the background", "Steps", "Changed files"])
             + settings_group("Below the text field", ["Project", "Branch", "Pull request", "Permissions", "Context used"]))
-    return window(p, "Around the text field", settings_list.page_bar("Chats") + column(body, wide=980).replace("overflow: hidden", "overflow: auto", 1),
+    return window(p, "Around the text field", settings_list.page_bar("Chats") + column(body, wide=1060).replace("overflow: hidden", "overflow: auto", 1),
                   opened=[(p.ic("display", 17), "Preferences", True)], side=side)
 
 
