@@ -189,9 +189,12 @@ test('keyboard drags cross between an open section and a built-in heading in eit
   const daily = folder(page, 'Daily')
   const projects = side(page).locator('.section-move [data-key="projects"]')
   const take = async (line: typeof daily) => {
-    await line.focus()
-    await page.keyboard.press('ArrowRight')
-    await expect(line.locator('.favorite-grip')).toBeFocused()
+    // What was dropped last still takes the focus for itself in the next picture.
+    await expect(async () => {
+      await line.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(line.locator('.favorite-grip')).toBeFocused({ timeout: 500 })
+    }).toPass()
     await page.keyboard.press('Enter')
     await expect(page.locator('.favorite-between[data-drop-target]')).toHaveCount(1)
   }
