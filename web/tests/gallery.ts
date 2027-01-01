@@ -248,7 +248,12 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
       for (const one of all) (one as SVGElement).style.visibility = to
     }, visibility)
     await letters('hidden')
-    const { violations, incomplete, passes } = await axe.analyze()
+    // The field above steers such a list with the arrows, and that scrolls it. axe knows this of a
+    // combo box, but not of a search field.
+    const steered = await page.evaluate(() => [...document.querySelectorAll('input[aria-controls]')].map((one) => `id="${one.getAttribute('aria-controls') ?? ''}"`))
+    const { violations: found, incomplete, passes } = await axe.analyze()
+    const violations = found.filter(({ id, nodes }) => id !== 'scrollable-region-focusable'
+      || !nodes.every(({ html }) => html.includes('role="listbox"') && steered.some((list) => html.includes(list))))
     await letters('')
     if (inside) await showOnly(undefined)
     // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
