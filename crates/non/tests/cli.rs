@@ -258,7 +258,14 @@ fn json_is_valid_for_every_command() {
         let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
         // A search also says how much it found and how it looked, beside its hits.
         let beside: &[&str] = match words[0] {
-            "search" => &["by_words_only", "closest", "more_from", "progress", "total"],
+            "search" => &[
+                "by_words_only",
+                "closest",
+                "more_from",
+                "progress",
+                "reading_pdfs",
+                "total",
+            ],
             _ => &[],
         };
         let mut wanted = [&["notice", "ok"], beside].concat();
