@@ -36,6 +36,8 @@ jobs:
       no_linux: ${{ steps.changes.outputs.no_linux }}
       no_rust: ${{ steps.changes.outputs.no_rust }}
       no_browser: ${{ steps.changes.outputs.no_browser }}
+      no_gallery: ${{ steps.changes.outputs.no_gallery }}
+      no_extra_looks: ${{ steps.changes.outputs.no_extra_looks }}
       no_mac_rust: ${{ steps.changes.outputs.no_mac_rust }}
       no_app_style: ${{ steps.changes.outputs.no_app_style }}
       no_app: ${{ steps.changes.outputs.no_app }}
@@ -154,6 +156,7 @@ jobs:
           package-manager-cache: false
       # Exactly what the lock file says. web/.npmrc keeps packages from running programs.
       - run: npm ci
+      - run: WORKERS=2 ../scripts/browser-part.sh --check
       - run: npm run check
       - run: npm test
       - run: npm run build
@@ -233,7 +236,9 @@ jobs:
       # On a pull request a test that fails gets a second try. `main` has none, so what fails there
       # by luck is found.
       RETRIES: ${{ github.event_name == 'pull_request' && '1' || '0' }}
-      NO_TEXTS: ${{ needs.guards.outputs.no_texts }}
+      NO_TEXTS: ${{ github.event_name == 'pull_request' && needs.guards.outputs.no_texts }}
+      NO_GALLERY: ${{ needs.guards.outputs.no_gallery }}
+      NO_EXTRA_LOOKS: ${{ needs.guards.outputs.no_extra_looks }}
     defaults: *web_directory
     steps: &browser_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

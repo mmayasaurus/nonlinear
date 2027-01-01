@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, paste, pointAt, twoPalettes, typeBehind } from './gallery.ts'
+import { expectNoBarriers, inLooks, paste, pointAt, twoPalettes, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -2295,7 +2295,7 @@ test('below the owner’s comment stands how far it got', async ({ page }) => {
   await expect(page.locator('.issue-said', { hasText: 'Show me the 200' })).toContainText(/agent-a read it at /)
 })
 
-for (const mode of ['light', 'dark'] as const) {
+for (const mode of inLooks(['light', 'dark'] as const)) {
   test(`the talk on the issue can be read, in a small window too, ${mode}`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
     await open(page, 'page', { talk: '1', mode })

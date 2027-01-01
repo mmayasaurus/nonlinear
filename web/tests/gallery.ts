@@ -11,10 +11,16 @@ export const isCI = process.env['CI'] !== undefined
     half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
 export const MOST = isCI ? 3_000 : 1_000
 
+/** Keep the first look and, for layouts, the one with the least room for words. */
+export function inLooks<const T extends readonly unknown[]>(all: T, hardest?: number): T[number][] {
+  if (process.env['NO_EXTRA_LOOKS'] !== 'true') return all.slice()
+  return all.filter((_, index) => index === 0 || index === hardest)
+}
+
 /** One side of each theme. */
-export const palettes = themes.flatMap(({ id }) =>
+export const palettes = inLooks(themes.flatMap(({ id }) =>
   (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
-)
+))
 
 /** One light and one dark palette, for screens that have no colors of their own. */
 export const twoPalettes = palettes.filter(({ theme, mode }) =>
