@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../button.tsx'
-import { useGoesAway } from '../hanging.ts'
+import { useGoesAway, type ReturnTo } from '../hanging.ts'
 
 /** Keep chosen lines, warnings and drafts visible without reordering a list that can be dragged. */
-export function useFew<T>(all: readonly T[], keep: (one: T) => boolean, first = 8) {
+export function useFew<T>(all: readonly T[], keep: (one: T) => boolean, first = 8, returnTo?: ReturnTo) {
   const [extra, setExtra] = useState(0)
   let room = extra
   let nextAt = -1
@@ -14,15 +14,15 @@ export function useFew<T>(all: readonly T[], keep: (one: T) => boolean, first = 
   }
   const left = all.length - shown.length
   const more = (left > 0 || (extra > 0 && all.length > first)) && (
-    <More {...{ left, nextAt, extra, setExtra }} total={all.length} />
+    <More {...{ left, nextAt, extra, setExtra, returnTo }} total={all.length} />
   )
   return { shown, more }
 }
 
-function More({ left, nextAt, extra, setExtra, total }: { total: number; left: number; nextAt: number; extra: number; setExtra: (n: number) => void }) {
+function More({ left, nextAt, extra, setExtra, total, returnTo }: { returnTo: ReturnTo | undefined; total: number; left: number; nextAt: number; extra: number; setExtra: (n: number) => void }) {
   const list = useRef<HTMLElement | null>(null)
   const box = useGoesAway<HTMLDivElement>(() => {
-    const before = list.current
+    const before = returnTo?.() ?? list.current
     if (before && !before.hasAttribute('tabindex')) before.tabIndex = -1
     return before
   })
@@ -40,11 +40,15 @@ function More({ left, nextAt, extra, setExtra, total }: { total: number; left: n
     ;(line ?? buttons.querySelector('button'))?.focus()
   })
   const next = Math.min(100, left)
+  const fewer = () => { focus.current = -1; setExtra(0) }
+  const more = () => { focus.current = nextAt; setExtra(extra + next) }
   return (
     <div ref={box} className="more-lines">
-      {left > 0 && <Button look="text" size="small" again onPress={() => { focus.current = nextAt; setExtra(extra + next) }}>{`Show ${String(next)} more`}</Button>}
+      <Button look="text" size="small" again={left > 0} onPress={left > 0 ? more : fewer}>
+        {left > 0 ? `Show ${String(next)} more` : 'Show fewer'}
+      </Button>
       {left > next && <span>{String(total)} total</span>}
-      {extra > 0 && <Button look="text" size="small" onPress={() => { focus.current = -1; setExtra(0) }}>Show fewer</Button>}
+      {left > 0 && extra > 0 && <Button look="text" size="small" onPress={fewer}>Show fewer</Button>}
     </div>
   )
 }

@@ -207,7 +207,7 @@ test.describe('from start to end with the keyboard alone', () => {
   test('a change is taken back in the history, and a draft is gone on with', async ({ nonlinear, openWindow }) => {
     const { agent, id } = await asks(nonlinear)
     const page = await openWindow({ path: `/issue/${id}` })
-    await page.evaluate(() => { document.querySelector('main')?.focus() })
+    await page.getByRole('main').focus()
     await tabTo(page, field(page, 'Comment'))
     await page.keyboard.type('The vat is')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(1)

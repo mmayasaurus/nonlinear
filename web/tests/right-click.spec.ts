@@ -63,7 +63,11 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
   const page = await openWindow({ path: '/team/TST/settings' })
   await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'Cycles', exact: true }).press('Space')
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
-  await page.goto(new URL('/team/TST/issues?view=list', page.url()).href)
+  const go = async (address: string) => {
+    await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
+    await expect(page).toHaveURL(new URL(address, page.url()).href)
+  }
+  await go('/team/TST/issues?view=list')
   const path = '/project/' + String(project)
   const prevented = (line: Locator) => line.evaluate((at) => !at.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
   expect(await prevented(page.getByRole('main'))).toBe(true)
@@ -79,7 +83,7 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
     ['milestone', path, '.step[data-actions]'],
     ['page', path + '/pages', '.docs-line[data-actions][data-tab-href]'],
     ['room', '/rooms', '.rooms-list li[data-actions]', 'a'],
-    ['agent', '/crew', '.crew-row[data-actions]', '[data-action-button]'],
+    ['agent', '/crew', '.crew-row[data-actions]', '.crew-line'],
     ['waiting', '/waiting', '.pane-item[data-actions]'],
     ['inbox', '/inbox', '.pane-item[data-actions]'],
     ['file', '/issue/' + issue, '.files li[data-actions]', 'a'],
@@ -88,13 +92,13 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
     ['day', '/team/TST/issues?view=calendar', '.calendar-day[data-actions]', '[data-new-day]', undefined, 'New issue here'],
   ] as const) {
     await test.step(kind, async () => {
-      if (address) await page.goto(new URL(address, page.url()).href)
+      if (address) await go(address)
       const row = page.locator(selector).first()
       await expect(row).toBeVisible()
       await compare(row, key ? row.locator(key).first() : row, row.locator(more ?? '[data-action-button]').first(), first, kind)
     })
   }
-  await page.goto(new URL('/new', page.url()).href)
+  await go('/new')
   const writing = page.getByRole('textbox', { name: 'Title', exact: true })
   await expect(writing).toBeVisible()
   expect(await prevented(writing)).toBe(false)

@@ -21,8 +21,9 @@ export function focusedOffer() {
 }
 
 export function lineOf(row: HTMLElement) {
+  if (row.matches('.crew-row')) return row.querySelector<HTMLElement>('.crew-line')
   if (row.matches('[tabindex], a, button')) return row
-  if (row.matches('header, .page-head, .issue-column, .crew-row')) return row.querySelector<HTMLElement>('[data-action-button]')
+  if (row.matches('header, .page-head, .issue-column')) return row.querySelector<HTMLElement>('[data-action-button]')
   return row.querySelector<HTMLElement>('[data-new-day], a[href], button:not([data-action-button]), [role=row]') ?? row.querySelector<HTMLElement>('[data-action-button]')
 }
 

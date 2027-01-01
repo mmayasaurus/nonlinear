@@ -111,12 +111,13 @@ export function Menu({
     isOff: reasonOf('button' in of ? of.button : undefined) !== undefined,
     returnTo,
   })
-  // A menu opened on a row can have the focus itself before its first item does.
-  useEffect(() => {
+  // Focus can still be returning from the previous dialog. Escape belongs to the top menu.
+  useLayoutEffect(() => {
     if (!open.isOpen || !anchor) return
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || !(event.target instanceof Element) ||
-        event.target.closest('.pop')?.getAttribute('data-pop') !== pop['data-pop']) return
+      if (event.key !== 'Escape' || event.isComposing) return
+      const layers = document.querySelectorAll(':is(.veil, .pop):not([data-exiting])')
+      if (layers[layers.length - 1]?.getAttribute('data-pop') !== pop['data-pop']) return
       event.preventDefault()
       event.stopPropagation()
       open.onOpenChange(false)

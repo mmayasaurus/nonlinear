@@ -296,7 +296,7 @@ export function agentLine(id: number): HTMLElement | null {
 }
 
 /** For the `returnTo` of the question before an agent is retired. After a no the agent is still
-    there, and the focus goes back to its menu, which opened the question. After a yes it has
+    there, and the focus goes back to its line. After a yes it has
     left the list: then it is the line that stood after it, else the one before, else the list.
     Ask for it once, when the question opens: it notes who stands where at that moment. */
 export function lineOrNext(id: number): ReturnTo {
@@ -304,7 +304,7 @@ export function lineOrNext(id: number): ReturnTo {
   const at = all.indexOf(id)
   const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
   return () =>
-    document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] :is(.crew-more, .there-more) button`) ??
+    agentLine(id) ??
     others.map(agentLine).find((line) => line !== null) ??
     document.querySelector<HTMLElement>('.crew-list')
 }

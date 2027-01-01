@@ -12,6 +12,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
+import { wasPressedOn } from '../../parts/press.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -196,11 +197,15 @@ function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, t
 }
 
 function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
-  const { shown, more } = useFew(past, () => false, Math.max(FIRST, past.findIndex((one) => one.cycle.id === cycle.id) + 1))
+  const section = useRef<HTMLElement>(null)
+  const first = Math.max(FIRST, past.findIndex((one) => one.cycle.id === cycle.id) + 1)
+  const { shown, more } = useFew(past, () => false, first, () => section.current)
+  // Opening another cycle replaces the whole list. If the line is still there, the next key can act.
+  const list = useNextLine((key) => wasPressedOn(key) || document.querySelector(`.cycle-past [data-key="${CSS.escape(key)}"]`) !== null)
   return (
-    <section aria-label="Finished cycles" className="cycle-part">
+    <section ref={section} aria-label="Finished cycles" className="cycle-part">
       <h3>Finished cycles</h3>
-      <ul className="cycle-past" ref={useNextLine()}>
+      <ul className="cycle-past" ref={list}>
         {shown.map(({ cycle: one, all, done }) => (
           <li key={one.id} data-actions data-key={one.id}>
             <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
