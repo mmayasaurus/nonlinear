@@ -490,10 +490,10 @@ Tests: `every_kind_has_one_list` (a new kind of thing without one fails), `the_b
 
 1. **Both are in the same places:** the menu of a tab, the menu at the head of a screen, a right-click, and `⌘K`. A tab can also be dragged out of the window. Chats as a whole can do it, with its list of conversations, and so can one conversation, a room, an issue, a page, a canvas, a view, "Waiting on you" and an agent's Browser.
 2. **One thing is in one place.** Popping out moves the tab and doesn't copy it. Words that are being written, the place on the page and Back come along. If it is opened again in the main window, the small window comes to the front, as it is with chats today.
-3. **"Move back to main window"** stands at the head of the small window. The tab returns to its old place in the row. Closing the small window closes the tab, and "Reopen closed tab" brings it back.
+3. **"Move back to main window"** stands at the head of the small window. The tab returns to its old place in the row. Closing the small window closes the tab. Words that weren't sent or saved are kept as a draft, as they are with every tab, so nothing asks first, and "Reopen closed tab" brings both back.
 4. **"Stay in front of"** has three choices in the small window's menu: **Nonlinear** (first setting), **All apps**, **Nothing**. With the first one it stays over Nonlinear's other windows and gets out of the way in other apps. It counts for this window, and the next one begins with the last choice.
 5. **Small windows leave out what doesn't fit.** Chats shows its list or the conversation, with one button between them. Under 420 pixels a conversation is its last messages and the text field. A board becomes a list. Nothing is smaller than 320 by 240.
-6. **They come back after a restart,** where they were, if that screen is still there. Otherwise they come back on the main one. "Save this layout…" keeps them too.
+6. **They come back after a restart,** where they were, if that screen is still there. Otherwise they come back on the main one. A window always comes back whole inside the visible part of its screen, also when that screen has another size or place now. "Save this layout…" keeps them too.
 7. **"Keep in view" is for one tab at a time.** A second one takes its place, and the first goes back into the row. In the smallest window, where only one fits, it becomes a button at the edge that brings it up.
 8. **What it doesn't do.** Dialogs, settings, the first start and the protected pane don't pop out. No agent opens, moves or keeps a window in front; it can only offer a link. In a web browser and on the phone there is "Keep in view" where it fits, and no small windows.
 9. **No limit of our own on how many.** What each one needs is measured in Step 1, and said there.
@@ -503,8 +503,8 @@ Tests: `every_kind_has_one_list` (a new kind of thing without one fails), `the_b
 - [ ] **Step 1. Try it on a real Mac,** with the trial form: (a) a window that stays over our own windows only. `parent` of Tauri makes a child window, and the Mac moves that along with its parent, so compare it with changing the level when Nonlinear becomes active and inactive; (b) a main window in full screen, and two Spaces; (c) a second screen that is unplugged; (d) memory and work of five small windows for an hour. Write down what was seen.
 - [ ] **Step 2. Draw it:** `PopOutChats`, `PopOutMenu`, `PopOutWaiting`, `KeepInView`, `KeepInViewSmall`.
 - [ ] **Step 3. Keep in view** in `web/src/screens/tabs`: one tab of the row can have it. `opens_beside_what_is_kept`, `a_second_one_takes_its_place`, `the_smallest_window_has_a_button_for_it`, `its_draft_stays`.
-- [ ] **Step 4. Pop out:** `OwnWindow` of Chats made general, sizes for each kind of screen in `windows.rs`. `popping_out_moves_and_never_copies`, `back_in_its_old_place`, `opening_it_again_brings_its_window_forward`, `dialogs_and_settings_stay`.
-- [ ] **Step 5. In front, and back after a restart,** as Step 1 found it works.
+- [ ] **Step 4. Pop out:** `OwnWindow` of Chats made general, sizes for each kind of screen in `windows.rs`. `popping_out_moves_and_never_copies`, `back_in_its_old_place`, `opening_it_again_brings_its_window_forward`, `dialogs_and_settings_stay`, `a_closed_one_comes_back_with_its_draft`.
+- [ ] **Step 5. In front, and back after a restart,** as Step 1 found it works. `comes_back_inside_a_screen_that_changed`, in `windows.rs` with made-up screens.
 
 ### Task 15: The menu bar's list
 
