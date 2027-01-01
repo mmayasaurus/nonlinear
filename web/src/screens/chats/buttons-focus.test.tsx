@@ -133,13 +133,13 @@ function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 
       const effectRuns: (() => void)[] = []
       const el = (
         <ManyChats
-          list={{ chats, in_trash: 0 }}
+          list={{ chats, in_trash: 0, total: chats.length }}
           models={models}
           accounts={[]}
           starting={{ isSaving: isSavingNew, refused: undefined }}
           opening={{ isSaving: false, refused: undefined }}
           onSearch={() => undefined}
-          found={{ words: '', list: { chats, in_trash: 0 } }}
+          found={{ words: '', list: { chats, in_trash: 0, total: chats.length } }}
           onSignIn={() => undefined}
           trash="#trash"
           kept={{

@@ -392,14 +392,15 @@ function All({ place }: { place: string }) {
     .filter(({ page }) => !trash.includes(page.chat.id))
     .map(({ page }) => asks.has(page.chat.id) ? { ...page.chat, has_open_ask: true } : page.chat)
     .sort((a, b) => b.used_at - a.used_at)
-  const list = { chats: rows, in_trash: trash.length }
+  const matches = search(rows, chats, found)
+  const list = { total: rows.length, chats: rows, in_trash: trash.length }
   if (screen === 'many' || screen === 'two' || screen === 'window') {
     const inPage = {
       list,
       models: asked.has('none') ? [] : models,
       accounts,
       more: isPlain ? undefined : more,
-      found: { words: found, list: { chats: search(rows, chats, found), in_trash: 0 } },
+      found: { words: found, list: { total: matches.length, chats: matches, in_trash: 0 } },
       onSearch: (words: string) => { setFound(words) },
       onSignIn: () => { say('This would open the sign-in') },
       trash: '#trash',
@@ -427,7 +428,7 @@ function All({ place }: { place: string }) {
           accounts={asked.has('none') ? [] : accounts}
           more={isPlain ? undefined : more}
           starting={starting}
-          found={{ words: found, list: { chats: search(rows, chats, found), in_trash: found === '' ? trash.length : 1 } }}
+          found={{ words: found, list: { total: matches.length, chats: matches, in_trash: found === '' ? trash.length : 1 } }}
           onSearch={(words) => {
             setNoSearch(undefined)
             // What it has found already it doesn't look for again.

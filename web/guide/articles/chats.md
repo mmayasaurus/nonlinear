@@ -1,10 +1,10 @@
 ---
 title: Chats
 chapter: Working with agents
-screens: [/chats, /chat/:chat, /crew/models]
+screens: [/chats, /chat/:chat, /crew/models, /crew/conversations]
 related: [ai-accounts, rooms, code-tab]
-words: [conversation, models, llama.cpp, Ollama, LM Studio, prompt, streaming, side by side, tabs, sidebar, quote, code]
-files: [web/src/screens/chats/live.tsx, web/src/screens/crew/own-models.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
+words: [conversation, models, bring in, keep conversations, llama.cpp, Ollama, LM Studio, prompt, streaming, side by side, tabs, sidebar, quote, code]
+files: [web/src/screens/chats/live.tsx, web/src/screens/crew/own-models.tsx, web/src/screens/chats/bring-in.tsx, web/src/screens/chats/keep.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
 gallery: [chats, chats?show=overview, chats?show=changes, chats?show=file, chats?show=tasks, chats?show=many, chats?show=empty]
 keys: [chat]
 checked: 2026-12-30 2ffbd22b4
@@ -16,6 +16,8 @@ Open `screen:/chats` from the sidebar, with `key:chats`, or through `key:command
 
 - Nonlinear asks programs to answer without tools. **Work in a project** comes later.
 - In `screen:/crew/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
+- Choose `button:Bring in conversations…` and select copies from a file or pasted text. Originals stay untouched. Choose `button:Go on from here…` in a copy to start a new draft.
+- Set a time limit in `screen:/crew/conversations`. Review how many copies would move to [Trash](guide:trash). You can include chats begun here too.
 - Pick a model on the start screen or choose `button:New chat` or `button:Every model…`. If your program doesn’t support chats, choose **Connect with an API key**. Check prices and spending limits first.
 - Use the settings beside the message box to adjust effort and instructions. Choose `button:Go on with another model…` to switch models during a chat.
 - Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Continue` or `button:Ask again`.

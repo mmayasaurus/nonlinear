@@ -21,6 +21,7 @@ import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
 import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
+import { DocsPreferences } from '../../preferences/docs.tsx'
 import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
@@ -93,7 +94,7 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' ? page : 'general'
+  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -112,6 +113,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   }
 
   if (page === 'finding') return <LiveFinding />
+  if (page === 'docs') return <DocsPreferences saving="saved" />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
   if (page === 'look') {
     return (
@@ -212,7 +214,7 @@ function MadeUpRules() {
 
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'worktrees' ? page : 'crew'
+  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'conversations' || page === 'worktrees' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
   if (page === 'rules') return <MadeUpRules />
@@ -261,6 +263,11 @@ export function MadeUpCrew({ page }: ScreenProps) {
   if (page === 'models') return <CrewScreen page="models" action={<Button data-setting="add-model" onPress={nothing}>Add a model</Button>}>
     <Settings label="On this Mac" place="models">
       <SettingsLine name="No models yet" state="Choose a model file and the program that runs it." />
+    </Settings>
+  </CrewScreen>
+  if (page === 'conversations') return <CrewScreen page="conversations">
+    <Settings label="On this Mac" place="keep-conversations">
+      <SettingsLine name="How long to keep conversations" action={<Button data-setting="keep-conversations" onPress={nothing}>For good</Button>} />
     </Settings>
   </CrewScreen>
   if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />

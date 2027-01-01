@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -26,17 +26,18 @@ import { propertiesOf } from './words.ts'
 const Pdf = lazy(() => import('../files/pdf.tsx'))
 interface Props {
   name: string
+  edited?: ReactNode
   answer: DocsRead | undefined
   hrefOf: (path: string) => string
   reveal: () => Promise<DocsRead>
   onClose: () => void
 }
 
-export function Preview({ answer, name, hrefOf, reveal, onClose }: Props) {
+export function Preview({ answer, name, edited, hrefOf, reveal, onClose }: Props) {
   if (answer === 'protected') return <Protected {...{ name, reveal, onClose }} />
   if (typeof answer !== 'object' || !('file' in answer)) return <p className="docs-waits" aria-busy="true">Opening file…</p>
   const { kind, text, media, links, size, stamp } = answer.file
-  if (kind === 'note' && text !== null) return <Note name={name.replace(/\.(md|markdown)$/i, '') || name} {...{ text, links, hrefOf }} />
+  if (kind === 'note' && text !== null) return <Note edited={edited} name={name.replace(/\.(md|markdown)$/i, '') || name} {...{ text, links, hrefOf }} />
   return (
     <section className="file-frame" aria-label={name}>
       <div className="file-frame-head"><h2><Words>{name}</Words></h2><span className="file-frame-state">Read only</span></div>
@@ -47,7 +48,7 @@ export function Preview({ answer, name, hrefOf, reveal, onClose }: Props) {
   )
 }
 
-function Note({ name, text, links, hrefOf }: Pick<Props, 'name' | 'hrefOf'> & { text: string; links: [string, string][] }) {
+function Note({ name, text, links, hrefOf, edited }: Pick<Props, 'name' | 'hrefOf' | 'edited'> & { text: string; links: [string, string][] }) {
   const day = useClock(dayAt)
   const { above, properties } = useMemo(() => propertiesOf(text, day), [text, day])
   const targets = new Map(links)
@@ -56,6 +57,7 @@ function Note({ name, text, links, hrefOf }: Pick<Props, 'name' | 'hrefOf'> & { 
       <Scroller label={name} className="docs-page-scroll">
         <div className="docs-page-inside">
           <h2 className="docs-name"><Words>{name}</Words></h2>
+          {edited}
           <Properties properties={properties} />
           <Markdown text={text.split('\n').slice(above).join('\n')} pages={(title) => {
             const path = targets.get(title)

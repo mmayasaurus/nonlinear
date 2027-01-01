@@ -96,6 +96,7 @@ export interface ChatDoes {
   onModelSettings?: (model: ModelView) => void
   /** Starts a model on this Mac after it waited for confirmation, then resumes the chat. */
   onStartModel?: (model: number) => void
+  onContinue?: () => void
 }
 
 export interface ChatProps {

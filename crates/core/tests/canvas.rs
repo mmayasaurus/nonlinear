@@ -1006,6 +1006,24 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     s.put_back(&owner_ctx(), TrashKind::Issue, &there).unwrap();
     assert!(links().is_empty() && s.canvases_of_chat(chat).unwrap().is_empty());
 
+    // A chat on this Mac has no program name.
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, folder, added_at) VALUES('model-a', '/models/a', 1)",
+    );
+    s.chat_set_model(
+        &owner_ctx(),
+        chat,
+        &nonlinear_core::ChatPlace::Mac { model: 1 },
+        "model-a",
+    )
+    .unwrap();
+    edit(id, json!({"add":[to_chat(None)]}));
+    assert_eq!(links().len(), 1);
+    edit(id, json!({"remove":[to_chat(None)]}));
+    assert!(links().is_empty());
+
     // A look and its undo can change the picture without a single drawing step.
     let project = s
         .add_project(&owner_ctx(), common::edits::new_project("Cards"))

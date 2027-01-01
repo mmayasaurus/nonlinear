@@ -188,7 +188,7 @@ impl Store {
         let hashes: Vec<_> = all.clone().map(|file| file.sha.as_str()).collect();
         let looked: Vec<_> = all.map(|file| self.checked(&file.sha)).collect();
         let save = |tx: &Tx| {
-            let row = there(tx.conn, chat)?.row;
+            let row = crate::chats::writable(tx.conn, chat)?.row;
             check_lead(tx.conn, &row)?;
             let notes = purpose == Some(nonlinear_wire::ChatPurpose::Notes);
             if notes
@@ -366,7 +366,7 @@ impl Store {
         let mut waiting = Vec::new();
         let chosen = self.write(ctx, "chat_again", &(chat, resume), |tx| {
             let sql = "SELECT model FROM chats
-                       WHERE id = ?1 AND trashed_at IS NULL AND emptied_at IS NULL";
+                       WHERE id = ?1 AND program IS NOT 'brought' AND trashed_at IS NULL AND emptied_at IS NULL";
             let model: Option<String> = tx.conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
             let Some(model) = model else {
                 return Ok(None);
@@ -579,7 +579,7 @@ impl Store {
     pub fn chat_note(&self, chat: i64, words: &str) -> Result<i64, CoreError> {
         // It is no part of the conversation, and nobody decided it.
         self.without_history(|tx| {
-            there(tx.conn, chat)?;
+            crate::chats::writable(tx.conn, chat)?;
             add_note(tx, chat, words)
         })
     }
@@ -601,7 +601,9 @@ impl Store {
         at_most_if_any(PATH, id, "A program's name for a conversation", SHORTER)?;
         // What Nonlinear notes for itself.
         self.without_history(|tx| {
-            kept(tx.conn, chat)?;
+            if matches!(kept(tx.conn, chat)?.row.place, crate::ChatPlace::Brought {}) {
+                return Err(crate::chats::read_only());
+            }
             if let Some((said, model, _)) = answer {
                 let name = crate::chats::model_name(model)?;
                 tx.conn.execute(

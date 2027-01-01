@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PARTS=(core-1 core-2 server-1 server-2 non proof rest)
-CRATES=(carrier carry-kit core linear non proof server wire)
+CRATES=(carrier carry-kit core import linear non proof server wire)
 
 list_files() {
   local dir="$1" file
@@ -39,7 +39,7 @@ part_files() {
     non)      list_files crates/non/tests ;;
     proof)    list_files crates/proof/tests ;;
     rest)
-      for dir in crates/wire/tests crates/linear/tests crates/carrier/tests crates/carry-kit/tests; do
+      for dir in crates/wire/tests crates/import/tests crates/linear/tests crates/carrier/tests crates/carry-kit/tests; do
         list_files "$dir"
       done
       ;;
@@ -144,6 +144,7 @@ case "$1" in
     cargo clippy --workspace --exclude nonlinear-app --all-targets --locked --keep-going -- -D warnings
     cargo test \
       --package nonlinear-wire \
+      --package nonlinear-import \
       --package nonlinear-linear \
       --package nonlinear-carrier \
       --package nonlinear-carry-kit \

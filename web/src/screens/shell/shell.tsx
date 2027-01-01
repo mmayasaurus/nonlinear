@@ -11,6 +11,7 @@ import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved
 import { NotSaved } from '../../not-saved.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { useWordCount, WordCountChoice } from '../docs/word-count.ts'
 import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
@@ -145,6 +146,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- The team that the sidebar shows ----
 
   const [keptTeam, keepTeam] = usePref<string>(prefs.team, '')
+  const wordCount = useWordCount()
   const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
@@ -534,7 +536,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   const tools = (
-    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen ?? usual }}>
+    <div ref={windowTools} className="window-tools" role="region" aria-label="Window" style={{ width: chosen ?? usual }}>
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
       {canToggle && (
@@ -611,6 +613,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   return (
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LeadPanel value={lead.controls}>
+    <WordCountChoice value={wordCount}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent} onGo={go.to}>
       <Around value={around}><ActionHost>
         <div className="window">
@@ -721,6 +724,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         <NotSaved />
       </Toasts>
     </LinksProvider>
+    </WordCountChoice>
     </LeadPanel>
     </SendWithContext>
   )
@@ -825,6 +829,21 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
       {now && called !== id && issue?.id === called && <Elsewhere address={now(called)} />}
     </>
   )
+}
+
+// A dialog can have its own Back button. Readers that don't recognize inert
+// mustn't find the window's navigation behind it.
+function windowTools(tools: HTMLDivElement | null) {
+  const frame = tools?.closest<HTMLElement>('.window')
+  if (!tools || !frame) return
+  const sync = () => {
+    if (frame.inert) tools.setAttribute('aria-hidden', 'true')
+    else tools.removeAttribute('aria-hidden')
+  }
+  sync()
+  const observer = new MutationObserver(sync)
+  observer.observe(frame, { attributeFilter: ['inert'] })
+  return () => { observer.disconnect() }
 }
 
 function Arrow({ back = false, available, onPress }: { back?: boolean; available: boolean; onPress: () => void }) {

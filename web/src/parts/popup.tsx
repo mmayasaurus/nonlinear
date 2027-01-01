@@ -120,7 +120,7 @@ export function Popup({
 /** The height of a window while something in it is pressed. A press can change what is in it,
     such as which lines there are. Near the edge of the screen it would move then, and the
     press would end on something else. So its height changes only when the press is over. */
-function useHeld() {
+export function useHeld() {
   const [height, setHeight] = useState<number>()
   useEffect(() => {
     if (height === undefined) return

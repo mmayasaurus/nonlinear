@@ -129,7 +129,8 @@ export interface CanvasProps {
   onSaveFile: (sha: string, name: string) => Promise<string | null>
   /** Where this can be sent besides the agents, by what was typed last in `onFindPlace`. */
   places: readonly Destination[]
-  onFindPlace: (typed: string) => void
+  chatFoot?: ReactNode
+  onFindPlace: (typed: string, open: boolean) => void
   /** Where it is linked. */
   links: readonly LinkRow[]
   onTakeOff: (link: CanvasLink) => Promise<unknown>
@@ -1860,13 +1861,14 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           seen={sync.seen}
           look={props.look}
           places={[...agents, ...props.places]}
-          onFind={(typed) => { setFindPlace(typed); props.onFindPlace(typed) }}
+          chatFoot={props.chatFoot}
+          onFind={(typed, open) => { setFindPlace(typed); props.onFindPlace(typed, open) }}
           drafting={drafting}
           onSent={(to, { isLinked }) => { toast({ text: isLinked ? `Linked to ${to.name}.` : `Sent to ${to.name}.` }) }}
           onClose={() => {
             setTaking(null)
             setFindPlace('')
-            props.onFindPlace('')
+            props.onFindPlace('', false)
           }}
           returnTo={backToMore}
           off={readOnly ?? off}

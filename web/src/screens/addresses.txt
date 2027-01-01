@@ -5,6 +5,7 @@
 /chats
 /crew
 /crew/accounts
+/crew/conversations
 /crew/crew
 /crew/folders
 /crew/hooks
@@ -28,6 +29,7 @@
 /new
 /preferences
 /preferences/backups
+/preferences/docs
 /preferences/finding
 /preferences/general
 /preferences/look
