@@ -677,6 +677,10 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
         }
         PartTo::Style { property, value } => {
             let valid = match property.as_str() {
+                "font-family" => value
+                    .strip_prefix("var(--font-")
+                    .and_then(|rest| rest.strip_suffix(')'))
+                    .is_some_and(super::look::is_a_name),
                 "font-weight" => value.parse::<u16>().is_ok_and(|n| (1..=1000).contains(&n)),
                 "border" => matches!(&**value, "none" | "1px solid" | "2px solid" | "1px dashed"),
                 "padding" | "gap" | "margin" | "font-size" | "border-radius" | "width"
@@ -1330,7 +1334,11 @@ mod tests {
 
     #[test]
     fn an_important_font_cannot_silently_override_an_edit() {
-        for (property, value) in [("font-size", "20px"), ("font-weight", "700")] {
+        for (property, value) in [
+            ("font-size", "20px"),
+            ("font-weight", "700"),
+            ("font-family", "var(--font-text)"),
+        ] {
             let to = PartTo::Style {
                 property: property.into(),
                 value: value.into(),
