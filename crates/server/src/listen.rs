@@ -2,11 +2,12 @@
 //! stay open without a word. Every one costs an open file, and the database needs
 //! some too.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr};
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -18,11 +19,16 @@ use nonlinear_core::CoreError;
 use rustix::net::{RecvFlags, recv};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep, sleep, timeout};
+
+use crate::auth::Caller;
 
 /// A Mac lets a program have 256 files open unless told otherwise.
 const CONNECTIONS: usize = 100;
+/// Whoever has more than that gives up a silent one before any window does. An agent alone may
+/// well have as many.
+const MANY: usize = 60;
 /// How long a connection on which something happens has to show a good key before
 /// it can be told to make way for another. Of many calls that begin at once, the
 /// first ones would otherwise go while theirs are still being read. Only the time
@@ -105,6 +111,46 @@ impl Open {
     fn all(&self) -> MutexGuard<'_, BTreeMap<u64, Link>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Makes room for one more, if anybody can go. Without `waited` a connection that nobody
+    /// uses may not have been silent for long enough yet. So no agent gives one up until then.
+    fn make_room(&self, waited: bool) {
+        let open = self.all();
+        let _ = open.values().any(Link::makes_way)
+            || (waited && gives_one_up(&open, MANY))
+            || open.values().any(Link::is_spare)
+            || (waited && gives_one_up(&open, 0));
+    }
+}
+
+/// Of those who hold more than so many, windows aside, whoever holds the most gives up the one
+/// that has been silent the longest. Says whether there was one.
+fn gives_one_up(open: &BTreeMap<u64, Link>, more_than: usize) -> bool {
+    let mut held: Vec<(Caller, usize)> = Vec::new();
+    let mut silent = Vec::new();
+    for link in open.values() {
+        let facts = link.facts();
+        let Some(who) = facts.who.filter(|who| !who.is_a_window()) else {
+            continue;
+        };
+        match held.iter_mut().find(|(one, _)| *one == who) {
+            Some((_, many)) => *many += 1,
+            None => held.push((who, 1)),
+        }
+        if facts.can_go(false) {
+            silent.push((who, facts.moved, link));
+        }
+    }
+    let many = |who| {
+        let found = held.iter().find(|(one, _)| *one == who);
+        found.map_or(0, |(_, many)| *many)
+    };
+    silent
+        .into_iter()
+        .map(|(who, moved, link)| (many(who), Reverse(moved), link))
+        .filter(|(many, ..)| *many > more_than)
+        .max_by_key(|(many, moved, _)| (*many, *moved))
+        .is_some_and(|(.., link)| link.goes_if(|_| true))
 }
 
 impl Few {
@@ -120,19 +166,18 @@ impl Few {
 
     /// Waits for room for one more. Meanwhile whoever has said nothing with a
     /// good key yet makes way, the longest here first. A web page can open
-    /// connections too, and would keep the agents out. Then come the spare ones of
-    /// our own windows: each window keeps some open, and many windows would keep
-    /// the agents out too. If all the others are known, it takes until one of
-    /// those ends.
+    /// connections too, and would keep the agents out. Then comes an agent that holds more
+    /// than its share. Then come the spare ones of our own windows: each window keeps some
+    /// open, and many windows would keep the agents out too. At last comes whoever else
+    /// holds the most. If something happens on all of them, it takes until one is silent
+    /// or ends.
     async fn room(&self) -> Option<OwnedSemaphorePermit> {
+        let since = Instant::now();
         loop {
             if let Ok(room) = Arc::clone(&self.room).try_acquire_owned() {
                 return Some(room);
             }
-            {
-                let open = self.open.all();
-                let _ = open.values().any(Link::makes_way) || open.values().any(Link::is_spare);
-            }
+            self.open.make_room(since.elapsed() > SILENT);
             let room = Arc::clone(&self.room).acquire_owned();
             if let Ok(room) = timeout(AGAIN, room).await {
                 return room.ok();
@@ -199,6 +244,8 @@ struct Shared {
     facts: Mutex<Facts>,
     /// Wakes whatever drives the connection.
     driver: AtomicWaker,
+    /// Told when nobody waits for an answer any more.
+    gone: Notify,
 }
 
 struct Facts {
@@ -211,10 +258,8 @@ struct Facts {
     /// still while the server works on what was said, and is then later by as long as that took,
     /// as `came` is.
     waited: Instant,
-    /// It has brought a request with a good key.
-    known: bool,
-    /// That was the window's.
-    window: bool,
+    /// Whose good key its last request with a key had, if that was a good one.
+    who: Option<Caller>,
     /// How many answers it has had without a good key.
     strange: u32,
     /// It was told to make way for another one.
@@ -229,6 +274,8 @@ struct Facts {
     takes_its_time: bool,
     /// The server stops, and that one is over.
     over: bool,
+    /// Its wait had to end for a newer one of the same agent.
+    waited_enough: bool,
 }
 
 impl Default for Facts {
@@ -238,14 +285,14 @@ impl Default for Facts {
             came: now,
             moved: now,
             waited: now,
-            known: false,
-            window: false,
+            who: None,
             strange: 0,
             told: false,
             answering: None,
             working: None,
             takes_its_time: false,
             over: false,
+            waited_enough: false,
         }
     }
 }
@@ -258,11 +305,7 @@ impl Facts {
         let waited = self.waited.saturating_duration_since(self.came);
         let is_young = waited < YOUNG && self.strange <= STRANGE;
         let spared = self.working.is_some() || (busy && is_young);
-        if self.known {
-            self.window && !busy
-        } else {
-            !spared
-        }
+        if self.who.is_some() { !busy } else { !spared }
     }
 }
 
@@ -275,20 +318,35 @@ impl Link {
         self.0.facts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Notes that whoever is at the other end has a good key.
-    pub(crate) fn has_good_key(&self) {
-        self.facts().known = true;
-    }
-
-    /// Notes that it is one of our own windows.
-    pub(crate) fn is_a_window(&self) {
-        self.facts().window = true;
+    /// Notes whose good key a request had, or that its key was refused. Then nobody knows
+    /// any more who is at the other end.
+    pub(crate) fn is_from(&self, who: Option<Caller>) {
+        self.facts().who = who;
     }
 
     /// Notes that the request that is being answered may take for ever. Whoever asked
     /// still has to take what comes.
     pub(crate) fn takes_its_time(&self) {
         self.facts().takes_its_time = true;
+    }
+
+    /// Waits until nobody waits for the answer any more: the other end has hung up.
+    pub(crate) async fn has_gone(&self) {
+        let mut gone = pin!(self.0.gone.notified());
+        gone.as_mut().enable();
+        if self.facts().working.is_some() {
+            gone.await;
+        }
+    }
+
+    /// Notes that the answer that is on its way is the last one here. Whoever waits again
+    /// comes in again, behind those who wait for room.
+    pub(crate) fn waits_no_longer(&self) {
+        self.facts().waited_enough = true;
+    }
+
+    pub(crate) fn has_waited_enough(&self) -> bool {
+        self.facts().waited_enough
     }
 
     /// Ends the connection if its last answer waits for somebody to take it. Otherwise
@@ -315,12 +373,12 @@ impl Link {
     /// Tells the connection to go if it can and has shown no good key, and says whether
     /// it was told.
     fn makes_way(&self) -> bool {
-        self.goes_if(|facts| !facts.known)
+        self.goes_if(|facts| facts.who.is_none())
     }
 
     /// The same for one that a window keeps open and doesn't use.
     fn is_spare(&self) -> bool {
-        self.goes_if(|facts| facts.window)
+        self.goes_if(|facts| facts.who.is_some_and(Caller::is_a_window))
     }
 
     fn goes_if(&self, right: impl Fn(&Facts) -> bool) -> bool {
@@ -359,7 +417,7 @@ pub(crate) struct Working(Link);
 impl Drop for Working {
     fn drop(&mut self) {
         let mut facts = self.0.facts();
-        if !facts.known {
+        if facts.who.is_none() {
             facts.strange = facts.strange.saturating_add(1);
         }
         if let Some(since) = facts.working.take() {
@@ -368,6 +426,8 @@ impl Drop for Working {
             facts.came += took;
             facts.waited += took;
         }
+        drop(facts);
+        self.0.0.gone.notify_waiters();
     }
 }
 
