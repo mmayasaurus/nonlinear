@@ -78,6 +78,10 @@ pub struct WindowTab {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct WindowTabs {
+    // Page load and save number within that load. Older files have neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub revision: Option<(u32, u32)>,
     pub active: u32,
     pub tabs: Vec<WindowTab>,
 }

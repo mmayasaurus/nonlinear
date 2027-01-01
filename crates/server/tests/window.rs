@@ -2094,6 +2094,16 @@ fn each_window_keeps_its_tabs_outside_the_database() {
         s.asks(&tabs(1)).ok()["layout"],
         layout("/team/TST/issues?view=board")
     );
+    let mut newer = keep(0, "/crew/hooks");
+    newer["keep_tabs"]["layout"]["revision"] = json!([2, 1]);
+    s.asks(&newer).ok();
+    let mut late = keep(0, "/preferences");
+    late["keep_tabs"]["layout"]["revision"] = json!([1, 4]);
+    s.asks(&late).ok();
+    assert_eq!(
+        s.asks(&tabs(0)).ok()["layout"],
+        newer["keep_tabs"]["layout"]
+    );
     fs::write(s.store.dir().join("tabs.json"), "broken {").unwrap();
     assert_eq!(
         s.asks(&tabs(0)).ok(),

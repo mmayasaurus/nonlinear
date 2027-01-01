@@ -73,6 +73,12 @@ impl Tabs {
                     "These tabs couldn’t be saved. Check their addresses.",
                 ));
             }
+            // A save can finish after a reload has already saved the next page.
+            if let Some(last) = all.get(&window).and_then(|row| row.revision)
+                && layout.revision <= Some(last)
+            {
+                return Ok(());
+            }
             all.insert(window, layout);
         } else if all.remove(&window).is_none() {
             return Ok(());

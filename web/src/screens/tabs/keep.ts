@@ -2,7 +2,7 @@ import { toast } from '../../parts/toast.tsx'
 import type { Store } from '../../store/store.ts'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
 import { canKeepAddress, normalizeAddress } from '../command/lately.ts'
-import { saved, type Row } from './history.ts'
+import { saved, type Revision, type Row } from './history.ts'
 
 /** Write one whole row at a time. While the disk is busy only the newest one matters.
     Quit asks the store, so it waits for the last write too. */
@@ -24,8 +24,8 @@ export function writer(store: Store, id: number) {
       else beside.is(undefined)
     })
   }
-  return (row: Row) => {
-    waiting = saved(row)
+  return (row: Row, revision: Revision) => {
+    waiting = { ...saved(row), revision }
     for (const tab of waiting.tabs) {
       tab.entries = tab.entries.map((href) => {
         const clean = normalizeAddress(href)

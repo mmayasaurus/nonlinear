@@ -213,7 +213,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (isSettings && !isOver && beforeSettings !== undefined) keepInEntry(BEFORE_SETTINGS, beforeSettings)
   }, [isSettings, isOver, beforeSettings, address.entry])
   const leaveSettings = () => {
-    const move = settingsTarget(tab ? beforeThisTab() : beforeSettings, address.step, home)
+    const move = settingsTarget(beforeSettings, address.step, home, tab?.entries)
     if (!move) return
     if (move.kind === 'by') go.by(move.steps)
     else go.to(move.address)

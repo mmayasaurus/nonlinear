@@ -4,6 +4,16 @@ import type { WindowTabs } from '../../wire/WindowTabs.ts'
 
 export const MOST = 100
 
+export type Revision = NonNullable<WindowTabs['revision']>
+export interface Resume {
+  tab: WindowTab
+  revision: Revision
+}
+
+export function later([page, save]: Revision, [other, last]: Revision) {
+  return page > other || (page === other && save > last)
+}
+
 // Entry keys are for this run alone. Two visits to the same address have different places.
 export interface Tab extends WindowTab {
   keys: string[]
@@ -18,8 +28,18 @@ export interface Row {
 export type Step = { open: string } | { select: number } | { close: number } | { others: number } | 'reopen'
   | { pin: number } | { move: number; to: number } | { push: string } | { replace: string } | { by: number }
 
-export function begin(href: string, kept?: WindowTabs | null): Row {
-  const { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
+export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): Row {
+  let { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
+  // A reload can beat the write behind the one still on its way. Only this tab
+  // belongs to the browser entry. Keep the other tabs from the server.
+  if (resume && !(kept?.revision && later(kept.revision, resume.revision))) {
+    const { tab } = resume
+    const here = { ...tab, entries: tab.entries.with(tab.at, href) }
+    const index = tabs.findIndex(({ id }) => id === tab.id)
+    tabs = !kept ? [here] : index < 0 ? [...tabs, here] : tabs.with(index, here)
+    tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned))
+    active = tab.id
+  }
   return {
     active, closed: [], next: tabs.reduce((n, { id }) => Math.max(n, id + 1), 1),
     tabs: tabs.map((tab) => {
@@ -93,4 +113,41 @@ export function change(row: Row, step: Step): Row {
     changed = { ...tab, at: end - start, entries: [...tab.entries.slice(start, end), step.push], keys: [...tab.keys.slice(start, end), key] }
   }
   return { ...row, next: next + 1, tabs: tabs.with(tabs.indexOf(tab), changed) }
+}
+
+/** Browser entries can belong to different tabs. Use history.go only when its
+    destination is the very same visit as in this tab. */
+export function mirror(physical: number) {
+  const positions = new Map<number, string>()
+  let moving: string | undefined
+  return {
+    show(tab: Tab, push: boolean) {
+      if (push) {
+        physical++
+        for (const index of positions.keys()) if (index >= physical || index < physical - MOST) positions.delete(index)
+      }
+      positions.set(physical, entryOfTab(tab))
+      return physical
+    },
+    go(tab: Tab, by: number) {
+      const key = tab.keys[tab.at + by]
+      if (!key || positions.get(physical + by) !== key) return false
+      moving = entryOfTab(tab)
+      return true
+    },
+    pop(row: Row, index: number | string) {
+      if (typeof index === 'string') {
+        // A page the browser added on its own has no step number.
+        physical++
+        moving = undefined
+        return change(row, { push: index })
+      }
+      const by = index - physical
+      // A new visit, even in the same tab, can beat the answer to Back.
+      const same = moving === undefined || moving === entryOfTab(current(row))
+      moving = undefined
+      physical = index
+      return same ? change(row, { by }) : row
+    },
+  }
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { begin, change, current, saved } from './history.ts'
+import { addressOfTab, begin, change, current, saved, type Resume } from './history.ts'
 
 test('every address can have its own history and the last twenty closed tabs come back in order', () => {
   const addresses = readFileSync(new URL('../addresses.txt', import.meta.url), 'utf8').trim().split('\n')
@@ -32,4 +32,17 @@ test('every address can have its own history and the last twenty closed tabs com
   for (let i = 1; i <= 100; i++) row = change(row, { push: `/issue/TST-${String(i)}` })
   expect(current(row).entries).toHaveLength(100)
   expect(current(row).at).toBe(99)
+})
+
+test('a reload keeps the active tab ahead of a slow save without replacing a newer layout', () => {
+  const board = '/team/TST/issues?view=board'
+  const old = change(begin('/inbox'), { open: board })
+  let row = old
+  for (const push of ['/preferences', '/preferences/look', '/crew/hooks']) row = change(row, { push })
+  const entry: Resume = { tab: current(row), revision: [1, 4] }
+  const loaded = begin('/crew/hooks', { ...saved(old), revision: [1, 1] }, entry)
+  expect(saved(loaded)).toEqual(saved(row))
+  expect(addressOfTab(current(change(loaded, { by: -3 })))).toBe(board)
+  const newer = change(row, { push: '/waiting' })
+  expect(saved(begin('/crew/hooks', { ...saved(newer), revision: [2, 1] }, entry))).toEqual(saved(newer))
 })

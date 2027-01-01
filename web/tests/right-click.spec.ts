@@ -32,11 +32,11 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
   const command = page.getByRole('dialog', { name: 'Command menu' })
   await expect(command).toBeVisible()
   const offered = command.getByRole('menuitem')
+  const firstCommand = kind === 'issue' ? 'Change status' : first
+  await expect(offered.first()).toContainText(firstCommand)
   if (kind === 'issue') {
-    await expect(offered.first()).toContainText('Change status')
     await expect(command.getByRole('menuitem', { name: 'Flag issue' })).toBeVisible()
   } else {
-    await expect(offered.first()).toContainText(first)
     for (const [i, line] of (lines ?? []).entries()) {
       await expect(offered.nth(i).locator('.pop-words')).toHaveText(line)
     }
@@ -44,6 +44,7 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
   await command.getByRole('searchbox').fill('Waiting on you')
   await expect(command.getByRole('menuitem', { name: /Waiting on you/ }).first()).toBeVisible()
   await command.getByRole('searchbox').clear()
+  await expect(offered.first()).toContainText(firstCommand)
   await page.keyboard.press('Escape')
   await expect(command).toHaveCount(0)
 }
