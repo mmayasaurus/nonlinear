@@ -429,7 +429,12 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Set the new chat reminder (80% at first). Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | not built | Preferences | “Refresh context automatically” keeps the same chat. Use a percent or tokens, immediately or after a chosen number of shortenings. Token use shares this setting. |
+| `ChatFreshSoon` | Refreshes context after this answer | not built | `/chats` | “Not now” skips this time. |
+| `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | not built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |
+| `ChatHandoff` | Edit the handoff beside the chat | not built | `/chats` | The owner’s exact words, the agent’s account and what Nonlinear added. Corrections go with the next message. |
+| `ChatFreshFailed` | Context wasn’t refreshed | not built | `/chats` | One line. The chat continues as before. |
 | `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this chat | not built | `/chats` | Six are on. Only Notion shows “Changed for this chat” and Reset. Sentry needs a new sign-in. |
 | `ChatToolsMore`, `ChatToolsMany` | A longer list, collapsed and expanded | not built | `/chats` | Scroll through all 18 tools by keyboard to reach “Show fewer”. The next message waits for the restart. |
 | `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in this chat | not built | `/chats` | Only the owner can open the permissions panel. The remaining time stays visible. |
@@ -675,6 +680,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
 | `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
 | `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
+| `OpinionsAsk`, `OpinionsIdea` | Ask for opinions on an issue or an idea from ⌘K | not built | Issue, Docs, Chats, Rooms, Canvas, command menu | Shared picker and reading choices. A new idea goes to Triage on sending. |
+| `OpinionsWait` | 2 of 3 are back | not built | Issue | The answers stay private until the round ends. |
+| `OpinionsBack`, `OpinionsBackDark`, `OpinionsBackSmall` | Read the summary and individual opinions | not built | Issue | The faces point to the answers. The dissenting opinion comes first. |
+| `OpinionsBuild` | Build it this way | not built | Issue | Preview the plan and two sub-issues before saving. |
 | `CycleNext`, `CycleNextSmall` | Next cycle planning, capacity bar, dates, begin button | built | next.tsx, planning.tsx | Live in Cycles |
 | `CycleDays` | Confirm changed dates | begun | cycles/screen.tsx | Preview the neighboring cycles. The following cycle keeps its end date. |
 | `CycleOver` | Finished cycle: moved-on, done, canceled, past list | built | over.tsx, planning.tsx | Live in Cycles |

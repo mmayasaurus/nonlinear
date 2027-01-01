@@ -201,6 +201,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9a/11 | A project's page shows its steps, its course and its updates | |
 | 9a/12 | Make issues that come back | |
 | 9a/14 | Recurring issues and votes in the window | |
+| 9a/14b | Ask agents for opinions on an idea and compare their reasons | 9a/13, 9a/14, 6d/54a, 12/15d |
 | 9a/15 | Cycles: what the team works on in these weeks | |
 | 9a/16 | Initiatives: several projects with one aim | |
 | 9a/17 | Cycles and the roadmap in the window, and a file for your calendar | |
@@ -345,6 +346,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9i/7 | How full a chat is | 12/3, 12/6, 9h/17 |
 | 9i/6d | Choose which agents a limit covers | 6d/54a, 6/15 |
 | 9i/7b | See what uses tokens and change the settings that matter most | 9i/7 |
+| 9i/7c | Refresh context automatically in the same chat at a chosen limit | 9i/7, 9i/7b, 12/7b, 12/15c, 12/15d, watching/9 |
 | 9i/8 | | 12/6, 7/12, 8/8 |
 | 9i/11 | | 12/12, 8/6, 9h/12 |
 | 9i/12 | | 12/12, watching/8, 9h/24 |
@@ -3088,6 +3090,17 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The pages show real issues and votes, and none that are made up.
 - Done: All other tests that the plan names for this task pass, too.
 
+### 9a/14b
+
+- For: The owner can hear independent advice on an idea and choose how to proceed.
+- Done: An issue, Docs page, chat or room message and the command menu open the same window. A new idea goes to Triage when sent.
+- Done: The usual picker offers three agents from different AIs, a team or everyone. The owner sees how many will read the project and can change what they read, the deadline and the optional single exchange.
+- Done: Agents can only read. Until the round closes only progress is visible, even if an exchange was requested.
+- Done: Each opinion gives a recommendation, reasons, steps, size, biggest risk and linked sources or says nothing was read.
+- Done: Agreement, differences and up to three decisions link to the agents behind them. The dissenting opinion comes first and the count decides nothing.
+- Done: The owner can ask again with a change, defer, decline or preview a plan from an opinion or their own words. Only confirmation saves the description, “Done means” and sub-issues. No work starts from an opinion.
+- Done: All four tests named in the plan pass.
+
 ### 9a/15
 
 - For: A team that likes to work in fixed weeks can do so, and the others see nothing of it.
@@ -5290,10 +5303,10 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner sees when a chat is about to forget its beginning, and what a long one costs.
 - Done: Preferences > Chats sets the reminder at 80% by default. Saved turn and run totals match the program. Parts include only attributable input, reported output and a remainder. A helper or review counts exactly once.
 - Done: It is written down what each AI program says about how full a conversation is, and where it says nothing the page says "Not known".
-- Done: A small mark beside the text field says how full the chat is in words. The initial setting suggests a new chat at 80% context used.
+- Done: A small mark beside the text field says how full the chat is in words. The default reminder says “This chat is 80% full” with “Refresh context” beside it.
 - Done: A press on it shows what fills it, with what Nonlinear itself added as a line of its own.
 - Done: When the program has shortened the chat, a line in it says so.
-- Done: "Go on fresh with a summary" begins a new chat with a summary whose lines each name a message.
+- Done: “Refresh context now” continues in the same chat with a handoff whose lines each name a message.
 - Done: Before a message goes into a long chat that was quiet for long, it says what reading it again uses.
 - Done: If another model answers than the one that was picked, the answer says so.
 - Done: All other tests that the plan names for this task pass, too.
@@ -5306,11 +5319,23 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Token use follows By AI or, with one AI, Permissions. It explains tokens, says "about" for parts, "Counted since …" on day one and "Not known" for gaps. Seven days of bars, counts and shares run largest first, with Thinking and answers for Effort.
 - Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
 - Done: The eight controls share values with their original pages and show approximate use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
-- Done: The reminder is the same one as in Chats. Only supported settings appear or change at each scope. Reviews appear only for all chats, a team or a project. Reset clears just this override. Undo restores the previous choice or absence there. "Apply to all…" previews the changes.
-- Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the new chat threshold, room context and initial tool descriptions. Use less lowers effort one step. Balanced restores defaults. A manual change shows Custom.
+- Done: “When a conversation gets long” is the same setting as in Chats. Only supported settings appear or change at each scope. Reviews appear only for all chats, a team or a project. Reset clears just this override. Undo restores the previous choice or absence there. "Apply to all…" previews the changes.
+- Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the long conversation reminder, room context and initial tool descriptions. Use less lowers effort one step. Balanced restores defaults. A manual change shows Custom.
 - Done: The preview lists every old and new value, five changes from Balanced to Use less. Cancel changes nothing and Undo restores everything, including overrides. Permissions, memory, rule files and models stay untouched.
 - Done: At most three suggestions use only this Mac’s numbers and can be dismissed permanently. No model suggestions, automatic changes, scores or savings forecasts. A limit offers Use less once. Formatting, full answers and access to omitted text are preserved.
 - Done: The same ten jobs run in the original program and through Nonlinear with Use less and Best results. Each run records tokens, completion and tries for comparison with the original runs.
+
+### 9i/7c
+
+- For: The owner can keep working in one chat when the conversation gets long.
+- Done: Chats and Token use share one setting for all chats, an AI, a project or a chat. It starts at “Remind me” at 80% full. “Refresh context automatically” and “Do nothing” are available where supported.
+- Done: The automatic choice says “You stay in the same chat. The agent continues from a handoff.” The i beside “handoff” explains it.
+- Done: The owner can enter a percentage or tokens, choose the first crossing or one after N shortenings and ask to see the handoff first. Missing readings are never guessed.
+- Done: A refresh can be skipped and waits for the answer, commands and questions to finish. A crossing triggers at most one handoff.
+- Done: The same agent quotes the owner exactly and records the aim, decisions, progress, failed attempts and next step. Nonlinear adds the working details and last messages separately. A failed or incomplete handoff leaves the chat as it was and says so once.
+- Done: The new session keeps the chat, tab, model, drafts, files, canvas selection, claims, permissions and expiry. Earlier messages remain searchable and readable by the agent.
+- Done: The handoff opens beside the chat. Edits travel with the next message. Resuming the old conversation when available keeps the newer part in a separate chat.
+- Done: All six tests named in the plan pass.
 
 ### 9i/8
 
