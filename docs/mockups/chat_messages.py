@@ -1,4 +1,5 @@
 """At a message and around the text field. Stages 12 and 14, December 18, 2026."""
+from agent_choices import choice as agent_choice
 import re
 
 import chats
@@ -351,12 +352,7 @@ def settings_group(heading, names):
 def ChatAroundSet():
     from agents_may import value
     p = Page()
-    you, rows = settings_list.PREF_GROUPS[0]
-    groups = [(you, rows + [("chats", "Chats", "ChatAroundSet.dc.html")]), *settings_list.PREF_GROUPS[1:]]
-    cross = ("crew", "Crew and accounts", "CrewList.dc.html")
-    side = swap(settings_list.settings_side(p, "prefs", "chats"),
-                settings_list._group_list_html(p, settings_list.PREF_GROUPS, "chats", cross),
-                settings_list._group_list_html(p, groups, "chats", cross))
+    side = settings_list.settings_side(p, "prefs", "chats")
     preview = field(p, work_line(), suggestions(p) + running(p, True))
     body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px">'
             f'<strong>When to suggest a new chat</strong>{value(p, "Suggest a new chat at", "80% context used")}</div>'
@@ -413,6 +409,7 @@ def ChatGoAhead(mode="Light", duration="1 hour"):
     small = duration == "Custom…"
     scopes = ("This chat", "All chats")
     scope = rad(p, "Chats", scopes[1] if all_chats else scopes[0], *scopes)
+    if all_chats: scope += agent_choice(p)
     label = "What your agents can do" if all_chats else "What Merino can do"
     choices = radios(label, "Go ahead", MAY, heading=False)
     how_long = rad(p, "Duration", duration, "1 hour", "Custom…", "Always")

@@ -1,4 +1,5 @@
 """Preferences > Token use, December 18, 2026. Set tokens31."""
+from agent_choices import choice as agent_choice
 import chat_messages as chat
 from at_api_prices import RATES, units, price_tip
 import settings_list
@@ -25,15 +26,8 @@ CHANGES = [
 
 
 def preferences(p, small):
-    you, rows = settings_list.PREF_GROUPS[0]
-    groups = [(you, [*rows, ("permissions", "Permissions", "AgentsMay.dc.html"),
-                     ("chats", "Chats", "ChatAroundSet.dc.html"), ("ai", "By AI", "AgentsMay.dc.html#by-ai"),
-                     ("tokens", "Token use", "TokenUse.dc.html")]), *settings_list.PREF_GROUPS[1:]]
-    cross = ("crew", "Crew and accounts", "CrewList.dc.html")
-    side = swap(settings_list.settings_side(p, "prefs", "tokens", small),
-                settings_list._group_list_html(p, settings_list.PREF_GROUPS, "tokens", cross, small),
-                settings_list._group_list_html(p, groups, "tokens", cross, small))
-    return swap(side, "overflow: hidden; padding-bottom: 6px", "overflow: auto; padding-bottom: 6px")
+    side = settings_list.settings_side(p, "prefs", "tokens", small)
+    return side
 
 
 def breakdown(p, custom, small, prices):
@@ -148,7 +142,7 @@ def confirm():
 
 def TokenUse(small=False, mode="Light", custom=False, less=False, prices=False):
     p = Page()
-    scope = value(p, "Show token use for", "Claims and status" if custom else "All chats")
+    scope = agent_choice(p, "Claims and status" if custom else "All agents")
     apply = "" if custom else f'<button aria-haspopup="dialog" aria-expanded="false" style="{SEC}">Apply to all…</button>'
     choices = rad(p, "Token use", "" if custom else "Balanced", *PRESETS)
     if custom:

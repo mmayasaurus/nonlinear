@@ -5,6 +5,7 @@ several accounts: signing in for you, signed-out states and news, account choice
 between accounts before and after, limited account, nine accounts of six companies,
 optional quiet hours under More options, changed in another window, six programs in hooks,
 grouped Runs on, and Usage when a program doesn't tell)."""
+from agent_choices import choice as agent_choice
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -948,7 +949,7 @@ def QuietHours(mode="Light"):
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 9px">'
         f'{time_btn("Quiet hours from", "11:00 PM")}'
         f'<span style="{MUT}">to</span>{time_btn("Quiet hours to", "7:00 AM")}'
-        f'<span style="{SMALL}; {MUT}">on this Mac</span>'
+        f'<span style="{SMALL}; {MUT}">on this Mac</span>{agent_choice(p)}'
         f'</div>'
     )
     def pick_acct(name):

@@ -1,4 +1,5 @@
 """Reviews before pull requests and sharing a page with agents. December 18, 2026."""
+from agent_choices import choice as agent_choice
 import chat_messages as chat
 import docs_pages as docs
 import held_together as share
@@ -92,8 +93,7 @@ def reviewer_picker(p):
     models = "".join(option(name, openrouter.formatModelPrice(price) + ("" if tools else " · Reads only"), highlighted=name == SECOND)
                      for name, _, _, tools, _, price, *_ in openrouter.MODELS)
     more = f'<li><button aria-expanded="false" style="{LINK}; margin: 5px 12px 8px; {SMALL}">Show {openrouter.ALL - len(openrouter.MODELS)} more</button></li>'
-    agents = "".join(option(name, "ChatGPT" if account == CODEX else account, p.av(name, 21))
-                     for account in (ONE, TWO, CODEX) for name in on(account))
+    agents = f'<li style="padding: 6px 12px">{agent_choice(p, "Whoever is free", work=True)}</li>'
     choices = (accounts + group("OpenRouter", models + more, LEFT) +
                group("On this Mac", option(LOCAL, "Free · Reads only", p.ic("mac", 17, MUT))) +
                group("Your agents", agents))
@@ -159,7 +159,7 @@ def PageShareAgents(small=False, decisions=False):
         ("Can read", "All agents in Claims and status can read this page."),
         ("Can suggest", "Agents in this project can suggest changes for you to review."),
         ("Can write", "All agents in Claims and status can read and edit this page."),
-        ("Only some…", "Only the agents and AIs you choose can see this page."),
+        ("Only some…", "Only the agents and groups you choose can see this page."),
     ]
 
     def option(i, name, note):
@@ -182,11 +182,10 @@ def PageShareAgents(small=False, decisions=False):
               "".join(option(i, *c) for i, c in enumerate(choices)) +
               f'</ul><ul aria-label="Selected agents" style="{UL}; margin: 6px 0">'
               f'{picked("Merino", "Can write" if decisions else "Can read")}{picked("Shetland", "Can suggest")}</ul>'
-              f'<button aria-haspopup="dialog" aria-expanded="false" style="{LINK}; {SMALL}">Add agent or AI…</button></section>')
+              f'{agent_choice(p, "Merino and Shetland")}</section>')
     send = (f'<section aria-label="Send to…" style="border-top: 1px solid var(--line); padding-top: 12px">'
             f'<div style="display: flex; align-items: center; gap: 12px"><h3 style="margin: 0; font-size: 15px">Send to…</h3>'
-            f'<button aria-label="Choose an agent, chat or room. Merino selected" aria-haspopup="listbox" aria-expanded="false" '
-            f'style="{SEC}; padding: 0 9px; height: 29px">{p.av("Merino", 20)}Merino{DOWN(p, 12)}</button></div>'
+            f'{agent_choice(p, "Merino")}<button style="{LINK}">Chat or room…</button></div>'
             f'<div style="display: flex; gap: 8px; margin-top: 9px">'
             f'<input aria-label="Message for Merino" value="Can you check when a claim ends?" style="flex: 1; min-width: 0; '
             f'padding: 0 10px; background: var(--card); border: 1px solid var(--line); border-radius: 7px">'
@@ -195,9 +194,7 @@ def PageShareAgents(small=False, decisions=False):
         agents += (f'<section style="border-top: 1px solid var(--line); padding-top: 12px">'
                 f'<h3 style="font-size: 15px; margin: 0">Who can decide on suggestions</h3>'
                 f'<p style="{SMALL}; {MUT}; margin: 6px 0">You and people who can write. Agents can’t decide on changes they wrote or helped with.</p>'
-                + "".join(f'<div style="display: flex; align-items: center; gap: 8px; min-height: 34px">{p.av(name, 20)}'
-                          f'<span style="flex: 1">{name}</span>{flip(name == "Merino", f"Let {name} accept or decline suggestions on this page")}</div>'
-                          for name in ("Merino", "Shetland")) + '</section>')
+                + agent_choice(p, "Merino") + '</section>')
     label = f"Share “{docs.TITLE}”"
     people = swap(share.other_people_off(), " Nothing leaves this Mac.", "")
     inner = (title(label, "" if small else "Page in Claims and status") +

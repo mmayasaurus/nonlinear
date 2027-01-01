@@ -212,6 +212,8 @@ signs_of_life_are_no_change()                      // 1,000 `heard` calls: no `t
 
 ### Task 4: Core: changing everything
 
+Preferences > Permissions > “What agents may change in Nonlinear” shows the fixed defaults from `edit_rules.rs`, `access.rs` and the individual action checks in plain words. Keep those defaults until the owner changes them. One core decision covers every way in, including undo and `non`. Start with all agents, then a project or one agent. The nearest setting counts. Show its source, Default and Reset. Only giving rights and answering a Mac window always stay with the owner. The follow-up work belongs to Ways of working, Task 54.
+
 **Files:**
 - Create: `crates/core/src/{edit,projects,team_settings,crew_settings,moved_issues}.rs`
 - Modify: `crates/core/src/{error,issues,labels,teams,brain,crew}.rs`, `crates/wire/src/call.rs`
@@ -398,6 +400,8 @@ a_copy_that_can_only_be_looked_at_changes_nothing()      // every changing Op an
 ---
 
 ### Task 7: The app
+
+The link for `non` has one fixed place, `~/.local/bin/non`. Keep the line to copy for another shell. No location picker is offered.
 
 **Files:** Create: `crates/app/`. Modify: `crates/core/src/home.rs`, `crates/non/src/client.rs` (the everyday folder), `deny.toml`, `ci.yml`. Test: `crates/app/src/start_tests.rs`, `crates/core/tests/home.rs`
 

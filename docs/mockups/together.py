@@ -99,7 +99,7 @@ def PhonePage(dark=False):
     top_, parts = live(p)
     there = f'<span style="display: flex; align-items: center; gap: 4px; padding-right: 8px">{faces(p, [*HERE, "Shetland"], 28)}</span>'
     body = f'<h1 style="margin: 4px 0 12px; font-size: 27px; line-height: 1.15; font-weight: 700">{TITLE}</h1><div style="font-size: 14px; margin-bottom: 10px">{page_edit("Shetland", 46, "1 min ago")}</div>{top_.replace("font-size: 14px", "font-size: 15px")}<div style="font-size: 17px; line-height: 1.6">{"".join(parts)}</div>'
-    return phone.screen("A page with several people in it", p, phone.back(p, "Docs", there, "PhoneList") + phone.goes_on(body), dark)
+    return phone.screen("A page with several people in it", p, phone.back(p, "Issues", there, "PhoneListNow") + phone.goes_on(body), dark)
 
 # ------------------------------------------------ The line is gone, and back again
 def PageAlone(back=False):
@@ -352,13 +352,14 @@ def whotalks(p, n, work=False, some=(), short=False):
 def RoomAdd(agent=False):
     """People and agents in one list, people first. What a person can read is asked each time. `agent`: one's own agent is brought in, and who can talk to it stands right there."""
     p = Page()
+    from agent_choices import choice
     new = "Shetland" if agent else "Ines"
     def one(i, f, n, sub, on=False):
         return f'<li style="{"border-top: 1px solid var(--line)" if i else ""}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><label style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px 0 13px">{realtick(p, on, size=18)}{f}<span style="flex: 1; min-width: 0; {B}">{n}</span><span style="{SMALL}; {MUT}">{sub}</span></label></li>'
     h = lambda t: f'<li style="padding: 7px 14px 6px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {B}">{t}</li>'
     if agent:
         rows = h("Agents").replace("border-top: 1px solid var(--line); ", "") + one(0, p.av("Shetland", 26), "Shetland", "Yours", True)
-        typed = find("Find a person or an agent", 300).replace(f"{MUT}\">Find a person or an agent", "\">She")
+        typed = choice(p, "Shetland")
         below = f'<div style="display: flex; flex-direction: column; gap: 10px"><p style="margin: 0; line-height: 1.5; text-wrap: pretty"><strong>Anyone who can speak in this room can talk to it and answer its questions.</strong> That uses your plan.</p>{whotalks(p, new, short=True)}</div>'
     else:
         rows = h("People").replace("border-top: 1px solid var(--line); ", "") + one(0, face(p, new, 26), new, summary(new).capitalize() + " so far", True) + one(1, face(p, "Ravi", 26), "Ravi", "1 page so far") + one(2, face(p, "Emeka", 26), "Emeka", "Gets all of this project")

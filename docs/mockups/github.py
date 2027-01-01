@@ -195,7 +195,7 @@ def PullThreads():
         return f'<section>{h}<ul style="list-style: none; margin: 0; padding: 0">{"".join(rows)}</ul></section>'
     cares = lambda name, t: f'<span style="display: flex; align-items: center; gap: 8px">{p.av(name, 24)}<span><strong>{name}</strong> takes care of {t}</span></span>'
     waits = lambda t: f'<strong style="color: var(--prog)">Waits for an answer</strong>{t}'
-    nobody = f'<span style="display: flex; align-items: center; gap: 10px">{p.ic("nobody", 20, "color: var(--prog)")}<strong style="color: var(--prog)">Nobody takes care of these</strong><button style="{PRIM}; height: 30px">Give it to…</button></span>'
+    nobody = f'<span style="display: flex; align-items: center; gap: 10px">{p.ic("nobody", 20, "color: var(--prog)")}<strong style="color: var(--prog)">Nobody takes care of these</strong><a href="AgentsPickWork.dc.html" aria-label="Who does it" style="{PRIM}; height: 30px">Give it to…</a></span>'
     groups = group(9, 24, nobody, [one("icons/pencil.svg", 14, "Shetland", "since yesterday", waits(". Romney let the issue go at 1:05 PM"), face=p.av("Shetland", 20)), one("icons/pencil.svg", 52, "Shetland", "since yesterday", waits(""), face=p.av("Shetland", 20))]) \
         + group(28, 32, cares("Madder", "these"), [one("store/sync.rs", 88, "A review program", "40 min ago", waits("")), one("store/sync.rs", 131, "A review program", "40 min ago", "Madder answered 3 min ago. It still has to be marked as settled.")]) \
         + group(14, 33, cares("Merino", "this one"), [one("claims.rs", 210, "Weld", "25 min ago", waits(". The line was changed since, so it may be settled already"), face=p.av("Weld", 20))])
@@ -273,7 +273,7 @@ def treespage(p, small=False, done=False):
         intro = f'<div role="status" style="margin: 16px 18px; padding: 12px 16px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><h2 style="margin: 0 0 8px; font-size: 16px; font-weight: 700">2 worktrees are gone, and 6.3 GB are free again. One stayed.</h2><ul style="list-style: none; margin: 0; padding: 0">{gone("non-20", TREES[0][1], "3.4 GB")}{gone("non-22", TREES[1][1], "2.9 GB")}<li style="display: flex; align-items: center; gap: 11px; min-height: 38px; border-top: 1px solid var(--line)">{p.ic("pause", 17, "color: var(--prog)")}<span style="flex: none; width: 74px">{mono("non-30")}</span><span style="flex: 1"><strong>stayed.</strong> Somebody wrote {mono("notes.md")} in it after you said yes.</span></li></ul></div>'
     right = "" if done else f'<button style="{PRIM}">{p.ic("trash", 16)}Remove 3…</button>'
     if not done and not small: right = f'<span style="display: flex; align-items: center; gap: 12px"><span style="font-size: 13px; {MUT}">3 ticked, 8.9 GB</span>{right}</span>'
-    tabs = [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), ("hooks", "Hooks", "Hooks.dc.html"), ("trees", "Worktrees", "Worktrees.dc.html")]
+    tabs = [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), ("hooks", "Hooks", "Hooks.dc.html"), ("trees", "Worktrees", "WorktreesAuto.dc.html")]
     return sidebar(p, "crew", small) + main(pagehead("Crew and accounts", "trees", tabs, right) + f'<div style="flex: 1; min-height: 0; overflow: hidden">{intro}<div style="border-top: 1px solid var(--line)">{out}</div></div>')
 def Worktrees(small=False, done=False):
     p = Page()

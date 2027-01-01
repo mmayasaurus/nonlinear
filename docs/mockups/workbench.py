@@ -340,7 +340,7 @@ def CodeGone():
     body = area(filehead(p, right=right, about="Merino wrote it 10 sec ago"), said_, sheet_(out), savebar(p, f'{p.ic("check", 15)}Every version that you save here is kept.', "If you put them back, Merino is told."))
     who = {"claims.rs": ("2 of your lines are out", "--ask")}
     return page("An agent’s write took your lines out", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False, said_=who), body)))
-def CodeBoth():
+def CodeBoth(proposal=False, stale=False):
     """Both changed the same lines. Nothing is written until each place is picked."""
     p = Page()
     pickb = lambda t, prim=False: f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">{t}</button>'
@@ -356,9 +356,25 @@ def CodeBoth():
     right = a + place([(45, "            // In plain words, like “12 min”."), (46, "            for_how_long: owner.since.ago(),")], pickb("Take mine") + pickb("Take both")) + mid(47) + place([(55, "    note: &str,")], done("Yours is taken") + f'<span style="flex: 1"></span><button style="{QUIET}; height: 28px; {SMALL}">Change that</button>', True) + plain_((56, ") -> Result<()> {"), (57, "    store.free(claim)"), (58, "}"))
     cap = lambda who, t, s: f'<div style="flex: none; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px; border-bottom: 1px solid var(--line)">{p.av(who, 26)}<span style="line-height: 1.3"><span style="font-weight: 700">{t}</span><br><span style="{SMALL}; {MUT}">{s}</span></span></div>'
     side = lambda who, t, s, inner, line_="": f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; {line_}">{cap(who, t, s)}{sheet_(inner, t)}</div>'
-    say = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 16px 12px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">{p.ic("same", 22, "color: var(--acc)")}<p style="flex: 1; margin: 0; line-height: 1.45"><strong>You and Merino changed the same lines.</strong><br>Pick what stays, for each place. Until then nothing is written, and both texts are kept.</p><button style="{SEC}; height: 30px; {SMALL}">Ask Merino to join them</button></div>'
+    say = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 16px 12px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">{p.ic("same", 22, "color: var(--acc)")}<p style="flex: 1; margin: 0; line-height: 1.45"><strong>You and Merino changed the same lines.</strong><br>Pick what stays, for each place. Until then nothing is written, and both texts are kept.</p><a href="CodeJoinProposal.dc.html" style="{SEC}; height: 30px; {SMALL}">Ask Merino to join them</a></div>'
     save = f'<button aria-disabled="true" style="{PRIM}; height: 30px; opacity: .42">Save</button>'
-    body = area(filehead(p, right=f'<button style="{QUIET}; height: 30px; {SMALL}">Back to writing</button>' + save, about=f'<span style="display: inline-flex; align-items: center; gap: 7px">{UNSAVED}1 of 2 places is left</span>'), say, across(side("Merino", "Merino’s", "In the file now, 20 sec ago", left), side("Fred", "Yours", "Not saved yet", right, "border-left: 1px solid var(--line)")))
+    label, note = "Yours", "Not saved yet"
+    if proposal:
+        label, note = "Merino’s proposal", "Both versions are kept. Nothing has been saved."
+        right = a + place([(45, "            since: owner.since,"), (46, "            for_how_long: owner.since.ago(),"),
+                           (47, "            free: store.next_free(agent)?,")],
+                          pickb("Take mine") + pickb("Take both")) + mid(48) + place([(56, "    note: &str,")], done("Yours is taken"), True) + plain_((57, ") -> Result<()> {"), (58, "    store.free(claim)"), (59, "}"))
+        message = "This proposal is old. The file changed. Ask again." if stale else "Compare the proposal with the file as it is now."
+        say = (f'<div role="status" style="display: flex; align-items: center; padding: 14px 16px; background: var(--soft)">'
+               f'<strong style="flex: 1">{message}</strong><a href="CodeBoth.dc.html" style="{SEC}">Back to both edits</a></div>')
+        save = (f'<a href="CodeJoinProposal.dc.html" style="{SEC}">Ask again</a>' if stale else
+                f'<button style="{PRIM}">Save this</button>')
+    about = "Proposal · not saved" if proposal else "1 of 2 places is left"
+    if not proposal:
+        save = f'<button style="{QUIET}; height: 30px; {SMALL}">Back to writing</button>' + save
+    body = area(filehead(p, right=save, about=f'<span style="display: inline-flex; align-items: center; gap: 7px">{UNSAVED}{about}</span>'),
+                say, across(side("Merino", "File now", "Merino’s edit, 20 sec ago", left),
+                            side("Merino" if proposal else "Fred", label, note, right, "border-left: 1px solid var(--line)")))
     who = {"claims.rs": ("You both, 1 place left", "--ask")}
     return page("You and an agent changed the same lines", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False, said_=who), body)))
 
@@ -420,20 +436,42 @@ TWICE = """+/// 200 claims at once give exactly one owner each.
 +    let no = claim(issue, "agent-b");
 +    assert_eq!(no.who, "agent-a");
 +}"""
-def CodeTests():
+def send_result(p, editor=False, passed=False):
+    from accounts import footer, title
+    from agent_choices import choice
+    command = "cargo check" if editor else "cargo test --test two_at_once"
+    path = "claims.rs · line 46" if editor else "two_at_once.rs · line 14"
+    evidence = ("error: no field ‘sinse’ on type ‘Owner’" if editor else
+                "200 claims at once give exactly one owner each … FAILED<br>Round 137 · expected 1 owner, found 2")
+    who = choice(p, "Merino · on this issue", work=True, target="AgentsPickOne")
+    if passed:
+        who = f'{p.st("done", 18)}<strong>Passed since</strong> · Merino replied on this line'
+    body = (title("Note on " + path, "NON-14 · Replies stay with the code.") +
+            f'<div style="padding: 14px 20px"><div style="display: flex; align-items: center; gap: 8px">{who}</div>'
+            f'<p>Command and last 200 lines</p><div style="border: 1px solid var(--line); border-radius: 8px; padding: 12px">'
+            f'<code style="{MONO}; line-height: 1.6">{command}<br>{evidence}</code>'
+            f'<details style="margin-top: 12px"><summary>Show earlier lines</summary><code style="{MONO}">Compiling nonlinear-core</code></details></div>'
+            + ('<p>I fixed the claim and ran the test again. This time only one agent got the issue.</p>' if passed else
+               '<p>Can you look at this and tell me what went wrong?</p>') + '</div>' +
+            footer("The note stays on this version.", "Close" if passed else "Cancel",
+                   "" if passed else f'<button style="{PRIM}">Send note</button>'))
+    return veil(dialog("Note on code", 560, body), 190)
+
+
+def CodeTests(send=False, passed=False):
     p = Page()
     link_ = lambda t: f'<button style="border: 0; padding: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">{t}</button>'
     def r(ok, t, note, more="", first=False, right=""):
         if ok: return f'<li style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 16px; border-top: 1px solid var(--line)">{p.st("done", 20)}<span style="font-weight: 600">{t}</span><span style="flex: 1; {SMALL}; {MUT}">{note}</span><span style="{SMALL}; {MUT}">{right}</span></li>'
         return f'<li style="display: flex; gap: 12px; padding: 11px 16px 12px; {"" if first else "border-top: 1px solid var(--line)"}"><span style="display: flex; padding-top: 1px">{p.st("done" if ok else "stuck", 20)}</span><div style="flex: 1; min-width: 0; line-height: 1.45"><span style="font-weight: {600 if ok else 700}; font-size: {14 if ok else 15}px">{t}</span><br><span style="{MUT if ok else ""}; {SMALL if ok else ""}">{note}</span>{more}</div><span style="flex: none; {SMALL}; {MUT}">{right}</span></li>'
-    acts = f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 10px"><button style="{PRIM}; height: 30px">{p.ic("send", 15)}Ask Merino to look at it</button><button style="{SEC}; height: 30px">Show the line</button><button style="{QUIET}; height: 30px; {SMALL}">In the program’s own words</button></div>'
+    acts = f'<div style="display: flex; align-items: center; gap: 8px; margin-top: 10px"><a href="CodeSendResult.dc.html" style="{PRIM}; height: 30px">{p.ic("send", 15)}Ask Merino to look at it</a><button style="{SEC}; height: 30px">Show the line</button><button style="{QUIET}; height: 30px; {SMALL}">In the program’s own words</button></div>'
     body = f'<ul style="list-style: none; margin: 0; padding: 0">{r(False, "200 claims at once give exactly one owner each", "In round 137 two agents got the same issue. There should be one. The 136 rounds before it went well.", acts, True, "two_at_once.rs, line 14")}{r(True, "The second agent is refused, with the owner’s name", "Worked. Shows line 1 of “Done means”.", right="0.1 sec")}{r(True, "A claim is saved even if the app closes mid-way", "Worked. Shows line 2 of “Done means”.", right="1.2 sec")}{r(True, "26 more", "All of them worked.", right=link_("Show them"))}</ul>'
     sum_ = f'<div style="display: flex; align-items: center; gap: 11px; padding: 11px 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)"><strong style="font-size: 15px">29 tests ran. 28 worked, 1 didn’t.</strong><span style="{SMALL}; {MUT}">Just now, in 4 seconds</span></div>'
     foot = f'<span>Each test says in words what it tries. The words stand above the test, in the code.</span>'
     code_ = area(filehead(p, "two_at_once.rs"), sheet_(below(lines(TWICE, 0, 8), marked=(), more={14: ("", at_it("Here it went wrong", "", "--stuck"))})))
     left = f'<div style="flex: 1; min-height: 0; display: flex; border-bottom: 1px solid var(--line); margin-bottom: 8px">{filelist(p, "two_at_once.rs", False, {"two_at_once.rs": ("1 test didn’t work", "--stuck")})}{code_}</div>'
     again = f'<button style="{SEC}; height: 28px; padding: 0 10px; margin-right: 4px; {SMALL}">{p.ic("start", 14)}Try again</button>'
-    return page("Tests that ran, in plain words", p, sidebar(p, "board") + main(head(p, ("tests",)) + left + pane(p, "Tests", 366, sum_ + body, foot, again)))
+    return page("Tests that ran, in plain words", p, sidebar(p, "board") + main(head(p, ("tests",)) + left + pane(p, "Tests", 366, sum_ + body, foot, again)) + (send_result(p, passed=passed) if send else ""))
 
 # ------------------------------------------------ A chat beside the code, with what the agent has
 def CodeChat():
@@ -462,7 +500,7 @@ def CodeFind():
     return page("Finding a file or a word", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False), under_)) + veil(d, 96))
 
 # ------------------------------------------------ An error, explained where it is
-def CodeError():
+def CodeError(send=False, stale=False):
     p = Page()
     wrong = '            for_how_long: owner.<span style="text-decoration: underline wavy var(--stuck); text-decoration-thickness: 1px; text-underline-offset: 1px">sinse</span>.ago(),'
     rows = [r for r in HAND if r[0] < 59]
@@ -470,8 +508,10 @@ def CodeError():
     for n, k, t in rows:
         if n == 46:
             line_ = row("@@", (n,), " ", f"background: {ground('-')}; box-shadow: inset 4px 0 0 var(--stuck)").replace("@@", wrong)
-            say = f'<div style="display: flex; gap: 11px; padding: 13px 16px 0">{p.st("stuck", 20)}<div style="flex: 1; line-height: 1.5"><strong style="font-size: 15px">An owner has no “sinse”.</strong><br>It has <strong>name</strong>, <strong>since</strong> and <strong>issue</strong>. You probably meant <strong>since</strong>. It is one wrong letter.</div></div>'
-            acts = f'<div style="display: flex; align-items: center; gap: 8px; padding: 11px 16px 13px 47px"><button style="{PRIM}; height: 30px">Change it to “since”</button><button style="{SEC}; height: 30px">Ask Merino</button></div>'
+            say = f'<div style="display: flex; gap: 11px; padding: 13px 16px 0">{p.st("stuck", 20)}<div style="flex: 1; line-height: 1.5"><strong style="font-size: 15px">An owner has no “sinse”.</strong><br>It has <strong>name</strong>, <strong>since</strong> and <strong>issue</strong>. Rust suggests <code>owner.<del>sinse</del> <ins>since</ins>.ago()</code>.<br>⌘Z undoes the change. It won’t save the file.</div></div>'
+            acts = f'<div style="display: flex; align-items: center; gap: 8px; padding: 11px 16px 13px 47px"><button style="{PRIM}; height: 30px">Change it to “since”</button><a href="CodeSendRemark.dc.html" style="{SEC}; height: 30px">Ask Merino</a></div>'
+            if stale:
+                acts = '<p role="status" style="margin-left: 47px">The file changed. Ask again.</p>'
             own = f'<div style="display: flex; align-items: center; gap: 9px; padding: 8px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); border-radius: 0 0 9px 9px; {SMALL}"><span style="flex: none; {MUT}">In Rust’s own words</span><code style="{MONO}; min-width: 0; overflow: hidden; white-space: nowrap">no field `sinse` on type `Owner`</code></div>'
             out += line_ + under(say + acts + own, 600).replace("margin: 7px 0 9px 72px", "margin: 7px 0 9px 54px"); continue
         out += row(t, (n,), " ", "box-shadow: inset 4px 0 0 var(--acc)" if k == "you" else "")
@@ -479,7 +519,7 @@ def CodeError():
     bad = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">{p.st("stuck", 18)}<span style="flex: 1"><strong>1 error.</strong> The app can’t be built until it is put right. Saving works all the same.</span></div>'
     body = area(filehead(p, right=right, about=f'<span style="display: inline-flex; align-items: center; gap: 7px">{UNSAVED}Not saved yet</span>'), bad, sheet_(out), savebar(p, f'{p.ic("check", 15)}What you write is kept as a draft.', "The other 212 files have no errors."))
     who = {"claims.rs": ("1 error", "--stuck")}
-    return page("An error, with its explanation", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False, said_=who), body)))
+    return page("An error, with its explanation", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False, said_=who), body)) + (send_result(p, editor=True) if send else ""))
 
 # ------------------------------------------------ For somebody who doesn't read code
 def ShowMe(small=False):
@@ -501,17 +541,21 @@ def ShowMe(small=False):
     size = 21 if small else 25
     by = f'<p style="margin: {5 if small else 7}px 0 0; display: flex; align-items: center; gap: 8px; {SMALL}; {MUT}">{p.av("Merino", 20)}Merino wrote this 2 min ago, about 5 files. The pictures are drawn by Nonlinear.</p>'
     top = f'<div><h1 style="margin: 0; font-size: {size}px; line-height: 1.25; font-weight: 700; text-wrap: balance">The first agent gets the issue. The second is told who has it.</h1>{by}</div>'
+    from routing import INFO, TIPS, info
+    INFO["Your reply"] = "Both replies are comments on NON-14 about version a41f90c. Merino hears now if working or at the start of its next turn. Neither is an approval."
+    help_ = info("Your reply")
+    del INFO["Your reply"]
     good = f'<button style="{PRIM}; height: {32 if small else 36}px; justify-content: center">{p.ic("check", 16)}Looks right to me</button>'
     odd = f'<button style="{SEC}; height: {32 if small else 36}px; justify-content: center">{p.ic("comment", 16)}Something is odd…</button>'
     if small:
-        foot = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line)"><span style="flex: 1; display: flex; align-items: center; gap: 7px; {SMALL}">{p.st("progress", 16)}2 of 3 things are shown to work</span>{odd}{good}</div>'
+        foot = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-top: 1px solid var(--line)"><span style="flex: 1; display: flex; align-items: center; gap: 7px; {SMALL}">{p.st("progress", 16)}2 of 3 things are shown to work</span>{help_}{odd}{good}</div>'
         body = f'<article style="flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 16px 20px 4px; display: flex; flex-direction: column; gap: 13px">{top}{pics}{parts}</article>{foot}'
-        return page("What changed, in words and pictures, smallest window", p, sidebar(p, "board", True) + main(head(p, small=True, words=True) + body), True)
+        return page("What changed, in words and pictures, smallest window", p, sidebar(p, "board", True) + main(head(p, small=True, words=True) + body), True, extra_css=TIPS)
     tried = lambda ok, t, d: f'<li style="display: flex; gap: 10px; padding: 7px 0; line-height: 1.4"><span style="display: flex; padding-top: 1px">{p.st("done" if ok else "todo", 18)}</span><span style="font-weight: 500">{t}<br><span style="{SMALL}; font-weight: 400; {MUT}">{d}</span></span></li>'
     h = lambda t: f'<h2 style="margin: 0 0 5px; font-size: 15px; font-weight: 700">{t}</h2>'
-    aside = f'<aside aria-label="Is it right?" style="--ko: var(--panel); flex: 0 0 316px; box-sizing: border-box; padding: 24px 20px 20px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px"><section>{h("Was it tried?")}<ul style="list-style: none; margin: 0 0 9px; padding: 0">{tried(True, "The second agent is refused, with the owner’s name", "Shown 9 min ago")}{tried(True, "A claim is saved even if the app closes mid-way", "Filmed 6 min ago")}{tried(False, "200 claims at once give exactly one owner each", "Merino is trying it now")}</ul>{still(p, "app-closes-mid-claim.mov", "0:14", scene(), 136)}</section><section>{h("What to know")}<p style="margin: 0; line-height: 1.5; text-wrap: pretty">The last of the three isn’t shown yet. Until it is, two could still get the same issue.</p></section><div style="margin-top: auto; display: flex; flex-direction: column; gap: 8px">{good}{odd}<p style="margin: 2px 0 0; text-align: center; {SMALL}; line-height: 1.4; {MUT}">Your “right” is only a word to Merino.<br>It doesn’t merge anything.</p></div></aside>'
+    aside = f'<aside aria-label="Is it right?" style="--ko: var(--panel); flex: 0 0 316px; box-sizing: border-box; padding: 24px 20px 20px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px"><section>{h("Was it tried?")}<ul style="list-style: none; margin: 0 0 9px; padding: 0">{tried(True, "The second agent is refused, with the owner’s name", "Shown 9 min ago")}{tried(True, "A claim is saved even if the app closes mid-way", "Filmed 6 min ago")}{tried(False, "200 claims at once give exactly one owner each", "Merino is trying it now")}</ul>{still(p, "app-closes-mid-claim.mov", "0:14", scene(), 136)}</section><section>{h("What to know " + help_)}<p style="margin: 0; line-height: 1.5; text-wrap: pretty">The last of the three isn’t shown yet. Until it is, two could still get the same issue.</p></section><div style="margin-top: auto; display: flex; flex-direction: column; gap: 8px">{good}{odd}<p style="margin: 2px 0 0; text-align: center; {SMALL}; line-height: 1.4; {MUT}">Comment on NON-14 · a41f90c<br>Neither reply approves the work.</p></div></aside>'
     article = f'<article style="flex: 1; min-width: 0; overflow: hidden; box-sizing: border-box; padding: 26px 34px 18px; display: flex; flex-direction: column; gap: 20px">{top}{pics}{parts}{looks}</article>'
-    return page("What changed, in words and pictures", p, sidebar(p, "board") + main(head(p, words=True) + across(article, aside)))
+    return page("What changed, in words and pictures", p, sidebar(p, "board") + main(head(p, words=True) + across(article, aside)), extra_css=TIPS)
 
 G = [
  [("Code", "The code of an issue, live while an agent works", Code, False), ("CodeBeside", "One changed file: old and new beside each other", CodeBeside, False), ("CodeBelow", "One changed file: one below the other", CodeBelow, False), ("CodeDark", "The code of an issue, dark", dark("Code", "The code of an issue, dark"), False), ("CodeSmall", "The code of an issue, smallest window", lambda: Code(True), True)],

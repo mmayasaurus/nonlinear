@@ -1,4 +1,5 @@
 """Preferences, Permissions: what agents may do without asking, for everything, a project or one chat (set may31)."""
+from agent_choices import choice as agent_choice
 import chat_messages as chat
 import settings_list
 from accounts import LINK, QUIET, footer, title
@@ -56,14 +57,7 @@ def options(p, names, chosen, place, width):
 def AgentsMay(small=False, mode="Light", over="", match=MATCH[0]):
     """`over`: "all" while one setting is applied to all, "match" and "project" with that list open."""
     p = Page()
-    you, rows = settings_list.PREF_GROUPS[0]
-    groups = [(you, [*rows, ("permissions", "Permissions", "AgentsMay.dc.html"), ("chats", "Chats", "ChatAroundSet.dc.html"),
-                          ("ai", "By AI", "AgentsMay.dc.html#by-ai"), ("tokens", "Token use", "TokenUse.dc.html")]),
-              *settings_list.PREF_GROUPS[1:]]
-    cross = ("crew", "Crew and accounts", "CrewList.dc.html")
-    side = swap(settings_list.settings_side(p, "prefs", "permissions", small),
-                settings_list._group_list_html(p, settings_list.PREF_GROUPS, "permissions", cross, small),
-                settings_list._group_list_html(p, groups, "permissions", cross, small))
+    side = settings_list.settings_side(p, "prefs", "permissions", small)
 
     def row(label, control, first=False, mark=""):
         return (f'<li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 9px 0 16px; '
@@ -91,14 +85,14 @@ def AgentsMay(small=False, mode="Light", over="", match=MATCH[0]):
     every = f'<a href="AgentsMayAll.dc.html" style="{SEC}">Apply to all…</a>'
     body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px">'
             f'<h2 style="margin: 0; font-size: 17px">What agents can do without asking</h2>{every}</div>'
-            + sec_h("All chats") + choices(p, everything) + (how_long if everything == AHEAD else "")
+            + sec_h("All chats", right=agent_choice(p)) + choices(p, everything) + (how_long if everything == AHEAD else "")
             + '<section id="by-ai" tabindex="-1">' + sec_h("By AI", "1 AI overrides the default") + ais + unlike + "</section>"
             + sec_h("Projects", "1 project overrides the default") + projects
             + sec_h("Chats", "1 chat overrides the default") + chats)
     opens = {"all": everywhere(p),
              "match": options(p, MATCH, match, "right: 216px; top: 536px", 236),
              "project": options(p, [ABOVE, *chat.MAY], AHEAD, "right: 216px; bottom: 222px", 252)}
-    screen = settings_list.page_bar("Permissions") + column(body, small, wide=780, pad=20)
+    screen = settings_list.page_bar("Permissions", f'<a href="AgentsChange{"Project" if over == "project" else ""}.dc.html" style="{LINK}">What agents may change in Nonlinear</a>') + column(body, small, wide=780, pad=20).replace("overflow: hidden", "overflow: auto", 1)
     return chat.window(p, "Permissions", screen, small, mode, opens.get(over, ""),
                        opened=[(p.ic("display", 17), "Preferences", True)], side=side)
 

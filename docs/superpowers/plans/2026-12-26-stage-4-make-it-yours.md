@@ -476,6 +476,8 @@ Tests: `a_folder_of_favorites_is_a_section_with_the_same_things`, `each_thing_st
 Tests: `every_kind_has_one_list` (a new kind of thing without one fails), `the_button_and_the_right_click_show_the_same`, `the_way_with_keys_opens_it_at_the_line`, `writing_keeps_the_macs_own_menu`, `an_empty_place_shows_no_reload`, `a_right_click_beside_the_chosen_ones_means_only_that_one`.
 
 ### Task 15: The menu bar's list
+
+“Show in the menu bar” switches the entire item on or off. Beside the icon choose “How many wait for you” (first setting), “The issue in work” (the unfinished issue most recently changed by an agent across all windows, icon alone if none) or “Nothing” (icon alone).
 **Files:** Create: `crates/app/src/waiting_menu.rs`. Modify: `crates/app/src/menu.rs`. Test: in `waiting_menu.rs`
 **Interfaces — Consumes:** `Bar` and `Entry` in `menu.rs`: the menu has a line "Waiting on you" with a number already. **Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
 - [ ] **Step 1: Write the failing tests:** up to 10 that wait, the oldest first, then up to 5 unread from the inbox, then "And 4 more…"; a title is cut after 60 characters, never inside an emoji; `&` in a title is shown (Tauri's menus swallow a single one, `docs.rs/tauri`, `MenuItem`); without titles there are only numbers and kinds; an address holds only IDs; nothing waits: "Nothing is waiting for you."; 100 changes in a second make one new menu; "Practice" never shows in it.

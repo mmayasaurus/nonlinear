@@ -69,11 +69,12 @@ def proof_body(p, small, review_row=""):
     pad_c = "9px 13px 10px" if small else "13px 16px 14px"
     r_pad = 7 if small else 10
     pr_pad = 6 if small else 8
+    from agent_choices import choice
     team_head = (
         f'<li style="padding: {pad_c}">'
         f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: {6 if small else 8}px">'
         f'<span style="font-size: {14 if small else 15}px; font-weight: 700">Who checks an agent’s work</span>'
-        f'<span style="{SMALL}; {MUT}">Whole team · Nonlinear</span></div>'
+        f'{choice(p, "Whoever is free", work=True)}</div>'
         f'<div>{rad(p, "Who checks an agent’s work", "Another kind of model", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=r_pad)}</div>'
         f'<p style="margin: {5 if small else 7}px 0 0; {SMALL}; line-height: 1.42; {MUT}">'
         f'At first: Another kind of model (if none is on shift, any other agent). '

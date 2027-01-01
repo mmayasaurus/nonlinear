@@ -30,7 +30,8 @@ def NoAnswerIssue():
     """What changes something is grey. Pointed at, it says why."""
     p = Page()
     tip = '<span role="tooltip" style="position: absolute; z-index: 2; left: 0; top: 37px; padding: 5px 10px 6px; border-radius: 7px; background: var(--ink); color: var(--card); font-size: 13px; line-height: 1.35; white-space: nowrap">Not while Nonlinear doesn’t answer</span>'
-    html = grey(issue14(p, ending=tip), "Add a line", "Add a sub-issue", "Add another", "Attach", "End claim", "Give it to…", "Send")
+    offline = issue14(p, ending=tip).replace('<a href="IssueGive.dc.html" ', '<button ').replace('>Give it to…</a>', '>Give it to…</button>')
+    html = grey(offline, "Add a line", "Add a sub-issue", "Add another", "Attach", "End claim", "Give it to…", "Send")
     assert html.count(GREY) == 8, f"{html.count(GREY)} buttons are grey, and 8 should be. Look at issue14 in issue.py."
     return page("One issue, while Nonlinear doesn’t answer", p, under(p, html))
 def NoAnswerNew():
@@ -86,14 +87,16 @@ def plus_at_projects(p, side):
 def ProjectNew():
     p = Page()
     marks = "".join(f'<button aria-label="{name}" title="{name}" aria-pressed="{"true" if name == "Moss" else "false"}" style="width: 34px; height: 34px; display: grid; place-items: center; border: 2px solid {"var(--acc)" if name == "Moss" else "transparent"}; border-radius: 9px; background: none">{wave(c, 22)}</button>' for c, name in COLORS)
-    lead = f'<button style="display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-weight: 600">{p.av("Shetland", 22)}Shetland{DOWN(p, 14)}</button>'
+    from agent_choices import choice
+    lead = choice(p, "Shetland", work=True, target="AgentsPickOne")
     body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 18px">{box("pname", "Name", "Night shift", typing=True)}{box("goal", "What it is for", "Agents work through the night, and in the morning I see what they did.", "Every agent reads this before it starts.")}<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px">{labelled("Mark", f"<div style=\"display: flex; align-items: center; gap: 2px; margin-left: -6px\">{marks}</div>")}{labelled("Who leads it", lead, "You can leave this empty.")}</div></div>'
     d = dialog("Make a project", 560, title("Make a project") + body + footer("Everything else is in its settings.", "Cancel", f'<button style="{PRIM}">Make it</button>'))
     return page("Making a project", p, plus_at_projects(p, boardmain(p)) + veil(d, 170))
 def TeamNew():
+    from agent_choices import choice
     p = Page()
-    body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 18px">{box("tname", "What is it called?", "Garden", wide="300px")}{box("pre", "What do its issues begin with?", "GAR", "The first one will be called GAR-1. It takes 1 to 7 letters or digits, and starts with a letter. It can’t be changed later.", wide="300px", typing=True)}</div>'
-    d = dialog("Add a team", 520, title("Add a team", "A team has its own projects, statuses and labels.") + body + footer("", "Cancel", f'<button style="{PRIM}">Add Garden</button>'))
+    body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 18px">{box("tname", "What is it called?", "Garden", wide="300px")}{choice(p, "Choose members…")}<span style="{MUT}">Choose the letters for issue numbers when you file the first issue.</span></div>'
+    d = dialog("Add a team", 520, title("Add a team", "You can use a team for sharing alone.") + body + footer("", "Cancel", f'<button style="{PRIM}">Add Garden</button>'))
     return page("Adding a team", p, sidebar(p, "board") + main(projhead(p, "issues") + viewbar(p, "board") + boardbody(p)) + veil(d, 190))
 def ProjectHeld():
     """It can't go to the trash while somebody works in it."""
