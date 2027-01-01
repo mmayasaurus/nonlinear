@@ -2759,6 +2759,32 @@ fn showing_a_status_is_not_news_tomorrow() {
 }
 
 #[test]
+fn a_milestone_that_goes_to_the_trash_brings_no_news_to_a_view() {
+    let b = Bench::quick();
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let form = nonlinear_wire::MilestoneForm {
+        project,
+        name: "First".into(),
+        ..Default::default()
+    };
+    let saved = b.store.save_milestone(&owner_ctx(), None, &form, None);
+    let first = saved.unwrap().id;
+    let id = b.issue("One");
+    set(&b, &id, Field::Project, json!(null), json!(project)).unwrap();
+    set(&b, &id, Field::Milestone, json!(null), json!(first)).unwrap();
+    watching(
+        &b,
+        json!({"v":2,"filter":[{"by":"milestone","is":true,"any":[null]}]}),
+    );
+    trash(&b, TrashKind::Milestone, first);
+    b.clock.advance(24 * 60 * MINUTE);
+    b.store.tick().unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+}
+
+#[test]
 fn restoring_a_label_does_not_continue_a_pending_minute() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
