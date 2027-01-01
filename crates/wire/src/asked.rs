@@ -204,6 +204,7 @@ pub enum Report {
     Started(Start),
     /// The agent is at work.
     Working,
+    OutOfPlan,
     /// The agent is about to stop. Whether it goes on later isn't known.
     Stopping,
     /// The conversation was cleared. It goes on under another name in a moment.

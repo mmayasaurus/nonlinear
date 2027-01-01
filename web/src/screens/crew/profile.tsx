@@ -21,7 +21,8 @@ import { isLimited } from './agent-draft.ts'
 import { agentLine } from './crew-page.tsx'
 import './profile.css'
 
-export function Profile({ crew, children, onPause, onSignOn }: {
+export function Profile({ crew, children, onPause, onSignOn, contextSettings }: {
+  contextSettings: ReactNode
   crew: CrewView
   children: ReactNode
   onPause: () => void
@@ -62,6 +63,8 @@ export function Profile({ crew, children, onPause, onSignOn }: {
             {built('/usage/:page?', 'work') && <p><TextLink href={addressOf('/usage/:page?', { page: 'work' })}>View work stats for all agents</TextLink></p>}
           </div>
           <div>
+            <h3>Memory and rules</h3>
+            {contextSettings}
             <h3>Rules</h3>
             {rules.problem && <p role="alert"><Words>{rules.problem}</Words></p>}
             {!rules.answer && !rules.problem && <p role="status">Loading rules…</p>}

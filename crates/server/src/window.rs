@@ -139,6 +139,7 @@ pub(crate) async fn answer(
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
+                | WindowOp::CrewTalk
                 | WindowOp::Pauses
                 | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
@@ -539,6 +540,10 @@ pub(crate) async fn answer(
             .await?;
             *newest = Some(at);
             value(Ok(lines))
+        }
+        WindowOp::CrewTalk => at_the_store(app, |app| value(app.store.crew_talk())).await,
+        WindowOp::SetCrewTalk { from, to } => {
+            at_the_store(app, move |app| value(app.store.set_crew_talk(&ctx, from, to))).await
         }
         WindowOp::Pauses => at_the_store(app, move |app| value(app.store.pauses())).await,
         WindowOp::PreviewUndo {
@@ -1673,6 +1678,9 @@ pub(crate) async fn answer(
                 answer = look => answer?,
                 () = app.live.over() => Err(CoreError::Stopping.into()),
             }
+        }
+        WindowOp::SetChatContext { key, from, to } => {
+            at_the_store(app, move |app| value(app.store.set_chat_context(&ctx, &key, &from, &to))).await
         }
         WindowOp::SameTool { pair, same } => {
             at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await

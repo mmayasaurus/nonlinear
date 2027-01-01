@@ -400,6 +400,10 @@ pub(crate) fn add_notice(tx: &Tx, text: &str) -> Result<(), CoreError> {
 
 /// The same with the time of what it is about, if that was found earlier.
 pub(crate) fn add_notice_of(tx: &Tx, text: &str, at: Ms) -> Result<(), CoreError> {
+    add_notice_returning_id(tx, text, at).map(drop)
+}
+
+pub(crate) fn add_notice_returning_id(tx: &Tx, text: &str, at: Ms) -> Result<i64, CoreError> {
     tx.conn.execute(
         "INSERT INTO asks(question, asked_at) VALUES(?1, ?2)",
         params![text, at],
@@ -412,7 +416,8 @@ pub(crate) fn add_notice_of(tx: &Tx, text: &str, at: Ms) -> Result<(), CoreError
         json!({ "ask": id, "question": text }),
     )?;
     // Nonlinear says this itself, whoever's request set it off.
-    inbox::tell_anyway(tx, InboxKind::FromNonlinear, About::notice(id))
+    inbox::tell_anyway(tx, InboxKind::FromNonlinear, About::notice(id))?;
+    Ok(id)
 }
 
 /// Closes one of Nonlinear's own notices, because it is no longer so. That is

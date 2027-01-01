@@ -566,7 +566,7 @@ export function AgentsOnShift({
 /** One agent on shift, as a line or as a face in a small window. Keeping the same `TooltipTrigger`
     and `RovingLink` mounted in both layouts preserves keyboard focus across resizes. */
 function AgentOnShift({
-  agent: { id, href, name, portrait, state, color, loud },
+  agent: { id, href, name, portrait, strengths, state, color, loud },
   isRow,
   tabStop,
   onFocus,
@@ -610,7 +610,7 @@ function AgentOnShift({
           </>
         )}
       </RovingLink>
-      {isRow && <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words></Tooltip>}
+      {isRow && <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words>{strengths && <><br /><Words>{strengths}</Words></>}</Tooltip>}
     </TooltipTrigger>
   )
 }

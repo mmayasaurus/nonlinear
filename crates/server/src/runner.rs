@@ -5,8 +5,8 @@
 mod rule_files;
 use super::{App, Book, ChatPlace, Ctx, Part, Refusal, ReplyTo, TalkError, lock};
 use crate::{Desk, states};
-use nonlinear_core::ChatContext;
 use nonlinear_core::code::{CodeRoot, Fenced, holds_passwords};
+use nonlinear_core::{ChatContext, MemoryAsk};
 use nonlinear_wire::{AiProgram, ChatOp, ChatWork, hides_in, repository_at};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -58,6 +58,8 @@ pub enum WorkChoice {
     MoreRules(usize),
     FewerRules,
     HideRules,
+    SaveMemory,
+    SkipMemory,
 }
 
 impl WorkChoice {
@@ -92,6 +94,8 @@ impl WorkChoice {
             Self::MoreRules(_) => "Show more",
             Self::FewerRules => "Show fewer",
             Self::HideRules => "Hide",
+            Self::SaveMemory => "Save",
+            Self::SkipMemory => "Don’t save",
         }
     }
 }
@@ -113,7 +117,15 @@ impl WorkPane {
         Ok(desk
             .show_pane(self)
             .map_err(Refusal::invalid)?
-            .filter(|a| self.choices.contains(&a.choice)))
+            .filter(|a| self.choices.contains(&a.choice))
+            .or_else(|| {
+                self.choices
+                    .contains(&WorkChoice::SkipMemory)
+                    .then(|| WorkAnswer {
+                        choice: WorkChoice::SkipMemory,
+                        reason: String::new(),
+                    })
+            }))
     }
 }
 
@@ -152,6 +164,53 @@ struct Folder {
     device: u64,
     inode: u64,
     settings: BTreeMap<&'static str, Vec<u8>>,
+}
+
+#[derive(PartialEq)]
+pub(crate) enum MemoryCheck<'a> {
+    Other,
+    Ask,
+    Note(MemoryWrite<'a>),
+}
+
+impl MemoryCheck<'_> {
+    pub(crate) fn note(&self) -> Option<&MemoryWrite<'_>> {
+        match self {
+            Self::Note(note) => Some(note),
+            _ => None,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+pub(crate) struct MemoryWrite<'a> {
+    dir: &'a Path,
+    target: PathBuf,
+    exact: bool,
+    before: Option<&'a str>,
+    text: &'a str,
+}
+
+impl MemoryWrite<'_> {
+    pub(crate) fn preview(&self, full: bool) -> String {
+        let show = |s: &str| {
+            if full {
+                return visible_lines(s);
+            }
+            let end = s.floor_char_boundary(8192);
+            let mut shown = visible_lines(&s[..end]);
+            if end < s.len() {
+                shown.push_str(&format!("\nShowing {end} of {} bytes. Open the file in the memory folder for the full text.", s.len()));
+            }
+            shown
+        };
+        let relative = self.target.strip_prefix(self.dir).unwrap_or(&self.target);
+        let name = visible(&relative.to_string_lossy());
+        match self.before {
+            Some(old) => format!("{name}\nBefore\n{}\nAfter\n{}", show(old), show(self.text)),
+            None => format!("{name}\n{}", show(self.text)),
+        }
+    }
 }
 
 pub struct Work {
@@ -264,6 +323,44 @@ fn project_name(app: &App, ctx: &Ctx, id: i64) -> Result<String, Refusal> {
         .find(|p| p.id == id)
         .map(|p| p.name)
         .ok_or_else(|| Refusal::invalid("Choose a project that’s still in the list."))
+}
+
+fn verified_memory_target(dir: &Path, path: &Path) -> bool {
+    dir.ancestors()
+        .nth(3)
+        .and_then(|home| Some((home, path.strip_prefix(home).ok()?.to_str()?)))
+        .is_some_and(|(home, relative)| Fenced::memory_target(home, relative))
+}
+
+// Resolve links before "..". Only strip missing normal names, never a dangling
+// link or a parent traversal that the filesystem couldn't resolve.
+fn destination(path: &Path) -> Option<PathBuf> {
+    for parent in path.ancestors() {
+        match parent.symlink_metadata() {
+            Ok(_) => {
+                let mut resolved = parent.canonicalize().ok()?;
+                let suffix = path.strip_prefix(parent).ok()?;
+                if !suffix.as_os_str().is_empty() {
+                    resolved.push(suffix);
+                }
+                return Some(resolved);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && parent.file_name().is_some() => (),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn memory_notice(mode: &str, context: ChatContext) -> &'static str {
+    if !context.memory || context.read_only {
+        return "";
+    }
+    match (mode, context.ask) {
+        (GO, MemoryAsk::Always) => ". You’ll still be asked before a memory is saved.",
+        (ASK, MemoryAsk::Never) => ". Memories are saved without asking.",
+        _ => "",
+    }
 }
 
 impl Work {
@@ -397,13 +494,54 @@ impl Work {
         Some(home.join("projects").join(key).join("memory"))
     }
 
-    pub(crate) fn memory_write(
+    pub(crate) fn memory_index(&self, dir: &Path) -> bool {
+        verified_memory_target(dir, &dir.join("MEMORY.md"))
+    }
+
+    pub(crate) fn memory_write<'a>(
         &self,
-        to: &ReplyTo,
-        dir: &Path,
+        dir: Option<&'a Path>,
         tool: &str,
-        input: &Value,
-    ) -> Option<String> {
+        input: &'a Value,
+    ) -> MemoryCheck<'a> {
+        use MemoryCheck::*;
+        if !matches!(tool, "Write" | "Edit") {
+            return Other;
+        }
+        let (Some(dir), Some(file)) = (dir, input["file_path"].as_str()) else {
+            return Ask;
+        };
+        let path = self.path().join(file);
+        let (Some(root), Some(target)) = (destination(dir), destination(&path)) else {
+            return Ask;
+        };
+        let Ok(relative) = target.strip_prefix(&root) else {
+            // A link out of memory or a hard link cannot earn a file exemption.
+            return if path.starts_with(dir) || target.metadata().is_ok_and(|m| m.nlink() > 1) {
+                Ask
+            } else {
+                Other
+            };
+        };
+        let Some((text, before)) = Self::memory_text(tool, input) else {
+            return Ask;
+        };
+        // Resolving a name can only restrict access. Automatic approval still
+        // requires the original absolute spelling and the no-link walk.
+        let exact = Path::new(file).as_os_str() == dir.join(relative).as_os_str()
+            && relative.to_str().is_some_and(nonlinear_core::code::inside)
+            && file.ends_with(".md")
+            && verified_memory_target(dir, &path);
+        Note(MemoryWrite {
+            dir,
+            target,
+            exact,
+            before,
+            text,
+        })
+    }
+
+    fn memory_text<'a>(tool: &str, input: &'a Value) -> Option<(&'a str, Option<&'a str>)> {
         let fields = input.as_object()?;
         let text = match tool {
             "Write" if fields.len() == 2 => input["content"].as_str()?,
@@ -421,53 +559,16 @@ impl Work {
             }
             _ => return None,
         };
-        let path = Path::new(input["file_path"].as_str()?);
-        let relative = path.strip_prefix(dir).ok()?.to_str()?;
-        if !path.is_absolute()
-            || !relative.ends_with(".md")
-            || !nonlinear_core::code::inside(relative)
-        {
-            return None;
-        }
-        // Hold the account folder and walk from it without following links.
-        // A missing suffix is normal on the first write to a new project.
-        let home = dir.parent()?.parent()?.parent()?;
-        if !Fenced::memory_target(home, path.strip_prefix(home).ok()?.to_str()?) {
-            return None;
-        }
-        let app = to.app.upgrade()?;
-        let requested = app
+        Some((text, input["old_string"].as_str()))
+    }
+
+    fn context(&self, app: &App) -> Result<ChatContext, TalkError> {
+        let wanted = app
             .store
             .chat_to_run_in(self.chat, Some(self.project()))
-            .ok()?
+            .map_err(|_| TalkError::Failed)?
             .context;
-        let granted = self.limited(requested);
-        if !granted.memory || granted.read_only {
-            return None;
-        }
-        self.check(&app).ok()?;
-        if !self.live(&app.talks.book(), to.said) {
-            return None;
-        }
-        // Bound the live preview, not the file. Keep both sides of a deletion visible.
-        let show = |s: &str| {
-            let end = s.floor_char_boundary(8192);
-            let mut shown = visible_lines(&s[..end]);
-            if end < s.len() {
-                shown.push_str(&format!("\nShowing {end} of {} bytes. Open the file in the memory folder for the full text.", s.len()));
-            }
-            shown
-        };
-        let name = visible(relative);
-        Some(if tool == "Edit" {
-            format!(
-                "{name}\nBefore\n{}\nAfter\n{}",
-                show(input["old_string"].as_str()?),
-                show(text)
-            )
-        } else {
-            format!("{name}\n{}", show(text))
-        })
+        Ok(self.limited(wanted))
     }
 
     pub(super) fn preview(&self, note: i64, text: String) {
@@ -482,11 +583,14 @@ impl Work {
         self.folder.project
     }
 
-    pub(super) fn fill(&self, page: &mut nonlinear_wire::ChatPage) {
+    pub(super) fn fill(&self, app: &App, page: &mut nonlinear_wire::ChatPage) {
         if let Some(view) = page.chat.work.as_mut()
             && self.root.check().is_ok()
         {
             view.branch = nonlinear_wire::branch_at(self.path()).map(|name| visible(&name));
+            if let Ok(context) = self.context(app) {
+                view.mode.push_str(memory_notice(&view.mode, context));
+            }
         }
         let here = lock(&self.here);
         for said in &mut page.said {
@@ -505,7 +609,7 @@ impl Work {
         lock(&self.here)
             .session
             .as_ref()
-            .filter(|(was, _)| *was == context)
+            .filter(|(was, _)| was.same_start(context))
             .map(|(_, id)| id.clone())
     }
 
@@ -749,9 +853,10 @@ pub(super) fn show(
         let pane = WorkPane {
             title: "Work in this folder?",
             text: format!(
-                "{}\n\nWithout asking · {}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
+                "{}\n\nWithout asking · {}{}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
                 work.description(),
                 mode.label(),
+                memory_notice(mode.label(), context),
                 if settings.is_empty() {
                     "None"
                 } else {
@@ -810,9 +915,13 @@ impl Work {
         } else if context.read_only {
             "Read only"
         } else if self.codex() {
-            "As in its own app"
+            "As in its own app. Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex."
         } else {
-            "As in its own app. Only “Ask me before anything” asks before saving a memory."
+            match context.ask {
+                MemoryAsk::Always => "As in its own app. Always ask before saving memories.",
+                MemoryAsk::Never => "As in its own app. Memories are saved without asking.",
+                MemoryAsk::Follow => "As in its own app. Follow chat permissions.",
+            }
         };
         let rules = if context.rules {
             "As in its own app"
@@ -861,9 +970,10 @@ impl Work {
         let pane = WorkPane {
             title: "Without asking",
             text: format!(
-                "{}\n\n{}\n{}\n\nChat access ends when you choose Just talk or quit. The Mac remembers your project rule choices.",
+                "{}\n\n{}{}\n{}\n\nChat access ends when you choose Just talk or quit. The Mac remembers your project rule choices.",
                 self.description(),
                 mode.label(),
+                memory_notice(mode.label(), actual),
                 self.settings_text(actual)
             ),
             choices: if self.codex() {
@@ -1163,7 +1273,7 @@ impl Work {
         to: &ReplyTo,
         tool: &str,
         input: &Value,
-        memory: Option<&str>,
+        check: &MemoryCheck<'_>,
         ended: impl Fn() -> bool,
     ) -> Result<Result<(), String>, TalkError> {
         use WorkChoice::*;
@@ -1179,15 +1289,50 @@ impl Work {
         .then(|| input["command"].as_str())
         .flatten()
         .filter(|cmd| !cmd.trim().is_empty());
-        let ordinary = !self.codex() && (memory.is_some() || self.ordinary_file(tool, input));
+        let memory = check.note();
+        let memory_policy = |app: &App| -> Result<Option<MemoryAsk>, TalkError> {
+            let context = self.context(app)?;
+            Ok((context.memory && !context.read_only).then_some(context.ask))
+        };
+        if let Some(note) = memory {
+            let Some(policy) = memory_policy(&app)? else {
+                return Ok(Err(
+                    "Saving memories is off. Continue without saving this memory.".into(),
+                ));
+            };
+            // Only prepare the full text when the Mac needs to show it.
+            let book = app.talks.book();
+            if !self.live(&book, to.said) || ended() {
+                return Err(TalkError::Failed);
+            }
+            if note.exact
+                && (policy == MemoryAsk::Never
+                    || (policy == MemoryAsk::Follow && self.allowed(&book.rights, None, true)))
+            {
+                return Ok(Ok(()));
+            }
+        }
+        let ordinary =
+            matches!(check, MemoryCheck::Other) && !self.codex() && self.ordinary_file(tool, input);
         let (answer, receive) = mpsc::sync_channel(1);
-        let mut choices = vec![if self.codex() { Decline } else { Deny }, Once];
+        let mut choices = if memory.is_some() {
+            vec![SkipMemory, SaveMemory]
+        } else {
+            vec![if self.codex() { Decline } else { Deny }, Once]
+        };
         if command.is_some() {
             choices.extend([Chat, Project]);
         }
         let shown = match (memory, command) {
             (Some(preview), _) => format!(
-                "Claude will remember this in all later sessions of this project.\n\n{}\n\nTool · {tool}{}\n{}\n\n{preview}",
+                "Claude can use this in future sessions in {}.\n\n{}\n\nTool · {tool}{}\n{}\n\n{}",
+                visible(
+                    self.folder
+                        .repository
+                        .parent()
+                        .and_then(Path::to_str)
+                        .ok_or(TalkError::Failed)?
+                ),
                 self.description(),
                 if input["replace_all"] == true {
                     " · Replace all"
@@ -1195,6 +1340,7 @@ impl Work {
                     ""
                 },
                 visible(input["file_path"].as_str().ok_or(TalkError::Failed)?),
+                preview.preview(true),
             ),
             (None, None) if self.codex() && tool == "Command" => format!(
                 "Working folder\n{}\n\nAllowing this command can give it access outside the workspace.\n\n{}\n\nCommand from Codex\n{}",
@@ -1212,7 +1358,11 @@ impl Work {
         let q = Arc::new(Question {
             said: to.said,
             pane: WorkPane {
-                title: "May I?",
+                title: if memory.is_some() {
+                    "Save this memory?"
+                } else {
+                    "May I?"
+                },
                 text: shown,
                 choices,
             },
@@ -1224,7 +1374,8 @@ impl Work {
             if !self.live(&book, to.said) || ended() {
                 return Err(TalkError::Failed);
             }
-            if self.allowed(&book.rights, command, ordinary) {
+            if matches!(check, MemoryCheck::Other) && self.allowed(&book.rights, command, ordinary)
+            {
                 return Ok(Ok(()));
             }
             lock(&self.here).question = Some(q.clone());
@@ -1252,8 +1403,18 @@ impl Work {
             here.question = None;
         }
         app.live.name(Part::Chats);
+        if decision.is_none() && memory.is_some() {
+            return Ok(Err("Continue without saving this memory.".into()));
+        }
         let decision = decision.ok_or(TalkError::Failed)?;
         self.check(&app)?;
+        if let Some(note) = memory
+            && (decision.choice != SaveMemory
+                || memory_policy(&app)?.is_none()
+                || self.memory_write(Some(note.dir), tool, input) != *check)
+        {
+            return Ok(Err("Continue without saving this memory.".into()));
+        }
         let mut book = app.talks.book();
         if ended() || !self.live(&book, to.said) {
             return Err(TalkError::Failed);
@@ -1266,7 +1427,7 @@ impl Work {
                     decision.reason
                 }));
             }
-            Once => (),
+            Once | SaveMemory => (),
             Chat => {
                 lock(&self.here)
                     .commands

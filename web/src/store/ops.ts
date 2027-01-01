@@ -219,6 +219,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+    if ('set_chat_context' in op.window) return prefThing(op.window.set_chat_context.key)
     if ('answer_name_folder' in op.window) return `folder ${String(op.window.answer_name_folder.id)}`
     if ('ask_about_folders' in op.window) return 'ask about folders'
     if ('count_tokens' in op.window) return 'count tokens'
@@ -355,9 +356,9 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window || 'write_docs_text' in op.window) return 'pages'
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
-    if ('change_hooks' in op.window) return 'crew'
+    if ('change_hooks' in op.window || 'set_crew_talk' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'
-    if ('same_tool' in op.window) return 'prefs'
+    if ('same_tool' in op.window || 'set_chat_context' in op.window) return 'prefs'
     // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.
     if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
   }
@@ -524,7 +525,7 @@ export function writtenIn(op: Op): Written[] {
     }
     if ('write_page' in op) return []
     if ('canvas_picture' in op) return textsIn('say', op.canvas_picture.say, picked)
-    if ('window' in op && typeof op.window === 'object' && 'same_tool' in op.window) return []
+    if ('window' in op && typeof op.window === 'object' && ('same_tool' in op.window || 'set_chat_context' in op.window)) return []
     // The lines of a file or the spot on a canvas were marked, and only the note was written.
     if ('add_note' in op) return textsIn('body', op.add_note.body, picked)
     if ('owner' in op && typeof op.owner === 'object') {
