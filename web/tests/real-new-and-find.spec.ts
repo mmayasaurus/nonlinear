@@ -1000,6 +1000,8 @@ test.describe('the command menu', () => {
     await page.keyboard.press('Meta+k')
     await pick(page, 'Switch to Second')
     await expect(page).toHaveURL(/\/team\/TST2\/issues/)
+    // A fading dialog still holds the shortcuts.
+    await expect(page.locator('.veil, .pop')).toHaveCount(0)
     await page.keyboard.press('Meta+k')
     await pick(page, 'Team settings')
     await expect(page).toHaveURL(/\/team\/TST2\/settings$/)
@@ -1413,7 +1415,8 @@ test('the list of shortcuts names only keys that do something here, and each doe
   await expect(page.locator('.veil')).toHaveCount(0)
   const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Projects', 'Chats', 'Crew and accounts']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
-  expect(named.includes('Expand or restore a chat')).toBe(isPlace('Chats'))
+  const chatKeys = ['New chat', 'Next chat that needs you', 'Change model', 'Change effort', 'Find in this chat', 'Go to the end', 'Expand or restore a chat', 'Show or hide the sidebar', 'Reopen the last closed tab in the chat sidebar while focused there', 'Recall a message in an empty field']
+  for (const name of chatKeys) expect(named.includes(name)).toBe(isPlace('Chats'))
   // And what is done to an issue in a list, if there is a list.
   if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
   /** Each line, what to press for it, and how one sees that it did something. */
@@ -1442,7 +1445,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await page.keyboard.press('/')
       await expect(search(page)).toBeFocused()
     },
-    'Close or go back': async () => {
+    'Close, stop a chat answer, or go back': async () => {
       await page.keyboard.press('Escape')
       await expect(heading(page, 'Drafts')).toBeVisible()
     },
@@ -1469,7 +1472,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, 'Back', 'Forward', 'Reopen the last closed window tab', 'Reopen the last closed tab in the chat sidebar while focused there', 'Pin to sidebar or unpin', 'Actions for the focused item', 'Snooze an open issue', 'Expand or restore a chat', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, ...chatKeys, 'Back', 'Forward', 'Next window tab', 'Previous window tab', 'Move the focused tab', 'Pin to sidebar or unpin', 'Actions for the focused item', 'Snooze an open issue', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })

@@ -678,7 +678,7 @@ def WatchWebsites():
         f'<span style="{MUT}">Also on this page:</span>'
         f'<a href="RulePage.dc.html" style="{LINK}; {SMALL}">Rules for every agent (4 on)</a>'
         f'<span aria-hidden="true" style="{MUT}">·</span>'
-        f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
+        f'<a href="AgentsChange.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
     ], "What protects you")
 
     # Hero section: Browser and websites

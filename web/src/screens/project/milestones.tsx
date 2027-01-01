@@ -1,4 +1,4 @@
-import { useFew } from '../../parts/actions/few.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { MilestoneLines } from '../../parts/actions/lines.tsx'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -77,30 +77,24 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
   /** The present one is the first that isn't finished. */
   const here = milestones.find((one) => !isFinished(one))?.id
   const [dropped, keep] = useState<number>()
-  const { shown, more } = useFew(milestones, ({ id }) => id === dropped || id === open || id === here || String(id) === chosen || hasDraft(writing, id))
   const box = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => { clearTimeout(settling.current) }, [])
-  const moving = useMoving({
-    isDisabled: off !== undefined,
-    keys: shown.map(({ id }) => String(id)),
-    nameOf: (key) => milestones.find(({ id }) => id === Number(key))?.name ?? '',
-    onMove: ([key], to, place) => {
-      const moved = milestones.find(({ id }) => id === Number(key))
-      const others = milestones.filter((one) => one !== moved)
-      const at = others.findIndex(({ id }) => id === Number(to))
-      if (!moved || at < 0 || off !== undefined) return
-      const before = others[place === 'before' ? at : at + 1]?.id ?? null
-      if (before === (milestones[milestones.indexOf(moved) + 1]?.id ?? null)) return
-      // As in the statuses of a team: until the line is drawn at its new place, nothing may have the focus.
-      clearTimeout(settling.current)
-      settling.current = setTimeout(() => {
-        if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-key="${String(moved.id)}"]`)?.focus()
-      }, 150)
-      keep(moved.id)
-      onMove(moved, before).catch(quietly)
-    },
-  })
+  const move: Parameters<typeof useMoving>[0]['onMove'] = ([key], to, place) => {
+    const moved = milestones.find(({ id }) => id === Number(key))
+    const others = milestones.filter((one) => one !== moved)
+    const at = others.findIndex(({ id }) => id === Number(to))
+    if (!moved || at < 0 || off !== undefined) return
+    const before = others[place === 'before' ? at : at + 1]?.id ?? null
+    if (before === (milestones[milestones.indexOf(moved) + 1]?.id ?? null)) return
+    // As in the statuses of a team: until the line is drawn at its new place, nothing may have the focus.
+    clearTimeout(settling.current)
+    settling.current = setTimeout(() => {
+      if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>(`[data-key="${String(moved.id)}"]`)?.focus()
+    }, 150)
+    keep(moved.id)
+    onMove(moved, before).catch(quietly)
+  }
   const close = () => { setOpen(null) }
   const drop = useThrowAway({
     ...writing,
@@ -148,21 +142,39 @@ export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement
       )}
       {milestones.length > 0 && (
         <div ref={box}>
-          <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={shown} dependencies={[milestones, today, here, open, writing, off]}>
-            {(one) => (
-              <GridListItem key={one.id} id={one.id} textValue={one.name} data-actions className="step">
-                {open === one.id
-                  ? <MilestoneForms {...props} onDiscard={() => { discard(one.id) }} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
-                  : <Row {...props} one={one} onDiscard={() => { discard(one.id) }} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
-              </GridListItem>
-            )}
-          </GridList>
-          {more}
+          <LongList label="Milestones" rows={milestones} first={8}
+            chosen={({ id }) => id === dropped || id === open || id === here || String(id) === chosen || hasDraft(writing, id)}>
+            {(shown) => <Steps shown={shown} off={off} move={move} dependencies={[milestones, today, here, open, writing, off]}>
+              {(one) => (
+                <GridListItem key={one.id} id={one.id} textValue={one.name} data-actions className="step">
+                  {open === one.id
+                    ? <MilestoneForms {...props} onDiscard={() => { discard(one.id) }} from={one} onClose={close} returnTo={() => box.current?.querySelector<HTMLElement>(`[data-key="${String(one.id)}"]`) ?? ref.current} />
+                    : <Row {...props} one={one} onDiscard={() => { discard(one.id) }} isHere={one.id === here} onEdit={() => { setOpen(one.id) }} />}
+                </GridListItem>
+              )}
+            </Steps>}
+          </LongList>
         </div>
       )}
       {open === 'new' && <div className="step-new"><MilestoneForms {...props} onDiscard={() => { discard(null) }} from={null} onClose={close} returnTo={() => ref.current} /></div>}
     </>
   )
+}
+
+function Steps({ shown, off, move, dependencies, children }: {
+  shown: readonly Milestone[]
+  off: string | undefined
+  move: Parameters<typeof useMoving>[0]['onMove']
+  dependencies: unknown[]
+  children: (one: Milestone) => React.ReactElement
+}) {
+  const moving = useMoving({
+    isDisabled: off !== undefined,
+    keys: shown.map(({ id }) => String(id)),
+    nameOf: (key) => shown.find(({ id }) => id === Number(key))?.name ?? '',
+    onMove: move,
+  })
+  return <GridList {...moving} {...lettersAreShortcuts} aria-label="Milestones" className="plan-steps" items={shown} dependencies={dependencies}>{children}</GridList>
 }
 
 function Row({ one, onNewIssue, today, isHere, onShow, onTrash, onEdit, onDiscard, writing, off }: MilestonesProps & { one: Milestone; isHere: boolean; onEdit: () => void; onDiscard: () => void }) {

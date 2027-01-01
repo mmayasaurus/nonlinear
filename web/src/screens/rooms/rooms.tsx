@@ -1,4 +1,4 @@
-import { useFew } from '../../parts/actions/few.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { RoomActions } from '../../parts/actions/lines.tsx'
 import { use, useCallback, useMemo, useState, type ReactNode } from 'react'
@@ -199,7 +199,7 @@ function RoomList(props: RoomsProps) {
     some.length > 0 && (
       <section aria-label={title}>
         <h2><Words>{title}</Words></h2>
-        <Lines some={some} {...props} />
+        <Lines label={title} some={some} {...props} />
       </section>
     )
   return (
@@ -222,31 +222,30 @@ function RoomList(props: RoomsProps) {
   )
 }
 
-function Lines({ some, ...props }: RoomsProps & { some: readonly RoomView[] }) {
-  const { shown, more } = useFew(some, (one) => one.new > 0 || (props.open !== null && roomKey(one.room) === roomKey(props.open)))
+function Lines({ label = 'Rooms', some, ...props }: RoomsProps & { label?: string; some: readonly RoomView[] }) {
   return (
-    <>
-    <ul>
-      {shown.map(({ room, name, new: fresh }) => {
-        const key = roomKey(room)
-        const isOpen = props.open !== null && roomKey(props.open) === key
-        const controls = isOpen ? props.controls : undefined
-        const count = fresh
-        return (
-          <li key={key} data-key={key} data-actions>
-            <Leads href={props.hrefOf(room)} className="rooms-line" current={isOpen}>
-              <RoomMark room={room} {...props} size={18} />
-              <span className="rooms-name"><Title lines={1}>{name}</Title></span>
-              {count > 0 && <span className="rooms-new">{count}<span className="unseen"> new</span></span>}
-            </Leads>
-            <Actions name={name}><RoomActions href={props.hrefOf(room)} off={props.off}
-              mark={controls?.onMark} settled={controls?.onSettled} hide={controls?.onHide} hides={controls?.hidesSettled} /></Actions>
-          </li>
-        )
-      })}
-    </ul>
-    {more}
-    </>
+    <LongList label={label} rows={some} first={8} keep={(one) => one.new > 0}
+      chosen={(one) => props.open !== null && roomKey(one.room) === roomKey(props.open)}>
+      {(shown) => <ul>
+        {shown.map(({ room, name, new: fresh }) => {
+          const key = roomKey(room)
+          const isOpen = props.open !== null && roomKey(props.open) === key
+          const controls = isOpen ? props.controls : undefined
+          const count = fresh
+          return (
+            <li key={key} data-key={key} data-actions>
+              <Leads href={props.hrefOf(room)} className="rooms-line" current={isOpen}>
+                <RoomMark room={room} {...props} size={18} />
+                <span className="rooms-name"><Title lines={1}>{name}</Title></span>
+                {count > 0 && <span className="rooms-new">{count}<span className="unseen"> new</span></span>}
+              </Leads>
+              <Actions name={name}><RoomActions href={props.hrefOf(room)} off={props.off}
+                mark={controls?.onMark} settled={controls?.onSettled} hide={controls?.onHide} hides={controls?.hidesSettled} /></Actions>
+            </li>
+          )
+        })}
+      </ul>}
+    </LongList>
   )
 }
 

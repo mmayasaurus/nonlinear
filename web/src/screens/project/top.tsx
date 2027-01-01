@@ -1,3 +1,5 @@
+import { Counted } from '../../parts/counted.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import type { ReactNode } from 'react'
 import { AgentPortrait } from '../../parts/agent-portrait.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -60,9 +62,15 @@ export function ProjectScreen(props: ProjectScreenProps) {
             <ProjectMenu {...{ project, settingsHref, rulesHref, onCopy, onTrash, onNew, off }} />
           )}
         >
-          <span className="project-faces">
-            {crew.slice(0, 5).map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={24} />)}
-          </span>
+          {crew.length > 5 ? (
+            <Counted label="People on this project" count={crew.length} preview={
+              <span className="project-faces">{crew.slice(0, 2).map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={18} />)}</span>
+            }>
+              <ul>{crew.map(({ id, name, portrait }) => <li key={id} className="counted-person"><AgentPortrait name={name} face={portrait} size={24} /><Words>{name}</Words></li>)}</ul>
+            </Counted>
+          ) : <span className="project-faces">
+            {crew.map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={24} />)}
+          </span>}
           {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>)}
           {extra}
         </PageHead>

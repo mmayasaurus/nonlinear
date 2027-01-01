@@ -1,4 +1,4 @@
-import { useFew } from '../../parts/actions/few.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { FileLines } from '../../parts/actions/file.tsx'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -66,7 +66,6 @@ export function howMany(going: readonly Going[]): string {
 
 /** The files of an issue, and those on their way to it. */
 export function Files({ files, issue, going, fileHref, onAttach, onStop, onStopAll, onAgain, onTakeAway, large = false, picture, player, off }: FilesProps) {
-  const { shown, more } = useFew(files, () => large)
   const actions = (file: FileView) => issue && file.versions[0] && (
     <Actions name={file.name}><FileLines file={file} shown={file.versions[0]} href={fileHref(file)} changes={[issue]} /></Actions>
   )
@@ -113,22 +112,23 @@ export function Files({ files, issue, going, fileHref, onAttach, onStop, onStopA
       </div>
       <GoingFiles going={going} onStop={onStop} onAgain={onAgain} onTakeAway={onTakeAway} off={off} />
       {files.length > 0 && (
-        large ? (
-          <ul className="files-proofs">
-            {shown.map((file) => (
-              <li key={file.id} data-actions={!!issue || undefined}>
-                <FilePreview file={file} href={fileHref(file)} picture={picture?.(file)} player={player?.(file)} />
-                {actions(file)}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul className="files-there">
-            {shown.map((file) => <li key={file.id} data-actions={!!issue || undefined}><FileChip file={file} href={fileHref(file)} />{actions(file)}</li>)}
-          </ul>
-        )
+        <LongList label="Attachments" rows={files} first={8} keep={() => large}>
+          {(shown) => large ? (
+            <ul className="files-proofs">
+              {shown.map((file) => (
+                <li key={file.id} data-key={file.id} data-actions={!!issue || undefined}>
+                  <FilePreview file={file} href={fileHref(file)} picture={picture?.(file)} player={player?.(file)} />
+                  {actions(file)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="files-there">
+              {shown.map((file) => <li key={file.id} data-key={file.id} data-actions={!!issue || undefined}><FileChip file={file} href={fileHref(file)} />{actions(file)}</li>)}
+            </ul>
+          )}
+        </LongList>
       )}
-      {more}
       {files.length === 0 && going.length === 0 && (
         <p className="files-none">No attachments yet. Drop files anywhere on this page or paste them here.</p>
       )}

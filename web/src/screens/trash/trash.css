@@ -44,6 +44,10 @@
     }
   }
 
+  .thrown-refusals {
+    overflow: auto;
+    max-height: 25vh;
+  }
   .thrown-scroll {
     flex: 1;
     min-height: 0;
@@ -117,6 +121,9 @@
     margin: -11px 0 12px;
     color: var(--mut);
   }
+  .windowed .empty-scroll {
+    height: 40vh;
+  }
   .empty-scroll {
     max-height: 40vh;
     padding: 4px 13px;
@@ -145,6 +152,10 @@
     min-width: 0;
     font-weight: 500;
     overflow-wrap: anywhere;
+  }
+  .empty-along-scroll {
+    max-height: 22vh;
+    overflow: auto;
   }
   .empty-along:not(:empty) {
     margin-top: 15px;

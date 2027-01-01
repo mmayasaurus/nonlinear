@@ -5,7 +5,7 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { useAnswer } from '../../store/hooks.tsx'
 import { useWords } from '../shell/router.tsx'
-import { ViewSearch } from '../issues/view-search.tsx'
+import { MatchSteps, ViewSearch } from '../issues/view-search.tsx'
 import '../issues/issues.css'
 import type { RoomId, SaidId } from './made-of.ts'
 import { roomKey, saidKey } from './words.ts'
@@ -53,8 +53,7 @@ export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, on
       >
         {typed?.trim() && <>
           <span role="status" title={problem}>{problem ? 'Search failed' : !query || !answer ? 'Searching…' : count ? `${String(index + 1)} of ${String(count)}${count === 500 ? '+' : ''}` : 'No matches'}</span>
-          <span className="room-previous"><IconButton label="Previous match" icon="chevron" size={26} again isDisabled={count < 2} onPress={() => { move(-1) }} /></span>
-          <span className="room-next"><IconButton label="Next match" icon="chevron" size={26} again isDisabled={count < 2} onPress={() => { move(1) }} /></span>
+          <MatchSteps count={count} move={move} />
           <AllRooms text={typed.trim()} href={href} />
         </>}
       </ViewSearch>

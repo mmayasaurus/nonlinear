@@ -510,6 +510,15 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "1 pinned item",
         )],
     );
+    let pair = nonlinear_wire::ToolPair {
+        one: "a".repeat(64),
+        other: "b".repeat(64),
+        same: None,
+    };
+    says(
+        &|| drop(b.store.same_tool(&owner(), &pair, Some(true)).unwrap()),
+        &[("owner", "owner.tools", "No answer", "Same tool")],
+    );
     let field = OwnField {
         id: 0,
         revision: 0,

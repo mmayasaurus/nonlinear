@@ -1,4 +1,4 @@
-import { useFew } from '../../parts/actions/few.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
@@ -114,9 +114,9 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
   const allProjects = built.find((line) => line.address === '/projects')
   const [folded] = projectFold
   const current = ({ id }: ProjectView) => id === here?.project
-  const { shown, more } = useFew(folded ? projects.filter(current) : projects, current)
+  const listed = folded ? projects.filter(current) : projects
   const list = useNextLine()
-  const actions = useProjectActions(shown, allProjects && ProjectActions, () => document.querySelector('#side-projects a'))
+  const actions = useProjectActions(listed, allProjects && ProjectActions, () => document.querySelector('#side-projects a'))
   // Where the projects will be, as long as the team has none.
   const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
   const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
@@ -171,38 +171,41 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
           {(allProjects || (ofProject && projects.length > 0) || firstProject) && (
             <section className="side-group" aria-labelledby="side-projects">
               <div className="side-label-line">
-                <SideHeading id="side-projects" name="Projects" href={allProjects?.address} current={!!allProjects && isHere(allProjects)} fold={projectFold} count={folded ? projects.length - shown.length : projects.length} />
+                <SideHeading id="side-projects" name="Projects" href={allProjects?.address} current={!!allProjects && isHere(allProjects)} fold={projectFold} count={folded ? projects.length - listed.length : projects.length} />
                 {makesProject && (!firstProject || folded) && (
                   <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
                     <Icon name="plus" size={15} />
                   </Link>
                 )}
               </div>
-              {(!folded || shown.length > 0) && <ul ref={list} className="side-group" {...actions.events}>
-                {firstProject && (
-                  <li data-actions>
-                    <Link className="side-entry" href={addressOf(firstProject.address)}>
-                      <Icon name="plus" />
-                      <span className="side-name">Add a project</span>
-                    </Link>
-                    <Actions name="Add a project" href={addressOf(firstProject.address)} />
-                  </li>
-                )}
-                {ofProject && shown.map((project) => (
-                  <li key={project.id} data-key={project.id} data-project-id={project.id}>
-                    <Link
-                      className="side-entry side-project"
-                      href={addressOf(ofProject.address, { project: project.id })}
-                      aria-current={isHere(ofProject) && here?.project === project.id ? 'page' : undefined}
-                    >
-                      <ProjectMark color={project.color} size={18} />
-                      <span className="side-name"><Title lines={1}>{project.name}</Title></span>
-                    </Link>
-                    {actions.more(project)}
-                  </li>
-                ))}
-              </ul>}
-              {more}
+              {(!folded || listed.length > 0) && (
+                <LongList label="Projects" rows={listed} first={8} chosen={current}>
+                  {(shown) => <ul ref={list} className="side-group" {...actions.events}>
+                    {firstProject && (
+                      <li data-actions>
+                        <Link className="side-entry" href={addressOf(firstProject.address)}>
+                          <Icon name="plus" />
+                          <span className="side-name">Add a project</span>
+                        </Link>
+                        <Actions name="Add a project" href={addressOf(firstProject.address)} />
+                      </li>
+                    )}
+                    {ofProject && shown.map((project) => (
+                      <li key={project.id} data-key={project.id} data-project-id={project.id}>
+                        <Link
+                          className="side-entry side-project"
+                          href={addressOf(ofProject.address, { project: project.id })}
+                          aria-current={isHere(ofProject) && here?.project === project.id ? 'page' : undefined}
+                        >
+                          <ProjectMark color={project.color} size={18} />
+                          <span className="side-name"><Title lines={1}>{project.name}</Title></span>
+                        </Link>
+                        {actions.more(project)}
+                      </li>
+                    ))}
+                  </ul>}
+                </LongList>
+              )}
               {actions.menu}
             </section>
           )}

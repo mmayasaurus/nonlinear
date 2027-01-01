@@ -66,6 +66,7 @@ https://linear.app/test/issue/* | only text, never called (crates/linear/tests/t
 https://linear.app/test/profiles/captain | only text, never called (crates/linear/tests/translate.rs: an invented mention)
 https://linear.app/test/profiles/guest | only text, never called (crates/linear/tests/translate.rs: an invented outside mention)
 https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
+https://openrouter.ai/ | only text, never called (web/src/screens/keys/model-price.tsx: opens the selected model’s page in the browser on request)
 https://openrouter.ai/settings/credits | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://openrouter.ai/settings/keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s billing or keys page when clicked)
 https://platform.claude.com/keys/api-keys | only text, never called (crates/server/src/keys/companies.rs: opens the company’s key page or instructions in the browser when you choose Get a key)

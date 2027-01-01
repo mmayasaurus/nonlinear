@@ -10,7 +10,6 @@ import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type Anchor } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import { bringIntoSight } from '../../parts/scrolled.ts'
-import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Ask } from '../../parts/popup.tsx'
@@ -814,7 +813,7 @@ function EarlyAsk({ move, rows, today, anchor, returnTo, off, onAnswer, onClose 
   return (
     <Ask
       title={isAlone ? 'Move the start date too?' : `${String(early.length)} of ${counted(rows.length)} would be due before ${early.length === 1 ? 'its start date' : 'their start dates'}`}
-      about={early.length === 1 ? `${first.row.id}, ${first.row.title}` : few(early.map(({ row }) => row.id))}
+      about={early.length === 1 ? `${first.row.id}, ${first.row.title}` : early.map(({ row }) => row.id)}
       anchor={anchor}
       isOpen
       returnTo={returnTo}

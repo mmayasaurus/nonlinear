@@ -1,10 +1,10 @@
-import { createContext, use, useEffect, useRef, useState } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { useBasics } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
-import { useGo, useWords } from '../shell/router.tsx'
+import { useAddress, useGo, useWords } from '../shell/router.tsx'
 import { AskAbout } from './beside.tsx'
 import { planHref } from './conversation.tsx'
 import { activeLead } from './lead-set.tsx'
@@ -22,6 +22,7 @@ interface Showing {
 interface Panel {
   project: number | undefined
   open: (project: number, issue: string | null, returnTo?: ReturnTo) => void
+  takeIssue: (project: number) => string | undefined
   close: () => void
 }
 
@@ -36,6 +37,11 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
   const here = path + '?way=' + (way ?? '')
   const [shown, show] = useState<Showing>()
   const turn = useRef(0)
+  const { entry } = useAddress()
+  const pending = useRef<{ target: string; issue: string } | undefined>(undefined)
+  useLayoutEffect(() => {
+    if (hidden || pending.current?.target !== here) pending.current = undefined
+  }, [entry, hidden, here])
   // Escape isn't a press in the panel, but it is the owner's doing: the keys don't rest after it.
   const closed = useRef(false)
   const wasClosed = () => closed.current || undefined
@@ -57,11 +63,18 @@ export function useLeadPanel(path: string, choices: string, hidden: boolean, clo
   }
   const controls: Panel = {
     project: onPage ? undefined : shown?.project,
+    takeIssue: (id) => {
+      if (pending.current?.target !== planHref(id) || pending.current.target !== here) return
+      const { issue } = pending.current
+      pending.current = undefined
+      return issue
+    },
     open: (id, issue, returnTo = () => document.querySelector<HTMLElement>('main')) => {
       if (!projects.some((one) => one.id === id && activeLead(one, crew))) return
       const target = planHref(id)
       closeGuide?.()
       if (target !== here && (hidden || path === '/chats' || way === 'orchestrator')) {
+        pending.current = issue ? { target, issue } : undefined
         go.to(target)
         return
       }

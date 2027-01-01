@@ -1063,7 +1063,8 @@ test.describe('the page of an issue', () => {
     await button(page, 'Dye the wool').click()
     await field(page, 'Title').fill('Dye the wool blue')
     await agent.call({ edit_issue: { id, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye all the wool' }], blocked_by: [], not_blocked_by: [] } })
-    await expect(heading(second, 'Dye all the wool')).toBeVisible()
+    // The title there soon shows what is being written here, as a draft. So it is looked for in the history.
+    await expect(second.getByText('to “Dye all the wool”')).toBeVisible()
     await expect(field(page, 'Title')).toHaveValue('Dye the wool blue')
     await page.keyboard.press('Enter')
     const both = page.getByRole('alertdialog')

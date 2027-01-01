@@ -1,5 +1,5 @@
 import { Actions } from '../../parts/actions/actions.tsx'
-import { useFew } from '../../parts/actions/few.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { needsCheck } from './words.ts'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
@@ -47,7 +47,6 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
       .map((project) => ({ project, all: order.filter((page) => page.project === project.id) }))
       .filter(({ all }) => all.length > 0)
   }, [pages, projects])
-  const { shown, more } = useFew(wikis, ({ all }) => all.some((page) => needsCheck(page.checked)))
   const [project, pick] = useState(0)
   const gone = project !== 0 && !projects.some(({ id }) => id === project)
   const make = (onlyMe: boolean) => {
@@ -94,20 +93,21 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
           {wikis.length > 0 && (
             <section aria-labelledby="docs-wikis">
               <h2 id="docs-wikis">Project wikis</h2>
-              <ul className="docs-wikis">
-                {shown.map(({ project: { id, name, goal, color }, all }) => (
-                  <li key={id} data-actions className="docs-wiki">
-                    <Leads href={projectHref(id)} className="docs-wiki-name">
-                      <ProjectMark color={pickedColors.find((one) => one === color) ?? 'mut'} size={22} />
-                      <Title>{name}</Title>
-                    </Leads>
-                    <Actions href={projectHref(id)} name={name} />
-                    {goal !== '' && <span className="docs-wiki-goal"><Title>{goal}</Title></span>}
-                    <WikiPages pages={all} hrefOf={hrefOf} />
-                  </li>
-                ))}
-              </ul>
-              {more}
+              <LongList label="Project wikis" rows={wikis} first={8} keep={({ all }) => all.some((page) => needsCheck(page.checked))}>
+                {(shown) => <ul className="docs-wikis">
+                  {shown.map(({ project: { id, name, goal, color }, all }) => (
+                    <li key={id} data-key={id} data-actions className="docs-wiki">
+                      <Leads href={projectHref(id)} className="docs-wiki-name">
+                        <ProjectMark color={pickedColors.find((one) => one === color) ?? 'mut'} size={22} />
+                        <Title>{name}</Title>
+                      </Leads>
+                      <Actions href={projectHref(id)} name={name} />
+                      {goal !== '' && <span className="docs-wiki-goal"><Title>{goal}</Title></span>}
+                      <WikiPages pages={all} hrefOf={hrefOf} />
+                    </li>
+                  ))}
+                </ul>}
+              </LongList>
             </section>
           )}
           <DocsTable {...table} projects={projects} />

@@ -1,6 +1,6 @@
 import { Actions } from '../../parts/actions/actions.tsx'
-import { useFew } from '../../parts/actions/few.tsx'
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { LongList } from '../../parts/long-list.tsx'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Leads } from '../../parts/link.tsx'
@@ -46,7 +46,6 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
   const chosen = choice?.data === data && choice.entry === entry ? choice : null
   if (choice && !chosen) choose(null)
   const { answer, problem } = useAnswer(typeof copy === 'object' ? undefined : 'folders', { parts: ['pages', 'trash', 'projects'] })
-  const { shown, more } = useFew(answer ?? [], (one) => String(one.id) === id)
   const tell = useSaidHere(true)
   const undoing = useUndoing()
   const { send, stateOf } = useSending()
@@ -108,20 +107,23 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
       {failure}
       {id && answer && <Refused what="This folder isn’t in Docs.">Choose another folder or check Trash.</Refused>}
       {!answer && !problem && <p aria-busy="true">Loading folders…</p>}
-      {!!answer?.length && <ul className="docs-wikis">
-        {shown.map((one) => (
-          <li key={one.id} data-actions className="docs-wiki">
-            <Leads href={folderHref(one.id)} className="docs-wiki-name">
-              <Icon name="folder" size={22} /><Title>{plainName(one.name)}</Title>
-            </Leads>
-            <Actions href={folderHref(one.id)} name={plainName(one.name)} />
-            <span className="docs-wiki-goal"><Title>{plainName(one.path ?? '')}</Title></span>
-            <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
-            {one.project !== null && <span className="docs-wiki-goal"><Title>{projects.find(({ id }) => id === one.project)?.name ?? ''}</Title></span>}
-          </li>
-        ))}
-      </ul>}
-      {more}
+      {!!answer?.length && (
+        <LongList label="Folders on this Mac" rows={answer} first={8} chosen={(one) => String(one.id) === id}>
+          {(shown) => <ul className="docs-wikis">
+            {shown.map((one) => (
+              <li key={one.id} data-key={one.id} data-actions className="docs-wiki">
+                <Leads href={folderHref(one.id)} className="docs-wiki-name">
+                  <Icon name="folder" size={22} /><Title>{plainName(one.name)}</Title>
+                </Leads>
+                <Actions href={folderHref(one.id)} name={plainName(one.name)} />
+                <span className="docs-wiki-goal"><Title>{plainName(one.path ?? '')}</Title></span>
+                <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
+                {one.project !== null && <span className="docs-wiki-goal"><Title>{projects.find(({ id }) => id === one.project)?.name ?? ''}</Title></span>}
+              </li>
+            ))}
+          </ul>}
+        </LongList>
+      )}
     </section>,
     answer?.length === 0,
   )
@@ -132,20 +134,20 @@ export function ProjectFolders({ project }: { project: number }) {
   const { copy } = useBasics()
   const { answer } = useAnswer(typeof copy === 'object' ? undefined : 'folders', { parts: ['pages', 'trash', 'projects'] })
   const its = answer?.filter((one) => one.project === project) ?? []
-  const { shown, more } = useFew(its, () => false)
   if (its.length === 0) return null
   return (
-    <nav className="docs-ways-bar" aria-label="Folders on this Mac">
-      {shown.map((one) => (
-        <span key={one.id} data-actions className="wiki-link">
-          <Leads href={folderHref(one.id)} className="docs-wiki-page">
-            <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
-          </Leads>
-          <Actions href={folderHref(one.id)} name={plainName(one.name)} />
-        </span>
-      ))}
-      {more}
-    </nav>
+    <LongList label="Folders on this Mac" rows={its} first={8}>
+      {(shown) => <nav className="docs-ways-bar" aria-label="Folders on this Mac">
+        {shown.map((one) => (
+          <span key={one.id} data-key={one.id} data-actions className="wiki-link">
+            <Leads href={folderHref(one.id)} className="docs-wiki-page">
+              <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
+            </Leads>
+            <Actions href={folderHref(one.id)} name={plainName(one.name)} />
+          </span>
+        ))}
+      </nav>}
+    </LongList>
   )
 }
 
@@ -373,7 +375,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const entry = (Object.hasOwn(seen, parent) ? seen[parent] : undefined)?.find((one) => one.path === path) ?? (listing || file
     ? { path, name, kind: file?.kind ?? 'folder', at: 0, count: null } as const : undefined)
   const next = listing?.next
-  const onMore = next == null ? undefined : () => { setLimit({ path, offset: next }) }
+  const onMore = useMemo(() => next == null || next === offset || !online ? undefined :
+    () => { setLimit({ path, offset: next }) }, [next, offset, path, online])
   const different = answer === 'different'
   const folderLoading = !here && (!path || entry?.kind === 'folder')
   const canOpen = file && file.kind !== 'keys'
@@ -386,7 +389,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   ) : listing || away || folderLoading ? (
     <Listing key={path} {...{ folder, name, hrefOf, settingsHref, onOpen, onLookAgain }}
       entries={Object.hasOwn(seen, path) ? seen[path] : undefined} problem={here?.problem} onLook={() => { check((n) => n + 1) }}
-      watch={watch} onMore={onMore} />
+      watch={watch} onMore={onMore} total={listing?.total} />
   ) : here?.problem ? (
     <div className="folder-column">
       <Refused what="Couldn’t open this item.">{here.problem}</Refused>

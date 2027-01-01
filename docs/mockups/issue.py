@@ -3,7 +3,7 @@ the same calm page, with what stage 1b has on it and nothing of what comes later
 from kit import *
 from board import ISS, file_link, issue_link
 from daily import CARET, dark, page, plain
-from needs_you import HIDDEN, NOW, OTHER, pull
+from needs_you import HIDDEN, OTHER, pull
 from screens import H2, MUT, fchip
 from teams import GRIP, dot
 
@@ -105,7 +105,10 @@ def has(p, small, face, who, how, foot, *acts):
     """Who has it, and what you can do about that."""
     does = f'<div style="position: relative; margin: 12px 0 10px; display: flex; flex-wrap: wrap; gap: 7px">{"".join(acts)}</div>' if acts else '<div style="height: 10px"></div>'
     return f'<section style="padding: {12 if small else 14}px; border-radius: 9px; background: var(--well); --ko: var(--well)"><div style="display: flex; align-items: center; gap: {10 if small else 12}px">{face}<div style="min-width: 0; line-height: 1.35"><h2 style="margin: 0; font-size: 15px; font-weight: 700">{who}</h2><span style="font-size: 13px; {MUT}">{how}</span></div></div>{does}<p style="margin: 0; font-size: 13px; line-height: 1.45; {MUT}">{foot}</p></section>'
-def act(t, on=False): return f'<button {"aria-expanded=\"true\"" if on else ""} style="{SEC}; height: 30px; padding: 0 10px{"; background: var(--sel)" if on else ""}">{t}</button>'
+def act(t, on=False):
+    if t == "Give it to…" and not on:
+        return f'<a href="IssueGive.dc.html" style="{SEC}; height: 30px; padding: 0 10px">{t}</a>'
+    return f'<button {"aria-expanded=\"true\"" if on else ""} style="{SEC}; height: 30px; padding: 0 10px{"; background: var(--sel)" if on else ""}">{t}</button>'
 def top_(p, small, n, flags="", text=TEXT, field=False, part=True, more=""):
     """What it belongs to, its title, why it needs a look, what it is about. `field`: while you write in the text. `part`: it belongs to another issue, and `more` is the menu of that."""
     size = 22 if small else 26
@@ -186,15 +189,6 @@ def IssueEnd():
     p = Page()
     ask = f'<div role="alertdialog" aria-label="End Merino’s claim?" style="{POP}; position: absolute; z-index: 2; right: -12px; top: 38px; width: 300px; padding: 14px 16px 16px"><h3 style="margin: 0; font-size: 16px; line-height: 1.3; font-weight: 700">End Merino’s claim?</h3><p style="margin: 6px 0 13px; line-height: 1.5">The issue goes back to To do, and what Merino found out stays with it. Merino is told at its next step.</p><div style="display: flex; gap: 8px"><button style="{PRIM}">End the claim</button><button style="{SEC}">Leave it</button></div></div>'
     return page("Ending a claim", p, issue14(p, True, ending=ask), True)
-def crewpick(p, n):
-    """Who could have it. Only somebody on shift can."""
-    rows = []
-    for name, _, now, c, _, _ in NOW:
-        off = now == "Not on shift"
-        rows.append(menuline(f'<span style="display: flex{"; opacity: .55; filter: grayscale(1)" if off else ""}">{p.av(name, 24)}</span>', f'<span style="{MUT if off else ""}">{name}</span>', f'<span style="font-size: 13px; {MUT}">{now}</span>', on=name == "Shetland", extra="min-height: 36px"))
-    foot = f'<p style="margin: 6px 3px 0; padding: 8px 6px 3px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.4; {MUT}">It then has NON-{n} beside what it has already. Whoever isn’t on shift can’t be given anything.</p>'
-    return f'<div role="menu" aria-label="Give NON-{n} to" style="{POP}; position: absolute; z-index: 2; right: -14px; top: 36px; width: 330px"><h3 style="margin: 0; padding: 5px 9px 8px; font-size: 13px; font-weight: 500; {MUT}">Give NON-{n} to</h3>{"".join(rows)}{foot}</div>'
-
 # ------------------------------------------------ An issue that nobody has
 def issue17(p, small=False, give=False, over="", bar="", talk=(), more=(), says=(), below=""):
     """The issue that nobody has. `over`: its menu, or what hangs in its place. `bar`: what stands under its title. `talk`: what happened since. `more`: more of what it is set to, after "Project". `says`: other words about who can claim it. `below`: a part of its own right after that."""
@@ -206,7 +200,7 @@ def issue17(p, small=False, give=False, over="", bar="", talk=(), more=(), says=
             f'<section style="display: flex; gap: 14px; margin-left: -8px">{add(p, "Add a sub-issue")}{add(p, "Tie it to another issue")}</section>',
             activity(p, [day_("Yesterday"), small_(p, "Fred", "You filed it", "3:20 PM"), day_("Today"), small_(p, "Fred", "You put your flag on it", "9:10 AM"), said(p, "Shetland", "Shetland", "11:32 AM", "The 30 minutes stand in one place in the code now, so this should be a small change."), *talk])]
     face = f'<span style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--panel); --ko: var(--panel)">{p.ic("nobody", 26, MUT)}</span>'
-    card = has(p, small, face, "Nobody has it", *(says or ("An agent can claim it", "Agents find it when they ask what they could do. Only one of them can have it.")), act("Give it to…", give), crewpick(p, 17) if give else "")
+    card = has(p, small, face, "Nobody has it", *(says or ("An agent can claim it", "Agents find it when they ask what they could do. Only one of them can have it.")), act("Give it to…", give))
     none = lambda t: value(t, empty=True)
     rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Labels", none("None")), prop("Due", none("No date")), prop("Type", value("Feature")), prop("Area", value("Claims")),
             prop("Project", value(wave("--prog", 17) + "Claims and status")), *more, prop("Checked by", value("Another agent")), prop("It changes", none("No files named"))]
@@ -214,7 +208,10 @@ def issue17(p, small=False, give=False, over="", bar="", talk=(), more=(), says=
     return sidebar(p, "board", small) + main(body)
 def IssueFree(give=False, small=False):
     p = Page()
-    return page("An issue that nobody has", p, issue17(p, small, give), small)
+    from agent_choices import picker
+    from needs_you import TICKS
+    over = picker(p, work=True, view="handoff") if give else ""
+    return page("An issue that nobody has", p, issue17(p, small, give) + over, small, extra_css=TICKS if give else "")
 
 # name: (title on the canvas, how it is drawn, small)
 E = [

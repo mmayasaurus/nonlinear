@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { MayBeOff } from '../../parts/button.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
@@ -58,6 +59,7 @@ export function MoreOptions({ count, about, isBegun = false, children }: { count
   return (
     <div className="more-options">
       <MayBeOff
+        ref={useGoesAway<HTMLButtonElement>()}
         again
         className="more-options-button"
         aria-expanded={isOpen}

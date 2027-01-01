@@ -64,19 +64,6 @@
     }
   }
 
-  .more-lines {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    color: var(--mut);
-  }
-
-  :is(.side-group, .cycle-past, .plan-steps, .files-there, .files-proofs, .rooms-list ul, .saved-links):has(+ .more-lines) {
-    max-height: 40vh;
-    overflow-y: auto;
-  }
-
   .docs-wiki[data-actions] {
     position: relative;
     > .row-actions {
@@ -102,10 +89,5 @@
     align-items: center;
     justify-content: space-between;
     min-width: 0;
-  }
-
-  :is(.docs-wikis, .wiki-links):has(+ .more-lines) {
-    max-height: 40vh;
-    overflow-y: auto;
   }
 }

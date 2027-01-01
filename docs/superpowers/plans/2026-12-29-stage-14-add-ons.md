@@ -182,7 +182,7 @@ Read in the code on 2026-12-28. All in `web/src/screens/`, unless it says otherw
 | `issue.facts` | `issue/facts.tsx` | No | At the end of `<dl className="issue-facts">` |
 | `agent.tabs` | `crew/work-strip.tsx` (`WorkStrip`) | No | Nothing changes while empty. Else `Segments` on top, "Work" first |
 | `file.viewers` | `files/{file-page.tsx,views.tsx,kinds.ts}` | No | By `endingOf(name)`: for endings that we don't know, or as a second choice "Text \| <viewer>". HTML and SVG begin as text, as now |
-| `dashboard.tiles`, `chat.composer`, `chat.slash` | 9b, 12a | In their plans | Wired when those are there |
+| `dashboard.tiles`, `chat.above`, `chat.line`, `chat.beside`, `chat.panel`, `chat.message`, `chat.slash` | 9b, 12a | In their plans | Wired when those are there (those of a chat: Task 5b) |
 
 `web/src/addons/slots.ts` (new) has all names and `useSlot`. An unused slot gives back the same empty list each time and draws nothing.
 
@@ -426,7 +426,8 @@ In the form of [stage 2](2026-12-26-stage-2-the-phone.md)'s Task 10b, chapter `T
 **Interfaces. Produces:**
 ```ts
 export type SlotName = 'pages' | 'settings' | 'commands' | 'issue.badges' | 'issue.actions' | 'issue.panels' | 'issue.facts'
-  | 'agent.tabs' | 'file.viewers' | 'dashboard.tiles' | 'chat.composer' | 'chat.slash'
+  | 'agent.tabs' | 'file.viewers' | 'dashboard.tiles' | 'chat.slash'
+  | 'chat.above' | 'chat.line' | 'chat.beside' | 'chat.panel' | 'chat.message'
 export function useSlot<K extends SlotName>(slot: K, ctx: SlotContext[K]): readonly SlotItem[K][]
 export interface AddonBinding { id: string; area: 'anywhere' | 'issue'; keys: readonly string[] }
 ```
@@ -435,6 +436,16 @@ pub const API_VERSION: u32 = 1;
 pub const V1_EVENTS: &[(&str, &str)];     // ("v1/issue.create", "issue.create"): the name outside, and the kind in `events`
 ```
 It is the one list of what can happen, and its lines stand in [9e](2026-12-26-stage-9e-connections.md), Task 4. If that is built, this task only takes it. If not, it is made here, whole, as it stands there. At first the two names are the same but for `v1/`. If a kind gets another name, the left side stays.
+
+For the five places in Task 5b, each name has its own entry in `SlotContext` and `SlotItem`. A place grants no rights. Reading the chat still needs `chats.read`.
+
+| Place | Given (`SlotContext`) | Can return (`SlotItem`) |
+|---|---|---|
+| `chat.above` | Chat ID and maximum width | One line above the text field with text, a bar or a button |
+| `chat.line` | Chat ID and maximum width | A short status or button in the line below the text field |
+| `chat.beside` | Chat ID and available size | A small view beside the text field in a sealed frame |
+| `chat.panel` | Chat ID and available size | A named panel with a view in a sealed frame |
+| `chat.message` | Chat ID and message ID | One menu item with a label and an action |
 
 **A view keeps which marks of add-ons it shows:** `Show` in `view.ts` also takes one by the add-on's name and the badge's `id`, and the view's `v` goes up by one (9h, Task 5). If stage 4's Task 5 is there, `View` in `crates/wire` gets the same. A mark whose add-on is gone or switched off shows nothing, and stays in the view.
 
@@ -484,6 +495,44 @@ pub fn rights_grew(current: &GrantedRights, next: &[WantedRight], old_tools: &To
 - [ ] **Step 2: Run, implement as drawn, run,** the app's tries outside of a command sandbox. **Commit:** `git commit -m "server, app, web: show pieces of add-ons in a sealed frame"`
 
 *You can try:* a small add-on with a page, a badge, a command, a viewer and settings, in each look.
+
+### Task 5b: Small pieces for a conversation, ready made and your own *(asked for on 2026-12-31)*
+
+*The owner: "a small selection of little mods that users can add to their conversation windows, and if possible, the ability to make their own similar to claude mods".* They are add-ons and nothing beside them: one word on screen, one page, one list. "Mods" finds them in search and in `⌘K`. There are three ways to one, and the first two need no foreign code. So **these two come early, with stage 12's Task 15d,** and don't wait for the rest of this stage.
+
+**1. Ready made, by us.** "Add to this chat…" in a chat's menu and at "Around the text field…" opens a small page with a picture of each, moving, in the chat it is meant for. One press puts it in, one takes it out: for this chat, for all, for a project.
+
+| Piece | What it shows | Where |
+|---|---|---|
+| Suggestions | Commands that fit now (12/15d) | Above the text field |
+| In the background | What runs, and for how long | Above the text field |
+| What's left | Of the week, of the five hours, of a key's limit | In the line below |
+| Checks | The pull request's checks as small dots, a red one opens | In the line below |
+| Last test run | Green or red, when, and how many | In the line below |
+| My list | A few boxes to tick for yourself. The agent sees it only if you say so | In the panel |
+| Scratchpad | Words you don't want to send yet. Can be made a page | In the panel |
+| Changed files | All of this conversation, with plus and minus | In the panel |
+| Timer | How long you have been at it, and a quiet word after a time you choose. Off at first, also here | In the line below |
+| A sheep that knits | It knits while the agent works, sleeps when it waits, and looks at you when it needs you. The scarf gets longer with the day. Still if the Mac is set to less motion | Beside the text field |
+
+**2. Without code.** "Make your own" › "Create a button": *When* (the conditions of the automations: files changed, a check fails, half full, an hour went by …) *show* (words, a number, a bar, a button that puts a command into the text field). Nonlinear draws this button itself. It is not an add-on and needs no permissions. Only the owner's click puts the command in that chat's text field. The button never sends or runs it.
+
+**3. With an agent.** "Make your own" › "Build with an agent": the page of part 6 above, with a made-up conversation at the right in which the piece already stands. "Show me how many tests are left" is enough. It becomes an add-on like any other, sealed, with its rights to untick.
+
+**New places** beside those of part 5: `chat.above`, `chat.line`, `chat.beside`, `chat.panel`, `chat.message` (an entry in the menu of a message), and `chat.slash` from there. Each piece in `chat.above` and `chat.line` has one line and a largest width, and can't push the text field away.
+
+**New rights:** `chats.read` "Read this chat" (this one, or those you pick), `chats.draft` "Fill in the message field", `chats.send` "Sends messages in your name". The last one begins unticked, always.
+
+**What none may do, and the page says so:** answer "May I?", switch on "Go ahead", change what was said, or draw something that looks like our own questions: a piece always has its name at hover, and what asks for a right stands in the app's own trusted page. *In Claude Code a mod can approve a command by itself (`code.claude.com/docs/en/plugins/mods/admin`). Here it can hold one back (`steps.guard`), but not wave one through. Who wants that has "Go ahead".*
+
+**A mod made for Claude Code** draws inside Claude Code and can't be put in here. "Build with an agent" takes its folder as a pattern, and the agent builds the same thing for here.
+
+Drawings: `ChatMods`, `ChatModOwn`, `ChatModMake`.
+
+- [ ] **Step 1: Write the failing tests:** `a_piece_never_moves_the_text_field`; `a_line_of_my_own_runs_nothing`; `a_piece_without_chats_read_sees_no_word`; `no_piece_answers_may_i_or_switches_go_ahead_on`; `a_piece_that_crashes_leaves_the_chat_alone`; `the_sheep_is_still_with_less_motion`.
+- [ ] **Step 2: Run, implement as drawn, run. Commit:** first the ready ones and the lines of one's own (`git commit -m "web: small pieces around a conversation"`), later the frame's places.
+
+*You can try:* add the sheep and the checks to one chat, make a line of your own, and take all of it out again.
 
 ### Task 6: Workers, guards, tools, AI programs
 **On Windows only WebAssembly counts,** because `sandbox-exec` is the Mac's. If the trial chose the second way, add-ons with a fenced worker stay off there, and the page says so.

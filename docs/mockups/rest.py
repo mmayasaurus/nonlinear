@@ -22,10 +22,10 @@ def Preferences(small=False, mac=""):
     p = Page()
     tell = [("An agent asks me something", True), ("Somebody finished an issue", False), ("An agent is stuck", True), ("A pull request is merged", False), ("Something needs my check", True), ("Work was sent back", False), ("Nonlinear itself has trouble", True), ("An issue needs somebody", False), ("An agent passed on my answer", False)]
     on = f'<div style="display: grid; grid-template-columns: 1fr 1fr; margin-left: -6px">{"".join(switch(o, t) for t, o in tell)}</div>'.replace("white-space: nowrap", "justify-self: start; white-space: nowrap")
-    non = f'<div style="display: flex; align-items: center; gap: 12px"><span style="{MONO}">~/.local/bin/non</span><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">{p.st("done", 16)}It works</span><button style="{SEC}; margin-left: auto">Put it somewhere else…</button></div>'
+    non = f'<div style="display: flex; align-items: center; gap: 12px"><span style="{MONO}">~/.local/bin/non</span><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; {MUT}">{p.st("done", 16)}It works</span></div><div style="display: flex; gap: 12px; margin-top: 6px"><code style="{MONO}">export PATH="$HOME/.local/bin:$PATH"</code><button style="{LINK}">Copy</button></div>'
     lines = [form("Your name", write("Fred", "300px"), small, "Your agents call you this.", first=True),
              form("Start by itself", f'<div style="margin-left: -6px">{switch(False, "When you log in to this Mac")}</div>', small, "Then your agents can use it before you open it."),
-             form("The command non", non, small, "Your agents talk to Nonlinear with it."),
+             form("The command non", non, small, "Your agents talk to Nonlinear with it. For another shell, copy the line above."),
              form("Tell me on the Mac", (mac_shows_none(p, mac) if mac else "") + on, small, "Inbox and Waiting on you show all of it in any case.")]
     return page("Preferences", p, sidebar(p, "prefs", small) + main(prefhead("general", saved(p)) + column("".join(lines), small)), small)
 def mac_shows_none(p, why):
@@ -87,11 +87,11 @@ def backups(p, small=False, trouble=False):
     else:
         places = [line(p.st("done"), "On this Mac", says("78 backups, 2.1 GB. The oldest is from October 31."), right=finder, first=True),
                   line(p.st("done"), "In iCloud Drive", says("The last copy is from today at 2:10 PM."), right=f'<button style="{QUIET}">Choose another…</button>')]
-    look = lambda t, first=False: row(f'{p.ic("away", 17, MUT)}<span style="flex: 1; font-weight: 500">{t}</span><button style="{QUIET}; color: var(--acc); font-weight: 600">Look inside</button>', 38, first)
+    look = lambda t, first=False: row(f'{p.ic("away", 17, MUT)}<span style="flex: 1; font-weight: 500">{t}</span><a href="LookInside.dc.html" style="{QUIET}; color: var(--acc); font-weight: 600">Preview backup</a>', 38, first)
     more_ = lambda t: row(f'<button style="{QUIET}; margin-left: -9px; gap: 7px">{p.ic("plus", 16)}{t}</button>', 38)
     part = lambda t, first=False: row(f'<span style="font-size: 13px; font-weight: 600; {MUT}">{t}</span>', 32, first, "background: var(--well)")
     times = [part("Every hour", True)] + [look(t) for t in ((["Today, 1:10 PM"] if trouble else ["Today, 2:10 PM", "Today, 1:10 PM"]) + ["Today, 12:10 PM"])] + [more_("45 more from today, Friday and Thursday"), part("Every day"), look("Wednesday, December 23"), more_("27 more days"), part("Every month"), look("November 25"), look("October 31")]
-    back = f'<div style="margin: {16 if small else 26}px 0 10px">{H2("Go back to an earlier time")}<p style="margin: 1px 0 0; {MUT}">Look inside first. Nothing changes until you say so.</p></div>'
+    back = f'<div style="margin: {16 if small else 26}px 0 10px">{H2("Go back to an earlier time")}<p style="margin: 1px 0 0; {MUT}">Preview the backup first. Nothing changes until you say so.</p></div>'
     return sidebar(p, "prefs", small) + main(prefhead("backups") + column(top_ + card(places) + back + card(times), small))
 def Backups(small=False, trouble=False):
     p = Page()
@@ -111,7 +111,7 @@ def bar(p, color, ic, name, text, actions=""):
     return f'<div role="status" style="--ko: var({color}); display: flex; align-items: center; gap: 10px; height: 42px; box-sizing: border-box; padding: 0 9px 0 18px; background: var({color}); color: var(--panel)">{p.ic(ic, 18)}<strong style="white-space: nowrap">{name}</strong><span style="flex: 1; min-width: 0">{text}</span>{actions}</div>'
 ONBAR = BTN + "; height: 28px; border: 1px solid currentColor; background: none; color: inherit"
 def lookbar(p, small=False):
-    return bar(p, "--merg", "away", "Backup from today, 1:10 PM", "You can look, but change nothing." if small else "You can look at everything in it, and change nothing.", f'<button style="{ONBAR}">{"Go back to it…" if small else "Go back to this backup…"}</button><button style="{ONBAR}">Close</button>')
+    return bar(p, "--merg", "away", "Backup from today, 1:10 PM", "You can look, but change nothing." if small else "You can look at everything in it, and change nothing.", f'<button style="{ONBAR}">Restore this backup…</button><button style="{ONBAR}">Close</button>')
 def LookInside(small=False):
     p = Page()
     return page("Looking inside a backup", p, under(p, lookbar(p, small), small, True), small)
@@ -169,7 +169,7 @@ def Stopped():
 def StoppedMissing():
     p = Page()
     return page("Nonlinear can’t start: the database is missing", p, alone(p, "Your issues aren’t where they were", "Nonlinear’s folder has 214 files and 78 backups, but the database with your issues is missing. Nonlinear has changed nothing.", [],
-        f'<button style="{PRIM}">Look inside the newest backup</button><button style="{SEC}">Show the folder in the Finder</button>', f'The newest backup is from today at 2:10 PM. If you moved the database yourself, put it back and <button style="{LINK}">try again</button>.', True), True)
+        f'<button style="{PRIM}">Preview the newest backup</button><button style="{SEC}">Show the folder in the Finder</button>', f'The newest backup is from today at 2:10 PM. If you moved the database yourself, put it back and <button style="{LINK}">try again</button>.', True), True)
 
 # ------------------------------------------------ The menu in the Mac's menu bar
 def MenuBar():

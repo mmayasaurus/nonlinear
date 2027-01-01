@@ -969,10 +969,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   /** The list below isn't made anew for it. */
   const clearPick = useRef(clearNow)
   const notePart = useRef(notePartNow)
+  const openFromList = useRef(goToNote)
   useLayoutEffect(() => {
     paste.current = pasteNow
     clearPick.current = clearNow
     notePart.current = notePartNow
+    openFromList.current = goToNote
     shows.current = { talk: isBeginning || (hasSide && side === 'talk'), note: place ? null : openNote }
   })
 
@@ -982,6 +984,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const shapeOf = (id: string) => (api.getSceneElements() as unknown as readonly Shape[]).find((one) => one.id === id)
     return (
       <Things
+        onOpenNote={(id) => { openFromList.current(id) }}
         things={things}
         notes={notes}
         people={people}

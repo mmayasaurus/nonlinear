@@ -1,3 +1,4 @@
+import { RestOf } from '../../parts/long-list.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -110,6 +111,7 @@ function Along({ before }: { before: BeforeTrash }) {
       {nowhere.length > 0 && (
         <p><Words>{`${few(nowhere)} ${nowhere.length === 1 ? 'works' : 'work'} only in this team, so ${nowhere.length === 1 ? 'it' : 'they'} can’t take any issue then.`}</Words></p>
       )}
+      <RestOf names={nowhere} label="Agents" />
     </>
   )
 }

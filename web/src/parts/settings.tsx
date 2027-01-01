@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Words } from './long-words.tsx'
 import './settings.css'
@@ -14,10 +14,12 @@ interface SettingsProps {
   foot?: ReactNode
   /** The name by which the window keeps how far it was scrolled, for whoever comes back. */
   place?: string | undefined
+  /** `useNextLine()`, if its lines can go away. Each of them has an `id` then. */
+  lines?: Ref<HTMLUListElement>
 }
 
 /** A page of settings: one narrow column, one line for each thing. It scrolls by itself. */
-export function Settings({ intro, label, children, foot, place }: SettingsProps) {
+export function Settings({ intro, label, children, foot, place, lines }: SettingsProps) {
   return (
     <div className="settings" data-place={place}>
       <div>
@@ -26,7 +28,7 @@ export function Settings({ intro, label, children, foot, place }: SettingsProps)
             <AnyWords>{intro}</AnyWords>
           </p>
         )}
-        <ul className="settings-list" aria-label={label}>
+        <ul className="settings-list" aria-label={label} ref={lines}>
           {children}
         </ul>
         {foot && (
@@ -42,7 +44,7 @@ export function Settings({ intro, label, children, foot, place }: SettingsProps)
 interface SettingsLineProps {
   /** How it is, as a mark. The words beside it say it too. */
   mark?: ReactNode
-  name: string
+  name: string | ReactElement
   /** For a line that can go away: `useNextLine` around the list gives the focus to the next one by
       this. */
   id?: string
@@ -69,7 +71,7 @@ export function SettingsLine({ mark, name, id, beside, state, tone = 'mut', chil
       {mark !== undefined && <span className="settings-mark">{mark}</span>}
       <div className="settings-words">
         <h2>
-          <Words>{name}</Words>
+          {typeof name === 'string' ? <Words>{name}</Words> : name}
           {beside !== undefined && <> <AnyWords inRow>{beside}</AnyWords></>}
         </h2>
         {state !== undefined && (

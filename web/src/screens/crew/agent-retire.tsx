@@ -1,3 +1,4 @@
+import { RestOf } from '../../parts/long-list.tsx'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -96,16 +97,21 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
               <Words>{`${back.length === 1 ? 'It goes' : 'They go'} back to To do, with a note on how far ${name} got.`}</Words>
             </p>
           )}
+          <RestOf names={back} />
           {stays.length > 0 && (
             <p>
               <Words>{`${back.length > 0 ? 'It also' : name} has ${few(stays)}. ${stays.length === 1 ? 'That one stays where it is, and nobody has it' : 'Those stay where they are, and nobody has them'} then.`}</Words>
             </p>
           )}
+          <RestOf names={stays} />
           {checks.length > 0 && (
             <p><Words>{`${back.length + stays.length > 0 ? 'It' : name} is checking ${few(checks)}. Another reviewer will need to take over.`}</Words></p>
           )}
+          <RestOf names={checks} />
           {owns.length > 0 && <p>{few(owns)} {owns.length === 1 ? 'loses its' : 'lose their'} owner.</p>}
+          <RestOf names={owns} />
           {shared.length > 0 && <p><Words>{`${name} will no longer own ${few(shared)}. The other owners won’t change.`}</Words></p>}
+          <RestOf names={shared} />
           <p>The agent can no longer sign on. Its name stays on all its past work.</p>
         </div>
       </div>

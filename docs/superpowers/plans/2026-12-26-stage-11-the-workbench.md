@@ -302,6 +302,8 @@ nobody_looks_nobody_watches()                        // after the last window cl
 
 ### Task 6: Web: the Code screen
 
+“Looks right to me” and “Something is odd…” add an issue comment naming the version shown. Tell the agent now if working, otherwise at the beginning of its next turn. The little “i” explains that neither reply approves the work.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 2 shows here what each turn of a chat changed, with each file as it was, and its Task 27, Step 3, adds "Agents may still read it" at a hidden password file.*
 
 **Files:** Create: `web/src/screens/code/{Code,Files,Changes}.tsx`, `editor.ts` (the only file that calls CodeMirror). Modify: `screens/issue/`, `keys.ts` (`⌘S` and `⌘P` go out of `taken` with the tasks that answer them, 10 and 13). Test: `web/tests/code.spec.ts`
@@ -315,6 +317,8 @@ nobody_looks_nobody_watches()                        // after the last window cl
 - [ ] **Step 2: Implement** as drawn. A live file is changed by its differences, not loaded anew, so the place and the selection stay. One column by default, two at over 1,200 pixels if chosen. **Step 3: Commit.** `git commit -m "web: show an issue's files and changes, live, with notes on lines"`
 
 ### Task 6b: A sidebar with tabs beside a chat
+
+A sent code quote keeps the original excerpt, issue and folder. Use Task 3’s line matching when the file changes or moves. If the lines have changed or left the diff, say "These lines have changed since" beside the original and show the current file alongside (`QuoteGone`). If the file or working copy is gone, explain why the original is all that remains.
 
 *(Added on 2026-12-30, asked for by the owner: follow along in the changes and talk to the AIs at the same time, "similar to claude code, where you can have a sidebar with tabs on it, and each tab can be a different diff, or it can show background tasks, or files".)*
 
@@ -340,6 +344,8 @@ This is the one panel beside a chat: the parts that "Watching agents" and stage 
 # 11b: working by hand
 
 ### Task 9: Saving, with nothing lost
+
+Keep both edits first. “Ask an agent” goes to the agent on the issue or opens the shared “Who does it” picker. Keep all three manual choices throughout. Compare the proposal with the current file. Only “Save this” writes it. A further edit marks the proposal old and blocks that save. See `CodeJoinProposal`. Try a further edit and no answer.
 **Files:** Create: `crates/core/src/code/{saves,drafts}.rs`, `crates/server/src/code/save.rs`, `NNNN_code.sql`. Modify: `notices.rs`, `trash.rs`, `desk.rs`. Test: `crates/server/tests/save.rs`, `crates/core/tests/code_drafts.rs`
 **Interfaces — Produces:** tables `code_saves(id AUTOINCREMENT, clone_id, branch, path, before_sha, after_sha, by, at, issue_id)` and `code_drafts(folder, path, started_from, text, place, at, PRIMARY KEY(folder, path))`; `Desk::ask(&self, question: &str, yes: &str) -> bool` (the Mac's own question, from tauri-plugin-dialog; never a `WindowOp`, and the server words it, so that our page can't write what it says);
 ```rust
@@ -372,6 +378,8 @@ versions_leave_only_through_the_trash()
 - [ ] **Step 2: Run them.** Expected: failures. **Step 3: Implement.** Versions use 1a's files, named by content. The page writes a draft one second after the last key, and at least every 5 seconds. Add the exception for drafts to `AGENTS.md`. **Step 4: Run them.** Expected: 16 passed. **Step 5: Commit.** `git commit -m "core, server: save code so that neither the owner nor an agent loses a line"`
 
 ### Task 10: Web: the editor
+
+Keep both edits first. “Ask an agent” goes to the agent on the issue or opens the shared “Who does it” picker. Keep all three manual choices throughout. Compare the proposal with the current file. Only “Save this” writes it. A further edit marks the proposal old and blocks that save. See `CodeJoinProposal`. Try a further edit and no answer.
 **Files:** Create: `web/src/screens/code/{Editor,Both}.tsx`. Modify: `editor.ts`. Test: `web/tests/editor.spec.ts`
 - [ ] **Step 1: Write the failing tests:** what an agent writes comes in while I type, and my words and my place stay (200 rounds); you both changed this: three choices for each place, and the file is written only after the last one; undo takes back my typing and never the agent's lines (their change is marked `addToHistory: false`); ⌘S saves and says so; closing with unsaved text keeps a draft and says so; a draft is offered after a crash, with what changed since; your lines are gone: put them back; earlier versions, side by side, and back; only text that can be saved can be typed in (at first not the main copy; not another encoding; a file over 1 MB after "This can get slow"); search and replace in a file, go to line, several places at once, fold, comment out; with the keyboard alone, and Tab leaves the editor after Esc.
 - [ ] **Step 2: Implement** with CodeMirror's own pieces. Languages from `@codemirror/language-data`, built into the app and loaded when needed. **Step 3: Commit.** `git commit -m "web: edit code beside an agent"`
@@ -409,6 +417,8 @@ nothing_typed_or_printed_is_written_anywhere()   // marker word: database, logs,
 
 ### Task 12: Run, Test, and the running app beside it
 
+Send a failed test or editor remark as a note on code. Use the agent on the issue or the shared “Who does it” picker. Show the command and last 200 lines before sending and attach them to the note. Replies stay on the note. Mark it “Passed since” after a successful rerun. See `CodeSendResult`.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 12 gives each worktree its own port numbers, and adds a note on a spot of the running app. Its view is the Browser of [Watching agents](2026-12-29-watching-agents.md), whose Task 4 builds it with its bar, so Step 2 here waits for that task and adds what belongs to an app under work. That task needs this stage's pane (Task 11) and its own gate, and nothing of the chats. Run and Test don't wait. An agent uses the app there by `non web`, once Task 14 here has attacked that too and the owner said yes (`pane.own_app`).*
 
 **Files:** Create: `crates/core/src/code/commands.rs`, `crates/app/src/runs.rs`. Modify: `crates/app/src/web_view.rs`, `web/pane/`, `Code.tsx`, `NNNN_code.sql`. Test: `crates/app/src/{runs,web_view}_tests.rs`, `web/tests/run.spec.ts`
@@ -444,6 +454,10 @@ The conversations themselves are built in [stage 12](2026-12-26-stage-12-chats.m
 # 11d: knowing the code
 
 ### Task 19: Language servers
+
+Offer only a correction from the language helper. Preview “Change it to ‘since’” in the line, apply only to the matching version and leave the buffer unsaved. Otherwise say “The file changed. Ask again.” ⌘Z undoes the change.
+
+Send a failed test or editor remark as a note on code. Use the agent on the issue or the shared “Who does it” picker. Show the command and last 200 lines before sending and attach them to the note. Replies stay on the note. Mark it “Passed since” after a successful rerun. See `CodeSendResult`.
 **Files:** Create: `crates/server/src/code/servers.rs`. Modify: `editor.ts`, `inside.rs`, `web/pane/`. Test: `crates/server/tests/servers.rs`, `web/tests/language.spec.ts`
 
 A language server is a program that knows a language and tells an editor about errors and places. **It comes with the project or isn't there:**
@@ -459,6 +473,8 @@ A language server is a program that knows a language and tells an editor about e
 - [ ] **Step 2: Implement** with `@codemirror/lsp-client`; its `Transport` goes through our server. What a server explains (words from the code, so by anybody) is shown with 1b's `Markdown` part, never with the package's own, which makes HTML of it and says itself that this is a danger (`sanitizeHTML` in its reference). **Step 3: Commit.** `git commit -m "server, web: let the project's own language server help"`
 
 ### Task 20: Reviewing, with GitHub's threads
+
+Send a failed test or editor remark as a note on code. Use the agent on the issue or the shared “Who does it” picker. Show the command and last 200 lines before sending and attach them to the note. Replies stay on the note. Mark it “Passed since” after a successful rerun. See `CodeSendResult`.
 **Files:** Create: `crates/server/src/code/review.rs`, `web/src/screens/code/Review.tsx`. Modify: stage 3's `look.graphql`. Test: `crates/server/tests/review.rs`, `web/tests/review.spec.ts`
 **Interfaces — Consumes:** stage 3's pull requests and its rule "not known is never fine". **Produces:** `Thread { id, path, side, from, to, resolved, outdated, comments }` from `reviewThreads` (`path`, `line`, `startLine`, `diffSide`, `isResolved`, `isOutdated`), fetched when a review is opened; `OwnerOp::{ReplyThread, ResolveThread, Review}` through GitHub's `addPullRequestReviewThreadReply`, `resolveReviewThread`, `submitPullRequestReview` (`docs.github.com/en/graphql/reference/pulls`).
 - [ ] **Step 1: Write the failing tests:** threads stand at their lines, and an outdated one at the lines it was written for; notes of ours and threads of GitHub look different, and only a press turns one into the other; a stranger's words are marked, and reach an agent only as information; replies, resolved threads and the review are collected and go out together under the owner's name, after one question by the Mac (`Desk::ask`) that shows exactly what will be public; a review goes out as a comment, because all agents work under the owner's account and GitHub lets nobody approve their own pull request (`docs.github.com`, "Reviewing proposed changes"), so the yes itself is Nonlinear's own check (design 2.7); what GitHub refuses is said, and the words stay; "viewed" for each file, which falls away when the file changes; a queue of what waits for a look, by what holds up the most, with checks and verdict from stage 3; a merged or removed worktree is shown from its commits; "Ask agent-a to mend this" is a note on those lines.

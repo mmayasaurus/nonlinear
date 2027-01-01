@@ -154,7 +154,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::PracticeAgents { since: 1, on: true },
         WindowOp::PracticeDiscard,
         WindowOp::PracticeSaveReport { since: 1 },
-        WindowOp::PracticeIssueUrl { id: "TST-1".into() },
+        WindowOp::PracticeIssueUrl {
+            id: "TST-1".into(),
+            since: None,
+        },
         WindowOp::ProjectCourse { project: 1 },
         WindowOp::ProjectDay {
             project: 1,
@@ -533,6 +536,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
                     pinned: false,
                 }],
             },
+        },
+        WindowOp::Tools,
+        WindowOp::SameTool {
+            pair: nonlinear_wire::ToolPair {
+                one: "a".repeat(64),
+                other: "b".repeat(64),
+                same: None,
+            },
+            same: Some(false),
         },
     ]);
     ops

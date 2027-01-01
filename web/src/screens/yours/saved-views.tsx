@@ -1,4 +1,4 @@
-import { useFew } from '../../parts/actions/few.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { ViewLines } from '../../parts/actions/lines.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
@@ -30,23 +30,23 @@ export const viewAddress = (view: number) => addressOf('/view/:view', { view })
 export const useSavedViews = () => useAnswer({ window: 'saved_views' }, { parts: ['views', 'projects', 'teams'] })
 
 export function SavedLinks({ views, here }: { views: SavedView[] | undefined; here: string }) {
-  const { shown, more } = useFew(views ?? [], ({ id }) => here === viewAddress(id))
   if (!views?.length) return null
   return (
     <section className="side-group" aria-label="Saved views">
       <div className="side-label-line"><span className="side-label">Saved views</span></div>
-      <div className="saved-links">
-        {shown.map(({ id, icon, name }) => (
-          <div key={id} data-actions>
-            <Link className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
-              <Icon name={viewIcon(icon)} />
-              <span className="side-name"><Title lines={1}>{name}</Title></span>
-            </Link>
-            <Actions name={name}><ViewLines href={viewAddress(id)} /></Actions>
-          </div>
-        ))}
-      </div>
-      {more}
+      <LongList label="Saved views" rows={views} first={8} chosen={({ id }) => here === viewAddress(id)}>
+        {(shown) => <div className="saved-links">
+          {shown.map(({ id, icon, name }) => (
+            <div key={id} data-key={id} data-actions>
+              <Link className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
+                <Icon name={viewIcon(icon)} />
+                <span className="side-name"><Title lines={1}>{name}</Title></span>
+              </Link>
+              <Actions name={name}><ViewLines href={viewAddress(id)} /></Actions>
+            </div>
+          ))}
+        </div>}
+      </LongList>
     </section>
   )
 }
