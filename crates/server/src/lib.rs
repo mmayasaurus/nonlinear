@@ -61,6 +61,7 @@ mod watch;
 mod window;
 mod words;
 mod work;
+pub mod worktrees;
 
 pub use chats::runner::{WorkAnswer, WorkChoice, WorkPane};
 

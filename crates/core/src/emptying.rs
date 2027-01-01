@@ -1139,11 +1139,16 @@ const BLANK: &[(TrashKind, &str)] = &[
         // another issue too stays as it is, because that issue shows it. `pulls.rs` keeps no
         // words of one that belongs to no issue, so the next look doesn't bring them back.
         TrashKind::Issue,
-        "UPDATE pull_requests SET title = '', branch = ''
+        "UPDATE pull_requests SET title = '', branch = '', changed_files=NULL, approved=NULL
          WHERE id IN (SELECT pull_id FROM issue_pulls
                  WHERE issue_id IN (SELECT value FROM json_each(:these)))
              AND id NOT IN (SELECT pull_id FROM issue_pulls
                  WHERE kind <> 'not' AND issue_id NOT IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
+        "UPDATE claims SET branch=NULL, folder=NULL, begun_on=NULL, work_repo=NULL, made_branch=0
+         WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Issue,
@@ -1894,12 +1899,21 @@ fn repositories_of_nobody(conn: &Connection, teams: &str) -> Result<(), CoreErro
         [&repos],
     )?;
     conn.execute(
-        "UPDATE repos SET name = '', default_branch = NULL, private = 1
+        "DELETE FROM clones WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "DELETE FROM trusted WHERE repo_id IN (SELECT value FROM json_each(?1))",
+        [&repos],
+    )?;
+    conn.execute(
+        "UPDATE repos SET name = '', default_branch = NULL, private = 1, trust_push=0,remove_branch=0,public_title=0,quiet_hours=24,disposable='[]',lock_files='[]'
          WHERE id IN (SELECT value FROM json_each(?1))",
         [&repos],
     )?;
     conn.execute(
         "UPDATE pull_requests SET title = '', branch = '', commit_id = '', state = 'closed',
+             changed_files=NULL,checks=NULL,approved=NULL,author_login=NULL,author_id=NULL,viewer=0,counts_here=0,other_board=0,
              into_default = 0, stacked = 0, from_outside = 0, by_a_person = 0, updated_at = 0,
              ready_at = NULL, merged_at = NULL, github_ready = NULL, github_merged = NULL
          WHERE repo_id IN (SELECT value FROM json_each(?1))",
@@ -1908,7 +1922,7 @@ fn repositories_of_nobody(conn: &Connection, teams: &str) -> Result<(), CoreErro
     // Every other event has only its number.
     blank(
         conn,
-        "kind = 'repo.name' AND after ->> 'repo' IN (SELECT value FROM json_each(?2))",
+        "kind IN ('repo.name','repo.default_branch','repo.trust','repo.approve','repo.merge_approval','repo.work','repo.folder') AND after ->> 'repo' IN (SELECT value FROM json_each(?2))",
         repos,
     )
 }

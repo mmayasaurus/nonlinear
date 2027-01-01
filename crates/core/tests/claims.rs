@@ -520,6 +520,7 @@ fn overlapping_files_warn_but_allow() {
     assert_eq!(reply.overlaps, []);
     let reply = b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     let expected = [Overlap {
+        real: false,
         issue: theirs,
         files: vec!["src/a.rs".into()],
         outside: false,
@@ -1441,6 +1442,7 @@ fn only_live_claims_in_the_same_team_overlap() {
     assert_eq!(
         reply.overlaps,
         [Overlap {
+            real: false,
             issue: their_own,
             files: vec!["src/a.rs".into(), "src/b.rs".into()],
             outside: false,

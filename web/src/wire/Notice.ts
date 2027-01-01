@@ -10,6 +10,10 @@ import type { PullVerdict } from "./PullVerdict.ts";
  */
 export type Notice = { 
 /**
+ * Claim and the change that brought a shared path to its attention.
+ */
+overlaps?: Array<[number, number]>, 
+/**
  * Claim, repository, pull request and the observation that was delivered.
  */
 pulls?: Array<[number, number, number, number, PullVerdict]>, 

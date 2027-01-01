@@ -316,6 +316,9 @@ pub(crate) fn reverse(
                 said.also.push((None, so));
                 exact.extend(mark);
             }
+            Way::GitWork => said
+                .also
+                .push((None, crate::git_work::take_back(tx, &event)?)),
             Way::OfferChoice => said
                 .also
                 .push((None, crate::offers::take_back(tx, &event)?)),

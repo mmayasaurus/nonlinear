@@ -13,6 +13,8 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { PullView } from '../../wire/PullView.ts'
+import type { StartPlace } from '../../wire/StartPlace.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import type { FilesProps } from '../files/files.tsx'
 import type { PairView } from '../rooms/made-of.ts'
@@ -220,6 +222,13 @@ export interface StatusTimes {
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   tabs?: ReactNode
+  git?: {
+    start: StartPlace | null | undefined
+    where: ReactNode
+    link: ReactNode
+    unlink: (pull: PullView) => ReactNode
+    actions: (pull: PullView, clean: boolean) => ReactNode
+  } | undefined
   bell?: ReactNode
   issue: IssueView
   /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */

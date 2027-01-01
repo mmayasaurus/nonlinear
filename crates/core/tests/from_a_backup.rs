@@ -1134,6 +1134,12 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             state: PullState::Merged,
             from: Some("somebody/something".into()),
             by_a_person: true,
+            work: nonlinear_core::SeenWork {
+                viewer: true,
+                author_id: Some("1".into()),
+                checks: Some((1, 0, 0)),
+                ..Default::default()
+            },
             created_at: gh_between - 1000,
             merged_at: Some(gh_between),
             closed_at: Some(gh_between),
@@ -1169,6 +1175,12 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
             state: PullState::Merged,
             from: Some("somebody/something".into()),
             by_a_person: true,
+            work: nonlinear_core::SeenWork {
+                viewer: true,
+                author_id: Some("1".into()),
+                checks: Some((1, 0, 0)),
+                ..Default::default()
+            },
             created_at: gh_after - 1000,
             merged_at: Some(gh_after),
             closed_at: Some(gh_after),
@@ -1280,6 +1292,12 @@ fn settling_by_hand_leaves_post_start_work_alone() {
     let ans1 = p.store.chat_take(q1).unwrap().unwrap();
     p.store.chat_add(&[(ans1, "Old partial".into())]).unwrap();
     p.store.chat_save().unwrap();
+    p.store.write(&owner_ctx(), "approval", &(), |tx| {
+        tx.conn.execute("INSERT INTO repos(name) VALUES('a/b')", [])?;
+        tx.conn.execute("INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,approved,updated_at)
+            VALUES(last_insert_rowid(),7,'One','work','open',1,'head','head',1)", [])?;
+        tx.event("note", None, json!(null), json!("approved a pull request"))
+    }).unwrap();
 
     let snapshot = p.store.back_up().unwrap();
     // Advance past quiet timeout (2 hours).
@@ -1328,9 +1346,26 @@ fn settling_by_hand_leaves_post_start_work_alone() {
     hand.chat_add(&[(ans2, "New partial".into())]).unwrap();
     hand.chat_save().unwrap();
 
+    let approved = || {
+        count(
+            &hand,
+            "SELECT count(*) FROM pull_requests WHERE approved=commit_id",
+        )
+    };
+    assert_eq!(approved(), 0);
+    hand.write(&owner_ctx(), "approval", &(), |tx| {
+        tx.conn.execute(
+            "UPDATE pull_requests SET approved=commit_id WHERE number=7",
+            [],
+        )?;
+        tx.event("note", None, json!(null), json!("approved a pull request"))
+    })
+    .unwrap();
+
     // Delayed settle runs now.
     hand.after_going_back().unwrap();
 
+    assert_eq!(approved(), 1);
     // Backup claim & session ended; post-start claim & session survived.
     assert_eq!(claims(&hand), 1, "post-start claim must stay open");
     assert_eq!(sessions(&hand), 1, "post-start session must stay open");

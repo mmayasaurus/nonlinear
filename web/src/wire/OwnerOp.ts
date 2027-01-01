@@ -12,6 +12,7 @@ import type { HouseRule } from "./HouseRule.ts";
 import type { Initiative } from "./Initiative.ts";
 import type { IssueTemplate } from "./IssueTemplate.ts";
 import type { Look } from "./Look.ts";
+import type { MergeRules } from "./MergeRules.ts";
 import type { MilestoneForm } from "./MilestoneForm.ts";
 import type { NewCrew } from "./NewCrew.ts";
 import type { NewIssue } from "./NewIssue.ts";
@@ -21,6 +22,7 @@ import type { OwnField } from "./OwnField.ts";
 import type { PageAction } from "./PageAction.ts";
 import type { PauseWhat } from "./PauseWhat.ts";
 import type { ProjectHealth } from "./ProjectHealth.ts";
+import type { PullKind } from "./PullKind.ts";
 import type { ReadLines } from "./ReadLines.ts";
 import type { SavedView } from "./SavedView.ts";
 import type { SetFavorites } from "./SetFavorites.ts";
@@ -29,6 +31,7 @@ import type { ToTrash } from "./ToTrash.ts";
 import type { TrashId } from "./TrashId.ts";
 import type { TriageRule } from "./TriageRule.ts";
 import type { UpdateWords } from "./UpdateWords.ts";
+import type { WorkRepo } from "./WorkRepo.ts";
 
 /**
  * What only the owner may ask for.
@@ -41,4 +44,8 @@ team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel 
 /**
  * As in `Op::Create`.
  */
-blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: string, like: string, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_waits_for_me": { limit: number | null, } } | { "set_second_backup_folder": { folder: string | null, from: string | null, } } | "back_up_now" | { "not_related": { from: string, to: string, } } | { "duplicate_page": { page: number, } } | { "move_page": { page: number, parent: number | null, above: number | null, } } | { "change_page": { page: number, change: PageAction, } } | { "set_look": Look } | { "save_look": { name: string, look: Look, } } | { "rename_look": { id: number, name: string, } } | { "add_font": { sha: string, file_name: string, } } | { "rename_font": { id: number, name: string, } } | { "pause": { what: PauseWhat, until: number | null, } } | { "go_on": { what: PauseWhat, } } | { "undo_since": { crew: number, since: number, before: number | null, shown: string, also: Array<number>, } };
+blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: string, like: string, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_waits_for_me": { limit: number | null, } } | { "set_second_backup_folder": { folder: string | null, from: string | null, } } | "back_up_now" | { "not_related": { from: string, to: string, } } | { "duplicate_page": { page: number, } } | { "move_page": { page: number, parent: number | null, above: number | null, } } | { "change_page": { page: number, change: PageAction, } } | { "set_look": Look } | { "save_look": { name: string, look: Look, } } | { "rename_look": { id: number, name: string, } } | { "add_font": { sha: string, file_name: string, } } | { "rename_font": { id: number, name: string, } } | { "pause": { what: PauseWhat, until: number | null, } } | { "go_on": { what: PauseWhat, } } | { "undo_since": { crew: number, since: number, before: number | null, shown: string, also: Array<number>, } } | { "merge_rules": { team: string, from: MergeRules, rules: MergeRules, } } | { "work_repo": { repo: string, was: WorkRepo, public_title: boolean, trust_push: boolean, remove_branch: boolean, quiet_hours: number | null, disposable: Array<string>, lock_files: Array<string>, } } | { "work_folder": { repo: string, folder: string, add: boolean, } } | { "may_merge": { target: string, default_branch: string, pull: number, commit: string, yes: boolean, } } | { "link_pull": { issue: string, repo: string, number: number, kind: PullKind, } } | { "trust_author": { repo: string, author_id: string, 
+/**
+ * Grant from a matching pull request. None revokes by account ID alone.
+ */
+pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } };

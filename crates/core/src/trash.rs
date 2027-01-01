@@ -713,6 +713,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
                     "UPDATE issues SET trashed_at = ?1, trashed_with = ?2 WHERE id = ?3",
                     params![tx.now, one.id, issue],
                 )?;
+                crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.trash")?;
             }
             return Ok(());
@@ -747,6 +748,11 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         end_in_the_trash(tx, one.id)?;
     }
     one.mark(tx, Some(tx.now))?;
+    match one.kind {
+        TrashKind::Team => crate::pulls::forget_unlinked(tx, one.id, None)?,
+        TrashKind::Issue => crate::pulls::issue_link_changed(tx, one.id)?,
+        _ => {}
+    }
     if let Some(issue) = one.issue {
         touch(tx, issue)?;
     }
@@ -894,7 +900,10 @@ pub(crate) fn take_out(
     let mut back = Vec::new();
     let mut team = one.team;
     match one.kind {
-        TrashKind::Issue => back.push(On::Issue(one.id)),
+        TrashKind::Issue => {
+            crate::pulls::issue_link_changed(tx, one.id)?;
+            back.push(On::Issue(one.id));
+        }
         TrashKind::Project => {
             back.push(On::Project(one.id));
             for issue in issues_in(conn, one.id, Some(one.id))? {
@@ -902,11 +911,13 @@ pub(crate) fn take_out(
                     "UPDATE issues SET trashed_at = NULL, trashed_with = NULL WHERE id = ?1",
                     [issue],
                 )?;
+                crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.put_back")?;
                 back.push(On::Issue(issue));
             }
         }
         TrashKind::Team => {
+            crate::git_work::check_team_links(conn, one.id)?;
             team = Some(one.id);
             // The lead could have gone into the trash while every other
             // team was there too. Now there is somebody to take over.

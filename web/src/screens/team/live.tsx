@@ -14,7 +14,7 @@ import { useNeighbor } from '../issue/pieces.tsx'
 import { useStillSays } from '../panes/still-says.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { isAt, useGo } from '../shell/router.tsx'
+import { isAt, useChoice, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
@@ -25,6 +25,8 @@ import { CyclesLine, EstimatesLine, More } from './planning.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
+import { GitSettings } from './git-settings.tsx'
+import { gitSettingsHref } from './git-work.ts'
 import { nameOfGone } from './gone.ts'
 import { LabelJoin } from './join.tsx'
 import { canJoin } from './label-groups.ts'
@@ -82,7 +84,7 @@ function Lost({ team }: { team: TeamView }) {
         drafts={drafts}
         gone={(key, { text }) => {
           const [about = '', name = ''] = JSON.parse(key) as string[]
-          return nameOfGone({ about, name, text }, team.prefix, labels)
+          return nameOfGone({ about, name, text }, team.prefix, labels, team.repos)
         }}
         write={write}
         throwAway={(key) => {
@@ -275,6 +277,11 @@ function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelV
 }
 
 function GitHubPage({ team }: { team: TeamView }) {
+  const [section] = useChoice('git', '', ['merging', ...team.repos])
+  return section ? <GitSettings key={section} team={team.prefix} section={section} /> : <Repositories team={team} />
+}
+
+function Repositories({ team }: { team: TeamView }) {
   const store = useStore()
   const edit = useNotedEdit()
   const off = useNotNow()
@@ -327,6 +334,7 @@ function GitHubPage({ team }: { team: TeamView }) {
   return (
     <TeamGitHub
       {...{ team, now, off, isChoosing }}
+      settingHref={(name) => gitSettingsHref(team.prefix, name)}
       {...(isChoosing ? { choices: repos, problem } : { choices: undefined })}
       onChoosing={setChoosing}
       onLookAgain={() => { setLooks(looks + 1) }}

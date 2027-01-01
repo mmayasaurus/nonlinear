@@ -272,7 +272,7 @@ fn pull(number: u32, branch: &str, updated_at: &str) -> Value {
         "number":number,"title":"Say hello","body":"","state":"OPEN","isDraft":false,
         "createdAt":updated_at,"updatedAt":updated_at,"mergedAt":null,"closedAt":null,
         "headRefName":branch,"headRefOid":"1234567","baseRefName":"main",
-        "headRepository":{"nameWithOwner":REPO},"isCrossRepository":false,"author":{"__typename":"User"},
+        "headRepository":{"nameWithOwner":REPO},"isCrossRepository":false,"author":{"__typename":"User","id":"1","login":"agent-a"},"viewerDidAuthor":true,
         "isInMergeQueue":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":null,
         "latestOpinionatedReviews":{"totalCount":0,"nodes":[]},
         "reviewThreads":{"totalCount":0,"nodes":[]},
@@ -790,6 +790,132 @@ fn only_known_calls_leave() {
 }
 
 // ---- What GitHub answers ----
+
+#[test]
+fn a_branch_here_and_a_reused_login_do_not_grant_permission_to_move_an_issue() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let mut one = pull(7, &id, BEFORE);
+    one["viewerDidAuthor"] = json!(false);
+    gh.has(REPO, &[one]);
+    link(&s, &[], &[REPO]);
+    let counts = || {
+        s.store
+            .view_issue(&id)
+            .unwrap()
+            .pulls
+            .first()
+            .and_then(|p| p.work.as_ref())
+            .map(|w| w.counts)
+    };
+    until("the pull request", || counts() == Some(false));
+    let grant = |id: &str| {
+        gh.prints(
+            &format!("repos/{REPO}/collaborators/agent-a/permission"),
+            0,
+            &answer(200, &[], &json!({"id":id,"permission":"write"}).to_string()),
+        )
+    };
+    grant("1");
+    let was = s.store.git_work("TST").unwrap().repos.remove(0);
+    let mut to = was.clone();
+    to.trust_push = true;
+    s.store.work_repo(&owner_ctx(), REPO, &was, &to).unwrap();
+    assert!(
+        !s.store.git_work("TST").unwrap().repos[0]
+            .trusted
+            .iter()
+            .any(|a| a.author_id == "1")
+    );
+    until("permission for this account", || counts() == Some(true));
+    gh.prints(
+        &format!("repos/{REPO}/collaborators/agent-a/permission"),
+        1,
+        &answer(503, &[], ""),
+    );
+    some_more(&gh, 4);
+    assert_eq!(now(&s)["gh"], "fine");
+    assert_eq!(counts(), Some(true));
+    gh.prints(
+        &format!("repos/{REPO}/collaborators/agent-a/permission"),
+        1,
+        &answer(404, &[], "{}"),
+    );
+    until("a failed permission check", || {
+        now(&s)["repos"][0]["trouble"].is_string()
+    });
+    let attempts = || {
+        gh.calls()
+            .iter()
+            .filter(|c| c.key.ends_with("/permission"))
+            .count()
+    };
+    let before = attempts();
+    thread::sleep(A_WHILE);
+    assert!(attempts() <= before + 3);
+    assert_eq!(counts(), Some(true));
+    grant("2");
+    until("the login now belongs to someone else", || {
+        counts() == Some(false)
+    });
+}
+
+#[test]
+fn a_rename_on_the_last_page_still_warns_both_issues() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    let other = s.issue("Two");
+    let mut one = pull(7, &id, BEFORE);
+    let mut two = pull(8, &other, BEFORE);
+    let head = "a".repeat(40);
+    let base = "b".repeat(40);
+    one["headRefOid"] = json!(head);
+    one["baseRefOid"] = json!(base);
+    one["files"] = json!({"totalCount":301,"nodes":[]});
+    two["files"] = json!({"totalCount":1,"nodes":[{"path":"before","changeType":"MODIFIED"}]});
+    for page in 1..=4 {
+        let files = if page == 4 {
+            vec![json!({"filename":"after","previous_filename":"before","status":"renamed"})]
+        } else {
+            (0..100)
+                .map(|n| json!({"filename":format!("src/{page}/{n}"),"status":"modified"}))
+                .collect()
+        };
+        gh.prints(
+            &format!("repos/{REPO}/pulls/7/files?per_page=100&page={page}"),
+            0,
+            &answer(200, &[], &json!(files).to_string()),
+        );
+    }
+    gh.prints(
+        &format!("repos/{REPO}/pulls/7"),
+        0,
+        &answer(
+            200,
+            &[],
+            &json!({"base":base,"head":head,"repo":1000,"total":301}).to_string(),
+        ),
+    );
+    let mut huge = pull(9, "other", BEFORE);
+    huge["headRefOid"] = json!("c".repeat(40));
+    huge["baseRefOid"] = json!(base);
+    huge["files"] = json!({"totalCount":3001,"nodes":[]});
+    gh.has(REPO, &[one, two, huge]);
+    link(&s, &[], &[REPO]);
+    until("both names of the renamed file", || {
+        !s.store.shared_work(&id).unwrap().is_empty()
+    });
+    let shared = s.store.shared_work(&other).unwrap();
+    assert_eq!(shared[0].issue, id);
+    assert_eq!(shared[0].files[0].path, "before");
+    assert!(
+        !gh.calls()
+            .iter()
+            .any(|call| call.key.contains("/pulls/9/files"))
+    );
+}
 
 #[test]
 fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {

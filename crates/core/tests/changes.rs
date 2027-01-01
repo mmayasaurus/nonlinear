@@ -1447,7 +1447,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 "system",
                 "pull.change",
                 "",
-                "Pull request 7 of a/b was merged",
+                "Pull request 7 of a/b was merged. Nonlinear hadn’t confirmed that this commit was clean. Check the result on GitHub.",
+            ),
+            (
+                "system",
+                "comment.add",
+                "",
+                "GitHub merged a/b#7. 1 of 1 checks passed. 0 failed. 0 still running.",
             ),
             (
                 "system",
@@ -2276,6 +2282,25 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());
+    common::edited::git_choices(b, "a/c", &mut record);
+    let work = b.issue("New working copy");
+    let who = b.unseen(&reader);
+    b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    let place = b.dir.path().join("working");
+    record(&|| {
+        b.store
+            .started_work(&who.ctx(), &work, "a/c", "tst-1", &place, true)
+            .unwrap()
+    });
+    assert_eq!(
+        b.store.code_folders(&work).unwrap()[0].path,
+        place.to_str().unwrap()
+    );
+    record(&|| {
+        let mut repo = common::seen_as(b, "a/c", "a/c");
+        repo.facts.as_mut().unwrap().default_branch = "release".into();
+        b.store.saw_pulls(&repo, &[]).unwrap();
+    });
     let chat = common::edits::lead_chat(b);
     for leave in [true, false] {
         let note = "Check the closing time.";
@@ -2315,6 +2340,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     b.clock.advance(60_000);
     record(&|| b.store.tick().unwrap());
     let mut visible = all_kinds();
+    visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
 }

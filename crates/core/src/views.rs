@@ -592,7 +592,7 @@ pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, Cor
          JOIN statuses s ON s.id = i.status_id
          WHERE r.to_id = ?1 AND r.kind = 'blocks'
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND {open}
+           AND ({open} OR r.until_pull IS NOT NULL)
          ORDER BY t.prefix, i.number"
     ))?;
     let blockers = statement

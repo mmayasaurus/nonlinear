@@ -235,6 +235,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             Some(title),
             done_means.iter_mut().chain(desc).chain(from).collect(),
         ),
+        Command::Pr { title, text, .. } => (None, title.iter_mut().chain(text).collect()),
         Command::Edit { edits, .. } => {
             let given = [&mut edits.title, &mut edits.desc];
             (None, given.into_iter().flatten().collect())
@@ -289,6 +290,8 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Search { .. }
         | Command::Map { .. }
         | Command::Brief { .. }
+        | Command::Start { .. }
+        | Command::Merge { .. }
         | Command::Claim { .. }
         | Command::Attach { .. }
         | Command::Save { .. } => (None, Vec::new()),

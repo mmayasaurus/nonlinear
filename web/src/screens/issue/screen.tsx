@@ -60,6 +60,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
 import { crewNowOf } from './holder.tsx'
+import { useGitOnIssue } from './git.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
 import { WebLinks } from './web-links.tsx'
@@ -237,6 +238,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
   const cycleTeam = teams.find((team) => team.prefix === issue.team)
+  const git = useGitOnIssue(issue, !!cycleTeam?.repos.length)
   const crew = useCrewNow(issue)
   const [askNumber] = useWords('ask')
   const [allNames, setAllNames] = useState(false)
@@ -439,6 +441,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     <div className="issue-screen" onClickCapture={openFile}>
       <PagesAround value={pageOf}>
       <IssuePage
+        git={git}
         ask={<Ask project={issue.project} issue={id} />}
         bell={<Notifications what={{ issue: id }} name={id} inProject={issue.project !== null} />}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}

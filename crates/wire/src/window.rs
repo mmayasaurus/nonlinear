@@ -621,6 +621,8 @@ pub enum WindowOp {
     /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
     /// asked for it each time, so it can take a few seconds.
     ReposToChoose,
+    /// A list of Worktree for the repositories the owner added on this Mac.
+    Worktrees,
     /// Answers `Fit` for the commit at the top of this worktree.
     Fit {
         folder: PathBuf,
@@ -816,6 +818,21 @@ pub enum WindowOp {
         crew: i64,
         since: crate::Ms,
         before: Option<i64>,
+    },
+    GitWork {
+        team: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        page: Option<crate::GitPage>,
+    },
+    WhereItWouldStart {
+        issue: String,
+    },
+    ShowFolder {
+        issue: String,
+    },
+    SharedWork {
+        issue: String,
     },
     CodeOpen {
         id: String,

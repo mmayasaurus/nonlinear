@@ -168,6 +168,7 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    end_approvals(&tx)?;
     finding_off(&tx, now, reset)?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
     pause_chats(&tx)?;
@@ -407,6 +408,16 @@ pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
+// A restored approval ends before the first sign-on. Retrying a delayed
+// settlement must never touch approvals given since that start.
+fn end_approvals(conn: &Connection) -> Result<(), CoreError> {
+    conn.execute(
+        "UPDATE pull_requests SET approved=NULL WHERE approved IS NOT NULL",
+        [],
+    )?;
+    Ok(())
+}
+
 // As with folder grants, do this before the first worker can start.
 // A late retry of settlement must leave a new owner choice alone.
 fn finding_off(conn: &Connection, now: Ms, reset: bool) -> rusqlite::Result<()> {
@@ -559,6 +570,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     chat_says::end_coming_through(&step_tx, chat_through)?;
     close_offers(step_tx.conn, chat_through)?;
     if clear_global {
+        end_approvals(step_tx.conn)?;
         pause_chats(step_tx.conn)?;
         step_tx
             .conn

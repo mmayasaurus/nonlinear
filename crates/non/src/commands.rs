@@ -67,7 +67,13 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     if practice
         && matches!(
             command,
-            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } | Command::Mcp
+            Command::Run { .. }
+                | Command::Hooks { .. }
+                | Command::Hook { .. }
+                | Command::Mcp
+                | Command::Start { .. }
+                | Command::Pr { .. }
+                | Command::Merge { .. }
         )
     {
         return ending.end(Err(Failed::new(crate::client::REAL_BOARD)), None);
@@ -107,6 +113,12 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json, practice);
     let mut ready = match ready {
         Ok(ready) => ready,
+        Err(failed)
+            if failed.message == crate::words::NOT_RUNNING
+                && matches!(command, Command::Pr { .. }) =>
+        {
+            return ending.end(crate::pull::open(None, &command), None);
+        }
         Err(failed) => return ending.end(Err(failed), None),
     };
     if let Command::Claim { ids, anyway } = &command
@@ -202,6 +214,9 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }
+        | Command::Start { .. }
+        | Command::Pr { .. }
+        | Command::Merge { .. }
         | Command::Claim { .. }
         | Command::Unclaim { .. }
         | Command::Set { .. }
@@ -517,7 +532,7 @@ impl Ready {
         }
     }
 
-    fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
+    pub(crate) fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
         reply.map_err(|error| {
             let lost = not_saved(&self.show.non, &error, command);
@@ -1251,6 +1266,9 @@ impl Ready {
                 self.look(command, op, |_, brief: String| brief)
             }
             Command::Save { file, to, version } => self.save(command, (*file, *version), to),
+            Command::Start { id } => crate::start::start(self, command, id),
+            Command::Pr { .. } => crate::pull::open(Some(self), command),
+            Command::Merge { number } => crate::merge::merge(self, command, *number),
             Command::Claim { ids, anyway } => {
                 let id = ids.first().cloned().unwrap_or_default();
                 let op = Op::Claim {

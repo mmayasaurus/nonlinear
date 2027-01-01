@@ -550,6 +550,16 @@ fn owner_ops() -> Vec<OwnerOp> {
         id: "1".into(),
     };
     vec![
+        OwnerOp::MergeRules {
+            team:"TST".into(),from:nonlinear_wire::MergeRules{who:nonlinear_wire::MergeWho::Agent,how:nonlinear_wire::MergeHow::Merge,no_checks:false,on_pull:Default::default(),wait_hours:Some(24)},
+            rules:nonlinear_wire::MergeRules{who:nonlinear_wire::MergeWho::Owner,how:nonlinear_wire::MergeHow::Merge,no_checks:false,on_pull:Default::default(),wait_hours:Some(24)},
+        },
+        OwnerOp::WorkRepo {repo:"a/b".into(),was:nonlinear_wire::WorkRepo{name:"a/b".into(),public_title:false,trust_push:false,remove_branch:false,folders:vec![],suggestions:vec![],trusted:vec![],quiet_hours:Some(24),disposable:vec![],lock_files:vec![]},public_title:false,trust_push:false,remove_branch:false,quiet_hours:None,disposable:vec![],lock_files:vec![]},
+        OwnerOp::WorkFolder {repo:"a/b".into(),folder:"/missing".into(),add:false},
+        OwnerOp::MayMerge {target:"test".into(),default_branch:"main".into(),pull:1,commit:"1".into(),yes:true},
+        OwnerOp::TrustAuthor {repo:"a/b".into(),author_id:"1".into(),pull:Some(1)},
+        OwnerOp::GoesFirst {first:id(),then:"TST-999".into(),pull:Some(1)},
+        OwnerOp::LinkPull {issue:id(),repo:"a/b".into(),number:1,kind:nonlinear_wire::PullKind::Not},
         OwnerOp::SaveMilestone {
             from: None,
             to: nonlinear_wire::MilestoneForm {
@@ -890,6 +900,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -993,6 +1004,26 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::List(ListFilter::default()), true),
         (Op::Areas { team: None }, true),
         (Op::Mine, true),
+        (Op::Repo { name: "a/b".into() }, true),
+        (
+            Op::ToMerge {
+                repo: "a/b".into(),
+                branch: "tst-1".into(),
+                number: None,
+            },
+            false,
+        ),
+        (
+            Op::Started {
+                id: id(),
+                repo: "a/b".into(),
+                branch: "tst-1".into(),
+                folder: "/missing".into(),
+                made: false,
+                on: None,
+            },
+            false,
+        ),
         (Op::View { id: id() }, true),
         (Op::Comments { id: id() }, true),
         (
@@ -1494,6 +1525,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
+            (Op::Repo { .. }, _) => assert_eq!(answer.status, 404),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
             (
@@ -1602,6 +1634,9 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
     for (op, _) in agent_ops() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
+            // No linked repository or issue worktree in this copy.
+            Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
             // No vote runs.
@@ -1636,7 +1671,9 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         let answer = s.call(&owner, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // What only makes sense for an agent, the core says so.
-            Op::SignOn { .. }
+            Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            Op::Started { .. }
+            | Op::SignOn { .. }
             | Op::SignOff
             | Op::RunsAs { .. }
             | Op::Heard { .. }
@@ -1674,6 +1711,12 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
         }
         let expected = match op {
+            OwnerOp::WorkRepo { .. }
+            | OwnerOp::WorkFolder { .. }
+            | OwnerOp::LinkPull { .. }
+            | OwnerOp::GoesFirst { .. }
+            | OwnerOp::TrustAuthor { .. } => 404,
+            OwnerOp::MayMerge { .. } => 400,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // Cycles and estimates are off.
             OwnerOp::CycleDates { .. }
@@ -3881,7 +3924,8 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::ShowDocsItem { .. }
+            WindowOp::ShowFolder { .. }
+            | WindowOp::ShowDocsItem { .. }
             | WindowOp::AddDocsFolder { .. }
             | WindowOp::ChangeDocsFolder { .. }
             | WindowOp::ReadDocsFolder { .. }
@@ -4125,6 +4169,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::GitWork { .. }
+        | WindowOp::WhereItWouldStart { .. }
+        | WindowOp::SharedWork { .. }
+        | WindowOp::ShowFolder { .. }
+        | WindowOp::Worktrees
         | WindowOp::Fit { .. }
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
@@ -4383,6 +4432,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink
+            | WindowOp::ShowFolder { .. }
             | WindowOp::SaveMade { .. }
             | WindowOp::KeyModels { .. }
             | WindowOp::FarPicture { .. }

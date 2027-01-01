@@ -856,6 +856,47 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "repo.default_branch" => {
+            let branch = text("branch");
+            let outside = branch.is_some();
+            return Ok((branch, outside));
+        }
+        "team.merging" => Some("Changed who may merge and how".into()),
+        "repo.work" => Some("Changed repository settings".into()),
+        "repo.approve" | "repo.merge_approval" => Some(
+            if side["value"] == true {
+                "Approved this commit for merging"
+            } else {
+                "No approval for this commit"
+            }
+            .into(),
+        ),
+        "repo.trust" => Some(
+            if side["value"].is_null() {
+                "Author isn’t on the trusted list"
+            } else {
+                "Author is on the trusted list"
+            }
+            .into(),
+        ),
+        "repo.folder" => Some(
+            if side["value"] == true {
+                "Added a working copy"
+            } else {
+                "Took a working copy off the list"
+            }
+            .into(),
+        ),
+        "claim.started" if !side.is_null() => Some("Started work in a separate folder".into()),
+        "pull.link" => Some(
+            match side["value"][0].as_str() {
+                Some("finishes") => "This pull request finishes the issue",
+                Some("part") => "This pull request does part of the work",
+                Some("related") => "This pull request is related",
+                _ => "No link to the pull request",
+            }
+            .into(),
+        ),
         "owner.tools" => Some(
             match side["same"].as_bool() {
                 Some(true) => "Same tool",
@@ -867,7 +908,9 @@ fn words(
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
-        "issue.relate" | "issue.unrelate" => relation(side, false),
+        "issue.relate" | "issue.unrelate" | "issue.wait_pull" | "issue.release_pull" => {
+            relation(side, false)
+        }
         "issue.team" => text("issue"),
         "owner.favorites" => side
             .as_array()

@@ -3,11 +3,13 @@ import { FromOutside } from '../../icons/marks.tsx'
 import { Ago, lasting, useClock } from '../../parts/ago.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
 import type { PullStatus } from '../../wire/PullStatus.ts'
 import type { PullMark } from '../../wire/PullMark.ts'
 import type { PullView } from '../../wire/PullView.ts'
+import type { IssuePageProps } from './props.ts'
 
 const marks = {
   clean: { name: 'check', color: 'done' },
@@ -66,12 +68,12 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
   )
 }
 
-export function PullPanel({ pull }: { pull: PullView }) {
+export function PullPanel({ pull, actions }: { pull: PullView; actions?: NonNullable<IssuePageProps['git']>['actions'] | undefined }) {
   const { status, details, number, repo } = pull
   const { verdict, label, stale } = useStanding(pull)
   const panel = useGoesAway<HTMLElement>()
   return (
-    <section ref={panel} className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
+    <section ref={panel} data-key={pull.url} className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
       <header>
         <Icon name="pr" color="rev" />
         <strong>Pull request {number}</strong>
@@ -83,6 +85,7 @@ export function PullPanel({ pull }: { pull: PullView }) {
         <div className="pull-result">
           <Icon {...marks[verdict]} size={20} />
           <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
+          {pull.work?.told_at !== undefined && <span>Agent told <Ago at={pull.work.told_at} short /></span>}
           {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
         </div>
         {!stale && status?.reasons.map((reason) => (
@@ -94,21 +97,26 @@ export function PullPanel({ pull }: { pull: PullView }) {
           </p>
         ))}
         {details && details.threads.length > 0 && (
-          <ul aria-label="Open review threads">
-            {details.threads.map(({ path, line, outdated }, i) => (
-              <li key={i}>
-                <Icon name="comment" color="check" size={16} />
-                <span><Words>{path ?? 'File unknown'}</Words>{line !== null && `, line ${String(line)}`}</span>
-                {outdated && <span>Outdated</span>}
-              </li>
-            ))}
-          </ul>
+          <LongList label="Open review threads" rows={details.threads} active={(thread) => !thread.outdated}>
+            {(shown) => (
+              <ul aria-label="Open review threads">
+                {shown.map(({ path, line, outdated }, i) => (
+                  <li key={i} data-key={i}>
+                    <Icon name="comment" color="check" size={16} />
+                    <span><Words>{path ?? 'File unknown'}</Words>{line !== null && `, line ${String(line)}`}</span>
+                    {outdated && <span>Outdated</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </LongList>
         )}
         {!!details?.other_comments && (
           <p>{details.other_comments} other {details.other_comments === 1 ? 'comment' : 'comments'}
             {details.last_comment_at !== null && <> · Last updated <Ago at={details.last_comment_at} short /></>}
           </p>
         )}
+        {actions?.(pull, verdict === 'clean')}
       </div>
       {status && details && details.checks.length > 0 && (
         <div className="pull-checks">
@@ -116,15 +124,19 @@ export function PullPanel({ pull }: { pull: PullView }) {
             <strong>{stale ? 'Last known results' : 'Checks'}</strong>
             {!stale && <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>}
           </header>
-          <ul>
-            {details.checks.map(({ name, result, duration }, i) => (
-              <li key={i}>
-                <Icon {...marks[results[result]]} label={duration === null || result === 'failed' ? undefined : checkLabels[result]} size={16} />
-                <Words>{name}</Words>
-                <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? checkLabels[result] : formatDuration(duration)}</span>
-              </li>
-            ))}
-          </ul>
+          <LongList label="Checks" rows={details.checks} keep={(check) => check.result === 'failed'} active={(check) => check.result === 'running'}>
+            {(shown) => (
+              <ul>
+                {shown.map(({ name, result, duration }, i) => (
+                  <li key={i} data-key={i}>
+                    <Icon {...marks[results[result]]} label={duration === null || result === 'failed' ? undefined : checkLabels[result]} size={16} />
+                    <Words>{name}</Words>
+                    <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? checkLabels[result] : formatDuration(duration)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </LongList>
         </div>
       )}
     </section>

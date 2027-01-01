@@ -297,6 +297,8 @@ fn a_pull_request(server: &Running, place: &Place, id: &str) {
                 commit_id, updated_at, ready_at)
             VALUES(1, 1, 7, 'Say hello', 'a-branch', 'open', 1, 1, '1234567', 3000, 2000);
         INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(1, 2000, 3000);
+        INSERT INTO trusted(repo_id, github_id, login) VALUES(1, '9', 'somebody');
+        INSERT INTO clones(repo_id, folder) VALUES(1, '/work');
         COMMIT;";
     conn.execute_batch(rows).unwrap();
     let tie = "INSERT INTO issue_pulls(issue_id, pull_id)

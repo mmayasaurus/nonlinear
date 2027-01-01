@@ -168,6 +168,7 @@ pub(crate) async fn answer(
                 | WindowOp::DraftsNamed { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::Worktrees
                 | WindowOp::Crew
                 | WindowOp::WorkOf { .. }
                 | WindowOp::WorkStats { .. }
@@ -684,6 +685,42 @@ pub(crate) async fn answer(
         }
 
         WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
+        WindowOp::GitWork {team,page} => at_the_store(app,move |app|value(app.store.git_work_page(&team, page.as_ref()))).await,
+        WindowOp::SharedWork {issue} => at_the_store(app,move |app|value(app.store.shared_work(&issue))).await,
+        WindowOp::WhereItWouldStart {issue} => {
+            if app.is_only_looked_at() || app.is_practice() {return Ok(Value::Null)}
+            blocking(move || {
+                app.in_place()?;
+                let Some((repo,mut plan))=app.store.start_place(&issue)? else {return Ok(Value::Null)};
+                if !plan.started {
+                    let how=&app.settings.watching;
+                    let main=crate::worktrees::main_copy(how,std::path::Path::new(&plan.folder),&repo)?;
+                    plan.folder=crate::worktrees::where_to_start(how,&main,&plan.branch)?.to_str()
+                        .ok_or_else(||Refusal::invalid("Git couldn’t read this folder name. Check the working copy."))?.to_owned();
+                }
+                value(Ok(plan))
+            }).await?
+        }
+        WindowOp::ShowFolder {issue} => {
+            if app.is_only_looked_at() || app.is_practice() {return Err(Refusal::invalid("Open the issue on your working board to see its folder."))}
+            let turn=app.busy.with("show work folder")?;
+            let folder=move |app:&App| {
+                let (repo,place)=app.store.start_place(&issue)?.filter(|(_,p)|p.started)
+                    .ok_or_else(||Refusal::invalid("This claim has no work folder. Check who has the issue."))?;
+                let path=PathBuf::from(place.folder);
+                crate::worktrees::confirm_worktree(&app.settings.watching,&path,&repo,&place.branch)?;
+                Ok(path)
+            };
+            ask(&app,window,turn,folder,|desk,path|desk.show_in_finder(&path).map(|()|Value::Null)).await
+        }
+        WindowOp::Worktrees => {
+            if app.is_only_looked_at() || app.is_practice() {
+                return Ok(json!([]));
+            }
+            takes_its_time(link);
+            // Let an outstanding gh request finish even if the page closes.
+            value_of(task::spawn(crate::worktrees::list(app)).await.map_err(|_|Refusal::crashed())?)
+        }
         WindowOp::ReposToChoose => {
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))

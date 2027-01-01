@@ -166,6 +166,14 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   ask: 'passed over',
   ask_answered: 'passed over',
   done: 'passed over',
+  started: 'passed over',
+  merge_rules: 'goes back',
+  work_repo: 'goes back',
+  work_folder: 'goes back',
+  goes_first: 'goes back',
+  may_merge: 'goes back',
+  link_pull: 'goes back',
+  trust_author: 'goes back',
   same_tool: 'goes back',
 }
 
