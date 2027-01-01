@@ -73,6 +73,7 @@ export interface Update {
 
 export interface Asked {
   start?: string
+  resume?: string | null
   updates: Update[]
   text: string
   selection?: string
@@ -85,12 +86,13 @@ export class Counter {
   private counted?: { text: string; total: number; chars: number }
   private changes: ReturnType<typeof delta> = { added: 0, removed: 0 }
 
-  constructor(start: string) {
-    this.start = this.mine = start
+  constructor(start: string, resume: string | null = start) {
+    this.start = start
+    this.mine = resume ?? undefined
   }
 
   count(text: string, updates: Update[] = []) {
-    if (updates.length) {
+    if (updates.length || (!this.counted && this.mine !== this.start)) {
       for (const { shown, typed } of updates) {
         if (this.mine === undefined) break
         this.mine = ours(this.mine, shown, typed)

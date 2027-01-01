@@ -30,11 +30,12 @@ export function useEditing(root: RefObject<HTMLElement | null>, text: string, pe
   const [inside, setInside] = useState(false)
   const [held, hold] = useState<string>()
   const foot = useRef<HTMLElement>(null)
+  const blockAt = useRef<((offset: number) => HTMLElement | undefined) | null>(null)
   if (session && !inside && !pending) setSession(undefined)
   useEffect(() => {
     if (!inside) return
     const leave = ({ target }: Event) => {
-      if (!(target instanceof Element) || root.current?.contains(target) || foot.current?.contains(target)) return
+      if (!(target instanceof Element) || root.current?.contains(target) === true || foot.current?.contains(target) === true) return
       if (!target.closest('.pop, .veil, .guide')) setInside(false)
     }
     document.addEventListener('focusin', leave, true)
@@ -56,5 +57,5 @@ export function useEditing(root: RefObject<HTMLElement | null>, text: string, pe
     begin().write(previous, next)
     if (held !== undefined) hold(undefined)
   }
-  return { begin, typed, hold, session, foot, root, shown }
+  return { begin, typed, hold, session, foot, root, shown, blockAt }
 }

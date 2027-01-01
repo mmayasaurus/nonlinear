@@ -227,6 +227,7 @@ export function Article(props: ArticleProps) {
     onAbout(true)
   }
   const writes: Writes | undefined = enter && onGo && !isAsText && offToWrite(textOff) === undefined ? {
+    blockAt: edit.blockAt,
     ...(props.notes && { onNote: leaveNote }),
     onCome: () => { edit.begin(); setIn('text') },
     onLeave: () => {

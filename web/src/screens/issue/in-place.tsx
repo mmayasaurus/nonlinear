@@ -10,7 +10,7 @@ import { offToWrite } from '../../parts/away.ts'
 import { AllOff, StillWrites } from '../../parts/off.tsx'
 import type { Draft } from '../../parts/drafts.ts'
 import { useEditing } from '../docs/editing.ts'
-import { PageFoot } from '../docs/page-foot.tsx'
+import { EditingBar } from '../docs/page-foot.tsx'
 import { oneLine } from '../new/draft.ts'
 import { isOnItsWay, sentFrom, type Place, type Writing } from './props.ts'
 import { useNeighbor } from './pieces.tsx'
@@ -450,11 +450,11 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, onCl
   const edit = useEditing(box, it.shown, !!writing.drafts[place] || isOnItsWay(writing, place))
   const saved = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
   const note = edit.session ? (
-    <PageFoot key="editing" edit={edit}>
+    <EditingBar key="editing" edit={edit}>
       {saved}
       {it.isWriting && (!writing.saving[place] || (writing.saving[place].state === 'saved' && writing.drafts[place])) &&
         (writing.drafts[place] ? 'Not saved yet' : 'Saved')}
-    </PageFoot>
+    </EditingBar>
   ) : saved
   if (it.isWriting) {
     return (

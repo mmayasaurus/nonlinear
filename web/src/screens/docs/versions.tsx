@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock, when, When } from '../../parts/ago.tsx'
@@ -11,6 +11,7 @@ import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { MarkedText } from '../../parts/page/changed-text.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { changedLines } from '../folders/written-lines.ts'
 import { PaneList } from '../panes/panes.tsx'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
@@ -216,13 +217,22 @@ function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySidePr
 
 /** The same comparison as Versions, for an edit that needn't have been saved yet. */
 export function EditingComparison({ was, now }: { was: string; now: string }) {
+  const places = useMemo(() => {
+    const before = was.split('\n')
+    const after = now.split('\n')
+    return changedLines(before, after).map(({ a0, a1, b0, b1 }) => ({
+      was: a0 === a1 ? null : before.slice(a0, a1).join('\n'), was_line: a0,
+      now: b0 === b1 ? null : after.slice(b0, b1).join('\n'), now_line: b0,
+      by: null,
+    }))
+  }, [was, now])
   return (
     <div className="docs-stretches">
       <div className="docs-versions-head">
         <div><strong>When you started</strong></div>
         <div><strong>Your changes</strong></div>
       </div>
-      <SideBySide was={was} now={now} places={was === now ? [] : [{ was, now, was_line: 0, now_line: 0, by: null }]} ownerName="" faceOf={() => null} />
+      <SideBySide was={was} now={now} places={places} ownerName="" faceOf={() => null} />
     </div>
   )
 }

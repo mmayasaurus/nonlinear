@@ -1,5 +1,7 @@
-import { expect, test } from 'vitest'
-import { Counter } from './count.ts'
+import { expect, test, vi } from 'vitest'
+import { renderHooks, resetHooks, runEffects } from '../../../scripts/hooks.tsx'
+import { useCount } from './use-count.ts'
+import { Counter, type Asked, type Numbers } from './count.ts'
 import { Editing } from './editing.ts'
 
 test('the comparison keeps the starting page across saves, incoming edits and undo', () => {
@@ -46,4 +48,53 @@ test('on a page of 100,000 words, keys queue a single update and only changed wo
   }
   editing.write(text, start)
   expect(count(start)).toMatchObject({ total: 100_000, added: 0, removed: 0 })
+})
+
+test('a failed count can restart without losing edits or taking credit for another writer', ({ onTestFinished }) => {
+  vi.useFakeTimers()
+  onTestFinished(() => {
+    resetHooks()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  vi.stubGlobal('document', new EventTarget())
+  const workers: Reader[] = []
+  class Reader {
+    onmessage?: (event: { data: Numbers }) => void
+    onerror?: () => void
+    terminate = vi.fn()
+    request?: Asked
+    constructor() { workers.push(this) }
+    postMessage(request: Asked) { this.request = request }
+  }
+  vi.stubGlobal('Worker', Reader)
+  const session = new Editing('First.')
+  const root = { current: null }
+  const draw = (shown: string, on = true) => {
+    const result = renderHooks(() => useCount(session, root, shown, on))
+    runEffects()
+    vi.advanceTimersByTime(100)
+    return result
+  }
+  session.write(session.start, 'First. Mine.')
+  const together = 'First. Mine. Theirs.'
+  draw(together)
+  const first = workers[0]
+  if (!first) throw new Error('No count started')
+  first.onmessage?.({ data: new Counter(session.start).count(together, first.request?.updates) })
+  const next = 'First. Mine again. Theirs.'
+  session.write(together, next)
+  draw(next)
+  first.onerror?.()
+  expect(first.terminate).toHaveBeenCalledOnce()
+  expect(draw(next).failed).toBe(true)
+  draw(next, false)
+  draw(next)
+  const second = workers[1]
+  if (second?.request?.start === undefined) throw new Error('No count restarted')
+  const { start, resume, text, updates } = second.request
+  const result = new Counter(start, resume).count(text, updates)
+  expect(result).toMatchObject({ total: 4, added: 2, removed: 0, mine: 'First. Mine again.' })
+  second.onmessage?.({ data: result })
+  expect(draw(next)).toMatchObject({ failed: false, numbers: { total: 4 }, compare: undefined })
 })

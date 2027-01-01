@@ -53,6 +53,19 @@
     .page-foot-line {
       padding-inline: 6px 11px;
     }
+    .foot-compare,
+    .foot-other {
+      order: 1;
+      min-width: 0;
+      margin-inline-start: 0;
+    }
+    .page-foot-line .button {
+      max-width: 100%;
+      height: auto;
+      min-height: 32px;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
   }
   .foot-details {
     padding: 10px 15px 13px;

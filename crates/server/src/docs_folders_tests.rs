@@ -354,6 +354,14 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     .unwrap();
     assert_eq!(older["total"], 1);
     assert_eq!(older["lines"], json!([]));
+    // Another file can take this name without changing a single byte.
+    let replacement = temp.path().join("replacement.md");
+    fs::write(&replacement, "changed").unwrap();
+    fs::rename(replacement, temp.path().join("moved/three.md")).unwrap();
+    let seen = ask(preview("three.md", None)).await.unwrap();
+    assert!(seen["file"]["edited"][0].is_number());
+    assert!(seen["file"]["edited"][1].is_null());
+    assert!(seen["file"]["edited"][2].is_null());
     fs::write(temp.path().join("moved/three.md"), "visible words").unwrap();
     let seen = ask(preview("three.md", None)).await.unwrap();
     assert_eq!(seen["file"]["recovery"]["change"], number);
