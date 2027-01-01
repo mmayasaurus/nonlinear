@@ -106,7 +106,7 @@ pub(crate) fn for_saving(app: &App, since: Ms) -> Result<tempfile::NamedTempFile
     Ok(copy)
 }
 
-pub(super) fn issue_url(app: &App, id: &str) -> Result<Value, Refusal> {
+pub(super) fn issue_url(app: &App, id: &str, since: Option<Ms>) -> Result<Value, Refusal> {
     let find = |db: &rusqlite::Connection| -> Result<Option<String>, CoreError> {
         Ok(db
             .query_row(
@@ -121,6 +121,9 @@ pub(super) fn issue_url(app: &App, id: &str) -> Result<Value, Refusal> {
             .flatten())
     };
     let url = if app.is_practice() {
+        if since.is_some() {
+            return Ok(Value::Null);
+        }
         app.store.read(find)?
     } else {
         if app.linear_keys().is_none() {
@@ -128,7 +131,10 @@ pub(super) fn issue_url(app: &App, id: &str) -> Result<Value, Refusal> {
         }
         let _open = app.practice.open();
         let folder = practice_folder(app.store.dir());
-        if note(&folder)?.is_none() {
+        let Some(copy) = note(&folder)? else {
+            return Ok(Value::Null);
+        };
+        if since.is_some_and(|expected| expected != copy.since) {
             return Ok(Value::Null);
         }
         find(&read_only(&folder)?)?

@@ -17,6 +17,7 @@ import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
 import { KeysGallery } from './keys.tsx'
 import { LeadScreens } from './lead.tsx'
+import { LongLists } from './long-lists.tsx'
 import { Lines } from './lines.tsx'
 import { MapPage } from './map.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
@@ -77,6 +78,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   parts: { about: 'Every place where somebody’s text can stand', show: () => <AnyParts /> },
   texts: { about: 'Any text, as an agent may write it', show: () => <AnyTexts /> },
   both: { about: 'Any two texts beside each other', show: () => <AnyBoth /> },
+  'long-lists': { about: 'Long lists, choices and confirmations', show: () => <LongLists /> },
   lines: { about: 'Lists that draw only what is in sight', show: () => <Lines /> },
   press: { about: 'Presses that are held back', show: () => <Presses /> },
 }

@@ -17,6 +17,7 @@ import { proofVersion } from '../files/kinds.ts'
 import { fitPictures, usePictureUrls } from '../files/pictures.ts'
 import { playerFor } from '../files/player.tsx'
 import { useLook } from '../find/look.ts'
+import { useOlderRows } from '../history/titles.ts'
 import { Goes } from '../goes.tsx'
 import { useStaysOpen } from '../panes/panes.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
@@ -80,12 +81,11 @@ export function WaitingOnYou() {
 
   const hasPage = isBuilt('/issue/:issue')
   // An open or recently answered question can belong to an issue finished more than 14 days ago.
-  const older = [...new Set(asks.flatMap(({ issue }) => (issue !== null && store.row(store.calledNow(issue)) === undefined ? [issue] : [])))].sort()
-  const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
+  const older = useOlderRows(asks.flatMap(({ issue }) => issue === null ? [] : [store.calledNow(issue)]))
   const rowOf = useCallback((issue: string) => {
     const now = store.calledNow(issue)
-    return store.row(now) ?? asked?.rows.find((one) => one.id === now || one.id === issue)
-  }, [store, asked])
+    return store.row(now) ?? older.get(now)
+  }, [store, older])
   const about = useCallback(
     (issue: string) => {
       const row = rowOf(issue)
