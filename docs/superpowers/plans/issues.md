@@ -1380,7 +1380,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 4/14e
 
 - For: The owner follows a conversation, or what agents are asking, while going through other parts of Nonlinear or other apps.
-- Done: A tab can be kept in view at the side of the main window. Whatever is opened next stands beside it, and never in its place.
+- Done: A tab can be kept in view at the side of the main window. Whatever is opened next stands beside it, and never in its place, also after Nonlinear was quit and opened again.
+- Done: In Preferences the owner chooses what Nonlinear opens with: as it was left, or a saved layout.
 - Done: Chats as a whole, one conversation and every other screen with an address can become a small window without a sidebar, and go back to their old place in the row of tabs.
 - Done: A small window stays in front of Nonlinear, of all apps, or of nothing, as its owner chose. It comes back after a restart.
 - Done: Words that are being written, the place on the page and Back come along both ways. Nothing is ever open twice.
