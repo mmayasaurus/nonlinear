@@ -10,6 +10,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
@@ -88,6 +89,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const sending = useSend(undoing.sent)
   const off = useNotNow()
   const writing = useDrafts(place)
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   const trigger = useRef<HTMLButtonElement>(null)
   const [base, setBase] = useState(saved)
   const [restored, setRestored] = useState<SavedView>()
@@ -98,7 +100,10 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const [icon, setIcon] = useState(viewIcon(saved?.icon ?? view.layout))
   const [scope, setScope] = useState(saved ? saved.team ?? 0 : team ?? 0)
   const draft = writing.drafts['view-name']
-  const name = draft?.text ?? base?.name ?? ''
+  // A rename can be reviewed on its own. Keep the old revision guard for every other change.
+  const editing = saved && base && saved.revision > base.revision && same({ ...base, name: saved.name, revision: saved.revision }, saved)
+    ? saved : base
+  const name = draft?.text ?? saved?.name ?? base?.name ?? ''
   const dirty = base && (!same(viewFrom(base.view), viewFrom(view as View & JsonValue)) || !same(base.table, table))
   // Undo saves a new revision too. Leave local edits alone until the owner saves a copy.
   if (saved && base && saved.revision > base.revision && !dirty && !saving && !draft) {
@@ -108,7 +113,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     setRestored(saved)
   }
   const blocked = base && newerView(base.view) ? 'Open this view in a newer version.' :
-    saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
+    saved && saved.revision !== editing?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
   const close = () => {
     sending.forget()
     setFolder('skip')
@@ -135,8 +140,8 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     })
   }
   const saveOff = off ?? blocked ?? folderOff
-  const review = useNameReview(base?.name, draft, saveOff, () => { save(base) }, () => {
-    writing.putAway('view-name', name, base?.name)
+  const review = useNameReview(saved?.name, draft, saveOff, () => { save(editing) }, () => {
+    drop('view-name')
     sending.changed()
   })
   const trash = (id: number) => {
@@ -160,11 +165,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
           <Button onPress={close}>Cancel</Button>
           {base && <Button off={off ?? folderOff} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
-          <Button look="primary" off={saveOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={review.submit}>{review.changed ? 'Review changes…' : 'Save'}</Button>
+          <Button look="primary" off={review.changed ? off : saveOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={review.submit}>{review.changed ? 'Review changes…' : 'Save'}</Button>
         </>
       }>
         {review.question}
-        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value, base?.name); sending.changed() }} off={off} />
+        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value, saved?.name); sending.changed() }} off={off} />
         <Picker label="Icon" showLabel none="Choose an icon" value={icon} onChange={setIcon}
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}

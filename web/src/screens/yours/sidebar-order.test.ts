@@ -94,19 +94,23 @@ test('Waiting and the projects page each keep one visible way in when a pin disa
 })
 
 vi.mock('../../parts/toast.tsx', () => ({ toast: vi.fn() }))
+vi.mock('../../store/hooks.tsx', async (original) => ({
+  ...await original<typeof import('../../store/hooks.tsx')>(),
+  useDrafts: () => ({ drafts: {} }),
+}))
 
 afterEach(() => { vi.unstubAllGlobals() })
 
 // Exercise the actual menu and drag callbacks without mounting a window.
-function navigation(sidebar: Sidebar) {
+function navigation(sidebar: Sidebar, here = '/waiting', views: OwnSidebar['views'] = []) {
   const { pins } = sidebar
   const change = vi.fn<OwnSidebar['change']>(() => true)
   const move = vi.fn<OwnSidebar['move']>(() => true)
   const own: OwnSidebar = {
-    sidebar, fixed: new Set(), here: '/waiting', change, move, remove: () => true,
+    sidebar, fixed: new Set(), here, change, move, remove: () => true,
     folders: pins.filter((one) => one.href === null),
     favorites: pins.flatMap((one) => one.href === null ? [] : [{ ...one, name: one.href, href: one.href, kind: 'view' as const }]),
-    views: [], off: undefined, refused: undefined, isSaving: false, changed: vi.fn(), onOpen: vi.fn(),
+    views, off: undefined, refused: undefined, isSaving: false, changed: vi.fn(), onOpen: vi.fn(),
   }
   const places = usual.map((address) => ({ address, name: address, screen: () => null, place: 'news' as const }))
   let side!: ReturnType<typeof useOwnSidebar>
@@ -126,8 +130,20 @@ function navigation(sidebar: Sidebar) {
     }
     throw new Error('Missing Move down')
   }
-  return { own, change, move, down, drag: side.drag }
+  return { own, change, move, down, drag: side.drag, side }
 }
+
+test('a layout keeps a saved view beyond the first eight in sight and marks its pin when pinned', () => {
+  const views = Array.from({ length: 10 }, (_, id) => ({
+    id: id + 1, name: String(id + 1), icon: 'list', team: null, project: null, revision: 1, table: {}, view: {},
+  }))
+  const { side } = navigation(saved, '/view/10?view=board', views)
+  expect(renderToStaticMarkup(side.links)).toMatch(/<a (?=[^>]*href="\/view\/10")[^>]*aria-current="page"/)
+  for (const href of ['/view/1', '/project/1']) {
+    const { side } = navigation(saved, href + '?view=board', views)
+    expect(renderToStaticMarkup(side.pinned('pinned'))).toContain('data-here="true"')
+  }
+})
 
 const withWaiting = { pins: [...saved.pins, { id: 5, position: 3, name: '', href: '/waiting', folder: 1 }], layout: { ...firstLayout, folded: ['1'] } }
 

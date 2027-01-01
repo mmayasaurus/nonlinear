@@ -879,6 +879,8 @@ test.describe('Search', () => {
     await expect(heading(page, 'wool.csv')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await search(page).fill('blue')
+    await expect(hits(page)).toHaveCount(1)
+    await page.mouse.move(3, 3)
     await hits(page).filter({ hasText: 'wool-colors.txt' }).click()
     await expect(page.locator('.text-view [data-found-passage]')).toContainText('blue')
   })

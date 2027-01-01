@@ -9,14 +9,17 @@ import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useDrafts } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Sidebar } from '../../wire/Sidebar.ts'
+import { splitAddress } from '../command/lately.ts'
 import { find } from '../shell/router.tsx'
 import { addressOf, entryOf, type Built } from '../shell/screen.ts'
 import type { SideFold } from '../shell/sidebar.tsx'
 import { keyOf, linesOf, placeOf, siblings, whatOf, type DropTarget, type FavoriteLine } from './favorites.ts'
-import { Favorites } from './favorites-list.tsx'
+import { Favorites, SectionGrip } from './favorites-list.tsx'
 import type { OwnSidebar } from './live-favorites.tsx'
 import type { Favorite } from './made-of.ts'
 import { useNameReview } from './rename.tsx'
@@ -209,7 +212,10 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
       <MenuItem icon="undo" off={off} onAction={() => { save(reset(saved, projectFold[0]), 'Reset the sidebar.') }}>Reset sidebar</MenuItem>
     </>
   }
-  const heading = (key: Section) => <Actions name={groupName(key)}>{menu(key, 'sections')}</Actions>
+  const heading = (key: Section) => <>
+    {own && off === undefined && visible('sections').length > 1 && <SectionGrip id={key} name={groupName(key)} drag={drag.grid} />}
+    <Actions name={groupName(key)}>{menu(key, 'sections')}</Actions>
+  </>
   const items = (choices: Choice[], href?: string) => <>
     {choices.map(({ key, name, choose }) => <MenuItem key={key} text={name} onAction={choose} off={off}><Words>{name}</Words></MenuItem>)}
     {href && <MenuItem icon="plus" off={off} onAction={() => { edit({ key: '', name: '', source: { href, pin: own?.favorites.find((one) => one.href === href) } }) }}>New section</MenuItem>}
@@ -231,6 +237,12 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     {heading(key)}
   </div>
   const orderedViews = sorted('views', views, (one) => viewAddress(one.id))
+  const here = own?.here ?? ''
+  const { path, choices: query } = splitAddress(here)
+  // Prefer a pin for this exact layout. Other choices can name distinct pages, such as a milestone.
+  const layoutOnly = path.startsWith('/view/') || (/^\/project\/\d+$/.test(path) && /^\?view=[^&]+$/.test(query))
+  const hasVisiblePin = (href: string) => pinLines.some((line) => line.is === 'favorite' && line.favorite.href === href)
+  const currentPin = layoutOnly && !hasVisiblePin(here) ? path : here
   // Before the first section move a folder can stand between two ungrouped pins.
   // Render that old list in one piece, in its original order.
   const together = !layout.sections.length && groups.includes('pinned') && folders.length > 0
@@ -241,7 +253,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     if (folded && header && !together) return <section className="side-group" aria-labelledby="side-pinned">{header}</section>
     const line = pinByKey.get(key)
     const name = line?.is === 'folder' ? line.folder.name : groupName('pinned')
-    return <Favorites favorites={shownPins} folders={folders} closed={closed} here={own.here} off={off} onOpen={own.onOpen} onMove={own.move} onRemove={own.remove}
+    return <Favorites favorites={shownPins} folders={folders} closed={closed} here={currentPin} off={off} onOpen={own.onOpen} onMove={own.move} onRemove={own.remove}
       {...(!together && { part: { key, name } })} drag={{ ...drag.grid, lines: pinLines }} heading={header} menu={pinMenu} countOf={({ href }) => {
         const line = byAddress.get(href)
         return line && countOf(line)
@@ -258,23 +270,41 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     places: visible('places').flatMap((key) => byAddress.get(key) ?? []),
     projects: sorted('projects', projects, projectHref),
     sections, groupName, heading, menu, drag, projectHref, pinned, foldProjects,
-    hasVisiblePin: (href: string) => pinLines.some((line) => line.is === 'favorite' && line.favorite.href === href),
-    links: orderedViews.length > 0 && <SavedLinks views={orderedViews} here={own?.here ?? ''} heading={sectionButton('views', orderedViews.length)}
+    hasVisiblePin,
+    links: orderedViews.length > 0 && <SavedLinks views={orderedViews} here={path} heading={sectionButton('views', orderedViews.length)}
       folded={layout.folded.includes('views')} row={drag.row} menu={(key) => menu(key, 'views')} />,
     dialogs: <>
       {picker && <Menu label={picker.title} isOpen anchor={{ current: picker.at }} onOpenChange={(open) => { if (!open) pick(undefined) }} width={245}>
         {items(choices, picker.title === 'Hidden places' ? undefined : pin?.href ?? picker.key)}
       </Menu>}
-      {editor && own && <SectionName editor={editor} names={sectionNames} own={own} close={() => { edit((open) => open === editor ? undefined : open) }} />}
+      {own && <Names names={sectionNames} editor={editor} own={own} close={() => { edit((open) => open === editor ? undefined : open) }} />}
     </>,
   }
 }
 
-function SectionName({ editor, names, own, close }: { editor: Editor; names: Map<string, string>; own: OwnSidebar; close: () => void }) {
+/** The names that are being typed: the one in the dialog, and any for a section that was removed
+    since. What is thrown away in the dialog can come back after it has closed. */
+function Names({ names, editor, own, close }: { names: Map<string, string>; editor: Editor | undefined; own: OwnSidebar; close: () => void }) {
+  const writing = useDrafts('sidebar')
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
+  return <>
+    <YouWereWriting {...writing} drop={drop} heading="Unsaved name"
+      gone={(key) => key === 'new' || key === editor?.key || names.has(key) ? null : 'For a section that was removed.'} />
+    {editor && <SectionName {...{ editor, names, own, close, writing, drop }} />}
+  </>
+}
+
+function SectionName({ editor, names, own, close, writing, drop }: {
+  editor: Editor
+  names: Map<string, string>
+  own: OwnSidebar
+  close: () => void
+  writing: ReturnType<typeof useDrafts>
+  drop: (name: string) => void
+}) {
   const { key } = editor
   const current = names.get(key)
   const name = current ?? editor.name
-  const writing = useDrafts('sidebar')
   const field = key === '' ? 'new' : key
   const draft = writing.drafts[field]
   const text = draft?.text ?? name
@@ -304,7 +334,7 @@ function SectionName({ editor, names, own, close }: { editor: Editor; names: Map
     })
   }
   const review = useNameReview(current, draft, off, save, () => {
-    writing.putAway(field, text, name)
+    drop(field)
     close()
   })
   const send = () => { if (off === undefined && !disabled) review.submit() }

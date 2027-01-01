@@ -77,6 +77,7 @@ export function useActionKeys(openLink: (at: HTMLAnchorElement, href: string) =>
       if (event.key === 'ArrowRight' && !event.shiftKey) {
         // Grids already take the arrow through a line's controls, starting at its move handle.
         if (row.closest('[role=grid], [role=treegrid], [role=tablist], .calendar-day, .issue-column, header')) return
+        if (event.target.closest('[role=grid]')) return
         const dots = row.querySelector<HTMLElement>('[data-action-button], .project-actions button, .issue-more button')
         if (!dots || dots === event.target || dots.closest(targets) !== row) return
         if (dots instanceof HTMLButtonElement) dots.focus()

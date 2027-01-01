@@ -179,6 +179,40 @@ test('naming a new section cannot take a pin moved in another window', async ({ 
   await expect(folder(other, 'Reading')).toHaveCount(0)
 })
 
+test('keyboard drags cross between an open section and a built-in heading in either direction', async ({ openWindow, nonlinear }) => {
+  await nonlinear.call({ owner: { set_favorites: { from: [], to: [
+    { id: 1, position: 1, name: 'Daily', href: null, folder: null },
+    { id: 2, position: 1, name: '', href: '/docs', folder: 1 },
+  ] } } })
+  const page = await openWindow({ path: '/waiting' })
+  const headings = side(page).locator('[data-side-key="projects"], .favorite[data-folder]')
+  const daily = folder(page, 'Daily')
+  const projects = side(page).locator('.section-move [data-key="projects"]')
+  const take = async (line: typeof daily) => {
+    // What was dropped last still takes the focus for itself in the next picture.
+    await expect(async () => {
+      await line.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(line.locator('.favorite-grip')).toBeFocused({ timeout: 500 })
+    }).toPass()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.favorite-between[data-drop-target]')).toHaveCount(1)
+  }
+  await take(daily)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('End')
+  await expect(page.locator('.section-move .favorite-between[data-drop-target]')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(headings.first()).toHaveAttribute('data-side-key', 'projects')
+  await take(projects)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('End')
+  await expect(page.locator('.favorites-list .favorite-between[data-drop-target], .favorites-list[data-drop-target]')).toHaveCount(1)
+  await page.keyboard.press('Enter')
+  await expect(headings.first()).toHaveText(/Daily/)
+  await expect(pinned(page, '/docs')).toHaveAttribute('data-inside', 'true')
+})
+
 test('a rename draft stays with the original section', async ({ openWindow }) => {
   const page = await openWindow({ path: '/waiting' })
   const name = page.getByRole('textbox', { name: 'Section name' })
@@ -212,9 +246,19 @@ test('a rename draft stays with the original section', async ({ openWindow }) =>
   await folder(page, 'Daily').press('Shift+F10')
   await action(page, 'Remove section').click()
   await expect(folder(page, 'Daily')).toHaveCount(0)
+  const lost = page.getByRole('region', { name: 'Unsaved name' })
+  await expect(lost).toContainText('Unfinished')
   await create()
   await rename()
   await expect(name).toHaveValue('Daily')
+  await page.keyboard.press('Escape')
+  await lost.getByRole('button', { name: 'Discard my draft' }).press('Enter')
+  await expect(lost).toHaveCount(0)
+  await rename()
+  await expect(name).toHaveValue('Daily')
+  await page.keyboard.press('Escape')
+  await page.locator('.toast').filter({ hasText: 'Draft discarded' }).getByRole('button', { name: 'Undo' }).click()
+  await expect(lost).toContainText('Unfinished')
 })
 
 test('resuming a rename asks before replacing a newer section name', async ({ openWindow, nonlinear }) => {
@@ -237,6 +281,15 @@ test('resuming a rename asks before replacing a newer section name', async ({ op
   await expect(compare).toContainText('Weekly')
   await expect(compare).toContainText('Morning')
   expect((await nonlinear.call({ window: 'favorites' })).pins[0]?.name).toBe('Weekly')
+  // What is thrown away here was never saved, so it can come back.
+  await compare.getByRole('button', { name: 'Keep current' }).click()
+  await expect(name).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.mouse.move(700, 400)
+  await folder(page, 'Weekly').press('Shift+F10')
+  await action(page, 'Rename').click()
+  await expect(name).toHaveValue('Morning')
+  await name.press('Enter')
   await compare.getByRole('button', { name: 'Use mine' }).click()
   await expect(folder(page, 'Morning')).toBeVisible()
   await page.keyboard.press('Meta+z')

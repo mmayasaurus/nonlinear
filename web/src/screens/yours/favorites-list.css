@@ -116,6 +116,25 @@
     left: 3px;
   }
 
+  /* The pointer already moves the whole heading. The keys take its grip. */
+  .section-move {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+
+    [data-key] {
+      display: flex;
+      flex: 1;
+      align-items: center;
+    }
+    [data-focus-visible] .favorite-grip {
+      background: var(--card);
+      opacity: 1;
+    }
+  }
+
   /* Where it goes, between two lines. */
   .favorite-between[data-drop-target] {
     height: 2px;

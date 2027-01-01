@@ -233,7 +233,7 @@
       :is(.side-head, .side-foot, .side-scroll) {
         min-width: var(--expanded-side);
       }
-      :is(.side-name, .side-label, .side-count, .side-team, .set-side-agent-name, .favorite-fold) {
+      :is(.side-name, .side-label, .side-count, .side-team, .set-side-agent-name, .favorite-fold, .were-writing) {
         clip-path: inset(50%);
       }
       .favorite[data-inside] {
