@@ -506,6 +506,8 @@ test('the owner can cancel a start and put a model away without losing it', asyn
   await options.fill('--gpu-share 80')
   await button(page, 'Close').click()
   for (const leave of ['Escape', 'Your own models']) {
+    // It comes back right under the pointer, and takes no press then.
+    await page.mouse.move(3, 3)
     await button(page, 'Continue editing').click()
     await expect(options).toHaveValue('--gpu-share 80')
     if (leave === 'Escape') await page.keyboard.press('Escape')
