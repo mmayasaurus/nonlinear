@@ -964,17 +964,17 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
         .merge_rules(&owner_ctx(), "TST", &rule, &ask)
         .unwrap();
     // Approval to do part of the work doesn’t cover finishing it in the merge poll.
-    let pull = b.store.view_issue(&done).unwrap().pulls[0]
+    let open = b.store.view_issue(&done).unwrap().pulls[0]
         .work
         .clone()
         .unwrap();
     b.store
         .may_merge(
             &owner_ctx(),
-            pull.id,
+            open.id,
             &one.commit,
             "main",
-            pull.target.as_deref().unwrap(),
+            open.target.as_deref().unwrap(),
             true,
         )
         .unwrap();
