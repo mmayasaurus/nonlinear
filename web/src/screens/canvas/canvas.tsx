@@ -696,11 +696,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       toast({ text: 'This item is missing. Restore it or choose another spot.', wrong: true })
       return
     }
-    const keep = (relocating || continuing) && held
     const next: NotePlace = {
+      ...(held ?? { change, who, ...(marks && { marks }) }),
       mark: storedMark(drawing ?? mark, base, previous),
-      on: targets, change: keep ? held.change : change, who: keep ? held.who : who,
-      ...(marks && { marks }),
+      on: targets,
     }
     setPointed(null)
     setPaused(false)
