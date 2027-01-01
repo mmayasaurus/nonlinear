@@ -4,11 +4,11 @@ import { expect, test } from './nonlinear.ts'
 const side = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 const place = (page: Page, href: string) => side(page).locator('a[href="' + href + '"]')
 const action = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
-/** On a busy computer the menu can still settle under the pointer, and then it takes no press at first. */
-const openSections = (page: Page) => expect(async () => {
-  await action(page, 'Move to section').click()
-  await expect(page.getByRole('menu', { name: 'Move to section' })).toBeVisible({ timeout: 1000 })
-}).toPass()
+/** With the keys: what comes up under a resting pointer takes no press at first. */
+const openSections = async (page: Page) => {
+  await action(page, 'Move to section').press('ArrowRight')
+  await expect(page.getByRole('menu', { name: 'Move to section' })).toBeVisible()
+}
 const folder = (page: Page, name: string) => side(page).locator('.favorite[data-folder]').filter({ hasText: name })
 const pinned = (page: Page, href: string) => side(page).locator('[data-tab-href="' + href + '"]')
 const order = (page: Page) => side(page).locator('.side-scroll > ul > li > a').evaluateAll((links) => links.map((link) => link.getAttribute('href')))
@@ -30,7 +30,7 @@ test('the same moves by keys, dots and drag, across windows and after undo', asy
   await place(page, '/inbox').hover()
   await side(page).getByRole('button', { name: 'Actions for Inbox' }).click()
   await openSections(page)
-  await action(page, 'Daily').click()
+  await action(page, 'Daily').press('Enter')
   await expect(pinned(other, '/inbox')).toHaveCount(1)
   await expect(place(other, '/inbox')).toHaveCount(0)
   await page.keyboard.press('Meta+z')
@@ -166,12 +166,12 @@ test('naming a new section cannot take a pin moved in another window', async ({ 
   const other = await openWindow({ path: '/inbox' })
   await pinned(page, '/docs').press('Shift+F10')
   await openSections(page)
-  await page.getByRole('menu', { name: 'Move to section' }).getByRole('menuitem', { name: 'New section' }).click()
+  await page.getByRole('menu', { name: 'Move to section' }).getByRole('menuitem', { name: 'New section' }).press('Enter')
   const name = page.getByRole('textbox', { name: 'Section name' })
   await name.fill('Reading')
   await pinned(other, '/docs').press('Shift+F10')
   await openSections(other)
-  await action(other, 'Daily').click()
+  await action(other, 'Daily').press('Enter')
   await expect(page.locator('.favorite[data-inside][data-tab-href="/docs"]')).toHaveCount(1)
   await name.press('Enter')
   await expect(page.getByRole('dialog', { name: 'New section' })).toContainText('another window')
