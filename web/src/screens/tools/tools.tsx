@@ -4,6 +4,7 @@ import { Ago } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { copyHere } from '../../parts/copy.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
@@ -236,6 +237,7 @@ function AccountActions({ children }: { children: ReactNode }) {
 
 export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onCheck, problem, off, answers }: Props) {
   const { accounts, rows, questions, at } = inventory
+  const lines = useNextLine()
   const skills = tab === 'skills'
   const shown = rows.filter((row) => (row.kind === 'skill') === skills)
   const folder: ToolRow[] = []
@@ -265,7 +267,7 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
   return (
     <CrewScreen page="tools" action={action}>
       <Settings
-        label={skills ? 'Skills' : 'Tools and plug-ins'} place={tab}
+        label={skills ? 'Skills' : 'Tools and plug-ins'} place={tab} lines={lines}
         intro={accounts.length > 0 && <>
           {shown.length > 0 && <>{skills ? counted(shown.length, 'skill') : counted(shown.length, 'tool or plug-in', 'tools and plug-ins')} in {counted(have, 'account')}. </>}
           {skills ? 'Skills stay in their accounts. They’re grouped here by folder name, so the guides may differ.' : 'Tools are also called MCP servers. A plug-in can include tools and skills.'}

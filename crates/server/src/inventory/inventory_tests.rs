@@ -246,6 +246,15 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     );
     assert_ne!(first, env(r#"{"DB_URL":"postgres://a:b@two/x"}"#));
     assert_ne!(env(r#"{"PLACE":"one"}"#), env(r#"{"PLACE":"two"}"#));
+    assert_ne!(env(r#"{"PLACE":"token"}"#), env(r#"{"PLACE":"monkey"}"#));
+    let at = |rest: &str| env(&format!(r#"{{"DB_URL":"postgres://{rest}"}}"#));
+    assert_ne!(at("one/x?project=a"), at("one/x?project=b"));
+    assert_eq!(at("one/x?project=a&sslpassword=c"), at("one/x?project=a"));
+    assert_eq!(at("a:b?c#d@one/x"), at("a:e?f#g@one/x"));
+    assert_eq!(
+        env(r#"{"MORE":"Authorization: Bearer one"}"#),
+        env(r#"{"MORE":"Authorization: Bearer two"}"#)
+    );
     let a = read(r#"{"url":"https://localhost/one?project=a&key=first"}"#);
     let b = read(r#"{"url":"https://localhost:443/one?project=a&key=second"}"#);
     assert_eq!(a.mark, b.mark);

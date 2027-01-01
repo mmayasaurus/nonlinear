@@ -399,6 +399,7 @@ impl Env {
             let text = text.to_ascii_lowercase();
             text == "pat"
                 || text.ends_with("_pat")
+                || text.ends_with("pw")
                 || [
                     "key", "token", "secret", "pass", "pwd", "auth", "cred", "cookie", "session",
                 ]
@@ -411,16 +412,33 @@ impl Env {
         }
         let place = match value.split_once("://") {
             Some((scheme, rest)) => {
-                // Who signs in there, and what follows a question mark, can hold a password.
-                let rest = rest.split(['?', '#']).next().unwrap_or_default();
-                let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-                let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
-                if !keys_only(&format!("{host}{path}")).is_empty() {
+                // Who signs in there goes first: a password can hold a "?" or a "#".
+                let (who, _) = rest.split_once('/').unwrap_or((rest, ""));
+                let rest = &rest[who.rfind('@').map_or(0, |at| at + 1)..];
+                let rest = rest.split('#').next().unwrap_or_default();
+                let (place, query) = rest.split_once('?').unwrap_or((rest, ""));
+                if !keys_only(place).is_empty() {
                     return;
                 }
-                mark(&["env", name, scheme, host, path])
+                let mut parts = vec!["env", name, scheme, place];
+                // As for an address: which project, but never a password.
+                parts.extend(query.split('&').filter(|chunk| {
+                    let key = chunk.split_once('=').map_or(*chunk, |(key, _)| key);
+                    !chunk.is_empty()
+                        && !secret(key)
+                        && !private(key)
+                        && keys_only(chunk).is_empty()
+                }));
+                mark(&parts)
             }
-            None if secret(value) || !keys_only(value).is_empty() => return,
+            // A plain word is a place, even "token". Something that names a key and then says
+            // it, such as "token: …", isn't.
+            None if !keys_only(value).is_empty()
+                || (secret(value)
+                    && value.contains(|c: char| c.is_whitespace() || "=:\"'".contains(c))) =>
+            {
+                return;
+            }
             None => mark(&["env", name, value]),
         };
         self.is_from_here |= is_from_here(value) || (names_a_place(name) && is_relative(value));

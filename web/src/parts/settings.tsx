@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Words } from './long-words.tsx'
 import './settings.css'
@@ -14,10 +14,12 @@ interface SettingsProps {
   foot?: ReactNode
   /** The name by which the window keeps how far it was scrolled, for whoever comes back. */
   place?: string | undefined
+  /** `useNextLine()`, if its lines can go away. Each of them has an `id` then. */
+  lines?: Ref<HTMLUListElement>
 }
 
 /** A page of settings: one narrow column, one line for each thing. It scrolls by itself. */
-export function Settings({ intro, label, children, foot, place }: SettingsProps) {
+export function Settings({ intro, label, children, foot, place, lines }: SettingsProps) {
   return (
     <div className="settings" data-place={place}>
       <div>
@@ -26,7 +28,7 @@ export function Settings({ intro, label, children, foot, place }: SettingsProps)
             <AnyWords>{intro}</AnyWords>
           </p>
         )}
-        <ul className="settings-list" aria-label={label}>
+        <ul className="settings-list" aria-label={label} ref={lines}>
           {children}
         </ul>
         {foot && (
