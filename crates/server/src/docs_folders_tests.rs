@@ -377,15 +377,31 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     };
     assert!(put(rename("three.md")).await.is_err());
     assert!(put(rename("keys.env")).await.is_err());
+    // A program starting during the rename can keep a duplicate of the
+    // locked descriptor until exec. Undo must not wait for it to start.
+    let (send, receive) = std::sync::mpsc::channel();
+    *app.store.before_docs_exchange.lock().unwrap() = Some(Box::new(move |file| {
+        send.send(file.try_clone().unwrap()).unwrap();
+    }));
     let renamed = put(rename("next.md")).await.unwrap().as_i64().unwrap();
     assert!(here.join("next.md").is_file());
+    let inherited = receive.try_recv().unwrap();
     put(DocsEdit::Restore { change: renamed }).await.unwrap();
+    drop(inherited);
+    let busy = fs::File::open(here.join("draft.md")).unwrap();
+    busy.try_lock().unwrap();
+    let refused = put(rename("next.md")).await.unwrap_err();
+    assert!(refused.detail.get("uncertain").is_none());
+    assert!(here.join("draft.md").is_file());
+    assert!(!here.join("next.md").exists());
+    busy.unlock().unwrap();
     let throw = || DocsEdit::Trash {
         path: "draft.md".into(),
         base: String::new(),
     };
     desk.prepare(Answers::default());
-    assert!(put(throw()).await.is_err());
+    let refused = put(throw()).await.unwrap_err();
+    assert!(refused.detail.get("uncertain").is_none());
     assert!(here.join("draft.md").is_file());
     let trash = temp.path().join("trash");
     desk.prepare(Answers {
