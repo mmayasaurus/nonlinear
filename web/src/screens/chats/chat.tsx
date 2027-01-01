@@ -226,7 +226,6 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>}
-            <MenuItem icon="link" onAction={() => { copyLater('the chat link', Promise.resolve(chatHref(chat.id))) }}>Copy link</MenuItem>
             {tools.menu}
             {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             {!copy && <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>}
