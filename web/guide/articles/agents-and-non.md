@@ -7,7 +7,7 @@ gallery: [crew]
 checked: 2026-12-31 7892ddf67
 tried: not yet
 ---
-`word:non` is the command bundled inside Nonlinear that your AI agents use to read the board, take issues, record proof, and ask you questions. You rarely type `non` yourself—your agents run it in Terminal or call the same actions as MCP tools (a standard way AI apps call local tools, via `non:mcp`).
+`word:non` is the command bundled inside Nonlinear that your AI agents use to read the board, take issues, record proof, and ask you questions. You rarely type `non` yourself—your agents run it in Terminal or use some of its commands as MCP tools (a standard way AI apps call local tools, via `non:mcp`).
 
 ## Connecting your agents
 

@@ -61,6 +61,7 @@ pub(crate) enum Way {
     Template,
     HouseRule,
     Milestone,
+    DiscardUpdate,
     Triage,
     // Removing a reason must also undo the decision that came with it.
     Reason,
@@ -149,6 +150,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
+    ("discard_update", Ok(())),
     (
         "draft_update",
         Err("You can’t undo a draft update. Edit the draft instead."),
@@ -463,6 +465,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
+        "update.discard" => Way::DiscardUpdate,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,

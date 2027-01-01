@@ -6,6 +6,7 @@ import { useFieldEditor } from '../yours/live-fields.tsx'
 import { useViewPref } from '../issues/kept-view.ts'
 import { Issues, type IssuesProps } from '../issues/issues.tsx'
 import type { TableChoice } from './order.ts'
+import { NoIssuesYet } from './no-issues-yet.tsx'
 import { useTable } from './use-table.tsx'
 
 const noFields = [] as const
@@ -54,5 +55,6 @@ export function LiveTable({ place, choice, onAddField, ...props }: LiveTableProp
       subscribe: store.subscribe,
     },
   })
-  return <Issues {...props} another={another} />
+  const empty = props.onNew ? <NoIssuesYet onNew={props.onNew} off={props.off} /> : props.empty
+  return <Issues {...props} another={another} empty={empty} />
 }

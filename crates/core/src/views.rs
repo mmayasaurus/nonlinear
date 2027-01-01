@@ -148,6 +148,7 @@ impl Store {
                     &view,
                     self.now(),
                     quiet_before,
+                    |_, _| {},
                 )?)
             } else {
                 None

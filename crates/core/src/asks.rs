@@ -285,7 +285,7 @@ impl Store {
             let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = ?3,
-                     closed_at = ?2,
+                     closed_at = ?2, tell_reporter = NULL,
                      told_at = iif(?4, ?5, NULL),
                      decision_id = ?6
                  WHERE id = ?7",
@@ -346,7 +346,8 @@ impl Store {
             }
             tx.conn.execute(
                 "UPDATE asks SET answer = NULL, answered_at = NULL, reported_by = NULL,
-                     closed_at = NULL, told_at = NULL, decision_id = NULL, reopened_at = ?1
+                     closed_at = NULL, told_at = NULL, decision_id = NULL, reopened_at = ?1,
+                     tell_reporter = iif(crew_id = reported_by, NULL, reported_by)
                  WHERE id = ?2",
                 [question.change_time(tx.now), ask],
             )?;
@@ -423,7 +424,7 @@ pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<()
         ..*tx
     };
     tx.conn.execute(
-        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2,
+        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2, tell_reporter = NULL,
              closed_itself = 1
          WHERE id = ?3",
         params![answer, tx.now, ask],
@@ -935,7 +936,7 @@ fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
     let decision = save_decision(tx, &question, answer)?;
     let at = question.change_time(tx.now);
     tx.conn.execute(
-        "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL,
+        "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL, tell_reporter = NULL,
                      closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0
                  WHERE id = ?4",
         params![answer, at, decision, ask],

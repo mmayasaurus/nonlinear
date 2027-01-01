@@ -20,7 +20,7 @@ import { useKept, useScreenKeys } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
-import { UnplacedNote, useCodeNotes, type CodeNotes } from './use-notes.tsx'
+import { useCodeNotes, type CodeNotes } from './use-notes.tsx'
 
 // The Code tab of an issue, with what the store has.
 
@@ -40,8 +40,8 @@ function CodeOf({ id }: { id: string }) {
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
-  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <WithoutFolder id={id} problem={problem} />
-  if (!folder) return <><div className="pane-lost"><UnplacedNote id={id} drop={drop} /></div><WithoutFolder id={id} /></>
+  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <WithoutFolder {...{ id, drop, problem }} />
+  if (!folder) return <WithoutFolder {...{ id, drop }} />
   return (
     <Work {...{ id, folder, against, drop }}
       folders={answer} onFolder={choose} onAgainst={compare} />
@@ -58,12 +58,16 @@ function DraftPicker({ drafts, label, choose }: { drafts: readonly CodeDraft[]; 
     }} />
 }
 
-function WithoutFolder({ id, problem }: { id: string; problem?: string }) {
+function WithoutFolder({ id, drop, problem }: Pick<WorkProps, 'id' | 'drop'> & { problem?: string }) {
+  // A reply still belongs to its note after the last work folder closes.
+  const notes = useCodeNotes({ id, issue: undefined, folder: undefined, folders: [], look: undefined, path: undefined, drop, goTo: () => undefined })
   const { drafts, book, discard } = useCodeDrafts(id)
   const [selected, choose] = useState<string>()
   const draft = drafts.find((item) => item.key === selected)
   return <>
-    {problem ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty> : <NoFolder issue={id} />}
+    {problem
+      ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
+      : <><div className="pane-lost">{notes.lost}</div>{notes.loose}<NoFolder issue={id} /></>}
     {book.problem && <p role="alert">{book.problem}</p>}
     <DraftPicker drafts={drafts} label="Copy draft" choose={(item) => {
       choose(item.interrupted ? item.key : undefined)

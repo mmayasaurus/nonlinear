@@ -151,6 +151,7 @@ const deeds: Record<string, string> = {
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
   'milestone.save': 'saved a milestone',
+  'update.discard': 'discarded a project update draft',
   'update.draft': 'drafted a project update',
   'update.publish': 'published a project update',
   'automation.run': 'ran an automation',
@@ -385,7 +386,8 @@ const folder = 'You can’t undo a folder decision. Change your answer for that 
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
-  [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
+  [/^pref\.|^backup\.second_folder$/, settings],
+  [/^folders\.ask$/, 'Change this setting in Crew and accounts > Crew > Agent names in folders.'],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
   [/^import\./, fromImport],

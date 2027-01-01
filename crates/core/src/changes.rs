@@ -162,7 +162,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "milestone.save" | "project.waits_for" | "update.publish" => {
             (&[Part::Projects], Others::None)
         }
-        "update.draft" => (&[Part::Projects, Part::Inbox], Others::None),
+        "update.draft" | "update.discard" => (&[Part::Projects, Part::Inbox], Others::None),
         "milestone.trash" | "milestone.put_back" => {
             (&[Part::Projects, Part::Trash], Others::OfMilestone)
         }

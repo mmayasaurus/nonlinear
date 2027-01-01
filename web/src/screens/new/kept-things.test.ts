@@ -3,7 +3,7 @@ import { fewBasics } from '../../store/listed.ts'
 import type { DraftLine } from '../../store/store.ts'
 import { formatChatFiles, parseChatFiles } from '../chats/live.tsx'
 import { timeWords } from '../repeats/words.ts'
-import { keptThings, saidOf } from './kept-things.ts'
+import { isLeftOut, keptThings, saidOf } from './kept-things.ts'
 
 const draft = (about: string, name: string, text: string, at: number | null = 1): DraftLine => ({ about, name, text, from: '', at })
 const known = {
@@ -15,6 +15,8 @@ const begins = { team: 'TST', project: null, priority: 0, parent: null } as cons
 const said = (...drafts: DraftLine[]) => keptThings(drafts).map((thing) => saidOf(thing, known, begins))
 
 test('what was written in one form is one thing, and anything else stands for itself', () => {
+  const choices = keptThings([draft('room-everyone', 'become m1 project', '-1'), draft('room-everyone', 'become m2 project', '7'), draft('room-everyone', 'become m2', '')])
+  expect(choices.map((thing) => isLeftOut(thing, undefined, {}))).toEqual([true, true])
   const things = keptThings([
     draft('new-a', 'title', 'Dye', null), draft('TST-1', 'comment', 'So'), draft('new-a', 'picks', 'team TST'), draft('TST-1', 'title', 'Spin'),
     draft('team-TST', 'new project name', 'Wool'), draft('team-TST', 'new project mark', 'blue'), draft('crew', 'new name', 'x'), draft('crew', 'agent 3 name', 'y'),
@@ -185,10 +187,10 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     draft('chat-4', 'instructions', 'Be brief'),
     draft('chat-4', 'line stop', 'End'),
   )).toEqual([
-    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
-    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
-    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
-    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
+    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chats', choices: { chat: '4' } } },
+    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats', choices: { chat: '4' } } },
+    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats', choices: { chat: '4' } } },
+    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats', choices: { chat: '4' } } },
   ])
 })
 

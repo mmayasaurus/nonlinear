@@ -163,7 +163,7 @@ function Cards({ label, rows, isLate = false, dragging, ...props }: CardsProps) 
             const id = idOfKey(String(key))
             // This list knows only what is chosen in it. Without any of that a press would open the
             // issue, although the box beside it says that it chooses.
-            if (chosen.size > 0) props.onChoose(new Set([...chosen, id]))
+            if (chosen.size > 0) props.onChoose?.(new Set([...chosen, id]))
             else list.onAction(id)
           }}
         >

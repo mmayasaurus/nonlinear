@@ -60,6 +60,7 @@ import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
 // - `OwnChatScreen` (`/chat/:chat`): one chat in its own 620x640 window.
 
 const PAGE_PREF = 'chats.page'
+// Keep the unreadable layout for recovery if a later version can read it.
 const BROKEN_PREF = 'chats.page.broken'
 /** Draft name for files waiting to go with the next message. Ends in `.picks` so core keeps their blobs. */
 const PICKS = 'picks'

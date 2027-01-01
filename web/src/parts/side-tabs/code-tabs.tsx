@@ -293,7 +293,12 @@ function IssueChangesBody({
   const data = useWhichData()
   const { answer, problem } = useCodeFolders(issueId)
   const [chosenFolder, setChosenFolder] = useState<string | undefined>(undefined)
-  const [against, setAgainst] = useState<Against>('start')
+  const [against, setAgainst] = useState<Against>(tab?.against ?? 'start')
+  const [opened, setOpened] = useState(tab)
+  if (opened?.lines !== tab?.lines || opened?.against !== tab?.against) {
+    setOpened(tab)
+    setAgainst(tab?.against ?? 'start')
+  }
   const folders = agentName === undefined ? answer : answer?.filter(({ crew }) => crew.includes(agentName))
   const folder = tab?.folder !== undefined
     ? folders?.find(({ n }) => n === tab.folder)
@@ -367,7 +372,7 @@ function SidebarCodeWork({
     ? (change: CodeChange) => { onOpenOwnTab(issueId, folder.n, change) }
     : undefined
   const handleQuote = onQuote
-    ? (req: FileQuoteRequest) => { onQuote({ ...req, issue: issueId, folder: folder.n }) }
+    ? (req: FileQuoteRequest) => { onQuote({ ...req, issue: issueId, folder: folder.n, against }) }
     : undefined
 
   return (
@@ -501,7 +506,7 @@ export function GalleryChangesTab({
             side={side}
             onSide={setSide}
             onOpenOwnTab={openOwn}
-            onQuote={onQuote ? (req) => { onQuote({ ...req, issue: data.issueId, folder: data.folder.n }) } : undefined}
+            onQuote={onQuote ? (req) => { onQuote({ ...req, issue: data.issueId, folder: data.folder.n, against }) } : undefined}
             highlightLines={change.path === (initialPath ?? first(inOrder(data.look.files))?.path) ? highlightLines : undefined}
             quiet
             forceUnified

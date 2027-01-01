@@ -38,6 +38,7 @@ import './rules.css'
     become a rule by a draft called `new`, too: `textOfDraft` writes it. */
 export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'write'> {
   live?: {
+    resumeNew?: boolean
     editFirst?: RuleView | undefined
     historyState?: string | undefined
     returnFrom?: number | undefined
@@ -157,7 +158,7 @@ export function Rules(props: RulesProps) {
   const { live, team, tabs, rules: given, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
   const { send, stateOf } = useSendingTold()
   const { about, writing, madeId, begunOf } = useBegun(props)
-  const [isOpen, setOpen] = useState(!!live?.editFirst)
+  const [isOpen, setOpen] = useState(!!live?.editFirst || !!live?.resumeNew)
   /** The rule whose dialog is open, and how it was then. The dialog still shows it while it
       fades away. */
   const [{ key, from }, setBegun] = useState<{ key: string; from: RuleView | null }>({ key: live?.editFirst ? String(live.editFirst.id) : NEW, from: live?.editFirst ?? null })
