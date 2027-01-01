@@ -25,6 +25,7 @@ import { useOff } from '../../parts/off.tsx'
 import { counted } from '../said/said.ts'
 import type { OnShiftAgent } from '../shell/settings-find.ts'
 import { AgentsOnShift } from '../shell/sidebar.tsx'
+import { MoveGrip } from '../table/moving.tsx'
 import { focusAfterMove } from './after-move.ts'
 import { hasEnd, keyOf, linesOf, placeOf, type DropTarget, type FavoriteLine } from './favorites.ts'
 import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
@@ -75,6 +76,27 @@ export interface FavoritesProps {
   off?: string | undefined
 }
 
+/** Tab crosses grids during a keyboard drag. Keep the heading's links and buttons outside
+    the grid, with just its grip and the two drop positions in it. */
+export function SectionGrip({ id, name, drag }: { id: string; name: string; drag: Omit<NonNullable<FavoritesProps['drag']>, 'lines'> }) {
+  const { dragAndDropHooks } = useDragList({
+    getItems: () => [{ [FOLDER]: id, 'text/plain': name }],
+    onDragStart: () => { drag.start(id) },
+    onDragEnd: drag.end,
+    acceptedDragTypes: [FOLDER],
+    getAllowedDropOperations: () => ['move'],
+    getDropOperation: (target, types) => types.has(FOLDER) && target.type === 'item' && target.dropPosition !== 'on' ? 'move' : 'cancel',
+    onDrop: ({ target }) => {
+      const key = drag.source()
+      if (key && target.type === 'item') drag.section(key, { key: id, dropPosition: target.dropPosition })
+    },
+    renderDropIndicator: (target) => <DropIndicator target={target} className="favorite-between" />,
+  })
+  return <GridList className="section-move" aria-label={`Move ${name}`} dragAndDropHooks={dragAndDropHooks}>
+    <GridListItem id={id} textValue={name} aria-label={name}><MoveGrip name={name} className="favorite-grip" /></GridListItem>
+  </GridList>
+}
+
 /** The favorites in the sidebar, with their folders. A line is dragged into a folder, or moved
     with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
     lets it go. */
@@ -105,8 +127,8 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
     const line = lines.find((one) => one.key === key)
     return line?.is === 'folder' ? line.folder.name : (line?.favorite.name ?? '')
   }
-  const move = (key: string, to: DropTarget | 'end') => {
-    if (drag && key.startsWith('folder ')) {
+  const move = (key: string, to: DropTarget | 'end', section: boolean) => {
+    if (drag && section) {
       // Below everything is after the last section.
       const last = lines.findLast(({ is }) => is === 'folder')
       if (to !== 'end') drag.section(key, to)
@@ -138,6 +160,8 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
       if (target.type === 'root') return hasEnd(lines) ? 'move' : 'cancel'
       const line = lines.find(({ key }) => key === target.key)
       if (!line || (target.dropPosition === 'on' && line.is !== 'folder')) return 'cancel'
+      // The last link in an open section is also the end of that section.
+      if (drag && types.has(FOLDER) && target.dropPosition === 'after' && line === lines.at(-1)) return 'move'
       return types.has(FOLDER) && (target.dropPosition === 'on' || (line.is === 'favorite' && line.inside !== null)) ? 'cancel' : 'move'
     },
     // All drops in one, because React Aria takes none of a list's own lines at its empty end otherwise.
@@ -147,7 +171,7 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
       const source = drag?.source()
       item.getText(type).then((key) => {
         if (drag && key !== source) return
-        move(key, target.type === 'root' ? 'end' : { key: String(target.key), dropPosition: target.dropPosition })
+        move(key, target.type === 'root' ? 'end' : { key: String(target.key), dropPosition: target.dropPosition }, type === FOLDER)
       }).catch(() => {
         setSays('It couldn’t be moved')
       })

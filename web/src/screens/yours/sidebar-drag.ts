@@ -2,7 +2,7 @@ import { useRef, type DragEvent } from 'react'
 import '../../parts/after-drag.ts'
 import { same } from '../../store/shown.ts'
 import { toast } from '../../parts/toast.tsx'
-import { destination, type DropTarget, type FavoriteLine } from './favorites.ts'
+import { destination, keyOf, type DropTarget, type FavoriteLine } from './favorites.ts'
 import { FAVORITE, FOLDER } from './favorites-list.tsx'
 import type { OwnSidebar } from './live-favorites.tsx'
 import type { Group } from './sidebar-order.ts'
@@ -80,10 +80,10 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
       source,
       end: () => { held.current = undefined },
       section: (key: string, to: DropTarget) => {
-        if (to.dropPosition === 'on') return
+        if (to.dropPosition === 'on' || forGroup(key) !== 'sections') return
         const target = pinByKey.get(to.key)
-        if (!target) return
-        move('sections', key, target.is === 'folder' ? to.key : 'pinned', to.dropPosition)
+        const section = target?.is !== 'favorite' ? to.key : target.inside === null ? 'pinned' : keyOf({ folder: target.inside })
+        if (forGroup(section) === 'sections') move('sections', key, section, to.dropPosition)
       },
     },
     row: (key: string) => own ? { 'data-side-key': key, draggable: !own.off } : {},

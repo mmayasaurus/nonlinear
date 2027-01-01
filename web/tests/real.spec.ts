@@ -126,6 +126,17 @@ test.describe('the list and the board', () => {
     await expect(compare).toContainText('Weekly')
     await compare.getByRole('button', { name: 'Keep current' }).click()
     await expect(name).toHaveValue('Weekly')
+    // A second rename arrives while the editor and its draft stay open.
+    await name.fill('Evening')
+    const [before] = await nonlinear.call({ window: 'saved_views' })
+    if (!before) throw new Error('No saved view.')
+    await nonlinear.call({ owner: { save_view: { ...before, name: 'Monthly' } } })
+    await button(page, 'Review changes…').click()
+    await expect(compare).toContainText('Monthly')
+    await expect(compare).toContainText('Evening')
+    await compare.getByRole('button', { name: 'Use mine' }).click()
+    await expect(name).toHaveCount(0)
+    expect((await nonlinear.call({ window: 'saved_views' }))[0]?.name).toBe('Evening')
   })
 
   test('search moves focus to the issue in Calendar, Timeline and Map without opening it', async ({ nonlinear, openWindow }) => {
