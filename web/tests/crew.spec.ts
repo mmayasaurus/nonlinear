@@ -25,7 +25,7 @@ const press = async (page: Page, name: string) => {
 /** A line of a menu, by the first letters of its name. */
 const choose = async (page: Page, agent: string, line: string) => {
   await expect(page.getByRole('menu')).toHaveCount(0)
-  await press(page, `More about ${agent}`)
+  await agentLine(page, agent).press('Shift+F10')
   await expect(page.getByRole('menu', { name: `More about ${agent}` })).toBeVisible()
   await page.getByRole('menuitem', { name: line }).focus()
   await page.keyboard.press('Enter')
@@ -33,6 +33,7 @@ const choose = async (page: Page, agent: string, line: string) => {
 /** Not a menu: React Aria calls the window around it a dialog, too. */
 const dialog = (page: Page) => page.locator('.dialog-frame').getByRole('dialog')
 const row = (page: Page, name: string) => page.locator('.crew-row').filter({ has: page.getByText(name, { exact: true }) })
+const agentLine = (page: Page, name: string) => row(page, name).locator('.crew-line')
 const strip = (page: Page, name: string) => page.getByRole('complementary', { name: `What ${name} is working on` })
 const line = (page: Page, name: string) =>
   page.locator('.settings-line').filter({ has: page.getByRole('heading', { name, exact: true }) })
@@ -406,7 +407,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   await expect(dialog(page)).toContainText('agent-b is working on TST-21.')
   await expect(dialog(page).getByRole('alert')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(button(page, 'More about agent-b')).toBeFocused()
+  await expect(agentLine(page, 'agent-b')).toBeFocused()
   // Two values are over as well when their form closes. What was written is still there.
   await choose(page, 'agent-c', 'Edit')
   const good = dialog(page).getByRole('textbox', { name: 'Strengths' })
@@ -422,7 +423,7 @@ test('a form that the server says no to stays as it is, and can be sent again', 
   await expect(name).toBeFocused()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(button(page, 'More about agent-c')).toBeFocused()
+  await expect(agentLine(page, 'agent-c')).toBeFocused()
   await press(page, 'Resume adding an agent')
   await expect(name).toHaveValue('agent-k')
   await expect(dialog(page).getByRole('alert')).toHaveCount(0)
@@ -464,7 +465,7 @@ test('a form that went with its page takes nobody back who has opened another on
   await page.clock.pauseAt(Date.now() + 60_000)
   const name = dialog(page).getByRole('textbox', { name: 'Name' })
   const change = async (agent: string) => {
-    await press(page, `More about ${agent}`)
+    await agentLine(page, agent).press('Shift+F10')
     await page.getByRole('menuitem', { name: 'Edit' }).focus()
     await page.keyboard.press('Enter')
     await expect(name).toHaveValue(agent)
@@ -482,7 +483,7 @@ test('a form that went with its page takes nobody back who has opened another on
   await expect(dialog(page)).toHaveCount(0)
   await expect(page.locator('.pop')).toHaveCount(0)
   await page.clock.runFor(100)
-  await expect(button(page, 'More about agent-b')).toBeFocused()
+  await expect(agentLine(page, 'agent-b')).toBeFocused()
 })
 
 test('changing an agent asks only for what was changed here, and says so if somebody else was faster', async ({ page }) => {
@@ -539,7 +540,7 @@ test('changing an agent asks only for what was changed here, and says so if some
   await expect(good).toHaveValue('Imports, data clean-up')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(button(page, 'More about agent-b')).toBeFocused()
+  await expect(agentLine(page, 'agent-b')).toBeFocused()
   await choose(page, 'agent-n', 'Resume draft')
   await expect(both).toBeFocused()
   await page.keyboard.press('Escape')
@@ -621,7 +622,7 @@ test('how to sign on: one text to paste, or a command first if the account has a
       'For everything else: non --agent=agent-a --help',
   ])
   await page.keyboard.press('Escape')
-  await expect(button(page, 'More about agent-a')).toBeFocused()
+  await expect(agentLine(page, 'agent-a')).toBeFocused()
 
   await choose(page, 'agent-g', 'Sign-on instructions')
   await expect(dialog(page)).toContainText('An ordinary session of Claude would run on Claude, account 1.')
@@ -678,7 +679,7 @@ test('retiring asks first and says what becomes of its issues, and it can come b
   // "Cancel" retires nobody.
   await press(page, 'Cancel')
   await expect(dialog(page)).toHaveCount(0)
-  await expect(button(page, 'More about agent-a')).toBeFocused()
+  await expect(agentLine(page, 'agent-a')).toBeFocused()
 
   // Only what is in progress goes back to To do. An issue in review stays where it is.
   await choose(page, 'agent-c', 'Retire…')

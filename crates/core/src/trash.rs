@@ -953,6 +953,7 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
         TrashKind::Issue => event.issue,
         TrashKind::Comment if event.kind == "comment.add" => event.after[name].as_i64(),
         TrashKind::Team if event.kind == "team.add" => event.after[name].as_i64(),
+        TrashKind::Canvas if event.kind == "canvas.new" => event.after[name].as_i64(),
         _ => event.before[name].as_i64(),
     };
     Binned::numbered(conn, kind, id.unwrap_or_default())
@@ -1015,7 +1016,7 @@ pub(crate) fn turn_around(
     let went = went.unwrap_or_default();
     // Something new hasn't been there before.
     let again = match event.kind.as_str() {
-        "issue.create" | "team.add" => "",
+        "issue.create" | "team.add" | "canvas.new" => "",
         _ => " again",
     };
     Ok((

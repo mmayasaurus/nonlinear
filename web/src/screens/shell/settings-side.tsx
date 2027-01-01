@@ -1,3 +1,4 @@
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Link } from 'react-aria-components/Link'
@@ -329,7 +330,7 @@ export function SettingsSide({
                     {group.pages.map((page) => {
                       const isHere = !isSearching && page.href === marked
                       return (
-                        <li key={page.id}>
+                        <li data-actions key={page.id}>
                           <RovingLink
                             href={page.href}
                             className="set-side-entry"
@@ -348,6 +349,7 @@ export function SettingsSide({
                           >
                             <Words>{page.name}</Words>
                           </RovingLink>
+                          <Actions excludeFromTabOrder name={page.name} href={page.href} />
                         </li>
                       )
                     })}
@@ -356,7 +358,7 @@ export function SettingsSide({
               )
             })}
             {other && (
-              <div className="set-side-other-wrap">
+              <div data-actions className="set-side-other-wrap">
                 <RovingLink
                   href={other.href}
                   className="set-side-entry set-side-other"
@@ -373,6 +375,7 @@ export function SettingsSide({
                   </span>
                   <Icon name="chevron" size={14} color="mut" />
                 </RovingLink>
+                <Actions excludeFromTabOrder name={other.name} href={other.href} />
               </div>
             )}
           </div>
@@ -385,18 +388,21 @@ export function SettingsSide({
           aria-label={waiting ? 'Waiting on you and agents on shift' : 'Agents on shift'}
         >
           {waiting && (
-            <Link ref={waitingRef} href={waiting.href} className="set-side-waiting">
-              <Icon name="waiting" size={16} />
-              <span className="set-side-waiting-name">Waiting on you</span>
-              {waiting.useCount ? (
-                <Broke as="piece" name="The number beside “Waiting on you”">
-                  <Count useCount={waiting.useCount} loud />
-                </Broke>
-              ) : (
-                waiting.count !== undefined &&
-                waiting.count > 0 && <span className="side-count side-count-loud">{waiting.count}</span>
-              )}
-            </Link>
+            <div data-actions className="set-side-other-wrap">
+              <Link ref={waitingRef} href={waiting.href} className="set-side-waiting">
+                <Icon name="waiting" size={16} />
+                <span className="set-side-waiting-name">Waiting on you</span>
+                {waiting.useCount ? (
+                  <Broke as="piece" name="The number beside “Waiting on you”">
+                    <Count useCount={waiting.useCount} loud />
+                  </Broke>
+                ) : (
+                  waiting.count !== undefined &&
+                  waiting.count > 0 && <span className="side-count side-count-loud">{waiting.count}</span>
+                )}
+              </Link>
+              <Actions name="Waiting on you" href={waiting.href} />
+            </div>
           )}
           {onShift && (
             <ShiftGroup
