@@ -1436,6 +1436,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
                 "asks_by_issue",
                 "asks_untold",
                 "asks_open",
+                "asks_tell_reporter",
                 "INTEGER PRIMARY KEY",
             ]
             .into_iter()
