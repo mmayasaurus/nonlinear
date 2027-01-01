@@ -737,12 +737,6 @@ fn whose(conn: &Connection, run: &str, at: Ms) -> Result<(i64, i64), CoreError> 
 /// An older total may contain questions on both sides of a new price boundary.
 /// Split only answers for which the original counts are still available.
 pub(crate) fn new_rates(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
-    // Even after individual answers expire, two questions over 128,000 can't total 200,000.
-    tx.execute(
-        "UPDATE token_days SET rate=replace(rate,'over-128k','at-200k')
-         WHERE input+cache_read+cache_write=200000 AND ' '||rate||' ' LIKE '% over-128k %'",
-        [],
-    )?;
     let mut statement = tx.prepare(
         "SELECT a.id,a.at,a.counted_in,d.model,d.rate,a.input,a.output,a.cache_read,a.cache_write,a.cache_write_long
          FROM token_answers a JOIN token_days d ON d.id=a.counted_in
@@ -778,6 +772,39 @@ pub(crate) fn new_rates(tx: &rusqlite::Transaction) -> rusqlite_migration::HookR
             "UPDATE token_answers SET counted_in=?1 WHERE id=?2",
             params![new, id],
         )?;
+    }
+    // A day can have both retained and expired answers. Move only the remainder,
+    // so another reading of a retained answer still finds its original counts.
+    let mut archived = tx.prepare(
+        "SELECT d.id,d.model,d.rate,
+                d.input-coalesce(sum(a.input),0), d.output-coalesce(sum(a.output),0),
+                d.cache_read-coalesce(sum(a.cache_read),0),
+                d.cache_write-coalesce(sum(a.cache_write),0),
+                d.cache_write_long-coalesce(sum(a.cache_write_long),0)
+         FROM token_days d LEFT JOIN token_answers a ON a.counted_in=d.id
+         WHERE d.input+d.cache_read+d.cache_write>32000 GROUP BY d.id",
+    )?;
+    let mut rows = archived.query([])?;
+    let mut moves = Vec::new();
+    while let Some(row) = rows.next()? {
+        let old = row.get(0)?;
+        let model: String = row.get(1)?;
+        let rate: String = row.get(2)?;
+        let used = Used {
+            input: row.get(3)?,
+            output: row.get(4)?,
+            cache_read: row.get(5)?,
+            cache_write: row.get(6)?,
+            cache_write_long: row.get(7)?,
+        };
+        if let Some(updated) = crate::prices::archived_rate(&model, &rate, &used) {
+            moves.push((old, model, updated, used));
+        }
+    }
+    for (old, model, updated, used) in moves {
+        let new = row_at_rate(tx, old, &model, &updated)?;
+        count(tx, old, Used::default().without(used))?;
+        count(tx, new, used)?;
     }
     Ok(())
 }

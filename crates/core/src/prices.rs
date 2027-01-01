@@ -96,6 +96,31 @@ pub(crate) fn new_marks(rate: &str, used: &Used) -> String {
     }
 }
 
+/// What can still be inferred once only the sum of the questions remains.
+pub(crate) fn archived_rate(model: &str, rate: &str, used: &Used) -> Option<String> {
+    let (boundary, flag) = match (Words::of(rate).over, asked(used)) {
+        (None, 32_001..) => (32_001, "old-32k"),
+        // Two questions over 128,000 can't total 200,000. For a larger total
+        // to include one of exactly 200,000, the rest must fit one question
+        // (128,001 to 200,000) or at least two (256,002 or more).
+        (Some("over-128k"), 200_000) => return Some(new_marks(rate, used)),
+        (Some("over-128k"), 328_001..=400_000 | 456_002..) => (200_000, "old-200k"),
+        _ => return None,
+    };
+    let flag = if has_own_price(model) {
+        LISTS
+            .iter()
+            .flat_map(|list| list.rates)
+            .any(|p| p.model == model && p.from == boundary)
+            .then_some(OVER_SOME)?
+    } else {
+        // The first public list arrives after the upgrade. Keep the old range
+        // for lists that don't change price at this particular boundary.
+        flag
+    };
+    Some(format!("{rate} {flag}").trim_start().to_owned())
+}
+
 fn mark(asked: i64) -> Option<&'static str> {
     let over = OVER.iter().find(|(most, _)| asked > *most);
     over.map(|(_, word)| *word)
@@ -498,12 +523,15 @@ pub(crate) fn cost(
         return claude_cost(model, rate, used, day).map(|n| (n * 1000, source(&CLAUDE)));
     }
     let mut length = Some(0);
+    let mut uncertain_after = None;
     let mut off_peak = None;
     let mut fast = false;
     for word in rate.split_whitespace() {
         match word {
             STANDARD | "tier-default" | "tier-standard" => (),
             OVER_SOME => length = None,
+            "old-32k" => uncertain_after = Some(32_000),
+            "old-200k" => uncertain_after = Some(199_999),
             "off-peak" | "tier-off-peak" if model.starts_with("deepseek-") => off_peak = Some(true),
             "peak" if model.starts_with("deepseek-") => off_peak = Some(false),
             "tier-fast" | "tier-priority" if model.starts_with("gpt-") => fast = true,
@@ -566,7 +594,7 @@ pub(crate) fn cost(
     if quote
         .long
         .iter()
-        .any(|(min, ..)| !OVER.iter().any(|(n, _)| n == min))
+        .any(|(min, ..)| Some(*min) == uncertain_after || !OVER.iter().any(|(n, _)| n == min))
     {
         return None;
     }
