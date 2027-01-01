@@ -1,14 +1,14 @@
 ---
 title: Work in tabs
 chapter: Shortcuts and search
-words: [tabs, pin tab, switch tabs, reopen, new window, move tabs]
+words: [tabs, pin tab, switch tabs, reopen, new window, move tabs, hide pane, saved layouts]
 files: [web/src/screens/tabs/, web/src/screens/shell/shell.tsx, web/src/screens/shell/own-keys.ts, web/src/parts/actions/tabs.tsx, web/src/parts/actions/actions.tsx, web/src/screens/shortcuts/shortcuts.tsx, crates/app/src/menu.rs, crates/server/src/tabs.rs]
 gallery: []
 checked: 2026-12-31 de45b9f589
 tried: not yet
 related: [favorites, shortcuts, command-menu]
 ---
-Keep several pages open in one window. Each tab has its own Back and Forward history. When you reopen Nonlinear, your tabs and panes come back where you left them, including the conversations inside Chats.
+Keep several pages open in one window. Each tab has its own Back and Forward history. When you reopen Nonlinear, it restores your tabs, panes and conversations in Chats.
 
 ## Steps
 
@@ -21,7 +21,10 @@ Keep several pages open in one window. Each tab has its own Back and Forward his
 
 ## Good to know
 
-- Choose `button:Open beside` to see two pages at once. Drag the line between them to change their widths. If the window gets too small, panes go back into the tab row until there’s room again.
+- Choose `button:Open beside` to see two pages at once. Drag the divider to resize the panes. If the window gets too small, some panes stay hidden until there’s room again. Their tabs stay open.
+- Click the × on a pane to hide it and keep its tab open. You can also right-click its tab and choose `button:Layout`, then `button:Hide pane, keep tab`. Click the tab to see the page again.
+- To reuse an arrangement of two or more panes, right-click a tab and choose `button:Layout`, then `button:Save this layout…`. Enter a name and choose `button:Save`.
+- Under `button:Layout`, choose `button:Saved layouts` and select a name to open, pin, rename or delete that layout.
 - `button:Pin to sidebar` adds a [link under Pinned](guide:favorites). It stays there even if you close the tab.
 - `button:Close other tabs` leaves pinned tabs open.
 - In a browser, use the backquote key instead of Tab to cycle through tabs. Press `key:shortcuts` to see the shortcuts in your window.

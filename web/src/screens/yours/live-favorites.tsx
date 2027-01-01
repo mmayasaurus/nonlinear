@@ -307,7 +307,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       if (key) {
         const layout = readLayout(store.pref(key))
         if (layout && tabs) openLayout(tabs.act, layout)
-        else toast({ text: 'This layout is unavailable. Try another saved layout.', wrong: true })
+        else toast({ text: 'This layout isn’t available. Choose another saved layout.', wrong: true })
       } else if (canKeepAddress(href)) go.to(href)
       else toast({ text: 'This page is unavailable. Check Trash or try another page.' })
     },

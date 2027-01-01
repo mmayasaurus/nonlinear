@@ -265,7 +265,7 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
               }}
             />
           ),
-          putAway: <IconButton icon="close" label="Put away, it stays in the tabs" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
+          putAway: <IconButton icon="close" label="Hide pane, keep tab" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
           moves: things.stands.map(asItem),
         })}
         {/* "Arrange" makes it bigger and smaller by the keyboard. */}

@@ -1,4 +1,4 @@
-import { use, useState, type ReactNode } from 'react'
+import { use, useState, type ComponentProps, type ReactNode } from 'react'
 import { MenuItem, SubMenu } from '../../parts/actions/offer.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -15,7 +15,7 @@ import { keepLayout, layoutPin, useLayouts, prefix, readLayout, type Layout } fr
 
 export function openLayout(act: OpenTabs['act'], layout: Layout) {
   act({ layout })
-  toast({ text: `Opened “${layout.name}”.` })
+  toast({ text: `Opened layout “${layout.name}”.` })
 }
 
 // A preference has no history undo. Keep its old value with the message.
@@ -27,7 +27,7 @@ function useLayoutUndo() {
     toast({ onlyWayBack: true, text: after === null ? 'Layout deleted.' : 'Layout renamed.', action: {
       icon: 'undo', name: 'Undo', onPress: () => {
         if (data !== store.whichData() || !same(store.pref(key) ?? null, after)) {
-          toast({ text: 'The layout changed again. Check Saved layouts.', wrong: true })
+          toast({ text: 'Couldn’t undo this change. The layout changed again. Check Saved layouts.', wrong: true })
           return
         }
         store.send({ window: { set_pref: { key, value: before } } }, () => {
@@ -36,6 +36,14 @@ function useLayoutUndo() {
       },
     } })
   }
+}
+
+// Command K and screen readers need the name even outside the layout’s submenu.
+function LayoutAction({ text, children, ...props }: ComponentProps<typeof MenuItem> & { text: string }) {
+  return <MenuItem {...props} text={text}>
+    <span aria-hidden="true">{children}</span>
+    <span className="unseen">{text}</span>
+  </MenuItem>
 }
 
 export function LayoutLines({ act, save, rename, children }: { rename: (key: string) => void; act: OpenTabs['act']; save: (() => void) | undefined; children: ReactNode }) {
@@ -59,19 +67,19 @@ export function LayoutLines({ act, save, rename, children }: { rename: (key: str
           const current = store.pref(key)
           if (data !== store.whichData() || !same(current, value)) {
             if (data === store.whichData() && current && event !== undefined) undoing.undo(event, 0, undefined, data)
-            toast({ text: 'The layout changed. Check Saved layouts before deleting it.', wrong: true })
+            toast({ text: 'The layout changed and wasn’t deleted. Review it in Saved layouts before trying again.', wrong: true })
             return
           }
           store.send({ window: { set_pref: { key, value: null } } }, () => { undo(key, value, null, event) })
         }
         return <SubMenu key={key} label={layout.name} width={230}>
-          <MenuItem text={`Open ${layout.name}`} onAction={() => { openLayout(act, layout) }}>Open layout</MenuItem>
-          {pin && <MenuItem text={`${action} · ${layout.name}`} icon="pin" off={pin.off} onAction={pin.toggle}>{action}</MenuItem>}
-          <MenuItem text={`Rename layout · ${layout.name}`} icon="write" off={off} onAction={() => { rename(key) }}>Rename…</MenuItem>
-          <MenuItem text={`Delete layout · ${layout.name}`} icon="trash" off={off ?? pin?.off} onAction={() => {
+          <LayoutAction text={`Open layout “${layout.name}”`} onAction={() => { openLayout(act, layout) }}>Open layout</LayoutAction>
+          {pin && <LayoutAction text={pin.isOn ? `Unpin layout “${layout.name}” from sidebar` : `Pin layout “${layout.name}” to sidebar`} icon="pin" off={pin.off} onAction={pin.toggle}>{action}</LayoutAction>}
+          <LayoutAction text={`Rename layout “${layout.name}”…`} icon="write" off={off} onAction={() => { rename(key) }}>Rename…</LayoutAction>
+          <LayoutAction text={`Delete layout “${layout.name}”`} icon="trash" off={off ?? pin?.off} onAction={() => {
             if (pin?.unpin) pin.unpin(remove)
             else remove()
-          }}>Delete layout</MenuItem>
+          }}>Delete layout</LayoutAction>
         </SubMenu>
       })}
     </SubMenu>}
@@ -98,7 +106,7 @@ export function SaveLayout({ row, close, editing }: { editing: true | string; ro
     const before = original?.value
     const value = before && typeof before === 'object' && !Array.isArray(before) ? { ...before, name: label } : keepLayout(row, label)
     if (!readLayout(value)) {
-      toast({ text: 'This layout has an address that can’t be saved. Put that tab away and try again.', wrong: true })
+      toast({ text: 'A page in this layout can’t be saved. Hide its pane and try again.', wrong: true })
       return
     }
     sending.send({ window: { set_pref: { key, value } } }, () => {
@@ -107,14 +115,14 @@ export function SaveLayout({ row, close, editing }: { editing: true | string; ro
       close()
     })
   }
-  return <Dialog isOpen width={440} title={editing === true ? 'Save this layout…' : 'Rename layout'} onClose={cancel}
+  return <Dialog isOpen width={440} title={editing === true ? 'Save layout' : 'Rename layout'} onClose={cancel}
     returnTo={() => document.querySelector<HTMLElement>('.window-tab[aria-selected=true]')}
     actions={<>
       <Button onPress={cancel}>Cancel</Button>
       <Button look="primary" isDisabled={!label || twice || changed} isPending={sending.isSaving} off={off} onPress={save}>Save</Button>
     </>}>
     <Field label="Name" autoFocus value={name} onChange={(text) => { writing.write(field, text); sending.changed() }}
-      {...(changed && { error: 'This layout changed. Close this dialog and open Saved layouts again.' })}
+      {...(changed && { error: 'This layout changed. Close this dialog and reopen Saved layouts.' })}
       {...(twice && { error: 'You already have a layout with this name.' })}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing) save()

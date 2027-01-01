@@ -175,7 +175,7 @@ test('a window opens again with both pages beside each other and the line where 
   await expect(line(back)).toHaveAttribute('aria-valuenow', '55')
 })
 
-test('a tab can be dragged beside another, resized, put away and brought back with keys', async ({ openWindow }) => {
+test('a pane can be dragged beside another, resized, hidden and brought back with keys', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
   await page.setViewportSize({ width: 1440, height: 900 })
   await entry(page, 'Inbox').click({ modifiers: ['Meta'] })
@@ -197,7 +197,7 @@ test('a tab can be dragged beside another, resized, put away and brought back wi
   await expect(panes(page)).toHaveCount(2)
   await selected(page).press('Shift+F10')
   await layout(page)
-  await menu(page, 'Put back in the tab row').press('Enter')
+  await menu(page, 'Hide pane, keep tab').press('Enter')
   await expect(panes(page)).toHaveCount(1)
   await expect(tabs(page)).toHaveCount(2)
   await tabs(page).first().press('Shift+F10')
@@ -269,7 +269,7 @@ test('a saved layout can be pinned and restored without replacing another tab', 
   await selected(page).press('Shift+F10')
   await layout(page)
   await menu(page, 'Save this layout…').press('Enter')
-  const dialog = page.getByRole('dialog', { name: 'Save this layout…' })
+  const dialog = page.getByRole('dialog', { name: 'Save layout' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('A pair')
   await dialog.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog).toHaveCount(0)
@@ -277,7 +277,7 @@ test('a saved layout can be pinned and restored without replacing another tab', 
   await layout(page)
   await menu(page, 'Saved layouts').press('ArrowRight')
   await menu(page, 'A pair').press('ArrowRight')
-  await menu(page, 'Pin to sidebar').last().press('Enter')
+  await menu(page, 'Pin layout “A pair” to sidebar').press('Enter')
   const pin = page.locator('.favorite').filter({ hasText: 'A pair' })
   await expect(pin).toBeVisible()
   await pin.press('Shift+F10')

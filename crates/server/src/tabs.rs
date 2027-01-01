@@ -145,7 +145,7 @@ impl Tabs {
             let trees = serde_json::to_vec(&panes).map_err(CoreError::from)?;
             if trees.len() as u64 > MOST_BYTES {
                 return Err(Refusal::too_large(
-                    "There are too many panes to save. Put some back in the tab row and try again.",
+                    "There are too many panes to save. Hide some panes and try again.",
                 ));
             }
             write_atomic(store.dir(), PANES_FILE, &trees)?;

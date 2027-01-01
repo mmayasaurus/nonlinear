@@ -60,7 +60,7 @@ function expectShown(view: View, room: Room, chats?: ReadonlySet<number>) {
     expect(left + width).toBeLessThanOrEqual(room.width + 0.5)
     expect(top + height).toBeLessThanOrEqual(room.height + 0.5)
   }
-  // Only the very last one can be put away without another one coming up.
+  // Only the very last one can be hidden without another one coming up.
   if (page.tabs.filter((chat) => !page.windows.includes(chat)).length > 1) expect(shown.length, 'something shows').toBeGreaterThan(0)
 }
 
@@ -188,7 +188,7 @@ test('a press on a tab brings its chat up in the place that was used last', () =
   expect(bringUp(3, 1)(three).now).toBe(3)
 })
 
-test('the cross at a chat puts it away, and the cross at a tab closes it', () => {
+test('the cross at a chat hides it, and the cross at a tab closes it', () => {
   expect(putAway(2)(three)).toMatchObject({ tabs: [1, 2, 3] })
   expect(leaves(putAway(2)(three).places)).toEqual([1, 3])
   expect(closeTab(2)(three)).toMatchObject({ tabs: [1, 3] })

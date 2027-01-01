@@ -361,7 +361,7 @@ function All({ place }: { place: string }) {
         })}
         {...standing}
         {...(asked.has('tabs') && {
-          putAway: <IconButton icon="close" iconSize={14} label="Put away, it stays in the tabs" size={28} onPress={() => { say('This would put it away') }} />,
+          putAway: <IconButton icon="close" iconSize={14} label="Hide pane, keep tab" size={28} onPress={() => { say('This would hide the pane and keep its tab open.') }} />,
           moves: <MenuItem>Fill the page</MenuItem>,
         })}
       />

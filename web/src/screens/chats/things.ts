@@ -110,7 +110,7 @@ export function thingsFor(chat: number, { view, room, nameOf, act, away, goTo, o
     steps, stands,
     others: [
       line('next', 'Next chat', 'chevron', () => { if (next !== undefined) goTo(next) }, { off: all.length < 2 ? 'It is the only one here' : undefined }),
-      line('put away', 'Put it away, it stays in the tabs', 'away', () => { away(chat, putAway(chat), false) }),
+      line('put away', 'Hide pane, keep tab', 'away', () => { away(chat, putAway(chat), false) }),
       line('close', 'Close tab', 'close', () => { away(chat, closeTab(chat), true) }),
     ],
     places: isFloat || page.fills !== null ? [] : targetsFor(view, chat, room).map((target) =>

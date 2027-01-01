@@ -558,7 +558,7 @@ export const whereItStands = ({ side, of }: Target, nameOf: (chat: number) => st
 export function standsNow(view: View, chat: number, room: Room, nameOf: (chat: number) => string): string {
   const { page, rects } = view
   if (page.windows.includes(chat)) return 'It has a window of its own'
-  if (!rects.has(chat)) return 'It is in the tabs'
+  if (!rects.has(chat)) return 'The pane is hidden. Its tab is still open'
   if (page.fills === chat) return 'It fills the page'
   const box = rects.get(chat)
   if (box && page.floats.some((one) => one.chat === chat)) return `It floats, ${spotOf(box, room)}, ${String(Math.round(box.width))} wide and ${String(Math.round(box.height))} high`

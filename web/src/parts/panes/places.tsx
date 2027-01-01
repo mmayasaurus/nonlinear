@@ -436,7 +436,7 @@ export function HeldTab({ carried, children, icon, inRow }: { carried: Carried; 
     <div className="chats-held" aria-hidden="true" data-at-left={carried.x + 8 + WIDEST > window.innerWidth || undefined} style={{ left: carried.x, top: carried.y + 6 }}>
       {icon}
       <Title lines={1}>{children}</Title>
-      {inRow && carried.lands?.at === 'tabs' && <span>Only in the tabs</span>}
+      {inRow && carried.lands?.at === 'tabs' && <span>Keep tab open, hide pane</span>}
     </div>,
     document.body,
   )

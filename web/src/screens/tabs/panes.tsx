@@ -17,7 +17,7 @@ import { addressOfTab, type Tab } from './history.ts'
 import { splitAddress } from '../command/lately.ts'
 import './panes.css'
 
-const noRoom = 'Make the window bigger to put another tab here.'
+const noRoom = 'Enlarge the window to fit another pane.'
 const Panes = createContext<ReturnType<typeof useArrangement> | undefined>(undefined)
 export const usePanes = () => use(Panes)
 
@@ -159,7 +159,7 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
                 if (multiple && onHead(event.target)) begin(id, event, 'head')
               }}
               onDoubleClick={(event) => { if (event.currentTarget.contains(event.target as Node) && onHead(event.target)) expand(id) }}>
-              <PaneClose value={multiple && <IconButton data-pane-close icon="close" size={26} label={`Put ${nameOf(id)} back in the tab row`} onPress={() => { away(id) }} />}>
+              <PaneClose value={multiple && <IconButton data-pane-close icon="close" size={26} label={`Hide ${nameOf(id)} and keep its tab open`} onPress={() => { away(id) }} />}>
                 <ChatStrip value={group?.id === id ? panes.chatStrip : null}>{children(tab, active, multiple)}</ChatStrip>
               </PaneClose>
             </div>
@@ -182,7 +182,7 @@ export function PaneLines({ id }: { id: number }) {
       {(!here || multiple || fills === id) && <>
         <MovePane id={id} />
         {here && <MenuItem icon="fills" onAction={() => { expand(id) }}>{fills === id ? 'Show the other panes' : 'Fill the page'}</MenuItem>}
-        {here && multiple && <MenuItem icon="window" onAction={() => { away(id) }}>Put back in the tab row</MenuItem>}
+        {here && multiple && <MenuItem icon="window" onAction={() => { away(id) }}>Hide pane, keep tab</MenuItem>}
       </>}
     </LayoutLines>
     {([-1, 1] as const).map((by) => row.tabs[at + by]?.pinned === row.tabs[at]?.pinned &&
@@ -205,7 +205,7 @@ export function MovePane(props: { id: number } | { href: string }) {
     if ('href' in props) panes.openAt(props.href, target)
     else panes.place(props.id, target)
   }
-  return targets.length > 0 && <SubMenu label="Move pane" icon="beside" width={310}>
+  return targets.length > 0 && <SubMenu label={'href' in props ? 'Open in pane' : 'Move pane'} icon="beside" width={310}>
       {targets.map((target) => <MenuItem key={target.side + target.of.join()} off={target.fits ? undefined : noRoom}
         onAction={() => { go(target) }}>{whereItStands(target, nameOf)}</MenuItem>)}
     </SubMenu>
