@@ -1445,6 +1445,7 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
         }
     }
     assert!(used.contains("asks_untold"), "{used:?}");
+    assert!(used.contains("asks_tell_reporter"), "{used:?}");
 }
 
 /// The index for the one thing asked about claims that have ended, how a crew

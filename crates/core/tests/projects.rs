@@ -384,6 +384,13 @@ fn discarding_a_saved_update_keeps_its_history_and_frees_its_place() {
     b.store.undo(&owner_ctx(), event, None).unwrap();
     assert!(notice().done_at.is_none());
     assert_eq!(draft().unwrap().text, "Second");
+    seed(
+        &b,
+        "seed",
+        "UPDATE inbox SET done_at = 1 WHERE kind = 'update_drafted'",
+    );
+    b.store.undo(&owner_ctx(), discard(), None).unwrap();
+    assert_eq!(notice().done_at, Some(1));
     let event = discard();
     write().unwrap();
     assert!(b.store.undo(&owner_ctx(), event, None).is_err());
