@@ -259,7 +259,7 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
 
 test('Tools and skills: a long list goes on while it scrolls, and a list that can’t be read says so above it', async ({ page }) => {
   const said = await openGallery(page, { view: 'crew', more: '250' })
-  await nav(page).getByRole('link', { name: 'Tools and skills', exact: true }).click()
+  await nav(page, 'Crew and accounts').getByRole('link', { name: 'Tools and skills', exact: true }).click()
   await page.getByRole('radio', { name: 'Skills', exact: true }).press('Space')
   const list = page.getByRole('list', { name: 'Skills', exact: true })
   await expect(page.getByText('251 skills in')).toBeVisible()
