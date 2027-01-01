@@ -16,6 +16,7 @@ use crate::snippets::{PIECE, of_pieces};
 /// The chats that were looked for, whichever was used last first, each with a few of the
 /// words that it was found by. And how many more are in the trash.
 pub(crate) struct Found {
+    pub total: i64,
     pub chats: Vec<(i64, String)>,
     pub in_trash: u32,
 }
@@ -77,7 +78,12 @@ pub(crate) fn take_out(conn: &Connection, chats: &str) -> Result<(), CoreError> 
 
 /// The chats that have every one of these words in their name or in one message. `typed`
 /// is what was looked for, each piece quoted for the search engine.
-pub(crate) fn found(conn: &Connection, typed: &[String], limit: u32) -> Result<Found, CoreError> {
+pub(crate) fn found(
+    conn: &Connection,
+    typed: &[String],
+    limit: u32,
+    after: Option<(i64, i64)>,
+) -> Result<Found, CoreError> {
     let query = query_of(typed, " ");
     // Of each chat the row with the highest number that has them: mostly its newest message.
     let mut statement = conn.prepare(
@@ -86,22 +92,40 @@ pub(crate) fn found(conn: &Connection, typed: &[String], limit: u32) -> Result<F
              GROUP BY chat)
          SELECT chats.id, hits.hit, chats.trashed_at IS NOT NULL FROM hits
          JOIN chats ON chats.id = hits.chat
-         WHERE chats.emptied_at IS NULL ORDER BY chats.used_at DESC, chats.id DESC",
+         WHERE chats.emptied_at IS NULL AND (chats.used_at,chats.id) < (?2,?3)
+           AND (?4 < 0 OR chats.trashed_at IS NULL)
+         ORDER BY chats.used_at DESC, chats.id DESC LIMIT ?4",
     )?;
-    let mut rows = statement.query([&query])?;
+    // Only the first part counts all matches, including the ones in Trash.
+    let (used, id) = after.unwrap_or((i64::MAX, i64::MAX));
+    let take = if after.is_none() {
+        -1
+    } else {
+        i64::from(limit)
+    };
+    let mut rows = statement.query((&query, used, id, take))?;
+    let mut total = 0;
     let (mut hits, mut in_trash) = (Vec::new(), 0);
     while let Some(row) = rows.next()? {
         if row.get(2)? {
             in_trash += 1;
-        } else if hits.len() < limit as usize {
-            hits.push((row.get(0)?, row.get(1)?));
+        } else {
+            total += 1;
+            let id = row.get(0)?;
+            if hits.len() < limit as usize {
+                hits.push((id, row.get(1)?));
+            }
         }
     }
     let mut chats = Vec::new();
     for (chat, row) in hits {
         chats.push((chat, snippet(conn, row, typed)?));
     }
-    Ok(Found { chats, in_trash })
+    Ok(Found {
+        chats,
+        in_trash,
+        total,
+    })
 }
 
 /// The words around the best match in one row, on one line. A long text is cut into pieces

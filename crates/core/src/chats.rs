@@ -155,7 +155,7 @@ impl Store {
             .and_then(|()| one_line(name, "The name of a chat"));
         self.write(ctx, "chat_rename", &(chat, name), |tx| {
             checked?;
-            let was = there(tx.conn, chat)?;
+            let was = writable(tx.conn, chat)?;
             let (name, named) = match name {
                 "" => (first_words(tx.conn, chat)?, false),
                 name => (name.to_owned(), true),
@@ -234,7 +234,7 @@ impl Store {
         self.write(ctx, "chat_tune", &(chat, change, instructions), |tx| {
             check()?;
             checked?;
-            let was = there(tx.conn, chat)?;
+            let was = writable(tx.conn, chat)?;
             let before = from_text(&was.tuning);
             let tuning = before.changed(change);
             let instructions = instructions.unwrap_or(&was.instructions);
@@ -265,11 +265,16 @@ impl Store {
                 // nothing is found, and not everything.
                 return Ok(ChatList {
                     chats: Vec::new(),
-                    in_trash: 0,
+                    total: find.after.is_none().then_some(0),
+                    in_trash: find.after.is_none().then_some(0),
                 });
             }
             if !typed.is_empty() {
-                let Found { chats, in_trash } = chat_search::found(conn, &typed, limit)?;
+                let Found {
+                    chats,
+                    in_trash,
+                    total,
+                } = chat_search::found(conn, &typed, limit, find.after)?;
                 let one = format!("SELECT {SHOWN} FROM chats WHERE id = ?1");
                 let mut one = conn.prepare(&one)?;
                 let rows = chats.into_iter().map(|(chat, found)| {
@@ -278,16 +283,25 @@ impl Store {
                     Ok(row)
                 });
                 let chats = rows.collect::<Result<_, CoreError>>()?;
-                return with_questions(conn, chats, in_trash);
+                let counts = find.after.is_none().then_some((in_trash, total));
+                return with_questions(conn, chats, counts);
             }
+            let counts = if find.after.is_none() {
+                Some(conn.query_row(
+                    "SELECT count(trashed_at), count(*) - count(trashed_at)
+                     FROM chats WHERE emptied_at IS NULL",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            } else {
+                None
+            };
+            let (used, id) = find.after.unwrap_or((i64::MAX, i64::MAX));
             let mut statement = conn.prepare(&listed())?;
             let chats = statement
-                .query_map([limit], row_of)?
+                .query_map((limit, used, id), row_of)?
                 .collect::<Result<_, _>>()?;
-            let sql = "SELECT count(*) FROM chats
-                       WHERE trashed_at IS NOT NULL AND emptied_at IS NULL";
-            let in_trash = conn.query_row(sql, [], |r| r.get(0))?;
-            with_questions(conn, chats, in_trash)
+            with_questions(conn, chats, counts)
         })
     }
 
@@ -360,7 +374,7 @@ impl Store {
 
     pub fn chat_to_run_in(&self, id: i64, project: Option<i64>) -> Result<ChatToRun, CoreError> {
         self.read(|conn| {
-            let chat = there(conn, id)?;
+            let chat = writable(conn, id)?;
             check_lead(conn, &chat.row)?;
             let context = ChatContext::read(conn, id, chat.row.place, project)?;
             Ok(ChatToRun {
@@ -456,7 +470,7 @@ fn change_model(
     change: Option<&Tuning>,
 ) -> Result<(), CoreError> {
     let model = model_name(name)?;
-    let was = there(tx.conn, chat)?;
+    let was = writable(tx.conn, chat)?;
     let same = (&was.row.place, &was.row.model) == (place, &model);
     if same && change.is_none() {
         return Ok(());
@@ -518,7 +532,7 @@ pub(crate) fn check_lead(conn: &Connection, row: &ChatRow) -> Result<(), CoreErr
 
 /// Two copies of the database can take turns with the same folders. Either
 /// can have left a chat there since the other one was last used.
-fn next_chat(conn: &Connection, dir: &Path, in_copies: i64) -> Result<i64, CoreError> {
+pub(crate) fn next_chat(conn: &Connection, dir: &Path, in_copies: i64) -> Result<i64, CoreError> {
     let mut last: i64 = conn.query_row(
         "SELECT max(coalesce(max(id), 0),
                     coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'chats'), 0)) FROM chats",
@@ -592,7 +606,7 @@ const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS NULL";
 fn with_questions(
     conn: &Connection,
     mut chats: Vec<ChatRow>,
-    in_trash: u32,
+    counts: Option<(u32, i64)>,
 ) -> Result<ChatList, CoreError> {
     let ids: Vec<_> = chats
         .iter()
@@ -615,7 +629,12 @@ fn with_questions(
             row.has_open_ask = asking.contains(&row.id);
         }
     }
-    Ok(ChatList { chats, in_trash })
+    let (in_trash, total) = counts.unzip();
+    Ok(ChatList {
+        chats,
+        in_trash,
+        total,
+    })
 }
 
 /// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.
@@ -623,6 +642,7 @@ fn with_questions(
 pub(crate) fn listed() -> String {
     format!(
         "SELECT {SHOWN} FROM chats WHERE trashed_at IS NULL
+         AND (used_at, id) < (?2, ?3)
          ORDER BY used_at DESC, id DESC LIMIT ?1"
     )
 }
@@ -630,6 +650,7 @@ pub(crate) fn listed() -> String {
 /// What a list shows of a chat.
 fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
     let program: Option<String> = r.get(2)?;
+    let brought = program.as_deref() == Some("brought");
     let key = program
         .as_deref()
         .and_then(|s| s.strip_prefix("key:"))
@@ -637,6 +658,7 @@ fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
     let program: Option<AiProgram> =
         program.and_then(|name| serde_json::from_value(Value::String(name)).ok());
     let place = match (program, r.get::<_, Option<i64>>(4)?) {
+        _ if brought => ChatPlace::Brought {},
         _ if let Some(id) = key => ChatPlace::Key { id },
         (Some(program), _) => ChatPlace::Account {
             program,
@@ -714,9 +736,22 @@ pub(crate) fn there(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     Ok(chat)
 }
 
+pub(crate) fn writable(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
+    let chat = there(conn, id)?;
+    if matches!(chat.row.place, ChatPlace::Brought {}) {
+        return Err(read_only());
+    }
+    Ok(chat)
+}
+
+pub(crate) fn read_only() -> CoreError {
+    CoreError::Invalid("This conversation is a copy. Start a new chat to go on.".into())
+}
+
 /// The program, the account and the model of this Mac, as a chat's row has them.
 fn columns_of(place: &ChatPlace) -> (Option<String>, Option<i64>, Option<i64>) {
     match place {
+        ChatPlace::Brought {} => unreachable!(),
         // A distinct program name keeps these chats out of every account, even in older readers.
         ChatPlace::Key { .. } => (Some(tuning_name(place)), None, None),
         ChatPlace::Account { account, .. } => (Some(tuning_name(place)), *account, None),

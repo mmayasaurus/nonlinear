@@ -1829,6 +1829,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "chat.put_back", "", it)],
     );
 
+    let copy = nonlinear_wire::OldTalk {
+        source: nonlinear_wire::BroughtFrom::File,
+        their_id: String::new(),
+        name: "Old".into(),
+        begun: None,
+        said: vec![nonlinear_wire::OldLine {
+            owner: true,
+            words: "Hello".into(),
+            at: None,
+        }],
+    };
+    says(
+        &|| {
+            done(
+                b.store
+                    .bring_in(&owner(), "one", &[0], false, [Ok(copy.clone())])
+                    .unwrap(),
+            )
+        },
+        &[("owner", "chat.brought", "", "Chat number 2")],
+    );
+    let preview = b.store.kept_chats(Some(30), false).unwrap();
+    says(
+        &|| done(b.store.keep_conversations(&owner(), &preview).unwrap()),
+        &[("owner", "chat.keep", "For good", "30 days")],
+    );
+
     // Two windows start with the same paragraph. Each answer must reach the other.
     let page = std::cell::Cell::new(0);
     let notes = nonlinear_wire::NewPage {

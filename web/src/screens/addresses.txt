@@ -5,6 +5,7 @@
 /chats
 /crew
 /crew/accounts
+/crew/conversations
 /crew/crew
 /crew/folders
 /crew/hooks

@@ -284,6 +284,32 @@ fn only_an_owner_asking_for_chats_finds_the_message() {
     );
     trash(&b, TrashKind::Chat, chat);
     assert!(hits(&b, &owner_ctx(), words).is_empty());
+
+    let copy = nonlinear_wire::OldTalk {
+        source: nonlinear_wire::BroughtFrom::File,
+        their_id: "one".into(),
+        name: "Imported".into(),
+        begun: None,
+        said: vec![nonlinear_wire::OldLine {
+            owner: true,
+            words: words.into(),
+            at: None,
+        }],
+    };
+    let id = s
+        .bring_in(&owner_ctx(), "one", &[0], false, [Ok(copy)])
+        .unwrap()
+        .added[0];
+    let private = hits(&b, &owner_ctx(), words);
+    assert_eq!(private[0].hit.id, id.to_string());
+    assert!(hits(&b, &agent.ctx(), words).is_empty());
+    assert!(
+        s.find(&owner_ctx(), words, 0, How::Words, false)
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+    assert!(private[0].hit.outside);
 }
 
 #[test]

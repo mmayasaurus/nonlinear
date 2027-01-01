@@ -460,7 +460,7 @@ fn attached_text(store: &Store, actor: Actor, key: &FileKey) -> Option<Option<St
 fn chats(conn: &Connection, all: &mut Vec<Source>) -> Result<(), CoreError> {
     let mut q = conn.prepare(
         "SELECT c.id,c.name,s.id,coalesce(s.model,s.said_by,'owner'),coalesce(s.at,c.used_at),
-                coalesce(s.words,''),c.named
+                coalesce(s.words,''),c.named,c.program IS 'brought'
          FROM chats c LEFT JOIN chat_said s ON s.chat_id=c.id AND s.said_by<>'note'
               AND s.state<>'coming' AND s.words<>''
          WHERE c.trashed_at IS NULL AND c.emptied_at IS NULL ORDER BY c.id,s.id",
@@ -477,7 +477,7 @@ fn chats(conn: &Connection, all: &mut Vec<Source>) -> Result<(), CoreError> {
             r.get(3)?,
             r.get(4)?,
             None,
-            false,
+            r.get(7)?,
         );
         // A name made from the first message is already in its body.
         let name = if previous != Some(chat) && (message.is_none() || r.get(6)?) {

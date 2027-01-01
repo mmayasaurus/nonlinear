@@ -73,7 +73,7 @@ fn row_of(
         }
         LinkedTo::Chat(id) => conn
             .query_row(
-                "SELECT id FROM chats WHERE id=?1
+                "SELECT id FROM chats WHERE id=?1 AND program IS NOT 'brought'
                  AND (trashed_at IS NULL OR (?2 AND emptied_at IS NULL))",
                 params![id, in_trash],
                 |r| Ok(("chat", r.get(0)?, on)),
