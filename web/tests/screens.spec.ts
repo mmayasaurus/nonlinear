@@ -376,6 +376,12 @@ test('Play follows hand and agent links, scrolls, and leaves a note on the scree
   await play.locator('.canvas-scroll').press('End')
   const again = frame.contentFrame().getByText('Again')
   await expect(again).toBeInViewport()
+  // It glides there. A press before it stands still would land beside the link.
+  await expect(async () => {
+    const was = await again.boundingBox()
+    await page.waitForTimeout(100)
+    expect(await again.boundingBox()).toEqual(was)
+  }).toPass()
   const at = await again.boundingBox()
   if (!at) throw new Error('Missing link')
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
