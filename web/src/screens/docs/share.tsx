@@ -190,7 +190,8 @@ export function Share({ project, isOpen, onClose, crew, deciders, onDeciders, ..
     >
       <YourAgents {...sharing} look="list" />
       {onDeciders && what === 'page' && crew.length > 0 && ['suggest', 'write'].includes(accessOf(page)) && (
-        <Deciders {...{ crew, deciders, off: sharing.off }} onChange={onDeciders} />
+        // Whoever was retired since the page was read isn't in the list, and isn't chosen again with the others.
+        <Deciders {...{ crew, off: sharing.off }} deciders={deciders.filter((name) => crew.includes(name))} onChange={onDeciders} />
       )}
     </Dialog>
   )

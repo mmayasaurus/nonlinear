@@ -328,7 +328,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
         "crew.bring_back" | "crew.retire" => {
-            (&[Part::Crew, Part::Inbox, Part::Names], Others::None)
+            // Somebody retired decides on no suggestions for a page any more.
+            (
+                &[Part::Crew, Part::Inbox, Part::Names, Part::Pages],
+                Others::None,
+            )
         }
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----

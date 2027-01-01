@@ -522,11 +522,14 @@ impl Store {
                 PageAction::Deciders(names) => {
                     let mut crew = Vec::new();
                     for name in names {
-                        crew.push(
-                            c.query_row("SELECT id FROM crew WHERE name_key=?1 AND trashed_at IS NULL", [name_key(name)], |r| r.get(0))
-                                .optional()?
-                                .ok_or_else(|| CoreError::Invalid("Choose an active agent.".into()))?,
-                        );
+                        let (id, is_retired): (i64, bool) = c
+                            .query_row("SELECT id,trashed_at IS NOT NULL FROM crew WHERE name_key=?1 ORDER BY 2 LIMIT 1", [name_key(name)], |r| Ok((r.get(0)?, r.get(1)?)))
+                            .optional()?
+                            .ok_or_else(|| CoreError::Invalid("Choose an active agent.".into()))?;
+                        // A window can still name one that was retired meanwhile. The others count all the same.
+                        if !is_retired {
+                            crew.push(id);
+                        }
                     }
                     super::suggest::let_decide(c, page, &crew)?;
                 }

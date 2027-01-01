@@ -601,7 +601,8 @@ const LINES: &str = "
                      WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL) || '”'
         END, e.kind, iif(l.kind='in_view', l.bell_view, NULL),
         l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen,
-        p.id,p.project_id,p.name,n.id,substr(coalesce(reply.body,n.body),1,?1)
+        p.id,p.project_id,p.name,n.id,substr(coalesce(reply.body,n.body),1,?1),
+        n.pin ->> '$.suggestion' IS NOT NULL
     FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -694,6 +695,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
                 project: r.get(31)?,
                 name: r.get(32)?,
                 note: r.get(33)?,
+                suggestion: r.get(35)?,
             })
         } else {
             None

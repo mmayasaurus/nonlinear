@@ -370,7 +370,8 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
   const issue = row?.id ?? line.issue
   const note = line.page_note
   const suggested = line.page_suggested
-  const noteHref = note && `${pageHref(note)}&note=${String(note.note)}`
+  // A suggestion has its card in the page, and isn't among its notes.
+  const noteHref = note && (note.suggestion ? pageHref(note) : `${pageHref(note)}&note=${String(note.note)}`)
   const view = line.kind === 'in_view' && issue === null && line.view !== undefined ? viewAddress(line.view) : undefined
   const says = sayInbox(line)
   const now = sayNow(line, row)
@@ -413,7 +414,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
           })}
         </div>
       )}
-      {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>Open note</Button></div>}
+      {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>{note.suggestion ? 'Open page' : 'Open note'}</Button></div>}
       {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
       {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}?way=updates`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}

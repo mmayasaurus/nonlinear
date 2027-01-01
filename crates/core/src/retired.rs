@@ -30,6 +30,7 @@ pub(crate) fn retire(tx: &Tx, crew: i64) -> Result<(), CoreError> {
         "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2 AND revoked_at IS NULL",
         params![tx.now, crew],
     )?;
+    crate::pages::decides_no_more(tx.conn, crew)?;
     tx.conn.execute(
         "UPDATE crew SET trashed_at = ?1 WHERE id = ?2",
         params![tx.now, crew],

@@ -450,6 +450,39 @@ fn one_notice_per_page_and_author_and_the_first_answer_counts_for_all() {
     assert!(told.lines().next().unwrap().contains(&format!("{first} on page {0} was accepted by the owner. Your suggestion {second} on page {0} was declined", w.page)), "{told}");
     assert!(told.contains("Too short."));
     assert!(w.notice(&a).is_none() && w.notice(&b).is_none());
+    // Who answers the owner's own words is heard as on a note, also once it is decided, and only then.
+    let happened = || {
+        let page = s.inbox(InboxFilter::Happened, None, 50).unwrap();
+        let of = |line: &nonlinear_wire::InboxLine| {
+            let link = line.page_note.clone().unwrap();
+            (link.note, link.suggestion, line.text.clone().unwrap())
+        };
+        page.lines.iter().map(of).collect::<Vec<_>>()
+    };
+    let reply = |ctx: &Ctx, id: i64, text: &str| {
+        let read = w.revision(id).to_string();
+        s.answer_note(ctx, id, text, false, Some(&read)).unwrap();
+    };
+    let third = w.suggest(&a, "Nobody else touches it.", "No other agent touches it.");
+    let before = inbox();
+    reply(&b.ctx(), first, "Nobody of ours wrote here.");
+    reply(&b.ctx(), third, "Nor here.");
+    assert!(happened().is_empty());
+    reply(&a.ctx(), second, "It is what we say.");
+    assert_eq!(
+        happened(),
+        [(second, true, "It is what we say.".to_owned())]
+    );
+    reply(&owner_ctx(), third, "Why?");
+    reply(&a.ctx(), third, "To be clear.");
+    assert_eq!(happened()[0], (third, true, "To be clear.".to_owned()));
+    // The line about the suggestions stays one line, and isn't new again.
+    let now = inbox();
+    assert_eq!(now.lines, before.lines);
+    assert_eq!(now.numbers.unread, before.numbers.unread + 2);
+    w.answer(&owner_ctx(), &[third], Answer::Decline, None)
+        .unwrap();
+    while w.notice(&a).is_some() {}
     // An answer that is taken back brings its line back.
     w.answer(&owner_ctx(), &[second], Answer::Undo, None)
         .unwrap();
@@ -618,6 +651,32 @@ fn a_copy_and_a_move_give_nobody_other_rights() {
         access(read_only, false, false);
         assert_eq!(can(child), own, "{own:?}");
     }
+}
+
+#[test]
+fn who_is_retired_decides_no_more_and_keeps_nobody_from_being_chosen() {
+    let w = World::new();
+    w.access(false, true);
+    let agents = ["agent-a", "agent-b"].map(|name| w.b.agent(name, name));
+    let both = || PageAction::Deciders(vec!["agent-a".into(), "agent-b".into()]);
+    let decide = || {
+        let s = &w.b.store;
+        s.page(&owner_ctx(), w.page, None).unwrap().deciders
+    };
+    w.change(both());
+    trash(&w.b, TrashKind::Crew, agents[1].id);
+    assert_eq!(decide(), ["agent-a"]);
+    // A window that hasn't heard of it still names that one.
+    w.change(both());
+    assert_eq!(decide(), ["agent-a"]);
+    let unknown = PageAction::Deciders(vec!["agent-c".into()]);
+    let s = &w.b.store;
+    assert!(s.change_page(&owner_ctx(), w.page, &unknown).is_err());
+    // Back in the crew, it decides again only once the owner says so.
+    put_back(&w.b, TrashKind::Crew, agents[1].id);
+    assert_eq!(decide(), ["agent-a"]);
+    w.change(both());
+    assert_eq!(decide(), ["agent-a", "agent-b"]);
 }
 
 #[test]

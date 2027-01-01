@@ -803,9 +803,10 @@ impl Store {
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
             crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
             tx.event("note.answer", place.issue(), Value::Null, place.event(json!({"note":note,"reply":id})))?;
-            if let Place::Page(page) = place && tx.conn.prepare_cached(
+            // To accept a suggestion without a word is nothing that somebody answers.
+            if let Place::Page(page) | Place::Suggestion(page) = place && tx.conn.prepare_cached(
                 "SELECT 1 FROM notes WHERE id=?1 AND (author='owner' OR for_who='owner'
-                    OR EXISTS(SELECT 1 FROM note_replies WHERE note_id=?1 AND author='owner'))"
+                    OR EXISTS(SELECT 1 FROM note_replies WHERE note_id=?1 AND author='owner' AND body<>''))"
             )?.exists([note])? {
                 tell_on_page(tx, nonlinear_wire::InboxKind::PageNote, page)?;
             }

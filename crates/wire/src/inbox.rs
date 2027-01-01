@@ -207,6 +207,10 @@ pub struct PageNoteLink {
     pub project: Option<i64>,
     pub name: String,
     pub note: i64,
+    /// It isn't a note but a suggestion, whose thread the owner has written in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+    pub suggestion: bool,
 }
 
 /// A page with suggestions of the agent that the line is about.

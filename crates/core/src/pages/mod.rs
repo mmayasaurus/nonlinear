@@ -38,7 +38,7 @@ mod places;
 mod side_by_side;
 mod spelling;
 mod suggest;
-pub(crate) use suggest::{IS_ONE as IS_SUGGESTION, may_reply};
+pub(crate) use suggest::{IS_ONE as IS_SUGGESTION, decides_no_more, may_reply};
 mod words;
 
 // What the rest of the core takes from here.

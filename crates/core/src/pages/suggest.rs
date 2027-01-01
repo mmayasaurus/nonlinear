@@ -2,9 +2,11 @@
 //! a text of its own in the page's history that never becomes the page by itself. Accepting one is
 //! the join that saving a page uses. Nothing of it is ever taken away: what was declined, withdrawn
 //! or changed stays in the thread and in the history.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use comrak::nodes::{NodeLinkReferenceDefinition, NodeValue};
+use comrak::{Arena, parse_document};
 use nonlinear_wire::{
     AnswerSuggestions, NoteReply, PageConflict, PageHow, PageLine, PageSuggestions, SuggestedMark,
     SuggestedPlace, SuggestionAnswer, SuggestionDecided, SuggestionEnd, SuggestionSkipped,
@@ -15,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::compare::{Fate, Names, Origin, Side, compare};
+use super::pieces::{cut, options};
 use super::write::{self, Version, conflicts, follows, line_at, version};
 use super::{files, join, pieces, side_by_side::stretches, tree::find, words::words_of};
 use crate::{Actor, CoreError, Ctx, InboxKind, Store, Tx, views::shown};
@@ -155,6 +158,16 @@ pub(super) fn deciders(c: &Connection, page: i64) -> Result<Vec<i64>, CoreError>
         return Ok(Vec::new());
     };
     Ok(serde_json::from_str(&kept)?)
+}
+
+/// Whoever is retired decides nowhere any more, and back in the crew only once the owner says so.
+pub(crate) fn decides_no_more(c: &Connection, crew: i64) -> Result<(), CoreError> {
+    c.execute(
+        "UPDATE settings SET value=(SELECT json_group_array(one.value) FROM json_each(settings.value) one WHERE one.value<>?1)
+         WHERE key GLOB 'page.decide.*' AND ?1 IN (SELECT one.value FROM json_each(settings.value) one)",
+        [crew],
+    )?;
+    Ok(())
 }
 
 fn may_suggest(line: &PageLine, actor: Actor) -> bool {
@@ -379,6 +392,92 @@ fn ties(was: &str, now: &str) -> BTreeSet<String> {
     found
 }
 
+/// What each label stands for, for links such as `[text][label]`, by the label as Markdown compares
+/// it. Of two the first one counts. And where the properties at the top of the page end.
+fn definitions(text: &str) -> (BTreeMap<String, NodeLinkReferenceDefinition>, usize) {
+    let (arena, mut found, mut head) = (Arena::new(), BTreeMap::new(), 0);
+    for node in parse_document(&arena, text, &options()).descendants() {
+        match &node.data().value {
+            NodeValue::LinkReferenceDefinition(one) => {
+                found
+                    .entry(one.normalized_label.clone())
+                    .or_insert_with(|| (**one).clone());
+            }
+            NodeValue::FrontMatter(words) if text.starts_with(words.as_str()) => head = words.len(),
+            _ => (),
+        }
+    }
+    (found, head)
+}
+
+/// Where these labels are defined in a text, and where links or pictures go by them. Code isn't read
+/// as a link. A link doesn't say by which label it found its address, so each label gets an address
+/// of its own here, from a definition before all others.
+fn labeled(
+    text: &str,
+    head: usize,
+    labels: &[&NodeLinkReferenceDefinition],
+) -> Vec<(Range<usize>, String)> {
+    const OURS: &str = "nonlinear-label:";
+    let (before, after) = text.split_at(head);
+    let ours: String = (labels.iter().enumerate())
+        .map(|(i, one)| format!("[{}]: {OURS}{i}\n", one.label))
+        .collect();
+    let text = format!("{before}{ours}\n{after}");
+    let (arena, mut found) = (Arena::new(), Vec::new());
+    let page = parse_document(&arena, &text, &options());
+    let pieces = cut(&text, page, |piece, node| match &node.data().value {
+        NodeValue::LinkReferenceDefinition(one) => {
+            found.push((piece, one.normalized_label.clone()));
+        }
+        NodeValue::Paragraph | NodeValue::Heading(_) | NodeValue::TableRow(_) => {
+            for inner in node.descendants() {
+                if let NodeValue::Link(link) | NodeValue::Image(link) = &inner.data().value
+                    && let Some(number) = link.url.strip_prefix(OURS)
+                    && let Some(one) = number.parse().ok().and_then(|n: usize| labels.get(n))
+                {
+                    found.push((piece, one.normalized_label.clone()));
+                }
+            }
+        }
+        _ => (),
+    });
+    let added = ours.len() + 1;
+    (found.into_iter())
+        .filter(|(piece, _)| pieces[*piece].from >= head + added)
+        .map(|(piece, label)| (pieces[piece].from - added..pieces[piece].to - added, label))
+        .collect()
+}
+
+/// For each change the labels in it that stand for something else afterwards, came or went.
+fn labels_in(base: &str, sent: &str, all: &[Hunk]) -> Vec<BTreeSet<String>> {
+    let mut found = vec![BTreeSet::new(); all.len()];
+    let ((was, was_head), (now, now_head)) = (definitions(base), definitions(sent));
+    let says = |one: Option<&NodeLinkReferenceDefinition>| {
+        one.map(|one| (one.url.clone(), one.title.clone()))
+    };
+    let other: BTreeMap<_, _> = (was.iter().chain(&now))
+        .filter(|(label, _)| says(was.get(*label)) != says(now.get(*label)))
+        .collect();
+    if other.is_empty() {
+        return found;
+    }
+    let labels: Vec<_> = other.values().copied().collect();
+    let places = [
+        labeled(base, was_head, &labels),
+        labeled(sent, now_head, &labels),
+    ];
+    for (hunk, found) in all.iter().zip(&mut found) {
+        for (range, places) in [&hunk.was, &hunk.now].into_iter().zip(&places) {
+            let its = (places.iter()).filter(|(at, label)| {
+                other.contains_key(label) && at.start < range.end && range.start < at.end
+            });
+            found.extend(its.map(|(_, label)| format!("[{label}]")));
+        }
+    }
+    found
+}
+
 /// The suggestions in one write: changes that only make sense together stay together.
 fn split(base: &str, sent: &str) -> Vec<String> {
     let (all, changed, pieces) = hunks(base, sent);
@@ -389,7 +488,9 @@ fn split(base: &str, sent: &str) -> Vec<String> {
         .iter()
         .map(|h| [base[h.was.clone()].trim(), sent[h.now.clone()].trim()])
         .collect();
-    let ties: Vec<_> = texts.iter().map(|[was, now]| ties(was, now)).collect();
+    let ties: Vec<_> = (texts.iter().zip(labels_in(base, sent, &all)))
+        .map(|([was, now], labels)| &ties(was, now) | &labels)
+        .collect();
     let mut group: Vec<usize> = (0..all.len()).collect();
     for i in 0..all.len() {
         for j in 0..i {
@@ -1154,6 +1255,38 @@ mod tests {
         // A point between two others gives the later ones new numbers, and they belong to it.
         let sent = base.replace("2. Two", "2. Between\n3. Two");
         assert_eq!(split(base, &sent), [sent]);
+        // A link by its label is decided together with what the label stands for, however it is written.
+        let rest: String = (0..12).map(|n| format!("Line {n} stays.\n\n")).collect();
+        let rest = "---\nkey: [the guide]\n---\n".to_owned() + &rest;
+        let linked = rest.clone()
+            + "See [the Guide][].\n\nBetween.\n\n| A | B |\n|---|---|\n| ![x][the  guide] | b |\n\n\
+               `[the guide]` is code.\n\n```\n[the guide]\n```\n\nOne more.\n\n\
+               [THE guide]: /one\n\n[other]: /two\n";
+        let others = linked
+            .replace("Between.", "Between them.")
+            .replace("is code.", "is only code.")
+            .replace("```\n[the", "```\nsee [the")
+            .replace("See [", "First see [")
+            .replace("| b |", "| c |");
+        let plain = rest + "Read it.\n\nBetween.\n\nAnd more.\n\nStill more.\n\n[other]: /two\n";
+        let added = plain
+            .replace("Read it.", "Read [this][the Guide].")
+            .replace("And more.", "And so on.")
+            .replace("[other]", "[THE  guide]: /one\n\n[other]");
+        for (base, sent, count) in [
+            // What it stands for changes: a paragraph and a row go with that, and no code does.
+            (&linked, &others.replace("/one", "/three"), 4),
+            // It stays, and then each is for itself.
+            (&linked, &others, 5),
+            (&plain, &added, 2),
+            (&added, &plain, 2),
+        ] {
+            let all = split(base, sent);
+            assert_eq!(all.len(), count, "{all:#?}");
+            if count == 2 {
+                assert_eq!(all[0].contains("[the Guide]"), all[0].contains("/one"));
+            }
+        }
         // Carried to another place: taken out here without being put in there would lose it.
         let sent = base.replace("Ask first.\n\n", "") + "\nAsk first.\n";
         assert_eq!(split(base, &sent), [sent]);
@@ -1164,6 +1297,7 @@ mod tests {
     fn no_place_ends_before_it_begins() {
         let same = |old: &str, new: &str| {
             let (all, ..) = hunks(old, new);
+            assert_eq!(labels_in(old, new, &all).len(), all.len());
             let text = with(old, all.iter().map(|h| (&h.was, &new[h.now.clone()])));
             assert_eq!(text, new, "{old:?}");
             // Two suggestions: this one, and the same again as far as there is room for it.
