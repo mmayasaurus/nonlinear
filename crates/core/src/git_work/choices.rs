@@ -205,16 +205,20 @@ impl Choice {
                 "repo.merge_approval"
             }
             Self::Link { repo, pull, issue } => {
-                if !conn
-                    .prepare_cached(
-                        "SELECT 1 FROM issues i JOIN repo_teams rt ON rt.team_id=i.team_id
-                    JOIN pull_requests p ON p.repo_id=rt.repo_id WHERE i.id=?1 AND rt.repo_id=?2
-                    AND rt.linked_at IS NOT NULL AND p.id=?3 AND i.trashed_at IS NULL",
-                    )?
-                    .exists([issue, repo, pull])?
-                {
-                    return Err(changed());
-                }
+                let (number, approved): (u32, bool) = conn
+                    .query_row(
+                        &format!(
+                            "SELECT p.number,{} FROM issues i JOIN teams t ON t.id=i.team_id
+                        JOIN pull_requests p ON p.repo_id=?2 WHERE i.id=?1 AND p.id=?3 AND {}
+                        AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+                            super::approved("p"),
+                            super::team_links_repo("p")
+                        ),
+                        [issue, repo, pull],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?
+                    .ok_or_else(changed)?;
                 if to.is_null() {
                     conn.execute(
                         "DELETE FROM issue_pulls WHERE issue_id=?1 AND pull_id=?2",
@@ -227,7 +231,13 @@ impl Choice {
                         params![issue, pull, to[0].as_str(), to[1].as_str()],
                     )?;
                 }
-                super::expire_approval(conn, *pull)?;
+                if super::expire_approval(conn, *pull)? && approved {
+                    let mut side = json!({"pull":pull,"repo":repo,"number":number,"state":"open"});
+                    let mut before = side.clone();
+                    before["with"] = json!(true);
+                    side["what"] = json!(crate::pulls::LINKS_CHANGED);
+                    tx.event("pull.change", Some(*issue), before, side)?;
+                }
                 crate::relations::release_finished_waits(tx, *pull, false)?;
                 on = Some(*issue);
                 "pull.link"

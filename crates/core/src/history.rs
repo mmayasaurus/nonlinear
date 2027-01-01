@@ -840,7 +840,11 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
-        "repo.default_branch" => return Ok((text("branch"), true)),
+        "repo.default_branch" => {
+            let branch = text("branch");
+            let outside = branch.is_some();
+            return Ok((branch, outside));
+        }
         "team.merging" => Some("Changed who may merge and how".into()),
         "repo.work" => Some("Changed repository settings".into()),
         "repo.approve" | "repo.merge_approval" => Some(

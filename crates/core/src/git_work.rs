@@ -48,7 +48,7 @@ pub struct WorkPull {
 pub(crate) fn approval_key(p: &str) -> String {
     format!(
         "(SELECT json_array(r.github_id, {p}.commit_id, r.default_branch,
-                    json_group_array(json_array(i.id, t.id, rt.linked_at) ORDER BY i.id))
+                    json_group_array(json_array(i.id, t.id, rt.linked_at, link.kind) ORDER BY i.id))
         FROM issue_pulls link JOIN issues i ON i.id=link.issue_id
         JOIN teams t ON t.id=i.team_id JOIN repo_teams rt ON rt.team_id=t.id
         JOIN repos r ON r.id=rt.repo_id
@@ -70,17 +70,18 @@ pub(crate) fn approved(p: &str) -> String {
 
 /// Both an approval and the right to undo its withdrawal expire together.
 /// A withdrawal has a leading minus, so it can never match an approval key.
-fn expire(conn: &Connection, which: &str, id: i64) -> Result<(), CoreError> {
-    conn.prepare_cached(&format!(
-        "UPDATE pull_requests AS p SET approved=NULL
+fn expire(conn: &Connection, which: &str, id: i64) -> Result<bool, CoreError> {
+    let changed = conn
+        .prepare_cached(&format!(
+            "UPDATE pull_requests AS p SET approved=NULL
         WHERE {which} AND p.approved IS NOT NULL AND ltrim(p.approved, '-') IS NOT {}",
-        approval_key("p")
-    ))?
-    .execute([id])?;
-    Ok(())
+            approval_key("p")
+        ))?
+        .execute([id])?;
+    Ok(changed != 0)
 }
 
-pub(crate) fn expire_approval(conn: &Connection, pull: i64) -> Result<(), CoreError> {
+pub(crate) fn expire_approval(conn: &Connection, pull: i64) -> Result<bool, CoreError> {
     expire(conn, "p.id=?1", pull)
 }
 
@@ -91,7 +92,8 @@ pub(crate) fn check_team_links(conn: &Connection, team: i64) -> Result<(), CoreE
         "p.id IN (SELECT ip.pull_id FROM issue_pulls ip
         JOIN issues i ON i.id=ip.issue_id WHERE i.team_id=?1)",
         team,
-    )
+    )?;
+    Ok(())
 }
 
 fn blocked(why: &str) -> CoreError {
@@ -121,7 +123,39 @@ fn linked(conn: &Connection, name: &str) -> Result<i64, CoreError> {
             return Ok(id);
         }
     }
-    Err(CoreError::NotFound("Check the repository in Team settings under GitHub. It must be linked and GitHub must have answered.".into()))
+    Err(not_linked())
+}
+
+fn not_linked() -> CoreError {
+    CoreError::NotFound("Check the repository in Team settings under GitHub. It must be linked and GitHub must have answered.".into())
+}
+
+/// Don't reveal even the presence of a repository outside the agent's teams.
+fn visible_repo(conn: &Connection, ctx: &Ctx, name: &str) -> Result<(i64, Vec<String>), CoreError> {
+    let repo = linked(conn, name)?;
+    let mut q = conn.prepare(
+        "SELECT team_id,prefix FROM repo_teams JOIN teams ON teams.id=team_id
+        WHERE repo_id=?1 AND linked_at IS NOT NULL AND trashed_at IS NULL ORDER BY prefix",
+    )?;
+    let mut rows = q.query([repo])?;
+    let mut teams = Vec::new();
+    while let Some(row) = rows.next()? {
+        if can_see_team(conn, ctx.actor, row.get(0)?)? {
+            teams.push(row.get(1)?);
+        }
+    }
+    if teams.is_empty() || ctx.actor == Actor::ReadOnly {
+        return Err(not_linked());
+    }
+    Ok((repo, teams))
+}
+
+/// Only a link from the issue's own team allows a merge.
+pub(crate) fn team_links_repo(pull: &str) -> String {
+    format!(
+        "EXISTS(SELECT 1 FROM repo_teams rt WHERE rt.team_id=i.team_id
+        AND rt.repo_id={pull}.repo_id AND rt.linked_at IS NOT NULL)"
+    )
 }
 
 pub(crate) fn rules(conn: &Connection, team: i64) -> Result<MergeRules, CoreError> {
@@ -255,21 +289,7 @@ impl Store {
 
     pub fn repo_for_work(&self, ctx: &Ctx, name: &str) -> Result<RepoView, CoreError> {
         self.read(|conn| {
-            let repo = linked(conn, name)?;
-            let mut q = conn.prepare(
-                "SELECT team_id,prefix FROM repo_teams JOIN teams ON teams.id=team_id
-                WHERE repo_id=?1 AND linked_at IS NOT NULL AND trashed_at IS NULL ORDER BY prefix",
-            )?;
-            let mut rows = q.query([repo])?;
-            let mut teams = Vec::new();
-            while let Some(row) = rows.next()? {
-                if can_see_team(conn, ctx.actor, row.get(0)?)? {
-                    teams.push(row.get(1)?);
-                }
-            }
-            if teams.is_empty() || ctx.actor == Actor::ReadOnly {
-                return Err(blocked("Ask the owner for access to the team that uses this repository."));
-            }
+            let (repo, teams) = visible_repo(conn, ctx, name)?;
             Ok(conn.query_row(
                 "SELECT private, default_branch, public_title, github_id, (SELECT value FROM settings WHERE key='board.word')
                 FROM repos WHERE id=?1",
@@ -363,7 +383,7 @@ impl Store {
         wanted: Option<u32>,
     ) -> Result<MergeView, CoreError> {
         self.read(|conn| {
-            let repo = linked(conn, name)?;
+            let (repo, _) = visible_repo(conn, ctx, name)?;
             let Some((session, _)) = own_session(conn, ctx, false)? else {
                 return Err(blocked("Only the agent working on this issue can merge it."));
             };
@@ -383,21 +403,22 @@ impl Store {
                 return Err(blocked("More than one pull request matches. Give its number to non merge."));
             }
             let mut links = conn.prepare_cached(&format!(
-                "SELECT i.team_id,c.session_id,c.kind,rt.linked_at,c.branch,c.work_repo,
+                "SELECT i.team_id,c.session_id,c.kind,{},c.branch,c.work_repo,
                 i.id IN ({})
                 FROM issue_pulls ip JOIN issues i ON i.id=ip.issue_id
+                JOIN teams t ON t.id=i.team_id AND t.trashed_at IS NULL
+                JOIN pull_requests p ON p.id=ip.pull_id
                 LEFT JOIN claims c ON c.issue_id=i.id AND c.ended_at IS NULL
-                LEFT JOIN repo_teams rt ON rt.team_id=i.team_id AND rt.repo_id=?2
                 WHERE ip.pull_id=?1 AND ip.kind IN ('part','finishes') AND i.trashed_at IS NULL",
-                crate::relations::WAITING_FOR_PULL,
+                team_links_repo("p"), crate::relations::WAITING_FOR_PULL,
             ))?;
-            let mut rows = links.query([id, repo])?;
+            let mut rows = links.query([id])?;
             let mut how = None;
             let mut checks = None;
             while let Some(link) = rows.next()? {
                 if link.get::<_, Option<String>>(1)?.as_deref() != Some(session)
                     || link.get::<_, String>(2)? != "work"
-                    || link.get::<_, Option<i64>>(3)?.is_none()
+                    || !link.get::<_, bool>(3)?
                     || !can_see_team(conn, ctx.actor, link.get(0)?)?
                     || link.get::<_, Option<String>>(4)?.is_some_and(|b| b != branch)
                     || link.get::<_, Option<i64>>(5)?.is_some_and(|r| r != repo)

@@ -624,7 +624,11 @@ impl Others {
                  CROSS JOIN relations ON relations.from_id = these.value
                  UNION
                  SELECT relations.from_id FROM json_each(?1) these
-                 CROSS JOIN relations ON relations.to_id = these.value"
+                 CROSS JOIN relations ON relations.to_id = these.value
+                 UNION
+                 SELECT other.issue_id FROM json_each(?1) these
+                 CROSS JOIN issue_pulls ip ON ip.issue_id = these.value
+                 CROSS JOIN issue_pulls other ON other.pull_id = ip.pull_id"
             }
             Others::Wearing => {
                 "SELECT issue_id FROM issue_labels

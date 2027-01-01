@@ -871,7 +871,8 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     b.store
         .add_label(&owner_ctx(), &check, "I want to see it")
         .unwrap();
-    let one = pull(17, &done, later(&b));
+    let mut one = pull(17, &done, later(&b));
+    one.body = format!("Part of {done}");
     let two = pull(23, &check, later(&b));
     look(&b, slice::from_ref(&one));
     assert_eq!(b.store.numbers().unwrap().unread, 0);
@@ -881,6 +882,16 @@ fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
     b.store
         .merge_rules(&owner_ctx(), "TST", &rule, &ask)
         .unwrap();
+    // Approval to do part of the work doesn’t cover finishing it in the merge poll.
+    let pull = b.store.view_issue(&done).unwrap().pulls[0]
+        .work
+        .as_ref()
+        .unwrap()
+        .id;
+    b.store
+        .may_merge(&owner_ctx(), pull, &one.commit, "main", true)
+        .unwrap();
+    one.body = format!("Fixes {done}");
     let seen = [now(&one, Merged, later(&b)), now(&two, Merged, later(&b))];
     look(&b, &seen);
     look(&b, &seen);
@@ -4364,7 +4375,13 @@ fn a_claim_does_not_give_access_to_an_unlinked_repository() {
     let view = || b.store.view_issue_for(&agent.ctx(), &id).unwrap();
     assert!(view().pulls[0].status.is_some());
     link(&b, "TST", &[REPO], &[]);
-    assert!(b.store.view_issue(&id).unwrap().pulls[0].status.is_some());
+    let owner = b.store.view_issue(&id).unwrap();
+    assert!(owner.pulls[0].status.is_some() && !owner.pulls[0].work.as_ref().unwrap().into_default);
+    let ctx = agent.ctx();
+    let find = |name| b.store.repo_for_work(&ctx, name).unwrap_err().to_string();
+    assert_eq!(find(REPO), find("a/b"));
+    let merge = b.store.to_merge(&ctx, REPO, &id, Some(7)).unwrap_err();
+    assert_eq!(merge.to_string(), find("a/b"));
     let issue = view();
     assert!(issue.pulls[0].status.is_none() && issue.pulls[0].details.is_none());
     let block = b.store.issues_block(&agent.ctx(), "").unwrap();
@@ -4498,8 +4515,8 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
         .saw_pulls(&seen_as(REPO, Some(trunk)), &[retargeted])
         .unwrap();
     assert!(merge().is_err() && approve().is_err());
-    assert!(b.store.undo(&owner_ctx(), withdrawn[0], None).is_err());
     look(&b, slice::from_ref(&one));
+    assert!(b.store.undo(&owner_ctx(), withdrawn[0], None).is_err());
     approve().unwrap();
     link(&b, "TST", &[REPO], &[]);
     link(&b, "TST", &[], &[REPO]);

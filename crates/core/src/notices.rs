@@ -597,6 +597,7 @@ fn claimed_pulls() -> String {
     use crate::pulls::LIVE_REPO;
     use crate::relations::WAITING_FOR_PULL;
     let approved = crate::git_work::approved("p");
+    let linked = crate::git_work::team_links_repo("p");
     format!(
         "SELECT claims.id, t.prefix || '-' || i.number, repos.github_id, p.number,
             p.commit_id, p.state, t.merge_rules,{approved},
@@ -608,7 +609,7 @@ fn claimed_pulls() -> String {
          JOIN pull_requests p ON p.id=ip.pull_id JOIN repos ON repos.id=p.repo_id
          WHERE claims.crew_id=?1 AND claims.ended_at IS NULL AND i.trashed_at IS NULL
          AND t.trashed_at IS NULL AND repos.github_id IS NOT NULL AND p.state IN ('open','draft')
-         AND {LIVE_REPO}
+         AND {LIVE_REPO} AND {linked}
          ORDER BY claims.id, p.number"
     )
 }
