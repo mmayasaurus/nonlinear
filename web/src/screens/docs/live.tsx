@@ -130,6 +130,15 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const [note] = useWords('note')
   const [isAboutOpen, onAbout] = useState(pageNumber.test(note))
   const [isVersionsOpen, onVersions] = useState(false)
+  const link = `${chosen}/${note}`
+  const [lastLink, rememberLink] = useState(link)
+  if (lastLink !== link) {
+    rememberLink(link)
+    if (pageNumber.test(note)) {
+      onAbout(true)
+      onVersions(false)
+    }
+  }
   const undoing = useUndoing()
   const send = useSaidHere(true)
   const newIssues = useNewIssues()

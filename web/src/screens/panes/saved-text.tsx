@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Field } from '../../parts/field.tsx'
+import type { FocusEditor } from '../../parts/page/page-text.tsx'
 import { PageField } from '../../parts/page/page-field.tsx'
 import { NotSavedYet } from './not-saved-yet.tsx'
 import type { Writing } from './store.ts'
@@ -29,6 +30,7 @@ export function SavedText({ label, lines, writing, must, placeholder, width, for
   const Input = formatted ? PageField : Field
   const [isIn, setIn] = useState(false)
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
+  const focusRef = useRef<FocusEditor>(null)
   const isMissing = must !== undefined && writing.value.trim() === ''
   const onFocus = () => { setIn(true) }
   const onBlur = () => {
@@ -57,9 +59,9 @@ export function SavedText({ label, lines, writing, must, placeholder, width, for
         off={off}
         error={isMissing ? must : undefined}
         onChange={writing.onChange}
-        {...(formatted ? { onCome: onFocus, onLeave: onBlur } : { onFocus, onBlur })}
+        {...(formatted ? { focusRef, onCome: onFocus, onLeave: onBlur } : { onFocus, onBlur })}
       />
-      {!isMissing && <NotSavedYet {...{ writing, off, isIn, isSaving, field }} />}
+      {!isMissing && <NotSavedYet {...{ writing, off, isIn, isSaving, field, focusRef }} />}
     </div>
   )
 }

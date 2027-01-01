@@ -176,6 +176,12 @@ pub(crate) enum Command {
         /// Page number
         #[arg(long, conflicts_with_all = ["canvas", "issue"])]
         page: Option<i64>,
+        /// Continue after this note in the list for a page
+        #[arg(long, requires = "page")]
+        before: Option<i64>,
+        /// How many page notes to show at once
+        #[arg(long, requires = "page", value_parser = clap::value_parser!(u32).range(1..))]
+        limit: Option<u32>,
     },
     /// Reply to a note
     ///

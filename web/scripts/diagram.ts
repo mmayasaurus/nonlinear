@@ -30,7 +30,7 @@ export function diagram(noteParts: () => Plugin): Plugin {
       source ??= preview ? Promise.resolve(readFileSync(join(config.build.outDir, 'diagram.js'), 'utf8')) : script(noteParts)
       void source.then((code) => {
         const hash = createHash('sha256').update(code).digest('base64')
-        answer.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts`)
+        answer.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts`)
         answer.setHeader('Content-Type', 'text/html; charset=utf-8')
         answer.end(`<!DOCTYPE html><title>Diagram</title><body><script>${code}</script>`)
       }, () => {

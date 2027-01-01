@@ -215,5 +215,7 @@ sync between devices and an open editor such as Obsidian. The swap keeps a hidde
 file beside each edited file. A test wrote twice through a handle left open over
 the swap. Preview found its later text. The first comparison expired after the
 second write. Restoring the new text and undoing the restore kept both versions.
-No process checks when the last writer has let go.
+No process checks when the last writer has let go. At least an hour after
+a confirmed save, a change in the folder or a new start checks the hidden file.
+Only a recorded copy with the same name, identity and saved bytes goes away.
 There has been no trial of hard stops during the swap or a full disk.

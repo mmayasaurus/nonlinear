@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, when, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -12,7 +12,8 @@ import { toast } from '../../parts/toast.tsx'
 import { Quiet } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
-import { More } from './listing.tsx'
+import { Lost } from '../../store/carrier.ts'
+import { words } from '../../store/words.ts'
 import type { OutsideChange } from './made-of.ts'
 import { toOpen, useTurnsOff } from './places.ts'
 import { changeInWords, iconOf, plainEntry } from './words.ts'
@@ -29,31 +30,51 @@ interface WayBackProps {
   /** Shows a file as it was before a change, beside what it is now. */
   onLookAt: (change: number) => void
   single?: boolean
+  total?: number | undefined
+  load?: (() => void) | undefined
   off?: string | undefined
 }
 
 /** All that Nonlinear changed in a folder outside, and the way back for each of it. */
-export function WayBack({ changes, onPutBack, onLookAt, single, off }: WayBackProps) {
+export function WayBack({ changes, onPutBack, onLookAt, single, total = changes?.length, load, off }: WayBackProps) {
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set())
   const [most, setMost] = useState(FIRST)
+  const [unsure, setUnsure] = useState(false)
   const list = useNextLine()
+  const end = useRef<HTMLDivElement>(null)
+  const length = changes?.length ?? 0
+  const shown = load ? length : Math.min(most, length)
+  const more = shown < (total ?? 0)
+  useEffect(() => {
+    const target = end.current
+    if (!target || !more) return
+    const next = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) {
+        next.disconnect()
+        if (load) load()
+        else setMost(shown + FIRST)
+      }
+    }, { root: target.closest('.folder-scroll'), rootMargin: '0px 0px 80%' })
+    next.observe(target)
+    return () => { next.disconnect() }
+  }, [shown, more, load])
   const all = useRef<HTMLDivElement>(null)
   // Once they are back, none is ticked, and the button waits for the next one. The list has it then.
   const go = useTurnsOff<HTMLDivElement>(() => all.current?.querySelector<HTMLElement>('li input') ?? toOpen())
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
-  const said = useClock((now) => JSON.stringify((changes ?? []).slice(0, most).map(({ at }) => when(at, now, 'day'))))
+  const said = useClock((now) => JSON.stringify((changes ?? []).slice(0, shown).map(({ at }) => when(at, now, 'day'))))
   const days = useMemo(() => {
     const names = JSON.parse(said) as string[]
     const found: { day: string; its: OutsideChange[] }[] = []
-    for (const [i, change] of (changes ?? []).slice(0, most).entries()) {
+    for (const [i, change] of (changes ?? []).slice(0, shown).entries()) {
       const day = names[i] ?? ''
       const last = found.at(-1)
       if (last?.day === day) last.its.push(change)
       else found.push({ day, its: [change] })
     }
     return found
-  }, [changes, most, said])
+  }, [changes, shown, said])
   if (changes === undefined) return <p className="docs-waits" aria-busy="true">Loading changes…</p>
   if (changes.length === 0) {
     return (
@@ -68,12 +89,11 @@ export function WayBack({ changes, onPutBack, onLookAt, single, off }: WayBackPr
   const chosen = changes.filter(({ id }) => ticked.has(id))
   const count = chosen.length
   const removes = single && chosen[0]?.did === 'made'
-  const rest = changes.length - most
   return (
     <Scroller label={CHANGED} className="folder-scroll">
       <div ref={all} className="folder-column" data-narrow>
         <h2>{CHANGED}</h2>
-        <p className="way-back-intro">Nonlinear saved a copy before each change.</p>
+        <p className="way-back-intro">{total === 1 ? '1 change' : `${String(total)} changes`}. Nonlinear saved a copy before each change.</p>
         <div ref={list}>
           {days.map(({ day, its }) => (
             <section key={day} className="way-back-day" aria-label={day}>
@@ -111,15 +131,7 @@ export function WayBack({ changes, onPutBack, onLookAt, single, off }: WayBackPr
             </section>
           ))}
         </div>
-        {rest > 0 && (
-          <More
-            count={Math.min(rest, FIRST)}
-            onPress={() => {
-              setMost(most + FIRST)
-            }}
-            returnTo={() => all.current?.querySelectorAll<HTMLElement>('li input')[most]}
-          />
-        )}
+        {more && <div ref={end} role="status">Loading changes…</div>}
         <div ref={go} className="folder-go">
           <Button
             look="primary"
@@ -131,7 +143,10 @@ export function WayBack({ changes, onPutBack, onLookAt, single, off }: WayBackPr
             isDisabled={count === 0 && !isSending}
             onPress={() => {
               const its = chosen.map(({ id }) => id)
-              send('back', () => onPutBack(its), () => {
+              send('back', () => onPutBack(its).catch((why: unknown) => {
+                setUnsure(why instanceof Lost && (why.message === words.overUnsure || why.message === words.unsureOnce || why.message === words.brokeOff || why.message === words.cantBeRead))
+                throw why
+              }), () => {
                 setTicked(new Set())
                 toast({ text: removes ? 'File moved to Trash' : its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this restore from the list.', icon: 'undo' })
               })
@@ -141,7 +156,7 @@ export function WayBack({ changes, onPutBack, onLookAt, single, off }: WayBackPr
           </Button>
           <span>{removes ? 'Undoing creation moves this file to the Mac’s Trash.' : 'Restores appear here too, so you can undo them.'}</span>
         </div>
-        {problem !== undefined && <Refused what="Check the file before trying again.">{problem}</Refused>}
+        {problem !== undefined && <Refused what={unsure ? 'Check the file before trying again.' : 'No version was restored.'}>{problem}</Refused>}
       </div>
     </Scroller>
   )

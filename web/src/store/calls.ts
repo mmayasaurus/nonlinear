@@ -470,7 +470,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
 }
 
 /** What a call answers. */
-export type AnswerTo<O> = O extends { owner: infer Own }
+export type AnswerTo<O> = O extends { notes: { page_part: unknown } }
+  ? import('../wire/NotesPart.ts').NotesPart
+  : O extends { window: { docs_changes: { limit: number } } }
+    ? { total: number; lines: WindowAnswers['docs_changes'] }
+    : O extends { owner: infer Own }
   ? OwnerAnswers[Name<Own> & keyof OwnerAnswers]
   : O extends { window: infer Own }
     ? Own extends { chats: infer Chat }
@@ -858,6 +862,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'code_look', 'code_file', 'code_tree', 'open_tool',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'docs_changes',
 ])
 
 function nameOf(op: object | string): string {

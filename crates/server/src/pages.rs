@@ -83,7 +83,7 @@ pub(crate) fn frame(path: &str) -> Result<Response, Refusal> {
         let script = built("diagram.js").ok_or_else(nothing_there)?;
         let hash = STANDARD.encode(Sha256::digest(&script));
         let policy = format!(
-            "default-src 'none'; script-src 'sha256-{hash}'; base-uri 'none'; \
+            "default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; base-uri 'none'; \
              form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts"
         );
         let html = [

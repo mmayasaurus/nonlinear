@@ -2293,6 +2293,42 @@ fn a_folder_save_keeps_both_writers_and_only_restores_over_its_own_version() {
         fs::read_to_string(dir.path().join("other.TXT")).unwrap(),
         "\u{feff}latest draft\r\n"
     );
+    let copies = || {
+        dir.path()
+            .read_dir()
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().as_encoded_bytes().starts_with(b".nonlinear-"))
+            .map(|e| e.path())
+            .collect::<Vec<_>>()
+    };
+    let all = copies();
+    assert!(all.len() > 2);
+    b.clock.advance(3_599_999);
+    b.store.clear_docs_copies().unwrap();
+    assert_eq!(copies().len(), all.len());
+    // Even identical bytes under a recorded name don't make it ours.
+    let replaced = all
+        .iter()
+        .find(|p| p.metadata().unwrap().ino() != open.metadata().unwrap().ino())
+        .unwrap();
+    let moved = dir.path().join("mine.txt");
+    fs::rename(replaced, &moved).unwrap();
+    fs::copy(&moved, replaced).unwrap();
+    b.clock.advance(1);
+    let trash_file = DocsEdit::Trash {
+        path: "other.TXT".into(),
+        base: "\u{feff}latest draft\r\n".into(),
+    };
+    let bin = dir.path().join("trash.txt");
+    b.store
+        .write_docs_text(&owner_ctx(), id, 0, &trash_file, move |file| {
+            fs::rename(file, bin)
+        })
+        .unwrap();
+    assert_eq!(copies().len(), 2);
+    assert!(replaced.exists());
+    assert!(outside().contains("more"));
     let kept = b.store.docs_changes(&owner_ctx(), id, None).unwrap();
     assert_eq!(kept.last().map(|change| change.id), Some(save));
     trash(&b, TrashKind::DocsFolder, id);
@@ -2385,4 +2421,31 @@ fn a_folder_save_needs_its_copy_and_never_repeats_an_unconfirmed_swap() {
         b.store.docs_changes(&owner_ctx(), id, None).unwrap().len(),
         1
     );
+    let entries = dir.path().read_dir().unwrap().count();
+    fs::write(&file, "before").unwrap();
+    // Metadata refusal happens after staging. A failed Trash handoff must
+    // also put back the file and remove its empty staging directory.
+    fs::set_permissions(&file, Permissions::from_mode(0o4640)).unwrap();
+    // Some volumes discard these bits even when chmod succeeds.
+    if file.metadata().unwrap().mode() & 0o6000 != 0 {
+        assert!(
+            b.store
+                .write_docs_text(&owner_ctx(), id, 0, &edit, |_| unreachable!())
+                .is_err()
+        );
+    }
+    fs::set_permissions(&file, Permissions::from_mode(0o640)).unwrap();
+    let trash = DocsEdit::Trash {
+        path: "draft.md".into(),
+        base: "before".into(),
+    };
+    assert!(
+        b.store
+            .write_docs_text(&owner_ctx(), id, 0, &trash, |_| Err(
+                std::io::ErrorKind::PermissionDenied.into()
+            ))
+            .is_err()
+    );
+    assert_eq!(dir.path().read_dir().unwrap().count(), entries);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "before");
 }

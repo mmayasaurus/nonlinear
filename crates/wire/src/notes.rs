@@ -191,6 +191,21 @@ pub enum NotesOf {
     Issue(String),
     For(String),
     Page(i64),
+    PagePart {
+        page: i64,
+        before: Option<i64>,
+        limit: u32,
+        selected: Option<i64>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NotesPart {
+    pub total: usize,
+    pub needed: usize,
+    pub more: bool,
+    pub lines: Vec<NoteView>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

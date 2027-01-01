@@ -815,6 +815,13 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
     )
     .unwrap();
     assert!(s.notes(actor, NotesOf::Page(page)).is_err());
+    let part = NotesOf::PagePart {
+        page,
+        before: Some(id),
+        limit: 1,
+        selected: None,
+    };
+    assert!(s.notes_part(actor, part).is_err());
     assert!(s.notes(actor, NotesOf::All).unwrap().is_empty());
     assert!(s.canvas_news(actor, None, None).unwrap().note.is_none());
     assert!(

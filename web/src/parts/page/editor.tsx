@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { markdownSourceKey } from '@milkdown/kit/core'
 import { NodeSelection, TextSelection } from '@milkdown/kit/prose/state'
+import { isKeyFor } from '../../keys.ts'
+import { isComposing } from '../composing.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, statusKinds, StatusMark } from '../../icons/marks.tsx'
 import '../after-drag.ts'
@@ -182,26 +184,24 @@ export default function PageEditor(props: PageEditorProps) {
     if (!asking) showMore(false)
     redraw()
   })
+  const leaveNote = () => {
+    if (!props.onNote || !page) return false
+    const { state } = page.view
+    const { selection } = state
+    if (!(selection instanceof TextSelection) || selection.empty) return false
+    const quote = state.doc.textBetween(selection.from, selection.to, '\n').trim()
+    if (!quote) return false
+    const source = markdownSourceKey.getState(state)?.current
+    const ranges = source?.source === text && source.doc.childCount === state.doc.childCount ? source.blocks : undefined
+    const first = ranges?.[selection.$from.index(0)]
+    const last = ranges?.[selection.$to.index(0)]
+    props.onNote(quote, first && last ? { from: first.from, to: last.to } : undefined)
+    return true
+  }
   const onKey = useEffectEvent((event: KeyboardEvent): boolean => {
     // The enclosing form sends the draft with ⌘Enter, even in a checklist.
     if (field && event.metaKey && event.key === 'Enter') return true
     if (event.metaKey || event.ctrlKey || event.altKey) return false
-    if (event.key.toLowerCase() === 'n' && !event.isComposing && props.onNote && page) {
-      const { state } = page.view
-      const { selection } = state
-      if (selection instanceof TextSelection && !selection.empty) {
-        const quote = state.doc.textBetween(selection.from, selection.to, '\n').trim()
-        if (!quote) return false
-        const source = markdownSourceKey.getState(state)?.current
-        const blocks = source?.source === text && source.doc.childCount === state.doc.childCount ? source.blocks : undefined
-        const first = blocks?.[selection.$from.index(0)]
-        const last = blocks?.[selection.$to.index(0)]
-        props.onNote(quote, first && last ? { from: first.from, to: last.to } : undefined)
-        event.preventDefault()
-        event.stopPropagation()
-        return true
-      }
-    }
     if (event.key === 'Escape' && (withBar || picture)) {
       // Only the bar goes, and not the page.
       shutBar(true)
@@ -330,14 +330,14 @@ export default function PageEditor(props: PageEditorProps) {
   const isOurs = (one: EventTarget | null) => one instanceof Element && box?.contains(one) === true && one.closest('.markdown-slot') === null
   const onFocus = ({ target, relatedTarget }: FocusEvent) => {
     if (!isOurs(target)) return
-    if (!isOurs(relatedTarget)) props.onCome()
+    if (!isOurs(relatedTarget)) props.onCome(relatedTarget)
     redraw()
   }
   const onBlur = ({ target, relatedTarget }: FocusEvent) => {
     if (!isOurs(target) || isOurs(relatedTarget)) return
     askIssue(undefined)
     // A menu of ours has the focus now, and it is for what is chosen in the text.
-    if (!isTurning && !isAtGrip && !changing) props.onLeave()
+    if (!isTurning && !isAtGrip && !changing) props.onLeave(relatedTarget)
     redraw()
   }
   const onPointerMove = ({ clientY, pointerType, buttons, target }: PointerEvent) => {
@@ -381,6 +381,14 @@ export default function PageEditor(props: PageEditorProps) {
         ref={setBox}
         hidden={!page}
         className="page-editor"
+        data-menu={isTurning || isAtGrip || undefined}
+        onKeyDownCapture={(event) => {
+          if (event.target !== page?.view.dom || isComposing(event) || !isKeyFor('page-note', event)) return
+          if (leaveNote()) {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+        }}
         onFocus={onFocus}
         onBlur={onBlur}
         onPointerMove={onPointerMove}
@@ -444,7 +452,7 @@ export default function PageEditor(props: PageEditorProps) {
           </div>
         )}
         {page && box && inTable && <TableGrips page={page} cell={inTable} box={box} onBusy={setAtGrip} onDone={() => { page.view.focus() }} />}
-        {withBar && <FormatBar page={page} at={aboveOf(page, box)} onTurning={setTurning} onDone={back} />}
+        {withBar && <FormatBar page={page} at={aboveOf(page, box, props.onNote ? 424 : 372)} onTurning={setTurning} onDone={back} {...(props.onNote && { onNote: leaveNote })} />}
         {picture && page && (
           <PictureBar
             // Another size is the same picture.
@@ -482,7 +490,7 @@ export default function PageEditor(props: PageEditorProps) {
         {icons.map((one) => <span key={one} data-icon={one}><Icon name={one} size={one === 'check' || one === 'chevron' ? 14 : 18} /></span>)}
         {statusKinds.map((kind) => <span key={kind} data-icon={`status-${kind}`}><StatusMark kind={kind} size={16} silent /></span>)}
       </div>
-      {page && blocks.map(({ key, diagram, dom, text: lines, onText: set }) => createPortal(diagram ? <Diagram text={lines} onText={set} /> : Issues ? <Issues text={lines} onText={set} /> : <pre><code>{lines}</code></pre>, dom, key))}
+      {page && blocks.map(({ key, diagram, dom, text: lines, onText: set }) => createPortal(diagram && !short ? <Diagram text={lines} onText={set} /> : !diagram && Issues ? <Issues text={lines} onText={set} /> : <pre><code>{lines}</code></pre>, dom, key))}
       {page && files?.going?.map((key) => <Hosted key={key} name={key} hosts={waiting}>{files.show?.(key)}</Hosted>)}
       {page && slots.map(({ key, show }) => <Hosted key={key} name={key} hosts={hosts}>{show}</Hosted>)}
     </>
@@ -553,11 +561,10 @@ function belowOf({ view }: OpenedPage, from: number, box: HTMLElement | null) {
   const around = box?.getBoundingClientRect()
   return { left: Math.max(0, Math.min(left - (around?.left ?? 0), (around?.width ?? MENU) - MENU)), top: bottom - (around?.top ?? 0) + 6 }
 }
-const BAR = 372
-function aboveOf({ view }: OpenedPage, box: HTMLElement | null) {
+function aboveOf({ view }: OpenedPage, box: HTMLElement | null, width = 372) {
   const { from, to } = view.state.selection
   const [start, end] = [view.coordsAtPos(from), view.coordsAtPos(to)]
   const around = box?.getBoundingClientRect()
   const left = Math.min(start.left, end.left) - (around?.left ?? 0)
-  return { left: Math.max(0, Math.min(left, (around?.width ?? BAR) - BAR)), top: start.top - (around?.top ?? 0) - 50 }
+  return { left: Math.max(0, Math.min(left, (around?.width ?? width) - width)), top: start.top - (around?.top ?? 0) - 50 }
 }

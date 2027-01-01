@@ -4,13 +4,13 @@ import { isComposing } from './parts/composing.ts'
 
 /** A key counts in one of these. `go` is what comes after G. `board`: only where the issues of a team
     or a project stand, and not in "My issues". The guide lists the keys of a screen by these. */
-type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat'
+type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat' | 'docs'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
     `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
     page of the chats. `dialog`: a dialog, a menu or anything else is open over the page. `page`:
     anywhere else. */
-export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
+export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'docs' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -21,6 +21,7 @@ export const areas: Record<Where, readonly Area[]> = {
   triage: ['anywhere', 'triage'],
   chat: ['anywhere', 'chat'],
   dialog: [],
+  docs: ['anywhere', 'docs'],
 }
 
 interface Binding<Id extends string> {
@@ -152,6 +153,14 @@ const all = [
           { id: 'put-away', area: 'triage', keys: ['H'] },
         ],
       },
+    ],
+  },
+  {
+    title: 'On a Docs page',
+    side: 'right',
+    lines: [
+      { words: 'Leave a note on selected text', does: [{ id: 'page-note', area: 'docs', keys: ['⌥⌘M'], typing: true }] },
+      { words: 'Leave a note on a read-only page', does: [{ id: 'read-note', area: 'docs', keys: ['N'] }] },
     ],
   },
 ] as const satisfies readonly Group<string>[]
@@ -361,6 +370,7 @@ function hasOpenSuggestions(target: unknown): boolean {
     caret. ⇧Enter and ⌥Enter always begin a new line. */
 export function sendsHere(event: SendKeyEvent, sendWith: SendKey): boolean {
   if (event.key !== 'Enter') return false
+  if (typeof Element !== 'undefined' && event.target instanceof Element && event.target.closest('.page-format, .page-diagram')) return false
   if (event.defaultPrevented === true || event.isDefaultPrevented?.() === true) return false
   if (isComposing(event)) return false
   if (event.shiftKey === true || event.altKey === true || event.ctrlKey === true) return false

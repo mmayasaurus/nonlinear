@@ -2,7 +2,7 @@
 //! issue's attachments are names for such files, with their versions.
 
 mod text;
-pub(crate) use text::edited_text;
+pub(crate) use text::folder_text;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};

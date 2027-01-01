@@ -965,14 +965,15 @@ pub(crate) async fn answer(
                 crate::docs_folders::edit_file(&app, &ctx, id, revision, edit, desk)
             }).await?
         }
-        WindowOp::DocsChanges { id, change } => {
+        WindowOp::DocsChanges { id, change, before, limit } => {
             // A preview may also ask the disk for a late edit through an old handle.
             blocking(move || {
                 app.in_place()?;
                 if app.is_only_looked_at() || app.is_practice() {
                     return Err(crate::docs_folders::missing());
                 }
-                Ok(json!(app.store.docs_changes(&ctx, id, change)?))
+                let (total, lines) = app.store.docs_changes_part(&ctx, id, change, before, limit)?;
+                Ok(if limit.is_some() { json!({ "total": total, "lines": lines }) } else { json!(lines) })
             })
             .await?
         }

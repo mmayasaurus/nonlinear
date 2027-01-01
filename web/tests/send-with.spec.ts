@@ -85,6 +85,20 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.keyboard.press('Meta+Enter')
   await expect.poll(async () => (await nonlinear.call({ comments: { id: first } })).map(({ body }) => body)).toContain('Sent with command')
 
+  // Enter in the link field applies the link. The draft still belongs to the editor.
+  await commentField(other).fill('Reference')
+  await other.locator('.issue-say').getByRole('button', { name: 'Format text' }).click()
+  const editor = other.locator('.issue-say .page-write')
+  await expect(editor).toBeFocused()
+  await editor.press('Shift+Home')
+  await other.getByRole('toolbar', { name: 'Format' }).getByRole('button', { name: 'Link' }).click()
+  const address = field(other, 'Web address')
+  await address.fill('example.com')
+  await address.press('Enter')
+  await expect(editor.locator('a')).toHaveText('Reference')
+  await editor.press('Enter')
+  await expect.poll(async () => (await nonlinear.call({ comments: { id: first } })).some(({ body }) => body.includes('[Reference]('))).toBe(true)
+
   // Answering an agent's question sends on Enter.
   const answer = field(other, 'Your answer')
   await answer.fill('Deep indigo')

@@ -1231,6 +1231,9 @@ impl Asked<'_> {
             }
             Op::CanvasLook(canvas) => value(store.canvas_look(ctx.actor, canvas)),
             Op::Notes(of) => {
+                if matches!(of, NotesOf::PagePart { .. }) {
+                    return value(store.notes_part(ctx.actor, of));
+                }
                 // The window only counts all of them. It asks for those of an issue to show them.
                 let counts = self.caller == Caller::Window && matches!(of, NotesOf::All);
                 let mut notes = store.notes(ctx.actor, of)?;

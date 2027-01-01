@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { toEndOfText } from './keys.ts'
 import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // A page that is written where it is read, on a real server, with an agent as the second writer.
@@ -227,11 +228,23 @@ test('a note follows a passage after new lines arrive without changing the page'
   const text = 'Above.\n\nA passage to keep.\n'
   const page = await make(nonlinear, text)
   const window = await openWindow({ path: '/docs?doc=' + String(page) })
-  await field(window).getByText('A passage to keep.').click()
-  await window.keyboard.press('End')
-  await window.keyboard.press('Shift+Home')
-  await window.keyboard.press('n')
-  await window.getByRole('textbox', { name: /Note on line 3/ }).fill('Who checks this?')
+  const paragraph = field(window).getByText('A passage to keep.')
+  await paragraph.click()
+  await window.keyboard.press(toEndOfText)
+  await window.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+ArrowUp' : 'Control+Shift+Home')
+  const bar = window.getByRole('toolbar', { name: 'Format' })
+  await expect(bar).toBeVisible()
+  await window.keyboard.press('Alt+Meta+m')
+  const both = window.getByRole('textbox', { name: /Note on lines 1 to 3/ })
+  await expect(both).toBeVisible()
+  await expect(both).toBeFocused()
+  await paragraph.click()
+  await paragraph.selectText()
+  await bar.getByRole('button', { name: 'Note' }).click()
+  const fieldForNote = window.getByRole('textbox', { name: /Note on line 3/ })
+  await expect(fieldForNote).toBeVisible()
+  await expect(fieldForNote).toBeFocused()
+  await fieldForNote.fill('Who checks this?')
   await window.getByRole('button', { name: 'Add note' }).click()
   const item = window.getByRole('list', { name: 'Notes' })
   await expect(item).toContainText('Who checks this?')
@@ -247,4 +260,9 @@ test('a note follows a passage after new lines arrive without changing the page'
   await window.getByRole('option', { name: /agent-a left a note/ }).click()
   await window.getByRole('link', { name: 'Open note' }).click()
   await expect(window.getByRole('list', { name: 'Discussion' })).toContainText('I checked it.')
+  await paragraph.click()
+  await paragraph.selectText()
+  await expect(bar).toBeVisible()
+  await window.keyboard.type('new words')
+  await expect(field(window).getByText('new words', { exact: true })).toBeVisible()
 })

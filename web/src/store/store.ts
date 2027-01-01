@@ -1793,6 +1793,26 @@ export class Store {
     this.#setDraft(key, draft)
   }
 
+  /** More was typed while saving a version. Ask the server to check
+      both drafts before it clears the old one, even after a lost reply. */
+  readonly continueDraft = (about: string, name: string, next: string, sent: string) => {
+    const prefix = `${DRAFT}${this.#calledNow(about)}.`
+    const key = prefix + name
+    const to = prefix + next
+    const draft = this.#draftNow(key)
+    if (!draft || draft.text === sent || key === to) {
+      this.putAway(about, name, sent)
+      return true
+    }
+    if (this.#draftNow(to)) return false
+    this.#saveDraft(key)
+    this.#keepDraft(about, next, { from: sent, text: draft.text }, true)
+    this.call({ window: { set_draft: { key, there: draft.text, value: null, copied_to: [to, draft.text] } } }).catch(() => {
+      // Another window’s edit stays. The store shows other refusals.
+    })
+    return true
+  }
+
   /** Blur, unmount and window close all flush the same edit. A second write must
       wait until the first has advanced the draft's starting text. */
   readonly savePage = (page: number, shown?: (sent: string, result: { at: number; text: string } | undefined) => void, refused?: (sent: string, why: string) => void) => {

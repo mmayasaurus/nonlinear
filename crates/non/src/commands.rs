@@ -717,11 +717,16 @@ impl Ready {
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
             Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
-            Command::Notes { canvas, issue, page } => {
+            Command::Notes { canvas, issue, page, before, limit } => {
                 let of = match (canvas, issue, page) {
                     (Some(canvas), _, _) => NotesOf::Canvas(*canvas),
                     (_, Some(issue), _) => NotesOf::Issue(issue.clone()),
-                    (_, _, Some(page)) => NotesOf::Page(*page),
+                    (_, _, Some(page)) => NotesOf::PagePart {
+                        page: *page,
+                        before: *before,
+                        limit: limit.unwrap_or(100),
+                        selected: None,
+                    },
                     _ => NotesOf::All,
                 };
                 self.threads(command, of)

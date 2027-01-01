@@ -903,6 +903,17 @@
     }
   }
 
+  .page-notes .note-list,
+  .page-note-drafts {
+    max-height: 40vh;
+    overflow: auto;
+  }
+
+  .page-note-drafts {
+    display: grid;
+    justify-items: start;
+  }
+
   .page-note-actions {
     display: flex;
     flex-wrap: wrap;

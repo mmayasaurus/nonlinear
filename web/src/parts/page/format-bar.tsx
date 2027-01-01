@@ -17,7 +17,7 @@ const looks: readonly { look: Look; words: string; keys: string; sign: ReactNode
 ]
 
 /** The bar over chosen words. Tab leads to it from the text, and Esc back. */
-export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; at: { left: number; top: number }; onTurning: (isOpen: boolean) => void; onDone: () => void }) {
+export function FormatBar({ page, at, onTurning, onDone, onNote }: { onNote?: () => void; page: OpenedPage; at: { left: number; top: number }; onTurning: (isOpen: boolean) => void; onDone: () => void }) {
   const { state } = page.view
   const [address, setAddress] = useState<string>()
   const run = (command: Command) => {
@@ -78,6 +78,7 @@ export function FormatBar({ page, at, onTurning, onDone }: { page: OpenedPage; a
         <Button look="quiet" size="small" again label="Highlight" onPress={() => { run(toggleHighlight) }}><mark className="page-marked">A</mark></Button>
         <span className="page-format-rule" />
         <Button look="quiet" size="small" icon="link" aria-pressed={had !== undefined} onPress={() => { setAddress(had ?? '') }}>Link</Button>
+        {onNote && <Button look="quiet" size="small" onPress={onNote}>Note</Button>}
       </Toolbar>
     </div>
   )

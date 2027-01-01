@@ -508,12 +508,26 @@ impl Store {
     /// The lines of a note on code are those of the day it was written. Only whoever may read the disk
     /// can say where they are now.
     pub fn notes(&self, actor: Actor, of: NotesOf) -> Result<Vec<NoteView>, CoreError> {
+        Ok(self.notes_part(actor, of)?.lines)
+    }
+
+    pub fn notes_part(
+        &self,
+        actor: Actor,
+        of: NotesOf,
+    ) -> Result<nonlinear_wire::NotesPart, CoreError> {
         self.read(|conn| {
             let mut canvas = None;
             let mut page = None;
             let mut issue = None;
             let mut who = None;
+            let mut part = None;
             match of {
+                NotesOf::PagePart { page: id, before, limit, selected } => {
+                    crate::pages::for_note(conn, actor, id)?;
+                    page = Some(id);
+                    part = Some((before, limit, selected));
+                }
                 NotesOf::All => (),
                 NotesOf::Page(id) => {
                     crate::pages::for_note(conn, actor, id)?;
@@ -532,6 +546,7 @@ impl Store {
                 AND (?4 IS NULL OR (pin_kind='page' AND pin_ref=?4)) ORDER BY id",
             )?;
             let mut rows = stmt.query(params![canvas, issue, who, page])?;
+            let mut texts = std::collections::HashMap::new();
             let mut result = Vec::new();
             while let Some(r) = rows.next()? {
                 let id = r.get(0)?;
@@ -545,13 +560,17 @@ impl Store {
                 let mut now = None;
                 let (found, to_fill, part_by) = match &mut pin {
                     PinnedTo::Page { page, from, to, quote, seen, .. } => {
-                        let text = crate::pages::note_text(conn, *page, None)?;
-                        let (at, found) = code::find_lines(quote, seen.as_ref(), &text, *from);
+                        use std::collections::hash_map::Entry;
+                        let text = match texts.entry(*page) {
+                            Entry::Occupied(known) => known.into_mut(),
+                            Entry::Vacant(new) => new.insert(crate::pages::note_text(conn, *page, None)?),
+                        };
+                        let (at, found) = code::find_lines(quote, seen.as_ref(), text, *from);
                         if let Some((first, last)) = at {
                             *from = first;
                             *to = last;
                             if found == nonlinear_wire::Found::Guess {
-                                now = code::quote(&text, first, last).ok();
+                                now = code::quote(text, first, last).ok();
                             }
                         }
                         (found, vec![], None)
@@ -617,7 +636,27 @@ impl Store {
                 }
                 result.push(note);
             }
-            Ok(result)
+            let total = result.len();
+            let mut needed = 0;
+            let mut more = false;
+            if let Some((before, limit, selected)) = part {
+                // A moved passage can need review even when the note itself
+                // didn't change. Rank after locating it in today's page.
+                let needs = |n: &NoteView| Some(n.id) == selected || (n.state != NoteState::Settled
+                    && (n.state == NoteState::Did || n.found != nonlinear_wire::Found::Sure
+                        || n.for_who.as_deref() == Some("owner")
+                        || n.replies.last().is_some_and(|r| r.author != "owner")));
+                result.sort_by_key(|n| (!needs(n), Some(n.id) != selected, n.state == NoteState::Settled,
+                    std::cmp::Reverse(n.replies.last().map_or(n.at, |r| r.at)), std::cmp::Reverse(n.id)));
+                needed = result.partition_point(needs);
+                if let Some(id) = before {
+                    let start = result.iter().position(|n| n.id == id).map_or(total, |i| i + 1);
+                    result.drain(..start);
+                }
+                more = result.len() > limit as usize;
+                result.truncate(limit as usize);
+            }
+            Ok(nonlinear_wire::NotesPart { total, needed, more, lines: result })
         })
     }
 

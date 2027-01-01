@@ -140,7 +140,7 @@ export interface Passage {
 }
 
 export interface OpenPage {
-  notes?: { version: number; panel: ComponentType<{ page: PageView; at: Passage | null; close: () => void }> }
+  notes?: { version: number; panel: ComponentType<{ page: PageView; readOnly: boolean; at: Passage | null; close: () => void }> }
   /** A title can point to a page that has since been renamed. */
   linked?: ((name: string) => string | undefined) | undefined
   pageFiles?: FilesHere | undefined

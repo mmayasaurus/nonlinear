@@ -208,6 +208,9 @@ pub async fn serve_until(
         task::spawn_blocking(move || {
             if !app.is_practice() {
                 inside::take_away_what_was_left(&app);
+                if !app.is_only_looked_at() {
+                    let _ = app.store.clear_docs_copies();
+                }
             }
             app.clear_copies(When::Start);
         })

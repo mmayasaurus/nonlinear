@@ -12,9 +12,9 @@ export interface Writes {
   /** The selected words and their range in the saved Markdown, if known. */
   onNote?: (quote: string, block?: { from: number; to: number }) => void
   /** Somebody begins to write. */
-  onCome: () => void
+  onCome: (from?: Element | null) => void
   /** The text was left: what was typed can be saved. */
-  onLeave: () => void
+  onLeave: (to?: Element | null) => void
   /** What others wrote at the cursor waits. This is what the text is meanwhile, and what somebody
       writes next goes on from it. `undefined`: nothing waits, and the editor has the `text`. */
   onHold: (text: string | undefined) => void

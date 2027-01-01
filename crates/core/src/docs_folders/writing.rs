@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 
 use nonlinear_wire::{DocsAction, DocsChange, DocsEdit, DocsRecovery, DocsVersion, name_key};
 use rusqlite::{OptionalExtension, params};
-use rustix::fs::{self, Mode, OFlags, RenameFlags};
+use rustix::fs::{self, AtFlags, Mode, OFlags, RenameFlags};
 use serde_json::{Value, json};
 
 use super::{DocsFolder, inside};
 use crate::{
-    Actor, CoreError, Ctx, Store, ask_disk, code::holds_passwords, files::edited_text, home,
+    Actor, CoreError, Ctx, Store, ask_disk, code::holds_passwords, files::folder_text, home,
 };
 
 fn changed() -> CoreError {
@@ -62,8 +62,26 @@ impl Store {
         id: i64,
         change: Option<i64>,
     ) -> Result<Vec<DocsChange>, CoreError> {
+        Ok(self.docs_changes_part(ctx, id, change, None, None)?.1)
+    }
+
+    pub fn docs_changes_part(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        change: Option<i64>,
+        before: Option<i64>,
+        limit: Option<u32>,
+    ) -> Result<(i64, Vec<DocsChange>), CoreError> {
         let folder = self.owners_folder(ctx, id)?;
-        let mut found = self.read(|c| {
+        let (total, mut found) = self.read(|c| {
+            let total = c.query_row(
+                "SELECT count(*) FROM docs_changes d JOIN docs_folders f ON f.id=d.folder_id
+                 WHERE d.folder_id=?1 AND f.revision=?2 AND f.trashed_at IS NULL
+                   AND (f.hidden OR (d.path NOT LIKE '.%' AND d.path NOT LIKE '%/.%'))",
+                params![id, folder.revision],
+                |r| r.get(0),
+            )?;
             let mut query = c.prepare(
                 "SELECT d.id,d.path,e.at,d.restored,d.confirmed,
                     CASE WHEN d.id=?2 THEN d.original END,
@@ -71,9 +89,10 @@ impl Store {
                 FROM docs_changes d JOIN events e ON e.id=d.id
                 JOIN docs_folders f ON f.id=d.folder_id AND f.trashed_at IS NULL
                 WHERE d.folder_id=?1 AND (?2 IS NULL OR d.id=?2) AND f.revision=?3
-                AND (f.hidden OR (d.path NOT LIKE '.%' AND d.path NOT LIKE '%/.%')) ORDER BY d.id DESC",
+                AND (f.hidden OR (d.path NOT LIKE '.%' AND d.path NOT LIKE '%/.%'))
+                AND (?4 IS NULL OR d.id<?4) ORDER BY d.id DESC LIMIT coalesce(?5,-1)",
             )?;
-            let mut rows = query.query(params![id, change, folder.revision])?;
+            let mut rows = query.query(params![id, change, folder.revision, before, limit])?;
             let mut found = Vec::new();
             while let Some(r) = rows.next()? {
                 found.push(DocsChange {
@@ -89,7 +108,7 @@ impl Store {
                     outside: None,
                 });
             }
-            Ok(found)
+            Ok((total, found))
         })?;
         if let [one] = found.as_mut_slice()
             && one.action == DocsAction::Edit
@@ -97,7 +116,7 @@ impl Store {
         {
             one.outside = self.old_writer(&folder, one.id, &one.path, before)?;
         }
-        Ok(found)
+        Ok((total, found))
     }
 
     /// A program can keep writing to the displaced file through its old
@@ -133,26 +152,11 @@ impl Store {
         let Some((aside, source)) = saved else {
             return Ok(None);
         };
-        let source: Identity = serde_json::from_str(&source)?;
-        if !aside.starts_with(".nonlinear-") || aside.contains('/') {
+        let Some(copy) = Displaced::saved(path, aside, &source) else {
             return Ok(None);
-        }
-        let (parent, _) = split(path);
-        let at = if parent.is_empty() {
-            aside
-        } else {
-            format!("{parent}/{aside}")
         };
         let place = folder.clone();
-        let read = ask_disk(Path::new(&folder.path), move || -> io::Result<String> {
-            let root = place.open()?;
-            let file = root.file(&at)?;
-            same(number(&file)? == source)?;
-            let then = file.metadata()?.modified()?;
-            let text = read_text(&file)?;
-            same(file.metadata()?.modified()? == then && number(&root.file(&at)?)? == source)?;
-            Ok(text)
-        });
+        let read = ask_disk(Path::new(&folder.path), move || copy.look(&place, None));
         let Some(Ok(text)) = read else {
             return Ok(None);
         };
@@ -160,6 +164,89 @@ impl Store {
             return Ok(None);
         }
         Ok(Some(text))
+    }
+
+    /// Run with startup housekeeping, never when looking inside a backup.
+    pub fn clear_docs_copies(&self) -> Result<(), CoreError> {
+        for folder in self.docs_folders(&Ctx {
+            actor: Actor::Owner,
+            session: None,
+            request_id: None,
+        })? {
+            self.clear_displaced(&folder)?;
+        }
+        Ok(())
+    }
+
+    fn clear_displaced(&self, folder: &DocsFolder) -> Result<(), CoreError> {
+        if !folder.write {
+            return Ok(());
+        }
+        // Count from confirmation, not from when the recovery copy was made.
+        // Read no file bodies under the database lock or for missing copies.
+        let until = self.now().saturating_sub(3_600_000);
+        let copies = self.read(|c| {
+            let mut q = c.prepare(
+                "SELECT d.id,d.path,e.after->>'aside',e.after->'source'
+                 FROM docs_changes d JOIN events e ON e.id=d.id
+                 WHERE d.folder_id=?1 AND d.device=?2 AND d.inode=?3 AND d.confirmed
+                   AND e.kind='docs_folder.kept' AND e.after->>'action'='edit'
+                   AND e.after->>'aside' IS NOT NULL AND e.at<=?4
+                   AND (SELECT w.at FROM events w WHERE w.id>d.id AND w.kind='docs_folder.written'
+                         AND w.after->>'change'=d.id ORDER BY w.id LIMIT 1)<=?4",
+            )?;
+            let mut rows = q.query(params![
+                folder.id,
+                folder.identity.0 as i64,
+                folder.identity.1 as i64,
+                until
+            ])?;
+            let mut copies = Vec::new();
+            while let Some(r) = rows.next()? {
+                let path: String = r.get(1)?;
+                if validate(folder, &path).is_ok()
+                    && let Some(copy) = Displaced::saved(&path, r.get(2)?, &r.get::<_, String>(3)?)
+                {
+                    copies.push((r.get::<_, i64>(0)?, copy));
+                }
+            }
+            Ok(copies)
+        })?;
+        if copies.is_empty() {
+            return Ok(());
+        }
+        let place = folder.clone();
+        let present = ask_disk(Path::new(&folder.path), move || {
+            let root = place.open().ok()?;
+            Some(
+                copies
+                    .into_iter()
+                    .filter(|(_, copy)| {
+                        root.file(&copy.path).and_then(|f| number(&f)).ok() == Some(copy.source)
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .flatten();
+        for (id, copy) in present.into_iter().flatten() {
+            let before = self.read(|c| {
+                Ok(c.query_row(
+                    "SELECT d.original FROM docs_changes d JOIN docs_folders f ON f.id=d.folder_id
+                     WHERE d.id=?1 AND f.id=?2 AND f.revision=?3 AND f.trashed_at IS NULL AND f.write_allowed",
+                    params![id, folder.id, folder.revision], |r| r.get::<_, String>(0),
+                ).optional()?)
+            })?;
+            let Some(before) = before else { continue };
+            let place = folder.clone();
+            if ask_disk(Path::new(&folder.path), move || {
+                copy.look(&place, Some(&before))
+            })
+            .is_none()
+            {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Only a fresh owner preview can offer to put lines back. Never send
@@ -207,7 +294,7 @@ impl Store {
         } else {
             return Ok(None);
         };
-        let draft = edited_text(
+        let draft = folder_text(
             path,
             &before,
             current,
@@ -355,6 +442,9 @@ impl Store {
             .ok_or_else(changed)?
             .map_err(|err| match err.kind() {
                 io::ErrorKind::AlreadyExists => taken(),
+                io::ErrorKind::InvalidData => CoreError::Invalid(
+                    "This file isn’t plain UTF-8 text. Edit it in another app.".into(),
+                ),
                 _ => CoreError::Invalid(
                     "The file or folder couldn’t be opened. Check it in Finder and try again."
                         .into(),
@@ -371,16 +461,16 @@ impl Store {
                         "The file or its permissions changed. Read it again with non folder before editing.".into(),
                     ));
                 }
-                edited_text(
+                folder_text(
                     path,
                     &original,
                     &original,
                     text.strip_prefix('\u{feff}').unwrap_or(text),
                 )?
             }
-            (DocsEdit::Text { base, text, .. }, _) => edited_text(path, base, &original, text)?,
+            (DocsEdit::Text { base, text, .. }, _) => folder_text(path, base, &original, text)?,
             (DocsEdit::Create { .. }, _) => String::new(),
-            (DocsEdit::Recreate { base, text, .. }, _) => edited_text(path, base, base, text)?,
+            (DocsEdit::Recreate { base, text, .. }, _) => folder_text(path, base, base, text)?,
             (DocsEdit::Trash { base, .. }, _) if *base == original => String::new(),
             (DocsEdit::Rename { base, .. }, _) if *base == original => original.clone(),
             (
@@ -476,16 +566,18 @@ impl Store {
             staged,
             started: Instant::now(),
         };
-        let root = folder.path.clone();
-        let identity = ask_disk(Path::new(&root), move || change.apply(&folder, to_trash))
-            .ok_or_else(uncertain)?
-            .map_err(|err| {
-                if err.kind() == io::ErrorKind::AlreadyExists {
-                    taken()
-                } else {
-                    uncertain()
-                }
-            })?;
+        let place = folder.clone();
+        let identity = ask_disk(Path::new(&folder.path), move || {
+            change.apply(&place, to_trash)
+        })
+        .ok_or_else(uncertain)?
+        .map_err(|err| {
+            if err.kind() == io::ErrorKind::AlreadyExists {
+                taken()
+            } else {
+                uncertain()
+            }
+        })?;
         // The original request already has a reply. Confirmation is its own event.
         let finish = Ctx {
             request_id: None,
@@ -506,7 +598,62 @@ impl Store {
                 json!({"docs_folder":id,"change":number,"identity":identity}),
             )?;
             Ok(number)
+        })?;
+        // A slow or absent disk must not turn a confirmed save into a failure.
+        let _ = self.clear_displaced(&folder);
+        Ok(number)
+    }
+}
+
+struct Displaced {
+    path: String,
+    source: Identity,
+}
+
+impl Displaced {
+    fn saved(path: &str, aside: String, source: &str) -> Option<Self> {
+        let suffix = aside.strip_prefix(".nonlinear-")?;
+        if suffix.len() != 43
+            || !suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return None;
+        }
+        let (parent, _) = split(path);
+        Some(Self {
+            path: if parent.is_empty() {
+                aside
+            } else {
+                format!("{parent}/{aside}")
+            },
+            source: serde_json::from_str(source).ok()?,
         })
+    }
+
+    fn look(&self, folder: &DocsFolder, clear_if: Option<&str>) -> io::Result<String> {
+        let root = folder.open()?;
+        let (parent, name) = split(&self.path);
+        let dir = root.directory(parent)?;
+        let file = root.file(&self.path)?;
+        same(number(&file)? == self.source)?;
+        if clear_if.is_some() {
+            file.try_lock().map_err(io::Error::from)?;
+        }
+        let then = file.metadata()?.modified()?;
+        let text = read_text(&file)?;
+        same(
+            file.metadata()?.modified()? == then && number(&root.file(&self.path)?)? == self.source,
+        )?;
+        if clear_if == Some(&text) {
+            same(
+                number(&dir)? == number(&root.directory(parent)?)?
+                    && sibling(&dir, name)? == self.source
+                    && file.metadata()?.modified()? == then,
+            )?;
+            fs::unlinkat(&dir, name, AtFlags::empty())?;
+        }
+        Ok(text)
     }
 }
 
@@ -547,6 +694,18 @@ fn metadata(from: &File, to: &File) -> io::Result<()> {
     let mut names = vec![0; fs::flistxattr_query(from)?];
     let len = fs::flistxattr(from, names.as_mut_slice())?;
     for name in names[..len].split(|b| *b == 0).filter(|s| !s.is_empty()) {
+        // Managed by the kernel. Copying compression metadata onto the
+        // replacement could also make its uncompressed bytes unreadable.
+        #[cfg(target_os = "macos")]
+        if matches!(
+            name,
+            b"com.apple.macl"
+                | b"com.apple.provenance"
+                | b"com.apple.decmpfs"
+                | b"com.apple.rootless"
+        ) {
+            continue;
+        }
         let mut bytes = vec![0; fs::fgetxattr_query(from, name)?];
         let len = fs::fgetxattr(from, name, bytes.as_mut_slice())?;
         fs::fsetxattr(to, name, &bytes[..len], fs::XattrFlags::empty())?;
@@ -554,7 +713,13 @@ fn metadata(from: &File, to: &File) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::FileTimesExt;
-        to.set_times(std::fs::FileTimes::new().set_created(info.created()?))?;
+        if let Err(err) = info
+            .created()
+            .and_then(|time| to.set_times(std::fs::FileTimes::new().set_created(time)))
+            && err.kind() != io::ErrorKind::Unsupported
+        {
+            return Err(err);
+        }
     }
     to.set_permissions(info.permissions())
 }
@@ -677,6 +842,45 @@ fn sibling(dir: &File, name: &str) -> io::Result<Identity> {
     Ok(home::number(&info))
 }
 
+/// Only unlink the entry we made, even on an early return. A nonempty
+/// Trash directory may contain the only copy of the original.
+struct Staged<'a> {
+    dir: &'a File,
+    name: &'a str,
+    entry: Option<StagedEntry<'a>>,
+}
+
+enum StagedEntry<'a> {
+    Directory(Identity),
+    File(&'a File),
+}
+
+fn named(dir: &File, name: &str) -> io::Result<Identity> {
+    let info = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    #[cfg(target_os = "macos")]
+    let device = info.st_dev as u64;
+    #[cfg(not(target_os = "macos"))]
+    let device = info.st_dev;
+    Ok((device, info.st_ino))
+}
+
+impl Drop for Staged<'_> {
+    fn drop(&mut self) {
+        let (id, flags) = match self.entry {
+            Some(StagedEntry::Directory(id)) => (id, AtFlags::REMOVEDIR),
+            Some(StagedEntry::File(file)) => {
+                // An empty file can get a new number when its first bytes arrive.
+                let Ok(id) = number(file) else { return };
+                (id, AtFlags::empty())
+            }
+            None => return,
+        };
+        if named(self.dir, self.name).ok() == Some(id) {
+            let _ = fs::unlinkat(self.dir, self.name, flags);
+        }
+    }
+}
+
 impl Change {
     fn apply(
         self,
@@ -722,13 +926,21 @@ impl Change {
                     // Keep the original name in Finder. Hand the Mac only a
                     // file moved through our directory handle into a fresh
                     // private folder, never a path supplied by the window.
+                    check()?;
                     fs::mkdirat(&dir, self.staged.as_str(), Mode::RWXU)?;
+                    let made = named(&dir, &self.staged)?;
+                    let _cleanup = Staged {
+                        dir: &dir,
+                        name: &self.staged,
+                        entry: Some(StagedEntry::Directory(made)),
+                    };
                     let room = File::from(fs::openat(
                         &dir,
                         self.staged.as_str(),
                         OFlags::DIRECTORY | OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
                         Mode::empty(),
                     )?);
+                    same(number(&room)? == made)?;
                     current()?;
                     check()?;
                     fs::renameat_with(&dir, name, &room, name, RenameFlags::NOREPLACE)?;
@@ -765,13 +977,20 @@ impl Change {
             None
         };
         let staged = self.staged.as_str();
-        let mut next = File::from(fs::openat(
+        check()?;
+        let next = File::from(fs::openat(
             &dir,
             staged,
             OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::RUSR | Mode::WUSR,
         )?);
-        next.write_all(self.replacement.as_bytes())?;
+        let mut cleanup = Staged {
+            dir: &dir,
+            name: staged,
+            entry: Some(StagedEntry::File(&next)),
+        };
+        check()?;
+        (&next).write_all(self.replacement.as_bytes())?;
         if let Some((file, _, _)) = &old {
             metadata(file, &next)?;
         }
@@ -784,11 +1003,13 @@ impl Change {
             // Retain the displaced inode. A program may still be writing
             // through an open descriptor when the exchange finishes.
             fs::renameat_with(&dir, staged, &dir, name, RenameFlags::EXCHANGE)?;
+            cleanup.entry = None;
             same(*was == sibling(&dir, staged)? && read_text(file)? == self.original)?;
         } else {
             available(&root, &self.path)?;
             check()?;
             fs::renameat_with(&dir, staged, &dir, name, RenameFlags::NOREPLACE)?;
+            cleanup.entry = None;
         }
         dir.sync_all()?;
         same(now == number(&root.file(&self.path)?)? && read_text(&next)? == self.replacement)?;

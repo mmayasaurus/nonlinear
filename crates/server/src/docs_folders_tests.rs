@@ -323,6 +323,8 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     );
     let number = ask(save("three.md")).await.unwrap().as_i64().unwrap();
     let changes = ask(WindowOp::DocsChanges {
+        before: None,
+        limit: None,
         id,
         change: Some(number),
     })
@@ -331,6 +333,16 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     assert_eq!(changes[0]["before"], "visible words");
     assert_eq!(changes[0]["confirmed"], true);
     assert_eq!(changes[0]["after"], "changed");
+    let older = ask(WindowOp::DocsChanges {
+        id,
+        change: None,
+        before: Some(number),
+        limit: Some(1),
+    })
+    .await
+    .unwrap();
+    assert_eq!(older["total"], 1);
+    assert_eq!(older["lines"], json!([]));
     fs::write(temp.path().join("moved/three.md"), "visible words").unwrap();
     let seen = ask(preview("three.md", None)).await.unwrap();
     assert_eq!(seen["file"]["recovery"]["change"], number);

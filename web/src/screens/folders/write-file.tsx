@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -6,6 +6,8 @@ import { Words } from '../../parts/long-words.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused as CallRefused } from '../../store/carrier.ts'
 import { useAnswer, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
+import type { DocsChange } from '../../wire/DocsChange.ts'
+import { useDocsParts } from '../docs/use-docs-parts.ts'
 import type { DocsPlace } from '../../wire/DocsPlace.ts'
 import type { DocsRead } from '../../wire/DocsRead.ts'
 import type { DocsRecovery } from '../../wire/DocsRecovery.ts'
@@ -150,8 +152,14 @@ export function FolderChanges({ place, hrefOf, readFile }: ChangeProps) {
   const [preview, setPreview] = useState<number | null>(null)
   const off = useNotNow() ?? (place.write ? undefined : 'Allow editing in folder settings first')
   const tell = useSaidHere()
-  const { answer, problem } = useAnswer({ window: { docs_changes: { id, change: preview } } }, { parts: ['pages', 'trash'] })
-  const changes = answer?.map<OutsideChange>(({ id, path, at, restored, confirmed, action, by }) => ({
+  const [count, request] = useState(100)
+  const list = useDocsParts<DocsChange>(String(id), count,
+    (before, limit) => ({ window: { docs_changes: { id, ...(before !== null && { before }), limit, change: null } } }),
+    { parts: ['pages', 'trash'] })
+  const load = useCallback(() => { request((now) => now + 100) }, [])
+  const { answer, problem: previewProblem } = useAnswer(preview === null ? undefined : { window: { docs_changes: { id, change: preview } } }, { parts: ['pages', 'trash'] })
+  const problem = preview === null ? list.problem : previewProblem
+  const changes = list.total === undefined ? undefined : list.lines.map<OutsideChange>(({ id, path, at, restored, confirmed, action, by }) => ({
     id, name: typeof action === 'object' ? action.rename.to : path, path, at, by,
     kind: /\.(md|markdown)$/i.test(path) ? 'note' : /\.(csv|tsv)$/i.test(path) ? 'table' : 'text',
     did: !confirmed ? 'unconfirmed' : action === 'create' ? 'made' : action === 'trash' ? 'trashed'
@@ -186,7 +194,7 @@ export function FolderChanges({ place, hrefOf, readFile }: ChangeProps) {
             : answer && <p className="docs-waits">This version isn’t available. Check the folder settings.</p>}
         </section>
       ) : (
-        <WayBack single changes={changes} off={off} onLookAt={(id) => { choose('before'); setPreview(id) }} onPutBack={([change]) => {
+        <WayBack single changes={changes} total={list.total} load={load} off={off} onLookAt={(id) => { choose('before'); setPreview(id) }} onPutBack={([change]) => {
           if (change === undefined) return Promise.reject(new Error('Select one version to restore.'))
           return tell({ window: { write_docs_text: { id, revision, edit: { restore: { change } } } } }).then(() => undefined)
         }} />

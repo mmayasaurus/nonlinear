@@ -1,4 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { isKeyFor } from '../../keys.ts'
+import { isComposing } from '../../parts/composing.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Properties } from './properties.tsx'
@@ -174,7 +176,15 @@ export function Article(props: ArticleProps) {
   const { enter, onGo } = text
   const leaveNote = (quote: string, block?: { from: number; to: number }) => {
     if (!props.notes) return
-    const within = block ? page.text.slice(block.from, block.to) : page.text
+    const within = block ? page.text.slice(begins + block.from, begins + block.to) : page.text.slice(begins)
+    // The editor joins paragraphs with one newline. If the selection
+    // spans every visible line of these blocks, count the saved blank
+    // lines too. Never guess between repeated passages.
+    if (quote.includes('\n') && !within.includes(quote)) {
+      const saved = within.trim()
+      const joined = saved.replace(/\r?\n(?:[ \t]*\r?\n)*/g, '\n')
+      if (joined.includes(quote) && joined.split('\n').length === quote.split('\n').length) quote = saved
+    }
     const index = within.indexOf(quote)
     const exact = index >= 0 && within.lastIndexOf(quote) === index
     // Formatting can split the chosen words in Markdown. A selection within
@@ -183,7 +193,7 @@ export function Article(props: ArticleProps) {
       toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save or choose the lines in Show as text.' })
       return
     }
-    const start = (block?.from ?? 0) + (exact ? index : 0)
+    const start = begins + (block?.from ?? 0) + (exact ? index : 0)
     const from = page.text.slice(0, start).split('\n').length
     setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
     onAbout(true)
@@ -211,6 +221,26 @@ export function Article(props: ArticleProps) {
     wantsText.current = false
     box.current?.querySelector<HTMLElement>('.page-write')?.focus()
   }, [value, box])
+  // A read-only selection needn't have keyboard focus. Only take N if
+  // both ends are in this text and nobody is typing elsewhere.
+  const readOnly = !isAsText && (!writes || isMarked)
+  const readNote = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || isComposing(event) || !isKeyFor('read-note', event)) return
+    if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable], [role=dialog], .pop')) return
+    const selection = window.getSelection()
+    const here = around.current
+    if (!selection || !here?.contains(selection.anchorNode) || !here.contains(selection.focusNode)) return
+    const quote = selection.toString().trim()
+    if (!quote) return
+    event.preventDefault()
+    leaveNote(quote)
+  })
+  const hasNotes = !!props.notes
+  useEffect(() => {
+    if (!readOnly || !hasNotes) return
+    window.addEventListener('keydown', readNote)
+    return () => { window.removeEventListener('keydown', readNote) }
+  }, [readOnly, hasNotes])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
   const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const
@@ -341,7 +371,7 @@ export function Article(props: ArticleProps) {
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
             <div ref={around} onKeyDownCapture={(event) => {
-              if (!props.notes || event.key.toLowerCase() !== 'n' || event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return
+              if (!props.notes || isComposing(event) || !isKeyFor('page-note', event)) return
               if (!isAsText || !(event.target instanceof HTMLTextAreaElement)) return
               const { value: plain, selectionStart, selectionEnd } = event.target
               const quote = plain.slice(selectionStart, selectionEnd)
@@ -428,7 +458,7 @@ export function Article(props: ArticleProps) {
       {isAboutOpen && (
         <About
           {...{ page, about, notLoaded, crew, ownerName, faceOf, what, onVersions, off }}
-          notes={Panel && <Panel page={page} at={passage} close={() => { setPassage(null) }} />}
+          notes={Panel && <Panel key={page.id} page={page} readOnly={readOnly} at={passage} close={() => { setPassage(null) }} />}
           onShare={() => {
             setSharing(true)
           }}

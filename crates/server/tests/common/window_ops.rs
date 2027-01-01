@@ -241,6 +241,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             },
         },
         WindowOp::DocsChanges {
+            before: None,
+            limit: None,
             id: 1,
             change: None,
         },

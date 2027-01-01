@@ -238,7 +238,7 @@ export type FileContent =
   /** Pictures, sound and films: all of it. */
   | { state: 'here'; blob: Blob }
   /** Text, web pages and SVG. `lines` and `whole` are about the file, not about `text`. */
-  | { state: 'text'; text: string; whole: boolean; lines: number | null }
+  | { state: 'text'; text: string; utf16?: true; whole: boolean; lines: number | null }
   /** It isn't fetched, because it can't be shown, or is too big to play here. */
   | { state: 'left' }
 

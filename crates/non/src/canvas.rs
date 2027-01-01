@@ -577,6 +577,29 @@ impl Ready {
     }
 
     pub(crate) fn threads(&mut self, command: &Command, of: NotesOf) -> Result<Done, Failed> {
+        if let NotesOf::PagePart { page, limit, .. } = of {
+            return self.look(
+                command,
+                Op::Notes(of),
+                |show, notes: nonlinear_wire::NotesPart| {
+                    let mut lines = vec![format!(
+                        "Showing {} of {} notes.",
+                        notes.lines.len(),
+                        notes.total
+                    )];
+                    lines.extend(notes.lines.iter().map(|note| thread(show, note)));
+                    if notes.more
+                        && let Some(last) = notes.lines.last()
+                    {
+                        lines.push(format!(
+                            "Continue with non notes --page {page} --before {} --limit {limit}.",
+                            last.id
+                        ));
+                    }
+                    lines.join("\n")
+                },
+            );
+        }
         self.look(command, Op::Notes(of), |show, notes: Vec<NoteView>| {
             if notes.is_empty() {
                 "No notes found.".into()

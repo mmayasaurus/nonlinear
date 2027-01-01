@@ -7,9 +7,16 @@ import { useLinks } from '../link.tsx'
 import { AllOff, StillWrites } from '../off.tsx'
 import { canWriteHere, PageText, type FocusEditor } from './page-text.tsx'
 
+/** React Aria places the menu outside the field. Only a menu opened
+    by this editor can keep its enclosing form open. */
+export function inPageMenu(box: Element, next: EventTarget | null) {
+  return !!box.querySelector('.page-editor[data-menu]') &&
+    (next === null || next === document.body || (next instanceof Element && !!next.closest('.pop')))
+}
+
 /** The ordinary Markdown field until somebody asks for formatting. Keep taking letters in
     the field while the page editor loads. Both write straight into the same draft. */
-export function PageField({ focusRef, onCome, onLeave, ...props }: ComponentProps<typeof Field> & { focusRef?: RefObject<FocusEditor | null> | undefined; onCome?: () => void; onLeave?: () => void }) {
+export function PageField({ focusRef, onCome, onLeave, onPaste, ...props }: Omit<ComponentProps<typeof Field>, 'onPaste'> & { onPaste?: React.ClipboardEventHandler<HTMLDivElement> | undefined; focusRef?: RefObject<FocusEditor | null> | undefined; onCome?: () => void; onLeave?: () => void }) {
   const { label, value = '', onChange, end, look = 'large', placeholder, hint, off, isReadOnly } = props
   const around = use(AllOff)
   const links = useLinks()
@@ -19,6 +26,7 @@ export function PageField({ focusRef, onCome, onLeave, ...props }: ComponentProp
   const box = useRef<HTMLDivElement>(null)
   const goBack = useRef(false)
   const enabled = !isReadOnly && offToWrite(off ?? around) === undefined
+  if (!enabled && editor) opened(undefined)
   const rich = enabled && editor !== undefined
   const failedToOpen = useCallback(() => {
     opened(undefined)
@@ -55,8 +63,13 @@ export function PageField({ focusRef, onCome, onLeave, ...props }: ComponentProp
     <div
       ref={box}
       className="page-field"
-      onFocus={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onCome?.() }}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onLeave?.() }}
+      onPasteCapture={onPaste}
+      onFocus={({ target, currentTarget, relatedTarget }) => {
+        if (!target.closest('.page-editor') && currentTarget.contains(target) && !currentTarget.contains(relatedTarget)) onCome?.()
+      }}
+      onBlur={({ target, currentTarget, relatedTarget }) => {
+        if (!target.closest('.page-editor') && currentTarget.contains(target) && !currentTarget.contains(relatedTarget)) onLeave?.()
+      }}
     >
       <div
         hidden={rich}
@@ -77,8 +90,8 @@ export function PageField({ focusRef, onCome, onLeave, ...props }: ComponentProp
               onText={(now) => { onChange?.(now) }}
               writes={{
                 field: { focusRef, opened, failed: failedToOpen, hint: placeholder },
-                onCome: () => {},
-                onLeave: () => {},
+                onCome: (from) => { if (!box.current?.contains(from ?? null)) onCome?.() },
+                onLeave: (to) => { if (!box.current?.contains(to ?? null)) onLeave?.() },
                 onHold: () => {},
                 onGo: (to) => { links?.onGo?.(to) },
               }}

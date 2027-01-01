@@ -45,6 +45,7 @@ fn pages_say_what_they_may_load() {
         assert_eq!(diagram.status, 200);
         let policy = &diagram.headers["content-security-policy"];
         assert!(policy.starts_with("default-src 'none'; script-src 'sha256-"));
+        assert!(policy.contains("style-src 'unsafe-inline';"));
         assert!(policy.ends_with("frame-ancestors 'self'; sandbox allow-scripts"));
         let html = String::from_utf8_lossy(&diagram.body);
         assert_eq!(html.matches("</script>").count(), 1);

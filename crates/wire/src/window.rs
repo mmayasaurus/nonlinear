@@ -780,6 +780,12 @@ pub enum WindowOp {
     DocsChanges {
         id: i64,
         change: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        before: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        limit: Option<u32>,
     },
 }
 

@@ -150,7 +150,7 @@ impl Store {
         let other = (base.sha != current.sha)
             .then(|| read(&current))
             .transpose()?;
-        let made = super::edited_text(&current.name, &old, other.as_deref().unwrap_or(&old), text)?;
+        let made = edited_text(&current.name, &old, other.as_deref().unwrap_or(&old), text)?;
         let (sha, _) = self.save_for_issue(ctx, made.as_bytes())?;
         self.attach_as(
             ctx,
@@ -192,8 +192,33 @@ pub(crate) fn edited_text(
     current: &str,
     text: &str,
 ) -> Result<String, CoreError> {
+    join_text(name, old, current, text, false)
+}
+
+pub(crate) fn folder_text(
+    name: &str,
+    old: &str,
+    current: &str,
+    text: &str,
+) -> Result<String, CoreError> {
+    join_text(name, old, current, text, true)
+}
+
+fn join_text(
+    name: &str,
+    old: &str,
+    current: &str,
+    text: &str,
+    in_folder: bool,
+) -> Result<String, CoreError> {
     if [old, current, text].iter().any(|s| s.contains('\0')) {
-        return Err(unreadable());
+        return Err(if in_folder {
+            CoreError::Invalid(
+                "This file contains a null character. Edit it in another app.".into(),
+            )
+        } else {
+            unreadable()
+        });
     }
     let bom = "\u{feff}";
     let base = pages::plain_ends(old.strip_prefix(bom).unwrap_or(old));
@@ -205,7 +230,12 @@ pub(crate) fn edited_text(
     let ends = pages::only_line_end(current);
     if ends.is_none() && current.contains('\r') {
         return Err(CoreError::Invalid(
-            "This file uses different line endings. Add a version from disk to keep them.".into(),
+            if in_folder {
+                "This file uses different line endings. Edit it in another app to keep them."
+            } else {
+                "This file uses different line endings. Add a version from disk to keep them."
+            }
+            .into(),
         ));
     }
     let ext = name

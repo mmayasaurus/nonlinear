@@ -33,7 +33,7 @@ export function readText(bytes: ArrayBuffer, isWhole: boolean): FileContent {
   const written = first === 0xff && second === 0xfe ? 'utf-16le' : first === 0xfe && second === 0xff ? 'utf-16be' : 'utf-8'
   const text = new TextDecoder(written).decode(bytes, { stream: !isWhole })
   const last = isWhole && text !== '' ? textParts(text).parts.at(-1) : undefined
-  return { state: 'text', text, whole: isWhole, lines: isWhole ? (last ? last.from + last.lines.length - 1 : 0) : null }
+  return { state: 'text', text, ...(written !== 'utf-8' && { utf16: true as const }), whole: isWhole, lines: isWhole ? (last ? last.from + last.lines.length - 1 : 0) : null }
 }
 
 /** What is in one version of a file. Give the component that calls this another `key` for another
