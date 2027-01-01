@@ -718,6 +718,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Wait { .. }
+            | Op::Votes { .. }
+            | Op::Vote { .. }
             | Op::Canvas { .. }
             | Op::CanvasList(_)
             | Op::CanvasNew(_)
@@ -727,6 +729,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::CanvasHtml { .. }
             | Op::CanvasPicture(_)
             | Op::CanvasLook(_)
+            | Op::CanvasShot(_)
+            | Op::CanvasCheck(_)
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
@@ -765,11 +769,16 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Projects
             | Op::ProjectPlan { .. }
             | Op::DraftUpdate { .. }
+            | Op::Repo { .. }
+            | Op::ToMerge { .. }
+            | Op::Started { .. }
             | Op::Mine
             | Op::View { .. }
             | Op::Links { .. }
             | Op::Comments { .. }
             | Op::File { .. }
+            | Op::Map { .. }
+            | Op::Find { .. }
             | Op::Search { .. }
             | Op::Brief { .. }
             | Op::Claim { .. }
@@ -814,6 +823,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::PickToIssue { .. }
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)
+                | OwnerOp::Follow { .. }
+                | OwnerOp::ViewBell { .. }
                 | OwnerOp::SaveView(_)
                 | OwnerOp::Snooze(_)
                 | OwnerOp::SetFavorites(_)
@@ -837,6 +848,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EndClaim { .. }
                 | OwnerOp::MarkDone { .. }
                 | OwnerOp::Pause { .. }
+                | OwnerOp::WorkRepo { .. }
+                | OwnerOp::WorkFolder { .. }
+                | OwnerOp::MayMerge { .. }
+                | OwnerOp::LinkPull { .. }
+                | OwnerOp::GoesFirst { .. }
+                | OwnerOp::MergeRules { .. }
+                | OwnerOp::TrustAuthor { .. }
                 | OwnerOp::GoOn { .. }
                 | OwnerOp::UndoSince { .. }
                 | OwnerOp::Undo { .. }
@@ -862,6 +880,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::AddFont { .. }
                 | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
+                | OwnerOp::AskForVote { .. }
+                | OwnerOp::EndVote { .. }
+                | OwnerOp::SettleVote { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
@@ -870,6 +891,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HouseRuleVersions { .. }
                 | WindowOp::RulesOf { .. }
                 | WindowOp::CanvasSince { .. }
+                | WindowOp::CanvasAsks
+                | WindowOp::AnswerCanvasAsk { .. }
+                | WindowOp::PointAt(_)
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }
                 | WindowOp::RoomPage { .. }
@@ -878,6 +902,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::ListRoom { .. }
                 | WindowOp::AddLink { .. }
                 | WindowOp::Favorites
+                | WindowOp::Bell(_)
                 | WindowOp::SavedViews
                 | WindowOp::AutomationRuns { .. }
                 | WindowOp::TryAutomation(_)
@@ -899,6 +924,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::PageFile { .. }
+                | WindowOp::Finding
+                | WindowOp::ChangeFinding(_)
                 | WindowOp::PagesMap { .. }
                 | WindowOp::IssuesLines { .. }
                 | WindowOp::FarPicture { .. }
@@ -973,6 +1000,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::GitWork { .. }
+                | WindowOp::WhereItWouldStart { .. }
+                | WindowOp::SharedWork { .. }
+                | WindowOp::ShowFolder { .. }
+                | WindowOp::Worktrees
                 | WindowOp::Fit { .. }
                 | WindowOp::CodeFolders { .. }
                 | WindowOp::CodeLook { .. }

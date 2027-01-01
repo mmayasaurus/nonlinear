@@ -27,6 +27,7 @@ import { canvasHref as hrefOf } from './called.ts'
 import { LooksFiled, type Wanted } from './into-issues.tsx'
 import { asPicture } from './picture/kind.ts'
 import { useDestinations } from './places.tsx'
+import { pointsIn } from './pointing.ts'
 import { Sync } from './sync.ts'
 
 // Canvases, with what the store has. Excalidraw isn't in here: canvas.tsx loads it once one is open.
@@ -241,6 +242,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onApplied={setThrough}
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
+      onPoint={useMemo(() => pointsIn(store, id), [store, id])}
       getScreen={(thing, isToSave = false) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null, to_save: isToSave } })}
       look={ofProject?.look ?? null}
       project={ofProject?.name}

@@ -909,3 +909,32 @@ fn a_change_of_an_initiative_goes_back_around_a_project_in_the_trash() {
     put_back(&b, TrashKind::Project, three);
     assert_eq!(there().projects, [one, two]);
 }
+
+#[test]
+fn a_draft_goes_by_the_project_setting() {
+    use nonlinear_wire::{Bell, BellTarget, InboxFilter};
+    for level in [Bell::Nothing, Bell::NeedsMe, Bell::Everything] {
+        let b = Bench::quick();
+        let agent = b.agent("agent-a", "one");
+        let project = b
+            .store
+            .add_project(&owner_ctx(), new_project("One"))
+            .unwrap();
+        b.store
+            .set_bell(&owner_ctx(), &BellTarget::Project(project), level)
+            .unwrap();
+        b.store
+            .draft_update(&agent.ctx(), "One", None, ProjectHealth::OnTrack, "First")
+            .unwrap();
+        let lines = b
+            .store
+            .inbox(InboxFilter::Happened, None, 10)
+            .unwrap()
+            .lines;
+        assert_eq!(lines.len(), usize::from(level == Bell::Everything));
+        assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), lines.len());
+        if level == Bell::Everything {
+            assert_eq!(lines[0].reason.as_deref(), Some("In One"));
+        }
+    }
+}

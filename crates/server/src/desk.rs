@@ -244,6 +244,7 @@ impl From<WorthNotice> for MacNotice {
     fn from(worth: WorthNotice) -> MacNotice {
         // Whoever wrote the title: the app takes out what could mislead, for every one.
         let WorthNotice {
+            chosen: _,
             ask,
             line,
             at,

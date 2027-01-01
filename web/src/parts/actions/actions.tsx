@@ -71,6 +71,11 @@ export function ActionHost({ children }: { children: ReactNode }) {
   </Show>
 }
 
+/** A list option takes the keys itself. Its dots must not be another focus stop. */
+export function ActionDots({ label, open }: { label: string; open: (at: Element) => void }) {
+  return <span data-action-button aria-hidden="true" title={label} onClick={(event) => { open(event.currentTarget) }}><Icon name="more" size={16} /></span>
+}
+
 export function Actions({ name, href, children, inside, excludeFromTabOrder = true, pin, label = `Actions for ${name}`, menuName = label, returnTo }: ActionsProps) {
   const show = use(Show)
   const [expanded, setExpanded] = useState(false)
@@ -83,7 +88,7 @@ export function Actions({ name, href, children, inside, excludeFromTabOrder = tr
     const at = button.closest<HTMLElement>('[data-offer]')
     if (!at) return
     const row = at.closest<HTMLElement>('[data-actions]') ?? at
-    const line = lineOf(row)
+    const line = inside && returnTo ? returnTo() : lineOf(row)
     line?.focus({ preventScroll: true })
     const beside = row.nextElementSibling ?? row.previousElementSibling
     const list = row.closest('[role=listbox]')
@@ -103,7 +108,7 @@ export function Actions({ name, href, children, inside, excludeFromTabOrder = tr
       onPointerDown={(event) => { event.stopPropagation() }}
       onClick={(event) => { event.stopPropagation() }}>
       {inside ? (
-        <span data-action-button aria-hidden="true" title={label} onClick={(event) => { open(event.currentTarget) }}><Icon name="more" size={16} /></span>
+        <ActionDots label={label} open={open} />
       ) : (
         <IconButton data-action-button excludeFromTabOrder={excludeFromTabOrder} label={label} icon="more" size={26} aria-haspopup="menu" aria-expanded={expanded} onPress={({ target }) => { open(target) }} />
       )}

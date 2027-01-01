@@ -143,9 +143,15 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
         assert_eq!(hits.len(), 1);
     }
     let here = temp.path().join("notes");
+    let revisions = app.finder.notes.0.lock().unwrap().len();
     for i in (0..PAGE).rev() {
-        fs::write(here.join(format!("entry-{i:03}.txt")), "").unwrap();
+        fs::write(here.join(format!("entry-{i:03}.md")), "").unwrap();
     }
+    let (some, omitted) = matching(&app, &agent.ctx(), false, "entry", 3).unwrap();
+    assert_eq!((revisions, some.len(), omitted), (1, 3, PAGE - 3));
+    let mut found = nonlinear_wire::Finds::default();
+    crate::find::add_folders(&app, &agent.ctx(), false, "entry", 3, &mut found).unwrap();
+    assert_eq!((found.total, found.more), (PAGE, PAGE - 3));
     fs::create_dir(here.join("z-folder")).unwrap();
     fs::write(here.join(".md"), "").unwrap();
     let first = read("notes", "").unwrap();

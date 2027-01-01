@@ -11,9 +11,10 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { PageFile } from '../../wire/PageFile.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
 import { pageHref, projectPagesHref } from '../find/leads.ts'
+import { readPlace } from '../find/passage.ts'
 import { Refused } from '../said/refused.tsx'
 import { useIsBuilt } from '../shell/around.ts'
-import { useChoice } from '../shell/router.tsx'
+import { useChoice, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { Proves } from '../usage-and-files.ts'
@@ -120,6 +121,8 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   // The one that was the newest when the page opened. If somebody adds another one meanwhile, this
   // one stays, and the page says that there is a newer one.
   const [opened] = useState(versions[0]?.version ?? 1)
+  const [found] = useWords('found')
+  const at = readPlace(found)
   const [chosen] = useChoice('version', '', versions.map(({ version }) => String(version)))
   const shown = versions.find(({ version }) => version === (chosen === '' ? opened : Number(chosen))) ?? versions[0]
   const versionHref = (version: number) => `${here}?version=${String(version)}`
@@ -128,6 +131,7 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
   const { version } = shown
   const page = {
     issue: on,
+    ...(at?.id === file.id && at.version === version && { found: at }),
     project,
     file,
     version,

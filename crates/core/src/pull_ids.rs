@@ -8,24 +8,11 @@ use crate::pull_text::in_sight;
 
 /// How many issues one pull request can name. A description can hold thousands.
 const NAMED: usize = 20;
-/// How long the letters of an ID can be.
-const PREFIX: usize = 7;
 /// What a title begins with if the pull request takes back another one. It names the same
 /// issue, and finishes nothing.
 const REVERT: &str = "Revert \"";
 
-/// The letters of an ID as somebody wrote them, and its number.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Named {
-    pub prefix: String,
-    pub number: String,
-}
-
-impl Named {
-    pub(crate) fn id(&self) -> String {
-        format!("{}-{}", self.prefix, self.number)
-    }
-}
+pub(crate) use nonlinear_wire::{NamedIssue as Named, pull_ids_in as ids};
 
 /// The IDs in the name of the branch and in the title, and those in the description that come
 /// right after a word such as "Fixes". Each once, in capitals.
@@ -89,33 +76,6 @@ pub(crate) fn begins_with(branch: &str) -> Option<Named> {
 
 pub(crate) fn seen(text: &str) -> String {
     text.chars().filter(|c| !is_invisible(*c)).collect()
-}
-
-/// Everything in a text that is written as an ID, with where it begins: letters, a dash and a
-/// number, with neither a letter nor a digit before it or after it.
-pub(crate) fn ids(text: &str) -> impl Iterator<Item = (usize, Named)> {
-    let is_word = |c: char| c.is_alphanumeric();
-    text.match_indices('-').filter_map(move |(dash, _)| {
-        let (before, after) = (&text[..dash], &text[dash + 1..]);
-        let from = before
-            .char_indices()
-            .rev()
-            .take_while(|(_, c)| is_word(*c))
-            .last()?
-            .0;
-        let prefix = &before[from..];
-        let number = &after[..after.find(|c| !is_word(c)).unwrap_or(after.len())];
-        let fits = prefix.len() <= PREFIX
-            && prefix.starts_with(|c: char| c.is_ascii_alphabetic())
-            && prefix.bytes().all(|b| b.is_ascii_alphanumeric())
-            && number.starts_with(|c: char| matches!(c, '1'..='9'))
-            && number.bytes().all(|b| b.is_ascii_digit());
-        let named = || Named {
-            prefix: prefix.to_ascii_uppercase(),
-            number: number.into(),
-        };
-        fits.then(|| (from, named()))
-    })
 }
 
 /// The next ID belongs to the same list, on the same line.

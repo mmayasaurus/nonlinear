@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
-use nonlinear_wire::{CheckResult, PullDetails, PullStatus, PullVerdict};
+use nonlinear_wire::pull_facts::FRESH;
+pub use nonlinear_wire::pull_facts::{HeldBack, PullFacts};
+use nonlinear_wire::{PullDetails, PullStatus, PullVerdict};
 
 use crate::store::SYSTEM;
 use crate::{CoreError, Ms, PullState, SeenPull, Store};
@@ -12,135 +14,33 @@ use rusqlite::params;
 use serde_json::json;
 
 const SECOND_LOOK: Ms = 45_000;
-// A quiet repository waits five minutes before the next pass, which can take several pages.
-const FRESH: Ms = 10 * 60_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeldBack {
-    Review,
-    Behind,
-    Rule,
-    Unstable,
-    Queue,
-}
-
-/// Missing or incomplete lists can still contain a known failure.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PullFacts {
-    pub details: PullDetails,
-    pub checks_complete: bool,
-    pub threads_complete: bool,
-    pub changes_asked: Option<bool>,
-    pub conflicts: Option<bool>,
-    pub rules_known: bool,
-    pub held: Vec<HeldBack>,
-}
-
-impl PullFacts {
-    fn status(&self, draft: bool, now: Ms) -> PullStatus {
-        let mut reasons = Vec::new();
-        let mut unknown = Vec::new();
-        let mut passed = 0;
-        let mut running = 0;
-        let mut failed = 0;
-        let mut complete = self.checks_complete;
-        for check in &self.details.checks {
-            match check.result {
-                CheckResult::Passed => passed += 1,
-                CheckResult::Running => running += 1,
-                CheckResult::Failed => failed += 1,
-                CheckResult::Unknown => complete = false,
-            }
-        }
-        let total = u32::try_from(self.details.checks.len()).unwrap_or(u32::MAX);
-        if failed != 0 {
-            let s = if failed == 1 { "" } else { "s" };
-            reasons.push(format!("{failed} check{s} failed"));
-        }
-        match self.conflicts {
-            Some(true) => reasons.push("Merge conflict".into()),
-            None => unknown.push("Merge conflicts unknown".into()),
-            Some(false) => {}
-        }
-        match self.changes_asked {
-            Some(true) => reasons.push("A reviewer requested changes".into()),
-            None => unknown.push("Review status unknown".into()),
-            Some(false) => {}
-        }
-        let open = self.details.threads.len();
-        if open != 0 {
-            let s = if open == 1 { "" } else { "s" };
-            reasons.push(format!("{open} open review thread{s}"));
-        }
-        if draft {
-            reasons.push("Draft".into());
-        }
-        let blocked = !reasons.is_empty();
-        if running != 0 {
-            let s = if running == 1 { "" } else { "s" };
-            reasons.push(format!("{running} check{s} still running"));
-        }
-        if !complete {
-            unknown.push("Some check results are still unknown".into());
-        } else if total == 0 {
-            unknown.push("No checks reported".into());
-        }
-        if !self.threads_complete {
-            unknown.push("Some review threads couldn’t be checked".into());
-        }
-        if !self.rules_known {
-            unknown.push("GitHub’s merge rules are still unknown".into());
-        }
-        for hold in &self.held {
-            reasons.push(
-                match hold {
-                    HeldBack::Review => "GitHub requires a review",
-                    HeldBack::Behind => "The branch is behind the base branch",
-                    HeldBack::Unstable => "An optional check failed or is still running",
-                    HeldBack::Rule => "A GitHub rule prevents merging",
-                    HeldBack::Queue => "In the merge queue",
-                }
-                .into(),
-            );
-        }
-        let verdict = if blocked {
-            PullVerdict::Blocked
-        } else if !unknown.is_empty() {
-            PullVerdict::Unknown
-        } else if !reasons.is_empty() {
-            PullVerdict::Waiting
-        } else {
-            PullVerdict::Clean
-        };
-        reasons.extend(unknown);
-        PullStatus {
-            verdict,
-            reasons,
-            passed,
-            running,
-            failed,
-            checks_complete: complete,
-            total,
-            looked_at: now,
-            valid_until: now.saturating_add(FRESH),
-        }
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct Looks {
     // GitHub's repository number survives a rename. A name can be reused.
     by_pull: HashMap<(i64, u32), Look>,
 }
 
+/// Only an acknowledgement from this claim, for this verdict and next action.
+pub(crate) struct Heard {
+    pub at: Ms,
+    pub verdict: PullVerdict,
+    pub action: String,
+}
+
 pub(crate) struct Look {
+    // Until the owner links a pull request its words stay out of the database.
+    pub title: String,
+    text_mark: [u8; 32],
+    pub branch: String,
+    pub files: Option<Vec<String>>,
     commit: String,
     state: PullState,
     first_clean: Option<Ms>,
     last: Ms,
+    no_checks_confirmed: bool,
     pub status: PullStatus,
     pub details: PullDetails,
-    pub heard: HashMap<(i64, i64), PullVerdict>,
+    pub heard: HashMap<(i64, i64), Heard>,
 }
 
 impl Looks {
@@ -152,11 +52,20 @@ impl Looks {
         &mut self,
         crew: i64,
         (claim, repo, number, at, delivered): (i64, i64, u32, Ms, PullVerdict),
+        now: Ms,
+        action: String,
     ) {
         if let Some(one) = self.by_pull.get_mut(&(repo, number))
             && one.status.looked_at == at
         {
-            one.heard.insert((crew, claim), delivered);
+            one.heard.insert(
+                (crew, claim),
+                Heard {
+                    at: now,
+                    verdict: delivered,
+                    action,
+                },
+            );
         }
     }
 
@@ -209,12 +118,18 @@ impl Store {
                 one.commit == pull.commit && one.state == pull.state && one.status.looked_at <= now
             });
             let mut status = facts.status(pull.state == PullState::Draft, now);
-            let first_clean = if status.verdict == PullVerdict::Clean {
+            let no_checks = status.only_missing_checks();
+            let mut no_checks_confirmed = false;
+            let first_clean = if status.verdict == PullVerdict::Clean || no_checks {
                 let first = old
                     .as_ref()
+                    .filter(|one| (one.status.total == 0) == no_checks)
                     .and_then(|one| one.first_clean)
                     .unwrap_or(elapsed);
-                if elapsed.saturating_sub(first) < SECOND_LOOK {
+                if no_checks {
+                    // Let delayed workflows appear before treating an empty list as final.
+                    no_checks_confirmed = elapsed.saturating_sub(first) >= 5 * 60_000;
+                } else if elapsed.saturating_sub(first) < SECOND_LOOK {
                     status.verdict = PullVerdict::Waiting;
                     status
                         .reasons
@@ -244,9 +159,14 @@ impl Store {
             looks.by_pull.insert(
                 key,
                 Look {
+                    title: crate::pulls::clean(&pull.title),
+                    text_mark: nonlinear_wire::text_mark(&pull.title, &pull.body),
+                    branch: crate::pulls::clean(&pull.branch),
+                    files: pull.work.files.clone(),
                     commit: pull.commit.clone(),
                     state: pull.state,
                     first_clean,
+                    no_checks_confirmed,
                     last: elapsed,
                     status,
                     details: facts.details,
@@ -300,5 +220,40 @@ impl Look {
             status.valid_until = status.looked_at.saturating_sub(1);
         }
         status
+    }
+}
+
+impl Look {
+    // A poll after sleep can be late even though the merge was on time.
+    pub(crate) fn clean_at_merge(&self, at: Ms, no_checks: bool) -> bool {
+        // GitHub only dates the merge to a whole second. The open look
+        // necessarily preceded it, even when both happened in that second.
+        at <= self.status.valid_until
+            && (self.status.verdict == PullVerdict::Clean
+                || (no_checks && self.no_checks_confirmed))
+    }
+
+    pub(crate) fn for_team(&self, now: Ms, elapsed: Ms, no_checks: bool) -> PullStatus {
+        let mut status = self.current(now, elapsed);
+        if no_checks && self.no_checks_confirmed && status.checks_complete && status.total == 0 {
+            status.verdict = PullVerdict::Clean;
+            status.reasons.clear();
+        }
+        status
+    }
+}
+
+impl Store {
+    pub(crate) fn checked_head(
+        &self,
+        github: i64,
+        number: u32,
+        commit: &str,
+        no_checks: bool,
+    ) -> Option<(u32, [u8; 32])> {
+        let looks = self.pull_looks();
+        let look = looks.get(github, number, commit, PullState::Open)?;
+        let status = look.for_team(self.now(), self.elapsed().1, no_checks);
+        (status.verdict == PullVerdict::Clean).then_some((status.total, look.text_mark))
     }
 }

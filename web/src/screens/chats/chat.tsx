@@ -62,7 +62,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, found, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const copy = 'brought' in chat.place
   const modelOff = off ?? sendOff
@@ -78,7 +78,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
   // A saved turn has no record of where its model ran. Only label replies we saw finish here.
   const free = 'mac' in chat.place && whereItRuns(chat.place, about?.runs).costs === FREE
-  const { box, ...tools } = useChatTools({ page, does, off, saving, sendOff, projectName }, setOpens, free)
+  const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff, projectName }, setOpens, free)
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))

@@ -360,7 +360,7 @@ fn ends_in(set: Option<&str>) -> Duration {
 }
 
 /// What `--model` gets. For files on this Mac it is only the name that Splash gives back.
-fn named(model: &ModelAt) -> Result<String, String> {
+pub(crate) fn named(model: &ModelAt) -> Result<String, String> {
     let path = match model {
         ModelAt::Hub(name) | ModelAt::Named(name) => return Ok(name.clone()),
         ModelAt::Folder(path) | ModelAt::File(path) => path,

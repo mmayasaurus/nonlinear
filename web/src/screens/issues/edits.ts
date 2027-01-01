@@ -51,6 +51,10 @@ export function toCycle(rows: readonly IssueRow[], cycle: number | null): Edit[]
   return rows.filter((row) => (row.cycle ?? null) !== cycle).map((row) => edit(row, 'cycle', row.cycle ?? null, cycle))
 }
 
+export function toEstimate(rows: readonly IssueRow[], size: number | null): Edit[] {
+  return rows.filter((row) => (row.estimate ?? null) !== size).map((row) => edit(row, 'estimate', row.estimate ?? null, size))
+}
+
 export function toProject(rows: readonly IssueRow[], project: number | null): Edit[] {
   return rows.filter((row) => row.project !== project).map((row) => edit(row, 'project', row.project, project))
 }
@@ -151,7 +155,7 @@ function ownSent(changes: readonly Edit['changes'][number][]): Map<string, JsonV
 /** Whether an issue is by now as it was sent. */
 export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   return changes.every(({ field, to }) => {
-    if (field === 'cycle') return (row.cycle ?? null) === to
+    if (field === 'cycle' || field === 'estimate') return (row[field] ?? null) === to
     if (field === 'flagged') return row.flags.includes('flagged') === to
     if (field === 'milestone') return (row.milestone ?? null) === to
     if ((field as string) === 'own') return isOwnAsSent(row, to)
@@ -190,7 +194,7 @@ export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
 // These have to stay the same unless we asked for them. Even a count can change a card's
 // height. Any edit can change updated_at. A move, a claim and the flags have rules below.
 const named = [
-  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'cycle', 'project', 'milestone', 'parent', 'owners', 'labels',
+  'id', 'team', 'title', 'type', 'area', 'status', 'priority', 'starts_on', 'began_at', 'blocked_by', 'due_on', 'cycle', 'estimate', 'project', 'milestone', 'parent', 'owners', 'labels',
   'done_means', 'children', 'files', 'pulls', 'pulls_in_all', 'comments', 'outside', 'created_by', 'created_at',
 ] as const
 

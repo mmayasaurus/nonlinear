@@ -228,6 +228,7 @@ fn new_issue(title: &str) -> NewIssue {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),

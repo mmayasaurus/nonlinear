@@ -425,9 +425,33 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "pages",
-            "asks", "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "views",
-            "fields", "snooze", "rooms", "lately", "running", "looks", "pulls", "rules"
+            "canvases",
+            "notes",
+            "teams",
+            "projects",
+            "labels",
+            "crew",
+            "names",
+            "brain",
+            "pages",
+            "asks",
+            "inbox",
+            "backups",
+            "prefs",
+            "drafts",
+            "trash",
+            "usage",
+            "chats",
+            "views",
+            "fields",
+            "snooze",
+            "rooms",
+            "lately",
+            "running",
+            "looks",
+            "pulls",
+            "rules",
+            "canvas_asks"
         ])
     );
 }

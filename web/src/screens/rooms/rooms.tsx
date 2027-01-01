@@ -212,7 +212,7 @@ function RoomList(props: RoomsProps) {
 
 function Lines({ label = 'Rooms', some, ...props }: RoomsProps & { label?: string; some: readonly RoomView[] }) {
   return (
-    <LongList label={label} rows={some} first={8} keep={(one) => one.new > 0}
+    <LongList label={label} rows={some} keyOf={({ room }) => roomKey(room)} first={8} keep={(one) => one.new > 0}
       chosen={(one) => props.open !== null && roomKey(one.room) === roomKey(props.open)}>
       {(shown) => <ul>
         {shown.map(({ room, name, new: fresh }) => {

@@ -203,7 +203,7 @@ pub(crate) fn numbered_where(
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
              {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}, {milestone},
-             i.cycle_id
+             i.cycle_id, iif(t.estimates ->> 'scale' = 'off', NULL, i.estimate)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -227,7 +227,7 @@ pub(crate) fn numbered_where(
     let (mut blockers, mut open) = blockers_of(conn, &these)?;
     let mut pulls = pulls_of(store, conn, &these, crew)?;
     let mut claims = live_claims(conn, quiet_before)?;
-    let mut same_files = same_files_now(conn)?;
+    let mut same_files = same_files_now(conn, crew)?;
     let finished = found.into_iter().map(|mut one| {
         let id = one.id;
         one.row.fields = fields.remove(&id);
@@ -301,6 +301,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         starts_on: r.get(33)?,
         began_at: r.get(34)?,
         cycle: r.get(36)?,
+        estimate: r.get(37)?,
         blocked_by: Vec::new(),
     };
     Ok(Made {
@@ -390,7 +391,7 @@ fn blockers_of(
 ) -> Result<(Hangs<String>, Hangs<String>), CoreError> {
     let open = open_condition("s.kind");
     let sql = format!(
-        "SELECT r.to_id, t.prefix || '-' || i.number, {open} FROM json_each(?1) these
+        "SELECT r.to_id, t.prefix || '-' || i.number, ({open} OR r.until_pull IS NOT NULL) FROM json_each(?1) these
          CROSS JOIN relations r ON r.to_id = these.value AND r.kind = 'blocks'
          JOIN issues i ON i.id = r.from_id
          JOIN teams t ON t.id = i.team_id
@@ -452,7 +453,7 @@ fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, repos, related_by_name, cycles FROM teams
+        "SELECT id, prefix, name, proof_rules, repos, related_by_name, cycles, estimates FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
     let mut who_checks = who_checks_lines(conn)?;
@@ -469,6 +470,7 @@ fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
             who_checks: who_checks.remove(&id).unwrap_or_default(),
             repos: serde_json::from_str(&r.get::<_, String>(4)?)?,
             related_by_name: r.get(5)?,
+            estimates: Some(serde_json::from_str(&r.get::<_, String>(7)?)?),
             cycle_choices: if r.get::<_, Option<String>>(6)?.is_some() {
                 let last = crate::cycles::last_planned(conn, id)?;
                 Some(

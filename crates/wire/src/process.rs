@@ -23,6 +23,29 @@ pub struct ChildProcess {
 }
 
 impl Process {
+    /// The Mac gives the resident size in units of 1024 bytes. The caller
+    /// keeps its own child until after this look, so its PID cannot be reused.
+    #[cfg(target_os = "macos")]
+    pub fn resident_bytes(child: &std::process::Child) -> Option<u64> {
+        use std::process::{Command, Stdio};
+        let said = Command::new("/bin/ps")
+            .args(["-p", &child.id().to_string(), "-o", "rss="])
+            .env_clear()
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !said.status.success() {
+            return None;
+        }
+        std::str::from_utf8(&said.stdout)
+            .ok()?
+            .trim()
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(1024)
+    }
+
     /// A single look at who started whom, with the same identities as `find`.
     pub fn tree() -> Option<Vec<ChildProcess>> {
         there(None)

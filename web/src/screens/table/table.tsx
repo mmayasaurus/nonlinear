@@ -250,8 +250,9 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
     }
     const change = columns.find((one) => one.id === column)?.change
     if (!change) return
-    if (off !== undefined) {
-      toast({ text: off, icon: 'blocked' })
+    const why = off ?? (change.as === 'one' ? change.off?.(rowsOf(id, chosen, rows, { change }), known) : undefined)
+    if (why !== undefined) {
+      toast({ text: why, icon: 'blocked' })
       return
     }
     if (open && (open.id !== id || open.column !== column)) {
@@ -774,8 +775,8 @@ function Head({ group }: { group: Group }) {
   const { known } = use(Look)
   const { isFolded, onFold, columns } = useInTable()
   const isOpen = !isFolded(group.id)
-  const sums = columns.flatMap(({ name, sum }) => {
-    const all = sum ? sumOf(group.rows, sum) : null
+  const sums = columns.flatMap(({ name, sum, addsUp }) => {
+    const all = sum && addsUp?.(known, group.rows) !== false ? sumOf(group.rows, sum) : null
     return all === null ? [] : `${inNumbers(all)} ${inSentence(name)}`
   })
   return (

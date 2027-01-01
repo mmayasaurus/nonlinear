@@ -149,6 +149,15 @@ pub enum WindowOp {
     WhoWaits {
         canvas: i64,
     },
+    /// What agents want to see of a canvas right now, as a list of `CanvasAsk`. Ask again when
+    /// `Part::CanvasAsks` changes.
+    CanvasAsks,
+    /// Answers whether this was the first answer. Only that one counts.
+    AnswerCanvasAsk {
+        ask: uuid::Uuid,
+        answer: crate::CanvasAnswer,
+    },
+    PointAt(crate::PointAt),
     FinishShapes {
         canvas: i64,
         seen: i64,
@@ -193,6 +202,7 @@ pub enum WindowOp {
         crew: i64,
         project: Option<i64>,
     },
+    Bell(crate::BellTarget),
     SavedViews,
     Favorites,
     Snoozed,
@@ -577,9 +587,9 @@ pub enum WindowOp {
         since: crate::Ms,
     },
     /// Linear's address for a local issue such as TST-1, or null.
+    /// `since` identifies the copy that the report belongs to. Omitted inside the copy itself.
     PracticeIssueUrl {
         id: String,
-        /// The copy that the report belongs to. Omitted inside the copy itself.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         since: Option<crate::Ms>,
@@ -611,6 +621,8 @@ pub enum WindowOp {
     /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
     /// asked for it each time, so it can take a few seconds.
     ReposToChoose,
+    /// A list of Worktree for the repositories the owner added on this Mac.
+    Worktrees,
     /// Answers `Fit` for the commit at the top of this worktree.
     Fit {
         folder: PathBuf,
@@ -625,15 +637,14 @@ pub enum WindowOp {
         folder: String,
         against: crate::Against,
     },
+    /// `was` is what the list says the file was called before. Without it, git would have to
+    /// go through everything again for each file. `anyway` means the owner said "Show it anyway".
     CodeFile {
         id: String,
         folder: String,
         against: crate::Against,
         path: String,
-        /// What it was called before, as the list says. Without it, git would have to go through
-        /// everything again for each file.
         was: Option<String>,
-        /// The owner said "Show it anyway".
         anyway: bool,
     },
     CodeTree {
@@ -808,6 +819,21 @@ pub enum WindowOp {
         since: crate::Ms,
         before: Option<i64>,
     },
+    GitWork {
+        team: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        page: Option<crate::GitPage>,
+    },
+    WhereItWouldStart {
+        issue: String,
+    },
+    ShowFolder {
+        issue: String,
+    },
+    SharedWork {
+        issue: String,
+    },
     CodeOpen {
         id: String,
         folder: String,
@@ -853,6 +879,8 @@ pub enum WindowOp {
         from: Value,
         to: Value,
     },
+    Finding,
+    ChangeFinding(crate::FindingAction),
 }
 
 /// All the page may see of a saved key. Both names are outside text.

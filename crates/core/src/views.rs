@@ -40,6 +40,18 @@ impl Store {
         self.read(|conn| self.view_in(conn, id, None))
     }
 
+    /// Looking up words for a briefing does not show the issue to the reader.
+    pub fn issue_title(&self, id: &str) -> Result<String, CoreError> {
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?;
+            Ok(
+                conn.query_row("SELECT title FROM issues WHERE id=?1", [issue.id], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+    }
+
     /// The agent's view shows both the issue and every line of Done means.
     pub fn view_issue_for(&self, ctx: &Ctx, id: &str) -> Result<IssueView, CoreError> {
         self.read(|conn| self.view_in(conn, id, Some(ctx)))
@@ -249,7 +261,7 @@ pub(crate) fn issue_view_for(
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
              i.status_since, i.starts_on, {FIRST_WORK},
              {milestone}, (SELECT name FROM milestones WHERE id = {milestone}),
-             i.cycle_id, (SELECT number FROM cycles WHERE id = i.cycle_id)
+             i.cycle_id, (SELECT number FROM cycles WHERE id = i.cycle_id), t.estimates
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -261,6 +273,7 @@ pub(crate) fn issue_view_for(
         |r| {
             let team: String = r.get(0)?;
             let number: i64 = r.get(1)?;
+            let estimate = r.get(11)?;
             let view = IssueView {
                 id: format!("{team}-{number}"),
                 team,
@@ -278,7 +291,9 @@ pub(crate) fn issue_view_for(
                 stuck_at: r.get(9)?,
                 stuck_by: r.get(21)?,
                 priority: r.get(10)?,
-                estimate: r.get(11)?,
+                estimate,
+                voted: None,
+                size: crate::estimates::shown(&r.get::<_, String>(32)?, estimate),
                 due_on: r.get(12)?,
                 project: r.get(13)?,
                 milestone: match r.get(28)? {
@@ -335,6 +350,7 @@ pub(crate) fn issue_view_for(
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
+    view.voted = crate::votes::voted(conn, issue)?;
     let another = |by: Option<String>| {
         let another = by.filter(|by| *by != created_by);
         another.map(|by| shown(conn, by)).transpose()
@@ -576,7 +592,7 @@ pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, Cor
          JOIN statuses s ON s.id = i.status_id
          WHERE r.to_id = ?1 AND r.kind = 'blocks'
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND {open}
+           AND ({open} OR r.until_pull IS NOT NULL)
          ORDER BY t.prefix, i.number"
     ))?;
     let blockers = statement
@@ -719,7 +735,12 @@ const WHO_WROTE_A_LINE: &str = "
 
 /// What an issue is found by apart from its title, one text after the other as search has
 /// them, each with whoever wrote it as it is now.
-pub(crate) fn writings(conn: &Connection, issue: i64) -> Result<Vec<(String, String)>, CoreError> {
+pub(crate) struct Writings {
+    pub parts: Vec<(String, String)>,
+    pub lines: Vec<i64>,
+}
+
+pub(crate) fn writings(conn: &Connection, issue: i64) -> Result<Writings, CoreError> {
     let (description, filed_by): (String, String) = conn.query_row(
         "SELECT description, created_by FROM issues WHERE id = ?1",
         [issue],
@@ -727,16 +748,21 @@ pub(crate) fn writings(conn: &Connection, issue: i64) -> Result<Vec<(String, Str
     )?;
     let described_by = who_described(conn, issue)?.unwrap_or_else(|| filed_by.clone());
     let mut writings = vec![(description, described_by)];
+    let mut lines = Vec::new();
     let mut statement = conn.prepare(&format!(
-        "SELECT text, ifnull({WHO_WROTE_A_LINE}, ?2)
+        "SELECT text, ifnull({WHO_WROTE_A_LINE}, ?2), id
          FROM done_means WHERE issue_id = ?1 ORDER BY position, id"
     ))?;
     let mut rows = statement.query(params![issue, filed_by])?;
     while let Some(row) = rows.next()? {
         writings.push((row.get(0)?, row.get(1)?));
+        lines.push(row.get(2)?);
     }
     writings.extend(crate::own_fields::search_words(conn, issue)?);
-    Ok(writings)
+    Ok(Writings {
+        parts: writings,
+        lines,
+    })
 }
 
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {

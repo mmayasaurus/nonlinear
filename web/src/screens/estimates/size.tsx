@@ -1,13 +1,14 @@
-import { use, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Boxes } from '../../parts/boxes.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { AllOff, type CanBeOff } from '../../parts/off.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
-import type { Estimates } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
 import { AskVote, type AskVoteProps } from '../votes/ask.tsx'
 import { isOnScale, sizeName, stepsOf } from './scale.ts'
 import { Size } from './size-mark.tsx'
@@ -19,12 +20,16 @@ interface StepsProps extends CanBeOff {
   /** `null`: nothing is chosen. */
   value: number | null
   onChange: (value: number) => void
+  /** 0 is no answer here. */
+  isAboveZero?: boolean
+  /** For a part with a button of its own: each letter goes there, and the field has none. */
+  typing?: { text: string; onType: (text: string) => void } | undefined
 }
 
 /** The steps of a team's scale to choose from, or a field if it takes any number. */
-export function Steps({ label, estimates, value, onChange, off }: StepsProps) {
+export function Steps({ label, estimates, value, onChange, isAboveZero, typing, off }: StepsProps) {
   const steps = stepsOf(estimates)
-  if (steps.length === 0) return <AnyNumber label={label} value={value} onChange={onChange} off={off} />
+  if (steps.length === 0) return <AnyNumber {...{ label, value, onChange, isAboveZero, typing, off }} />
   return (
     <Boxes
       label={label}
@@ -36,12 +41,23 @@ export function Steps({ label, estimates, value, onChange, off }: StepsProps) {
   )
 }
 
-function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'>) {
+/** The number that somebody typed. Nothing as long as it is none. */
+export const typedSize = (text: string): number | null => (/^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(text) ? Number(text.replace(',', '.')) : null)
+
+function AnyNumber({ label, value, onChange, isAboveZero = false, typing, off }: Omit<StepsProps, 'estimates'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   const [writing, setWriting] = useState<string | null>(null)
-  const typed = writing ?? (value === null ? '' : String(value))
-  const given = /^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(typed) ? Number(typed.replace(',', '.')) : null
+  const typed = typing?.text ?? writing ?? (value === null ? '' : String(value))
+  const size = typedSize(typed)
+  const given = isAboveZero && size === 0 ? null : size
+  const field = (
+    <Field
+      label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={typing?.onType ?? setWriting}
+      error={typed.trim() === '' || given !== null ? undefined : isAboveZero ? 'Enter a number from 0.01 to 999,999.99, with up to two decimal places.' : 'Enter a number from 0 to 999,999.99, with up to two decimal places.'}
+    />
+  )
+  if (typing) return field
   const accept = () => {
     if (isOff || given === null) return
     if (writing !== null) setWriting(null)
@@ -57,8 +73,8 @@ function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'
         accept()
       }}
     >
-      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setWriting} error={typed.trim() !== '' && given === null ? 'Enter a number, such as 3 or 0.5.' : undefined} />
-      <Button off={off} isDisabled={given === null} onPress={accept}>Set estimate</Button>
+      {field}
+      <Button off={off} isDisabled={given === null} onPress={accept}>{isAboveZero ? 'Set limit' : 'Set estimate'}</Button>
     </div>
   )
 }
@@ -68,6 +84,9 @@ export interface EstimatePickProps extends Pick<AskVoteProps, 'crew' | 'suggeste
   estimates: Estimates
   /** Somebody votes on it now, so nothing is chosen here meanwhile. */
   isVotedOn: boolean
+  /** Another part of the page opens the question who votes here. */
+  asks?: boolean | undefined
+  onAsked?: (() => void) | undefined
   /** `from` is what stood there when the choices opened. It gives back what ends with the server's answer. */
   onEstimate: (to: number | null, from: number | null) => Promise<unknown>
   off?: string | undefined
@@ -79,15 +98,23 @@ export function EstimatePick({ isVotedOn, ...props }: EstimatePickProps) {
 }
 
 /** The vote that runs on this issue. Whatever stood here for it gives the focus to it. */
-const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
+export const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
 
-function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
+function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
-  const button = useGoesAway<HTMLButtonElement>(runningVote)
+  /** The owner has just started the vote that takes the place of this button. */
+  const started = useRef(false)
+  const next = () => runningVote() ?? document.querySelector<HTMLElement>('[data-fact=status] button')
+  const button = useGoesAway<HTMLButtonElement>(next, () => started.current || undefined)
   const { now, sent } = useGoesOn(value)
   /** What stands in the small window, and what stood there when it opened. */
-  const [open, setOpen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
+  const [chosen, setChosen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
+  const open = asks && !isOff ? { step: 'ask' as const, from: now } : chosen
+  const setOpen = (to: typeof chosen) => {
+    setChosen(to)
+    onAsked?.()
+  }
   const pick = (to: number | null) => {
     if (isOff) return
     const from = open ? open.from : now
@@ -96,12 +123,11 @@ function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePic
     const over = sent(to)
     onEstimate(to, from).then(over, over)
   }
-  const isOdd = now !== null && !isOnScale(now, estimates)
   return (
     <Popup
-      label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate size'}
+      label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate'}
       side="left top"
-      returnTo={() => button.current ?? runningVote()}
+      returnTo={() => button.current ?? next()}
       width={open?.step === 'ask' ? 340 : 300}
       isOpen={open !== null}
       onOpenChange={(isOpen) => { setOpen(isOpen ? { step: 'size', from: now } : null) }}
@@ -112,26 +138,50 @@ function Pick({ value, estimates, onEstimate, off, ...voting }: Omit<EstimatePic
       }
     >
       {open?.step === 'ask' ? (
-        <AskVote key="ask" {...voting} issues={1} onDone={() => { setOpen(null) }} off={off} />
+        <AskVote key="ask" {...voting} issues={1} onDone={() => { started.current = true; setOpen(null) }} off={off} />
       ) : (
-        <div key="size" className="size-pick">
-          {isOdd ? (
-            <div className="size-odd">
-              <Size value={now} estimates={estimates} />
-              <div>
-                <h3>{sizeName(now, estimates)} is not on this team’s scale</h3>
-                <p>This issue already had this estimate or came from another team. The estimate stays until you choose a new one.</p>
-              </div>
-            </div>
-          ) : <h3>Estimate size</h3>}
-          <Steps label="Estimate size" estimates={estimates} value={isOdd ? null : now} onChange={pick} />
-          <div className="size-more">
-            <MayBeOff className="size-line" onPress={() => { setOpen((one) => one && { ...one, step: 'ask' }) }}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>
-            <MayBeOff className="size-line" onPress={() => { pick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
-          </div>
-        </div>
+        <SizeChoices key="size" value={now} estimates={estimates} onPick={pick} onAsk={voting.crew.length === 0 ? undefined : () => { setChosen((one) => one && { ...one, step: 'ask' }) }} />
       )}
     </Popup>
+  )
+}
+
+interface SizeChoicesProps {
+  inMenu?: boolean
+  /** `null`: none, or several issues that differ. */
+  value: number | null
+  estimates: Estimates
+  onPick: (to: number | null) => void
+  /** Goes on to the question who votes. Without it nobody can be asked here. */
+  onAsk?: (() => void) | undefined
+}
+
+/** What is in the small window: the steps, a vote, or none. */
+export function SizeChoices({ value, estimates, onPick, onAsk, inMenu }: SizeChoicesProps) {
+  const steps = inMenu ? stepsOf(estimates) : []
+  const isOdd = value !== null && !isOnScale(value, estimates)
+  return (
+    <div className="size-pick">
+      {isOdd ? (
+        <div className="size-odd">
+          <Size value={value} estimates={estimates} />
+          <div>
+            <h3>{sizeName(value, estimates)} is not on this team’s scale</h3>
+            <p>You can keep this estimate or choose one from the team’s scale.</p>
+          </div>
+        </div>
+      ) : <h3>Estimate</h3>}
+      {steps.length > 0 ? (
+        <Picker label="Estimate" none="Choose an estimate" look="field" size="medium" value={isOdd ? null : value}
+          choices={steps.map(({ value: id, name }) => ({ id, name }))} onChange={onPick} />
+      ) : (
+        <Steps label="Estimate" estimates={estimates} value={isOdd ? null : value} onChange={onPick} />
+      )}
+      <div className="size-more">
+        {onAsk && <MayBeOff className="size-line" onPress={onAsk}><Icon name="crew" size={17} />Ask agents to vote…</MayBeOff>}
+        <MayBeOff className="size-line" onPress={() => { onPick(null) }}><Icon name="close" size={15} />No estimate</MayBeOff>
+      </div>
+    </div>
   )
 }
 
@@ -154,7 +204,7 @@ export function TooBig({ value, estimates, onAddSubIssue, onLeave, off }: TooBig
     <section ref={box} aria-label="Too large for one issue" className="size-big">
       <Size value={value} estimates={estimates} />
       <div>
-        <h2>Estimated size is {sizeName(value, estimates)}. Split it into parts first.</h2>
+        <h2>This issue is estimated at {sizeName(value, estimates)}. Consider splitting it into sub-issues.</h2>
         <p>Agents also see this warning before starting. They can still claim the issue.</p>
         <div className="size-ways">
           <Button off={off} onPress={onAddSubIssue}>Add a sub-issue</Button>

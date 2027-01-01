@@ -195,3 +195,15 @@ test('only remaining choices count when sorting, and no remaining choice comes l
   expect(sorted(groups, compare, true)[0]?.rows).toEqual([some, mixed, gone])
   expect(sorted(groups, compare, false)[0]?.rows).toEqual([mixed, some, gone])
 })
+
+test('an estimate offers what the team of the issue counts in, and nothing for several teams', () => {
+  const estimate = one('estimate')
+  const scale = { longer: false, zero: false, split_above: null }
+  const teams = [['TST', 'fibonacci'], ['OTH', 'doubling'], ['HID', 'off']].map(([prefix, its]) => ({ ...known.teams[0], prefix, estimates: { ...scale, scale: its } })) as typeof known.teams
+  const its = { ...known, teams }
+  const [mine, other, hidden] = [row('TST-14', { estimate: 7 }), row('TST-21', { team: 'OTH', estimate: 16 }), row('TST-21', { team: 'HID' })]
+  expect(estimate.choices([mine], its, [mine, other]).map(({ name }) => name)).toEqual(['1', '2', '3', '5', '8', 'No estimate'])
+  expect(estimate.off?.([mine], its)).toBeUndefined()
+  expect(estimate.off?.([mine, other], its)).toBe('Select issues from one team to change their estimates.')
+  expect(estimate.off?.([hidden], its)).toBe('This team doesn’t use estimates. Choose a scale in its settings.')
+})

@@ -29,9 +29,6 @@ use crate::{CoreError, Field, InboxKind, Ms, Store, Tx, What};
 /// How much of a title and of a branch's name is kept, in characters. GitHub allows 256 for a
 /// title.
 const TEXT: usize = 500;
-/// How long the two halves of a repository's name can be: its owner's and its own. GitHub says 39
-/// for the first, also with everything that a company puts behind it.
-const HALVES: [usize; 2] = [39, 100];
 
 /// How many marks a row has at most.
 const IN_A_ROW: usize = 10;
@@ -39,6 +36,7 @@ const IN_A_ROW: usize = 10;
 /// What the history says of one that came to name an issue when it was merged already. It is
 /// shown there, and never counts for the issue: its tie is "related", as if somebody had said so.
 const LATE: &str = "merged before";
+pub(crate) const LINKS_CHANGED: &str = "approval expired after link change";
 
 /// Only a look made by this running store can tell the time at an exchange.
 pub(crate) struct GitHubTime {
@@ -96,6 +94,7 @@ pub struct RepoFacts {
 /// A pull request as GitHub gives it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeenPull {
+    pub work: crate::SeenWork,
     pub number: u32,
     pub title: String,
     pub body: String,
@@ -139,21 +138,12 @@ pub struct RepoToAsk {
     /// All that changed before this has been seen, by GitHub's clock. Nothing if nobody has
     /// ever looked.
     pub known_until: Option<Ms>,
+    /// A check may finish without advancing the pull request's updatedAt.
+    pub waiting_since: Option<Ms>,
+    pub trust_push: bool,
 }
 
-/// Whether this can be the name of a repository on GitHub, such as `somebody/something`. Only
-/// such a name ever stands in an address.
-pub fn is_repo_name(name: &str) -> bool {
-    let fits = |half: &str, most: usize| {
-        (1..=most).contains(&half.len())
-            && !matches!(half, "." | "..")
-            && half
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    };
-    name.split_once('/')
-        .is_some_and(|(owner, own)| fits(owner, HALVES[0]) && fits(own, HALVES[1]))
-}
+pub use nonlinear_wire::is_repo_name;
 
 impl Store {
     /// The repositories that the teams have linked, each once. Those of a team in the trash
@@ -168,21 +158,40 @@ impl Store {
                          WHERE team_id = teams.id AND linked_at IS NOT NULL
                              AND repos.name = chosen.value),
                      EXISTS(SELECT 1 FROM claims JOIN issues i ON i.id=claims.issue_id
-                         WHERE claims.ended_at IS NULL AND i.team_id=teams.id AND i.trashed_at IS NULL)
+                         WHERE claims.ended_at IS NULL AND i.team_id=teams.id AND i.trashed_at IS NULL),
+                     (SELECT min(p.updated_at) FROM pull_requests p
+                       JOIN repos r ON r.id=p.repo_id
+                       JOIN repo_teams rt ON rt.repo_id=r.id AND rt.team_id=teams.id
+                       WHERE r.name=chosen.value AND rt.linked_at IS NOT NULL
+                         AND p.state='merged' AND p.into_default AND p.counts_here
+                         AND p.merged_at <= ?1 AND (teams.merge_rules->>'wait_hours' IS NULL
+                           OR p.merged_at >= ?1 - 3600000 * (teams.merge_rules->>'wait_hours'))
+                         AND teams.merge_rules->>'$.on_pull.merged' <> 'leave'
+                         AND (p.checks IS NULL OR (json_extract(p.checks,'$[1]')=0
+                           AND json_extract(p.checks,'$[2]')>0))
+                         AND EXISTS(SELECT 1 FROM issue_pulls ip WHERE ip.pull_id=p.id
+                             AND ip.kind='finishes' AND ip.issue_id IN
+                               (SELECT i.id FROM issues i JOIN statuses s ON s.id=i.status_id
+                                WHERE i.team_id=teams.id AND i.trashed_at IS NULL AND s.kind='needs_check'
+                                AND NOT EXISTS(SELECT 1 FROM claims c WHERE c.issue_id=i.id AND c.ended_at IS NULL)))),
+                     EXISTS(SELECT 1 FROM repos WHERE name=chosen.value AND trust_push)
                  FROM teams, json_each(teams.repos) chosen
                  WHERE teams.trashed_at IS NULL ORDER BY teams.id, chosen.key",
             )?;
-            let mut rows = statement.query([])?;
+            let now = self.now();
+            let mut rows = statement.query([now])?;
             let mut all: Vec<RepoToAsk> = Vec::new();
             while let Some(row) = rows.next()? {
                 let (name, known_until): (String, Option<Ms>) = (row.get(0)?, row.get(1)?);
                 let active: bool = row.get(2)?;
+                let waiting_since: Option<Ms> = row.get(3)?;
                 let there = all
                     .iter_mut()
                     .find(|one| one.name.eq_ignore_ascii_case(&name));
                 match there {
                     Some(there) => {
                         there.active |= active;
+                        there.waiting_since = there.waiting_since.into_iter().chain(waiting_since).min();
                         there.whole |= known_until.is_none();
                         there.known_until = there.known_until.max(known_until);
                     }
@@ -191,6 +200,8 @@ impl Store {
                         whole: known_until.is_none(),
                         active,
                         known_until,
+                        waiting_since,
+                        trust_push: row.get(4)?,
                     }),
                 }
             }
@@ -234,7 +245,7 @@ impl Store {
                 let followed = self.write(&SYSTEM, "saw_pulls", &(), |tx| {
                     self.takes_changes()?;
                     let look = Look::at(tx.conn, repo, seen)?;
-                    look.tells().then(|| look.save(tx)).transpose()
+                    look.tells().then(|| look.save(tx, self)).transpose()
                 })?;
                 if let Some(followed) = followed {
                     return Ok(followed);
@@ -291,6 +302,8 @@ struct Look<'a> {
 
 /// One pull request that isn't as it was, or that is new.
 struct Pull<'a> {
+    default_changed: bool,
+    work_changed: bool,
     seen: &'a SeenPull,
     was: Option<PullRow>,
     now: Now,
@@ -334,6 +347,13 @@ struct Times {
 /// What is stored of a pull request, apart from its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Now {
+    counts_here: bool,
+    other_board: bool,
+    checks: Option<String>,
+    files: Option<String>,
+    author_id: Option<String>,
+    login: Option<String>,
+    viewer: bool,
     title: String,
     branch: String,
     state: PullState,
@@ -346,6 +366,9 @@ struct Now {
 impl Now {
     /// How it counts for an issue that it finishes.
     fn counts(&self, conn: &Connection, issue: i64) -> Result<Counts, CoreError> {
+        if !self.counts_here {
+            return Ok(Counts::NotYet);
+        }
         let is_own = self.by_a_person || is_its_branch(conn, &self.branch, issue)?;
         let only_shown = self.from_outside || !is_own;
         Ok(Counts::of(self.state, self.into_default, only_shown))
@@ -354,6 +377,7 @@ impl Now {
 
 struct PullRow {
     id: i64,
+    approved: Option<String>,
     now: Now,
     commit: String,
     /// By GitHub's clock.
@@ -382,11 +406,33 @@ impl Pull<'_> {
         self.was.is_none() || self.ties.iter().any(|tie| tie.before != tie.now) || self.is_another()
     }
 
+    fn approval_expired(&self) -> bool {
+        self.was.as_ref().is_some_and(|old| {
+            !self.default_changed // A change for the whole repository is recorded in Look::save.
+                && old.approved.is_some()
+                && (self.work_changed
+                    || old.commit != self.seen.commit
+                    || !self.now.into_default
+                    || self.now.stacked
+                    || self.now.from_outside)
+        })
+    }
+
     /// It was there before, and what is shown of it isn't as it was.
     fn is_another(&self) -> bool {
         self.was.as_ref().is_some_and(|was| {
             self.state_changed()
+                || self.approval_expired()
+                || self.now.into_default != was.now.into_default
+                || (self.now.state == PullState::Open && self.now.stacked != was.now.stacked)
                 || self.now.title != was.now.title
+                || self.now.files != was.now.files
+                || self.now.checks != was.now.checks
+                || self.now.author_id != was.now.author_id
+                || self.now.login != was.now.login
+                || self.now.counts_here != was.now.counts_here
+                || self.now.viewer != was.now.viewer
+                || self.now.other_board != was.now.other_board
                 || self.now.branch != was.now.branch
                 || self.now.from_outside != was.now.from_outside
         })
@@ -407,7 +453,7 @@ impl Pull<'_> {
                 && was.now.stacked == self.now.stacked
                 && was.commit == self.seen.commit
         };
-        self.tells() || !self.was.as_ref().is_some_and(same)
+        self.tells() || self.default_changed || !self.was.as_ref().is_some_and(same)
     }
 }
 
@@ -454,7 +500,15 @@ impl<'a> Look<'a> {
         };
         // GitHub answers from more than one computer, and one of them can be behind.
         let is_older = |was: &PullRow| was.updated_at > seen.updated_at;
-        if was.as_ref().is_some_and(is_older) {
+        // An edited or re-used branch can’t lend a later head’s checks
+        // to the commit that was actually merged.
+        if was.as_ref().is_some_and(|old| {
+            is_older(old)
+                || (old.now.state == PullState::Merged
+                    && !old.commit.is_empty()
+                    && old.commit != seen.commit
+                    && seen.state == PullState::Merged)
+        }) {
             return Ok(None);
         }
         let is_over = matches!(seen.state, PullState::Merged | PullState::Closed);
@@ -467,7 +521,7 @@ impl<'a> Look<'a> {
         }
         let from = seen.from.as_deref();
         let from_outside = from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name));
-        let ties = self.ties(conn, seen, from_outside, was.as_ref(), counts_for)?;
+        let (ties, work_changed) = self.ties(conn, seen, from_outside, was.as_ref(), counts_for)?;
         let is_tied = ties.iter().any(Tie::shown);
         let text = |text: &str| match is_tied {
             true => clean(text),
@@ -483,6 +537,8 @@ impl<'a> Look<'a> {
             {
                 (old.into_default, old.stacked || stack.is_some())
             }
+            // Only a PR directly targeting the default can be approved. Keep the
+            // stack destination for issue transitions even when it targets a lower PR.
             (_, Some(base)) => (base == &facts.default_branch, true),
             // GitHub may leave the stack out at the merge. The pull request can
             // still name the branch below it, or name the main branch directly.
@@ -496,7 +552,25 @@ impl<'a> Look<'a> {
             }
             _ => (seen.base == facts.default_branch, false),
         };
+        let (counts_here, other_board) =
+            seen.work
+                .counts(conn, self.row.as_ref().map(|r| r.id), &seen.body)?;
         let now = Now {
+            counts_here,
+            other_board,
+            checks: crate::merged::checks(seen)?,
+            files: if is_tied {
+                seen.work
+                    .files
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?
+            } else {
+                None
+            },
+            author_id: seen.work.author_id.clone(),
+            login: seen.work.login.clone(),
+            viewer: seen.work.viewer,
             title: text(&seen.title),
             branch: text(&seen.branch),
             state: seen.state,
@@ -507,6 +581,11 @@ impl<'a> Look<'a> {
         };
         let times = self.times(seen, was.as_ref(), is_old);
         let pull = Pull {
+            work_changed,
+            default_changed: self
+                .row
+                .as_ref()
+                .is_some_and(|row| row.default_branch.as_ref() != Some(&facts.default_branch)),
             seen,
             was,
             now,
@@ -560,7 +639,13 @@ impl<'a> Look<'a> {
         from_outside: bool,
         was: Option<&PullRow>,
         counts_for: impl Fn(&Linked) -> bool,
-    ) -> Result<Vec<Tie>, CoreError> {
+    ) -> Result<(Vec<Tie>, bool), CoreError> {
+        // Compare the work before writing the links. GitHub can change them and
+        // report a merge in the same answer, even with an unchanged head.
+        let work = |kind: Option<PullKind>| {
+            kind.filter(|k| matches!(k, PullKind::Part | PullKind::Finishes))
+        };
+        let mut work_changed = false;
         let mut eligible = Vec::new();
         let mut named = HashMap::new();
         for (one, kind) in named_in(seen, from_outside) {
@@ -580,7 +665,8 @@ impl<'a> Look<'a> {
         }
         let mut all = Vec::new();
         if let Some(was) = was {
-            let sql = "SELECT issue_id, kind, by IS NULL FROM issue_pulls WHERE pull_id = ?1";
+            let sql = "SELECT ip.issue_id, ip.kind, ip.by IS NULL, i.team_id, i.trashed_at IS NULL
+                FROM issue_pulls ip JOIN issues i ON i.id=ip.issue_id WHERE ip.pull_id = ?1";
             let mut statement = conn.prepare(sql)?;
             let mut rows = statement.query([was.id])?;
             while let Some(row) = rows.next()? {
@@ -611,6 +697,12 @@ impl<'a> Look<'a> {
                 } else {
                     said
                 };
+                let team: i64 = row.get(3)?;
+                if row.get::<_, bool>(4)?
+                    && let Some(link) = self.teams.iter().find(|t| t.team == team)
+                {
+                    work_changed |= work(link.is_known.then_some(kind)) != work(now);
+                }
                 all.push(Tie {
                     issue,
                     before: Some(kind),
@@ -621,6 +713,7 @@ impl<'a> Look<'a> {
         }
         for issue in eligible {
             if let Some(kind) = named.remove(&issue) {
+                work_changed |= work(Some(kind)).is_some();
                 all.push(Tie {
                     issue,
                     before: None,
@@ -631,7 +724,7 @@ impl<'a> Look<'a> {
         }
         // As before, report new links first, then those that went, then those that stayed.
         all.sort_by_key(|tie| (tie.before.is_some(), tie.now.is_some()));
-        Ok(all)
+        Ok((all, work_changed))
     }
 
     /// The repository has another name than the one that is known here.
@@ -647,11 +740,19 @@ impl<'a> Look<'a> {
         })
     }
 
+    fn new_default(&self) -> Option<(i64, &str, &str)> {
+        let row = self.row.as_ref()?;
+        let old = row.default_branch.as_deref()?;
+        let new = self.repo.facts.as_ref()?.default_branch.as_str();
+        (old != new).then_some((row.id, old, new))
+    }
+
     /// Whether the history gets something to say.
     fn tells(&self) -> bool {
         // Nobody has linked it any more by now.
         !self.teams.is_empty()
-            && (self.new_name().is_some()
+            && (self.new_default().is_some()
+                || self.new_name().is_some()
                 || self.is_linked_by_an_old_name()
                 || self.pulls.iter().any(Pull::tells))
     }
@@ -678,6 +779,15 @@ impl<'a> Look<'a> {
         let row = RepoRow::from(self.repo, 0, self.row.as_ref());
         let id = match &self.row {
             Some(was) => {
+                if was.default_branch != row.default_branch {
+                    // Other pages may arrive much later. Re-establish each target only
+                    // when the pull request itself has been seen on the new default.
+                    conn.execute(
+                        "UPDATE pull_requests SET approved=NULL,into_default=0
+                        WHERE repo_id=?1 AND state IN ('open','draft')",
+                        [was.id],
+                    )?;
+                }
                 conn.execute(
                     "UPDATE repos SET github_id = ?1, name = ?2, private = ?3, default_branch = ?4
                      WHERE id = ?5",
@@ -706,6 +816,7 @@ impl<'a> Look<'a> {
                  ON CONFLICT(team_id, repo_id) DO UPDATE SET linked_at = excluded.linked_at",
                 params![team.team, id, team.since],
             )?;
+            crate::git_work::check_team_links(conn, team.team)?;
         }
         for pull in &self.pulls {
             pull.store(tx, id)?;
@@ -713,7 +824,27 @@ impl<'a> Look<'a> {
         Ok(id)
     }
 
-    fn save(&self, tx: &Tx) -> Result<Vec<Followed>, CoreError> {
+    fn save(&self, tx: &Tx, store: &Store) -> Result<Vec<Followed>, CoreError> {
+        if let Some((repo, old, new)) = self.new_default() {
+            // This is one repository change, even when GitHub answers in pages.
+            // Report all approvals together, before note invalidates them.
+            let side = |branch: &str| json!({"repo": repo, "branch": branch});
+            tx.event("repo.default_branch", None, side(old), side(new))?;
+            let mut q = tx.conn.prepare(&format!(
+                "SELECT p.id,p.number,p.state,ip.issue_id FROM pull_requests p
+                 LEFT JOIN issue_pulls ip ON ip.pull_id=p.id AND ip.kind<>'not'
+                 WHERE p.repo_id=?1 AND p.state IN ('open','draft') AND {}",
+                crate::git_work::approved("p")
+            ))?;
+            let mut rows = q.query([repo])?;
+            while let Some(row) = rows.next()? {
+                let number: u32 = row.get(1)?;
+                let before = json!({"pull":row.get::<_,i64>(0)?, "repo":repo, "number":number, "state":row.get::<_,String>(2)?});
+                let mut after = before.clone();
+                after["what"] = json!("approval expired");
+                tx.event("pull.change", row.get(3)?, before, after)?;
+            }
+        }
         let repo = self.note(tx)?;
         if let (Some(row), Some(name)) = (&self.row, self.new_name()) {
             tx.event(
@@ -744,13 +875,27 @@ impl<'a> Look<'a> {
         }
         let mut changed: Vec<Changed> = Vec::new();
         for pull in &self.pulls {
-            pull.save(tx, repo, &mut changed)?;
+            pull.save(tx, store, repo, &mut changed)?;
         }
         // Only now, because all pull requests of an issue count together.
         let mut followed = Vec::new();
         for one in &changed {
             followed.extend(follow(tx, one, self.first_time)?);
         }
+        let paths: Vec<_> = self
+            .pulls
+            .iter()
+            .filter(|p| {
+                p.now.files.is_some()
+                    && p.was
+                        .as_ref()
+                        .is_none_or(|old| old.now.files != p.now.files)
+            })
+            .flat_map(|p| p.ties.iter())
+            .filter(|t| matches!(t.now, Some(PullKind::Part | PullKind::Finishes)))
+            .map(|t| t.issue)
+            .collect();
+        crate::overlaps::warn(tx.conn, &paths, true)?;
         Ok(followed)
     }
 
@@ -872,6 +1017,9 @@ impl Pull<'_> {
             params![repo, self.seen.number],
             |r| r.get(0),
         )?;
+        conn.execute("UPDATE pull_requests SET author_id=?1,author_login=?2,viewer=?3,other_board=?4,counts_here=?5,
+            checks=?6,changed_files=?7 WHERE id=?8",
+            params![now.author_id,now.login,now.viewer,now.other_board,now.counts_here,now.checks,now.files,pull])?;
         // Emptying can leave a choice without an earlier commit to compare with.
         if self
             .was
@@ -910,11 +1058,78 @@ impl Pull<'_> {
                 )?;
             }
         }
+        crate::git_work::expire_approval(conn, pull)?;
         Ok(pull)
     }
 
+    fn after_merge(
+        &self,
+        tx: &Tx,
+        store: &Store,
+        repo: i64,
+        issue: i64,
+    ) -> Result<&'static str, CoreError> {
+        use nonlinear_wire::{MergeHow, MergeWho};
+        // No rule applies to another board or to a passing mention.
+        if !self.now.counts_here
+            || !self.ties.iter().any(|t| {
+                t.issue == issue && matches!(t.now, Some(PullKind::Part | PullKind::Finishes))
+            })
+        {
+            return Ok("merged");
+        }
+        let (team, github, default_branch): (i64, i64, String) = tx.conn.query_row(
+            "SELECT i.team_id, r.github_id, r.default_branch FROM issues i JOIN repos r ON r.id=?1 WHERE i.id=?2",
+            params![repo, issue],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let rule = crate::git_work::rules(tx.conn, team)?;
+        let head = &self.seen.commit;
+        let approved = !self.default_changed
+            && !self.approval_expired()
+            && self.was.as_ref().and_then(|old| old.approved.as_ref()) == Some(head)
+            && self.seen.base == default_branch;
+        let how = self.seen.work.parents;
+        Ok(if rule.who == MergeWho::Owner {
+            "merged owner only"
+        } else if rule.who == MergeWho::AfterYes && !approved {
+            "merged without approval"
+        } else if matches!(
+            (rule.how, how),
+            (MergeHow::Merge, Some(1)) | (MergeHow::Squash, Some(2..))
+        ) {
+            "merged other way"
+        } else if store
+            .pull_looks()
+            .get(github, self.seen.number, head, PullState::Open)
+            .is_some_and(|look| {
+                self.times.merged.mac.map_or_else(
+                    || {
+                        look.for_team(tx.now, store.elapsed().1, rule.no_checks)
+                            .verdict
+                            != nonlinear_wire::PullVerdict::Clean
+                    },
+                    |at| !look.clean_at_merge(at, rule.no_checks),
+                )
+            })
+            || self.seen.work.checks.is_some_and(|(ok, failed, running)| {
+                failed > 0 || running > 0 || (ok == 0 && !rule.no_checks)
+            })
+        {
+            "merged before clean"
+        } else {
+            "merged"
+        })
+    }
+
     /// Says what changed, once for each issue that it is about. The row is stored already.
-    fn save(&self, tx: &Tx, repo: i64, changed: &mut Vec<Changed>) -> Result<(), CoreError> {
+    fn save(
+        &self,
+        tx: &Tx,
+        store: &Store,
+        repo: i64,
+        changed: &mut Vec<Changed>,
+    ) -> Result<(), CoreError> {
         if !self.tells() {
             return Ok(());
         }
@@ -924,12 +1139,23 @@ impl Pull<'_> {
             params![repo, number],
             |r| r.get(0),
         )?;
+        crate::relations::release_finished_waits(tx, pull, true)?;
         let side = |state: PullState| json!({ "pull": pull, "repo": repo, "number": number, "state": state });
         let (is, was) = (self.now.state, self.was.as_ref().map(|was| was.now.state));
         let say =
             |kind: &str, issue: Option<i64>, what: &str, missed: bool| -> Result<(), CoreError> {
                 let mut after = side(is);
-                after["what"] = json!(what);
+                after["what"] = if let Some(issue) = issue
+                    && what == "merged"
+                    && !missed
+                    && !self.is_old
+                    && was != Some(PullState::Merged)
+                    && crate::issues::is_there(tx.conn, issue)?
+                {
+                    json!(self.after_merge(tx, store, repo, issue)?)
+                } else {
+                    json!(what)
+                };
                 if missed {
                     // The choice stays. Only this merge must stay out of later counts.
                     after["missed_merge"] = json!(true);
@@ -942,6 +1168,7 @@ impl Pull<'_> {
                 // A merge can leave the issue in review while another pull request is open.
                 if let Some(issue) = issue
                     && what == "merged"
+                    && was != Some(PullState::Merged)
                 {
                     inbox::tell(tx, InboxKind::PullMerged, About::issue(issue))?;
                 }
@@ -980,6 +1207,13 @@ impl Pull<'_> {
             };
             let missed = tie.now == finishes && self.missed_merge(tx.conn, repo, issue)?;
             say(event, Some(issue), what, missed && tie.by_hand)?;
+            if tie.before != kind
+                && self.work_changed
+                && is == PullState::Open
+                && self.approval_expired()
+            {
+                say("pull.change", Some(issue), LINKS_CHANGED, false)?;
+            }
             told = true;
             if missed || late || self.is_old {
                 continue;
@@ -990,6 +1224,23 @@ impl Pull<'_> {
             if tie.now == finishes && tie.before != finishes {
                 changes.push((issue, None, Some(self.now.counts(tx.conn, issue)?)));
             } else if let Some(old) = self.was.as_ref().filter(|_| tie.before == finishes) {
+                if tie.now == finishes
+                    && was == Some(PullState::Merged)
+                    && is == PullState::Merged
+                    && self.now.counts_here
+                    && old.now.counts_here
+                    && self.now.checks != old.now.checks
+                    && self.seen.commit == old.commit
+                    && old
+                        .now
+                        .checks
+                        .as_deref()
+                        .map(serde_json::from_str::<(u32, u32, u32)>)
+                        .transpose()?
+                        .is_none_or(|(_, failed, running)| failed == 0 && running > 0)
+                {
+                    crate::pull_moves::late(tx, issue, pull, number)?;
+                }
                 let was = Some(old.now.counts(tx.conn, issue)?);
                 if tie.now.is_none() {
                     changes.push((issue, was, None));
@@ -1029,6 +1280,12 @@ impl Pull<'_> {
             // Learning that a merge went elsewhere didn't open it for review again.
             if is == ready && was != Some(Counts::Merged) {
                 one.ready_at = one.ready_at.latest(self.times.ready);
+            }
+            if is == Some(Counts::Draft) && was != Some(Counts::Draft) {
+                one.draft_at = one.draft_at.latest(self.times.left);
+            }
+            if was == Some(Counts::Draft) && is_away {
+                one.draft_closed_at = one.draft_closed_at.latest(self.times.left);
             }
             if was == ready && is_away {
                 one.left_at = one.left_at.latest(self.times.left);
@@ -1082,6 +1339,25 @@ impl Pull<'_> {
         }
         let was = self.was.as_ref().map(|was| was.now.state);
         match (was, self.now.state) {
+            _ if self.approval_expired() && self.now.state == PullState::Open => {
+                if self.work_changed {
+                    LINKS_CHANGED
+                } else {
+                    "approval expired"
+                }
+            }
+            _ if !self.state_changed()
+                && self
+                    .was
+                    .as_ref()
+                    .is_some_and(|old| old.now.counts_here != self.now.counts_here) =>
+            {
+                if self.now.counts_here {
+                    "counts here"
+                } else {
+                    "no longer counts here"
+                }
+            }
             _ if !self.state_changed() => "other words",
             (Some(PullState::Draft), PullState::Open) => "ready",
             (_, PullState::Open) => "opened again",
@@ -1112,9 +1388,14 @@ pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<Str
         Some("opened again") => "was opened again",
         Some("a draft again") => "is a draft again",
         Some("merged") => "was merged",
+        Some(what) if crate::merged::warning(what).is_some() => "was merged",
         Some("merged elsewhere") => "was merged, but not into the main branch",
         Some(LATE) => "names this issue now, and was merged already",
         Some("closed") => "was closed without being merged",
+        Some("approval expired") => "needs approval again",
+        Some(LINKS_CHANGED) => "needs approval again because its issue links changed",
+        Some("counts here") => "now counts for this board",
+        Some("no longer counts here") => "no longer counts for this board",
         Some("other words") => "has another title or comes from another branch",
         Some("ignored issues") => "has a different list of issues to ignore",
         Some("finishes") => "now finishes this issue when merged",
@@ -1133,11 +1414,16 @@ pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<Str
         Some(name) => format!(" of {name}"),
         None => String::new(),
     };
-    Ok(Some(format!("Pull request {number}{of} {what}")))
+    let reason = side["what"]
+        .as_str()
+        .and_then(crate::merged::warning)
+        .map(|words| format!(". {words}"))
+        .unwrap_or_default();
+    Ok(Some(format!("Pull request {number}{of} {what}{reason}")))
 }
 
 /// One line without anything that nobody sees, and not longer than it has to be.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let text: String = text
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -1213,15 +1499,24 @@ fn linked(
 fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>, CoreError> {
     let row = conn
         .query_row(
-            "SELECT id, title, branch, state, into_default, from_outside, by_a_person,
-                 commit_id, updated_at, ready_at, merged_at, github_ready, github_merged, stacked
-             FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
+            &format!("SELECT id, title, branch, state, into_default, from_outside, by_a_person,
+                 commit_id, updated_at, ready_at, merged_at, github_ready, github_merged, stacked,
+                 counts_here,other_board,checks,changed_files,author_id,author_login,viewer,CASE WHEN {} THEN commit_id END
+             FROM pull_requests WHERE repo_id = ?1 AND number = ?2", crate::git_work::approved("pull_requests")),
             params![repo, number],
             |r| {
                 let state: String = r.get(3)?;
                 let row = PullRow {
                     id: r.get(0)?,
+                    approved: r.get(21)?,
                     now: Now {
+                        counts_here: r.get(14)?,
+                        other_board: r.get(15)?,
+                        checks: r.get(16)?,
+                        files: r.get(17)?,
+                        author_id: r.get(18)?,
+                        login: r.get(19)?,
+                        viewer: r.get(20)?,
                         title: r.get(1)?,
                         branch: r.get(2)?,
                         // Put right below, where an error can say what is wrong.
@@ -1264,19 +1559,63 @@ pub(crate) fn state_of(word: &str) -> Result<PullState, CoreError> {
     })
 }
 
+/// A move or trash changes the live links without changing the pull request.
+pub(crate) fn issue_link_changed(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    // Upgrade tests trash issues before the tables have waits or approvals.
+    #[cfg(test)]
+    if !tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('relations') WHERE name='until_pull')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
+    let mut q = tx.conn.prepare_cached(
+        "SELECT pull_id FROM issue_pulls WHERE issue_id=?1
+        UNION SELECT until_pull FROM relations WHERE from_id=?1 AND until_pull IS NOT NULL",
+    )?;
+    let pulls = q
+        .query_map([issue], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for pull in pulls {
+        crate::git_work::expire_approval(tx.conn, pull)?;
+        crate::relations::release_finished_waits(tx, pull, true)?;
+    }
+    Ok(())
+}
+
 /// The repositories that a team took off its list. The row stays without a time: that is how this
 /// is told from a team that never had it. If it gets one back, what was closed meanwhile doesn't
-/// count.
-pub(crate) fn forget_unlinked(
-    conn: &Connection,
-    team: i64,
-    repos: &Value,
-) -> Result<(), CoreError> {
-    conn.execute(
-        "UPDATE repo_teams SET linked_at = NULL WHERE team_id = ?1 AND repo_id IN (
-             SELECT id FROM repos WHERE name NOT IN (SELECT value FROM json_each(?2)))",
-        params![team, repos.to_string()],
+/// count. A trashed team keeps its links for restore, but its grants and waits end now.
+pub(crate) fn forget_unlinked(tx: &Tx, team: i64, repos: Option<&Value>) -> Result<(), CoreError> {
+    let mut q = tx.conn.prepare(
+        "SELECT repo_id FROM repo_teams JOIN repos ON repos.id=repo_id
+         WHERE team_id=?1 AND linked_at IS NOT NULL AND name NOT IN (SELECT value FROM json_each(?2))",
     )?;
+    let removed = q
+        .query_map(params![team, repos.map(Value::to_string)], |r| {
+            r.get::<_, i64>(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for repo in removed {
+        if repos.is_some() {
+            tx.conn.execute(
+                "UPDATE repo_teams SET linked_at=NULL WHERE team_id=?1 AND repo_id=?2",
+                [team, repo],
+            )?;
+        }
+        let mut waits = tx.conn.prepare_cached(
+            "SELECT until_pull FROM relations JOIN pull_requests p ON p.id=until_pull WHERE p.repo_id=?1
+             UNION SELECT id FROM pull_requests WHERE repo_id=?1 AND approved IS NOT NULL",
+        )?;
+        let pulls = waits
+            .query_map([repo], |r| r.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for pull in pulls {
+            crate::git_work::expire_approval(tx.conn, pull)?;
+            crate::relations::release_finished_waits(tx, pull, true)?;
+        }
+    }
     Ok(())
 }
 
@@ -1293,13 +1632,28 @@ pub(crate) const LIVE_REPO: &str = "repos.id IN (
 /// The pull requests of an issue, apart from those of which somebody said that they aren't
 /// about it. `these` is a list of the numbers of issues. Anybody can open as many as they
 /// like, so those of the repository itself come first.
-fn shown() -> String {
+fn shown(details: bool) -> String {
+    use crate::relations::WAITING_FOR_PULL;
+    let target = if details {
+        crate::git_work::approval_key("pull_requests")
+    } else {
+        "NULL".into()
+    };
+    let approved = crate::git_work::approved("pull_requests");
+    let linked = crate::git_work::team_links_repo("pull_requests");
     format!(
         "
     SELECT issue_pulls.issue_id, repos.name, pull_requests.number, pull_requests.state,
         pull_requests.from_outside, CASE WHEN ?1 IS NULL OR {LIVE_REPO} THEN repos.github_id END,
-        pull_requests.commit_id, pull_requests.title, pull_requests.branch
+        pull_requests.commit_id, pull_requests.title, pull_requests.branch, pull_requests.id, {approved},
+        issue_pulls.kind, pull_requests.author_id, pull_requests.author_login, pull_requests.viewer, pull_requests.counts_here,
+        EXISTS(SELECT 1 FROM trusted WHERE repo_id=repos.id AND github_id=pull_requests.author_id),
+        (SELECT merge_rules FROM teams t WHERE t.id=i.team_id) AS merge_rules,
+        pull_requests.into_default AND NOT pull_requests.stacked,
+        (SELECT c.id FROM claims c WHERE c.issue_id=issue_pulls.issue_id AND c.ended_at IS NULL AND c.kind='work'),
+        issue_pulls.issue_id IN ({WAITING_FOR_PULL}), repos.default_branch, {linked}, {target}
     FROM json_each(?2) these
+    CROSS JOIN issues i ON i.id=these.value
     CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
     CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id AND commit_id <> ''
     CROSS JOIN repos ON repos.id = pull_requests.repo_id
@@ -1319,7 +1673,8 @@ pub(crate) fn pulls_of(
 ) -> Result<Marks, CoreError> {
     marks(
         store,
-        conn.prepare_cached(&shown())?.query(params![crew, these])?,
+        conn.prepare_cached(&shown(false))?
+            .query(params![crew, these])?,
     )
 }
 
@@ -1332,7 +1687,7 @@ pub(crate) fn pulls_by_crew(
 ) -> Result<Marks, CoreError> {
     let sql = "
         SELECT DISTINCT claims.crew_id, repos.name, pull_requests.number, pull_requests.state,
-            pull_requests.from_outside, repos.github_id, pull_requests.commit_id
+            pull_requests.from_outside, repos.github_id, pull_requests.commit_id, teams.merge_rules
         FROM issue_pulls
         JOIN claims ON claims.id = (SELECT max(id) FROM claims
             WHERE claims.issue_id = issue_pulls.issue_id AND claims.kind = 'work')
@@ -1364,9 +1719,11 @@ fn marks(store: Option<&Store>, mut rows: Rows) -> Result<Marks, CoreError> {
         };
         if let (Some((looks, now, elapsed)), Some(repo)) = (&snapshot, row.get(5)?) {
             let commit: String = row.get(6)?;
+            let rule: nonlinear_wire::MergeRules =
+                serde_json::from_str(&row.get::<_, String>("merge_rules")?)?;
             mark.status = looks
                 .get(repo, mark.number, &commit, mark.state)
-                .map(|one| one.current(*now, *elapsed));
+                .map(|one| one.for_team(*now, *elapsed, rule.no_checks));
         }
         marks.push(mark);
     }
@@ -1380,7 +1737,7 @@ pub(crate) fn pulls_on(
     issue: i64,
     crew: Option<i64>,
 ) -> Result<Vec<PullView>, CoreError> {
-    let mut statement = conn.prepare_cached(&shown())?;
+    let mut statement = conn.prepare_cached(&shown(crew.is_none()))?;
     let mut rows = statement.query(params![crew, json!([issue]).to_string()])?;
     let looks = store.pull_looks();
     let (now, elapsed) = (store.now(), store.elapsed().1);
@@ -1392,10 +1749,45 @@ pub(crate) fn pulls_on(
         let seen = row
             .get::<_, Option<i64>>(5)?
             .and_then(|id| looks.get(id, number, &commit, state));
+        let rules: nonlinear_wire::MergeRules = serde_json::from_str(&row.get::<_, String>(17)?)?;
+        let kind: String = row.get(11)?;
+        let claim: Option<i64> = row.get(19)?;
+        let status = seen.map(|one| one.for_team(now, elapsed, rules.no_checks));
+        let told_at = seen.and_then(|one| {
+            one.heard.iter().find_map(|((_, id), heard)| {
+                (Some(*id) == claim && status.as_ref().is_some_and(|s| s.verdict == heard.verdict))
+                    .then_some(heard.at)
+            })
+        });
+        let linked: bool = row.get(22)?;
+        let work = nonlinear_wire::PullWork {
+            target: row
+                .get::<_, Option<String>>(23)?
+                .as_deref()
+                .map(crate::git_work::approval_mark),
+            told_at,
+            into_default: linked && row.get(18)?,
+            default_branch: row.get::<_, Option<String>>(21)?.unwrap_or_default(),
+            waiting: row.get(20)?,
+            id: row.get(9)?,
+            commit,
+            approved: linked && row.get(10)?,
+            kind: PullKind::ALL
+                .into_iter()
+                .find(|k| k.word() == kind)
+                .ok_or_else(|| CoreError::Internal("Unknown pull link.".into()))?,
+            trusted: row.get(16)?,
+            who: rules.who,
+            author_id: row.get(12)?,
+            login: row.get(13)?,
+            viewer: row.get(14)?,
+            counts: row.get(15)?,
+        };
         found.push(PullView {
-            status: seen.map(|one| one.current(now, elapsed)),
+            work: row.get::<_, Option<i64>>(5)?.map(|_| work),
+            status,
             details: seen.map(|one| one.details.clone()),
-            url: format!("https://github.com/{repo}/pull/{number}"),
+            url: nonlinear_wire::pull_url(&repo, number),
             repo,
             number,
             state,

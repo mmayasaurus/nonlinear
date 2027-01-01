@@ -187,6 +187,13 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await button(page, 'Continue').click()
   await expect(said(page).getByText('second piece.')).toBeVisible()
   await expect(button(page, 'Continue')).toHaveCount(0)
+
+  // Search opens this reply and leaves its words in the chat’s own search.
+  const reply = await said(page).locator('[data-said]').filter({ hasText: 'second piece.' }).last().getAttribute('data-said')
+  await page.goto(nonlinear.withKey('/search?words=second%20piece'))
+  await page.getByRole('listbox', { name: 'Search results' }).getByRole('option').filter({ hasText: 'second piece' }).last().click()
+  await expect(page.getByRole('searchbox', { name: 'Find in this chat' })).toHaveValue('second piece')
+  await expect(chat.locator('[data-match]')).toHaveAttribute('data-said', reply ?? '')
 })
 
 test('an empty Chats page with no signed-in AI account explains what is missing and links to AI accounts', async ({ nonlinear, openWindow }) => {
