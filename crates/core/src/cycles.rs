@@ -466,7 +466,7 @@ pub(crate) fn advance(tx: &Tx, restored: Option<Ms>) -> Result<(), CoreError> {
                         op: "automation_run",
                         step: newest_event(tx.conn)? + 1,
                         undoes: None,
-                        rolled_back: &std::cell::Cell::new(0),
+                        without_event: &std::cell::Cell::new(0),
                     }),
                     ..*tx
                 };

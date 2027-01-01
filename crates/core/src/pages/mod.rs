@@ -7,7 +7,7 @@ mod files;
 mod issues;
 mod place;
 pub use files::{FileForExport, file_addresses};
-pub(crate) use files::{readable_by_hash, readable_with};
+pub(crate) use files::{files_only_in, readable_by_hash, readable_with};
 pub(crate) use place::moved_back;
 mod tree;
 pub(crate) use tree::{allowed_projects, visit, visit_pages};

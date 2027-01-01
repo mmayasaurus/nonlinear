@@ -932,6 +932,52 @@ pub(crate) fn remove_drafts(
         }
         keys.push(key);
     }
+    let mut code =
+        conn.prepare("SELECT issue_id, key, revision, draft FROM code_drafts ORDER BY key")?;
+    let mut rows = code.query([])?;
+    while let Some(row) = rows.next()? {
+        let issue: i64 = row.get(0)?;
+        if !goes(TrashKind::Issue, issue) {
+            continue;
+        }
+        let key: String = row.get(1)?;
+        let revision: String = row.get(2)?;
+        let draft: String = row.get(3)?;
+        mark.update(serde_json::to_vec(&("code", issue, key, revision, &draft))?);
+        count += 1;
+        if count <= 10 {
+            let name = crate::issues::issue_name(conn, issue)?;
+            // The folder is an opaque identifier. Show the same path as the Code tab.
+            let mut line = format!("You had begun to edit a file on {name}.");
+            if let Ok(draft) = serde_json::from_str::<nonlinear_wire::CodeDraft>(&draft) {
+                line.push('\n');
+                line.push_str(&nonlinear_wire::line_shown(&draft.path));
+            }
+            words.push(line);
+        }
+    }
+    let mut updates = conn.prepare(
+        "SELECT project_id, id, upto FROM updates
+         WHERE state='draft' AND trashed_at IS NULL ORDER BY id",
+    )?;
+    let mut rows = updates.query([])?;
+    while let Some(row) = rows.next()? {
+        let project: i64 = row.get(0)?;
+        if goes(TrashKind::Project, project) {
+            // Each revision has its own event number, even when the row stays.
+            mark.update(serde_json::to_vec(&(
+                "update",
+                project,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))?);
+            count += 1;
+            if count <= 10 {
+                let item = crate::trash::Binned::numbered(conn, TrashKind::Project, project)?;
+                words.push(format!("There's an unpublished update for {}.", item.name));
+            }
+        }
+    }
     if count > 0 {
         let shown = hex(&mark.finalize()[..8]);
         if anyway != Some(&shown) {
@@ -939,7 +985,7 @@ pub(crate) fn remove_drafts(
                 words.push(format!("… and {} more.", count - 10));
             }
             let message = format!(
-                "Nothing was removed. These drafts may be the only copies of your words.\n{}\nRemove them for good too?",
+                "Nothing was removed. These drafts may be the only copies.\n{}\nRemove them for good too?",
                 words.join("\n")
             );
             return Err(CoreError::Unsent { message, shown });

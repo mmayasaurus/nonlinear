@@ -465,6 +465,8 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
+        // What was put into a draft right before that was discarded comes back with it.
+        "update.draft" => Way::None,
         "update.discard" => Way::DiscardUpdate,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
