@@ -644,6 +644,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         }),
         OwnerOp::ViewBell { view: 1, begins: Some(true), finished: None },
         OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            layout: None,
             from: vec![],
             to: vec![],
         }),

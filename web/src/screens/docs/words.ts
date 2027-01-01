@@ -59,7 +59,7 @@ export function whosePage(owner: string | null, what: 'page' | 'note' = 'page'):
 /** "3 places", "1 place" */
 export const placesInWords = (count: number) => `${String(count)} ${count === 1 ? 'place' : 'places'}`
 
-const deeds: Record<PageVersion['how'], (who: string) => string> = {
+const deeds: Record<Extract<PageVersion['how'], string>, (who: string) => string> = {
   written: (who) => `${who} edited this page`,
   joined: (who) => `${who} edited this page alongside someone else`,
   put_back: (who) => `${who} restored an earlier version`,
@@ -68,6 +68,7 @@ const deeds: Record<PageVersion['how'], (who: string) => string> = {
 }
 /** What made a version, as one line in a list of them. */
 export function versionInWords({ version, how, author, places, left_out, checked_by }: PageVersion): string {
+  if (typeof how === 'object') return `Renamed from “${how.renamed.from}” to “${how.renamed.name}”`
   const who = whoIs(author)
   if (checked_by !== null) return `${whoIs(checked_by)} checked it`
   if (how === 'not_taken' && left_out > 0) return `${who} left out ${counted(left_out, 'paragraph')}, so this version wasn’t applied`

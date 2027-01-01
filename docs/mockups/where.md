@@ -120,8 +120,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `TabsLayout`, `TabsLayoutDark`, `TabsLayoutSmall` | A conversation beside a wiki page and an issue | not built | shell.tsx | The conversation has the keys. In the smallest window the issue goes back into the row. |
 | `TabsDrop` | Dragging NON-14 below the wiki page | not built | shell.tsx | The lower half of the page lights up and names the destination. |
 | `LayoutSave` | Saving the arrangement as Morning | not built | shell.tsx | An earlier layout is pinned in Every morning. |
-| `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | not built | shell.tsx | Places in a new order, two named sections, Projects and the fixed foot. |
-| `SidebarMenu` | Menus for a place and a section | not built | shell.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. |
+| `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | begun | own-sidebar.tsx | Places in a new order, two named sections, Projects and the fixed foot. Still to try in WebKit. |
+| `SidebarMenu` | Menus for a place and a section | begun | own-sidebar.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. Still to try in WebKit. |
 | `RightClickTab` | Right-click on the Claims and status tab | not built | shell.tsx | Pin to sidebar and Keep at the left are separate actions. |
 | `RightClickMessage` | Marked words in a room message | not built | | Copy, quote, make an issue or ask an agent about the selection. |
 | `Snooze`, `SnoozeDark`, `SnoozeSmall` | Snooze picker and held-claim confirmation on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |

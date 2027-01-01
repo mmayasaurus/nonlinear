@@ -120,6 +120,9 @@ struct Pauses {
 // Pass the original check on, or a pause that came and went would be missed.
 pub(crate) type BeforePause<'a> = &'a dyn Fn() -> Result<(), CoreError>;
 
+#[cfg(feature = "testing")]
+pub(crate) type BeforeDocsExchange = Box<dyn FnOnce(&File) + Send>;
+
 pub struct Store {
     pauses: Mutex<Pauses>,
     // Closed in this order: the readers, the writer, then the folder's lock.
@@ -133,7 +136,7 @@ pub struct Store {
     pub(crate) naming: Mutex<()>,
     docs_writes: Mutex<Vec<std::sync::Weak<crate::docs_folders::Grant>>>,
     #[cfg(feature = "testing")]
-    pub before_docs_exchange: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    pub before_docs_exchange: Mutex<Option<BeforeDocsExchange>>,
     /// Only a writer of the derived search file and the last step of emptying share this.
     pub(crate) finding_round: Mutex<u64>,
     pub(crate) word_index: crate::find::Index,

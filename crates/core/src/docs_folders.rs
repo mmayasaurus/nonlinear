@@ -36,6 +36,16 @@ pub struct DocsFolder {
     volume: Option<String>,
 }
 
+pub enum NoteEdit {
+    Outside,
+    Unknown,
+    Written {
+        at: i64,
+        writer: String,
+        change: i64,
+    },
+}
+
 #[derive(Default)]
 pub struct DocsSettings {
     pub project: Option<i64>,

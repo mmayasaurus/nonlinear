@@ -77,7 +77,7 @@ mod yours;
 pub use find::*;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
-    Snooze,
+    Sidebar, SidebarLayout, Snooze,
 };
 
 pub use asked::{

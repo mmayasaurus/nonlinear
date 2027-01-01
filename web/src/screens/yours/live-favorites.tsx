@@ -4,7 +4,7 @@ import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
-import type { FavoriteItem } from '../../wire/FavoriteItem.ts'
+import type { Sidebar } from '../../wire/Sidebar.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
 import { canKeepAddress, latelyIds, matchScreen, normalizeAddress, pageFileNames, resolveLately, splitAddress, useLatelyFiles, useLatelyPageFiles, usePlaceAnswers } from '../command/lately.ts'
@@ -15,11 +15,11 @@ import { useOlder } from '../history/titles.ts'
 import { fitsView, rowsBySnooze } from '../issues/arrange.ts'
 import { newerView, viewFrom } from '../issues/kept-view.ts'
 import { useGo } from '../shell/router.tsx'
-import { nameOf, type Built } from '../shell/screen.ts'
+import { entryOf, nameOf, type Built } from '../shell/screen.ts'
 import { addressOfTab, current, type Row } from '../tabs/history.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { afterMove } from './favorites.ts'
-import { Favorites, FavoriteStar } from './favorites-list.tsx'
+import { addPin, movePin, firstLayout } from './sidebar-order.ts'
+import { FavoriteStar } from './favorites-list.tsx'
 import type { Favorite, FavoriteMove } from './made-of.ts'
 import { useOwnKey } from './own-key.ts'
 import { viewAddress } from './saved-views.tsx'
@@ -28,7 +28,8 @@ const cycleOf = ({ team, id }: { team: string; id: number }) => ({ cycles: { tea
 
 export function useFavorites(built: readonly Built[], views: SavedView[] | undefined, address: string, name: string | undefined,
   rows: readonly IssueRow[], snoozed: ReadonlyMap<string, unknown> | undefined, row?: Row) {
-  const { answer } = useAnswer({ window: 'favorites' }, { parts: ['views', 'teams', 'trash'] })
+  const { answer: sidebar } = useAnswer({ window: 'favorites' }, { parts: ['views', 'teams', 'trash'] })
+  const answer = sidebar?.pins
   const basics = useBasics()
   const store = useStore()
   const off = useNotNow()
@@ -36,10 +37,10 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   useEffect(() => {
-    if (sending.refused) toast({ text: 'Couldn’t update sidebar pins.', note: sending.refused })
+    if (sending.refused) toast({ text: 'Couldn’t update the sidebar.', note: sending.refused })
   }, [sending.refused])
   const folderForm = useSend(undoing.sent)
-  const [closed, fold] = useState(new Set<number>())
+  const layout = sidebar?.layout ?? firstLayout
   const from = answer ?? []
   const folders = from.filter(({ href }) => href === null)
   const tab = row && current(row)
@@ -210,55 +211,49 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     return { ...item, name: nameOf(screen, at), icon: screen.icon ?? 'point' }
   }) ?? [], [row, tab, front, labels, built, basics, store])
   const here = normalizeAddress(address)
-  const change = (to: FavoriteItem[], message: string, then?: () => void) => {
+  const change = (next: Sidebar, message: string, then?: () => void) => {
+    if (!sidebar || off !== undefined) return false
     const form = then ? folderForm : sending
-    return form.send({ owner: { set_favorites: { from, to } } }, (events) => {
+    return form.send({ owner: { set_favorites: { from, to: next.pins, layout: [layout, next.layout] } } }, (events) => {
       undoing.changed(message, events ?? [], [])
       then?.()
     })
   }
-  const add = (href: string | null, name: string, then?: () => void, folder: number | null = null) => {
-    const id = from.reduce((next, one) => Math.max(next, one.id + 1), 1)
-    return change([...from, { id, name, href, position: from.length + 1, folder }], href ? 'Pinned to sidebar.' : 'Created a folder.', then)
-  }
+  const saved = { pins: from, layout }
+  const add = (href: string, folder: number | null = null) => change(addPin(saved, href, folder), 'Pinned to sidebar.')
   const remove = (id: number) => {
-    change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), folders.some((folder) => folder.id === id) ? 'Folder removed.' : 'Unpinned from sidebar.')
+    const href = from.find((one) => one.id === id)?.href
+    return change({ layout: { ...layout, hidden: layout.hidden.filter((key) => key !== href) }, pins: from.filter((one) => one.id !== id) }, 'Unpinned from sidebar.')
   }
-  const move = (move: FavoriteMove) => {
-    const after = afterMove(favorites, folders, move)
-    return change(from.map((one) => {
-      const page = after.favorites.find(({ id }) => id === one.id)
-      const now = page ?? after.folders.find(({ id }) => id === one.id)
-      return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
-    }), 'Moved a sidebar pin.')
-  }
+  const move = (move: FavoriteMove) => change(movePin(saved, favorites, folders, move), 'Moved a sidebar pin.')
   // A save can finish after another window has changed Favorites.
   const latest = useRef({ answer, favorites, folders, move, add })
   useLayoutEffect(() => { latest.current = { answer, favorites, folders, move, add } })
   const putIn = (href: string, into: number | null) => {
     const now = latest.current
     if (!now.answer || (into !== null && !now.folders.some(({ id }) => id === into))) {
-      toast({ text: 'Your view was saved, but it couldn’t be pinned. Choose a folder and try again.', wrong: true })
+      toast({ text: 'Your view was saved, but it couldn’t be pinned. Choose a section and try again.', wrong: true })
       return
     }
     const selected = now.favorites.find((one) => splitAddress(one.href).path === href)
     if (selected?.folder === into) return
     const sent = selected
       ? now.move({ what: { favorite: selected.id }, into, before: null })
-      : now.add(href, '', undefined, into)
+      : now.add(href, into)
     if (!sent) toast({ text: 'Your view was saved. Open it and try pinning it again.', wrong: true })
   }
+  const fixed = new Set(built.filter((line) => line.place === 'foot' || line.place === 'head').map((line) => entryOf(line, undefined)))
   const favoriteFor = (address: string) => {
     const href = normalizeAddress(address)
     const selected = favorites.find((one) => normalizeAddress(one.href) === href)
     return {
       isOn: !!selected,
-      toggle: () => { if (selected) remove(selected.id); else add(href, '') },
-      off: off ?? (!answer ? 'Sidebar pins aren’t available yet' : sending.isSaving ? 'Saving sidebar pins…' : undefined),
+      toggle: () => { if (selected) remove(selected.id); else add(href) },
+      off: off ?? (fixed.has(href) && !selected ? 'This place stays in the sidebar' : !answer ? 'Sidebar pins aren’t available yet' : sending.isSaving ? 'Saving sidebar pins…' : undefined),
     }
   }
   const favorite = favoriteFor(here)
-  const show = answer && name && canKeepAddress(here) && (favorite.isOn || !isNotice(here))
+  const show = answer && name && canKeepAddress(here) && (favorite.isOn || (!fixed.has(here) && !isNotice(here)))
   useOwnKey({ place: 'KeyF' }, show && !off ? () => {
     if (document.querySelector('.favorite-star')) return false
     favorite.toggle()
@@ -266,19 +261,16 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   } : undefined)
   const star = show && name ? <FavoriteStar isOn={favorite.isOn} onChange={favorite.toggle} isGoing={sending.isSaving} off={off} /> : null
   const hasFavorites = from.length > 0
-  const list = hasFavorites && (
-    <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
-      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving sidebar pins…' : undefined}
-      onOpen={(href) => {
-        if (canKeepAddress(href)) go.to(href)
-        else toast({ text: 'This page is unavailable.' })
-      }}
-      onFold={(id, close) => { const next = new Set(closed); if (close) next.add(id); else next.delete(id); fold(next) }}
-      onRename={(id, name) => {
-        change(from.map((one) => one.id === id ? { ...one, name } : one), 'Renamed the folder.')
-      }}
-      onNewFolder={(folder, then) => { add(null, folder, then) }}
-      isAddingFolder={folderForm.isSaving} folderRefused={folderForm.refused} />
-  )
-  return { star, list, hasFavorites, tabNames, favoriteFor, favoriteFolders: answer && { folders, putIn } }
+  const own = sidebar && {
+    sidebar, favorites, folders, fixed, here, change, move, remove, views,
+    off: off ?? (sending.isSaving || folderForm.isSaving ? 'Saving the sidebar…' : undefined),
+    isSaving: folderForm.isSaving, refused: folderForm.refused, changed: folderForm.changed,
+    onOpen: (href: string) => {
+      if (canKeepAddress(href)) go.to(href)
+      else toast({ text: 'This page is unavailable.' })
+    },
+  }
+  return { star, own, hasFavorites, tabNames, favoriteFor, favoriteFolders: answer && { folders, putIn, pinned: layout.names['pinned'] ?? 'Pinned' } }
 }
+
+export type OwnSidebar = NonNullable<ReturnType<typeof useFavorites>['own']>

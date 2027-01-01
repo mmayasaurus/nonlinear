@@ -492,6 +492,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         &[("owner", "view.save", "", "By day")],
     );
     let list = SetFavorites {
+        layout: None,
         from: Vec::new(),
         to: vec![FavoriteItem {
             id: 1,
@@ -528,6 +529,26 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "owner.chat_context",
             "Memory · Work in a project · All agents · As in its own app",
             "Memory · Work in a project · All agents · Off",
+        )],
+    );
+    let sidebar = SetFavorites {
+        from: list.to.clone(),
+        to: list.to.clone(),
+        layout: Some((
+            Default::default(),
+            nonlinear_wire::SidebarLayout {
+                hidden: vec!["/inbox".into()],
+                ..Default::default()
+            },
+        )),
+    };
+    says(
+        &|| drop(b.store.set_favorites(&owner(), sidebar.clone()).unwrap()),
+        &[(
+            "owner",
+            "owner.sidebar",
+            "0 hidden places",
+            "1 hidden place",
         )],
     );
     let pair = nonlinear_wire::ToolPair {

@@ -266,6 +266,7 @@ const deeds: Record<string, string> = {
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
   'owner.favorites': 'changed sidebar pins',
+  'owner.sidebar': 'changed the sidebar',
   'owner.tools': 'changed how tools are grouped',
   'owner.chat_context': 'changed chat settings',
   'issue.snooze_time': 'changed when the issue comes back',

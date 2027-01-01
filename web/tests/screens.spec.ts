@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
+import { undo } from './keys.ts'
 import { isOnlySlow } from './said.ts'
 
 // Screens that are HTML: what is in one stays in its frame, and every part of it can be pointed at. What the
@@ -128,12 +129,26 @@ test('nothing in a screen runs, asks for something or leads out of its frame', a
   // policy that lets nothing load. What leads the frame itself away is held by the policy of the window, which
   // only the real server sends.
   await page.evaluate(() => {
-    window.canvased.server.putScreen('agent-b', 'Bad', `<p>Here</p><script>top.ran = true</script><img src="https://no.example/a.png" onerror="top.ran = true">
+    window.canvased.server.putScreen('agent-b', 'Bad', `<p data-go="javascript:no()">Here</p><script>top.ran = true</script><img src="https://no.example/a.png" onerror="top.ran = true">
       <iframe src="https://no.example"></iframe><svg onload="top.ran = true"></svg>
       <style>p{background:url(https://no.example/b.png)} @import "https://no.example/c.css";</style><form action="https://no.example"><button autofocus onfocus="top.ran = true">Go</button></form>`,
     [{ path: '0', role: 'text', text: 'Here' }], { x: 940, y: 60, w: 390, h: 700 })
   })
   await expect(inside(page, 2).getByText('Here')).toBeVisible()
+  for (const action of ['Play', 'Compare widths']) {
+    await page.getByRole('button', { name: 'More about Bad' }).press('Enter')
+    await page.getByRole('menuitem', { name: action, exact: true }).press('Enter')
+    const preview = page.locator('.canvas-over')
+    await preview.getByRole('button', { name: 'Full screen' }).press('Enter')
+    const frames = preview.locator('iframe')
+    await expect(frames).toHaveCount(action === 'Play' ? 1 : 3)
+    for (const frame of await frames.all()) {
+      await expect(frame).toHaveAttribute('sandbox', 'allow-same-origin')
+      await expect(frame.contentFrame().getByText('Here')).toBeVisible()
+    }
+    await expect(preview.getByRole('button', { name: /go to javascript/i })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  }
   await page.waitForTimeout(500)
   expect(await page.evaluate(() => 'ran' in window)).toBe(false)
   expect(asked.filter((address) => address.includes('no.example'))).toEqual([])
@@ -254,4 +269,159 @@ test('two selected labels use the dark project color together and save as one ve
   await expect(screen.getByText('3:00')).toBeVisible()
   await expect(label).toBeVisible()
   await expect(inside(page, 1).getByText('Keep them', { exact: true })).toBeVisible()
+})
+
+test('three live widths share a version and a tablet note stays on its part', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Compare widths' }).click()
+  const columns = page.locator('.canvas-column')
+  for (const width of [1440, 960]) {
+    await page.setViewportSize({ width, height: width === 960 ? 640 : 900 })
+    await expect(columns).toHaveCount(3)
+    for (const [index, pixels] of [390, 768, 1280].entries()) {
+      const column = columns.nth(index)
+      await expect(column.getByText(`${String(pixels)} px`, { exact: true })).toBeInViewport()
+      const frame = column.locator('iframe')
+      await expect(frame).toHaveAttribute('sandbox', 'allow-same-origin')
+      await expect.poll(() => frame.evaluate((el) => el.clientWidth)).toBe(pixels)
+    }
+  }
+  const row = page.locator('.canvas-widths')
+  await page.locator('.canvas-over').evaluate((el) => { el.style.width = '520px' })
+  await expect.poll(() => columns.evaluateAll((all) => Math.min(...all.map((el) => el.clientWidth)))).toBeGreaterThanOrEqual(200)
+  await row.press('ArrowRight')
+  await expect.poll(() => row.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await page.locator('.canvas-over').evaluate((el) => { el.style.width = '' })
+  const tablet = columns.nth(1)
+  await tablet.getByRole('button', { name: /Add a note/ }).click()
+  await page.getByRole('menuitem', { name: /Keep them/ }).click()
+  await page.getByRole('textbox', { name: 'What do you think?' }).fill('Keep **this** on [one line](https://example.com).')
+  await page.keyboard.press('Meta+Enter')
+  await expect(tablet.locator('article .markdown strong')).toHaveText('this')
+  await expect(tablet.getByRole('link', { name: /one line/ })).toBeInViewport()
+  await expect(columns.nth(0).getByRole('article')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  const [one] = await notes(page)
+  expect(one?.pin.canvas.spot.on[0]).toMatchObject({ thing: 1, preview: { width: 768, version: 1 }, part: { name: 'keep' } })
+  expect(await page.evaluate(() => window.canvased.server.things.size)).toBe(2)
+  await expect(page.getByRole('button', { name: /^Note 1:/ })).toBeVisible()
+})
+
+test('width notes keep the measured part when it moves or disappears at canvas width', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.canvased.server.putScreen('agent-a', 'Two big buttons',
+      `<style>button{position:absolute;top:60px;left:12px;width:100px;height:40px}
+      @media(min-width:700px){button{left:350px}}#extra{top:140px}@media(max-width:500px){#extra{display:none}}</style>
+      <button data-name="move">Move</button><button id="extra" data-name="extra">Extra</button>`,
+      [{ path: '0', role: 'button', name: 'move', text: 'Move' }, { path: '1', role: 'button', name: 'extra', text: 'Extra' }])
+  })
+  await expect(inside(page, 0).getByText('Move')).toBeVisible()
+  await expect(inside(page, 0).getByText('Extra')).toBeHidden()
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Compare widths' }).click()
+  const tablet = page.locator('.canvas-column').nth(1)
+  for (const [label, y] of [['Move', 60], ['Extra', 140]] as const) {
+    await tablet.getByRole('button', { name: /Add a note/ }).click()
+    await page.getByRole('menuitem', { name: new RegExp(label) }).click()
+    await page.getByRole('textbox', { name: 'What do you think?' }).fill(label)
+    await page.keyboard.press('Meta+Enter')
+    await expect(tablet.getByRole('article').filter({ hasText: label })).toBeVisible()
+    expect((await notes(page)).at(-1)?.pin.canvas.spot.on[0]).toMatchObject({
+      preview: { width: 768 }, part: { name: label.toLowerCase(), at: { x: 350, y, w: 100, h: 40 } },
+    })
+  }
+})
+
+test('Play follows hand and agent links, scrolls, and leaves a note on the screen that was showing', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    const { server } = window.canvased
+    const screen = server.screen.bind(server)
+    const wait = new Promise<void>((resolve) => { window.addEventListener('show-calm', () => { resolve() }, { once: true }) })
+    server.screen = (n, version) => n === 2 ? wait.then(() => screen(n, version)) : screen(n, version)
+    server.putScreen('agent-b', 'Calm',
+      '<button data-name="gone" data-go="Missing">Where?</button><button data-name="shared" data-go="Two big buttons">Wrong</button><div data-name="shared" style="height:1100px"></div><button data-name="back" data-go="Two big buttons">Again</button>',
+      [{ path: '0', role: 'button', name: 'gone', text: 'Where?' }, { path: '1', role: 'button', name: 'shared', text: 'Wrong' }, { path: '3', role: 'button', name: 'back', text: 'Again' }])
+  })
+  const keep = await inside(page, 0).getByText('Keep them', { exact: true }).boundingBox()
+  if (!keep) throw new Error('Missing button')
+  await page.mouse.click(keep.x + keep.width / 2, keep.y + keep.height / 2)
+  await page.getByRole('button', { name: 'More about button “Keep them”' }).click()
+  await page.getByRole('menuitem', { name: 'Go to screen' }).press('ArrowRight')
+  await page.getByRole('menuitem', { name: 'Calm' }).press('Enter')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(inside(page, 0).getByText('Keep them', { exact: true })).toHaveAttribute('data-go', 'Calm')
+  const more = page.getByRole('button', { name: 'More about Two big buttons' })
+  await more.press('Enter')
+  await page.getByRole('menuitem', { name: 'Play', exact: true }).press('Enter')
+  const play = page.locator('.canvas-over')
+  await play.getByRole('button', { name: 'Full screen' }).click()
+  await expect.poll(() => play.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual([1194, 826])
+  const frame = play.locator('iframe')
+  await expect(frame).toHaveAttribute('sandbox', 'allow-same-origin')
+  const first = play.getByRole('button', { name: /Keep them.*go to Calm/ })
+  await expect(first).toBeAttached()
+  await play.locator('.canvas-scroll').press('Tab')
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(play.getByText('Loading screen…')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('show-calm')))
+  await expect(play.locator('.canvas-path').filter({ hasText: 'Two big buttons › Calm' })).toBeVisible()
+  await expect(play.getByText(/can’t open “Missing”/)).toBeVisible()
+  await expect(play.getByRole('button', { name: /go to Missing/ })).toHaveCount(0)
+  await expect(play.getByText(/Wrong.*unique name/)).toBeVisible()
+  await expect(play.getByRole('button', { name: /Wrong.*go to/ })).toHaveCount(0)
+  await play.locator('.canvas-scroll').press('End')
+  const again = frame.contentFrame().getByText('Again')
+  await expect(again).toBeInViewport()
+  const at = await again.boundingBox()
+  if (!at) throw new Error('Missing link')
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+  await expect(play.locator('.canvas-path').filter({ hasText: 'Calm › Two big buttons' })).toBeVisible()
+  await play.getByRole('button', { name: 'Back', exact: true }).press('Enter')
+  await expect(play.locator('.canvas-path').filter({ hasText: 'Two big buttons › Calm' })).toBeVisible()
+  await play.getByRole('button', { name: /Add a note at/ }).click()
+  await page.getByRole('menuitem', { name: /Again/ }).click()
+  await page.getByRole('textbox', { name: 'What do you think?' }).fill('This should go back.')
+  await page.keyboard.press('Meta+Enter')
+  // The editor also contains these words while the picture is still being saved.
+  await expect(play.getByRole('article').filter({ hasText: 'This should go back.' })).toBeVisible()
+  const start = play.getByRole('button', { name: 'Start over' })
+  await expect(start).toBeEnabled()
+  await expect(play).toBeFocused()
+  await start.press('Enter')
+  await expect(play.locator('.canvas-path')).toHaveText('Two big buttons')
+  await expect(first).toBeAttached()
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  expect((await notes(page))[0]?.pin.canvas.spot.on[0]).toMatchObject({ thing: 2, preview: { width: 390, version: 2 }, part: { name: 'back' } })
+})
+
+test('at 10% the selection has one menu, Play keeps the zoom and tidying the screens takes one undo', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.canvased.server.putScreen('agent-a', 'Third', '<p>Third</p>', [], { x: 200, y: 900, w: 1280, h: 700 })
+  })
+  await expect(inside(page, 2).getByText('Third')).toBeVisible()
+  await page.getByRole('button', { name: 'Select Calm' }).click()
+  for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom out' }).press('Enter')
+  const zoom = page.getByRole('button', { name: 'Show everything. Zoom is 10%' })
+  await expect(zoom).toBeVisible()
+  await expect(page.locator('.canvas-label')).toHaveCount(1)
+  const selected = page.getByRole('button', { name: 'More about Calm' })
+  await selected.press('Enter')
+  await page.getByRole('menuitem', { name: 'Play', exact: true }).press('Enter')
+  await expect(page.getByRole('region', { name: 'Playing Calm' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(selected).toBeFocused()
+  await expect(zoom).toBeVisible()
+  const third = () => page.evaluate(() => [...window.canvased.server.things.values()].find((one) => one.name === 'Third')?.body)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Tidy up in rows' }).click()
+  await expect.poll(third).toMatchObject({ x: 0, y: 910 })
+  await page.locator('.canvas-drawing .excalidraw-container, .canvas-drawing .excalidraw').first().focus()
+  await page.keyboard.press(undo)
+  await expect.poll(third).toMatchObject({ x: 200, y: 900 })
 })

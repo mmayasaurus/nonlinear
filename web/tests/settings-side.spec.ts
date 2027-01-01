@@ -258,7 +258,11 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()
 
   await page.keyboard.press('Tab')
-  await expect(side.getByRole('separator', { name: 'Sidebar width' })).toBeFocused()
+  const edge = side.getByRole('separator', { name: 'Sidebar width' })
+  await expect(edge).toBeFocused()
+  await edge.press('Home')
+  await expect(edge).toHaveAttribute('aria-valuemin', '212')
+  await expect(edge).toHaveAttribute('aria-valuenow', '212')
 
   await page.keyboard.press('Tab')
   const insideMain = await page.evaluate(() => document.getElementById('content')?.contains(document.activeElement) ?? false)

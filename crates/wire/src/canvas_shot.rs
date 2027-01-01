@@ -8,6 +8,9 @@ use crate::{Area, On, ProjectLook, ScreenPart};
 pub const BAD_CANVAS_AREA: &str = "Enter x,y,width,height, for example 0,0,800,600. Values must be \
     between −1,000,000 and 1,000,000. Width and height must be at least 1.";
 
+/// The range accepted for a side of an HTML screen, including previews.
+pub const SCREEN_SIDE: std::ops::RangeInclusive<u32> = 40..=8000;
+
 /// A picture of a canvas as it is now. Answers `CanvasShown`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -22,6 +25,10 @@ pub struct CanvasShot {
     /// A bigger picture, for the models that read one.
     #[serde(default)]
     pub large: bool,
+    /// Lay out one HTML screen at this width, in CSS pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub width: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -168,6 +175,10 @@ pub enum CanvasWants {
         thing: Option<u32>,
         area: Option<Area>,
         large: bool,
+        /// Lay out one HTML screen at this width, in CSS pixels.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        width: Option<u32>,
     },
     /// The next 20 findings after so many.
     Check { thing: u32, after: u32 },

@@ -35,6 +35,33 @@ pub struct FavoriteItem {
 pub struct SetFavorites {
     pub from: Vec<FavoriteItem>,
     pub to: Vec<FavoriteItem>,
+    // The order seen and the one to keep. Older changes had only pins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub layout: Option<(SidebarLayout, SidebarLayout)>,
+}
+
+/// A window reads both halves together, including when a pin takes the place of a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Sidebar {
+    pub pins: Vec<FavoriteItem>,
+    pub layout: SidebarLayout,
+}
+
+/// Addresses identify places, even when their names change. A missing order means the
+/// current order of the screens, never a snapshot taken on the first run.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct SidebarLayout {
+    pub places: Vec<String>,
+    pub hidden: Vec<String>,
+    pub sections: Vec<String>,
+    pub folded: Vec<String>,
+    pub projects: Vec<String>,
+    pub views: Vec<String>,
+    pub names: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

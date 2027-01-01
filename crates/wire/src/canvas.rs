@@ -326,6 +326,10 @@ pub struct ScreenView {
     pub version: u32,
     pub html: String,
     pub parts: Vec<crate::ScreenPart>,
+    /// Named parts that no longer have a unique place for their link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub missing_links: Option<Vec<String>>,
     /// The oldest first.
     pub versions: Vec<ScreenVersion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -379,6 +383,8 @@ pub enum PartTo {
     },
     Picture(String),
     Arrange(ArrangePart),
+    /// A screen name on this canvas. None clears the destination.
+    Go(Option<String>),
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

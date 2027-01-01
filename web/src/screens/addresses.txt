@@ -30,6 +30,7 @@
 /preferences
 /preferences/backups
 /preferences/chats
+/preferences/docs
 /preferences/finding
 /preferences/general
 /preferences/look
