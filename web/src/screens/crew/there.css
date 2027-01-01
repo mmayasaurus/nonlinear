@@ -88,6 +88,7 @@
     }
   }
 
+  .there-row:has(.crew-select) .there-who { padding-left: 23px; }
   .there-who {
     .there-name > :is(strong, small) {
       display: inline;
@@ -100,6 +101,7 @@
   .there-now-below[data-loud] {
     font-weight: 600;
   }
+  .there-runs small, .there-heard small { display: block; color: var(--mut); }
   .there-heard {
     /* Over the button that nobody sees yet, so nothing stands on the words. A press goes to
        the button all the same. */

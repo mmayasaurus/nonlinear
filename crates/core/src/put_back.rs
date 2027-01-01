@@ -547,6 +547,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     };
     settled.ended = end_all_after_going_back(&step_tx, &claim_note, claim_through)?;
     crew::end_everybodys(&step_tx, session_ids, after_event)?;
+    crate::resting::clock(&step_tx)?;
     crate::votes::end_after_going_back(&step_tx, after_event)?;
     // Finish the gap once, after claims from the backup have ended.
     let saved_at = match &way {

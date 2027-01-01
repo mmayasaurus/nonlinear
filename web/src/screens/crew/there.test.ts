@@ -30,7 +30,7 @@ describe('who stands in which group', () => {
       null,
     )
     expect(groups.map(({ title, note }) => `${title}: ${note}`)).toEqual([
-      'On shift, 2: ', 'Resting, 1: Its 5 hours are used up. It keeps its issue and comes back by itself.', 'Plan exhausted, 1: The week is used up.', 'Free, 1: ', 'Not on shift, 1: ',
+      'On shift, 3: ', 'Resting, 1: Its 5 hours are used up. It keeps its issue and comes back by itself.', 'Out of plan, 1: The week is used up.', 'Not on shift, 1: ',
     ])
   })
 
@@ -44,7 +44,7 @@ describe('who stands in which group', () => {
   })
 
   it('goes by the crew itself as long as nothing more is known', () => {
-    expect(groupsThere([member(1, { working: true }), member(2), offShift(3)], [], null).map(({ id }) => id)).toEqual(['shift', 'free', 'off'])
+    expect(groupsThere([member(1, { working: true }), member(2), offShift(3)], [], null).map(({ id }) => id)).toEqual(['shift', 'off'])
   })
 
   it('has other groups when everything is stopped, and whoever joined since wasn’t working', () => {
@@ -63,7 +63,7 @@ describe('what each is doing', () => {
   })
 
   it('offers what waits only for somebody who is out of plan', () => {
-    expect(words(1, { shift: { out_of_plan: { until: now, holds: ['TST-34'] } } })).toEqual({ words: 'Had TST-34', color: 'ink', waits: ['TST-34'] })
+    expect(words(1, { shift: { out_of_plan: { until: now, holds: ['TST-34'] } } })).toEqual({ words: 'Has TST-34', color: 'ink', waits: ['TST-34'] })
     expect(words(1, { shift: { resting: { until: null, holds: ['TST-34'] } } }).waits).toEqual([])
   })
 

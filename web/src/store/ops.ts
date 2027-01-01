@@ -354,7 +354,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window) return 'pages'
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
-    if ('change_hooks' in op.window) return 'crew'
+    if ('change_hooks' in op.window || 'set_crew_talk' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'
     if ('same_tool' in op.window) return 'prefs'
     // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.

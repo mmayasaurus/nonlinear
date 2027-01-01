@@ -127,7 +127,7 @@ test('the crew: who is on shift, what each one does, what it runs on', async ({ 
   await open(page, 'crew', { paid: '1' })
   await expect(page.locator('.crew-row')).toHaveCount(8)
   for (const [name, ...words] of [
-    ['agent-a', 'Claude', 'Tricky logic, databases', 'Working on TST-14', 'Claude, account 1', 'Just now'],
+    ['agent-a', 'Claude', 'Working on TST-14', 'Claude, account 1', 'Just now'],
     ['agent-b', 'Stuck on TST-21', 'Codex, on a paid key', '2 min ago'],
     ['agent-d', 'Waiting on you'],
     ['agent-e', 'Quiet on TST-34'],
@@ -141,7 +141,7 @@ test('the crew: who is on shift, what each one does, what it runs on', async ({ 
   await expect(page.locator('.crew-paid')).toContainText('agent-b and agent-c run on a paid key. Each request costs money')
   await expect(page.getByRole('link', { name: 'Sign in with your plan' })).toHaveAttribute('href', '#accounts')
   // The page's own name stands at the top, with no top tabs.
-  await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Who is there', level: 1 })).toBeVisible()
   await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
 })
 
@@ -291,7 +291,7 @@ test('adding an agent with the keys alone, and nothing that was written is lost 
   await dialog(page).getByRole('button', { name: 'Done' }).press('Enter')
   // The focus is on the line of the new agent. What it is follows from what it runs on.
   await expect(row(page, 'agent k').getByRole('link')).toBeFocused()
-  await expect(row(page, 'agent k').locator('.crew-family')).toHaveText('Codex')
+  await expect(row(page, 'agent k').locator('.there-name small')).toHaveText('Codex')
   await expect(row(page, 'agent k')).toContainText('Not on shift')
   // It is saved, so nothing is left to go on writing.
   await expect(button(page, 'Add an agent')).toBeVisible()
@@ -1189,8 +1189,8 @@ function tooSmall(page: Page) {
 
 test('whoever was asked to stop says so until it has stopped, in the list and in its strip', async ({ page }) => {
   await open(page, 'crew/1', { stopping: '1' })
-  await expect(row(page, 'agent-a').locator('.crew-now')).toHaveText('Stop requested')
+  await expect(row(page, 'agent-a').locator('.there-now')).toHaveText('Stop requested')
   await expect(strip(page, 'agent-a')).toContainText('Stop requested')
   await open(page, 'crew/1')
-  await expect(row(page, 'agent-a').locator('.crew-now')).not.toHaveText('Stop requested')
+  await expect(row(page, 'agent-a').locator('.there-now')).not.toHaveText('Stop requested')
 })

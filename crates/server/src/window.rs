@@ -139,6 +139,7 @@ pub(crate) async fn answer(
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
                 | WindowOp::History { .. }
+                | WindowOp::CrewTalk
                 | WindowOp::Pauses
                 | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
@@ -506,6 +507,10 @@ pub(crate) async fn answer(
             .await?;
             *newest = Some(at);
             value(Ok(lines))
+        }
+        WindowOp::CrewTalk => at_the_store(app, |app| value(app.store.crew_talk())).await,
+        WindowOp::SetCrewTalk { from, to } => {
+            at_the_store(app, move |app| value(app.store.set_crew_talk(&ctx, from, to))).await
         }
         WindowOp::Pauses => at_the_store(app, move |app| value(app.store.pauses())).await,
         WindowOp::PreviewUndo {

@@ -322,6 +322,9 @@ pub(crate) fn reverse(
             Way::OfferChoice => said
                 .also
                 .push((None, crate::offers::take_back(tx, &event)?)),
+            Way::CrewTalk => said
+                .also
+                .push((None, crate::crew_talk::take_back(tx, &event)?)),
             Way::Pause => said.also.push((None, crate::pause::take_back(tx, &event)?)),
             Way::Called | Way::WaitsForMe => {
                 let (so, more) = if *way == Way::Called {

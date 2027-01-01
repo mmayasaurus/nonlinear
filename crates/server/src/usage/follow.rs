@@ -36,6 +36,7 @@ pub(crate) struct Counting {
     files: AtomicI64,
     wake: Notify,
     plans: Notify,
+    urgent: Mutex<Vec<WhichAccount>>,
     asking: Mutex<Option<WhichAccount>>,
     // Even if the disk is full when a model answers, don't ask that program again.
     stopped: Mutex<Vec<(AiProgram, Ms)>>,
@@ -44,6 +45,14 @@ pub(crate) struct Counting {
 }
 
 impl Counting {
+    pub(crate) fn limit_reported(&self, account: WhichAccount) {
+        let mut due = self.urgent.lock().unwrap_or_else(PoisonError::into_inner);
+        if !due.contains(&account) {
+            due.push(account);
+        }
+        self.plans.notify_one();
+    }
+
     fn asking(&self) -> MutexGuard<'_, Option<WhichAccount>> {
         self.asking.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -391,7 +400,18 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         }
         let program = account.program;
         let (known, can_ask) = plan(app, &account)?;
-        if !can_ask || !due(app, &account, known.as_ref()) {
+        let urgent = {
+            let mut due = app
+                .counting
+                .urgent
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            due.iter()
+                .position(|item| *item == account.which())
+                .map(|i| due.swap_remove(i))
+                .is_some()
+        };
+        if !can_ask || (!urgent && !due(app, &account, known.as_ref())) {
             continue;
         }
         // Mark the folder before looking again. Removal either sees this check or

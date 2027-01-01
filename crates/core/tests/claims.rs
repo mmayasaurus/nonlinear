@@ -2585,3 +2585,129 @@ fn pauses_overlap_but_never_take_away_a_claim() {
     assert_eq!(b.store.next(&a.ctx(), None, 0).unwrap()[0].issue.id, new);
     b.store.claim(&a.ctx(), &new, false, &[]).unwrap();
 }
+
+#[test]
+fn rest_keeps_the_claim_and_sleep_starts_the_grace_period_again() {
+    use nonlinear_core::{AiProgram, Limit, WhichAccount};
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let other = b.agent("agent-b", "codex");
+    let program = AiProgram::Codex;
+    b.store
+        .move_crew(
+            &owner_ctx(),
+            &[a.id, other.id],
+            WhichAccount { program, id: None },
+        )
+        .unwrap();
+    let issue = b.issue("First");
+    let second = b.issue("Second");
+    b.store.claim(&a.ctx(), &issue, false, &[]).unwrap();
+    b.store.claim(&other.ctx(), &second, false, &[]).unwrap();
+    let reset = b.store.now() + 7 * HOUR;
+    let empty = Limit {
+        name: "Week".into(),
+        used: 100.0,
+        window: None,
+        full_again: Some(reset),
+    };
+    let save = || {
+        b.store
+            .save_allowances(program, None, &[empty.clone().into()])
+            .unwrap()
+    };
+    save();
+    b.pass(MINUTE);
+    b.store.heard(&a.session, Sign::Running).unwrap();
+    save();
+    assert_eq!(view(&b, &issue).claim.unwrap().ends_at, reset + QUIET);
+    assert!(
+        b.store
+            .member_at_work(a.id)
+            .unwrap()
+            .plan
+            .unwrap()
+            .out_of_plan
+    );
+    assert_eq!(b.store.open_asks().unwrap().len(), 2);
+    b.pass(MINUTE);
+    b.store.heard(&other.session, Sign::Command).unwrap();
+    save();
+    assert!(
+        !b.store
+            .member_at_work(other.id)
+            .unwrap()
+            .plan
+            .unwrap()
+            .resting
+    );
+    b.pass(QUIET + 1);
+    assert!(held(&b, &issue));
+    assert!(!held(&b, &second));
+    assert_eq!(b.store.open_asks().unwrap().len(), 1);
+    b.sleep(8 * HOUR);
+    b.store.tick().unwrap();
+    assert!(b.store.open_asks().unwrap().is_empty());
+    assert_eq!(
+        view(&b, &issue).claim.unwrap().ends_at,
+        b.store.now() + QUIET
+    );
+    b.pass(QUIET);
+    b.store.heard(&a.session, Sign::Running).unwrap();
+    assert!(held(&b, &issue));
+    b.pass(1);
+    assert!(!held(&b, &issue));
+}
+
+#[test]
+fn an_unknown_reset_never_renews_a_claim_and_a_new_account_ends_rest() {
+    use nonlinear_core::{AiProgram, Limit, WhichAccount};
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let program = AiProgram::Codex;
+    b.store
+        .move_crew(&owner_ctx(), &[a.id], WhichAccount { program, id: None })
+        .unwrap();
+    let issue = b.issue("Held");
+    b.store.claim(&a.ctx(), &issue, false, &[]).unwrap();
+    let save = |full_again| {
+        b.store
+            .save_allowances(
+                program,
+                None,
+                &[Limit {
+                    name: "Week".into(),
+                    used: 100.0,
+                    window: None,
+                    full_again,
+                }
+                .into()],
+            )
+            .unwrap()
+    };
+    let deadline = view(&b, &issue).claim.unwrap().ends_at;
+    save(None);
+    assert_eq!(view(&b, &issue).claim.unwrap().ends_at, deadline);
+    let mut never = b.store.crew_talk().unwrap().settings;
+    never.numbers.out_after = None;
+    b.store
+        .set_crew_talk(&owner_ctx(), Default::default(), never)
+        .unwrap();
+    save(Some(b.store.now() + 7 * HOUR));
+    let plan = b.store.member_at_work(a.id).unwrap().plan.unwrap();
+    assert!(plan.resting && !plan.out_of_plan);
+    assert!(b.store.open_asks().unwrap().is_empty());
+    b.store
+        .move_crew(
+            &owner_ctx(),
+            &[a.id],
+            WhichAccount {
+                program: AiProgram::Claude,
+                id: None,
+            },
+        )
+        .unwrap();
+    assert!(!b.store.member_at_work(a.id).unwrap().plan.unwrap().resting);
+    b.pass(QUIET + 1);
+    assert!(!held(&b, &issue));
+}

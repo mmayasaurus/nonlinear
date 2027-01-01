@@ -7,6 +7,26 @@ import { doingNow } from './words.ts'
 
 // Who stands where in "Who is there", and what is said about each. The page only draws it.
 
+export function agentNow({ crew, work, plan }: CrewMember, projects: readonly { lead: string | null; name: string }[]): AgentNow {
+  const doing = doingNow(work, crew.on_shift)
+  const holds = work.has.map(({ id }) => id)
+  const out = plan?.resting && 'out' in plan.left ? plan.left.out : null
+  const until = out?.starts_anew ?? null
+  const shift = (): AgentNow['shift'] => {
+    if (out) return plan?.out_of_plan && until !== null ? { out_of_plan: { until, holds } } : { resting: { until, holds } }
+    if (!crew.on_shift) return 'off'
+    return holds.length || work.checks.length || work.waiting_on_you ? { working: holds } : 'free'
+  }
+  return {
+    id: crew.id, name: crew.name, family: crew.family, portrait: crew.portrait,
+    doing: { ...doing, questions: work.waiting_on_you }, shift: shift(),
+    waiting_on_you: work.waiting_on_you > 0, checks: work.checks[0]?.id ?? null,
+    leads: projects.find(({ lead }) => lead === crew.name)?.name ?? null,
+    stuck: work.has.find(({ flags }) => flags.includes('stuck'))?.id ?? null,
+    finished_at: null, used_up: out?.allowance ?? null,
+  }
+}
+
 export type GroupId = 'shift' | 'resting' | 'out' | 'free' | 'off' | 'ended' | 'asked' | 'idle'
 
 /** One of the crew, with what is known about it now. */
@@ -25,7 +45,7 @@ export interface Group {
 }
 
 const titles: Record<GroupId, string> = {
-  shift: 'On shift', resting: 'Resting', out: 'Plan exhausted', free: 'Free', off: 'Not on shift',
+  shift: 'On shift', resting: 'Resting', out: 'Out of plan', free: 'Free', off: 'Not on shift',
   ended: 'Stopped', asked: 'Asked to stop', idle: 'Weren’t working',
 }
 
@@ -65,8 +85,12 @@ export function groupsThere(members: readonly CrewMember[], there: readonly Agen
   const known = new Map(there.map((one) => [one.id, one]))
   const how = new Map(stopped?.agents.map((one) => [one.crew, one.how]))
   const rows = members.map((member): There => ({ member, now: known.get(member.crew.id) }))
-  const order: readonly GroupId[] = stopped ? ['ended', 'asked', 'idle'] : ['shift', 'resting', 'out', 'free', 'off']
-  const of = (row: There) => (stopped ? (how.get(row.member.crew.id) ?? 'idle') : groupOf(row))
+  const order: readonly GroupId[] = stopped ? ['ended', 'asked', 'idle'] : ['shift', 'resting', 'out', 'off']
+  const of = (row: There) => {
+    if (stopped) return how.get(row.member.crew.id) ?? 'idle'
+    const group = groupOf(row)
+    return group === 'free' ? 'shift' : group
+  }
   return order.flatMap((id) => {
     const its = rows.filter((row) => of(row) === id)
     return its.length === 0 ? [] : [{ id, title: `${titles[id]}, ${String(its.length)}`, note: noteOf(id, its), rows: its }]
@@ -109,12 +133,20 @@ export function whatNow({ member, now }: There, isOnHold: boolean, at: Ms): Now 
   }
   const holds = holdsOf(now.shift)
   switch (groupOf({ member, now })) {
-    case 'free': return nothing('Can take something')
+    case 'free': {
+      const left = member.plan?.left
+      return nothing(left && 'out' in left && left.out.allowance === null ? 'Waiting for a plan reading' : 'Can take something')
+    }
     case 'off': return member.work.has.length > 0 ? says(`Has ${listed(member.work.has.map(({ id }) => id))}`) : nothing('Nothing to do')
-    case 'resting': return says(holds.length === 0 ? 'Has nothing now' : `Has ${listed(holds)}${howFar(member, holds)}`)
-    case 'out': return says(holds.length === 0 ? 'Had nothing' : `Had ${listed(holds)}`, 'ink', holds)
+    case 'resting':
+    case 'out': {
+      const checking = member.work.checks.map(({ id }) => id)
+      const work = holds.length ? `Has ${listed(holds)}${howFar(member, holds)}` : ''
+      const checks = checking.length ? `Checking ${listed(checking)}` : ''
+      return says([work, checks].filter(Boolean).join('. ') || 'Has nothing now', 'ink', typeof now.shift === 'object' && 'out_of_plan' in now.shift ? holds : [])
+    }
     default: {
-      const { words, color } = nowSaid(now, 'everyone', at)
+      const { words, color } = now.doing ?? nowSaid(now, 'everyone', at)
       return says(words, color === 'mut' ? 'ink' : color)
     }
   }

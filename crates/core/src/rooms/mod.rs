@@ -287,7 +287,10 @@ impl Store {
             if say.files.is_empty() && say.text.trim().is_empty() {
                 return Err(CoreError::Invalid("Write a message before sending.".into()));
             }
-            at_most(if ctx.actor == Actor::Owner { LONG } else { 2000 }, &say.text, "A message", ATTACH)?;
+            let limit = if ctx.actor == Actor::Owner { LONG } else {
+                crate::crew_talk::settings(tx.conn)?.numbers.letters.map_or(LONG, |n| LONG.min(n as usize))
+            };
+            at_most(limit, &say.text, "A message", ATTACH)?;
             let answers = say.answers.map(|id| place.check(tx.conn, id)).transpose()?;
             let id = match &place {
                 Place::Issue(issue) => {

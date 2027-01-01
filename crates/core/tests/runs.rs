@@ -4096,3 +4096,97 @@ fn whatever_happens_in_a_folder_no_shift_is_left_that_nobody_can_go_on_with() {
         }
     });
 }
+
+#[test]
+fn a_reported_limit_waits_for_the_reading_that_names_it() {
+    use nonlinear_core::{
+        AiProgram, Allowance, AllowanceHolds, AllowanceLeft, ForModels, Limit, ToldBy, WhichAccount,
+    };
+    use nonlinear_wire::{PlanLeft, RunsWith};
+    let b = Bench::new();
+    let crew = agent(&b, "agent-a");
+    let program = AiProgram::Claude;
+    b.store
+        .move_crew(&owner_ctx(), &[crew], WhichAccount { program, id: None })
+        .unwrap();
+    let run = Run::plain(&b, crew, &folder(&b, "here"), "run-1").of_claude();
+    assert!(run.known(START));
+    let issue = b.issue("Held");
+    run.claims(&issue);
+    b.store
+        .runs_with(
+            &run.spot(),
+            &RunsWith::said(Some("model-a"), None).unwrap(),
+            ToldBy::Hook,
+        )
+        .unwrap();
+    assert!(run.known(Report::OutOfPlan));
+    assert_eq!(
+        b.store.reported_account(crew, &run.spot()).unwrap(),
+        Some(WhichAccount { program, id: None })
+    );
+    let plan = || b.store.member_at_work(crew).unwrap().plan.unwrap();
+    assert!(matches!(
+        plan().left,
+        PlanLeft::Out {
+            allowance: None,
+            ..
+        }
+    ));
+    let ctx = run.ctx(run.session().unwrap());
+    let another = b.issue("Later");
+    let offers = b.store.next_with_hold(&ctx, None, 0).unwrap();
+    assert!(offers.items.is_empty() && offers.held.is_some());
+    assert!(b.store.claim(&ctx, &another, false, &[]).is_err());
+    // Even a refused command is a sign of life. The program stops again.
+    assert!(!plan().resting);
+    assert!(run.known(Report::OutOfPlan));
+    let reset = b.store.now() + 90 * MINUTE;
+    let mut empty: Allowance = Limit {
+        name: "Week".into(),
+        used: 100.0,
+        window: None,
+        full_again: Some(reset),
+    }
+    .into();
+    empty.models = ForModels::Named(vec!["model-b".into()]);
+    b.store
+        .save_allowances(program, None, &[empty.clone()])
+        .unwrap();
+    assert!(matches!(
+        plan().left,
+        PlanLeft::Out {
+            allowance: None,
+            ..
+        }
+    ));
+    empty.models = ForModels::Named(vec!["model-a".into()]);
+    let mut extra = empty.clone();
+    extra.name = "Extra".into();
+    extra.holds = AllowanceHolds::After;
+    extra.costs_money = true;
+    extra.left = AllowanceLeft::Credits(5.0);
+    let all = [empty, extra];
+    b.store.save_allowances(program, None, &all).unwrap();
+    assert!(matches!(plan().left, PlanLeft::Out { allowance: Some(name), .. } if name == "Week"));
+    assert!(matches!(
+        nonlinear_core::plan_left(&all, Some("model-a"), "", true, Some(90), b.store.now()),
+        PlanLeft::Fine(_)
+    ));
+    assert_eq!(
+        b.store.view_issue(&issue).unwrap().claim.unwrap().ends_at,
+        reset + QUIET
+    );
+    // Claiming the same issue again is a sign of life, even within the same millisecond.
+    assert!(
+        b.store
+            .claim(&ctx, &issue, false, &[])
+            .unwrap()
+            .already_yours
+    );
+    assert!(!plan().resting);
+    assert_eq!(
+        b.store.view_issue(&issue).unwrap().claim.unwrap().ends_at,
+        b.store.now() + QUIET
+    );
+}

@@ -125,12 +125,12 @@ for (const [name, hash, look, does] of states) {
 
 test('each group has its title and what is so for all in it, and each agent says when it is back', async ({ page }) => {
   await open(page, 'who', { free: '1' })
-  await expect(heads(page)).toHaveText(['On shift, 6', 'Resting, 1', 'Plan exhausted, 1', 'Free, 1'])
+  await expect(heads(page)).toHaveText(['On shift, 7', 'Resting, 1', 'Out of plan, 1'])
   await expect(page.locator('.there-head').nth(1)).toContainText('Its 5 hours are used up. It keeps its issue and comes back by itself.')
   await expect(line(page, 9)).toContainText('Leads the move from the old tracker')
   await expect(line(page, 5)).toContainText('Checking TST-28')
   await expect(line(page, 6)).toContainText(/Has TST-33, half done.*Back at 4:10 PM/)
-  await expect(line(page, 7)).toContainText(/Had TST-34.*Friday, 7:00 PM/)
+  await expect(line(page, 7)).toContainText(/Has TST-34.*Friday, 7:00 PM/)
   await expect(line(page, 8)).toContainText('Can take something')
   await row(page, 7).getByRole('button', { name: /^Give it to/ }).click()
   await expect(page.getByText('This would open who gets TST-34')).toBeVisible()
@@ -151,7 +151,7 @@ test('an agent that goes to another group keeps the focus, and the next key is f
   await open(page)
   await line(page, 1).focus()
   await meanwhile(page, 'agent-rests')
-  await expect(heads(page)).toHaveText(['On shift, 5', 'Resting, 2', 'Plan exhausted, 1', 'Not on shift, 1'])
+  await expect(heads(page)).toHaveText(['On shift, 5', 'Resting, 2', 'Out of plan, 1', 'Not on shift, 1'])
   await expect(line(page, 1)).toBeFocused()
   // The same for one above which others go away.
   await line(page, 6).focus()
@@ -695,10 +695,10 @@ test.describe('talk between agents', () => {
 
   test('a step is chosen by keyboard, and its numbers come with it', async ({ page }) => {
     await open(page)
-    await expect(page.getByRole('region', { name: 'Agent conversations' })).toContainText('A little · It uses their plans')
+    await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('A little · It uses their plans')
     await page.getByRole('link', { name: /^Change…/ }).focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Agent conversations')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Talk between agents')
     await expect(radio(page, /^A little/)).toBeChecked()
     await radio(page, /^A little/).focus()
     await page.keyboard.press('ArrowDown')
@@ -706,7 +706,7 @@ test.describe('talk between agents', () => {
     await expect(radio(page, /^More/)).toBeChecked()
     await expect(radio(page, /^More/)).toBeFocused()
     await page.getByRole('link', { name: 'Who is there' }).last().click()
-    await expect(page.getByRole('region', { name: 'Agent conversations' })).toContainText('More · It uses their plans')
+    await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('More · It uses their plans')
   })
 
   test('each number can be one’s own, or have no limit, and the step says it', async ({ page }) => {

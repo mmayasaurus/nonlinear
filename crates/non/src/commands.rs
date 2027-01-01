@@ -611,6 +611,7 @@ impl Ready {
         let Reply {
             mut ok,
             notice,
+            nearly,
             held,
             ..
         } = self.call(command, op(one_more))?;
@@ -623,6 +624,12 @@ impl Ready {
             more = Some(all);
         }
         let mut text = words(&self.show, found(&ok, notice.as_ref())?, held.as_ref());
+        if nearly {
+            text.insert_str(
+                0,
+                "An allowance is nearly used up. Take something small.\n\n",
+            );
+        }
         if let Some(all) = &more {
             text.push_str(&format!(
                 "\n\nThere are more than these {limit}. All of them: {all}"

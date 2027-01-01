@@ -8,6 +8,7 @@ import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { StartPlace } from '../../wire/StartPlace.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
@@ -39,11 +40,87 @@ export function crewNowOf(crew: readonly CrewView[], members: readonly CrewMembe
     .map(({ id: number, name, portrait, on_shift }): CrewNow => {
       const its = members?.find((one) => one.crew.id === number)
       const onShift = its?.crew.on_shift ?? on_shift
-      const now = its && onShift
+      const now = its?.plan?.resting ? (its.plan.out_of_plan ? 'Out of plan' : 'Resting') : its && onShift
         ? (its.work.waiting_on_you === 0 && its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).words)
         : onShift ? 'On shift' : 'Not on shift'
       return { name, portrait, onShift, now }
     })
+}
+
+export type GiveTo = (issue: string, to: string, from: { crew: string; since: number } | null) => unknown
+
+export function GiveIssue({ row, crew, statuses, onGive, off, label, proposed }: {
+  row: IssueRow
+  crew: readonly CrewNow[]
+  statuses: readonly StatusView[]
+  onGive: GiveTo
+  label?: string
+  proposed?: string
+  off: string | undefined
+}) {
+  const { id, claim, status, status_kind: statusKind } = row
+  const [asks, setAsks] = useState<{ crew: string; since: number; to: string } | null>(null)
+  const [closed, setClosed] = useState(0)
+  const [isPending, setPending] = useState(false)
+  const anchor = useRef<HTMLSpanElement>(null)
+  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since)) {
+    setAsks(null)
+    setClosed(closed + 1)
+  }
+  useLayoutEffect(() => {
+    if (closed > 0) restKeys()
+  }, [closed])
+  const others = crew.filter(({ name }) => name !== claim?.crew)
+  if (others.length === 0) return label ? <Button off="No other agent can work on this team.">{label}</Button> : null
+  const returnTo = () => label ? anchor.current?.querySelector('button') ?? null
+    : anchor.current?.closest('.opened-acts')?.querySelector<HTMLElement>('a') ?? null
+  const give = (to: string, from: { crew: string; since: number } | null) => {
+    const answer = onGive(id, to, from)
+    if (!(answer instanceof Promise)) return
+    setPending(true)
+    const done = () => {
+      setPending(false)
+    }
+    answer.then(done, done)
+  }
+  const statusName = statuses.find((one) => one.id === status)?.name ?? 'its status'
+  return (
+    <span ref={anchor}>
+      {proposed && claim ? (
+        <Button look="primary" off={off} isPending={isPending} onPress={() => { setAsks({ crew: claim.crew, since: claim.since, to: proposed }) }}>{label}</Button>
+      ) : <GiveMenu
+        issue={id}
+        others={others}
+        returnTo={returnTo}
+        button={
+          label ? <Button look="text" off={off} isPending={isPending} label={`${label} ${id}`}>{label}</Button> : <Button icon="crew" off={off} isPending={isPending}>
+            {claim === null ? 'Assign…' : 'Reassign…'}
+          </Button>
+        }
+        onPick={(to) => {
+          if (claim) setAsks({ crew: claim.crew, since: claim.since, to })
+          else give(to, null)
+        }}
+      />}
+      {claim && (
+        <EndClaimQuestion
+          ending={{ crew: claim.crew, kind: claim.kind, status: statusName, statusKind }}
+          statuses={statuses}
+          to={asks?.to ?? null}
+          about={`${id}, ${row.title}`}
+          anchor={anchor}
+          isOpen={asks !== null}
+          onClose={() => { setAsks(null) }}
+          returnTo={returnTo}
+          isPending={isPending}
+          off={off}
+          onYes={() => {
+            if (asks) give(asks.to, { crew: asks.crew, since: asks.since })
+          }}
+        />
+      )}
+    </span>
+  )
 }
 
 export interface GiveMenuProps {

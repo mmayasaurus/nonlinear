@@ -794,7 +794,8 @@ pub(crate) fn set(
             said = said.field(Field::Family, was, is);
         }
     }
-    said.save(tx, "crew.account")
+    said.save(tx, "crew.account")?;
+    crate::resting::clock(tx)
 }
 
 /// A free name can still stand in an old crew list. It never meant this account.

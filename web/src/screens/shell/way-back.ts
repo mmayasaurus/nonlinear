@@ -89,6 +89,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   rename_crew: 'goes back',
   rename_account: 'goes back',
   move_crew: 'goes back',
+  set_crew_talk: 'goes back',
   pause: 'goes back',
   go_on: 'goes back',
   undo_since: 'goes back',

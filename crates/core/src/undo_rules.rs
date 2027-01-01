@@ -48,6 +48,7 @@ pub(crate) enum Way {
     SaveField,
     Fill,
     Pause,
+    CrewTalk,
     GitWork,
     OfferChoice,
     WaitsForMe,
@@ -190,6 +191,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "started",
         Err("The work folder is on disk. End the claim to stop working there."),
     ),
+    ("set_crew_talk", Ok(())),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),
@@ -427,6 +429,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("run_cleared", Err(OWN)),
     ("run_ended", Err(OWN)),
     ("run_heard", Err(OWN)),
+    ("run_limit", Err(OWN)),
     ("run_started", Err(OWN)),
     ("run_wrapped", Err(OWN)),
     ("session_run", Err(OWN)),
@@ -504,6 +507,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "vote.settle" => Way::Settled,
+        "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
         "team.merging"
         | "repo.work"
