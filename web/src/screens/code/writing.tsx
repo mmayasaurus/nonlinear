@@ -15,6 +15,7 @@ import type { CodeLook } from '../../wire/CodeLook.ts'
 import { copyLater } from '../copying.ts'
 import { noteCodeSave } from '../shell/undoing.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
+import { asOneLine } from '../said/folders.ts'
 import { Both, chosen, type Choices } from './Both.tsx'
 import { Changes, type Side } from './changes.tsx'
 import { linesOf } from './compare.ts'
@@ -85,11 +86,11 @@ export function RecoveryActions({ draft, book, discard, close }: {
     {copy && <div className="code-copy-path">Check the other file here.<FolderPath>{copy}</FolderPath></div>}
     {book.canDiscard(draft) && <>
       <Button size="snug" look="quiet" icon="trash" ref={anchor} off={off} onPress={() => { ask(true) }}>Discard draft…</Button>
-      <Ask anchor={anchor} isOpen={asking} onClose={cancel} title="Discard this recovery draft?" about={draft.path}
+      <Ask anchor={anchor} isOpen={asking} onClose={cancel} title="Discard this recovery draft?" about={asOneLine(draft.path)}
         answers={<>
           <Button look="primary" off={off} onPress={() => {
             cancel()
-            discard({ id: draft.key, name: draft.path })
+            discard({ id: draft.key, name: asOneLine(draft.path) })
             close()
           }}>Discard draft</Button>
           <Button onPress={cancel}>Keep draft</Button>
@@ -264,8 +265,7 @@ export function Editor({ id, writing, book, discard, look, close, saveRef }: {
     saving.current = true
     lookAfterSave.current = false
     setBusy(true)
-    book.flush(open.key)
-    const reply = store.call({ window: { code_save: { id, folder, path, edit: sent } } })
+    const reply = book.save(open, folder, path, sent, () => ticket === request.current)
     noteCodeSave(reply, store.whichData())
     void reply.then((answer) => {
       if (ticket !== request.current) return
