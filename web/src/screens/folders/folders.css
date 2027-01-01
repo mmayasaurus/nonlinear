@@ -736,4 +736,16 @@
     min-width: 0;
     font-size: 13px;
   }
+
+  @container screen (width < 620px) {
+    .folder-column {
+      padding-inline: 12px;
+    }
+    .folder-column .folder-card tbody tr {
+      padding-inline: 12px;
+    }
+    .folder-column .folder-card tbody th:first-child {
+      padding-left: 0;
+    }
+  }
 }

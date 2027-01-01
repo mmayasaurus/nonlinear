@@ -14,17 +14,18 @@ interface CrewScreenProps {
   isLoading?: boolean
   /** At the right of the head. */
   action?: ReactNode
+  menu?: ReactNode
   /** Where the page is that this one stands behind, if it does. */
   behindHref?: string
   children?: ReactNode
 }
 
 /** One page of "Crew and accounts": its head and what fills the rest. */
-export function CrewScreen({ page, title = crewPages[page], isLoading = false, action, behindHref, children }: CrewScreenProps) {
+export function CrewScreen({ page, title = crewPages[page], isLoading = false, action, menu, behindHref, children }: CrewScreenProps) {
   const { behindPage } = crewSearch[page]
   return (
     <div className="crew-screen" aria-busy={isLoading || undefined}>
-      <PageHead title={title} {...(behindPage !== undefined && behindHref !== undefined && { behind: { name: crewPages[behindPage], href: behindHref } })}>
+      <PageHead title={title} menu={menu} {...(behindPage !== undefined && behindHref !== undefined && { behind: { name: crewPages[behindPage], href: behindHref } })}>
         {action}
       </PageHead>
       {children}

@@ -286,4 +286,23 @@
       }
     }
   }
+
+  @container pane (width < 620px) {
+    .crew-body {
+      flex-direction: column;
+    }
+    .crew-beside {
+      flex: 0 0 50%;
+      min-height: 0;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+    .crew-beside .work-strip {
+      width: 100%;
+    }
+    .crew-paid {
+      flex-wrap: wrap;
+      padding-inline: 12px;
+    }
+  }
 }

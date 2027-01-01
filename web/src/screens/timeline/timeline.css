@@ -15,7 +15,7 @@
   }
   .timeline-place > * {
     @container issues (max-width: 900px) {
-      --names: 334px;
+      --names: clamp(198px, 52cqw, 334px);
     }
   }
   .timeline-width {

@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { activeMain } from '../../parts/panes/active.ts'
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
@@ -113,7 +114,7 @@ function Beside({ project, shown, close, wasClosed, free }: BesideProps & { free
   // Keep Escape inside the panel while either the project or its chat is loading.
   useEffect(() => {
     if (!free) return
-    const panel = document.querySelector<HTMLElement>('.lead-window')
+    const panel = activeScreen().querySelector<HTMLElement>('.lead-window')
     if (panel && !panel.querySelector('.lead-talk')) (panel.querySelector<HTMLElement>('.lead-sheet button') ?? panel).focus()
   }, [free, answer])
   if (answer) return <ProjectTalk key={answer} id={answer} project={project} panel={{ id: PANEL, turn: free ? shown.turn : undefined, onClose: close, returnTo: shown.returnTo, wasClosed, issue: shown.issue }} />

@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { layoutKey } from '../tabs/layouts.ts'
 import type { FavoriteAction } from '../shell/around.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
@@ -110,7 +111,7 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
   }) : all
   if (renaming !== null && !lines.some(({ key }) => key === renaming)) setRenaming(null)
   const [says, setSays] = useState('')
-  const list = useGoesAway<HTMLDivElement>(() => document.querySelector('.favorite-star'))
+  const list = useGoesAway<HTMLDivElement>(() => activeScreen().querySelector('.favorite-star'))
   const named = lines.map(({ key }) => key).join('\n')
   const shown = useMemo(() => [{ id: 'favorites', keys: named === '' ? [] : named.split('\n') }], [named])
   /** What was folded or moved here, until `useLines` has seen the lines after it. */

@@ -76,6 +76,11 @@ export function bringBack(frame: HTMLElement, entry: string, focusPage = true): 
     began = performance.now()
   }
   const attempt = () => {
+    // A field may have taken the first press while a virtual list was still loading.
+    if (!hasFocus && isTaken()) {
+      stop()
+      return
+    }
     const all = lists()
     const isThere = all.every((one) => one.isThere)
     const canReach = all.every((one) => one.isLongEnough)

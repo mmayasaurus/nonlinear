@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { when } from '../../parts/ago.tsx'
@@ -28,7 +29,7 @@ interface NearlyProps {
 /** "Codex is nearly used up": whose issue would wait, and who could take it over. */
 export function Nearly({ one, crew, onTakeOver, onSomebodyElse, onLeave, off }: NearlyProps) {
   const now = useNow()
-  const card = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.crew-list'))
+  const card = useGoesAway<HTMLElement>(() => activeScreen().querySelector<HTMLElement>('.crew-list'))
   const { account, used, runs_out, full_again, has, could } = one
   const of = (id: number) => crew.find((agent) => agent.id === id)
   const [holder, other] = [of(has.crew), could ? of(could.crew) : undefined]

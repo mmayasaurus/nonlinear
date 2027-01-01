@@ -19,6 +19,7 @@ declare global {
 
 export interface OpenTabs {
   row: Row
+  currentEntry?: (id: number) => string | undefined
   act: (step: Step, from?: number) => void
   focusTab?: number | undefined
   beside?: { off: string | undefined; open: (href: string, existing?: number) => void }
@@ -88,6 +89,10 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
       const save = keep ? writer(store, id) : undefined
       const old = readEntry('physical')
       const browser = mirror(typeof old === 'number' ? old : 0)
+      const currentEntry = (id: number) => {
+        const tab = row.tabs.find((one) => one.id === id)
+        return tab && entryOfTab(tab)
+      }
       const show = (type: NavigationType, focusTab?: number, initial = false) => {
         const tab = current(row)
         const key = entryOfTab(tab)
@@ -103,7 +108,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
           const kept: unknown = window.history.state
           window.history.replaceState(same && kept && typeof kept === 'object' ? { ...kept, ...state } : state, '', url)
         }
-        setNavigation({ row, act, type, navigator, focusTab })
+        setNavigation({ row, currentEntry, act, type, navigator, focusTab })
         if (write) save?.(row, revision)
       }
       const act = (step: Step, from?: number) => {
@@ -299,12 +304,16 @@ export interface Going {
   by: (steps: number) => void
 }
 
-const Pane = createContext<{ address: Address; go: Going } | undefined>(undefined)
+const Pane = createContext<{ address: Address; go: Going; entryNow: () => unknown } | undefined>(undefined)
+
+/** The router advances before React draws. Check the original tab even if another has the keys. */
+export const useEntryNow = () => use(Pane)?.entryNow ?? entryNow
 
 /** The window mirrors one history in the browser. The other visible screens read
     their own entries, including their query choices, even during a focus change. */
 export function InTab({ tab, act, children }: { tab: Tab; act: OpenTabs['act']; children: ReactNode }) {
   const front = useAddress()
+  const currentEntry = useTabs()?.currentEntry
   const entry = entryOfTab(tab)
   const href = addressOfTab(tab)
   const came = front.entry === entry ? front.came : 'back'
@@ -320,8 +329,8 @@ export function InTab({ tab, act, children }: { tab: Tab; act: OpenTabs['act']; 
       },
       back: () => { by(-1) }, forward: () => { by(1) }, by,
     }
-    return { address: { path: pathname, choices: search, entry, step: at, came }, go }
-  }, [act, id, at, href, entry, came, pinned])
+    return { entryNow: currentEntry ? () => currentEntry(id) : entryNow, address: { path: pathname, choices: search, entry, step: at, came }, go }
+  }, [act, id, at, href, entry, came, pinned, currentEntry])
   const links = useLinks()
   return <Pane value={pane}><RouterProvider navigate={pane.go.to} useHref={useHref}>
     {links ? <LinksProvider {...links} onGo={pane.go.to}>{children}</LinksProvider> : children}

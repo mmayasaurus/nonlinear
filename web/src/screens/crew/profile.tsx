@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useRef, useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -30,7 +31,7 @@ export function Profile({ crew, children, onPause, onSignOn }: {
   const built = useIsBuilt()
   const { entry } = useAddress()
   // Retirement takes the profile away before the address changes.
-  const screen = useGoesAway<HTMLDivElement>(() => agentLine(id) ?? document.querySelector<HTMLElement>('.crew-list'), () => entryNow() !== entry)
+  const screen = useGoesAway<HTMLDivElement>(() => agentLine(id) ?? activeScreen().querySelector<HTMLElement>('.crew-list'), () => entryNow() !== entry)
   const off = useNotNow()
   const giving = useSend()
   const rules = useAnswer({ window: { rules_of: { crew: id, project: null } } }, byRules)

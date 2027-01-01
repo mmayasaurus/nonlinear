@@ -47,7 +47,7 @@ export function useLeadsTo(root: RefObject<HTMLElement | null>) {
     let left = 300
     /** The button of the menu in which this was chosen. A menu that has closed gives the focus back
         to it, and on a busy Mac that can take many pictures. */
-    const opener = document.querySelector<HTMLElement>('[aria-haspopup][aria-expanded=true]')
+    const opener = (root.current?.closest('.window-pane') ?? document).querySelector<HTMLElement>('[aria-haspopup][aria-expanded=true]')
     let rests = 0
     const go = () => {
       left -= 1
@@ -73,7 +73,7 @@ export function useLeadsTo(root: RefObject<HTMLElement | null>) {
       else isLeading.current = false
     }
     next.current = requestAnimationFrame(go)
-  }, [stop])
+  }, [root, stop])
   return {
     newChat,
     leadTo: useCallback((chat: number) => { lead(() => lineOf(chat), 'always') }, [lead, lineOf]),

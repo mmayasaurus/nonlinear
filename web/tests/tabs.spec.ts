@@ -304,3 +304,132 @@ test('at 320 px the issue head keeps its actions on one line and Docs stacks its
     (box.querySelector('button')?.getBoundingClientRect().top ?? 0) >= (box.querySelector('h2')?.getBoundingClientRect().bottom ?? Infinity),
   )).toBe(true)
 })
+
+test('two panes save strokes on the same canvas and closing one leaves the other drawing', async ({ nonlinear, openWindow }) => {
+  const id = await nonlinear.call({ canvas_new: { of: { issue: 'TST-1' }, title: 'Shared drawing' } })
+  const page = await openWindow({ path: `/canvas/${String(id)}` })
+  await page.setViewportSize({ width: 1800, height: 960 })
+  const board = '.canvas-drawing:not([data-hidden]) canvas.interactive'
+  await expect(page.locator(board)).toBeVisible()
+  await beside(page)
+  await expect(page.locator(board)).toHaveCount(2)
+  const draw = async (index: number, y: number) => {
+    const pane = panes(page).nth(index)
+    await pane.getByRole('button', { name: /Draw by hand/ }).click()
+    const box = await pane.locator(board).boundingBox()
+    if (!box) throw new Error('The drawing has no place on the page.')
+    await page.mouse.move(box.x + 220, box.y + y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 330, box.y + y + 60, { steps: 6 })
+    await page.mouse.up()
+  }
+  const strokes = async () => (await nonlinear.call({ canvas: { id, at: null } })).things
+    .filter(({ body, gone }) => !gone && (body as { type: string }).type === 'freedraw').map(({ id }) => id)
+  await draw(0, 140)
+  await draw(1, 260)
+  await expect.poll(strokes).toHaveLength(2)
+  const both = await strokes()
+  await fromMac(page, 'close-tab')
+  await expect(page.locator(board)).toHaveCount(1)
+  await draw(0, 380)
+  await expect.poll(strokes).toHaveLength(3)
+  expect(await strokes()).toEqual(expect.arrayContaining(both))
+})
+
+test('Preview issue follows the last list used when the same list is open twice', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/team/TST/issues?view=list' })
+  await beside(page)
+  await expect(panes(page)).toHaveCount(2)
+  for (const index of [1, 0]) {
+    const pane = panes(page).nth(index)
+    const line = pane.locator('.issue-row').nth(index)
+    await line.focus()
+    await expect(pane).toHaveAttribute('data-active', 'true')
+    const id = await line.getAttribute('data-issue')
+    await page.keyboard.press('Meta+k')
+    await page.getByRole('menuitem', { name: /^Preview issue/ }).click()
+    const preview = page.getByRole('region', { name: `A look at ${String(id)}` })
+    await expect(preview).toBeVisible()
+    await expect(line).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(preview).toHaveCount(0)
+  }
+})
+
+test('Fill the page ignores a key pressed inside a pane’s Display popup', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/team/TST/issues?view=list' })
+  await beside(page)
+  const main = page.locator('#content')
+  await main.getByRole('button', { name: 'Display', exact: true }).press('Enter')
+  const popup = page.getByRole('dialog', { name: 'Display' })
+  await expect(popup).toBeVisible()
+  await page.keyboard.press('Shift+Meta+Enter')
+  await expect(popup).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(popup).toHaveCount(0)
+  await expect(panes(page)).toHaveCount(2)
+  await main.press('Shift+Meta+Enter')
+  await expect(panes(page)).toHaveCount(1)
+})
+
+test.describe('Narrow panes', () => {
+  test.use({ issues: 24 })
+
+  test('at 320 and 470 px labels stay whole, content fits and issue titles keep 120 px', async ({ nonlinear, openWindow }) => {
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'A small project', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
+    await nonlinear.call({ new_page: { project, parent: null, private: false, name: 'Meeting notes', text: 'Our first meeting.' } })
+    for (const [path, content] of [
+      ['/team/TST/issues?view=list', '.issue-row-title'],
+      ['/team/TST/issues?view=board', '.issue-card-title'],
+      ['/docs', '.docs-table-name'],
+      ['/issue/TST-1', '.issue-page'],
+      [`/project/${String(project)}`, '.project-screen'],
+      ['/chats', '.chats-open'],
+      ['/crew', '.crew-list'],
+    ] as const) {
+      const page = await openWindow({ path })
+      await expect(page.locator(content).first()).toBeVisible()
+      await beside(page)
+      const line = page.getByRole('separator', { name: 'Make bigger or smaller', exact: true })
+      await expect(panes(page)).toHaveCount(2)
+      const pane = panes(page).first()
+      const width = () => pane.evaluate((box) => box.clientWidth)
+      await line.press('Home')
+      for (const px of [320, 470]) {
+        if (px === 470) {
+          await line.press('Enter')
+          const outside = await page.locator('.window-panes').evaluate((box) => innerWidth - box.clientWidth)
+          await page.setViewportSize({ width: outside + 2 * px + 9, height: 900 })
+        }
+        const what = `${path} at ${String(px)} px`
+        await expect.poll(width, { message: what }).toBe(px)
+        await expect(pane.locator(content).first()).toBeVisible()
+        await expect.poll(() => pane.evaluate((box) => {
+          const problems: string[] = []
+          const range = document.createRange()
+          for (const node of box.querySelectorAll<HTMLElement>('*')) {
+            if (node.closest('svg, .unseen, [aria-hidden=true], .issue-pull-words') || !node.checkVisibility()) continue
+            const rect = node.getBoundingClientRect()
+            if (rect.width > box.clientWidth + 1) problems.push(`Too wide: ${node.outerHTML.slice(0, 100)}`)
+            if (node.matches('.issue-row-title, .issue-card-title') && rect.width < 120) problems.push(`Too narrow: ${node.innerText}`)
+            if (node.matches('.issue-row, .issue-card, .docs-table, .page-head, .issue-head, .chats-head, .crew-list, main') && node.scrollWidth > node.clientWidth + 1) {
+              problems.push(`Overflow in ${node.className}`)
+            }
+            if (!node.closest('button, [role=radio], .issue-fact, .flag, .docs-fact, th, label, .page-tab, .issue-number, .issue-id')) continue
+            for (const text of node.childNodes) {
+              if (text.nodeType !== Node.TEXT_NODE) continue
+              for (const word of (text.textContent ?? '').matchAll(/\p{L}+/gu)) {
+                range.setStart(text, word.index)
+                range.setEnd(text, word.index + word[0].length)
+                const tops = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)))
+                if (tops.size > 1) problems.push(`Broken word: ${word[0]}`)
+              }
+            }
+          }
+          return problems
+        }), { message: what }).toEqual([])
+      }
+      await page.close()
+    }
+  })
+})

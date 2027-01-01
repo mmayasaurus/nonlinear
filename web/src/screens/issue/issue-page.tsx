@@ -1,3 +1,4 @@
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Around } from '../shell/around.ts'
 import { Icon } from '../../icons/icon.tsx'
@@ -140,6 +141,8 @@ function OneIssue(props: IssuePageProps) {
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { onDuplicate: props.onDuplicate, onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
+  const pane = usePaneSize()
+  const projectInMenu = pane && pane.width < 560 && project && to.project !== null ? { name: project.name, href: to.project } : undefined
   const openPulls = issue.pulls.filter(inProgress)
   const attach = (files: File[]) => {
     if (mayAttach(files, 0, off)) uploads.onAttach(files)
@@ -150,7 +153,7 @@ function OneIssue(props: IssuePageProps) {
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
             <header data-actions className="issue-head">
-              {project && to.project !== null && (
+              {!projectInMenu && project && to.project !== null && (
                 <>
                   <Leads href={to.project} className="issue-crumb">
                     <Words>{project.name}</Words>
@@ -173,6 +176,7 @@ function OneIssue(props: IssuePageProps) {
                 {props.bell}
                 <span ref={more} className="issue-head-menu">
                   <IssueMenu
+                    projectLink={projectInMenu}
                     id={issue.id}
                     history={to.history}
                     isFlagged={isFlagged}

@@ -689,4 +689,18 @@
       padding: 16px 6px;
     }
   }
+
+  @container file-page (width < 620px) {
+    .file-both {
+      flex-direction: column;
+    }
+    .file-shown {
+      min-height: 0;
+    }
+    .file-beside {
+      flex: 0 0 35%;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
 }

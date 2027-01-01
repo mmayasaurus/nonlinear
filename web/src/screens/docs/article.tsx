@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { isKeyFor } from '../../keys.ts'
@@ -263,7 +264,9 @@ export function Article(props: ArticleProps) {
   // A read-only selection needn't have keyboard focus. Only take N if
   // both ends are in this text and nobody is typing elsewhere.
   const readOnly = !isAsText && (!writes || isMarked)
+  const active = usePaneActive()
   const readNote = useEffectEvent((event: KeyboardEvent) => {
+    if (!active) return
     if (event.defaultPrevented || isComposing(event) || !isKeyFor('read-note', event)) return
     if (document.querySelector('.veil:not([data-exiting]), .pop:not([data-exiting]), .picture-editor, [role=dialog]:not(.note-thread), [role=alertdialog]')) return
     if ([event.target, document.activeElement].some((target) => target instanceof Element && target.closest(WRITING))) return

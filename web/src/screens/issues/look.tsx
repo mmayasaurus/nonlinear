@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayPosition } from 'react-aria/useOverlayPosition'
@@ -23,8 +24,7 @@ const HELD = PAUSE
 /** What shows an issue in the panel: `LiveLook`, or made-up data in the gallery. */
 export type Looks = ComponentType<LookedAt>
 
-/** What opens a look on the screen that is open. There is one window in a page, and one screen in
-    the window. */
+/** What opens a look on the screen that is open. Only the pane with the keys registers here. */
 let current: ((id: string) => void) | undefined
 
 /** For the command menu: opens a look at an issue of the list that is open. Nothing if that list
@@ -42,6 +42,7 @@ interface LookingProps {
 
 /** Which issue of a list or a board somebody looks at, and the keys for it. */
 export function useLooking({ looks, rows, isAway = false }: LookingProps) {
+  const active = usePaneActive()
   const [on, setOn] = useState<string | null>(null)
   const row = on === null ? undefined : rows.find(({ id }) => id === on)
   // It went out of the list. The look never goes over to another issue by itself.
@@ -74,13 +75,13 @@ export function useLooking({ looks, rows, isAway = false }: LookingProps) {
     window.addEventListener('keyup', up, true)
     // Nobody hears it go up while the window is behind another one, so this counts as letting go.
     window.addEventListener('blur', letGo)
-    current = setOn
+    if (active) current = setOn
     return () => {
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', letGo)
       if (current === setOn) current = undefined
     }
-  }, [canLook])
+  }, [active, canLook])
   useEffect(() => {
     if (on === null) pressed.current = null
     else isShut.current = false

@@ -31,7 +31,7 @@ interface PanelProps {
 
 export function Panel({ guide, at, canOpen, off, onSearchEverything }: PanelProps) {
   const { article, from, follows, dialog } = guide
-  const sign = () => document.querySelector<HTMLElement>(dialog ? '.dialog [data-guide-sign]' : 'main [data-guide-sign]')
+  const sign = () => dialog ? document.querySelector<HTMLElement>('.dialog [data-guide-sign]') : activeMain()?.querySelector<HTMLElement>('[data-guide-sign]') ?? null
   const restoreNow = () => guide.restore(sign)
   const restore = useEffectEvent(restoreNow)
   const wasClosed = useEffectEvent(guide.wasClosed)

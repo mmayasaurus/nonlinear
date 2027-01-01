@@ -17,3 +17,6 @@ export const usePaneSize = () => use(PaneSize)
 
 /** A gallery or standalone screen has just the one main. */
 export const activeMain = () => document.querySelector<HTMLElement>('main#content') ?? document.querySelector('main')
+
+/** Include the Plan panel beside the page. Standalone examples have no frame. */
+export const activeScreen = (): ParentNode => document.querySelector('.window-pane[data-active]') ?? document

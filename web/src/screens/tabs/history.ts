@@ -1,3 +1,4 @@
+import { normalizeAddress } from '../command/lately.ts'
 import type { Layout } from './layouts.ts'
 import { bringUp, closeTab, empty, leaves, putAt, readPage, saves, type Change, type Page, type Place, type Target } from '../../parts/panes/layout.ts'
 import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
@@ -148,7 +149,7 @@ function restore(row: Row, layout: Layout): Row {
   const ids = new Map<number, number>()
   let next = row
   for (const [id, href] of layout.at) {
-    const match = row.tabs.find((tab) => !used.has(tab.id) && addressOfTab(tab) === href)
+    const match = row.tabs.find((tab) => !used.has(tab.id) && normalizeAddress(addressOfTab(tab)) === href)
     if (!match) next = stepInRow(next, { open: href })
     const here = match?.id ?? next.active
     ids.set(id, here)

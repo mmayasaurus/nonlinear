@@ -25,7 +25,7 @@ function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alon
   const [measure, { box, room = LEAST }] = useRoom(besideWidth)
   const strip = useRef<HTMLElement>(null)
   const [chatStrip, setChatStrip] = useState<HTMLElement | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<boolean | string>(false)
   const [moved, setMoved] = useState<{ id: number }>()
   const view = useMemo(() => viewOf(alone ? { ...row.panes, fills: row.active } : row.panes, undefined, room, row.recent), [alone, row, room])
   const nameOf = useCallback((id: number) => {
@@ -51,7 +51,7 @@ function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alon
   }
   const open = (href: string, existing?: number) => {
     if (!beside) return
-    if (existing !== undefined && existing !== row.active) place(existing, beside)
+    if (existing !== undefined && !view.rects.has(existing)) place(existing, beside)
     else openAt(href, beside)
   }
   const after = (id: number, by: Change) => viewOf(by(row.panes), undefined, room, staying(view, [id]))
@@ -97,7 +97,7 @@ export function PaneLayout({ tabs, names, alone, beside, children }: {
     <TabsAround value={{ ...tabs, beside: panes.beside }}>
       <Panes value={panes}>
         {children}
-        {panes.saving && <SaveLayout row={tabs.row} close={() => { panes.setSaving(false) }} />}
+        {panes.saving && <SaveLayout editing={panes.saving} row={tabs.row} close={() => { panes.setSaving(false) }} />}
         <span className="unseen" role="status">{panes.said}</span>
         <span className="unseen" role="status">
           {moved && view.page.tabs.includes(moved.id) && `${nameOf(moved.id)}. ${standsNow(view, moved.id, room, nameOf)}.`}
@@ -112,7 +112,7 @@ export function PaneLayout({ tabs, names, alone, beside, children }: {
 // the heads of its conversations, just as it owns its own lines.
 const heads = '.page-head, .past-head, .thrown-head, .issue-head, .file-top, .folder-head, .chats-head, .chat-own .chat-head, .search-line, .room-head, h1'
 function onHead(at: EventTarget) {
-  return at instanceof Element && at.closest(heads) && !at.closest('button, a, input, textarea, [role=tab], [contenteditable], [data-takes-press]')
+  return at instanceof Element && !at.closest('.canvas-over') && at.closest(heads) && !at.closest('button, a, input, textarea, [role=tab], [contenteditable], [data-takes-press]')
 }
 
 export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean, split: boolean) => ReactNode }) {
@@ -138,8 +138,13 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
           const select = () => { if (!active) act({ select: id }) }
           return (
             <div className="window-pane" data-pane={id} data-active={active || undefined}
-              onFocusCapture={select}
+              onFocusCapture={(event) => { if (event.currentTarget.contains(event.target)) select() }}
+              onKeyDownCapture={(event) => {
+                if ((event.key === 'Enter' || event.key === ' ') && panes.chatStrip?.contains(event.target as Node)) select()
+              }}
               onKeyDown={(event) => {
+                if (!event.currentTarget.contains(event.target as Node) || document.querySelector('.veil, .pop') ||
+                    (event.target as Element).closest('.canvas-over')) return
                 if (event.defaultPrevented || !(multiple || panes.fills === id) || !isKeyFor('fill-page', event.nativeEvent)) return
                 event.preventDefault()
                 event.stopPropagation()
@@ -153,7 +158,7 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
                 select()
                 if (multiple && onHead(event.target)) begin(id, event, 'head')
               }}
-              onDoubleClick={(event) => { if (onHead(event.target)) expand(id) }}>
+              onDoubleClick={(event) => { if (event.currentTarget.contains(event.target as Node) && onHead(event.target)) expand(id) }}>
               <PaneClose value={multiple && <IconButton data-pane-close icon="close" size={26} label={`Put ${nameOf(id)} back in the tab row`} onPress={() => { away(id) }} />}>
                 <ChatStrip value={group?.id === id ? panes.chatStrip : null}>{children(tab, active, multiple)}</ChatStrip>
               </PaneClose>
@@ -173,7 +178,7 @@ export function PaneLines({ id }: { id: number }) {
   const here = view.rects.has(id)
   const at = row.tabs.findIndex((tab) => tab.id === id)
   return <>
-    <LayoutLines act={panes.act} save={leaves(row.panes.places).length > 1 ? () => { panes.setSaving(true) } : undefined}>
+    <LayoutLines act={panes.act} rename={panes.setSaving} save={leaves(row.panes.places).length > 1 ? () => { panes.setSaving(true) } : undefined}>
       {(!here || multiple || fills === id) && <>
         <MovePane id={id} />
         {here && <MenuItem icon="fills" onAction={() => { expand(id) }}>{fills === id ? 'Show the other panes' : 'Fill the page'}</MenuItem>}

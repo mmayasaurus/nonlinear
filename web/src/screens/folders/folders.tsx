@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Destinations } from '../../parts/actions/actions.tsx'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -419,7 +420,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
         }}
         pages={linked}
         // Whoever comes back finds the name of the note, and what is open if that went meanwhile.
-        returnTo={() => document.querySelector<HTMLElement>('.folder-open .docs-name-words') ?? toOpen()}
+        returnTo={() => activeScreen().querySelector<HTMLElement>('.folder-open .docs-name-words') ?? toOpen()}
         ownerName={props.ownerName}
         faceOf={props.faceOf}
         off={props.textOff}

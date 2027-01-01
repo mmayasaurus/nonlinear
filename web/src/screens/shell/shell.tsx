@@ -51,7 +51,7 @@ import { useListKeys } from './list-keys.ts'
 import { ActionHost } from '../../parts/actions/actions.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, InTab, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
+import { ChoicesBelow, InTab, useEntryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -320,7 +320,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (was.tab === tab.id && address.came === 'instead') moveOn(was.entry, address.entry)
     if (isOver) return
     // A press in an already visible pane leaves the caret exactly where it was pressed.
-    if (was.tab !== tab.id && frame.contains(document.activeElement)) return
+    if (was.tab !== tab.id && (frame.contains(document.activeElement) || document.activeElement?.closest('.window-chats'))) return
     // A setting on another part of the page that is open is looked for as on a new page.
     if (staysHere(was.below, below, address.came) && pendingSetting.current === undefined) return
     cancelSetting.current?.()
@@ -793,7 +793,7 @@ function TabScreen({ active, tab, around, frame: frameRef, mounted, name, panel,
   const pin = !active && around.favoriteFor?.(href)
   const behind = {
     ...around, entry, instead: false, takeKeys: noKeys,
-    favorite: pin && <FavoriteStar isOn={pin.isOn} off={pin.off} onChange={pin.toggle} />,
+    favorite: pin && pin.show && <FavoriteStar isOn={pin.isOn} off={pin.off} onChange={pin.toggle} />,
     guide: around.guide && { ...around.guide, isOpen: false },
   }
   useLayoutEffect(() => {
@@ -870,10 +870,11 @@ function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = f
 function Elsewhere({ address }: { address: string }) {
   const go = useGo()
   const { entry } = useAddress()
+  const entryNow = useEntryNow()
   useEffect(() => {
     // Whoever has gone on meanwhile stays where they went.
     if (entryNow() === entry) go.to(address, { instead: true })
-  }, [go, address, entry])
+  }, [go, address, entry, entryNow])
   return null
 }
 

@@ -1,3 +1,5 @@
+import { MenuItem } from '../../parts/actions/offer.tsx'
+import { activeScreen, usePaneSize } from '../../parts/panes/active.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { SeveralAgents } from '../../parts/actions/agent.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -81,6 +83,8 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
+  const pane = usePaneSize()
+  const compact = pane && pane.width < 560
   const { willComeBack } = useFocusInCrew(list, chosen, members)
   const lines = useNextLine()
   const [choosingAccount, chooseAccount] = useState(false)
@@ -102,8 +106,8 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
     does.onMoveChanged?.()
   }
   return (
-    <CrewScreen page="crew" action={<>
-      {does.onPause && <Button icon="pause" off={off} onPress={() => { does.onPause?.() }}>Pause new work…</Button>}
+    <CrewScreen page="crew" menu={compact && does.onPause && <MenuItem icon="pause" off={off} onAction={does.onPause}>Pause new work…</MenuItem>} action={<>
+      {!compact && does.onPause && <Button icon="pause" off={off} onPress={() => { does.onPause?.() }}>Pause new work…</Button>}
       <AddAgent writing={writing} onAdd={onAdd} off={off} />
     </>}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
@@ -296,7 +300,7 @@ export function AllRetired({ retired, bringingBack, onBringBack, off }: AllRetir
 /** The line of an agent in the list, if it is there. For the `returnTo` of what comes up by
     itself about an agent, such as how a new one signs on. */
 export function agentLine(id: number): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-line`)
+  return activeScreen().querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-line`)
 }
 
 /** For the `returnTo` of the question before an agent is retired. After a no the agent is still
@@ -304,13 +308,13 @@ export function agentLine(id: number): HTMLElement | null {
     left the list: then it is the line that stood after it, else the one before, else the list.
     Ask for it once, when the question opens: it notes who stands where at that moment. */
 export function lineOrNext(id: number): ReturnTo {
-  const all = [...document.querySelectorAll<HTMLElement>('.crew-row')].map((row) => Number(row.dataset['agent']))
+  const all = [...activeScreen().querySelectorAll<HTMLElement>('.crew-row')].map((row) => Number(row.dataset['agent']))
   const at = all.indexOf(id)
   const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
   return () =>
     agentLine(id) ??
     others.map(agentLine).find((line) => line !== null) ??
-    document.querySelector<HTMLElement>('.crew-list')
+    activeScreen().querySelector<HTMLElement>('.crew-list')
 }
 
 /** Agents that cost money with every request. It stays until none does. */

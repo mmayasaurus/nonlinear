@@ -379,7 +379,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     if about == "initiative-0"
         || about == "sidebar"
         || ["welcome", "add-team"].contains(&about)
-        || (about == "tab-layout" && without_copy_number(field) == "name")
+        || (about == "tab-layout"
+            && (without_copy_number(field) == "name" || field.starts_with("rename ")))
         || (about == "owner"
             && (matches!(without_copy_number(field), "name" | "waits_for_me")
                 || field.starts_with("finding.")))
@@ -762,6 +763,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.name-2-3",
                 "draft.owner.waits_for_me",
                 "draft.tab-layout.name",
+                "draft.tab-layout.rename 12345678-1234-1234-1234-123456789abc",
                 "draft.welcome.team",
                 "draft.welcome.team-2",
                 "draft.welcome.prefix",

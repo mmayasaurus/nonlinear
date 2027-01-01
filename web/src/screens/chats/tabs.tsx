@@ -320,7 +320,7 @@ export function ChatTabLabel({ id, pinned, fallback }: { id: number; pinned: boo
   const row = page?.chat
   const name = row ? chatName(row) : fallback
   return <>
-    {row && <Icon {...placeIcon(row.place)} size={16} />}
+    {row ? <Icon {...placeIcon(row.place)} size={16} /> : <Icon name="comment" size={16} />}
     {pinned ? <span className="unseen">{name}, pinned</span> : <Title lines={1}>{name}</Title>}
     {row && <Mark says={saysOf(row.state, row.work?.asking || row.has_open_ask, false)} />}
   </>

@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useId, useLayoutEffect, useMemo, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -106,7 +107,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
                 {/* With little room there is no list, and its lines are behind this. */}
                 <Menu
                   label="Versions"
-                  returnTo={() => document.querySelector<HTMLElement>('.docs-open .docs-name-words') ?? box.current}
+                  returnTo={() => activeScreen().querySelector<HTMLElement>('.docs-open .docs-name-words') ?? box.current}
                   side="bottom start"
                   width={300}
                   button={<Button look="quiet" size="small" label={`Choose a version, currently ${isNow ? 'the latest' : says}`}><span className="docs-versions-down"><Icon name="chevron" size={12} /></span></Button>}

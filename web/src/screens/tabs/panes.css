@@ -36,8 +36,15 @@
         border-radius: 6px;
         --guide-edge: 36px;
       }
-      .page-head {
-        padding-right: 5px;
+      .page-head:has([data-pane-close]) {
+        position: relative;
+        padding-right: 35px;
+
+        [data-pane-close] {
+          position: absolute;
+          top: 15px;
+          right: 5px;
+        }
       }
       &[data-active]::after {
         content: '';
@@ -68,9 +75,11 @@
       min-height: 48px;
     }
     .window-pane :is(.file-top, .folder-head) h1 {
-      flex-basis: 96px;
-      white-space: normal;
-      overflow-wrap: anywhere;
+      flex: 1 1 96px;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .window-pane .room-tools .issue-search {
       min-width: 0;
@@ -78,33 +87,52 @@
     .window-pane .looks-wells {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+  }
+
+  @container pane (width <= 860px) {
     .window-pane .page-head {
-      gap: 6px;
+      gap: 4px;
       flex-wrap: wrap;
-      padding-block: 6px;
+      padding-block: 11px;
       padding-left: 10px;
 
       h1 {
+        flex: 1 1 0;
         min-width: 0;
-        white-space: normal;
-        overflow-wrap: anywhere;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
       .page-head-right {
-        flex: 1 1 auto;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        min-width: 0;
-        max-width: 100%;
-        gap: 4px;
+        display: contents;
       }
-      nav {
-        flex-wrap: nowrap;
-        max-width: 100%;
+      nav:not(.page-behind), .screen-sub, .docs-home-new {
+        order: 1;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        flex-basis: 100%;
+        margin: 0;
+      }
+      nav:not(.page-behind) {
         overflow: auto hidden;
         scrollbar-width: none;
         padding: 3px;
-        gap: 4px;
       }
+      .docs-home-new {
+        justify-content: flex-end;
+      }
+      .docs-new-project {
+        flex: 1;
+        max-width: none;
+        .picker-button {
+          max-width: 100%;
+        }
+      }
+    }
+    .window-pane .project-faces:empty {
+      display: none;
     }
   }
 

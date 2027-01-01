@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
@@ -216,7 +217,7 @@ function Filter({ docs, projects, view, isOneProject, filters, ownerName, faceOf
 }
 
 function ClearFilters({ onPress }: { onPress: () => void }) {
-  const box = useGoesAway<HTMLSpanElement>(() => document.querySelector<HTMLElement>('.docs-table-filter > .button'))
+  const box = useGoesAway<HTMLSpanElement>(() => activeScreen().querySelector<HTMLElement>('.docs-table-filter > .button'))
   return <span ref={box}><Button look="text" onPress={onPress}>Clear filters</Button></span>
 }
 

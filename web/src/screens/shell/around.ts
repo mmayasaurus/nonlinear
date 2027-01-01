@@ -13,6 +13,8 @@ export interface ScreenKeys {
 }
 
 export interface FavoriteAction {
+  show?: boolean
+  unpin?: (then: (event?: number) => void) => void
   isOn: boolean
   toggle: () => void
   off: string | undefined

@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { usePaneSize } from '../../parts/panes/active.ts'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { textOf } from '../../parts/drafts.ts'
@@ -325,7 +326,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     <Become kind="decision" said={making} face={'by' in making ? all.find((agent) => agent.name === making.by)?.portrait : undefined}
       owner={owner_name ?? 'You'} project={project?.id ?? row?.project ?? null}
       projects={projects} decisions={[]} writing={writing} saving={saving} off={off}
-      returnTo={() => document.querySelector<HTMLElement>('.room-write textarea:not([data-background] *)')}
+      returnTo={() => activeScreen().querySelector<HTMLElement>('.room-write textarea')}
       onClose={() => { decide(undefined); if (resume) setResume(''); saving.forget() }}
       onSave={(what, then) => {
         if ('decision' in what) {

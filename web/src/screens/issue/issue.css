@@ -996,6 +996,9 @@
       font-weight: 600;
     }
   }
+  .issue-pull-label strong, .issue-pull-state {
+    overflow-wrap: normal;
+  }
   .issue-pull-state {
     flex: none;
     color: var(--mut);
@@ -1238,8 +1241,12 @@
       padding-left: 10px;
       gap: 4px;
     }
+    .issue-head-title {
+      flex: 1 1 0;
+    }
     .issue-tabs {
       order: 1;
+      flex-basis: 100%;
       max-width: 100%;
       overflow-x: auto;
       scrollbar-width: none;

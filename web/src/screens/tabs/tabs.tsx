@@ -9,7 +9,7 @@ import { Menu } from '../../parts/menu.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useStore } from '../../store/hooks.tsx'
-import { splitAddress } from '../command/lately.ts'
+import { chatAt, splitAddress } from '../command/lately.ts'
 import { Broke } from '../shell/broke.tsx'
 import type { OpenTabs } from '../shell/router.tsx'
 import type { Built } from '../shell/screen.ts'
@@ -76,7 +76,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
           const page = names[index]
           if (!page) return null
           const { path, choices } = splitAddress(addressOfTab(tab))
-          const chat = path === '/chats' && Number(new URLSearchParams(choices).get('chat'))
+          const chat = chatAt({ path, choices })
           const issue = page.kind === 'issue' && path.split('/')[2]
           const flags = issue ? store.row(store.calledNow(issue))?.flags : undefined
           const waits = flags?.includes('waiting_on_you') || flags?.includes('needs_your_check')
@@ -114,7 +114,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
               onPointerDown={(event) => {
                 if (!(event.target instanceof Element && event.target.closest('[data-takes-press]'))) panes?.begin(id, event, 'tab')
               }}>
-              {chat && Number.isSafeInteger(chat) ? <ChatTabLabel id={chat} pinned={pinned} fallback={page.name} /> : <>
+              {chat ? <ChatTabLabel id={chat} pinned={pinned} fallback={page.name} /> : <>
                 <FavoriteMark favorite={page} />
                 {pinned ? <span className="unseen"><Words>{page.name}</Words>, pinned</span> : <Title lines={1}>{page.name}</Title>}
               </>}

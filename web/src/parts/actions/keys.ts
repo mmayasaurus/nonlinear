@@ -24,11 +24,16 @@ export function activeRow(at: Element | null) {
   if (at instanceof HTMLInputElement && at.selectionStart === at.selectionEnd) {
     const id = at.getAttribute('aria-activedescendant')
     if (!id) return at
-    const option = at.closest('main')?.querySelector('#' + CSS.escape(id)) ?? document.getElementById(id)
+    const root = at.closest('main') ?? document
+    const option = root.querySelector('#' + CSS.escape(id))
     if (option?.closest('main[data-background]')) return at
     if (option?.hasAttribute('data-actions')) return option
   }
   return at
+}
+
+function ownButton(row: HTMLElement) {
+  return [...row.querySelectorAll<HTMLElement>('[data-action-button]')].find((one) => one.closest(targets) === row) ?? null
 }
 
 export function focusedOffer() {
@@ -41,7 +46,7 @@ export function focusedOffer() {
 export function lineOf(row: HTMLElement) {
   if (row.matches('.crew-row')) return row.querySelector<HTMLElement>('.crew-line')
   if (row.matches('[role=row], [role=option], [role=tab], [tabindex="0"], a, button')) return row
-  if (row.matches('header, .page-head, .issue-column')) return row.querySelector<HTMLElement>('[data-action-button]')
+  if (row.matches('header, .page-head, .issue-column')) return ownButton(row)
   return row.querySelector<HTMLElement>('[data-new-day], a[href], button:not([data-action-button]), [role=row]') ?? row.querySelector<HTMLElement>('[data-action-button]')
 }
 
@@ -58,7 +63,7 @@ export function useActionKeys(openLink: (at: HTMLAnchorElement, href: string) =>
         event.preventDefault()
         openLink(row, href)
       } else if (row?.hasAttribute('data-actions')) {
-        const button = row.matches('[data-action-button]') ? row : row.querySelector<HTMLElement>('[data-action-button]')
+        const button = row.matches('[data-action-button]') ? row : ownButton(row)
         if (!button || button.closest(targets) !== row) return
         event.preventDefault()
         if (!button.closest('[data-offer]')) button.focus({ preventScroll: true })

@@ -1,5 +1,6 @@
 import { leaves, readPage, saves, type Page } from '../../parts/panes/layout.ts'
-import type { Store } from '../../store/store.ts'
+import { useRef, useSyncExternalStore } from 'react'
+import { useStore } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { canKeepAddress, normalizeAddress } from '../command/lately.ts'
 import { addressOfTab, type Row } from './history.ts'
@@ -42,7 +43,22 @@ export function readLayout(value: JsonValue | undefined): Layout | undefined {
   return { name, page, at }
 }
 
-export const layouts = (store: Store) => store.prefKeys(prefix).flatMap((key) => {
-  const layout = readLayout(store.pref(key))
-  return layout ? [{ key, layout }] : []
-})
+/** Preferences arrive separately from the sidebar. Reuse the parsed layouts
+    while other preferences (including drafts) change. */
+export function useLayouts() {
+  const store = useStore()
+  const cache = useRef<{ key: string; value: JsonValue; layout: Layout }[]>([])
+  return useSyncExternalStore(store.subscribe, () => {
+    const keys = store.prefKeys(prefix).filter((key) => store.pref(key) != null)
+    const before = cache.current
+    if (keys.length === before.length && before.every((one, i) => one.key === keys[i] && one.value === store.pref(one.key))) return before
+    const next = keys.flatMap((key) => {
+      const value = store.pref(key)
+      const layout = readLayout(value)
+      return layout && value ? [{ key, value, layout }] : []
+    })
+    if (before.length === next.length && before.every((one, i) => one.key === next[i]?.key && one.value === next[i].value)) return before
+    cache.current = next
+    return next
+  })
+}
