@@ -168,9 +168,11 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         p.store
             .add_docs_folder(&owner_ctx(), &picked, None, true, false)
             .unwrap();
-        p.store
-            .set_pref(&owner_ctx(), "finding.meaning", true.into())
-            .unwrap();
+        if by_hand {
+            p.store
+                .set_pref(&owner_ctx(), "finding.meaning", true.into())
+                .unwrap();
+        }
         let (snapshot, a, key) = worked(&p);
         p.clock.advance(40 * DAY);
         let new = p.top.path().join("new");
@@ -195,7 +197,13 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         let store = Arc::new(Store::open(Home::open(&new).unwrap(), p.clock.clone()).unwrap());
         store.start_worked().unwrap();
         assert!(!store.finding().unwrap().meaning);
-        assert!(store.finding_after_backup().unwrap());
+        assert_eq!(store.finding_after_backup().unwrap(), by_hand);
+        if by_hand {
+            store
+                .set_pref(&owner_ctx(), "finding.meaning", false.into())
+                .unwrap();
+            assert!(!store.finding_after_backup().unwrap());
+        }
         let round = store.finding_round();
         store
             .prepared_passages(&round, &[], None, false, &stop)

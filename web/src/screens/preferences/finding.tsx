@@ -6,6 +6,7 @@ import type { DocsPlace } from '../../wire/DocsPlace.ts'
 import { ShortList } from '../find/short-list.tsx'
 import { WhileBusy } from '../find/look.ts'
 import { progressOf, failures } from '../find/progress.ts'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { inNumbers, readNumber } from '../../parts/number.ts'
@@ -45,10 +46,12 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
   const active = enabled && meaning && (answer?.installed || engine !== null)
   const progress = answer?.progress
   const main = answer?.files[0]
+  const writing = Object.keys(drafts).some((key) => key.startsWith('finding.'))
   return (
     <div className="prefs finding" aria-busy={(answer === undefined && problem === undefined) || undefined}>
       {(answer?.getting || (active && !answer?.trouble && progress?.reading)) && <WhileBusy />}
-      <PreferencesHead on="finding" saving={sending.isSending ? 'saving' : saving} written={written} />
+      <PreferencesHead on="finding" saving={sending.isSending ? 'saving' : sending.problem ? 'failed' : saving}
+        written={written ?? (writing ? { what: 'A number', wasRefused: false } : undefined)} />
       <PreferencesColumn label="Preferences, Finding" place="preferences-finding">
         <Setting name="Finding" hint="With this off, search goes by words. The map and suggestions for briefings are off.">
           <Switch label="Finding" isSelected={enabled} onChange={enable} off={answer?.getting ? 'Stop the download first.' : off} />
@@ -97,7 +100,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
                 {(when === 'manual' || answer.trouble) && (
                   <Action returnTo={returnTo} off={off} onPress={() => { change('read_new') }}>{answer.trouble ? 'Try again' : 'Read new texts'}</Action>
                 )}
-                <Button off={off} onPress={() => { change('make_anew') }}>Read everything again</Button>
+                <Action returnTo={returnTo} off={off} onPress={() => { change('make_anew') }}>Read everything again</Action>
               </div>
             )}
             {answer.installed && (
@@ -106,7 +109,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
           </div>
         )}
         {folders && <AllOff value={off}><Folders folders={folders} /></AllOff>}
-        <MoreOptions isBegun={Object.keys(drafts).some((key) => key.startsWith('finding.'))} count={18} about="The model, search results, the map and briefings">
+        <MoreOptions isBegun={writing} count={18} about="The model, search results, the map and briefings">
           <Engine name={main?.name} engine={engine} choose={choose} off={answer?.getting ? 'Stop the download first.' : off} />
           <AllOff value={off}><Options /></AllOff>
         </MoreOptions>
@@ -224,7 +227,7 @@ function Amount({ field, name, usual, zero, fraction, hint, about }: {
           onKeyDown={(event) => {
             const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
             if (off === undefined && plain && event.key === 'Enter') save()
-            else if (off === undefined && plain && event.key === 'Escape' && drafts[key]) throwAway(key)
+            else if (offToWrite(off) === undefined && plain && event.key === 'Escape' && drafts[key]) throwAway(key)
             else event.continuePropagation()
           }} />
         {zero && <Button look="text" onPress={() => { throwAway(key); set(0) }}>{zero}</Button>}

@@ -76,7 +76,7 @@ impl Store {
     pub fn finding_after_backup(&self) -> Result<bool, CoreError> {
         self.read(|conn| {
             Ok(conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup')",
+                "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value<>'silent')",
                 [],
                 |r| r.get(0),
             )?)

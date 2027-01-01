@@ -15,8 +15,10 @@ import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useToday } from '../brain/today.ts'
@@ -83,6 +85,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   const current = highlighted ? undefined : selected?.hit
   const reading = highlighted ?? (!current ? guide[0] : undefined)
   const by = answer?.more_from ?? []
+  const incomplete = isMore || by.length > 0
   const visible = results.length + guide.length
   const filled = visible > 0
   const count = choice === 'all' ? total : visible
@@ -100,18 +103,24 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
 
   const list = useRef<HTMLDivElement>(null)
   const load = props.onShowMore
+  const [short, setShort] = useState(false)
+  const further = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (!load || !isMore || busy || problem !== undefined) return
     const box = list.current
+    if (!box || !load || !isMore || busy || problem !== undefined) return
+    // A sparse category may have no scrollbar, even after another part.
+    // Only scrolling asks automatically. Leave room for the button itself.
+    const measure = () => {
+      setShort(box.scrollHeight - box.scrollTop <= box.clientHeight + (further.current?.offsetHeight ?? 0) + 1)
+    }
     let requested = false
     const nearEnd = () => {
-      if (requested || (box && box.scrollHeight - box.scrollTop - box.clientHeight > 600)) return
+      if (requested || box.scrollTop <= 0 || box.scrollHeight <= box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight > 600) return
       requested = true
       load()
     }
-    nearEnd()
-    if (!box) return
-    const resize = new ResizeObserver(nearEnd)
+    measure()
+    const resize = new ResizeObserver(measure)
     resize.observe(box)
     box.addEventListener('scroll', nearEnd)
     return () => {
@@ -180,7 +189,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           </div>
         )}
         <p className={busy || problem !== undefined || (isNothing && filled) ? 'search-looking' : 'unseen'} role="status">
-          {problem !== undefined ? <Words>{problem}</Words> : busy ? 'Searching…' : typed && (count === 0 ? 'No results' : `${String(count)} found`)}
+          {problem !== undefined ? <Words>{problem}</Words> : busy ? 'Searching…' : typed && (count > 0 ? `${String(count)} found` : incomplete ? null : 'No results')}
         </p>
         {(!filled || isNothing) && (
           <div className="search-nothing" data-guide={filled || undefined}>
@@ -209,7 +218,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                 ) : <>Check the spelling or try fewer words. {PLACES} Search skips file contents and Trash.</>}
               </Empty>
             ) : (
-              <p>{typed === '' ? ranked ? 'Search issues, comments, pages, files, code notes, chats, the shared brain, and the guide.' : PLACES : isSearching ? null : 'No matches in this category.'}</p>
+              <p>{typed === '' ? ranked ? 'Search issues, comments, pages, files, code notes, chats, the shared brain, and the guide.' : PLACES : busy || incomplete || problem !== undefined ? null : 'No matches in this category.'}</p>
             )}
           </div>
         )}
@@ -280,6 +289,14 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           </div>
         )}
       </Autocomplete>
+      {isMore && load && (!filled || short) && (
+        <WhileHere returnTo={(parent) => parent.querySelector('input')}>
+          <div className="search-more" ref={further}>
+            Looked through {number(hits.length)} of {number(hits.length + (answer?.more ?? 0))} results.
+            <Button look="text" again isPending={busy && !problem} onPress={load}>Look further</Button>
+          </div>
+        </WhileHere>
+      )}
       {by.length > 0 && props.onExpand && (
         <div className="search-more">
           <ShortList items={by}>{([author, n]) => <div key={author}><Words>{`${String(n)} more from ${nameOf(author)}`}</Words></div>}</ShortList>

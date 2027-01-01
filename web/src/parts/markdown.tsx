@@ -454,11 +454,15 @@ const MORE = { characters: 1_000_000, milliseconds: 500 }
 function AsWritten({ text, line }: { text: string; line: number | undefined }) {
   const start = line === undefined ? -1 : text.split('\n', line).reduce((n, part) => n + part.length + 1, 0)
   const finish = start < 0 ? 0 : text.indexOf('\n', start)
-  const through = finish < 0 ? text.length : finish
+  const endOfLine = finish < 0 ? text.length : finish
   const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
-  const shown = Math.max(ends.at(-1) ?? 0, through)
+  const shown = ends.at(-1) ?? 0
+  const through = Math.min(endOfLine, shown)
   const parts = ends.filter((end) => end <= start || end >= through)
-  if (shown > (parts.at(-1) ?? 0)) parts.push(shown)
+  // Keep the usual way to read the whole text. A distant match gets
+  // only its own bounded excerpt until the reader reaches it.
+  const excerpt = start >= shown && start < text.length
+    ? Math.min(endOfLine, endOfPart(text, start, FIRST)) : start
   const rest = text.length - shown
   const next = rest > 0 ? endOfPart(text, shown, MORE) - shown : 0
   const say = (much: number) => much.toLocaleString('en-US')
@@ -483,6 +487,11 @@ function AsWritten({ text, line }: { text: string; line: number | undefined }) {
             {next === rest ? `Show the other ${say(rest)} characters` : `Show ${say(next)} of the other ${say(rest)} characters`}
           </Button>
         </p>
+      )}
+      {excerpt > start && (
+        <div className="markdown-written">
+          …<span data-found-passage=""><Words>{text.slice(start, excerpt)}</Words></span>{excerpt < text.length && '…'}
+        </div>
       )}
     </div>
   )

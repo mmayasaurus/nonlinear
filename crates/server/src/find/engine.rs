@@ -94,7 +94,10 @@ impl Engine {
                 return Err(START);
             }
         }
-        let sample = Numbers::average(&engine.numbers(&probe, stop)?).ok_or(WRONG)?;
+        let rows = engine
+            .numbers(&probe, stop)
+            .map_err(|error| if error == REJECTED { WRONG } else { error })?;
+        let sample = Numbers::average(&rows).ok_or(WRONG)?;
         Ok((engine, sample))
     }
 
@@ -224,7 +227,7 @@ impl Engine {
         if stop.load(Ordering::Acquire) {
             return Err(START);
         }
-        let mut program =
+        let program =
             Asked::start(launch, Stdio::piped(), Stdio::from(locked)).map_err(|_| START)?;
         note.record(&program).map_err(|_| START)?;
         // Before this point the shell can only wait for us. Register the
@@ -239,6 +242,7 @@ impl Engine {
                 .program
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let program = running.insert(program);
             if stop.load(Ordering::Acquire) {
                 return Err(START);
             }
@@ -249,7 +253,6 @@ impl Engine {
                 .and_then(|()| input.write_all(b"\n"))
                 .map_err(|_| START)?;
             only.set(program.program.id().cast_signed());
-            *running = Some(program);
         }
         let began = Instant::now();
         while !stop.load(Ordering::Acquire)
@@ -347,11 +350,11 @@ fn read(bytes: &[u8], length: usize, name: &str) -> Result<Vec<Vec<f32>>, &'stat
         .into_iter()
         .enumerate()
         .map(|(i, row)| {
-            if row.index != i {
+            if row.index != i || (!row.embedding.is_empty() && row.embedding.len() != WIDTH) {
                 return Err(WRONG);
             }
             if row.truncated
-                || row.embedding.len() != WIDTH
+                || row.embedding.is_empty()
                 || !row.embedding.iter().all(|n| n.is_finite())
                 || !row.embedding.iter().any(|n| *n != 0.0)
             {
@@ -491,7 +494,7 @@ mod tests {
         assert!(read(&batch(1, &values), 2, "example").is_ok());
         assert!(read(&batch(0, &values), 2, "example").is_err());
         assert!(read(&batch(1, &values), 2, "other").is_err());
-        assert!(read(&batch(1, &values[1..]), 2, "example").is_err());
+        assert_eq!(read(&batch(1, &values[1..]), 2, "example"), Err(WRONG));
         assert!(read(&batch(1, &values), 3, "example").is_err());
     }
 }

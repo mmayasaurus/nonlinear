@@ -191,7 +191,7 @@ impl About<'_> {
                 self.ctx,
                 self.now,
                 Some(&ids),
-                |page, version, body, outside, _, writers| {
+                |page, version, body, outside, _, writers, _| {
                     if entries.len() < limit && seen.insert(page.id) {
                         let state = show.checked(&page.checked);
                         let title = quoted_from(&page.name, outside);

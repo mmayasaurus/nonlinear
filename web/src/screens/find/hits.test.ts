@@ -1,4 +1,4 @@
-import { shouldAsk } from './look.ts'
+import { shouldAsk, stillReading } from './look.ts'
 import { expect, test } from 'vitest'
 import { aboutFile, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
@@ -88,4 +88,11 @@ test('WhileReading asks once for a new report, even if each search sees another 
   expect(ask(704, 704)).toBe(false)
   expect(ask(704, 672)).toBe(false)
   expect(ask(640, 672)).toBe(true)
+  const cold = {
+    hits: [], closest: null, by_words_only: 'Starting', total: 0, more: 0, more_from: [],
+    progress: { done: 1, remaining: 0, total: 1, reading: false, failed: 0 },
+  }
+  expect(stillReading(cold)).toBe(true)
+  expect(stillReading({ ...cold, by_words_only: null })).toBe(false)
+  expect(stillReading({ ...cold, progress: null })).toBe(false)
 })

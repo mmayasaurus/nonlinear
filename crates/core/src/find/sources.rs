@@ -79,7 +79,7 @@ pub(crate) fn page_sources(
         conn,
         ctx,
         now,
-        |line, version, text, outside, person, writers| {
+        |line, version, text, outside, person, writers, _| {
             let mut hit = hit(
                 "page",
                 line.id.to_string(),

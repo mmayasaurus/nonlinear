@@ -233,6 +233,9 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
     if path == "/v1/embeddings" && played.has("timed") {
         let inputs = body["input"].as_array().unwrap();
         if !inputs[0].as_str().unwrap().starts_with("task:") {
+            while !played.has("release-batch") {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
             tokio::time::sleep(Duration::from_millis(80)).await;
             if inputs
                 .iter()

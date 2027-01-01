@@ -22,9 +22,13 @@ impl Store {
                 conn,
                 ctx,
                 self.now(),
-                |page, _, text, outside, _, writers| {
+                |page, _, text, outside, _, writers, creator| {
                     let (begins, range) = pages::first_sentence(text);
-                    let authors = super::sources::page_writers(conn, text, writers, range, &[])?;
+                    let authors = if begins.is_empty() {
+                        vec![shown(conn, creator.into())?]
+                    } else {
+                        super::sources::page_writers(conn, text, writers, range, &[])?
+                    };
                     lines.push(MapLine {
                         page,
                         begins,

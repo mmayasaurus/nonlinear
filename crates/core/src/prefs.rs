@@ -104,7 +104,16 @@ impl Store {
             let there = stored
                 .as_deref()
                 .and_then(|stored| serde_json::from_str::<Value>(stored).ok());
-            if is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
+            // Removing the downloads can turn meaning off when it is already off.
+            let dismissed = if matches!(key, crate::find::ENABLED_PREF | crate::find::MEANING_PREF)
+                && value == false
+            {
+                tx.conn.execute("DELETE FROM settings WHERE key='finding.after_backup' AND value='off'", [])?
+                    + tx.conn.execute("UPDATE settings SET value='silent' WHERE key='finding.after_backup' AND value='retry'", [])?
+            } else {
+                0
+            };
+            if dismissed == 0 && is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
                 return Ok(());
             }
             if let Some(believed) = believed {
@@ -159,7 +168,7 @@ impl Store {
             }
             if key == crate::find::MEANING_PREF && value == true {
                 let retry: bool = tx.conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value='retry')",
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value IN ('retry','silent'))",
                     [], |r| r.get(0),
                 )?;
                 if retry {

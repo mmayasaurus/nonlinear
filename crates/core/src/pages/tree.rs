@@ -43,7 +43,7 @@ fn lines(search: bool) -> String {
             ",body.text,p.current_version,
           p.created_by LIKE 'person:%' OR v.author LIKE 'person:%' OR EXISTS (
             SELECT 1 FROM json_each(v.writers) WHERE value LIKE 'person:%'
-          ),v.author LIKE 'person:%',v.writers",
+          ),v.author LIKE 'person:%',v.writers,p.created_by",
             "JOIN page_texts body USING(sha)",
         )
     } else {
@@ -107,7 +107,7 @@ pub(crate) fn visit(
     c: &Connection,
     ctx: &Ctx,
     now: i64,
-    each: impl FnMut(PageLine, i64, &str, bool, bool, &str) -> Result<(), CoreError>,
+    each: impl FnMut(PageLine, i64, &str, bool, bool, &str, &str) -> Result<(), CoreError>,
 ) -> Result<(), CoreError> {
     visit_pages(c, ctx, now, None, each)
 }
@@ -117,7 +117,7 @@ pub(crate) fn visit_pages(
     ctx: &Ctx,
     now: i64,
     ids: Option<&[i64]>,
-    mut each: impl FnMut(PageLine, i64, &str, bool, bool, &str) -> Result<(), CoreError>,
+    mut each: impl FnMut(PageLine, i64, &str, bool, bool, &str, &str) -> Result<(), CoreError>,
 ) -> Result<(), CoreError> {
     let day = today(now);
     let mut query = c.prepare_cached(&format!(
@@ -140,6 +140,7 @@ pub(crate) fn visit_pages(
             row.get(16)?,
             row.get(17)?,
             &row.get::<_, String>(18)?,
+            &row.get::<_, String>(19)?,
         )?;
     }
     Ok(())

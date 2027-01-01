@@ -978,13 +978,14 @@ impl Show {
             n => format!(" {n} more inside. See non map {id}."),
         };
         let indent = "  ".repeat(line.depth as usize);
-        let begins = if line.begins.is_empty() {
-            "(no text yet)"
+        let words = if line.begins.is_empty() {
+            let name = self.excerpt(&page.name, line.outside, &line.authors);
+            format!("{name}\n(no text yet)")
         } else {
-            &line.begins
+            let name = quoted_from(&page.name, line.outside);
+            let begins = self.excerpt(&line.begins, line.outside, &line.authors);
+            format!("{name}\n{begins}")
         };
-        let words = format!("{} | {begins}", page.name);
-        let words = self.excerpt(&words, line.outside, &line.authors);
         format!("{indent}Page {id}. {state} {links}{more}\n{words}")
     }
 

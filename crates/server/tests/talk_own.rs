@@ -1244,6 +1244,7 @@ fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
             .ok()
     };
     assert_eq!(search("words")["hits"], json!([]));
+    b.played.set("release-batch", "");
     let began = Instant::now();
     let found = search("best");
     let elapsed = began.elapsed();

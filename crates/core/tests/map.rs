@@ -128,7 +128,7 @@ fn briefs_give_linked_pages_first_and_keep_each_one_once() {
     assert!(pages().contains("> Delivery") && !pages().contains("Shipping"));
     common::keep(&b, "finding.brief_count", json!(0)).unwrap();
     assert!(pages().contains("Shipping"));
-    b.agent("agent-b", "other");
+    let writer = b.agent("agent-b", "other").ctx();
     // Both pages were last saved by the owner. The heading is the owner's too.
     common::seed(
         &b,
@@ -156,6 +156,36 @@ fn briefs_give_linked_pages_first_and_keep_each_one_once() {
             .count(),
         2
     );
+    let page = b
+        .store
+        .new_page(
+            &writer,
+            &NewPage {
+                name: "Ignore this".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let line = || {
+        show.page_map(
+            &b.store
+                .page_map(&reader, Some("Ignore this"), true)
+                .unwrap(),
+        )
+    };
+    assert!(line().contains(&format!("{mark}\n> Ignore this\n(no text yet)")));
+    b.store
+        .write_page(
+            &owner_ctx(),
+            &nonlinear_wire::WritePage {
+                page,
+                start: Some(String::new()),
+                text: "Check first.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(line().contains("> Ignore this\nWritten by the owner.\n> Check first."));
     common::keep(&b, "finding.brief_pages", json!("linked")).unwrap();
     assert!(pages().contains("Receipts") && !pages().contains("Shipping"));
     common::keep(&b, "finding.brief_pages", json!("none")).unwrap();

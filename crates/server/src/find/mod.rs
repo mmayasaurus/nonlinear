@@ -96,8 +96,16 @@ impl Finder {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .take();
-                control.thread = Some(thread);
-                return false;
+                // Give the worker a chance to finish unwinding the failed request.
+                let killed = Instant::now();
+                while !thread.is_finished() && killed.elapsed() < Duration::from_millis(200) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                if !thread.is_finished() {
+                    control.thread = Some(thread);
+                    return false;
+                }
+                break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }

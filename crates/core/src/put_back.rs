@@ -385,14 +385,24 @@ pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
 // As with folder grants, do this before the first worker can start.
 // A late retry of settlement must leave a new owner choice alone.
 fn finding_off(conn: &Connection, now: Ms, reset: bool) -> rusqlite::Result<()> {
-    conn.execute(
-        "UPDATE prefs SET value='false', updated_at=?1 WHERE key=?2",
+    let updated = conn.execute(
+        "UPDATE prefs SET value='false', updated_at=?1 WHERE key=?2 AND value='true'",
         (now, crate::find::MEANING_PREF),
     )?;
-    conn.execute(
-        "INSERT OR REPLACE INTO settings(key,value) VALUES('finding.after_backup',?1)",
-        [if reset { "off" } else { "retry" }],
-    )?;
+    // A previous backup notice belongs to that day too. A failed cache
+    // reset still needs a retry on opt-in, even if there is nothing to tell.
+    conn.execute("DELETE FROM settings WHERE key='finding.after_backup'", [])?;
+    if updated != 0 || !reset {
+        let state = match (reset, updated) {
+            (true, _) => "off",
+            (false, 0) => "silent",
+            (false, _) => "retry",
+        };
+        conn.execute(
+            "INSERT INTO settings(key,value) VALUES('finding.after_backup',?1)",
+            [state],
+        )?;
+    }
     Ok(())
 }
 

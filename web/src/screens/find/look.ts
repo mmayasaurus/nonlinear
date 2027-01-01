@@ -43,7 +43,7 @@ export function useFind(words: string, limit: number, expand = false) {
   })
 }
 
-export const stillReading = (answer?: Finds): answer is Finds => answer?.progress?.reading === true
+export const stillReading = (answer?: Finds): answer is Finds => !!answer?.progress && (answer.progress.reading || !!answer.by_words_only)
 
 const status = { window: 'finding' } as const
 
@@ -53,16 +53,17 @@ export function shouldAsk(last: { current: string | undefined }, remaining: numb
   const report = JSON.stringify([remaining, trouble, reading])
   if (report === last.current) return false
   last.current = report
-  return !reading || !!trouble || (remaining !== undefined && (remaining !== answer.progress?.remaining || !!answer.by_words_only))
+  return !reading || !!trouble || (remaining !== undefined && remaining !== answer.progress?.remaining)
 }
 
 export function WhileReading({ words, limit, expand, answer }: { words: string; limit: number; expand: boolean; answer: Finds }) {
   const store = useStore()
   const last = useRef<string>(undefined)
-  const state = useLook(status, { parts: ['prefs'] })?.answer
-  // Only mounted for a live result which says it is reading. The cached
-  // status can still belong to a previous run.
-  useAskedEvery(status, 10_000)
+  // Starting a resting model need not change the reading progress. Retry
+  // the question itself until the first answer with meaning.
+  const waiting = !!answer.by_words_only
+  const state = useLook(waiting ? undefined : status, { parts: ['prefs'] })?.answer
+  useAskedEvery(waiting ? { find: { words, limit, expand, how: 'best' } } : status, 10_000)
   useEffect(() => {
     if (state && shouldAsk(last, state.progress?.remaining, state.trouble, answer, state.progress?.reading === true)) {
       askAgain(store, { find: { words, limit, expand, how: 'best' } })

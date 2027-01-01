@@ -414,7 +414,7 @@ impl Store {
         )?;
         let meaning = if how == How::Words {
             Err("You asked to search by words.")
-        } else if !prefs.meaning && self.finding_after_backup()? {
+        } else if prefs.enabled && !prefs.meaning && self.finding_after_backup()? {
             Err(super::AFTER_BACKUP)
         } else if !prefs.enabled || !prefs.meaning {
             Err("Search by meaning is off. Turn it on in Preferences, under Finding.")
