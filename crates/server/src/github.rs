@@ -356,7 +356,9 @@ impl GitHub {
         };
         let started = Instant::now();
         let began = app.store.elapsed();
-        let asked = gate.ask(&self.asking.gh, question, patience).await;
+        let asked = gate
+            .ask(&self.asking.gh, app.store.dir(), question, patience)
+            .await;
         let (awake, elapsed) = app.store.elapsed();
         let passed = elapsed - began.1;
         if question.is_about_one() {

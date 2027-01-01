@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use nonlinear_core::is_repo_name;
+use nonlinear_core::{is_repo_name, scratch_folder};
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::task;
 use tokio::time::{Instant, sleep};
@@ -234,6 +234,7 @@ impl Gate {
     pub(crate) async fn ask(
         &mut self,
         places: &[PathBuf],
+        data: &Path,
         question: &Question,
         patience: Patience,
     ) -> Result<Answer, NoAnswer> {
@@ -241,12 +242,12 @@ impl Gate {
         if self.ends(patience).await.is_none() {
             return Err(NoAnswer::Silent);
         }
-        let places = places.to_vec();
+        let (places, data) = (places.to_vec(), data.to_owned());
         let words = question.words();
         let input = question.input.clone();
         let start = move || {
             let program = find(&places).ok_or(NoAnswer::NoProgram)?;
-            start(program, &words, input.as_deref()).map_err(|_| NoAnswer::Silent)
+            start(program, &data, &words, input.as_deref()).map_err(|_| NoAnswer::Silent)
         };
         let started = task::spawn_blocking(start).await;
         self.0 = Some(started.map_err(|_| NoAnswer::Silent)??);
@@ -312,16 +313,31 @@ impl Gate {
     }
 }
 
-fn start(program: &Path, words: &[String], input: Option<&str>) -> std::io::Result<Running> {
-    let printed = tempfile::tempfile()?;
+fn start(
+    program: &Path,
+    data: &Path,
+    words: &[String],
+    input: Option<&str>,
+) -> std::io::Result<Running> {
+    // `gh` asks what stands in the one and we go by the other, so nobody else may get at them.
+    // Their names go with the folder before it is started, and what is in them once nobody has
+    // them open.
+    let folder = scratch_folder(data).map_err(std::io::Error::other)?;
+    let file = |name| {
+        let mut new = File::options();
+        new.read(true).write(true).create_new(true);
+        new.open(folder.path().join(name))
+    };
+    let printed = file("answered")?;
     let stdin = if let Some(input) = input {
-        let mut file = tempfile::tempfile()?;
+        let mut file = file("asked")?;
         file.write_all(input.as_bytes())?;
         file.rewind()?;
         Stdio::from(file)
     } else {
         Stdio::null()
     };
+    drop(folder);
     let mut command = Command::new(program);
     for name in TAKEN_OUT {
         command.env_remove(name);

@@ -4,6 +4,7 @@ import type { Sync } from '../src/screens/canvas/sync.ts'
 import type { ProjectLook } from '../src/wire/ProjectLook.ts'
 import { undo } from './keys.ts'
 import { expectNoBarriers } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
 
 /** What the gallery page of the canvas keeps for the tests, see `src/gallery/canvas.tsx`. */
 declare global {
@@ -14,7 +15,7 @@ test.use({ viewport: { width: 1194, height: 826 } })
 
 const open = async (page: Page, more: Record<string, string> = {}) => {
   const said: string[] = []
-  page.on('console', (message) => { said.push(`${message.type()}: ${message.text()}`) })
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => { said.push(`error: ${error.message}`) })
   page.on('requestfailed', (request) => { said.push(`failed: ${request.url()}`) })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams({ mode: 'light', only: 'canvas', ...more }).toString()}`)

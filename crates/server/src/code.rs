@@ -10,7 +10,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use nonlinear_core::code::{
     Fenced, find_lines, holds_passwords, inside, may_be_quoted, quote, side,
 };
-use nonlinear_core::{Actor, CoreError, Ctx};
+use nonlinear_core::{Actor, CoreError, Ctx, scratch_folder};
 use nonlinear_wire::{
     Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, CodeSide, CodeSpot,
     Found, NotePlace, NoteState, NoteView, NotesOf, PinnedTo, QuotedCode, WindowOp,
@@ -35,6 +35,8 @@ fn unavailable() -> Refusal {
         "Couldn’t read the work folder. Check that it’s still there and that Git can open it.",
     )
 }
+
+const NO_ROOM: &str = "Couldn’t compare the files because Nonlinear couldn’t write to its data folder. Make sure its disk is connected and has free space, then try again.";
 
 const LINKED: &str = "This file has more than one name. Saving here would leave the other names pointing to the old version.";
 
@@ -98,6 +100,8 @@ struct Said {
 /// One question about a work folder. All of it together takes no longer than one answer may.
 struct Folder<'a> {
     root: &'a Fenced,
+    /// Nonlinear's own folder.
+    data: &'a Path,
     git: Git<'a>,
     begun: Instant,
     until: Instant,
@@ -116,6 +120,7 @@ impl<'a> Folder<'a> {
         let begun = Instant::now();
         let mut at = Folder {
             root,
+            data: app.store.dir(),
             git: Git {
                 program: &how.git,
                 patience: how.patience,
@@ -312,9 +317,13 @@ impl<'a> Folder<'a> {
         args.push("--");
         // Git needs both names to recognize a rename. The page may have seen an older list.
         said.saved = self.ask(&args)?;
+        let scratch = scratch_folder(self.data).map_err(|_| Refusal::invalid(NO_ROOM))?;
+        self.git
+            .make_empty(scratch.path(), &self.format, self.until)
+            .ok_or_else(|| self.no_answer())?;
         said.unstaged = self
             .git
-            .unstaged(&self.index, &self.format, of, LIST, self.until)
+            .unstaged(scratch.path(), &self.index, of, LIST, self.until)
             .ok_or_else(|| self.no_answer())?;
         let mut args = vec!["--others", "--"];
         args.extend(of);

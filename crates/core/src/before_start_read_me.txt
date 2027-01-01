@@ -156,6 +156,8 @@ moved out the folder "files" too, change it back in the same way.
 
 Leave the folder "states" in place. It holds copies of work folders.
 When Nonlinear starts, it clears unfinished copies in states/files/tmp.
+It also clears what it made in the folder "scratch" for a moment. Whatever
+else is in there stays.
 
 Apart from that, leave everything else in the data folder where it is. If an
 agent is turned away after that, its new key is in keys.json there.
