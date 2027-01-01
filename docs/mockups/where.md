@@ -1020,6 +1020,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `AgentsPickTeams` | Teams in the picker | not built | agent_choices.py |  |
 | `TeamNewSmall` | New team over the picker | not built | agent_choices.py |  |
 | `TeamSave` | Save as a team | not built | agent_choices.py |  |
+| `AgentsPickTeamNew` | Back in the picker, with the new team chosen | not built | agent_choices.py |  |
 | `AgentsWaiting` | Nobody is free | not built | agent_choices.py |  |
 | `AgentsPickProject` | Agents in a project | not built | agent_choices.py |  |
 | `AgentsPickAI` | By AI or model | not built | agent_choices.py |  |

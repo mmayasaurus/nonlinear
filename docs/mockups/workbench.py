@@ -361,9 +361,11 @@ def CodeBoth(proposal=False, stale=False):
     label, note = "Yours", "Not saved yet"
     if proposal:
         label, note = "Merino’s proposal", "Both versions are kept. Nothing has been saved."
+        # Each place is decided in it: there is nothing left to pick before saving.
+        left = left.replace(pickb("Take Merino’s"), f'<span style="{SMALL}; {MUT}">In the proposal, too</span>')
         right = a + place([(45, "            since: owner.since,"), (46, "            for_how_long: owner.since.ago(),"),
                            (47, "            free: store.next_free(agent)?,")],
-                          pickb("Take mine") + pickb("Take both")) + mid(48) + place([(56, "    note: &str,")], done("Yours is taken"), True) + plain_((57, ") -> Result<()> {"), (58, "    store.free(claim)"), (59, "}"))
+                          done("Both are taken"), True) + mid(48) + place([(56, "    note: &str,")], done("Yours is taken"), True) + plain_((57, ") -> Result<()> {"), (58, "    store.free(claim)"), (59, "}"))
         message = "This proposal is old. The file changed. Ask again." if stale else "Compare the proposal with the file as it is now."
         say = (f'<div role="status" style="display: flex; align-items: center; padding: 14px 16px; background: var(--soft)">'
                f'<strong style="flex: 1">{message}</strong><a href="CodeBoth.dc.html" style="{SEC}">Back to both edits</a></div>')
@@ -375,7 +377,7 @@ def CodeBoth(proposal=False, stale=False):
     body = area(filehead(p, right=save, about=f'<span style="display: inline-flex; align-items: center; gap: 7px">{UNSAVED}{about}</span>'),
                 say, across(side("Merino", "File now", "Merino’s edit, 20 sec ago", left),
                             side("Merino" if proposal else "Fred", label, note, right, "border-left: 1px solid var(--line)")))
-    who = {"claims.rs": ("You both, 1 place left", "--ask")}
+    who = {"claims.rs": ("You both, not saved yet" if proposal else "You both, 1 place left", "--ask")}
     return page("You and an agent changed the same lines", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False, said_=who), body)))
 
 # ------------------------------------------------ The pane: what starts programs. Nonlinear draws it itself, in a frame of its own
