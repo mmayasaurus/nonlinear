@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo } from 'react'
+import { lazy, Suspense } from 'react'
 import { keyRowOf } from '../../screens/keys/chat-keys.ts'
 import { companyNameOf } from '../../screens/keys/money.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
@@ -30,22 +30,11 @@ export function useLiveChatSidebar(chatId: number, isActiveSurface: boolean): Ta
     `chat-${String(chatId)}`,
     { open: false, width: SIDEBAR_DEFAULT_WIDTH },
   )
-  const activeChangesIssue = useMemo(() => {
-    const active = controller.state.tabs.find((tab) => tab.id === controller.state.active)
-    if (active?.kind === 'changes' && active.issue) return active.issue
-    if (active?.kind === 'diff') return active.issue
-    const firstChanges = controller.state.tabs.find((tab) => tab.kind === 'changes' && tab.issue)
-    if (firstChanges?.kind === 'changes') return firstChanges.issue
-    const firstDiff = controller.state.tabs.find((tab) => tab.kind === 'diff')
-    return firstDiff?.kind === 'diff' ? firstDiff.issue : undefined
-  }, [controller.state.tabs, controller.state.active])
-
   return {
     controller,
     defaultWidth: SIDEBAR_DEFAULT_WIDTH,
     isActiveSurface,
     supportsTasks: false,
-    quoteIssue: activeChangesIssue,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
       switch (tab.kind) {
         case 'overview':

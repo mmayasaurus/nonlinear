@@ -346,7 +346,8 @@ impl Store {
             }
             tx.conn.execute(
                 "UPDATE asks SET answer = NULL, answered_at = NULL, reported_by = NULL,
-                     closed_at = NULL, told_at = NULL, decision_id = NULL, reopened_at = ?1
+                     closed_at = NULL, told_at = NULL, decision_id = NULL, reopened_at = ?1,
+                     tell_reporter = iif(crew_id = reported_by, NULL, reported_by)
                  WHERE id = ?2",
                 [question.change_time(tx.now), ask],
             )?;

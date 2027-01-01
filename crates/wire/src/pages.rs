@@ -137,8 +137,13 @@ pub struct PageOnMap {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssuesBlock {
-    /// The most urgent first, and 50 at most.
+    /// Those waiting for the owner first, then work in progress, by urgency within each group.
+    /// At most 50 at a time.
     pub rows: Vec<crate::IssueRow>,
+    /// All matches, including earlier parts.
+    pub total: u32,
+    /// How many at the top need the owner.
+    pub waiting: u32,
     /// So many more fit.
     pub more: u32,
     /// Its lines that say nothing here, or name something that isn't there any more.

@@ -185,10 +185,10 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     draft('chat-4', 'instructions', 'Be brief'),
     draft('chat-4', 'line stop', 'End'),
   )).toEqual([
-    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
-    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
-    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
-    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chat/:chat', parts: { chat: '4' } } },
+    { title: 'A message in a chat', words: 'Look at this\nspec.md\na.rs, lines 1 to 2', at: { screen: '/chats', choices: { chat: '4' } } },
+    { title: 'A new name for a chat', words: 'Release notes', at: { screen: '/chats', choices: { chat: '4' } } },
+    { title: 'Instructions for a chat', words: 'Be brief', at: { screen: '/chats', choices: { chat: '4' } } },
+    { title: 'A setting in a chat (stop)', words: 'End', at: { screen: '/chats', choices: { chat: '4' } } },
   ])
 })
 

@@ -168,13 +168,36 @@ fn id(one: &MacNotice) -> Option<&str> {
     issue.filter(|_| one.kind != InboxKind::NewFolder)
 }
 
+/// Keep each relayed answer on its own question. Other groups share either
+/// Waiting on you or Inbox, even if their issues differ.
+pub fn destination(one: &MacNotice) -> String {
+    if one.kind == InboxKind::Reported
+        && let Some(ask) = one.ask
+    {
+        return format!("/waiting?open=ask-{ask}");
+    }
+    if one.kind.waits() {
+        "/waiting"
+    } else {
+        "/inbox"
+    }
+    .into()
+}
+
 /// The page where all of them are.
 fn where_to(all: &[MacNotice]) -> String {
+    if let Some(one) = all.first()
+        && one.kind == InboxKind::Reported
+    {
+        return destination(one);
+    }
     let first = all.first().and_then(id);
     match first {
         Some(first) if all.iter().all(|one| id(one) == Some(first)) => format!("/issue/{first}"),
-        _ if all.iter().any(|one| one.kind.waits()) => "/waiting".into(),
-        _ => "/inbox".into(),
+        _ => all
+            .first()
+            .map(destination)
+            .unwrap_or_else(|| "/inbox".into()),
     }
 }
 

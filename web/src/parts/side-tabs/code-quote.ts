@@ -25,12 +25,7 @@ export interface CodeQuote {
   code: string
 }
 
-export interface ParsedCodeQuote {
-  path: string
-  from: number
-  to: number
-  code: string
-}
+export type ParsedCodeQuote = Omit<CodeQuote, 'key'>
 
 function baseName(path: string): string {
   const parts = path.split('/')
@@ -100,8 +95,9 @@ export function mayHoldPasswords(path: string, code: string, serverFlagged = fal
 
 /** Formats one quote for the outgoing message: file path, line range, and a fenced code block
     whose fence is guaranteed longer than any backtick run inside `code`. */
-export function formatCodeQuote(quote: Pick<CodeQuote, 'path' | 'from' | 'to' | 'code'>): string {
-  const pathSpan = inlineCode(quote.path)
+export function formatCodeQuote(quote: ParsedCodeQuote): string {
+  const origin = quote.issue && quote.folder ? ` (issue ${quote.issue}, folder ${quote.folder})` : ''
+  const pathSpan = inlineCode(quote.path) + origin
   const header =
     quote.from > 0 && quote.to >= quote.from
       ? quote.from === quote.to
@@ -155,7 +151,8 @@ export function parseCodeQuotes(text: string): { quotes: ParsedCodeQuote[]; rest
     const headerLine = lines[i] ?? ''
     const span = readInlineSpan(headerLine)
     if (!span) break
-    const rangeMatch = /^(?:, line (\d+)|, lines (\d+) to (\d+))?:$/.exec(span.rest)
+    const origin = /^ \(issue ([A-Z][A-Z0-9]*-\d+), folder ([\w-]+)\)/.exec(span.rest)
+    const rangeMatch = /^(?:, line (\d+)|, lines (\d+) to (\d+))?:$/.exec(span.rest.slice(origin?.[0].length ?? 0))
     if (!rangeMatch) break
     const fenceLine = lines[i + 1]
     if (fenceLine === undefined) break
@@ -172,7 +169,7 @@ export function parseCodeQuotes(text: string): { quotes: ParsedCodeQuote[]; rest
     const from = fromStr !== undefined ? Number(fromStr) : 0
     const to = toStr !== undefined ? Number(toStr) : 0
     const code = lines.slice(i + 2, end).join('\n')
-    quotes.push({ path: span.path, from, to, code })
+    quotes.push({ path: span.path, from, to, code, ...(origin && { issue: origin[1], folder: origin[2] }) })
 
     i = end + 1
     if (i < lines.length && lines[i] === '') i += 1
@@ -220,10 +217,10 @@ export function writeQuotesDraft(writing: Pick<Drafting, 'write' | 'throwAway'>,
 /** Appends a quote (or replaces an identical file + line range) without touching typed text. */
 export function addQuoteToDraft(writing: Drafting, quote: Omit<CodeQuote, 'key'>): CodeQuote {
   const current = readQuotesDraft(writing)
-  const key = `${quote.issue ?? ''}:${quote.path}:${String(quote.from)}-${String(quote.to)}:${String(Date.now())}`
+  const key = `${quote.issue ?? ''}:${quote.folder ?? ''}:${quote.path}:${String(quote.from)}-${String(quote.to)}:${String(Date.now())}`
   const nextItem: CodeQuote = { ...quote, key }
   const existingIndex = current.findIndex(
-    (item) => item.issue === quote.issue && item.path === quote.path && item.from === quote.from && item.to === quote.to,
+    (item) => item.issue === quote.issue && item.folder === quote.folder && item.path === quote.path && item.from === quote.from && item.to === quote.to,
   )
   const next = existingIndex >= 0 ? current.with(existingIndex, nextItem) : [...current, nextItem]
   writeQuotesDraft(writing, next)

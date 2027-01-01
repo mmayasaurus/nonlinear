@@ -16,7 +16,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssuesBlock as Block } from '../../wire/IssuesBlock.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { usualView, type Filter, type Known, type View } from '../issues/view.ts'
-import { Face, issues, statusOf, whoName } from '../issues/words.tsx'
+import { Face, statusOf, whoName } from '../issues/words.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useSavedViews } from '../yours/saved-views.tsx'
 import '../issues/issues.css'
@@ -63,7 +63,7 @@ function Shown({ text, onText }: IssuesBlockProps) {
   const latest = useRef(0)
   useLayoutEffect(() => () => { latest.current++ }, [text])
   const { teams, projects, labels, crew } = useBasics()
-  const { answer, problem } = useAnswer({ issues_block: { text } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'views'] })
+  const { answer, problem } = useBlock(text, 0)
   const { answer: views = [] } = useSavedViews()
   const all = useRows()
   const today = useClock(dayAt)
@@ -73,7 +73,7 @@ function Shown({ text, onText }: IssuesBlockProps) {
   const [pending, setPending] = useState<{ text: string; choice: Choice }>()
   if (pending && pending.text !== text) setPending(undefined)
   if (!answer) return <div className="page-issues"><p role="status" className="page-issues-says">{problem ?? 'Loading issues…'}</p></div>
-  const { rows, more, unknown } = answer
+  const { unknown, total: count } = answer
   const now: Choice = pending?.text === text ? pending.choice : { team: answer.team, view: answer.view, filter: withBegun(answer.filter as unknown as Filter, begun) }
   const known: Known = { teams, projects, labels, crew }
   const change = (to: Partial<Choice>) => {
@@ -95,7 +95,6 @@ function Shown({ text, onText }: IssuesBlockProps) {
   const view: View = { ...usualView, filter: now.filter }
   const open = all.filter(({ status_kind: kind, team }) => !['done', 'canceled', 'duplicate'].includes(kind) && (now.team === null || team === now.team))
   const filtering = { view, onView: ({ filter }: View) => { change({ filter }) }, rows: open, known, today, showsProject: true }
-  const count = rows.length + more
   const saved = views.find(({ id }) => id === now.view)
   return (
     <section className="page-issues" aria-label="Issues">
@@ -107,7 +106,7 @@ function Shown({ text, onText }: IssuesBlockProps) {
           {onText && (
             <span className="page-issues-does">
               {teams.length > 1 && (
-                <Menu label="Team" button={<Button look="quiet" size="small">{teams.find(({ prefix }) => prefix === now.team)?.name ?? 'All teams'}</Button>}>
+                <Menu label="Team" search={teams.length >= 12 ? 'Find a team' : undefined} button={<Button look="quiet" size="small">{teams.find(({ prefix }) => prefix === now.team)?.name ?? 'All teams'}</Button>}>
                   <MenuSection label="Team" value={now.team ?? ''} onChange={(to: string) => { change({ team: to === '' ? null : to }) }}>
                     <MenuItem id="">All teams</MenuItem>
                     {teams.map(({ prefix, name }) => <MenuItem key={prefix} id={prefix}>{name}</MenuItem>)}
@@ -115,7 +114,7 @@ function Shown({ text, onText }: IssuesBlockProps) {
                 </Menu>
               )}
               {views.length > 0 && (
-                <Menu label="Saved view" button={<Button look="quiet" size="small">{saved ? 'Saved view' : 'Use a saved view'}</Button>}>
+                <Menu label="Saved view" search={views.length >= 12 ? 'Find a saved view' : undefined} button={<Button look="quiet" size="small">{saved ? 'Saved view' : 'Use a saved view'}</Button>}>
                   <MenuSection label="Saved view" value={String(now.view ?? '')} onChange={(to: string) => { change({ view: to === '' ? null : Number(to) }) }}>
                     <MenuItem id="">No saved view</MenuItem>
                     {views.map(({ id, name }) => <MenuItem key={id} id={String(id)}>{name}</MenuItem>)}
@@ -131,11 +130,34 @@ function Shown({ text, onText }: IssuesBlockProps) {
       {unknown.map((line, i) => (
         <p key={`${String(i)} ${line}`} className="page-issues-says"><Icon name="flag" size={14} /> This line wasn’t recognized. It’s unchanged: <code><Words>{line}</Words></code></p>
       ))}
-      {rows.map((row) => <Row key={row.id} row={row} known={known} />)}
-      {count === 0 && <p className="page-issues-says">No matching open issues.</p>}
-      {more > 0 && <p className="page-issues-says">{issues(more)} more. Narrow the filter to see them.</p>}
+      {count === 0 ? <p className="page-issues-says">No matching open issues.</p> : <Matches key={text} text={text} first={answer} known={known} />}
     </section>
   )
+}
+
+function useBlock(text: string, offset: number) {
+  return useAnswer({ issues_block: { text, offset } }, { anyIssue: true, parts: ['teams', 'projects', 'labels', 'crew', 'views'] })
+}
+
+function Matches({ text, first, known }: { text: string; first: Block; known: Known }) {
+  const [extra, show] = useState(0)
+  const limit = Math.max(1, Math.ceil(first.waiting / 50)) * 50 + extra
+  const more = Math.min(50, first.total - limit)
+  return <>
+    <div className="page-issues-rows">
+      {first.rows.map((row) => <Row key={row.id} row={row} known={known} />)}
+      {Array.from({ length: Math.ceil((Math.min(first.total, limit) - 50) / 50) }, (_, i) =>
+        <Next key={i} text={text} offset={(i + 1) * 50} known={known} />)}
+    </div>
+    {more > 0 && <Button again look="quiet" size="small" onPress={() => { show(extra + 50) }}>Show {more} more</Button>}
+    {extra > 0 && <Button look="quiet" size="small" onPress={() => { show(0) }}>Show fewer</Button>}
+  </>
+}
+
+function Next({ text, offset, known }: { text: string; offset: number; known: Known }) {
+  const { answer, problem } = useBlock(text, offset)
+  if (!answer) return <p role="status">{problem ?? 'Loading issues…'}</p>
+  return answer.rows.map((row) => <Row key={row.id} row={row} known={known} />)
 }
 
 function Row({ row, known }: { row: IssueRow; known: Known }) {

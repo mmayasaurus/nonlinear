@@ -117,7 +117,7 @@ impl Store {
                 .conn
                 .query_row(
                     "SELECT id, health, text, drafted_by FROM updates
-                     WHERE project_id = ?1 AND state = 'draft'",
+                     WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
                     [project],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
@@ -170,6 +170,18 @@ impl Store {
         })
     }
 
+    pub fn discard_update(&self, ctx: &Ctx, project: i64, draft: i64) -> Result<i64, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can discard a project update.".into(),
+            ));
+        }
+        self.write(ctx, "discard_update", &(project, draft), |tx| {
+            discard(tx, project, draft, true)?;
+            Ok(newest_event(tx.conn)?)
+        })
+    }
+
     /// Publishes an update with what was counted since the last one. `draft` is the one that the
     /// owner began with: if there is another one by now, they are asked to look again.
     pub fn publish_update(
@@ -194,7 +206,7 @@ impl Store {
             let there: Option<i64> = tx
                 .conn
                 .query_row(
-                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft'",
+                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
                     [project],
                     |r| r.get(0),
                 )
@@ -237,6 +249,48 @@ impl Store {
     }
 }
 
+fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), CoreError> {
+    Thing::find(tx.conn, &What::Project(project))?;
+    if number_of_draft(tx.conn, project)? != away.then_some(draft) {
+        return Err(another_draft());
+    }
+    let at = away.then_some(tx.now);
+    let id = tx
+        .conn
+        .query_row(
+            "UPDATE updates SET trashed_at = ?3 WHERE project_id = ?1 AND upto = ?2
+         AND state = 'draft' AND (trashed_at IS NULL) = ?4 RETURNING id",
+            params![project, draft, at, away],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?
+        .ok_or_else(another_draft)?;
+    // An owner's edit keeps the update number but has a new event. Resolve only
+    // the notices for that update, including the suggestion it began with.
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = ?1 WHERE kind = 'update_drafted' AND event_id IN
+         (SELECT id FROM events WHERE kind = 'update.draft' AND after ->> 'update' = ?2)",
+        params![at, id],
+    )?;
+    let side =
+        |discarded| json!({"project":project, "update":id, "draft":draft, "discarded":discarded});
+    tx.event("update.discard", None, side(!away), side(away))?;
+    Ok(())
+}
+
+pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
+    let project = event.after["project"].as_i64().ok_or_else(another_draft)?;
+    let draft = event.after["draft"].as_i64().ok_or_else(another_draft)?;
+    let away = event.before["discarded"] == true;
+    discard(tx, project, draft, away)?;
+    Ok(if away {
+        "Discarded the draft."
+    } else {
+        "Restored the draft."
+    }
+    .into())
+}
+
 fn fits(text: &str) -> Result<(), CoreError> {
     at_most(LONG, text, "An update", SHORTER)?;
     if text.trim().is_empty() {
@@ -247,7 +301,8 @@ fn fits(text: &str) -> Result<(), CoreError> {
 
 /// The event that wrote the draft that is there now.
 fn number_of_draft(conn: &Connection, project: i64) -> Result<Option<i64>, CoreError> {
-    let sql = "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft'";
+    let sql =
+        "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL";
     Ok(conn.query_row(sql, [project], |r| r.get(0)).optional()?)
 }
 
@@ -590,7 +645,7 @@ fn draft(conn: &Connection, actor: Actor, project: i64) -> Result<Option<UpdateD
     type Row = (String, String, String, Ms, i64);
     let found: Option<Row> = conn
         .query_row(
-            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft'",
+            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
             [project],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )

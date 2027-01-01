@@ -132,6 +132,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::ProjectPlan { .. } => ("project plan", Looks),
         Op::DraftUpdate { .. } => ("draft update", Works),
         Op::Owner(OwnerOp::SaveMilestone { .. }) => ("save milestone", Owner),
+        Op::Owner(OwnerOp::DiscardUpdate { .. }) => ("discard update", Owner),
         Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
@@ -1371,7 +1372,7 @@ impl Asked<'_> {
                 section,
             } => value(store.page_section(ctx, page, version, section.as_deref())),
             Op::PageVersions { page } => value(store.page_versions(ctx, page)),
-            Op::IssuesBlock { text } => value(store.issues_block(ctx, &text)),
+            Op::IssuesBlock { text, offset } => value(store.issues_block_from(ctx, &text, offset)),
             Op::NewPage(new) => value(store.new_page(ctx, &new)),
             Op::WritePage(w) => {
                 if w.start.is_some() && !matches!(self.caller, Caller::Window) {
@@ -1642,6 +1643,9 @@ impl Asked<'_> {
             }
             OwnerOp::SaveMilestone { from, to, before } => {
                 value(store.save_milestone(ctx, from.as_ref(), &to, before))
+            }
+            OwnerOp::DiscardUpdate { project, draft } => {
+                value(store.discard_update(ctx, project, draft))
             }
             OwnerOp::PublishUpdate {
                 project,

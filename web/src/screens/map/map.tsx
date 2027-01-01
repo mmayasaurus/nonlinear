@@ -150,7 +150,22 @@ export function IssueMap(props: IssueMapProps) {
   const ownEnds = useRef(new Set<string>())
   const isGone = (id: string) => finishes(byId.get(id)?.status_kind ?? 'done')
   const placed = useMemo(() => new Set(order), [order])
-  const beside = useMemo(() => word && !isAwaited && !failed ? inView.filter(({ id }) => !placed.has(id)) : [], [word, isAwaited, failed, inView, placed])
+  const [expanded, expand] = useState({ word, extra: 0 })
+  if (expanded.word !== word) expand({ word, extra: 0 })
+  const { beside, total, more } = useMemo(() => {
+    const waiting = [], working = [], others = []
+    if (word && !isAwaited && !failed) {
+      for (const row of inView) {
+        if (placed.has(row.id)) continue
+        if (row.flags.some((flag) => flag === 'waiting_on_you' || flag === 'needs_your_check' || flag === 'needs_owner')) waiting.push(row)
+        else if (row.claim || row.status_kind === 'progress') working.push(row)
+        else others.push(row)
+      }
+    }
+    const found = [...waiting, ...working, ...others]
+    const beside = found.slice(0, Math.max(15, waiting.length) + expanded.extra)
+    return { beside, total: found.length, more: Math.min(100, found.length - beside.length) }
+  }, [word, isAwaited, failed, inView, placed, expanded.extra])
   const lists = useMemo(() => [{ id: 'map', keys: order }, { id: 'beside', keys: beside.map(({ id }) => id) }], [order, beside])
   /** Whether all that changed since the last map was asked for here: another filter, days instead
       of steps, or more of it. An agent's change always brings new rows, and an issue in the trash
@@ -366,7 +381,7 @@ export function IssueMap(props: IssueMapProps) {
   const { around: keys } = useRows({
     known, today, show: view.show, onEdit: (edits: Edit[]) => { handOn({ edit: edits }) }, onOpen,
     groups: useMemo(() => [{ id: 'map', of: { by: 'nothing' as const }, rows: boxRows }], [boxRows]),
-    chosen: nobody, onChoose: () => undefined,
+    chosen: nobody,
     onChange: (what, { id }) => {
       if (what === 'snooze') return
       reveal(id)
@@ -697,7 +712,7 @@ export function IssueMap(props: IssueMapProps) {
           )}
           {beside.length > 0 && (
             <div className="issues-strip">
-              <h2 className="map-beside">Not on the map</h2>
+              <h2 className="map-beside">Not on the map ({total})</h2>
               <IssueList
                 label="Not on the map"
                 groups={[{ id: 'beside', of: { by: 'nothing' }, rows: beside }]}
@@ -705,9 +720,10 @@ export function IssueMap(props: IssueMapProps) {
                 words={word}
                 show={['number']}
                 chosen={nobody}
-                onChoose={() => undefined}
                 onEdit={(edits) => { handOn({ edit: edits }) }}
               />
+              {more > 0 && <Button again look="quiet" size="small" onPress={() => { expand({ word, extra: expanded.extra + more }) }}>Show {more} more</Button>}
+              {expanded.extra > 0 && <Button look="quiet" size="small" onPress={() => { expand({ word, extra: 0 }) }}>Show fewer</Button>}
             </div>
           )}
           <span ref={spot} className="map-spot" style={spotAt} />

@@ -15,6 +15,7 @@ import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
 import { companyOfChat } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
 import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
+import { openQuoteIn } from '../../parts/side-tabs/talk-sidebar.ts'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
@@ -136,19 +137,7 @@ function One({ page, afterMessage, projectFoot, sendOff, models, isLoading, mode
     }
   }
 
-  const handleOpenQuote = sidebar
-    ? (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
-        const issue = quote.issue ?? sidebar.quoteIssue
-        if (!issue) return
-        sidebar.controller.open({
-          kind: 'diff',
-          issue,
-          folder: quote.folder,
-          path: quote.path,
-          lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
-        })
-      }
-    : undefined
+  const handleOpenQuote = sidebar && openQuoteIn(sidebar)
 
   const defaultOverview = sidebar && (
     <div className="stabs-overview">

@@ -28,6 +28,7 @@ import type { Automation } from '../../wire/Automation.ts'
 import type { Effect as Action } from '../../wire/Effect.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { useFields } from '../yours/live-fields.tsx'
+import { useWords } from '../shell/router.tsx'
 import { isOwn, type OwnBy, type Known } from '../issues/view.ts'
 import { useChoices } from '../issue/screen.tsx'
 import { Problem, useSendingTold } from '../panes/sending.tsx'
@@ -106,6 +107,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   })
   const [kind, filter] = useState<Trigger | 'all'>('all')
   const [editing, schedule] = useState<Automation | null>()
+  const [resume] = useWords('automation')
   const [editFirst, edit] = useState<RuleView>()
   const [selected, select] = useState<number>()
   const [returnFrom, remember] = useState<number>()
@@ -304,7 +306,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const scheduleButton = <Button icon={triggers.clock.icon} off={off ?? templates.problem ?? (forms.length || schedules.drafts.new ? undefined : 'Add an issue template first.')}
     onPress={() => { edit(undefined); remember(0); schedule(null) }}>{schedules.drafts.new ? 'Resume editing schedule' : triggers.clock.name}</Button>
   return <Rules {...{ team, tabs, known, rows, types, areas, off, rules, useDrafts }} write={store.write}
-    live={{ runs, historyState, kind, filter, schedule: scheduleButton, onTrash, editFirst, returnFrom: editFirst ? undefined : returnFrom, endTrial: () => { setDraft(undefined) },
+    live={{ runs, historyState, kind, filter, schedule: scheduleButton, onTrash, editFirst: editFirst ?? rules.find(({ id }) => String(id) === resume), resumeNew: resume === 'new', returnFrom: editFirst ? undefined : returnFrom, endTrial: () => { setDraft(undefined) },
       scheduleDrafts: schedules.drafts,
       onRuns: (id) => { edit(undefined); remember(id); select(id) }, extra, onSchedule: (id) => { edit(undefined); remember(id); schedule(all.find((one) => one.id === id)) },
       trash: trash.answer?.items,

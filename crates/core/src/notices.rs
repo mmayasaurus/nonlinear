@@ -246,6 +246,9 @@ impl Store {
                 let Some(untold) = untold(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
+                if untold.reporter {
+                    tx.conn.execute("UPDATE asks SET tell_reporter = NULL WHERE id = ?1", [about.ask])?;
+                }
                 if untold.first {
                     tx.conn.execute(
                         "UPDATE asks SET told_at = ?1 WHERE id = ?2",
@@ -645,6 +648,7 @@ fn unheard_of(
 struct UntoldAsk {
     issue: i64,
     first: bool,
+    reporter: bool,
     shifts: Vec<String>,
 }
 
@@ -656,6 +660,13 @@ fn untold(
     recipient: &Recipient,
     about: &NoticeAsk,
 ) -> Result<Option<UntoldAsk>, CoreError> {
+    let reporter = conn
+        .query_row(
+            "SELECT issue_id FROM asks WHERE id = ?1 AND tell_reporter = ?2 AND reopened_at = ?3",
+            params![about.ask, crew, about.changed_at],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?;
     let first = conn
         .query_row(
             &format!(
@@ -677,7 +688,7 @@ fn untold(
            AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) = ?3"
     ))?;
     let mut rows = statement.query(params![about.ask, crew, about.changed_at])?;
-    let mut issue = first;
+    let mut issue = first.or(reporter);
     let mut shifts = Vec::new();
     while let Some(r) = rows.next()? {
         if let Some(id) = recipient.issue(r)? {
@@ -688,6 +699,7 @@ fn untold(
     Ok(issue.map(|issue| UntoldAsk {
         issue,
         first: first.is_some(),
+        reporter: reporter.is_some(),
         shifts,
     }))
 }
@@ -699,17 +711,20 @@ fn untold(
 fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, iif(a.closed_at IS NULL, a.reopened_at, a.answered_at),
-             t.prefix || '-' || i.number, a.closed_at IS NULL,
+             t.prefix || '-' || i.number, a.closed_at IS NULL, a.reporter,
              s.shift, s.folder, s.worktree, s.run, s.program
          FROM (
-             SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at
+             SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at, 0 AS reporter
              FROM asks WHERE crew_id = ?1 AND told_at IS NULL
              UNION ALL
              SELECT a.id, a.issue_id, a.crew_id, w.session_id, a.closed_at, a.reopened_at,
-                 a.answered_at
+                 a.answered_at, 0
              -- CROSS keeps the order: `asks` only grows, and every reply looks here.
              FROM ask_shifts w CROSS JOIN asks a ON a.id = w.ask_id
              WHERE a.crew_id = ?1 AND w.told_at IS NULL
+             UNION ALL
+             SELECT id, issue_id, crew_id, NULL, NULL, reopened_at, NULL, 1
+             FROM asks WHERE tell_reporter = ?1
          ) a
          LEFT JOIN {SHIFTS} s ON s.id = a.session_id
          JOIN issues i ON i.id = a.issue_id
@@ -722,7 +737,9 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
     let mut rows = statement.query([crew])?;
     while let Some(r) = rows.next()? {
         let ask: i64 = r.get(0)?;
-        if news.last().is_some_and(|last: &News| last.about.ask == ask) || !recipient.hears(r)? {
+        if news.last().is_some_and(|last: &News| last.about.ask == ask)
+            || (!r.get::<_, bool>(4)? && !recipient.hears(r)?)
+        {
             continue;
         }
         news.push(News {

@@ -560,6 +560,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             before: None,
         },
         // The one that the calls of the agents left there.
+        OwnerOp::DiscardUpdate { project: 1, draft: 0 },
         OwnerOp::PublishUpdate {
             project: 1,
             draft: None,
@@ -1291,6 +1292,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::PageVersions { page: 1 }, true),
         (
             Op::IssuesBlock {
+                offset: 0,
                 text: "priority: urgent".into(),
             },
             true,
@@ -1604,7 +1606,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // Cycles are off.
-            OwnerOp::CycleDates { .. } => 400,
+            OwnerOp::CycleDates { .. } | OwnerOp::DiscardUpdate { .. } => 400,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.

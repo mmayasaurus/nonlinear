@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { CodeChange } from '../../wire/CodeChange.ts'
+import type { ParsedCodeQuote } from './code-quote.ts'
 import type { SidebarQuotePayload } from './code-tabs.tsx'
 import type { SideTab } from './kinds.ts'
 import type { SidebarController } from './state.ts'
@@ -24,10 +25,15 @@ export interface TalkSidebar {
   runningCount?: number | undefined
   /** Attached files offered in the "+" menu. */
   availableFiles?: readonly AvailableFile[] | undefined
-  /** Default issue ID used when opening a sent message quote tag that doesn't carry one. */
-  quoteIssue?: string | undefined
   /** External company name when chatting with a company's model, shown in the password-file warning. */
   company?: string | undefined
   /** Renders the currently active sidebar tab. Inactive tabs are never called. */
   renderTab: (tab: SideTab, helpers: SidebarTabHelpers) => ReactNode
+}
+
+export function openQuoteIn({ controller }: TalkSidebar) {
+  return ({ issue, folder, path, from, to }: ParsedCodeQuote) => {
+    if (!issue || !folder) return
+    controller.open({ kind: 'diff', issue, folder, path, lines: from > 0 ? { from, to } : undefined })
+  }
 }

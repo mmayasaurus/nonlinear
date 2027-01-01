@@ -273,6 +273,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   save_template: import('../wire/SavedTemplate.ts').SavedTemplate
   save_house_rule: import('../wire/SavedHouseRule.ts').SavedHouseRule
   save_milestone: import('../wire/SavedMilestone.ts').SavedMilestone
+  discard_update: number
   publish_update: number
   triage_rule: number[]
   set_waits_for_me: number[]
@@ -628,6 +629,7 @@ const ownerKinds = {
   save_template: 'changes',
   save_house_rule: 'changes',
   save_milestone: 'changes',
+  discard_update: 'changes',
   publish_update: 'changes',
   triage_rule: 'changes',
   set_waits_for_me: 'changes',

@@ -145,6 +145,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::SaveInitiative { .. }
             | OwnerOp::AddProject(_)
             | OwnerOp::SaveMilestone { .. }
+            | OwnerOp::DiscardUpdate { .. }
             | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
@@ -997,7 +998,8 @@ async fn what_is_read() {
         filter: vec![],
     };
     let text: String = ask(&s, &window, Op::Window(lines)).await;
-    let list: nonlinear_wire::IssuesBlock = ask(&s, &window, Op::IssuesBlock { text }).await;
+    let list: nonlinear_wire::IssuesBlock =
+        ask(&s, &window, Op::IssuesBlock { text, offset: 0 }).await;
     assert_eq!(list.unknown, ["mood: good"]);
     let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
     let put = OwnerOp::MovePage {

@@ -369,6 +369,22 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let draft = b
+        .store
+        .draft_update(
+            &owner_ctx(),
+            "1",
+            None,
+            nonlinear_wire::ProjectHealth::OnTrack,
+            "First",
+        )
+        .unwrap();
+    says(
+        &|| {
+            b.store.discard_update(&owner_ctx(), 1, draft).unwrap();
+        },
+        &[],
+    );
     let mut milestone = nonlinear_wire::MilestoneForm {
         project: 1,
         name: "Doors open".into(),
@@ -465,7 +481,7 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
     label.pick_one label.unjoin owner.name owner.pause chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
-    project.starts_on project.state project.waits_for milestone.save status.hidden status.position status.rename
+    project.starts_on project.state project.waits_for update.discard milestone.save status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.

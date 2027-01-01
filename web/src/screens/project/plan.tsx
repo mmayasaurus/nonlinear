@@ -174,6 +174,13 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           since={plan.since}
           earlier={updates}
           onOlder={hasOlder ? onOlder : undefined}
+          onDiscard={(draft) => {
+            const answer = say({ owner: { discard_update: { project: project.id, draft } } }, (event) => {
+              if (event !== undefined) undoing.changed('Discarded the project update draft.', [event], [])
+            })
+            undoing.sent(answer)
+            return answer
+          }}
           onKeep={({ draft, health, text }) => say({ draft_update: { project: String(project.id), over: draft, health, text } }, () => {
             drafts.putAway('update', text, text)
             drafts.putAway('update health', health, health)

@@ -533,6 +533,8 @@ pub enum Op {
     /// What a code block named `issues` lists, by the text in it. Answers an `IssuesBlock`.
     IssuesBlock {
         text: String,
+        #[serde(default)]
+        offset: u32,
     },
     NewPage(crate::NewPage),
     WritePage(crate::WritePage),
@@ -675,6 +677,11 @@ pub enum OwnerOp {
         from: Option<crate::MilestoneForm>,
         to: crate::MilestoneForm,
         before: Option<i64>,
+    },
+    /// Discards the saved draft the owner saw. Answers the event for Undo.
+    DiscardUpdate {
+        project: i64,
+        draft: i64,
     },
     /// Publishes an update. `draft` is the one that it began with.
     PublishUpdate {

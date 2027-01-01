@@ -529,7 +529,7 @@ function Proof({ file, href, picture, player }: { file: AttachmentView; href: st
 }
 
 /** An agent says that the owner answered in chat. It needs no answer. */
-function Said(props: WaitingProps & { ask: AskView } & Ways) {
+export function Said(props: AskingProps & Pick<Ways, 'ownLine' | 'returnTo'> & { inline?: boolean }) {
   const { ask, crew, about, off, returnTo, onTaken, ownLine, useSend, useUnsaved } = props
   const sending = useSend()
   const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
@@ -552,7 +552,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
     sending.send(op, () => {
       sentIt.taken()
       setTaken(true)
-      if (!no) onTaken(`ask-${String(ask.id)}`, ANSWERED)
+      if (!no) onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
     })
   }
   const reject = (words: string) => (
@@ -568,6 +568,29 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
       {words}
     </Button>
   )
+  const actions = saidNothing(ask) ? <>
+    <Asking {...props} ask={ask} hideWho />
+    <div ref={acts} className="opened-acts">{reject('I didn’t answer this')}</div>
+    <Refused>{sending.refused}</Refused>
+  </> : <>
+      <div ref={acts} className="opened-acts">
+        <Button
+          icon="check"
+          isDisabled={isOther(false)}
+          isPending={isBusy && !isOther(false)}
+          off={off}
+          onPress={() => {
+            // The same words, now from the owner.
+            send({ owner: { answer: { ask: ask.id, answer: ask.answer ?? '' } } }, false)
+          }}
+        >
+          Yes, I said that
+        </Button>
+        {reject('That’s not what I said')}
+      </div>
+      <Refused>{sending.refused}</Refused>
+  </>
+  if (props.inline) return <><p className="issue-note">You haven’t confirmed this answer yet.</p>{actions}</>
   if (saidNothing(ask)) {
     // Only that there was an answer, and not what it was. The words that the server has for
     // that are its own, so there is nothing here to say yes to: the owner says it themselves.
@@ -577,9 +600,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
         who={<Words>{`${who} says you answered in chat but didn’t include your answer.`}</Words>}
         about={<IssueLink id={ask.issue} about={about} />}
       >
-        <Asking {...props} ask={ask} hideWho />
-        <div ref={acts} className="opened-acts">{reject('I didn’t answer this')}</div>
-        <Refused>{sending.refused}</Refused>
+        {actions}
         <p className="opened-note">
           <Words>{`Enter your chat reply to save it as your answer. If you didn’t answer, Nonlinear reopens the question and notifies ${who}.`}</Words>
         </p>
@@ -604,22 +625,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
         </p>
         <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>
       </div>
-      <div ref={acts} className="opened-acts">
-        <Button
-          icon="check"
-          isDisabled={isOther(false)}
-          isPending={isBusy && !isOther(false)}
-          off={off}
-          onPress={() => {
-            // The same words, now from the owner.
-            send({ owner: { answer: { ask: ask.id, answer: ask.answer ?? '' } } }, false)
-          }}
-        >
-          Yes, I said that
-        </Button>
-        {reject('That’s not what I said')}
-      </div>
-      <Refused>{sending.refused}</Refused>
+      {actions}
       <p className="opened-note">
         <Words>{`No action needed. ${who} will use this answer. If you dispute it, Nonlinear reopens the question and notifies ${who}.`}</Words>
       </p>

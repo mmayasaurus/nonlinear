@@ -1,7 +1,7 @@
 //! A live list of issues in a page. In the text it is a code block named `issues` with a line for
 //! each condition, such as `label: claims`, in words that anybody can read. The window and `non`
 //! both ask here, so both show the same issues. No row ever goes into the text.
-use nonlinear_wire::{IssueRow, IssuesBlock, SavedView, name_key};
+use nonlinear_wire::{Flag, IssueRow, IssuesBlock, SavedView, name_key};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
@@ -260,6 +260,15 @@ impl Store {
     /// The issues that a block in a page lists: at most 50, and how many more there are. An agent
     /// sees those of its teams.
     pub fn issues_block(&self, ctx: &Ctx, text: &str) -> Result<IssuesBlock, CoreError> {
+        self.issues_block_from(ctx, text, 0)
+    }
+
+    pub fn issues_block_from(
+        &self,
+        ctx: &Ctx,
+        text: &str,
+        offset: u32,
+    ) -> Result<IssuesBlock, CoreError> {
         self.read(|c| {
             let mut block = IssuesBlock::default();
             let mut filter = Vec::new();
@@ -315,8 +324,18 @@ impl Store {
             });
             let (now, quiet) = (self.now(), quiet_before(c, self.now(), self.limits())?);
             let mut found = Vec::new();
+            // The filters already read the flags and claims. Keep them for the order
+            // so a question for the owner never hides behind “Show more”.
+            let mut waiting = std::collections::HashSet::new();
+            let mut active = std::collections::HashSet::new();
             for view in &views {
-                found.push(views_saved::matching(c, view, now, quiet)?);
+                found.push(views_saved::matching(c, view, now, quiet, |id, row| {
+                    if row.flags.iter().any(|flag| matches!(flag, Flag::WaitingOnYou | Flag::NeedsYourCheck | Flag::NeedsOwner)) {
+                        waiting.insert(id);
+                    } else if row.claim.is_some() || row.status_kind == "progress" {
+                        active.insert(id);
+                    }
+                })?);
             }
             let crew = match ctx.actor {
                 Actor::Crew(id) => Some(id),
@@ -328,18 +347,25 @@ impl Store {
                  AND (?1 IS NULL OR t.prefix=?1) ORDER BY {BY_URGENCY}",
                 open_condition("s.kind")
             ))?;
-            let mut ids: Vec<i64> = Vec::new();
+            let (mut first, mut working, mut others) = (Vec::new(), Vec::new(), Vec::new());
             for id in q.query_map(params![block.team, crew], |r| r.get(0))? {
                 let id = id?;
                 if !found.iter().all(|one| one.contains(&id)) {
                     continue;
                 }
-                if ids.len() < MOST {
-                    ids.push(id);
+                block.total += 1;
+                if waiting.contains(&id) {
+                    first.push(id);
+                    block.waiting += 1;
+                } else if active.contains(&id) {
+                    working.push(id);
                 } else {
-                    block.more += 1;
+                    others.push(id);
                 }
             }
+            let ids: Vec<_> = first.into_iter().chain(working).chain(others)
+                .skip(offset as usize).take(MOST).collect();
+            block.more = block.total.saturating_sub(offset) - ids.len() as u32;
             let mut rows: Vec<(i64, IssueRow)> = crate::rows::numbered_where(
                 Some(self),
                 crew,

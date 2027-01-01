@@ -7,9 +7,18 @@ import type { JsonValue } from "./serde_json/JsonValue.ts";
  */
 export type IssuesBlock = { 
 /**
- * The most urgent first, and 50 at most.
+ * Those waiting for the owner first, then work in progress, by urgency within each group.
+ * At most 50 at a time.
  */
 rows: Array<IssueRow>, 
+/**
+ * All matches, including earlier parts.
+ */
+total: number, 
+/**
+ * How many at the top need the owner.
+ */
+waiting: number, 
 /**
  * So many more fit.
  */
