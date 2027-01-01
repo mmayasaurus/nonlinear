@@ -7,7 +7,7 @@ esac
 exec /usr/bin/python3 -I -u -c '
 import json, os, pathlib, sys, uuid
 home = pathlib.Path.home()
-personal = home / ".codex" / "AGENTS.md"
+personal = pathlib.Path(os.getenv("CODEX_HOME") or home / ".codex") / "AGENTS.md"
 assert os.getenv("ANTHROPIC_CONFIG_DIR") == "/var/empty"
 assert not any(os.getenv(key) for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY"))
 def tell(method, **params):
@@ -20,6 +20,11 @@ for line in sys.stdin:
     p = request.get("params", {})
     if method == "initialize":
         assert p["clientInfo"]["name"] == "nonlinear"
+        if os.getenv("CODEX_HOME") and (home / "hold").exists():
+            import time
+            (home / "waiting").touch()
+            while not (home / "release").exists():
+                time.sleep(0.01)
         working = not p["capabilities"]["experimentalApi"]
         reply(userAgent="test")
     elif method == "initialized":

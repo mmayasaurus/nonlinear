@@ -248,8 +248,8 @@ fn due(app: &App, account: &Account, known: Option<&KnownAllowances>) -> bool {
         .iter()
         .find(|(which, _)| *which == account.which())
         .map(|(_, at)| *at);
-    let last = known.map(|old| old.at).max(tried);
-    last.is_none_or(|at| app.store.now() - at >= 600_000)
+    tried.is_none_or(|at| app.store.elapsed().1 - at >= 600_000)
+        && known.is_none_or(|old| app.store.now() - old.at >= 600_000)
 }
 
 /// What the program of each account said last about its limits.
@@ -348,7 +348,9 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         app.counting
             .tried()
             .retain(|(which, _)| *which != account.which());
-        app.counting.tried().push((account.which(), store.now()));
+        app.counting
+            .tried()
+            .push((account.which(), store.elapsed().1));
         let _asking = Asking(app);
         app.live.name(Part::Usage);
         let answer = allowances::ask(places, &account, store.now(), &app.asked.stop);
@@ -369,6 +371,11 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         // The others are asked all the same.
         if let Err(why) = store.save_allowances(program, account.id, &answer) {
             not_saved = Some(why);
+        } else if !answer.is_empty() {
+            // A saved reading has its own time. It can cease to count if the clock goes back.
+            app.counting
+                .tried()
+                .retain(|(which, _)| *which != account.which());
         }
     }
     not_saved.map_or(Ok(()), Err)
