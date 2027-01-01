@@ -212,9 +212,14 @@ test('a rename draft stays with the original section', async ({ openWindow }) =>
   await folder(page, 'Daily').press('Shift+F10')
   await action(page, 'Remove section').click()
   await expect(folder(page, 'Daily')).toHaveCount(0)
+  const lost = page.getByRole('region', { name: 'Unsaved name' })
+  await expect(lost).toContainText('Unfinished')
   await create()
   await rename()
   await expect(name).toHaveValue('Daily')
+  await page.keyboard.press('Escape')
+  await lost.getByRole('button', { name: 'Discard my draft' }).press('Enter')
+  await expect(lost).toHaveCount(0)
 })
 
 test('resuming a rename asks before replacing a newer section name', async ({ openWindow, nonlinear }) => {

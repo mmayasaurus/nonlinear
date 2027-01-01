@@ -9,6 +9,7 @@ import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useDrafts } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Sidebar } from '../../wire/Sidebar.ts'
@@ -269,9 +270,16 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
       {picker && <Menu label={picker.title} isOpen anchor={{ current: picker.at }} onOpenChange={(open) => { if (!open) pick(undefined) }} width={245}>
         {items(choices, picker.title === 'Hidden places' ? undefined : pin?.href ?? picker.key)}
       </Menu>}
+      {own && !editor && <LostNames names={sectionNames} />}
       {editor && own && <SectionName editor={editor} names={sectionNames} own={own} close={() => { edit((open) => open === editor ? undefined : open) }} />}
     </>,
   }
+}
+
+/** A name that somebody began to type, for a section that was removed since. */
+function LostNames({ names }: { names: Map<string, string> }) {
+  const writing = useDrafts('sidebar')
+  return <YouWereWriting {...writing} heading="Unsaved name" gone={(key) => key === 'new' || names.has(key) ? null : 'For a section that was removed.'} />
 }
 
 function SectionName({ editor, names, own, close }: { editor: Editor; names: Map<string, string>; own: OwnSidebar; close: () => void }) {
