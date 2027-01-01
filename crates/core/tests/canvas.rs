@@ -403,7 +403,8 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
         drawing(id, 1, json!([{"remove":{"thing":"pic"}}])),
     )
     .unwrap();
-    let screen = json!({"canvas":id,"name":"Screen","html":"<p>Hi</p>"});
+    let screen =
+        json!({"canvas":id,"name":"Screen","html":"<p data-name=home data-go=Screen>Hi</p>"});
     s.put_screen(&owner_ctx(), serde_json::from_value(screen).unwrap())
         .unwrap();
     s.add_note(&owner_ctx(),serde_json::from_value(json!({"pin":{"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":1,"y":2}},"on":[]}}},"body":"A note","picture":picture})).unwrap()).unwrap();
@@ -428,6 +429,12 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     copy.put_back(&owner_ctx(), TrashKind::Canvas, &id.to_string())
         .unwrap();
     assert_eq!(copy.notes(Actor::Owner, NotesOf::All).unwrap().len(), 1);
+    assert!(
+        copy.screen_view(Actor::Owner, id, "Screen", None, None)
+            .unwrap()
+            .html
+            .contains(r#"data-go="Screen""#)
+    );
     for sha in [&image, &original, &picture] {
         assert!(copy.blob_path(sha).unwrap().is_file());
     }
@@ -658,7 +665,8 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
 
     // The owner takes hold of the frame, and an agent's version comes before it is let go.
     let pin = json!({"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":5,"y":5}},"on":[
-        {"thing":1,"within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":null,"id":null,"role":"","text":"","path":"0"}}]}}});
+        {"thing":1,"html":things[0].screen.as_ref().unwrap().html,"preview":{"width":768,"version":1},
+        "within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":null,"id":null,"role":"","text":"","path":"0"}}]}}});
     let note = json!({"pin":pin,"body":"Taller.","for_who":null,"picture":null});
     let note = s
         .add_note(&owner_ctx(), serde_json::from_value(note).unwrap())
@@ -693,6 +701,8 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     let PinnedTo::Canvas { spot, .. } = &notes[0].pin else {
         panic!("not on a canvas")
     };
+    let preview = spot.on[0].preview.as_ref().unwrap();
+    assert_eq!((preview.width, preview.version), (768, 1));
     let part = spot.on[0].part.as_ref().unwrap();
     assert_eq!(
         (&*part.path, &*part.called(), notes[0].for_who.as_deref()),
@@ -1460,4 +1470,138 @@ fn reversing_a_change_finishes_without_another_version() {
             .len(),
         1
     );
+}
+
+#[test]
+fn play_links_follow_only_one_exact_name_and_undo_with_the_screen() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "test");
+    let s = &b.store;
+    let id = s
+        .add_canvas(
+            &owner_ctx(),
+            NewCanvas {
+                of: CanvasOf::Issue(b.issue("Sketch")),
+                title: "Screens".into(),
+            },
+        )
+        .unwrap();
+    let read = || s.screen_view(Actor::Owner, id, "#1", None, None).unwrap();
+    let put = |html: &str, seen: Option<i64>| {
+        s.put_screen(
+            &a.ctx(),
+            serde_json::from_value(json!({
+                "canvas":id,"name":"First","html":html,"seen":seen
+            }))
+            .unwrap(),
+        )
+    };
+    let edit = |version, go: Value| {
+        s.change_part(
+            &owner_ctx(),
+            serde_json::from_value(json!({
+                "canvas":id, "thing":1,"version":version,
+                "edits":[{"name":"next","path":"0","to":{"go":go}}]
+            }))
+            .unwrap(),
+        )
+    };
+    put(
+        "<button data-name=next data-go=Second>More</button><a data-go='javascript:no()'>No</a>",
+        None,
+    )
+    .unwrap();
+    assert!(!read().html.contains("javascript:"));
+    assert!(edit(1u32, json!("//elsewhere")).is_err());
+    let changed = edit(1, json!("Third")).unwrap().unwrap();
+    assert!(read().html.contains("data-go=\"Third\""));
+    s.undo(&owner_ctx(), changed.event, None).unwrap();
+    assert!(read().html.contains("data-go=\"Second\""));
+    let moved = put(
+        "<main><button data-name=next>Open</button></main>",
+        Some(read().change),
+    )
+    .unwrap();
+    assert!(read().html.contains("data-go=\"Second\""));
+    let lost = put(
+        "<main><button data-name=other>Open</button></main>",
+        Some(moved.change),
+    )
+    .unwrap();
+    assert!(!read().html.contains("data-go"));
+    assert_eq!(read().missing_links.unwrap(), ["next"]);
+    s.undo(&owner_ctx(), lost.event, None).unwrap();
+    put(
+        "<button data-name=next>A</button><button data-name=next>B</button>",
+        Some(read().change),
+    )
+    .unwrap();
+    assert!(!read().html.contains("data-go"));
+    assert_eq!(read().missing_links.unwrap(), ["next"]);
+    put("<button data-name=other>Open</button>", Some(read().change)).unwrap();
+    assert_eq!(read().missing_links.unwrap(), ["next"]);
+    // A name alone brings back neither the link nor the decision to clear it.
+    put("<button data-name=next>Open</button>", Some(read().change)).unwrap();
+    assert_eq!(read().missing_links.as_deref().unwrap(), ["next"]);
+    let cleared = edit(read().version, Value::Null).unwrap().unwrap();
+    assert!(read().missing_links.is_none());
+    s.undo(&owner_ctx(), cleared.event, None).unwrap();
+    assert_eq!(read().missing_links.as_deref().unwrap(), ["next"]);
+    let set = edit(read().version, json!("Second")).unwrap().unwrap();
+    assert!(read().missing_links.is_none());
+    s.undo(&owner_ctx(), set.event, None).unwrap();
+    put(
+        "<button data-name=next data-go=''>Open</button>",
+        Some(read().change),
+    )
+    .unwrap();
+    assert!(read().missing_links.is_none());
+    let back = s.screen_back(&owner_ctx(), id, 1, changed.version).unwrap();
+    assert!(
+        put(
+            "<button data-name=next data-go=Other>Open</button>",
+            Some(back.change)
+        )
+        .is_err()
+    );
+    put("<button data-name=next>Open</button>", Some(back.change)).unwrap();
+    assert!(read().html.contains("data-go=\"Third\""));
+    // An owner save that preserves the destination must preserve its protection too.
+    s.put_screen(
+        &owner_ctx(),
+        serde_json::from_value(json!({
+            "canvas":id,"name":"First","html":"<button data-name=next>More</button>","seen":read().change
+        })).unwrap(),
+    ).unwrap();
+    assert_eq!(
+        read().parts[0].hand.as_deref(),
+        Some(&["destination".to_owned()][..])
+    );
+    for html in [
+        "<button data-name=next data-go=Other>More</button>",
+        "<button data-name=next>More</button><button data-name=next>Again</button>",
+        "<button data-name=other>More</button>",
+    ] {
+        assert!(put(html, Some(read().change)).is_err());
+    }
+    edit(read().version, Value::Null).unwrap().unwrap();
+    assert!(!read().html.contains("data-go"));
+    assert!(
+        put(
+            "<button data-name=next data-go=Other>More</button>",
+            Some(read().change)
+        )
+        .is_err()
+    );
+    edit(read().version, json!("Second")).unwrap().unwrap();
+    s.change_part(
+        &owner_ctx(),
+        serde_json::from_value(json!({
+            "canvas":id, "thing":1, "version":read().version,
+            "edits":[{"name":"next","path":"0","to":{"arrange":"remove"}}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read().missing_links.unwrap(), ["next"]);
 }

@@ -29,14 +29,16 @@ import { AgentForm, type ChangedMeanwhile } from './agent-form.tsx'
 import { AgentRetire } from './agent-retire.tsx'
 import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
-import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
+import { agentLine, lineOrNext } from './crew-page.tsx'
+import { LiveShift } from './live-shift.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { ContextDefaults, CrewContext } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { byAsks, useFoldersCard } from './live-folders.tsx'
-import { LivePause, LivePaused, LiveTakeBack } from './live-pause.tsx'
+import { LivePause, LiveTakeBack } from './live-pause.tsx'
 import { Profile } from './profile.tsx'
+import { runningAs } from './words.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -74,6 +76,7 @@ export function useMembers() {
       working: its?.working ?? false,
       last_heard: its?.last_heard ?? null,
       work: its?.work ?? noWork,
+      ...(its?.plan && its.crew.account === one.account && { plan: its.plan }),
     }
   }), [crew, answer])
   return { members, answer, problem }
@@ -170,14 +173,13 @@ export function LiveCrew() {
       {open?.what === 'pause' && <LivePause returnTo={open.returnTo} start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
       {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
       {member ? (
-        <Profile key={member.crew.id} crew={member.crew}
+        <Profile key={member.crew.id} crew={runningAs(member)}
           onPause={() => { setOpen({ what: 'pause', crew: member.crew, returnTo: undefined }) }}
           onSignOn={() => { setOpen({ what: 'sign-on', crew: member.crew }) }}
         >
           <Beside member={member} running={running.get(member.crew.id)} profile />
         </Profile>
-      ) : <CrewPage
-        paused={<LivePaused accounts={accounts ?? []} />}
+      ) : <LiveShift
         onPause={(crew) => { setOpen({ what: 'pause', crew, returnTo: crew && lineOrNext(crew.id) }) }}
         onTakeBack={(crew) => { setOpen({ what: 'undo', crew, returnTo: lineOrNext(crew.id) }) }}
         members={members}

@@ -5,7 +5,7 @@ import { thisWindow } from '../../store/carrier.ts'
 import type { PartEdit } from '../../wire/PartEdit.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { elementOf, pathOf } from './frames.ts'
+import { elementOf, pathOf, uniqueNames } from './frames.ts'
 import type { Shown } from './screens.tsx'
 
 // Only operations are drafts. HTML always comes from the core. A window has
@@ -33,6 +33,7 @@ const sizes = ['font-size', 'padding', 'gap', 'margin', 'border-radius', 'width'
 
 export function allowed(to: PartTo): boolean {
   if ('arrange' in to) return ['up', 'down', 'copy', 'remove'].includes(to.arrange)
+  if ('go' in to) return to.go === null || typeof to.go === 'string'
   if ('text' in to) return typeof to.text === 'string'
   if ('hidden' in to) return typeof to.hidden === 'boolean'
   if ('picture' in to) return typeof to.picture === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+$/.test(to.picture)
@@ -71,8 +72,7 @@ function label(element: Element) {
 
 export function cannotEdit(screen: Shown, part: ScreenPart, text = false): string | undefined {
   const element = elementOf(screen.doc, part.path)
-  if (!element || !part.name || element.getAttribute('data-name') !== part.name ||
-    [...screen.doc.querySelectorAll('[data-name]')].filter((one) => one.getAttribute('data-name') === part.name).length !== 1) return problem
+  if (!element || !part.name || uniqueNames(screen.doc).get(part.name) !== element) return problem
   if (!screen.originals.has(part)) return 'Save the copy before editing it.'
   if (text && ['svg', 'picture', 'video', 'canvas'].includes(element.localName)) return 'This part has no label to change.'
   if (text && !label(element) && element.children.length > 0) {
@@ -110,6 +110,9 @@ export function preview(doc: Document, edits: PartEdit[], parts: ScreenPart[]) {
         element.after(copy)
         nodes.push({ part: { ...part, name: `${name}-copy` }, element: copy })
       }
+    } else if ('go' in to) {
+      if (to.go === null) element.removeAttribute('data-go')
+      else element.setAttribute('data-go', to.go)
     } else if ('text' in to) {
       const node = label(element)
       if (node) node.textContent = to.text

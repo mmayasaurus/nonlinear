@@ -126,6 +126,7 @@ struct Event {
     reason: Value,
     transcript_path: Value,
     stop_hook_active: Value,
+    error: Value,
     background_tasks: Value,
     /// Claude Code and Codex say both of these in most of their events, but Codex says no
     /// effort (code.claude.com/docs/en/hooks and learn.chatgpt.com/docs/hooks, 2026-12-30).
@@ -191,6 +192,9 @@ impl Event {
             // for something that runs in the background, and goes on after that.
             "Stop" if self.stop_hook_active == true || helper || self.waits() => {
                 said(Report::Working, false)
+            }
+            "StopFailure" if !helper && self.error == "rate_limit" => {
+                said(Report::OutOfPlan, false)
             }
             "Stop" => said(Report::Stopping, true),
             "PostToolUse" | "PostToolUseFailure" => said(Report::Working, true),

@@ -1276,6 +1276,7 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
         Some(None) => Ok(()),
         Some(Some(through)) => claims::end_quiet_after(tx, through),
         None => {
+            crate::resting::clock(tx)?;
             claims::end_quiet(tx)?;
             if newest_event(tx.conn)? > since {
                 crate::bells::after_change(tx, since)?;

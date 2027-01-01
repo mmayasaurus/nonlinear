@@ -57,9 +57,28 @@ impl Store {
             // Time the computer slept doesn't count, as for a claim.
             let now = awake_until(conn, self.now(), self.limits())?;
             let pauses = crate::pause::for_agent(conn, self.now(), crew, session)?;
+            let plan = crate::resting::for_session(
+                conn,
+                crew,
+                session,
+                self.now(),
+                crate::crew_talk::settings(conn)?.numbers.nearly,
+            )?;
+            let unnamed = matches!(
+                plan,
+                nonlinear_wire::PlanLeft::Out {
+                    allowance: None,
+                    ..
+                }
+            );
+            let nearly = matches!(plan, nonlinear_wire::PlanLeft::Nearly(_));
             let mut skipped = None;
             let mut offered = Vec::new();
-            for mut candidate in candidates(conn, self.now())? {
+            for mut candidate in if unnamed {
+                Vec::new()
+            } else {
+                candidates(conn, self.now())?
+            } {
                 if area.is_some() && candidate.area.as_deref().map(name_key) != area {
                     continue;
                 }
@@ -101,7 +120,9 @@ impl Store {
                     })
                 })
                 .collect::<Result<_, CoreError>>()?;
-            let paused = if items.is_empty() {
+            let paused = if unnamed {
+                Some(crate::resting::LIMIT.to_owned())
+            } else if items.is_empty() {
                 skipped.map(crate::pause::reason)
             } else {
                 None
@@ -122,7 +143,11 @@ impl Store {
             } else {
                 None
             };
-            Ok(Next { items, held })
+            Ok(Next {
+                items,
+                held,
+                nearly,
+            })
         })
     }
 }

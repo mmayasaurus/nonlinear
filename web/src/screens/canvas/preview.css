@@ -1,0 +1,183 @@
+@layer screens {
+  .canvas-window {
+    position: relative;
+    min-height: 0;
+    height: 100%;
+  }
+  /* The whole window is available in full screen, including the space
+     normally kept for the sidebar. */
+  .screen:has(> .canvas-window > .canvas-over[data-full]) {
+    container-type: normal;
+  }
+  .canvas-over {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+    --ko: var(--card);
+
+    h1 {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    &[data-full] {
+      position: fixed;
+      container: screen / inline-size;
+      z-index: 20;
+    }
+  }
+  .canvas-ground.canvas-stage {
+    container-type: size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: safe center;
+    border-top: 1px solid var(--line);
+    background-size: 22px 22px;
+    overflow: auto;
+    min-height: 0;
+    padding: 16px;
+
+    > .note-thread {
+      position: absolute;
+      inset: auto 16px 16px auto;
+      width: min(330px, calc(100% - 32px));
+      max-height: calc(100% - 32px);
+      overflow: auto;
+      background: var(--card);
+      --ko: var(--card);
+      box-shadow: 0 10px 34px color-mix(in srgb, var(--ink) 20%, transparent);
+      border-radius: 12px;
+      z-index: 2;
+    }
+  }
+  .canvas-playing {
+    max-width: 100cqw;
+    padding-block: 12px;
+
+    .canvas-scroll {
+      max-height: 72cqh;
+      border-radius: 16px;
+    }
+  }
+  .canvas-path {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    > span {
+      color: var(--mut);
+      margin-right: 6px;
+    }
+  }
+  .canvas-broken {
+    max-height: 15cqh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  /* These buttons give the keyboard the same links as partUnder. Pointer
+     presses always use the browser’s hit test, even on overlapping parts. */
+  .canvas-go {
+    position: absolute;
+    pointer-events: none;
+
+    > .button {
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      padding: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
+    &:focus-within {
+      outline: 3px solid var(--acc);
+      outline-offset: -3px;
+      border-radius: 4px;
+    }
+  }
+  .canvas-widths {
+    display: grid;
+    grid-template-columns: minmax(200px, 1fr) minmax(200px, 1.47fr) minmax(200px, 2.06fr);
+    align-items: start;
+    gap: clamp(12px, 2cqw, 24px);
+    width: 100cqw;
+
+    @container (width < 625px) {
+      overflow-x: auto;
+      padding-block: 12px;
+    }
+  }
+  .canvas-column {
+    min-width: 0;
+
+    header {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+
+      > span {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+    > header > :last-child {
+      margin-left: auto;
+    }
+  }
+  .canvas-scroll {
+    position: relative;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    max-height: 66cqh;
+
+    @media (height <= 640px) {
+      max-height: min(52cqh, 250px);
+    }
+    border-radius: 9px;
+    box-shadow: 0 0 0 1px var(--line), 0 4px 12px color-mix(in srgb, var(--ink) 9%, transparent);
+
+    > div {
+      position: relative;
+    }
+    .canvas-pin {
+      translate: -50% -50%;
+      pointer-events: none;
+    }
+  }
+  .canvas-paper {
+    position: sticky;
+    top: 0;
+    overflow: clip;
+    pointer-events: none;
+
+    .canvas-page {
+      transform-origin: 0 0;
+      box-shadow: none;
+    }
+  }
+  .canvas-width-notes {
+    margin-top: 18px;
+    width: min(100%, 285px);
+    max-height: min(30cqh, 180px);
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 14%, transparent);
+    user-select: text;
+
+    article {
+      padding: 14px;
+      overflow-wrap: anywhere;
+    }
+  }
+}
