@@ -563,6 +563,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | watching/1b | Try out which engine can show pages to an agent | nothing |
 | watching/1c | Try the small browser in ten short tries of two minutes | watching/1b |
 | watching/4 | Show the app and its controls in the shared pane | watching/3a, 11/11 |
+| watching/4b | Sign in with the phone's passkey by QR code | watching/4 |
 | watching/6 | Check browser safety and the cost of watching | watching/5, watching/3b |
 
 
@@ -8038,6 +8039,13 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The trial app and its scratch folder are ready, and each try takes two minutes at most.
 - Done: The owner has done the tries in the table of the plan that they wanted to do, in any order.
 - Done: Each answer is written down, and for each try that was left out what is built instead.
+
+### watching/4b
+
+- For: Whoever signs in to a website in the built-in browser with a passkey, such as at "Sign in with Apple".
+- Done: The page's request opens a QR code in the protected pane; an iPhone that scans it signs the owner in.
+- Done: No page can ask in another website's name, and no agent can start it or see the code.
+- Done: Without Bluetooth it says what is off, and "Open in your browser" stays.
 
 ### watching/6
 

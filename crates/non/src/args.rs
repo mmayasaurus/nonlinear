@@ -1358,6 +1358,9 @@ Example:
         /// Increase the maximum image dimension from 1,568 to 2,576 pixels
         #[arg(long)]
         large: bool,
+        /// Lay out the named screen at this width in pixels
+        #[arg(long, requires = "name")]
+        width: Option<u32>,
         /// Save it here
         #[arg(long, value_name = "PATH")]
         to: Option<PathBuf>,

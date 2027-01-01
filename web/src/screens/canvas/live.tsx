@@ -22,7 +22,7 @@ import { entryNow, useAddress, useChoice, useGo, useWords } from '../shell/route
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
-import { Canvas } from './canvas.tsx'
+import { Canvas, type CanvasPosition } from './canvas.tsx'
 import { canvasHref as hrefOf } from './called.ts'
 import { LooksFiled, type Wanted } from './into-issues.tsx'
 import { asPicture } from './picture/kind.ts'
@@ -39,6 +39,8 @@ const notesBy = ['notes', ...drawingBy] as const
 /** What was drawn belongs to the window and not to the page: whoever goes somewhere else before it is
     saved loses nothing, and finds it when coming back. */
 interface Kept {
+  position: () => CanvasPosition | undefined
+  remember: (view: CanvasPosition) => void
   sync: Sync
   /** Where agents changed the same things a moment ago, until somebody has seen it. */
   overtaken: () => { things: readonly Overtaken[]; event: number } | null
@@ -61,7 +63,10 @@ function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typ
     overtaken = now
     for (const tell of listeners) tell()
   }
+  let position: CanvasPosition | undefined
   const kept: Kept = {
+    position: () => position,
+    remember: (view) => { position = view },
     overtaken: () => overtaken,
     subscribe: (tell) => { listeners.add(tell); return () => { listeners.delete(tell) } },
     hasSeen: () => { overtook(null) },
@@ -162,6 +167,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const standing = useStanding()
   const notNow = useNotNow()
   const [note, setNote] = useWords('note')
+  const [screen, setScreen] = useWords('screen')
   const [through, setThrough] = useState<CanvasRow | null>(first.canvas)
   // After Trash the editor starts again. A delta would leave out everything drawn before it closed.
   const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
@@ -226,7 +232,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       return { name, portrait, says: family ? `${family} · ${status}` : status }
     })
   return (
-    <Canvas resumeNote={Number(note)} onResumed={() => { setNote('') }}
+    <Canvas showScreen={Number(screen)} onShowScreen={() => { setScreen('') }} resumeNote={Number(note)} onResumed={() => { setNote('') }}
       {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
       waiting={waiting ?? none}
       issueHref={(name) => addressOf('/issue/:issue', { issue: name })}
@@ -240,7 +246,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       isGone={isGone}
       first={through === null && news ? news : first}
       onApplied={setThrough}
-      sync={kept.sync}
+      sync={kept.sync} position={kept.position()} onLeave={kept.remember}
       people={{ owner: owner ?? 'You', crew }}
       onPoint={useMemo(() => pointsIn(store, id), [store, id])}
       getScreen={(thing, { version, toSave = false } = {}) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: version ?? null, part: null, to_save: toSave } })}
