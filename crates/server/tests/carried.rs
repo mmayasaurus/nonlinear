@@ -4307,7 +4307,16 @@ async fn what_was_used_and_what_was_done() {
     assert_eq!(folders[0].folder, "~/.claude/projects");
 
     let tokens = async |days: Option<u32>| -> Tokens {
-        ask(&s, &window, Op::Window(WindowOp::Tokens { days })).await
+        ask(
+            &s,
+            &window,
+            Op::Window(WindowOp::Tokens {
+                days,
+                range: None,
+                issues: None,
+            }),
+        )
+        .await
     };
     for on in [true, false] {
         let () = ask(&s, &window, Op::Window(WindowOp::CountTokens { on })).await;
@@ -4326,7 +4335,11 @@ async fn what_was_used_and_what_was_done() {
     // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
     let only_the_windows = [
         WindowOp::Limits,
-        WindowOp::Tokens { days: Some(7) },
+        WindowOp::Tokens {
+            days: Some(7),
+            range: None,
+            issues: None,
+        },
         WindowOp::SessionFolders,
         WindowOp::CountTokens { on: true },
         WindowOp::WorkStats { days: Some(7) },

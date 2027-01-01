@@ -611,6 +611,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("canvas/links.rs", "canvas_was_sent"),
         ("canvas/mod.rs", "finish_shapes"),
         ("company_keys.rs", "cache_key_models hold settle"),
+        ("prices.rs", "begin_price_check keep_public_prices"),
         (
             "emptying.rs",
             "clear_chat_folders finish_with forget_folders note",

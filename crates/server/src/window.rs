@@ -799,8 +799,8 @@ pub(crate) async fn answer(
 
         // ---- Usage and stats ----
         WindowOp::Limits => at_the_store(app, |app| value(usage::limits(app))).await,
-        WindowOp::Tokens { days } => {
-            at_the_store(app, move |app| value(usage::tokens(app, days))).await
+        WindowOp::Tokens { days, range, issues } => {
+            at_the_store(app, move |app| value(usage::tokens(app, days, range, issues))).await
         }
         WindowOp::SessionFolders => at_the_store(app, |app| value(usage::folders(app))).await,
         WindowOp::CountTokens { on } => {
