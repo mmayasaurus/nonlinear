@@ -1,4 +1,5 @@
 import type { Checked } from '../../wire/Checked.ts'
+import type { PageHow } from '../../wire/PageHow.ts'
 import type { PageLine } from '../../wire/PageLine.ts'
 import type { PageCompare } from '../../wire/PageCompare.ts'
 import type { PageStretch } from '../../wire/PageStretch.ts'
@@ -115,7 +116,7 @@ export interface PageLink {
 export interface PageVersion {
   version: number
   author: string
-  how: 'written' | 'joined' | 'put_back' | 'outside' | 'not_taken'
+  how: PageHow | 'outside'
   at: number
   /** In how many places it differs from the one before. */
   places: number

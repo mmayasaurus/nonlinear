@@ -352,11 +352,11 @@ test.describe('a note', () => {
     await page.keyboard.type('B')
     await page.clock.runFor(1_900)
     await expect(sent(page)).toHaveCount(0)
-    await expect(page.locator('.docs-page-facts')).toContainText('Not saved yet')
+    await expect(page.locator('.page-foot')).toContainText('Not saved yet')
     await page.clock.runFor(200)
     await expect(sent(page)).toHaveText([/^{"page":100,"text":"---\\ntags: [^"]*---\\n\\nABWhat I want/])
     await page.clock.runFor(200)
-    await expect(page.locator('.docs-page-facts')).toContainText('Saved in the file')
+    await expect(page.locator('.page-foot')).toContainText('Saved in the file')
     // The field is still there: nobody has left it.
     await expect(field(page)).toBeFocused()
   })
@@ -372,7 +372,7 @@ test.describe('a note', () => {
     await meanwhile(page, 'works')
     await page.keyboard.type('.')
     await expect(page.getByRole('alert')).toHaveCount(0)
-    await expect(page.locator('.docs-page-facts')).toContainText('Saved in the file')
+    await expect(page.locator('.page-foot')).toContainText('Saved in the file')
   })
 
   test('what another program took out stands where it was, and comes back with one press', async ({ page }) => {
@@ -542,17 +542,17 @@ test.describe('a note', () => {
     await meanwhile(page, 'holds')
     await page.clock.runFor(2_100)
     await expect(sent(page)).toHaveCount(1)
-    await expect(page.locator('.docs-page-facts')).toContainText('Saving…')
+    await expect(page.locator('.page-foot')).toContainText('Saving…')
     await page.keyboard.type('B')
     await page.clock.runFor(3_000)
     await expect(sent(page)).toHaveCount(1)
     await meanwhile(page, 'answers')
-    await until(page, () => expect(page.locator('.docs-page-facts')).toContainText('Not saved yet', { timeout: 1 }))
+    await until(page, () => expect(page.locator('.page-foot')).toContainText('Not saved yet', { timeout: 1 }))
     await page.clock.runFor(2_100)
     await expect(sent(page)).toHaveCount(2)
     await expect(sent(page).last()).toHaveText(/^{"page":100,"text":"---\\ntags: [^"]*---\\n\\nABWhat I want/)
     await page.clock.runFor(200)
-    await expect(page.locator('.docs-page-facts')).toContainText('Saved in the file')
+    await expect(page.locator('.page-foot')).toContainText('Saved in the file')
   })
 
   test('lines above the text that nobody knows are shown, and stay in the file as they are', async ({ page }) => {

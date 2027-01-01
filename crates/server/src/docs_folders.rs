@@ -367,6 +367,16 @@ fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, R
     {
         *recovery = app.store.docs_recovery(ctx, &folder, &path, text)?;
     }
+    if window
+        && let DocsRead::File {
+            edited: Some(edit),
+            text: Some(text),
+            ..
+        } = &mut answer
+        && let Some((at, writer, change)) = app.store.note_edit(ctx, &folder, &path, text)?
+    {
+        *edit = (at, writer, Some(change));
+    }
     Ok(json!(answer))
 }
 
@@ -640,6 +650,8 @@ impl Look {
             (text, None)
         };
         Ok(DocsRead::File {
+            edited: (self.window && kind == DocsKind::Note)
+                .then(|| (changed_at(&meta), "outside".into(), None)),
             kind,
             size,
             text,

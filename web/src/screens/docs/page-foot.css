@@ -1,0 +1,86 @@
+@layer screens {
+  .page-foot {
+    flex: none;
+    align-self: stretch;
+    container-type: inline-size;
+    max-height: 40%;
+    overflow: auto;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+
+    .button {
+      padding-inline: 5px;
+      font-size: inherit;
+    }
+    .docs-not-saved {
+      flex-flow: row wrap;
+      align-items: center;
+      margin: 0;
+    }
+  }
+  .page-foot-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    min-height: 32px;
+    padding: 3px 18px 3px 13px;
+  }
+  .foot-saved {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-inline-start: auto;
+    overflow-wrap: anywhere;
+  }
+  .foot-added {
+    color: var(--done);
+  }
+  .foot-other,
+  .foot-long {
+    margin-inline-start: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @container (width < 580px) {
+    .page-foot-line .foot-wide {
+      display: none;
+    }
+    .page-foot-line {
+      padding-inline: 6px 11px;
+    }
+  }
+  .foot-details {
+    padding: 10px 15px 13px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+
+    dl {
+      margin: 0;
+    }
+    dl > div {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding-block: 3px;
+    }
+    dt,
+    p {
+      color: var(--mut);
+    }
+    dd {
+      margin: 0;
+      font-weight: 600;
+    }
+    p {
+      margin: 8px 0 0;
+      padding-top: 10px;
+      border-top: 1px solid var(--line);
+    }
+  }
+}

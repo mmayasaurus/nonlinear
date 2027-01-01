@@ -333,6 +333,11 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     assert_eq!(changes[0]["before"], "visible words");
     assert_eq!(changes[0]["confirmed"], true);
     assert_eq!(changes[0]["after"], "changed");
+    let seen = ask(preview("three.md", None)).await.unwrap();
+    assert_eq!(
+        seen["file"]["edited"],
+        json!([changes[0]["at"], "owner", number])
+    );
     let older = ask(WindowOp::DocsChanges {
         id,
         change: None,
@@ -348,6 +353,8 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     assert_eq!(seen["file"]["recovery"]["change"], number);
     assert_eq!(seen["file"]["recovery"]["draft"], "changed");
     assert_eq!(seen["file"]["text"], "visible words");
+    assert_eq!(seen["file"]["edited"][1], "outside");
+    assert!(seen["file"]["edited"][2].is_null());
 
     use nonlinear_wire::DocsEdit;
     let put = |edit| {
@@ -373,6 +380,9 @@ async fn docs_folders_share_only_after_the_mac_says_yes_and_never_share_password
     assert!(put(rename("keys.env")).await.is_err());
     let renamed = put(rename("next.md")).await.unwrap().as_i64().unwrap();
     assert!(here.join("next.md").is_file());
+    let seen = ask(preview("next.md", None)).await.unwrap();
+    assert_eq!(seen["file"]["edited"][1], "owner");
+    assert_eq!(seen["file"]["edited"][2], renamed);
     put(DocsEdit::Restore { change: renamed }).await.unwrap();
     let throw = || DocsEdit::Trash {
         path: "draft.md".into(),

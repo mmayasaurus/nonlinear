@@ -53,6 +53,41 @@ impl Store {
             .ok_or_else(changed)
     }
 
+    /// Only credit a writer for the exact bytes of the last confirmed change
+    /// in this folder. A different file at the same path is an outside edit.
+    pub fn note_edit(
+        &self,
+        ctx: &Ctx,
+        folder: &DocsFolder,
+        path: &str,
+        text: &str,
+    ) -> Result<Option<(i64, String, i64)>, CoreError> {
+        if self.owners_folder(ctx, folder.id)? != *folder
+            || !inside(path)
+            || (!folder.hidden && path.split('/').any(|p| p.starts_with('.')))
+            || holds_passwords(path, text.as_bytes())
+        {
+            return Ok(None);
+        }
+        self.read(|c| {
+            let latest = c.query_row(
+                "SELECT e.at,e.actor,d.id,d.replacement=?5 AND coalesce(e.after->>'$.action.rename.to',d.path)=?4,e.after->>'action'
+                 FROM docs_changes d JOIN events e ON e.id=d.id
+                 WHERE d.folder_id=?1 AND d.device=?2 AND d.inode=?3 AND d.confirmed
+                   AND (d.path=?4 OR e.after->>'$.action.rename.to'=?4)
+                 ORDER BY d.id DESC LIMIT 1",
+                params![folder.id, folder.identity.0 as i64, folder.identity.1 as i64, path, text],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, bool>(3)?, r.get::<_, String>(4)?)),
+            ).optional()?;
+            if let Some((at, actor, id, true, action)) = latest
+                && action != "trash"
+            {
+                return Ok(Some((at, crate::views::shown(c, actor)?, id)));
+            }
+            Ok(None)
+        })
+    }
+
     pub fn docs_changes(
         &self,
         ctx: &Ctx,

@@ -6,7 +6,8 @@ import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Properties } from './properties.tsx'
 import { useClock } from '../../parts/ago.tsx'
-import { offToWrite } from '../../parts/away.ts'
+import { StillWrites } from '../../parts/off.tsx'
+import { AWAY, ONLY_HERE, offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { stillThere } from '../../parts/changed.ts'
 import { dayAt } from '../../parts/days.ts'
@@ -34,6 +35,9 @@ import { counted } from '../said/said.ts'
 import { About, useAboutFocus } from './about-page.tsx'
 import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
+import { useEditing } from './editing.ts'
+import { PageFoot } from './page-foot.tsx'
+import { Edited } from './edited.tsx'
 import { Check } from './check.tsx'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -48,6 +52,7 @@ import { piecesInWords, placesInWords, stateOf, unseen, whoIs, whosePage, type S
 export interface AsNote {
   /** Whether what was written is in the file. */
   state: State
+  readOnly: boolean
   /** What is written above the text of the file, one thing in a line, such as its tags. */
   properties: readonly { name: string; value: string }[]
   /** How many lines of the file those take, with the lines around them. */
@@ -167,6 +172,14 @@ export function Article(props: ArticleProps) {
   const above = note?.above ?? 0
   const cut = (all: string) => (above === 0 ? all : all.split('\n').slice(above).join('\n'))
   const { value } = text
+  const edit = useEditing(around, value, text.isWritten || isSaving)
+  const saveState = text.state?.state === 'only_here' ? text.state.says
+    : textOff === AWAY && text.isWritten ? ONLY_HERE
+      : note && !note.readOnly ? says : isSaving ? 'Saving…' : text.isWritten ? 'Not saved yet' : 'Saved'
+  const write = (next: string) => {
+    edit.typed(next)
+    text.onChange(next)
+  }
   /** Behind so many letters the text itself begins. */
   const begins = value.length - cut(value).length
   /** The file ends with the line that closes its tags. Whatever is written goes on a line of its own
@@ -204,12 +217,16 @@ export function Article(props: ArticleProps) {
   }
   const writes: Writes | undefined = enter && onGo && !isAsText && offToWrite(textOff) === undefined ? {
     ...(props.notes && { onNote: leaveNote }),
-    onCome: () => { setIn('text') },
+    onCome: () => { edit.begin(); setIn('text') },
     onLeave: () => {
       setIn(null)
       text.saveTyped()
     },
-    onHold: (now) => { text.startFrom?.(now === undefined ? undefined : whole(now)) },
+    onHold: (now) => {
+      const actual = now === undefined ? undefined : whole(now)
+      edit.hold(actual)
+      text.startFrom?.(actual)
+    },
     onGo,
     pageNames: text.pageNames,
     issues: text.issues,
@@ -272,10 +289,11 @@ export function Article(props: ArticleProps) {
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}
                 <Words>{whosePage(owner, what)}</Words>
               </span>
-              <span className="docs-fact" data-says={color} style={{ color: `var(--${color})` }}>
+              <Edited at={page.at} writer={page.writer} onVersions={onVersions} />
+              {(!note || note.readOnly || !edit.session) && <span className="docs-fact" data-says={color} style={{ color: `var(--${color})` }}>
                 {icon && <Icon name={icon} />}
                 {says}
-              </span>
+              </span>}
               <span className="docs-page-acts">
                 {/* A page that nobody else sees has this button below, beside what it says about that. */}
                 {!page.private && (
@@ -315,7 +333,7 @@ export function Article(props: ArticleProps) {
                     if (textOff !== undefined) return
                     const { before, after } = early.current ?? { before: value.slice(0, begins) + (isOnlyTags ? '\n' : ''), after: value.slice(begins) }
                     early.current = { before, after, at: before.length + letters.length }
-                    text.onChange(before + letters + after)
+                    write(before + letters + after)
                   }}
                 />
               </span>
@@ -412,24 +430,27 @@ export function Article(props: ArticleProps) {
                     <span>This page is long. The editor can get slow.</span>
                   </div>
                 )}
-                <PlainText
-                  name={page.name}
-                  text={value}
-                  onText={(now) => {
-                    const isBehind = isOnlyTags && now.startsWith(value) && !now.startsWith(`${value}\n`)
-                    text.onChange(isBehind ? `${value}\n${now.slice(value.length)}` : now)
-                  }}
-                  onCome={() => {
-                    text.enter?.()
-                    setIn('text')
-                  }}
-                  onLeave={() => {
-                    setIn(null)
-                    if (text.enter || textOff === undefined) text.saveTyped()
-                  }}
-                  {...(startsAt !== undefined && { startsAt })}
-                  off={textOff}
-                />
+                <StillWrites>
+                  <PlainText
+                    name={page.name}
+                    text={value}
+                    onText={(now) => {
+                      const isBehind = isOnlyTags && now.startsWith(value) && !now.startsWith(`${value}\n`)
+                      write(isBehind ? `${value}\n${now.slice(value.length)}` : now)
+                    }}
+                    onCome={() => {
+                      if (offToWrite(textOff) === undefined) edit.begin()
+                      text.enter?.()
+                      setIn('text')
+                    }}
+                    onLeave={() => {
+                      setIn(null)
+                      if (text.enter || textOff === undefined) text.saveTyped()
+                    }}
+                    {...(startsAt !== undefined && { startsAt })}
+                    off={edit.session ? offToWrite(textOff) : textOff}
+                  />
+                </StillWrites>
                 </>
               ) : isMarked ? (
                 <ChangedText name={page.name} text={cut(page.text)} places={changed.places.map((place) => ({ ...place, line: place.line - above }))} {...placed} />
@@ -438,7 +459,7 @@ export function Article(props: ArticleProps) {
                   name={page.name}
                   text={cut(text.value)}
                   onText={(now) => {
-                    text.onChange(whole(now))
+                    write(whole(now))
                   }}
                   writes={writes}
                   pages={pages}
@@ -456,7 +477,7 @@ export function Article(props: ArticleProps) {
                     size="small"
                     onPress={() => {
                       wantsText.current = true
-                      text.onChange(words)
+                      write(words)
                     }}
                   >
                     {its}
@@ -466,9 +487,16 @@ export function Article(props: ArticleProps) {
             )}
             </BlocksAround>
             </FilesAround>
-            <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />
+            {!edit.session && <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />}
           </div>
         </Scroller>
+        {edit.session && (
+          <PageFoot edit={edit} page={note ? undefined : page}>
+            {text.isWritten && (isRefused || (!isSaving && isIn !== 'text')) ? (
+              <SaveIt writing={text} what="Your text" isSaving={isSaving} onSave={text.saveShown} returnTo={toName} off={textOff} />
+            ) : saveState}
+          </PageFoot>
+        )}
       </article>
       {isAboutOpen && (
         <About
@@ -524,7 +552,7 @@ function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: O
   const box = useGoesAway<HTMLDivElement>(returnTo)
   return (
     <div ref={box} className="docs-not-saved">
-      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : 'Your changes are saved as a draft.'}</Refused>
+      <Refused what={`${what} isn’t saved yet.`}>{state && 'says' in state ? state.says : off === AWAY ? ONLY_HERE : 'Your changes are saved as a draft.'}</Refused>
       <Button size="small" off={off} isPending={isSaving} onPress={onSave}>
         Save
       </Button>

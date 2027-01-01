@@ -713,3 +713,15 @@
     }
   }
 }
+
+@layer screens {
+  .file-frame-head:has(.file-note-name) {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding-block: 5px;
+  }
+  .file-note-name {
+    min-width: 0;
+    font-size: 13px;
+  }
+}

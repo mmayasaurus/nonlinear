@@ -9,6 +9,8 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { AllOff, StillWrites } from '../../parts/off.tsx'
 import type { Draft } from '../../parts/drafts.ts'
+import { useEditing } from '../docs/editing.ts'
+import { PageFoot } from '../docs/page-foot.tsx'
 import { oneLine } from '../new/draft.ts'
 import { isOnItsWay, sentFrom, type Place, type Writing } from './props.ts'
 import { useNeighbor } from './pieces.tsx'
@@ -434,17 +436,37 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     wasPreview.current = isPreview
   }, [isPreview, field])
   const neighbor = useNeighbor()
-  const note = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
+  const box = useRef<HTMLDivElement>(null)
+  const edit = useEditing(box, it.shown, !!writing.drafts[place] || isOnItsWay(writing, place))
+  const saved = <SavingNote place={place} writing={writing} isWriting={it.isWriting} onSave={it.save} onAgain={it.again} />
+  const note = edit.session ? (
+    <PageFoot key="editing" edit={edit}>
+      {saved}
+      {it.isWriting && (!writing.saving[place] || (writing.saving[place].state === 'saved' && writing.drafts[place])) &&
+        (writing.drafts[place] ? 'Not saved yet' : 'Saved')}
+    </PageFoot>
+  ) : saved
   if (it.isWriting) {
     return (
-      <div className="issue-text">
-        <div className="issue-text-field" onBlur={it.around.onBlur} onKeyDown={(event) => { it.around.onKeyDown(event) }}>
+      <div className="issue-text" onBlur={(event) => {
+        if (edit.session && event.relatedTarget?.closest('.pop, .veil')) return
+        it.around.onBlur(event)
+      }}>
+        <div className="issue-text-field" ref={box} onKeyDown={(event) => { it.around.onKeyDown(event) }}
+          onFocus={({ target }) => {
+            if (place === 'description' && target.matches('.page-write')) edit.begin()
+          }}
+        >
           {isPreview ? (
             <div className="issue-text-preview">
               <Markdown text={it.shown} outside={outside} comment={comment?.id} />
             </div>
           ) : (
-            <PageField label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown} onChange={it.onChange} />
+            <PageField label={comment?.isMine ? 'Edit comment' : label} hideLabel look="bare" lines={2} inputRef={field} value={it.shown}
+              onChange={(next) => {
+                if (edit.session) edit.typed(next)
+                it.onChange(next)
+              }} />
           )}
           <div className="issue-text-foot">
             {/* While Nonlinear is away the field says itself where it is kept. */}

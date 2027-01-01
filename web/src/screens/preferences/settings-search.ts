@@ -1,10 +1,11 @@
 import { fonts } from '../../theme/fonts.ts'
 import { themes } from '../../theme/palettes.ts'
 import type { SettingsPageMeta } from '../shell/settings-find.ts'
+import { WORD_COUNT } from '../docs/word-count.ts'
 import { tellings } from './telling.ts'
 
 /** The pages of Preferences, shared by `all.ts`, the settings list, and each page's head. */
-export const preferencesPages = { general: 'General', look: 'Appearance', backups: 'Backups', practice: 'Practice' } as const
+export const preferencesPages = { general: 'General', look: 'Appearance', backups: 'Backups', practice: 'Practice', docs: 'Docs' } as const
 export type PreferencesPage = keyof typeof preferencesPages
 
 /** Searchable words and settings for each page of Preferences, standing beside its pages so
@@ -85,5 +86,9 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
         ifMissing: 'No backups to restore yet.',
       },
     ],
+  },
+  docs: {
+    words: ['pages', 'writing'],
+    settings: [{ id: 'word-count', name: WORD_COUNT, words: ['words', 'characters', 'tokens', 'reading time'] }],
   },
 }

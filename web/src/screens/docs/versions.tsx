@@ -41,8 +41,9 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
   const [chosen, setChosen] = useState<number | null>(null)
   const { versions, compare, from, problem: notLoaded } = usePageVersions(page, chosen)
   // At first the one before the page as it is now.
-  const [newest, before] = versions ?? []
-  if (chosen === null && newest) setChosen((before ?? newest).version)
+  const newest = versions?.[0]
+  const before = versions?.find((v) => v !== newest && v.how !== 'not_taken' && typeof v.how === 'string')
+  if (chosen === null && newest) setChosen(typeof newest.how === 'object' ? newest.version : (before ?? newest).version)
   const one = versions?.find(({ version }) => version === chosen)
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('back')
@@ -51,6 +52,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
     // The button that led here has gone.
     if (document.activeElement === null || document.activeElement === document.body) box.current?.focus()
   }, [box])
+  const rename = typeof one?.how === 'object' ? one.how.renamed : undefined
   const isNow = one !== undefined && one === newest
   const face = (who: string, size: number) =>
     who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />
@@ -121,7 +123,12 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
               </h2>
               <small>{one && <Words>{versionInWords(one)}</Words>}</small>
             </span>
-            {one && !isNow && (
+            {one && rename && rename.from !== name && (
+              <Button look="primary" icon="undo" off={off} isPending={isSending} onPress={() => {
+                send('back', () => onPutBack(page, one.version, name), onClose)
+              }}>Put it back</Button>
+            )}
+            {one && !rename && !isNow && (
               <Button
                 look="primary"
                 icon="undo"
@@ -147,7 +154,12 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
         </div>
         {problem !== undefined && <div className="docs-panel-no"><Refused what="No version was restored.">{problem}</Refused></div>}
         <Scroller key={chosen} label="The two versions" className="docs-versions-scroll">
-          {isNow ? (
+          {rename && one ? (
+            <p className="docs-versions-says">
+              <Words>{whoIs(one.author)}</Words> renamed this page <When at={one.at} form="at" />.
+              {' '}<Words>{versionInWords(one)}</Words>
+            </p>
+          ) : isNow ? (
             <p className="docs-versions-says">{before ? 'This is the current page. Choose an earlier version to compare changes.' : 'This is the only version of this page.'}</p>
           ) : compare?.version !== chosen ? (
             notLoaded ? <Problem>{notLoaded}</Problem> : <p className="docs-versions-says" aria-busy="true">Looking it up…</p>
@@ -158,7 +170,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
           )}
         </Scroller>
         <p className="docs-versions-foot">
-          <mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Restoring creates a new version. The current version stays in the list.
+          {rename ? 'Putting the old name back leaves the text as it is.' : <><mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Restoring creates a new version. The current version stays in the list.</>}
         </p>
       </div>
     </section>
@@ -198,6 +210,19 @@ function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySidePr
           </MarkedText>
         )}
       </div>
+    </div>
+  )
+}
+
+/** The same comparison as Versions, for an edit that needn't have been saved yet. */
+export function EditingComparison({ was, now }: { was: string; now: string }) {
+  return (
+    <div className="docs-stretches">
+      <div className="docs-versions-head">
+        <div><strong>When you started</strong></div>
+        <div><strong>Your changes</strong></div>
+      </div>
+      <SideBySide was={was} now={now} places={was === now ? [] : [{ was, now, was_line: 0, now_line: 0, by: null }]} ownerName="" faceOf={() => null} />
     </div>
   )
 }

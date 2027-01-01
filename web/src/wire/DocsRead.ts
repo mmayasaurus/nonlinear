@@ -7,4 +7,4 @@ export type DocsRead = { "listing": { stamp: string, entries: Array<DocsEntry>,
 /**
  * Only the window may count names hidden from agents.
  */
-total?: number, next: number | null, } } | { "file": { kind: DocsKind, size: number, text: string | null, media: string | null, stamp: string, links: Array<[string, string]>, recovery?: DocsRecovery, } } | { "times": Array<[string, number, string]> } | "unchanged" | "different" | "away" | "protected";
+total?: number, next: number | null, } } | { "file": { kind: DocsKind, size: number, text: string | null, media: string | null, stamp: string, links: Array<[string, string]>, recovery?: DocsRecovery, edited?: [number, string, number | null], } } | { "times": Array<[string, number, string]> } | "unchanged" | "different" | "away" | "protected";
