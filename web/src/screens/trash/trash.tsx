@@ -470,7 +470,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
         </Scroller>
       )}
       {/* It is there before it has words, or VoiceOver wouldn't read them when they come. */}
-      <div className="empty-along" role="status" aria-label="Items that go together">{along && <Words>{along}</Words>}</div>
+      <div className="empty-along" role="status" aria-label="Items that go together">
+        {along && <Scroller label="Items that go together" className="empty-along-scroll"><Words>{along}</Words></Scroller>}
+      </div>
       {together.map(({ key, names, where }) => <RestOf key={key} label={`Items ${where}`} names={names} />)}
       <p className="empty-warning">
         <strong>This can’t be undone.</strong> History still shows who did what and when. The text is gone.{' '}
