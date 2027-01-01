@@ -341,7 +341,12 @@ fn only_the_owner_can_replace_their_value_and_trashing_a_field_is_reversible() {
     common::bin::put_back(&b, TrashKind::Automation, rule.id);
     trash(&b, kind, &key);
     empty(&b, &[(kind, &key)]);
-    assert!(!b.store.automations("TST").unwrap()[0].on);
+    assert!(
+        !b.store
+            .automations(nonlinear_core::Actor::Owner, "TST")
+            .unwrap()[0]
+            .on
+    );
     let remains = b.store.read(|c| Ok(c.query_row(
         "SELECT EXISTS(SELECT 1 FROM automations WHERE body LIKE '%unmistakable%')
           OR EXISTS(SELECT 1 FROM events WHERE kind='automation.save' AND (before LIKE '%unmistakable%' OR after LIKE '%unmistakable%'))",
