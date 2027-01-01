@@ -92,6 +92,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
         include_str!("migrations/0033_api_prices.sql"),
         crate::tokens::new_rates,
     ),
+    TableFile::new(include_str!("migrations/0034_bells.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -124,12 +125,16 @@ pub struct Store {
     /// Held from the note about a file that was sent until the file has its name. Always
     /// taken before the writer, never after it.
     pub(crate) naming: Mutex<()>,
+    /// Only a writer of the derived search file and the last step of emptying share this.
+    pub(crate) finding_round: Mutex<u64>,
+    pub(crate) word_index: crate::find::Index,
+    pub(crate) pdfs: crate::find::Pdfs,
     pub(crate) refreshed_marks: Mutex<crate::file_states::Refreshed>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
-    stopping: AtomicBool,
+    pub(crate) stopping: AtomicBool,
     /// Nonlinear is going back to a backup, and takes no changes but its own. Looked at by
     /// whoever has just got the writer, too.
     no_changes: Arc<AtomicBool>,
@@ -362,6 +367,9 @@ impl Store {
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
             naming: Mutex::default(),
+            finding_round: Mutex::default(),
+            word_index: crate::find::Index::default(),
+            pdfs: crate::find::Pdfs::default(),
             refreshed_marks: Mutex::default(),
             may_commit,
             pauses: Mutex::default(),
@@ -1066,7 +1074,12 @@ impl Store {
         match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
                 inner.commit()?;
-                crate::snooze::wake_due(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
+                let wake = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts);
+                let since = newest_event(&outer)?;
+                crate::snooze::wake_due(&wake)?;
+                if newest_event(&outer)? > since {
+                    crate::bells::after_change(&wake, since)?;
+                }
                 *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
@@ -1203,6 +1216,7 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     let pending = put_back::skip_claims_through(tx.conn)?;
+    let since = newest_event(tx.conn)?;
     if pending.is_none() {
         crate::cycles::advance(tx, None)?;
     }
@@ -1211,7 +1225,13 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     match pending {
         Some(None) => Ok(()),
         Some(Some(through)) => claims::end_quiet_after(tx, through),
-        None => claims::end_quiet(tx),
+        None => {
+            claims::end_quiet(tx)?;
+            if newest_event(tx.conn)? > since {
+                crate::bells::after_change(tx, since)?;
+            }
+            crate::bells::clock(tx)
+        }
     }
 }
 
@@ -1251,6 +1271,16 @@ fn earlier_reply(
 }
 
 pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
+    // Upgrade tests write issues before automations existed. A missing table
+    // there isn't a broken rule and mustn't create a notice in the old Inbox.
+    #[cfg(test)]
+    if !tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='automations')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
     // A broken rule must never take the caller's work or reply with it.
     let kept = tx.shifts.borrow().len();
     if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {
@@ -1263,7 +1293,7 @@ pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
             "Automations couldn’t run. Your change was saved. Check your team’s automations.",
         )?;
     }
-    Ok(())
+    crate::bells::after_change(tx, history)
 }
 
 /// Runs the change, checks it left history, and remembers the reply.

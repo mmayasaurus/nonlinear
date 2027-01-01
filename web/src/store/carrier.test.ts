@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { createServer, type RequestListener, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, test } from 'vitest'
-import { Lost, Refused, toTheServer } from './carrier.ts'
+import { Lost, Refused, thisWindow, toTheServer } from './carrier.ts'
 
 // Over real connections. Each answer is what the server would send, or what goes wrong with it.
 // `send` for files is in web/tests/store.spec.ts, because only a browser has what it needs.
@@ -115,7 +115,9 @@ test('messages about changes are read, however they are cut into pieces', async 
   const all = Buffer.from(`${message(1)}:\n\n${message(2)}${message(3)}`)
   // Also in the middle of a letter that has two bytes.
   for (const size of [7, 50, 1000]) {
-    const carrier = await at((_request, response) => {
+    const carrier = await at((request, response) => {
+      // By this word the server knows which window is gone when this ends.
+      expect(request.url).toBe(`/v1/changes?at=0&window=${thisWindow}`)
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       const next = (from: number) => {
         if (from >= all.length) response.end()

@@ -92,6 +92,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             crew: 1,
             project: None,
         },
+        WindowOp::Bell(nonlinear_wire::BellTarget::Project(1)),
         WindowOp::SavedViews,
         WindowOp::AutomationRuns { team: "TST".into() },
         WindowOp::TryAutomation(automation(word)),
@@ -115,6 +116,16 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             since: 0,
         },
         WindowOp::WhoWaits { canvas: 0 },
+        WindowOp::CanvasAsks,
+        WindowOp::AnswerCanvasAsk {
+            ask: uuid::Uuid::nil(),
+            answer: nonlinear_wire::CanvasAnswer::No(word.into()),
+        },
+        WindowOp::PointAt(nonlinear_wire::PointAt {
+            canvas: 0,
+            window: uuid::Uuid::nil(),
+            on: vec![],
+        }),
         WindowOp::FinishShapes {
             canvas: 0,
             seen: 0,
@@ -596,6 +607,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             },
             same: Some(false),
         },
+        WindowOp::Finding,
+        WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
     ]);
     ops
 }

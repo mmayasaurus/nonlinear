@@ -21,6 +21,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
+use crate::canvas_asks::{self, Seen};
 use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
@@ -83,6 +84,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasHtml { .. } => ("canvas html", Looks),
         Op::CanvasPicture(_) => ("canvas picture", Works),
         Op::CanvasLook(_) => ("canvas look", Looks),
+        Op::CanvasShot(_) => ("canvas shot", Looks),
+        Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
@@ -97,6 +100,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
+        // They change nothing of Nonlinear's: what they say is only in memory.
+        Op::Window(WindowOp::CanvasAsks) => ("canvas asks", Shows),
+        Op::Window(WindowOp::AnswerCanvasAsk { .. }) => ("answer canvas ask", Shows),
+        Op::Window(WindowOp::PointAt(_)) => ("point at", Shows),
         Op::Rooms => ("rooms", Looks),
         Op::Say(_) => ("say", Works),
         Op::ReadNew => ("read new", Works),
@@ -203,6 +210,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::Follow { .. }) => ("follow", Owner),
+        Op::Owner(OwnerOp::ViewBell { .. }) => ("view bell", Owner),
         Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
         Op::Owner(OwnerOp::SetFavorites(_)) => ("set favorites", Owner),
         Op::Owner(OwnerOp::Snooze(_)) => ("snooze", Owner),
@@ -276,6 +285,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
         Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::Bell(_)) => ("bell", Shows),
         Op::Window(WindowOp::SavedViews) => ("saved views", Shows),
         Op::Window(WindowOp::Favorites) => ("favorites", Shows),
         Op::Window(WindowOp::Snoozed) => ("snoozed", Shows),
@@ -426,6 +436,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
         Op::Window(WindowOp::Tools) => ("tools", Shows),
         Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
+        Op::Find { .. } => ("find", Looks),
+        Op::Map { .. } => ("map", Looks),
+        Op::Window(WindowOp::Finding) => ("finding", Shows),
+        Op::Window(WindowOp::ChangeFinding(_)) => ("change finding", Sets),
     }
 }
 
@@ -732,6 +746,13 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Neither must one that waits for a window.
+    let seen = match &call.op {
+        Ok(op) if allowed(caller, call.needs).is_ok() => {
+            canvas_asks::ask(app, caller.actor(), op, link).await
+        }
+        _ => None,
+    };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
     if let Ok(Some(who)) = &visitor {
@@ -782,7 +803,7 @@ pub(crate) async fn answer(
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
     blocking(move || {
-        let answer = work_on(&app, caller, call, visitor);
+        let answer = work_on(&app, caller, call, visitor, seen);
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -800,6 +821,7 @@ fn work_on(
     caller: Caller,
     call: Arrived,
     visitor: Result<Option<Visitor>, Refusal>,
+    seen: Option<Result<Seen, Refusal>>,
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let writing_page = matches!(&op, Ok(Op::WritePage(_)));
@@ -831,6 +853,7 @@ fn work_on(
             is_there: call.is_there,
             visitor: None,
             is_read: call.is_read,
+            seen,
             ctx: Ctx {
                 actor: caller.actor(),
                 session: None,
@@ -1065,6 +1088,8 @@ struct Asked<'a> {
     is_read: bool,
     /// As in `Call`.
     with: Option<&'a RunsWith>,
+    /// What a window said, for a call that needs one.
+    seen: Option<Result<Seen, Refusal>>,
     ctx: Ctx,
 }
 
@@ -1228,10 +1253,22 @@ impl Asked<'_> {
         newest: &mut Option<Newest>,
         beside: &mut Option<Beside>,
     ) -> Result<Value, Refusal> {
+        let seen = self.seen.take();
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => {
+                let seen = seen.unwrap_or_else(|| Err(Refusal::crashed()))?;
+                canvas_asks::give(self.app, ctx.actor, &op, &seen)
+            }
             Op::Wait { canvas, after, .. } => value(store.canvas_news(ctx.actor, canvas, after)),
-            Op::Canvas { id, at } => value(store.canvas(ctx.actor, id, at)),
+            Op::Canvas { id, at } => {
+                let mut view = store.canvas(ctx.actor, id, at)?;
+                if at.is_none() && self.caller != Caller::Window {
+                    let on = self.app.live.canvas_asks.pointed(id);
+                    view.pointing = store.pointed(ctx.actor, id, on)?;
+                }
+                value(Ok(view))
+            }
             Op::CanvasList(of) => value(store.canvases(ctx.actor, of)),
             Op::CanvasNew(new) => value(store.add_canvas(ctx, new)),
             Op::CanvasDraw(draw) => {
@@ -1442,6 +1479,43 @@ impl Asked<'_> {
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file_for(ctx, id, version)),
+            Op::Map { name, all } => value(store.page_map(ctx, name.as_deref(), all)),
+            Op::Find {
+                words,
+                limit,
+                how,
+                expand,
+            } => {
+                let window = self.caller == Caller::Window;
+                let private = window || self.caller == Caller::Owner;
+                let prefs = store.finding()?;
+                let limit = limit.unwrap_or(prefs.agent_hits);
+                let meaning = self.app.finder.question(&prefs, how, &words);
+                let mut found = store.find_with(
+                    ctx,
+                    nonlinear_core::find::Search {
+                        words: &words,
+                        limit: Some(limit),
+                        how,
+                        private,
+                        expand,
+                        meaning: meaning.as_ref().map_err(String::as_str),
+                    },
+                )?;
+                if window && found.progress.is_none() {
+                    found.progress = self
+                        .app
+                        .finder
+                        .waiting_progress(found.by_words_only.as_deref());
+                }
+                if matches!(
+                    self.caller,
+                    Caller::Window | Caller::Owner | Caller::Crew(_)
+                ) {
+                    crate::find::add_folders(self.app, ctx, window, &words, limit, &mut found)?;
+                }
+                value(Ok(found))
+            }
             Op::Search { words, limit } => {
                 let mut hits = store.search_for(ctx, &words, limit)?;
                 crate::docs_folders::search(
@@ -1461,7 +1535,29 @@ impl Asked<'_> {
             {
                 value(store.look_at_brief(ctx, &id, part.as_deref()))
             }
-            Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
+            Op::Brief { id, part } => {
+                let prefs = store.finding()?;
+                if matches!(part.as_deref(), None | Some("pages"))
+                    && prefs.enabled
+                    && prefs.meaning
+                    && prefs.brief_pages == "fit"
+                {
+                    let title = store.issue_title(&id)?;
+                    if let Ok(answer) =
+                        self.app
+                            .finder
+                            .question(&prefs, nonlinear_wire::How::Best, &title)
+                    {
+                        return value(store.brief_with_meaning(
+                            ctx,
+                            &id,
+                            part.as_deref(),
+                            Some((&title, &answer)),
+                        ));
+                    }
+                }
+                value(store.brief(ctx, &id, part.as_deref()))
+            }
             Op::Claim { id, anyway, with } => {
                 let start = self
                     .visitor
@@ -1729,6 +1825,12 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::Follow { what, level } => value(store.set_bell(ctx, &what, level)),
+            OwnerOp::ViewBell {
+                view,
+                begins,
+                finished,
+            } => value(store.set_view_bell(ctx, view, begins, finished)),
             OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
             OwnerOp::SetFavorites(change) => {
                 for address in change.to.iter().filter_map(|one| one.href.as_deref()) {

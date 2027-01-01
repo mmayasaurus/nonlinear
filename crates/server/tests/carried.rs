@@ -55,6 +55,8 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CanvasHtml { .. }
         | Op::CanvasPicture(_)
         | Op::CanvasLook(_)
+        | Op::CanvasShot(_)
+        | Op::CanvasCheck(_)
         | Op::Notes(_)
         | Op::AddNote(_)
         | Op::AnswerNote { .. } => a_drawing_in_two_places,
@@ -69,7 +71,12 @@ fn seen_by(op: &Op) -> fn() {
         | Op::LeftOut { .. } => who_and_where,
         Op::RunsOn => which_account_and_which_hooks,
         Op::AskPause { .. } | Op::Next { .. } => what_is_next,
-        Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::List(_)
+        | Op::Areas { .. }
+        | Op::Mine
+        | Op::Map { .. }
+        | Op::Find { .. }
+        | Op::Search { .. } => what_is_looked_for,
         Op::Folders | Op::Folder { .. } => what_the_window_asks_of_the_mac,
         Op::Pages { .. }
         | Op::Page { .. }
@@ -114,7 +121,9 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::SaveView(_)
+            OwnerOp::Follow { .. }
+            | OwnerOp::ViewBell { .. }
+            | OwnerOp::SaveView(_)
             | OwnerOp::SetFavorites(_)
             | OwnerOp::Snooze(_)
             | OwnerOp::SaveAutomation { .. }
@@ -175,6 +184,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::TextPageLinks { .. }
             | WindowOp::ProjectFiles { .. }
             | WindowOp::PageFile { .. }
+            | WindowOp::Finding
+            | WindowOp::ChangeFinding(_)
             | WindowOp::PagesMap { .. }
             | WindowOp::IssuesLines { .. }
             // It gives back a text, and only the everyday copy asks for one.
@@ -184,11 +195,15 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::RulesOf { .. } => what_agents_have_to_follow,
             WindowOp::AutomationRuns { .. }
             | WindowOp::TryAutomation(_)
+            | WindowOp::Bell(_)
             | WindowOp::SavedViews
             | WindowOp::Favorites
             | WindowOp::Snoozed => what_the_owner_is_told,
             WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
+            | WindowOp::CanvasAsks
+            | WindowOp::AnswerCanvasAsk { .. }
+            | WindowOp::PointAt(_)
             | WindowOp::FinishShapes { .. }
             | WindowOp::CanvasesOfChat { .. }
             | WindowOp::CanvasWasSent { .. } => a_drawing_in_two_places,
@@ -924,11 +939,45 @@ async fn what_is_looked_for() {
     assert_eq!(lamps, ["A lamp", "Another lamp"]);
     assert_eq!(search("lamp", 1).await.len(), 1);
     assert_eq!(search("table", 0).await, ["A table"]);
+    let found: nonlinear_wire::Finds = ask(
+        &s,
+        &a,
+        Op::Find {
+            words: "lamp".into(),
+            limit: Some(1),
+            how: nonlinear_wire::How::Best,
+            expand: false,
+        },
+    )
+    .await;
+    assert_eq!((found.hits.len(), found.more), (1, 1));
+    assert!(found.by_words_only.is_some());
+    let map: nonlinear_wire::PageMap = ask(
+        &s,
+        &a,
+        Op::Map {
+            name: None,
+            all: false,
+        },
+    )
+    .await;
+    assert!(map.lines.is_empty());
 }
 
 #[tokio::test]
 async fn what_is_read() {
     let (s, window, _) = with_a_window(CopyKind::Test);
+    let finding: nonlinear_wire::FindingState =
+        ask(&s, &window, Op::Window(WindowOp::Finding)).await;
+    assert!(!finding.supported);
+    let _: () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ChangeFinding(
+            nonlinear_wire::FindingAction::ReadNew,
+        )),
+    )
+    .await;
     let page: i64 = ask(
         &s,
         &s.owner(),
@@ -3330,6 +3379,34 @@ async fn what_the_owner_is_told() {
     let views: Vec<nonlinear_wire::SavedView> =
         ask(&s, &window, Op::Window(WindowOp::SavedViews)).await;
     assert_eq!(views[0].id, view);
+    let _: Vec<i64> = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::Follow {
+            what: nonlinear_wire::BellTarget::Issue(ids[0].clone()),
+            level: nonlinear_wire::Bell::Default,
+        }),
+    )
+    .await;
+    // Each window sends only the switch its owner changed.
+    let begins = json!({"owner":{"view_bell":{"view":view,"begins":true}}});
+    let finished = json!({"owner":{"view_bell":{"view":view,"finished":true}}});
+    let (one, two) = tokio::join!(s.call(&window, begins), s.call(&window, finished));
+    one.ok();
+    two.ok();
+    let shown: nonlinear_wire::Bell = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::Bell(nonlinear_wire::BellTarget::View(view))),
+    )
+    .await;
+    assert_eq!(
+        shown,
+        nonlinear_wire::Bell::View {
+            begins: true,
+            finished: true
+        }
+    );
     let favorite = nonlinear_wire::FavoriteItem {
         id: 1,
         name: String::new(),

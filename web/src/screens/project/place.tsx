@@ -1,3 +1,4 @@
+import { Notifications } from '../yours/bell.tsx'
 import { useState, type ReactNode } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
@@ -52,6 +53,7 @@ export function ProjectPlace({ project, page, action, extra, isQuiet = false, ch
     <ProjectScreen
       project={project}
       tab={page}
+      bell={<Notifications key={project.id} what={{ project: project.id }} name={project.name} />}
       isQuiet={isQuiet}
       issuesHref={addressOf(of, { project: project.id, page: 'issues' })}
       {...links}

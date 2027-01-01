@@ -39,7 +39,8 @@ Find and work on issues:
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
   mine         Show issues you own or have claimed
-  search       Search issues, comments, pages, filenames, decisions and facts
+  search       Search issues, comments, pages, files, notes, decisions and facts
+  map          Show the page tree or start at a page by title or number
   brief        Get a one-page overview to start work
   view         Show status, files, questions and recent comments
   comments     List all comments on an issue
@@ -63,7 +64,7 @@ Find and work on issues:
   templates    List issue templates for non create --template NAME
   create       File a new issue
 Canvases and notes:
-  canvas       List, read, create or edit canvases
+  canvas       List, read, create or edit canvases, look at screens and check them
   notes        Read notes on canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change

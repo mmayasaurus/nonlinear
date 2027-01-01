@@ -10,6 +10,7 @@ mod ending;
 #[cfg(test)]
 #[path = "../tests/common/fake.rs"]
 mod fake;
+mod find;
 mod follow;
 mod from_where;
 mod hook;
@@ -28,6 +29,7 @@ mod place;
 mod rooms;
 mod run;
 mod save;
+mod seeing;
 mod tools;
 mod word;
 mod words;

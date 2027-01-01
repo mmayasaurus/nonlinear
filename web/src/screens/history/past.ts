@@ -253,6 +253,8 @@ const deeds: Record<string, string> = {
   'issue.reaction': 'changed reactions',
   'own_field.save': 'saved a field',
   'issue.own': 'changed a field',
+  'bell.set': 'changed notifications',
+  'bell.arrived': 'found issues added to a saved view',
   'view.save': 'saved a view',
   'canvas.new': 'created a canvas',
   'canvas.change': 'edited a canvas',
@@ -308,7 +310,9 @@ const settingNames: Record<string, string> = {
 const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')
 
 /** What happened, as a sentence without its end: "You changed the priority". */
-export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string {
+export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after' | 'about'> & { imported?: boolean }): string {
+  if (line.about && line.what === 'bell.set') return `${whoDid(line.by)} changed notifications for “${line.about}”`
+  if (line.about && line.what === 'bell.arrived') return `Issues added to “${line.about}”`
   // A newer server may know more. It is better to say little than something wrong.
   return knownInWords(line) ?? `${whoDid(line.by)} changed something`
 }

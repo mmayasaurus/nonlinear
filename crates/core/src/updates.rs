@@ -272,7 +272,11 @@ fn save_draft(
     let written = newest_event(tx.conn)?;
     tx.conn
         .execute("UPDATE updates SET upto = ?2 WHERE id = ?1", (id, written))?;
-    inbox::tell(tx, InboxKind::UpdateDrafted, inbox::About::default())?;
+    inbox::tell(
+        tx,
+        InboxKind::UpdateDrafted,
+        inbox::About::default().project(project),
+    )?;
     Ok(written)
 }
 

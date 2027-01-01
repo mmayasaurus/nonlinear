@@ -11,7 +11,7 @@ export type NewsLine = (InboxLine & { circle?: undefined }) | CircleLine
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. The
     core gives none of those either. `other`: a later version of Nonlinear wrote it, and nobody
     here can say what it is about. */
-const mayNeedALook: readonly NewsLine['kind'][] = ['automation', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other']
+const mayNeedALook: readonly NewsLine['kind'][] = ['activity', 'in_view', 'automation', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other']
 const wentWell: readonly NewsLine['kind'][] = ['finished', 'pull_merged']
 
 
@@ -31,7 +31,17 @@ export function sortInbox(lines: readonly NewsLine[], began: number) {
 }
 
 /** What happened, in words. It is in the past, because it can be over by now. */
-export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle'>): string {
+export function sayInbox(line: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'reason'>): string {
+  const { reason, kind, count } = line
+  if (kind === 'in_view') {
+    const issues = `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
+    return reason ? `${reason} · ${issues}` : `${issues} added to a saved view`
+  }
+  const what = activity(line)
+  return reason ? `${what} · ${reason}` : what
+}
+
+function activity({ kind, by, pull, count, checked, circle }: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle'>): string {
   const who = by ?? 'Somebody'
   const often = count > 1 ? `, ${String(count)} times` : ''
   switch (kind) {
@@ -49,7 +59,7 @@ export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLi
 export function sayNow({ kind, by, done_at }: Pick<NewsLine, 'kind' | 'by' | 'done_at'>, row: IssueRow | undefined): string | null {
   if (kind === 'update_drafted' && done_at !== null) return 'Draft discarded'
   if (!row || !mayNeedALook.includes(kind)) return null
-  if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Finished since' : 'Closed since'
+  if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Completed since' : 'Closed since'
   // Two agents talk about an issue whoever has it.
   if (kind === 'went_in_circles') return null
   return row.claim && row.claim.crew !== by ? `Claimed by ${row.claim.crew}` : null

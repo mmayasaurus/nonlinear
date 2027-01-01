@@ -233,6 +233,7 @@ pub struct App {
     pub(crate) lately: crate::lately::Lately,
     pub(crate) find_code: crate::code::find::Searches,
     pub(crate) code_answers: Mutex<BTreeMap<crate::code::save::Target, bool>>,
+    pub(crate) finder: crate::find::Finder,
 }
 
 /// What the log and the notice need to know about a request.
@@ -342,6 +343,7 @@ impl App {
             lately: crate::lately::Lately::default(),
             find_code: Default::default(),
             code_answers: Default::default(),
+            finder: crate::find::Finder::default(),
         })
     }
 

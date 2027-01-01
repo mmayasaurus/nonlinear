@@ -618,6 +618,10 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::AddCrew(crew),
         OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::Follow {
+            what: nonlinear_wire::BellTarget::Project(1),
+            level: nonlinear_wire::Bell::Everything,
+        },
         OwnerOp::SaveView(nonlinear_wire::SavedView {
             id: 0,
             revision: 0,
@@ -628,6 +632,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             view: json!({"v":2,"filter":[]}),
             table: json!({}),
         }),
+        OwnerOp::ViewBell { view: 1, begins: Some(true), finished: None },
         OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
             layout: None,
             from: vec![],
@@ -1069,6 +1074,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::CanvasLook(1), true),
         (
+            Op::CanvasShot(serde_json::from_value(json!({"canvas":1})).unwrap()),
+            true,
+        ),
+        (
+            Op::CanvasCheck(serde_json::from_value(json!({"canvas":1,"thing":"One"})).unwrap()),
+            true,
+        ),
+        (
             Op::CanvasPicture(
                 serde_json::from_value(json!({"canvas":1,"name":"Logo","sha":"0".repeat(64)}))
                     .unwrap(),
@@ -1384,6 +1397,22 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Links { id: id() }, true),
+        (
+            Op::Find {
+                words: text(),
+                limit: Some(5),
+                how: nonlinear_wire::How::Best,
+                expand: false,
+            },
+            true,
+        ),
+        (
+            Op::Map {
+                name: None,
+                all: false,
+            },
+            true,
+        ),
     ]
 }
 
@@ -1442,9 +1471,14 @@ async fn the_read_only_key_can_read_but_not_change() {
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
-            (Op::Canvas { .. } | Op::CanvasHtml { .. } | Op::CanvasLook(_), _) => {
-                assert_eq!(answer.status, 404);
-            }
+            (
+                Op::Canvas { .. }
+                | Op::CanvasHtml { .. }
+                | Op::CanvasLook(_)
+                | Op::CanvasShot(_)
+                | Op::CanvasCheck(_),
+                _,
+            ) => assert_eq!(answer.status, 404),
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -1550,6 +1584,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
             Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
+            // No window is open that could draw it.
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
             Op::Unclaim { .. } => 409,
             _ => 200,
@@ -1590,6 +1626,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Judge { .. }
             | Op::Folder { .. } => 400,
             Op::Attach { .. } | Op::AttachToPage { .. } | Op::CanvasPicture(_) => 404,
+            // No window is open that could draw it.
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
@@ -3962,6 +4000,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::PreviewUndo { .. }
+        | WindowOp::ChangeFinding(_)
         | WindowOp::KeepTabs { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
@@ -3973,6 +4012,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Numbers
         | WindowOp::MacNotices
         | WindowOp::Basics
+        | WindowOp::Bell(_)
         | WindowOp::SavedViews
         | WindowOp::Favorites
         | WindowOp::AutomationRuns { .. }
@@ -3988,6 +4028,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }
+        | WindowOp::Finding
         | WindowOp::PagesMap { .. }
         | WindowOp::IssuesLines { .. }
         | WindowOp::FarPicture { .. }
@@ -4077,6 +4118,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AtLogin { on: None }
         | WindowOp::ReadList { .. }
         | WindowOp::WhoWaits { .. }
+        | WindowOp::CanvasAsks
+        | WindowOp::AnswerCanvasAsk { .. }
+        | WindowOp::PointAt(_)
         | WindowOp::Tabs { .. }
         | WindowOp::Lately => false,
         WindowOp::Tools => false,

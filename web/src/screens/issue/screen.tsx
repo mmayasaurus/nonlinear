@@ -1,3 +1,4 @@
+import { Notifications } from '../yours/bell.tsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -40,6 +41,7 @@ import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
+import { useMarkResult } from '../find/passage.ts'
 import { entryNow, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
@@ -98,6 +100,7 @@ function OneIssue({ id, name }: { id: string; name: string }) {
             <span className="issue-id">{now.id}</span>
             <h1 className="issue-head-title"><Words>{now.title}</Words></h1>
             <IssueTabs id={now.id} code />
+            <Notifications what={{ issue: now.id }} name={now.id} inProject={now.project !== null} />
           </header>
           <Suspense fallback={<p className="issue-quiet">Loading files…</p>}><Code id={now.id} /></Suspense>
         </div>
@@ -211,6 +214,15 @@ const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[
 
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
+  const [comment] = useWords('comment')
+  const [place] = useWords('found')
+  const [line] = useWords('line')
+  const criterion = place === 'done_means' && issue.done_means.find(({ id }) => String(id) === line)
+  useMarkResult(/^\d+$/.test(comment) ? `.issue-said[data-key="comment ${comment}"]`
+    : place === 'description' ? '.issue-page .issue-text'
+    : criterion ? `.issue-page .issue-line[data-line-id="${String(criterion.id)}"]`
+    : place === 'done_means' ? '.issue-page .issue-lines:has([data-line-id])'
+    : place === 'title' || place === 'id' ? '.issue-page .issue-title-place' : undefined)
   const store = useStore()
   const { owner_name: owner, crew: everybody, teams, copy } = useBasics()
   const off = useNotNow()
@@ -405,6 +417,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
       <PagesAround value={pageOf}>
       <IssuePage
         ask={<Ask project={issue.project} issue={id} />}
+        bell={<Notifications what={{ issue: id }} name={id} inProject={issue.project !== null} />}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
         filePicture={(file) => filePictureUrl(String(file.id))}

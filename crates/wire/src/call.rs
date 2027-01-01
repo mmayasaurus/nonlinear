@@ -168,6 +168,9 @@ pub enum Op {
     CanvasPicture(crate::PutPicture),
     /// The look of the project that a canvas belongs to. Answers `ProjectLook` or `null`.
     CanvasLook(i64),
+    /// Both need an open window, and wait for its answer.
+    CanvasShot(crate::CanvasShot),
+    CanvasCheck(crate::CanvasCheck),
     CanvasUndo {
         canvas: i64,
         change: Option<i64>,
@@ -558,6 +561,18 @@ pub enum Op {
         until: Option<crate::Ms>,
         resume: bool,
     },
+    /// Answers Finds. Zero takes every result, no number uses the owner's choice.
+    Find {
+        words: String,
+        limit: Option<usize>,
+        how: crate::How,
+        #[serde(default)]
+        expand: bool,
+    },
+    Map {
+        name: Option<String>,
+        all: bool,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -600,6 +615,19 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    Follow {
+        what: crate::BellTarget,
+        level: crate::Bell,
+    },
+    ViewBell {
+        view: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        begins: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        finished: Option<bool>,
+    },
     SaveView(crate::SavedView),
     SetFavorites(crate::SetFavorites),
     Snooze(crate::Snooze),

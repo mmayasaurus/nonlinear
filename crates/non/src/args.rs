@@ -151,7 +151,7 @@ pub(crate) enum Command {
     Whoami,
     /// Read a canvas
     ///
-    /// Use a subcommand to list or create canvases, draw, add screens and pictures, or undo a change.
+    /// Use a subcommand to list or create canvases, draw, add screens and pictures, look at them and check them, or undo a change.
     #[command(
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
@@ -429,20 +429,32 @@ Example:
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
-    /// Search issues, comments, filenames, notes, decisions and facts
+    /// Search by words or meaning
     #[command(
         visible_alias = "find",
         after_help = "Example:\n  non search microphone permission"
     )]
     Search {
-        /// All search terms must match
+        /// Ask in your own words
         #[arg(value_name = "WORD", required = true)]
         words: Vec<String>,
+        /// Search by words only
+        #[arg(long = "words")]
+        words_only: bool,
         /// 0 for all results
-        #[arg(long, value_name = "NUMBER", default_value_t = 20)]
-        limit: usize,
+        #[arg(long, value_name = "NUMBER")]
+        limit: Option<usize>,
     },
-    /// Everything needed to start on an issue, in about a page
+    /// Page tree and first sentences, from a title or number
+    #[command(after_help = "Example:\n  non map \"Return policy\"")]
+    Map {
+        /// Start at this page title or number
+        name: Option<String>,
+        /// Show the whole tree
+        #[arg(long)]
+        all: bool,
+    },
+    /// Issue brief or one full part
     #[command(after_help = "Example:\n  non brief ABC-12 --part handoff")]
     Brief {
         /// The issue
@@ -1219,7 +1231,55 @@ Example:
         #[arg(long)]
         note: Option<i64>,
     },
-    /// List project styles
+    /// Get a canvas or note picture
+    #[command(
+        long_about = "Get a picture of a canvas, screen, selection or area, or retrieve a note’s saved picture",
+        after_help = "A Nonlinear window must be open to capture the current canvas. Saved note pictures are available even when the window is closed.\nWithout --to the picture goes into a temporary file.\nExample:\n  non canvas shot 7 \"Sign in\""
+    )]
+    Shot {
+        /// Canvas number
+        canvas: i64,
+        /// Screen name or number, such as '#3'
+        name: Option<String>,
+        /// Get the picture saved with this note
+        #[arg(long, conflicts_with_all = ["name", "area", "selected", "seen", "large"])]
+        note: Option<i64>,
+        /// Omit annotations from the note’s picture if a plain copy is available
+        #[arg(long, requires = "note")]
+        plain: bool,
+        /// Only this area, as x,y,width,height
+        #[arg(long, conflicts_with_all = ["name", "selected"], allow_hyphen_values = true)]
+        area: Option<String>,
+        /// Capture the owner’s selection. If a part is selected, capture the whole screen.
+        #[arg(long, conflicts_with = "name")]
+        selected: bool,
+        /// Stop if the content has changed since this change number
+        #[arg(long)]
+        seen: Option<i64>,
+        /// Increase the maximum image dimension from 1,568 to 2,576 pixels
+        #[arg(long)]
+        large: bool,
+        /// Save it here
+        #[arg(long, value_name = "PATH")]
+        to: Option<PathBuf>,
+    },
+    /// Find faint or cut-off text and small controls
+    #[command(
+        after_help = "Checks the current screen. A Nonlinear window must be open.\nExample:\n  non canvas check 7 \"Sign in\""
+    )]
+    Check {
+        /// Canvas number
+        canvas: i64,
+        /// Screen name or number, such as '#3'
+        name: String,
+        /// Skip the first COUNT findings
+        #[arg(long, value_name = "COUNT")]
+        after: Option<u32>,
+        /// Stop if the content has changed since this change number
+        #[arg(long)]
+        seen: Option<i64>,
+    },
+    /// List styles and how to make a screen
     #[command(after_help = "Example:\n  non canvas look 7")]
     Look {
         /// Canvas number
@@ -1234,7 +1294,7 @@ Example:
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum NoteCommand {
-    /// Add a note to a canvas or to lines of code
+    /// Add a note to a canvas or code lines
     #[command(
         after_help = "Example:\n  non note new --issue ABC-12 --file src/a.rs:40-42 \"Why twice?\""
     )]
@@ -1264,7 +1324,7 @@ pub(crate) enum NoteCommand {
         note: i64,
         /// Where to save it
         file: PathBuf,
-        /// Without what was drawn over it
+        /// Omit annotations from the note’s picture if a plain copy is available
         #[arg(long)]
         plain: bool,
     },

@@ -156,6 +156,8 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
 /// beside the copies says: the first start does the same.
 #[test]
 fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
+    use nonlinear_core::find::{Numbers, WIDTH};
+    let stop = std::sync::atomic::AtomicBool::new(false);
     for by_hand in [false, true] {
         let p = place();
         let dir = tempfile::Builder::new()
@@ -166,6 +168,11 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
         p.store
             .add_docs_folder(&owner_ctx(), &picked, None, true, false)
             .unwrap();
+        if by_hand {
+            p.store
+                .set_pref(&owner_ctx(), "finding.meaning", true.into())
+                .unwrap();
+        }
         let (snapshot, a, key) = worked(&p);
         p.clock.advance(40 * DAY);
         let new = p.top.path().join("new");
@@ -173,11 +180,39 @@ fn a_backup_that_was_put_back_by_hand_says_so_and_gives_nobody_a_claim_back() {
             fs::create_dir(&new).unwrap();
             let to = new.join("nonlinear.db");
             fs::copy(snapshot.dir.join("nonlinear.db"), to).unwrap();
+            // A hand restore may leave the previous reader’s stamp beside the backup.
+            let round = p.store.finding_round();
+            p.store
+                .prepared_passages(&round, &[], None, false, &stop)
+                .unwrap();
+            assert!(
+                p.store
+                    .same_reader(&round, &Numbers([1; WIDTH]), &stop)
+                    .unwrap()
+            );
+            fs::copy(p.data.join("finding.db"), new.join("finding.db")).unwrap();
         } else {
             restore_into(&snapshot.dir, &new).unwrap();
         }
         let store = Arc::new(Store::open(Home::open(&new).unwrap(), p.clock.clone()).unwrap());
         store.start_worked().unwrap();
+        assert!(!store.finding().unwrap().meaning);
+        assert_eq!(store.finding_after_backup().unwrap(), by_hand);
+        if by_hand {
+            store
+                .set_pref(&owner_ctx(), "finding.meaning", false.into())
+                .unwrap();
+            assert!(!store.finding_after_backup().unwrap());
+        }
+        let round = store.finding_round();
+        store
+            .prepared_passages(&round, &[], None, false, &stop)
+            .unwrap();
+        assert!(
+            store
+                .same_reader(&round, &Numbers([2; WIDTH]), &stop)
+                .unwrap()
+        );
         let restored = store.docs_folders(&owner_ctx()).unwrap().remove(0);
         assert!(!restored.agents);
         store
@@ -757,7 +792,33 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
         request_id: Some(Uuid::new_v4()),
     };
     a.session = Some(p.store.sign_on(&a, on).unwrap());
+    // The claim starts a pending match. Ending it on restore must not
+    // create a match in the other view either.
+    for (name, unclaimed) in [("Claimed", false), ("Unclaimed", true)] {
+        let (id, _) = p.store.save_view(&owner_ctx(), nonlinear_wire::SavedView {
+            id: 0, revision: 0, team: None, project: None, name: name.into(), icon: "list".into(),
+            view: json!({"v":2,"layout":"list","filter":[{"by":"who","is":unclaimed,"any":[null]}]}),
+            table: json!({}),
+        }).unwrap();
+        p.store
+            .set_bell(
+                &owner_ctx(),
+                &nonlinear_wire::BellTarget::View(id),
+                nonlinear_wire::Bell::View {
+                    begins: true,
+                    finished: false,
+                },
+            )
+            .unwrap();
+    }
     p.store.claim(&again(&a), &id1, false, &[]).unwrap();
+    assert_eq!(
+        count(
+            &p.store,
+            "SELECT count(*) FROM saved_views WHERE bell_due IS NOT NULL"
+        ),
+        1
+    );
 
     // 3. Chat with `their_id` and a `'coming'` answer.
     let chat_id = p
@@ -860,6 +921,20 @@ fn going_back_and_putting_back_by_hand_do_the_same_things() {
 
     // Inspect and compare BOTH stores across everything a backup can hold.
     let inspect = |store: &Store, label: &str| {
+        store.tick().unwrap();
+        assert_eq!(
+            count(
+                store,
+                "SELECT count(*) FROM saved_views WHERE bell_due IS NOT NULL"
+            ),
+            0,
+            "{label}"
+        );
+        assert_eq!(
+            count(store, "SELECT count(*) FROM inbox WHERE kind='in_view'"),
+            0,
+            "{label}"
+        );
         assert_eq!(claims(store), 0, "{label}: open claims");
         assert_eq!(sessions(store), 0, "{label}: open sessions");
         assert_eq!(
