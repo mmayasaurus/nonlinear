@@ -394,7 +394,7 @@ impl Ready {
         let sha = if plain { note.plain } else { note.picture };
         let sha = sha.ok_or_else(|| {
             if plain {
-                return Failed::new("There’s no plain picture. Leave out --plain to ask for the marked one.");
+                return Failed::new("No unmarked picture is available. Omit --plain to request the marked picture.");
             }
             Failed::new(format!(
                 "Note {id} has no picture. To see the current canvas, run {non} canvas shot {canvas}"

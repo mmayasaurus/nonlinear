@@ -596,7 +596,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
                             .any(|n| n.has_attr("id") || n.has_attr("data-name"))
                     {
                         return Err(invalid(
-                            "A copy would repeat a name or ID. Select a smaller part.",
+                            "Duplicating this part would reuse a name or ID. Select a smaller part.",
                         ));
                     }
                     let name = format!("{}-copy", node.attr("data-name").unwrap_or_default());
@@ -607,7 +607,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
                         .filter(|n| n.html() == html)
                         .ok_or_else(|| {
                             invalid(
-                                "This part can’t be copied on its own. Select the part around it.",
+                                "This part can’t be duplicated on its own. Select the enclosing part.",
                             )
                         })?;
                     copy.set_attr("data-name", &name);
@@ -764,8 +764,8 @@ pub(super) fn description(edit: &PartEdit) -> String {
         PartTo::Arrange(how) => match how {
             ArrangePart::Up => "moved up",
             ArrangePart::Down => "moved down",
-            ArrangePart::Copy => "copied",
-            ArrangePart::Remove => "removed",
+            ArrangePart::Copy => "duplicated",
+            ArrangePart::Remove => "deleted",
         }
         .into(),
         PartTo::Picture(_) => "replaced".into(),
@@ -842,7 +842,7 @@ pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<()
         .any(|name| after.names.contains_key(name))
     {
         return Err(invalid(
-            "The owner took that part out. Leave it out or save a separate screen for the owner to compare.",
+            "The owner removed this part. Leave it out or save a separate screen for the owner to compare.",
         ));
     }
     for part in &old.parts {
@@ -852,7 +852,7 @@ pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<()
                 .all(|field| before.unchanged(&after, name, field))
         {
             return Err(invalid(
-                "The owner changed this screen by hand. Read its current HTML, keep the named parts and their hand edits, or save under another name and ask the owner to choose.",
+                "The owner edited this screen directly. Read the current HTML and preserve the named parts and the owner’s edits. Alternatively, save the screen under another name and ask the owner to choose.",
             ));
         }
     }

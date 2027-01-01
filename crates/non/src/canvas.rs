@@ -236,7 +236,7 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
         .find(|c| c.by == "owner" && c.say.starts_with("Changed by hand on #"))
     {
         text.push_str(&format!(
-            "\nOwner’s hand edits at change {}:\n{}",
+            "\nOwner’s edits in change {}:\n{}",
             change.n,
             quoted_by(&change.say, view.canvas.outside, None)
         ));
@@ -569,7 +569,7 @@ impl Ready {
                     for part in &view.parts {
                         if let (Some(name), Some(fields)) = (&part.name, &part.hand) {
                             words.push(format!(
-                                "Changed by hand by the owner on {name}: {}. Keep these values.",
+                                "The owner edited these properties of {name} directly: {}. Keep their values.",
                                 fields.join(", ")
                             ));
                         }
@@ -793,7 +793,7 @@ impl Ready {
         let sha = picture.ok_or_else(|| {
             if plain {
                 return Failed::new(
-                    "There’s no plain picture. Leave out --plain to ask for the marked one.",
+                    "No unmarked picture is available. Omit --plain to request the marked picture.",
                 );
             }
             Failed::new(format!(

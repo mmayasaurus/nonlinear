@@ -118,7 +118,7 @@ function Setting({ styles, property, look, off, onTo }: {
   const options = fixed ? Object.entries(fixed).map(([id, name]) => ({ id, name })) : [
     ...(named ?? []).map(({ name, value }) => ({ id: `var(--${property === 'border-radius' ? 'corner' : 'size'}-${name})`, name: `${name} · ${value}` })),
     ...[0, 4, 8, 10, 12, 14, 16, 20, 24, 32, 40, 48, 56, 64].map((n) => ({ id: `${String(n)}px`, name: `${String(n)} px` })),
-    { id: 'other', name: 'Another size…' },
+    { id: 'other', name: 'Custom size…' },
   ]
   const shown = values.some((value) => value !== first) ? 'Mixed' : options.find(({ id }) => id === first)?.name ?? measured(first)
   const [own, setOwn] = useState<string | null>(null)
@@ -170,7 +170,7 @@ export function HandPanel({ parts, elements, look, dark, more, onMore, onTo, onD
     }}>
       <div className="canvas-setting"><strong><Words>{title}</Words></strong><IconButton icon="close" label="Close part panel" size={26} iconSize={12} onPress={onDone} /></div>
       {shown.map((property) => <Setting key={property} {...{ property, styles, look, off, onTo }} />)}
-      {several && <Button onPress={onAsk}>Ask for one change…</Button>}
+      {several && <Button onPress={onAsk}>Request a change for all…</Button>}
       {picture}
       {more && <Colors {...{ look, dark, off, onTo }} />}
       {more && !several && elements[0] && <>
@@ -179,8 +179,8 @@ export function HandPanel({ parts, elements, look, dark, more, onMore, onTo, onD
           <Button size="small" isDisabled={!elements[0].nextElementSibling} onPress={() => { onTo({ arrange: 'down' }) }}>Move down</Button>
         </div>
         <div className="canvas-small-row">
-          <Button size="small" onPress={() => { onTo({ arrange: 'copy' }) }}>Copy</Button>
-          <Button size="small" onPress={() => { onTo({ arrange: 'remove' }) }}>Take out</Button>
+          <Button size="small" onPress={() => { onTo({ arrange: 'copy' }) }}>Duplicate</Button>
+          <Button size="small" onPress={() => { onTo({ arrange: 'remove' }) }}>Delete</Button>
         </div>
       </>}
       <div className="canvas-setting">

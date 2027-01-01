@@ -248,7 +248,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^canvas-\d+$/.test(about)) {
     const canvas = about.slice(7)
     const at = { screen: '/canvas/:canvas', parts: { canvas } } as const
-    if (name.startsWith('hand ')) return { title: 'Screen edits on canvas ' + canvas, words: copy ? textOf(name) : 'Choose Resume edits… on the canvas.', at }
+    if (name.startsWith('hand ')) return { title: 'Edits to a screen on canvas ' + canvas, words: copy ? textOf(name) : 'Choose Resume edits… on the canvas.', at }
     if (name.startsWith('part ')) return { title: 'Screen text on canvas ' + canvas, words: first?.text ?? '', at }
     return { title: 'Note on canvas ' + canvas, words: textOf('note'), at }
   }

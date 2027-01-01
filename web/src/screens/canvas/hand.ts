@@ -25,7 +25,7 @@ export const sameScreen = (draft: Pick<Draft, 'thing' | 'html'>, screen: Shown) 
   draft.thing === screen.view.thing && draft.html === screen.html
 
 const own = `hand ${thisWindow}`
-const problem = 'Select a part with a unique data-name. Ask the designer to give it one if it’s missing.'
+const problem = 'Select a part with a unique data-name. If it’s missing or shared, ask the designer to change it.'
 const length = /^(?:0|(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%))$/
 const named = /^var\(--[a-z][a-z0-9-]*\)$/
 const color = /^#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})$/i

@@ -456,8 +456,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const pending = hand.draft?.typing
   const typed = pending && 'text' in pending.to ? pending.to.text : partText
   const savingHand = isSending('hand') || isSending('hand picture')
-  const busy = readOnly ?? (savingHand ? 'Saving…' : hand.before ? 'Return to your changes first.' : hand.unreadable ? 'This draft couldn’t be read. Copy it before editing.' : undefined)
-  const why = busy ?? (pending && !writing ? 'Keep or cancel the unfinished text first.' : undefined) ?? (chosenScreen && hand.draft && !sameScreen(hand.draft, chosenScreen) ? 'Save the changes to the other screen first.' :
+  const busy = readOnly ?? (savingHand ? 'Saving…' : hand.before ? 'Choose Show changes first.' : hand.unreadable ? 'This draft couldn’t be read. Copy it before editing.' : undefined)
+  const why = busy ?? (pending && !writing ? 'Choose Keep text or Cancel text edit first.' : undefined) ?? (chosenScreen && hand.draft && !sameScreen(hand.draft, chosenScreen) ? 'Save the changes to the other screen first.' :
     chosenScreen ? selectedParts.map(({ part }) => cannotEdit(chosenScreen, part)).find(Boolean) : undefined)
   const noText = why ?? (also.length > 0 ? 'Select one label to change its text.' : chosenScreen && chosenPart ? cannotEdit(chosenScreen, chosenPart.part, true) : undefined)
   const editPart = (to: PartTo, typing = false) => {
@@ -471,7 +471,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       const name = `${chosenPart.part.name ?? ''}-copy`
       if (element.hasAttribute('id') || element.querySelector('[id],[data-name]') || name.length > 80 ||
         [...chosenScreen.doc.querySelectorAll('[data-name]')].some((one) => one.getAttribute('data-name') === name)) {
-        toast({ text: 'A copy would repeat or shorten a name or ID. Select a smaller part.', wrong: true })
+        toast({ text: 'Duplicating this part would reuse a name or ID, or make the name too long. Select a smaller part.', wrong: true })
         return
       }
     }
@@ -480,14 +480,14 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     })), typing)
     if ('arrange' in to) {
       setChosen(null)
-      tell(`${chosenPart.name} ${({ up: 'moved up', down: 'moved down', remove: 'removed', copy: 'copied' })[to.arrange]}.`)
+      tell(`${chosenPart.name} ${({ up: 'moved up', down: 'moved down', remove: 'deleted', copy: 'duplicated' })[to.arrange]}.`)
       return
     }
     if (!typing) tell(`${also.length > 0 ? counted(selectedParts.length, 'part') : chosenPart.name} changed. ${'style' in to ? `${to.style.property} ${to.style.value}` : 'text' in to ? 'Text changed.' : 'picture' in to ? 'Picture replaced.' : 'hidden' in to ? (to.hidden ? 'Hidden.' : 'Shown.') : 'Color changed.'}`)
   }
   const travel = (at: number) => {
     if (!hand.draft || at < 0 || at > hand.draft.steps.length) return
-    tell(at < hand.draft.at ? 'Undid the last hand edit.' : 'Redid the hand edit.')
+    tell(at < hand.draft.at ? 'Undid the last screen edit.' : 'Redid the screen edit.')
     if (hand.draft.steps.some((step) => step.some(({ to }) => 'arrange' in to))) setChosen(null)
     hand.go(at)
   }
@@ -497,7 +497,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     send('hand', { no: 'The screen wasn’t saved.', isKept: true }, () => props.onPart({ thing: draft.thing, version: draft.version, edits: shown.edits }, draft.request, (done) => {
       hand.saved()
       setChosen(null)
-      if (done?.separate !== undefined) toast({ text: `Both versions were kept. Your edits are in version ${String(done.version)}.`, note: `Version ${String(done.separate)} changed the same part. Open Restore version on the screen to see it.`, stays: true })
+      if (done?.separate !== undefined) toast({ text: `Both versions were kept. Your edits are in version ${String(done.version)}.`, note: `Version ${String(done.separate)} was saved separately. Find it under Restore version in the screen’s menu.`, stays: true })
       else toast({ text: 'Saved your changes as one version.' })
     }))
   }
@@ -626,7 +626,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const recipient = props.askable.find(({ name }) => name === asked)?.name
   // The path belongs to the version we saw. On a different version only
   // the same unique name can locate a part. Keep the old draft on failure.
-  let blocked = drafting.drafts['note part'] ? 'Check this older note’s location. Choose a new spot before sending.' : undefined
+  let blocked = drafting.drafts['note part'] ? 'Choose a new location for this earlier note before sending it.' : undefined
   const lies: On[] = []
   for (const one of held?.on ?? []) {
     const thing = things.find(({ n }) => n === one.thing)
@@ -672,7 +672,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (draftPlace && !continuing && !relocating) {
       setPaused(false)
       setIsMarking(false)
-      toast({ text: 'Your earlier note is still here. Send it or choose “Put it elsewhere” first.' })
+      toast({ text: 'You have an unfinished note. Send it or choose Move note… first.' })
       return
     }
     const targets = continuing ? lies : anchors ?? onOf(mark, on)
@@ -753,7 +753,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           }
         } catch (cause) {
           setMissingPicture(true)
-          throw new Error(picture ? 'The marked picture was saved, but the plain one wasn’t. Try again or send the words alone.' : 'The picture wasn’t saved. Try again or send the words alone.', { cause })
+          throw new Error(picture ? 'The marked picture was saved, but the unmarked one wasn’t. Try again or send text only.' : 'The picture wasn’t saved. Try again or send text only.', { cause })
         }
       }
       await props.onNote({ pin: { canvas: { canvas: canvas.id, spot } }, body: text.trim(), for_who: recipient ?? null, picture, ...(plain !== null && { plain }) }, saved)
@@ -1264,10 +1264,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           {hand.others.map((one, i) => <MenuItem key={one.key} id={one.key} onAction={() => { setChosen(null); hand.resume(one.key); showArea([byN.get(one.thing)]) }}>{`Draft ${String(i + 1)} · Screen #${String(one.thing)}, version ${String(one.version)}`}</MenuItem>)}
         </Menu>}
         {hand.draft && canDraw && !touching && <>
-          <span className="canvas-saved canvas-hand-save" role="status">{`${counted(hand.draft.at, 'change')}, not saved as a version yet`}</span>
-          <IconButton icon="undo" label="Undo hand edit" again size={28} isDisabled={!hand.draft.at || savingHand || !!pending} onPress={() => { if (hand.draft) travel(hand.draft.at - 1) }} />
-          <IconButton icon="redo" label="Redo hand edit" again size={28} isDisabled={hand.draft.at === hand.draft.steps.length || savingHand || !!pending} onPress={() => { if (hand.draft) travel(hand.draft.at + 1) }} />
-          <Button size="small" aria-pressed={hand.before} isDisabled={!!pending} onPress={() => { setChosen(null); hand.compare(!hand.before) }}>{hand.before ? 'Show changes' : 'Before'}</Button>
+          <span className="canvas-saved canvas-hand-save" role="status">{`${counted(hand.draft.at, 'change')} · Version not yet saved`}</span>
+          <IconButton icon="undo" label="Undo screen edit" again size={28} isDisabled={!hand.draft.at || savingHand || !!pending} onPress={() => { if (hand.draft) travel(hand.draft.at - 1) }} />
+          <IconButton icon="redo" label="Redo screen edit" again size={28} isDisabled={hand.draft.at === hand.draft.steps.length || savingHand || !!pending} onPress={() => { if (hand.draft) travel(hand.draft.at + 1) }} />
+          <Button size="small" aria-pressed={hand.before} isDisabled={!!pending} onPress={() => { setChosen(null); hand.compare(!hand.before) }}>{hand.before ? 'Show changes' : 'Show original'}</Button>
           {hand.draft.at === 0 && !pending ? <Button size="small" onPress={hand.saved}>Finish</Button> :
             <Button size="small" look="primary" isPending={savingHand} off={off ?? busy} isDisabled={!!pending} onPress={saveHand}>Save</Button>}
         </>}
@@ -1286,7 +1286,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   const mark = { box: around(selection.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })) }
                   const on = onOf(mark, null).filter((one) => !selection.some(({ n }) => n === one.thing))
                   placeNote(mark, null, false, false, on, marks)
-                }}>Send these marks as a note</MenuItem>}
+                }}>Add a note to these marks…</MenuItem>}
                 <CanvasLines canvas={canvas} act={openPanel} readOnly={readOnly} off={readOnly ?? off} links={props.links.length} hasProject={props.project !== undefined} onTrash={props.onTrash} />
               </Menu>
             </span>
@@ -1294,7 +1294,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           </>
         )}
       </PageHead>
-      {hand.draft && things.find((thing) => thing.n === hand.draft?.thing)?.screen?.html !== hand.draft.html && <p role="status">{`The screen changed while you were editing version ${String(hand.draft.version)}. Save to combine the changes or keep both versions if they overlap.`}</p>}
+      {hand.draft && things.find((thing) => thing.n === hand.draft?.thing)?.screen?.html !== hand.draft.html && <p role="status">{`The screen changed while you were editing version ${String(hand.draft.version)}. When you save, Nonlinear combines the changes if it can. Otherwise, it keeps both versions.`}</p>}
       {movingNote && <div className="canvas-small-row" role="status">Select a part, or press N on a row in Things.<Button onPress={() => { choose('selection') }}>Cancel</Button></div>}
       {pending && !writing && hand.draft && <div className="canvas-small-row"><Words>{`Unfinished text for ${pending.name} · ${typed}`}</Words>
         <Button off={busy} onPress={() => {
@@ -1304,7 +1304,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         <Button off={busy} onPress={() => { if (hand.draft) hand.go(hand.draft.at) }}>Cancel text edit</Button>
       </div>}
       <Problem>{problemOf('hand')}</Problem>
-      {hand.draft && ['only_here', 'refused'].includes(drafting.states?.[hand.key]?.state ?? '') && <p role="alert">Your edits are only in this window. Keep it open until Nonlinear reconnects.</p>}
+      {hand.draft && ['only_here', 'refused'].includes(drafting.states?.[hand.key]?.state ?? '') && <p role="alert">Your edits are saved only in this window. Keep it open until Nonlinear confirms they’re saved.</p>}
       <Problem>{props.drawingProblem}</Problem>
       <Problem>{props.notesProblem}</Problem>
       <div className="canvas-body">
@@ -1604,7 +1604,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   {thread.note.picture && <BeforeNow sha={thread.note.picture} getPicture={getPicture} drawNow={() => drawSpot(thread.mark)} />}
                   <div className="canvas-small-row">
                     {thread.note.found === 'guess' && <Button size="small" off={readOnly ?? off} onPress={() => { pin(thread.note, thread.mark, thread.note.pin.canvas.spot.on) }}>Yes, here</Button>}
-                    <Button size="small" off={readOnly ?? off} onPress={() => { movePin(thread.note) }}>Put it elsewhere</Button>
+                    <Button size="small" off={readOnly ?? off} onPress={() => { movePin(thread.note) }}>Move note…</Button>
                   </div>
                 </>}
                 onAnswer={props.onAnswer}
@@ -2270,8 +2270,8 @@ function NewNoteForm({ where, asks, isDrawn: withDrawing, preview, goesOn, text,
         <p>{withDrawing ? `${goesOn ? 'Keep drawing if you like. ' : ''}Your note includes a picture with your marks and one without them.` : its ? <Words>{its.says}</Words> : 'A picture of this spot will be included if available.'}</p>
         {preview}
         <Problem>{blocked ?? problem}</Problem>
-        <Button size="small" look="text" isDisabled={isSending} onPress={onMove}>Put it elsewhere</Button>
-        {onWords && <Button size="small" isDisabled={isSending || isEmpty} off={off} onPress={onWords}>Send words alone</Button>}
+        <Button size="small" look="text" isDisabled={isSending} onPress={onMove}>Move note…</Button>
+        {onWords && <Button size="small" isDisabled={isSending || isEmpty} off={off} onPress={onWords}>Send text only</Button>}
       </div>
       <footer>
         <Button size="small" isDisabled={isSending} onPress={onCancel}>Cancel</Button>

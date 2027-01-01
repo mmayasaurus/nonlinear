@@ -254,7 +254,7 @@ const deeds: Record<string, string> = {
   'issue.own': 'changed a field',
   'view.save': 'saved a view',
   'canvas.new': 'created a canvas',
-  'canvas.heard': 'told an agent about edits by hand',
+  'canvas.heard': 'notified an agent of manual edits',
   'canvas.change': 'edited a canvas',
   'note.add': 'added a note',
   'note.answer': 'replied to a note',
