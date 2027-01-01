@@ -107,6 +107,7 @@ impl Jobs {
         };
         self.finish_emptying(now);
         if !app.is_practice() {
+            app.finder.refresh(&app);
             self.look_at_the_backups(now, &check);
         }
         if is_due(self.last_clearing, now, DAY) && check().is_ok() {

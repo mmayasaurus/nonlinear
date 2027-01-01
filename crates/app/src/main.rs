@@ -47,6 +47,7 @@ mod notice_center;
 mod notices;
 mod outside;
 mod pages;
+mod pdf;
 mod problem;
 mod quit;
 mod reasons;
@@ -63,5 +64,8 @@ mod words;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--read-pdf")) {
+        return pdf::read();
+    }
     app::run()
 }

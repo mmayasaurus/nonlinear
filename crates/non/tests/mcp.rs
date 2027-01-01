@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 58] = [
+const TOOLS: [&str; 63] = [
     "areas",
     "ask",
     "ask_answered",
@@ -42,12 +42,14 @@ const TOOLS: [&str; 58] = [
     "automations",
     "brief",
     "canvas",
+    "canvas_check",
     "canvas_draw",
     "canvas_html",
     "canvas_list",
     "canvas_look",
     "canvas_new",
     "canvas_screen",
+    "canvas_shot",
     "canvas_undo",
     "check",
     "claim",
@@ -65,6 +67,7 @@ const TOOLS: [&str; 58] = [
     "handoff",
     "learn",
     "list",
+    "map",
     "mine",
     "next",
     "note",
@@ -90,6 +93,8 @@ const TOOLS: [&str; 58] = [
     "unclaim",
     "update",
     "view",
+    "vote",
+    "votes",
     "wait",
     "whoami",
     "write_page",
@@ -126,12 +131,15 @@ fn it_offers_exactly_these_tools() {
         "canvas",
         "canvas_list",
         "canvas_html",
+        "canvas_shot",
+        "canvas_check",
         "canvas_look",
         "notes",
         "wait",
         "next",
         "cycles",
         "roadmap",
+        "votes",
         "automations",
         "templates",
         "rules",
@@ -147,6 +155,7 @@ fn it_offers_exactly_these_tools() {
         "comments",
         "rooms",
         "search",
+        "map",
         "brief",
         "fields",
         "ask_list",
@@ -166,24 +175,26 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
-    let (mut size, mut rooms, mut extra, mut decides) = (0, 0, 0, 0);
+    let (mut size, mut rooms, mut extra, mut seeing, mut decides) = (0, 0, 0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
+            Some("canvas_shot" | "canvas_check") => seeing += length,
             // Only for the agents that the owner lets decide, and for whoever can only suggest.
             Some("decide_suggestion") => decides += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
-                | "update",
+                | "update" | "vote" | "votes",
             ) => extra += length,
             _ => size += length,
         }
     }
-    assert!(size <= 13_700, "{size}");
+    assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
-    assert!(extra <= 1_400, "{extra}");
+    assert!(seeing <= 450, "{seeing}");
+    assert!(extra <= 1_930, "{extra}");
     assert!(decides <= 400, "{decides}");
 }
 

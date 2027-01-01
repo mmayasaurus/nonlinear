@@ -565,7 +565,7 @@ fn keep(
             Value::Null,
             json!({"page":page,"note":id}),
         )?;
-        crate::inbox::tell(tx, InboxKind::PageSuggested, crate::inbox::About::default())?;
+        crate::notes::tell_on_page(tx, InboxKind::PageSuggested, page)?;
         no_why |= why.is_empty();
         ids.push(id);
     }

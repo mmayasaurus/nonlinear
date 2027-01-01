@@ -109,7 +109,7 @@ export function Markdown({ text: written, comment, outside = false, isCopiedArou
     <>
       {slots.map(({ key, show }) => <Fragment key={key}>{show}</Fragment>)}
       {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long to format or highlight changes.</p>}
-      <AsWritten key={text} text={text} />
+      <AsWritten key={text} text={text} line={isWaiting ? undefined : slots.find(({ key }) => key === 'search')?.line} />
     </>
   )
   if (!outside) return words
@@ -461,17 +461,28 @@ export function shownBy(written: string, issue?: LinksAround['issue'], places: r
 const FIRST = { characters: 20_000, milliseconds: 10 }
 const MORE = { characters: 1_000_000, milliseconds: 500 }
 
-function AsWritten({ text }: { text: string }) {
+function AsWritten({ text, line }: { text: string; line: number | undefined }) {
+  const start = line === undefined ? -1 : text.split('\n', line).reduce((n, part) => n + part.length + 1, 0)
+  const finish = start < 0 ? 0 : text.indexOf('\n', start)
+  const endOfLine = finish < 0 ? text.length : finish
   const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
   const shown = ends.at(-1) ?? 0
+  const through = Math.min(endOfLine, shown)
+  const parts = ends.filter((end) => end <= start || end >= through)
+  // Keep the usual way to read the whole text. A distant match gets
+  // only its own bounded excerpt until the reader reaches it.
+  const excerpt = start >= shown && start < text.length
+    ? Math.min(endOfLine, endOfPart(text, start, FIRST)) : start
   const rest = text.length - shown
   const next = rest > 0 ? endOfPart(text, shown, MORE) - shown : 0
   const say = (much: number) => much.toLocaleString('en-US')
   return (
     <div className="markdown">
-      {ends.map((end, i) => (
+      {parts.map((end, i) => (
         <div key={end} className="markdown-written">
-          <Words>{text.slice(ends[i - 1] ?? 0, end)}</Words>
+          {start >= (parts[i - 1] ?? 0) && start < end
+            ? <><Words>{text.slice(parts[i - 1] ?? 0, start)}</Words><span data-found-passage=""><Words>{text.slice(start, through)}</Words></span><Words>{text.slice(through, end)}</Words></>
+            : <Words>{text.slice(parts[i - 1] ?? 0, end)}</Words>}
         </div>
       ))}
       {rest > 0 && (
@@ -486,6 +497,11 @@ function AsWritten({ text }: { text: string }) {
             {next === rest ? `Show the other ${say(rest)} characters` : `Show ${say(next)} of the other ${say(rest)} characters`}
           </Button>
         </p>
+      )}
+      {excerpt > start && (
+        <div className="markdown-written">
+          …<span data-found-passage=""><Words>{text.slice(start, excerpt)}</Words></span>{excerpt < text.length && '…'}
+        </div>
       )}
     </div>
   )
@@ -798,7 +814,7 @@ function makeSlots(slots: readonly SlotAt[]) {
       const first = position.start.line - 1
       const lines = now === null ? 0 : now.replace(/\n$/, '').split('\n').length
       if (first === line && position.end.line - first === lines && ['paragraph', 'heading', 'code'].includes(type)) pieces.splice(at, 1, slot)
-      else if (first >= line && now === null) pieces.splice(at, 0, slot)
+      else if ((first >= line || key === 'search') && now === null) pieces.splice(at, 0, slot)
       else {
         // Below the table or the list that it is in, after others that stand there already.
         let below = at + 1

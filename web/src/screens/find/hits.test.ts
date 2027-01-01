@@ -1,5 +1,7 @@
+import { shouldAsk, stillReading } from './look.ts'
 import { expect, test } from 'vitest'
-import { aboutFile, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
+import { leadsTo } from './leads.ts'
+import { aboutFile, alreadyShown, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
 const hit = (kind: string, id: string, more: Partial<SearchHit> = {}): SearchHit => ({
   kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', by_person: false, authors: ['agent-a'], reported: false, at: 0, place: 'title',
@@ -33,6 +35,21 @@ test('two that say the same on one issue have keys of their own, and keep them w
   expect(keys(more)).toEqual(expect.arrayContaining(keys(hits)))
 })
 
+test('an instant issue in the command menu still has distinct passage destinations', () => {
+  const instant = new Set(['TST-21'])
+  const places = ['title', 'id', 'description', 'done_means']
+  expect(places.filter((place) => !alreadyShown(hit('issue', 'TST-21', { place }), instant))).toEqual(['description', 'done_means'])
+})
+
+test('an issue line and a later PDF page keep their destinations', () => {
+  const at = { id: 9, version: 2, from: 32, to: 55, line: 57, pdf_page: 3 }
+  const open = (one: SearchHit) => leadsTo({ ...one, match: { hit: one, at, heading: [], why: 'words', checked: null } }, () => true, 'marker')
+  expect([open(hit('issue', 'TST-21', { place: 'done_means' })), open(aFile)]).toEqual([
+    '/issue/TST-21?found=done_means&line=57',
+    '/issue/TST-21/file/9?version=2&found=9.2.32.55.3',
+  ])
+})
+
 test('the first line says what it is', () => {
   expect(titleOf(hit('issue', 'TST-21', { title: 'Bring them over' }))).toBe('TST-21, Bring them over')
   expect(titleOf(hit('comment', 'TST-21', { by: 'agent-b' }))).toBe('agent-b on TST-21')
@@ -58,11 +75,11 @@ test('while the answer for the typed words isn’t there, only what fits them st
   expect(whatShows(found, '  ')).toMatchObject({ hits: [], isSearching: false, isNothing: false })
 })
 
-test('at most 200 are shown, and it is said that there are more', () => {
+test('only the server knows whether another part follows the results already here', () => {
   const many = Array.from({ length: MOST + 50 }, (_, i) => hit('issue', `TST-${String(i)}`))
   const shown = whatShows({ words: 'marker', hits: many }, 'marker')
-  expect(shown.hits).toHaveLength(200)
-  expect(shown.isMore).toBe(true)
+  expect(shown.hits).toHaveLength(many.length)
+  expect(shown.isMore).toBe(false)
   expect(whatShows({ words: 'marker', hits: many.slice(0, 200) }, 'marker').isMore).toBe(false)
   // The server sent 200 and says that it has more.
   expect(whatShows({ words: 'marker', hits: many.slice(0, 200), more: true }, 'marker').isMore).toBe(true)
@@ -74,4 +91,25 @@ test('an issue shows who has it now, and everything else who wrote it', () => {
   expect(whoOf(hit('issue', 'TST-21', { by: 'owner', row }))).toBe('agent-b')
   expect(whoOf(hit('issue', 'TST-21', { by: 'owner' }))).toBeUndefined()
   expect(whoOf(hit('comment', 'TST-21', { by: 'owner', row }))).toBe('owner')
+})
+
+test('WhileReading asks once for a new report, even if each search sees another batch', () => {
+  const last = { current: undefined }
+  const ask = (remaining: number, before: number) => shouldAsk(last, remaining, null, {
+    hits: [], closest: null, by_words_only: null, total: 0, more: 0, more_from: [],
+    progress: { done: 0, remaining: before, total: 1, reading: true, failed: 0 },
+  })
+  expect(ask(768, 800)).toBe(true)
+  expect(ask(768, 736)).toBe(false)
+  expect(ask(704, 704)).toBe(false)
+  expect(ask(704, 672)).toBe(false)
+  expect(ask(640, 672)).toBe(true)
+  const cold = {
+    hits: [], closest: null, by_words_only: 'Starting', total: 0, more: 0, more_from: [],
+    progress: { done: 1, remaining: 0, total: 1, reading: false, failed: 0 },
+  }
+  expect(stillReading(cold)).toBe(true)
+  expect(stillReading({ ...cold, by_words_only: null })).toBe(false)
+  expect(stillReading({ ...cold, progress: null })).toBe(false)
+  expect(stillReading({ ...cold, progress: null, reading_pdfs: true })).toBe(true)
 })

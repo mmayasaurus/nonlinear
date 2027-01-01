@@ -1,3 +1,4 @@
+import type { BellTarget } from '../wire/BellTarget.ts'
 import type { Change } from '../wire/Change.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
@@ -68,11 +69,11 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
-/** What a change wants once something else stands there. Proof and cycle settings go out as a whole.
+/** What a change wants once something else stands there. Proof, cycle and estimate settings go out as a whole.
     Only the settings picked here replace what another window chose. */
 export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
-  if ((field !== 'proof_rules' && field !== 'cycles') || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  if ((field !== 'proof_rules' && field !== 'cycles' && field !== 'estimates') || !isTable(from) || !isTable(to) || !isTable(now)) return to
   return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
 }
 
@@ -202,6 +203,8 @@ export function textOf(value: JsonValue | undefined): string | null {
 export const keeps = (key: string, value: JsonValue, there: string | null): Op =>
   isDraftKey(key) ? { window: { set_draft: { key, there, value } } } : { window: { set_pref: { key, value } } }
 
+export const notificationChoice = (target: BellTarget) => `notifications ${JSON.stringify(target)}`
+
 /** One choice that a later press replaces in full. A proof without a line
     is a comment. Of the ties only "related" goes both ways. */
 export function choiceOf(op: Op): string | undefined {
@@ -226,6 +229,11 @@ export function choiceOf(op: Op): string | undefined {
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
+  if ('follow' in owner) return notificationChoice(owner.follow.what)
+  if ('view_bell' in owner) {
+    const { view, begins } = owner.view_bell
+    return `${notificationChoice({ view })} ${begins === undefined ? 'finished' : 'begins'}`
+  }
   if ('answer' in owner) return `ask ${String(owner.answer.ask)}`
   if ('reject_report' in owner) return `ask ${String(owner.reject_report.ask)}`
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
@@ -241,7 +249,7 @@ export function choiceOf(op: Op): string | undefined {
     has no earlier version to check. Even the absence of an update draft is checked. */
 export function savedForm(op: Op): {
   part: 'projects' | 'teams' | 'rules'
-  read: 'project_plan' | 'roadmap' | 'cycles' | 'automations' | 'house_rules'
+  read: 'project_plan' | 'roadmap' | 'cycles' | 'automations' | 'house_rules' | 'git_work'
   thing: string
   checks: boolean
 } | undefined {
@@ -251,6 +259,8 @@ export function savedForm(op: Op): {
   const { owner } = op
   if ('discard_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.discard_update.project)}`, checks: true }
   if ('publish_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.publish_update.project)}`, checks: true }
+  if ('merge_rules' in owner) return { part: 'teams', read: 'git_work', thing: 'merging ' + owner.merge_rules.team, checks: true }
+  if ('work_repo' in owner) return { part: 'teams', read: 'git_work', thing: 'repository ' + owner.work_repo.repo.toLowerCase(), checks: true }
   if ('cycle_dates' in owner) return { part: 'teams', read: 'cycles', thing: `cycle ${String(owner.cycle_dates.cycle)}`, checks: true }
   if ('save_milestone' in owner) {
     const { from, to } = owner.save_milestone
@@ -329,6 +339,8 @@ export function issuesOf(op: Op): string[] {
     if ('relate' in op) return [op.relate.from, op.relate.to]
     if ('unrelate' in op) return [op.unrelate.from, op.unrelate.to]
     if ('owner' in op && typeof op.owner === 'object' && 'not_related' in op.owner) return [op.owner.not_related.to]
+    if ('owner' in op && typeof op.owner === 'object' && 'goes_first' in op.owner) return [op.owner.goes_first.first, op.owner.goes_first.then]
+    if ('owner' in op && typeof op.owner === 'object' && 'link_pull' in op.owner) return [op.owner.link_pull.issue]
   }
   return changesOf(op).flatMap(({ what }) => ('issue' in what ? [what.issue] : []))
 }
@@ -353,12 +365,15 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   }
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
+    if ('follow' in op.owner || 'view_bell' in op.owner) return 'prefs'
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
     if ('place_note' in op.owner || 'settle_note' in op.owner || 'note_to_issue' in op.owner) return 'notes'
     if ('skip_automation' in op.owner || 'undo_automation' in op.owner) return 'teams'
     if ('pause' in op.owner || 'go_on' in op.owner) return 'crew'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
     if ('set_second_backup_folder' in op.owner) return 'backups'
+    if ('work_folder' in op.owner || 'trust_author' in op.owner) return 'teams'
+    if ('link_pull' in op.owner || 'may_merge' in op.owner || 'goes_first' in op.owner) return 'pulls'
   }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
   const things = changesOf(op).map(({ what }) => what)

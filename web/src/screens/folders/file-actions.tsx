@@ -93,7 +93,7 @@ function Ask({ action, base, place, path, close, off }: Props & { action: Action
           if (event.key === 'Enter' && !event.repeat) { event.preventDefault(); submit() }
         }} />
       )}
-      {!trash && invalid && <Refused>Choose a file name without slashes, colons or spaces at either end.</Refused>}
+      {!trash && invalid && <Refused>Choose a filename without slashes, backslashes or colons. Don’t start or end it with a space, or use “.” or “..” as the name.</Refused>}
       {action === 'rename' && <p>Links in other notes won’t change.</p>}
       {refused && <Refused>{refused}</Refused>}
     </Dialog>

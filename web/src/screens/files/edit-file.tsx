@@ -21,7 +21,7 @@ export default function EditFile({ shown, ...page }: FilePageProps & { shown: Ve
   const draft = writing.drafts[place]
   const store = useStore()
   const go = useGo()
-  const [open, setOpen] = useState(!!draft)
+  const [open, setOpen] = useState(!!draft && !page.found)
   const [plain, setPlain] = useState(false)
   const { send, isSaving, refused, changed, forget } = useSend(useUndoing().sent)
   const here = useRef<HTMLDivElement>(null)

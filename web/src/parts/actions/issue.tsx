@@ -1,4 +1,5 @@
 import { capsFor } from '../../keys.ts'
+import { scaleOf } from '../../screens/estimates/scale.ts'
 import { ChangeMenu, rowChanges } from '../../screens/issues/change-menu.tsx'
 import { use } from 'react'
 import { priorities } from '../../icons/marks.tsx'
@@ -35,13 +36,16 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     {onCopyBranch && <MenuItem icon="pr" onAction={onCopyBranch}>Copy branch name</MenuItem>}
   </>
   return <>
-    {!several && <Destinations href={addressOf('/issue/:issue', { issue: id })} />}
+    {!several && <Destinations href={row?.href ?? addressOf('/issue/:issue', { issue: id })} />}
     {!several && <MenuRule />}
     {row && <MenuSection title={several ? `${String(ids.length)} selected` : id}>
       {changes(true)}
       <SubMenu icon="write" label="Change">
         {changes(false)}
         <MenuItem icon="calendar" off={off} onAction={row.due}>Due date…</MenuItem>
+        {scaleOf(row.known, row.rows[0]?.team) && row.rows.every(({ team }) => team === row.rows[0]?.team) && (
+          <MenuItem icon="number" off={off} right={row.caps && <Keys press={capsFor('estimate')} silent />} onAction={row.estimate}>Estimate…</MenuItem>
+        )}
         {move}
       </SubMenu>
       {!several && (row.onOpen || row.onPreview || history) && <SubMenu label="View" icon="window">

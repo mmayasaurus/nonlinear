@@ -89,7 +89,7 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
       {drafts.length > 0 && <LongList label="Draft notes" rows={drafts} keep={trouble} step={15}>
         {(shown) => <div className="page-note-drafts">
           {shown.map((one) => (
-            <Button key={place(one)} data-key={place(one)} look="text" onPress={() => { close(); resume(one) }}>Continue note · {lines(one)}</Button>
+            <Button key={place(one)} data-key={place(one)} look="text" onPress={() => { close(); resume(one) }}>Resume draft · {lines(one)}</Button>
           ))}
         </div>}
       </LongList>}
@@ -155,7 +155,7 @@ function Composer({ page, chosen, finish, choose, returnTo }: {
     <Field key={name} label={`Note on ${lines(chosen).toLowerCase()} in version ${String(chosen.version)}`}
       inputRef={field} lines={3} value={text} onChange={(words) => { adding.changed(); writing.write(name, words) }} />
     {!page.private && (
-      <Picker<string> label="Who gets this note" search={crew.length >= 12 ? 'Find a person' : undefined} none="Page owner" value={recipient ? `crew ${recipient}` : 'default'} off={off}
+      <Picker<string> label="Who gets this note" search={crew.length >= 12 ? 'Find an agent' : undefined} none="Page owner" value={recipient ? `crew ${recipient}` : 'default'} off={off}
         choices={[{ id: 'default', name: 'Page owner' }, ...crew.map(({ name }) => ({ id: `crew ${name}`, name }))]}
         onChange={(id) => { adding.changed(); writing.write(to, id === 'default' ? '' : id.slice(5), undefined, 'choice') }}
       />

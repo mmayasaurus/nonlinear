@@ -96,6 +96,7 @@ function NewsMark({ kind }: { kind: NewsLine['kind'] }) {
     case 'finished': return <StatusMark kind="done" size={22} silent />
     case 'sent_back': return <Icon name="undo" size={22} color="prog" />
     case 'pull_merged': return <Icon name="pr" size={22} color="rev" />
+    case 'vote_ended': return <Icon name="number" size={22} color="mut" />
     case 'needs_somebody': return <FlagMark kind="needs_owner" size={22} silent />
     default: return <FlagMark kind="stuck" size={22} silent />
   }

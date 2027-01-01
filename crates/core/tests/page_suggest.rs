@@ -163,6 +163,11 @@ fn with_can_suggest_a_write_becomes_a_text_beside_the_page() {
             .is_empty()
     );
     assert_eq!(s.search_for(&owner_ctx(), "quiet", 10).unwrap().len(), 1);
+    let find = |words| {
+        let found = s.find(&owner_ctx(), words, 0, nonlinear_wire::How::Words, false);
+        found.unwrap().hits.len()
+    };
+    assert_eq!((find("quiet"), find("expires"), find("word")), (1, 0, 0));
     // A writer can choose to suggest, and so can the owner.
     w.access(true, false);
     let b = w.b.agent("agent-b", "two");
@@ -437,6 +442,39 @@ fn one_notice_per_page_and_author_and_the_first_answer_counts_for_all() {
         .unwrap();
     assert_eq!(of("agent-a"), Some(1));
     assert!(w.notice(&a).unwrap().contains("reopened"));
+}
+
+#[test]
+fn the_bell_of_a_project_decides_for_suggestions_too() {
+    use nonlinear_wire::{Bell, BellTarget};
+    let mut w = World::new();
+    let s = &w.b.store;
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Manual"))
+        .unwrap();
+    let new = NewPage {
+        name: "Instructions".into(),
+        project: Some(project),
+        text: BASE.into(),
+        ..Default::default()
+    };
+    w.page = s.new_page(&owner_ctx(), &new).unwrap();
+    w.access(false, true);
+    let s = &w.b.store;
+    let bell = |bell| {
+        s.set_bell(&owner_ctx(), &BellTarget::Project(project), bell)
+            .unwrap();
+    };
+    let inbox = || s.inbox(InboxFilter::Suggested, None, 50).unwrap();
+    let a = w.b.agent("agent-a", "one");
+    bell(Bell::Nothing);
+    w.suggest(&a, "Ask who has it.", "Ask for a handoff.");
+    assert_eq!((inbox().lines.len(), inbox().numbers.unread), (0, 0));
+    bell(Bell::Everything);
+    w.suggest(&a, "Last.", "The end.");
+    let line = &inbox().lines[0];
+    assert_eq!(line.reason.as_deref(), Some("In Manual"));
+    assert_eq!(line.page_suggested.as_ref().unwrap().waiting, 2);
 }
 
 #[test]

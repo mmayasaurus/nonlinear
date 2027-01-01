@@ -275,7 +275,7 @@ def FolderFound(mode="Light"):
         edge_ = "" if first else "border-left: 1px solid var(--line)"
         return f'<div style="flex: 1; min-width: 0; padding: 15px 18px 16px; {edge_}"><div style="display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="font-size: 15px; font-weight: 700">{label}</span><span style="margin-right: -6px">{switch(on, state)}</span></div><p style="margin: 6px 0 0; {SMALL}; line-height: 1.45; {MUT}">{sub}</p></div>'
     beside_pair = f'<li style="display: flex">{box_switch("May agents see it?", False, "No", "Agents see nothing here, and nothing from this folder appears in their searches or maps.", True)}{box_switch("Found by me, too", True, "On", "Your own search finds notes here. Agents still see nothing until you turn their switch on.")}</li>'
-    write_row = setrow("May Nonlinear write here?", rad(p, "May Nonlinear write here?", "Read and write", "Only look", "Read and write", pad=11),
+    write_row = setrow("Nonlinear’s access to this folder", rad(p, "Nonlinear’s access to this folder", "Read and write", "Read only", "Read and write", pad=11),
                        "Keeps a way back for every note Nonlinear changes.")
     more = f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", 2, "On the phone, and code by meaning. You don’t need these.")}</li>'
     foot = f'<p style="margin: 12px 2px 0; {SMALL}; line-height: 1.5; {MUT}">Giving a folder more rights asks your Mac first. Removing a folder from Nonlinear touches no file on your disk.</p>'

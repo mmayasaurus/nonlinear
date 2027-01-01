@@ -79,14 +79,17 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::FromNonlinear => "Nonlinear encountered a problem".into(),
         InboxKind::NewFolder => "Confirm an agent’s identity".into(),
         InboxKind::SentBack => format!("{who} sent work back"),
-        InboxKind::Finished => format!("{who} finished an issue"),
+        InboxKind::Finished => format!("{who} completed an issue"),
         InboxKind::Woke => "A snoozed issue is back".into(),
         InboxKind::Reaction => "An agent reacted".into(),
         InboxKind::NamedYou => format!("{who} sent you a message in Rooms"),
         InboxKind::WentInCircles => "Two agents need your help in Rooms".into(),
         InboxKind::Automation => "Automation".into(),
+        InboxKind::Activity => format!("{who} updated an issue"),
+        InboxKind::InView => "Issues added to a saved view".into(),
         InboxKind::UpdateDrafted => format!("{who} drafted a project update"),
-        InboxKind::PageNote => format!("{who} left a note on a page"),
+        InboxKind::PageNote => format!("{who} added a note or reply on a page"),
+        InboxKind::VoteEnded => "Voting ended. Open the issue to review the results.".into(),
         InboxKind::PageSuggested => format!("{who} suggested changes to a page"),
         InboxKind::Triage => "New in Triage".into(),
         InboxKind::PullMerged => "A pull request was merged".into(),
@@ -125,8 +128,11 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::Woke
         | InboxKind::Reaction
         | InboxKind::Automation
+        | InboxKind::Activity
+        | InboxKind::InView
         | InboxKind::UpdateDrafted
         | InboxKind::PageNote
+        | InboxKind::VoteEnded
         | InboxKind::PageSuggested
         | InboxKind::Triage
         | InboxKind::PullMerged

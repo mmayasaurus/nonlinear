@@ -1447,7 +1447,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 "system",
                 "pull.change",
                 "",
-                "Pull request 7 of a/b was merged",
+                "Pull request 7 of a/b was merged. Nonlinear hadn’t confirmed that this commit was clean. Check the result on GitHub.",
+            ),
+            (
+                "system",
+                "comment.add",
+                "",
+                "GitHub merged a/b#7. 1 of 1 checks passed. 0 failed. 0 still running.",
             ),
             (
                 "system",
@@ -2228,6 +2234,41 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         common::edits::change_it(b, What::Team("TST".into()), Field::Cycles, from, to).unwrap()
     };
     record(&|| drop(configure(json!(null), settings.clone())));
+    let estimates = |from, to| {
+        let (from, to) = (json!({ "scale": from }), json!({ "scale": to }));
+        common::edits::change_it(b, What::Team("TST".into()), Field::Estimates, from, to).unwrap()
+    };
+    record(&|| drop(estimates("off", "any")));
+    // A vote, from asking for it to making nothing of it.
+    let sized = b.issue("How big?");
+    record(&|| {
+        let who = ["agent-a".to_owned()];
+        drop(
+            b.store
+                .ask_for_vote(&owner(), std::slice::from_ref(&sized), &who, None)
+                .unwrap(),
+        )
+    });
+    let voter = reader.ctx();
+    record(&|| {
+        let notice = b.store.notice_for(1).unwrap().unwrap();
+        b.store.told(1, &notice).unwrap();
+    });
+    record(&|| {
+        assert_eq!(
+            b.store.vote(&voter, &sized, Some(3.0), "").unwrap().voted,
+            1
+        )
+    });
+    let vote = b
+        .store
+        .votes(Actor::Owner, Some(&sized), None, None)
+        .unwrap()
+        .issues
+        .remove(0);
+    let vote = vote.running.unwrap().id;
+    record(&|| b.store.end_vote(&owner(), vote).unwrap());
+    record(&|| drop(b.store.settle_vote(&owner(), vote).unwrap()));
     let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
     let next = &cycles[1];
     record(&|| {
@@ -2315,6 +2356,25 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());
+    common::edited::git_choices(b, "a/c", &mut record);
+    let work = b.issue("New working copy");
+    let who = b.unseen(&reader);
+    b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    let place = b.dir.path().join("working");
+    record(&|| {
+        b.store
+            .started_work(&who.ctx(), &work, "a/c", "tst-1", &place, true)
+            .unwrap()
+    });
+    assert_eq!(
+        b.store.code_folders(&work).unwrap()[0].path,
+        place.to_str().unwrap()
+    );
+    record(&|| {
+        let mut repo = common::seen_as(b, "a/c", "a/c");
+        repo.facts.as_mut().unwrap().default_branch = "release".into();
+        b.store.saw_pulls(&repo, &[]).unwrap();
+    });
     let chat = common::edits::lead_chat(b);
     for leave in [true, false] {
         let note = "Check the closing time.";
@@ -2338,7 +2398,23 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             }
         });
     }
+    let view = nonlinear_wire::BellTarget::View(1);
+    let on = nonlinear_wire::Bell::View {
+        begins: true,
+        finished: false,
+    };
+    record(&|| drop(b.store.set_bell(&owner(), &view, on).unwrap()));
+    record(&|| {
+        drop(
+            b.store
+                .create_issue(&agent, new_issue("After the bell"), true)
+                .unwrap(),
+        )
+    });
+    b.clock.advance(60_000);
+    record(&|| b.store.tick().unwrap());
     let mut visible = all_kinds();
+    visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
 }

@@ -3,4 +3,4 @@
 /**
  * Something to think about before a model of this Mac starts.
  */
-export type MacWarning = { "big": { size: number, memory: number, } } | { "agents_work": { agents: number, } } | { "little_left": { left: number, } } | { "stops": { model: number, name: string, chats: Array<number>, } } | { "held": { engine: string, name: string, size: number | null, } };
+export type MacWarning = "unknown_size" | { "big": { size: number, memory: number, } } | { "short_of_memory": { size: number, free: number, } } | { "agents_work": { agents: number, } } | { "little_left": { left: number, } } | { "stops": { model: number, name: string, chats: Array<number>, } } | { "held": { model?: number, engine: string, name: string, size: number | null, } };

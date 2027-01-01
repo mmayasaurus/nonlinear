@@ -1,8 +1,9 @@
 //! The Mac chooses the root. Nothing from a caller is ever joined to an absolute path.
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::sync::PoisonError;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -713,20 +714,135 @@ pub(crate) fn search(
     limit: usize,
     hits: &mut Vec<Hit>,
 ) -> Result<(), Refusal> {
+    let exact = hits
+        .first()
+        .is_some_and(|hit| hit.id.eq_ignore_ascii_case(words.trim()));
+    let (files, _) = matching(app, ctx, window, words, limit)?;
+    merge(hits, files, exact, limit);
+    Ok(())
+}
+
+// Only reuse words after opening the same file through the current fence.
+// A renamed file, replacement or edit changes its identity or timestamps.
+const NOTE_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Default)]
+struct NoteTexts {
+    files: HashMap<String, (String, Option<Arc<str>>)>,
+    bytes: usize,
+    revision: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct Notes(Mutex<HashMap<i64, Arc<NoteTexts>>>);
+
+impl Notes {
+    fn publish(&self, id: i64, next: NoteTexts) {
+        let mut notes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if notes
+            .get(&id)
+            .is_some_and(|old| old.revision > next.revision)
+        {
+            return;
+        }
+        notes.remove(&id);
+        let mut room = NOTE_BYTES - next.bytes;
+        notes.retain(|_, old| {
+            if old.bytes > room {
+                return false;
+            }
+            room -= old.bytes;
+            true
+        });
+        notes.insert(id, Arc::new(next));
+    }
+}
+
+fn note_words(
+    root: &Fenced,
+    path: &str,
+    before: &NoteTexts,
+    next: &mut NoteTexts,
+) -> Option<Arc<str>> {
+    let file = root.file(path).ok()?;
+    let stamp = modified(&fstat(&file).ok()?);
+    let body = if let Some((_, body)) = before.files.get(path).filter(|(old, _)| *old == stamp) {
+        body.clone()
+    } else {
+        let mut bytes = Vec::new();
+        (&file).take(TEXT + 1).read_to_end(&mut bytes).ok()?;
+        if modified(&fstat(&file).ok()?) != stamp {
+            return None;
+        }
+        if bytes.len() as u64 > TEXT || bytes.contains(&0) || holds_passwords(path, &bytes) {
+            None
+        } else {
+            std::str::from_utf8(&bytes)
+                .ok()
+                .map(|text| Arc::from(name_key(text)))
+        }
+    };
+    let bytes = path.len() + stamp.len() + body.as_deref().map_or(0, str::len);
+    if next.bytes + bytes <= NOTE_BYTES {
+        next.bytes += bytes;
+        next.files.insert(path.to_owned(), (stamp, body.clone()));
+    }
+    body
+}
+
+/// A folder is live. Recheck it even if a slow disk finished after it was closed.
+pub(crate) fn matching(
+    app: &App,
+    ctx: &Ctx,
+    window: bool,
+    words: &str,
+    limit: usize,
+) -> Result<(Vec<Hit>, usize), Refusal> {
     if words.trim().is_empty() {
-        return Ok(());
+        return Ok((Vec::new(), 0));
     }
     let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
-    let mut found = Vec::new();
+    let mut found = BTreeMap::new();
+    let mut total = 0;
+    let asked = name_key(words);
     let until = Instant::now() + Duration::from_secs(2);
-    for folder in places(app, ctx)?.into_iter().filter(|f| window || f.agents) {
-        if Instant::now() >= until || found.len() >= PAGE {
+    let folders = places(app, ctx)?;
+    let notes = &app.finder.notes.0;
+    if window {
+        notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|id, old| {
+                folders
+                    .iter()
+                    .any(|f| f.id == *id && f.revision <= old.revision)
+            });
+    }
+    for folder in folders.into_iter().filter(|f| window || f.agents) {
+        if Instant::now() >= until {
             break;
         }
+        let key = format!("finding.folder.{}", folder.id);
+        if app.store.pref(&key)? == Some(Value::Bool(false)) {
+            continue;
+        }
+        let before = notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&folder.id)
+            .filter(|old| old.revision == folder.revision)
+            .cloned()
+            .unwrap_or_default();
         let here = folder.clone();
         let terms = terms.clone();
+        let asked = asked.clone();
         let add = ask_disk(Path::new(&folder.path), move || {
-            let mut matches = Vec::new();
+            let mut matches = BTreeMap::new();
+            let mut number = total;
+            let mut next = NoteTexts {
+                revision: here.revision,
+                ..Default::default()
+            };
             if let Ok(root) = here.open() {
                 walk(&root, here.hidden, |e| {
                     if Instant::now() >= until {
@@ -735,77 +851,82 @@ pub(crate) fn search(
                     if e.kind != DocsKind::Note {
                         return true;
                     }
-                    let mut bytes = Vec::new();
-                    let Ok(file) = root.file(&e.path) else {
-                        return true;
-                    };
-                    if file.take(TEXT + 1).read_to_end(&mut bytes).is_err()
-                        || holds_passwords(&e.path, &bytes)
-                    {
-                        return true;
-                    }
-                    if bytes.len() as u64 > TEXT || bytes.contains(&0) {
-                        return true;
-                    }
-                    let Ok(text) = std::str::from_utf8(&bytes) else {
+                    let Some(body) = note_words(&root, &e.path, &before, &mut next) else {
                         return true;
                     };
                     let title = name_key(&e.name);
-                    let body = name_key(text);
                     if terms
                         .iter()
                         .all(|term| title.contains(term) || body.contains(term))
                     {
-                        matches.push(Hit {
-                            kind: "folder_note".into(),
-                            place: "folder_note".into(),
-                            id: format!("{}/{}", here.id, e.path),
-                            title: e.name,
-                            at: e.at,
-                            project: here.project,
-                            snippet: format!("{}/{}", here.name, e.path),
-                            by_person: false,
-                            outside: true,
-                            authors: vec![],
-                            by: String::new(),
-                            reported: false,
-                            comment: None,
-                            file: None,
-                            versions: None,
-                        });
+                        // Traversal order breaks ties, just as in the stable sort.
+                        let order = (title != asked, std::cmp::Reverse(e.at), number);
+                        number += 1;
+                        matches.insert(
+                            order,
+                            Hit {
+                                kind: "folder_note".into(),
+                                place: "folder_note".into(),
+                                id: format!("{}/{}", here.id, e.path),
+                                title: e.name,
+                                at: e.at,
+                                project: here.project,
+                                snippet: format!("{}/{}", here.name, e.path),
+                                by_person: false,
+                                outside: true,
+                                authors: vec![],
+                                by: String::new(),
+                                reported: false,
+                                comment: None,
+                                file: None,
+                                versions: None,
+                            },
+                        );
+                        if limit > 0 && matches.len() > limit {
+                            matches.pop_last();
+                        }
                     }
-                    matches.len() < PAGE
+                    true
                 });
             }
-            matches
+            (matches, next, number)
         });
-        if let Some(add) = add
+        if let Some((add, next, number)) = add
             && places(app, ctx)?.contains(&folder)
+            && app.store.pref(&key)? != Some(Value::Bool(false))
         {
-            found.extend(add)
+            app.finder.notes.publish(folder.id, next);
+            total = number;
+            found.extend(add);
+            while limit > 0 && found.len() > limit {
+                found.pop_last();
+            }
         }
     }
-    if !found.is_empty() {
-        // Keep an exact issue ID first, and keep the order of results from the store.
-        let title = name_key(words);
-        found.sort_by_cached_key(|h| (name_key(&h.title) != title, std::cmp::Reverse(h.at)));
-        let mut others = std::mem::take(hits).into_iter().peekable();
-        if others
-            .peek()
-            .is_some_and(|hit| hit.id.eq_ignore_ascii_case(words.trim()))
-        {
-            hits.extend(others.next());
-        }
-        for note in found {
-            hits.push(note);
-            hits.extend(others.next());
-        }
-        hits.extend(others);
-        if limit != 0 {
-            hits.truncate(limit)
-        }
+    let omitted = total - found.len();
+    Ok((found.into_values().collect(), omitted))
+}
+
+/// Preserve both orders and keep an exact issue ID first, for both generations of non.
+pub(crate) fn merge<T>(hits: &mut Vec<T>, files: Vec<T>, exact: bool, limit: usize) -> usize {
+    if files.is_empty() {
+        return 0;
     }
-    Ok(())
+    let mut others = std::mem::take(hits).into_iter();
+    if exact {
+        hits.extend(others.next());
+    }
+    for note in files {
+        hits.push(note);
+        hits.extend(others.next());
+    }
+    hits.extend(others);
+    if limit == 0 {
+        return 0;
+    }
+    let more = hits.len().saturating_sub(limit);
+    hits.truncate(limit);
+    more
 }
 
 #[cfg(test)]

@@ -550,6 +550,16 @@ fn owner_ops() -> Vec<OwnerOp> {
         id: "1".into(),
     };
     vec![
+        OwnerOp::MergeRules {
+            team:"TST".into(),from:nonlinear_wire::MergeRules{who:nonlinear_wire::MergeWho::Agent,how:nonlinear_wire::MergeHow::Merge,no_checks:false,on_pull:Default::default(),wait_hours:Some(24)},
+            rules:nonlinear_wire::MergeRules{who:nonlinear_wire::MergeWho::Owner,how:nonlinear_wire::MergeHow::Merge,no_checks:false,on_pull:Default::default(),wait_hours:Some(24)},
+        },
+        OwnerOp::WorkRepo {repo:"a/b".into(),was:nonlinear_wire::WorkRepo{name:"a/b".into(),public_title:false,trust_push:false,remove_branch:false,folders:vec![],suggestions:vec![],trusted:vec![],quiet_hours:Some(24),disposable:vec![],lock_files:vec![]},public_title:false,trust_push:false,remove_branch:false,quiet_hours:None,disposable:vec![],lock_files:vec![]},
+        OwnerOp::WorkFolder {repo:"a/b".into(),folder:"/missing".into(),add:false},
+        OwnerOp::MayMerge {target:"test".into(),default_branch:"main".into(),pull:1,commit:"1".into(),yes:true},
+        OwnerOp::TrustAuthor {repo:"a/b".into(),author_id:"1".into(),pull:Some(1)},
+        OwnerOp::GoesFirst {first:id(),then:"TST-999".into(),pull:Some(1)},
+        OwnerOp::LinkPull {issue:id(),repo:"a/b".into(),number:1,kind:nonlinear_wire::PullKind::Not},
         OwnerOp::SaveMilestone {
             from: None,
             to: nonlinear_wire::MilestoneForm {
@@ -618,6 +628,10 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::AddCrew(crew),
         OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::Follow {
+            what: nonlinear_wire::BellTarget::Project(1),
+            level: nonlinear_wire::Bell::Everything,
+        },
         OwnerOp::SaveView(nonlinear_wire::SavedView {
             id: 0,
             revision: 0,
@@ -628,6 +642,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             view: json!({"v":2,"filter":[]}),
             table: json!({}),
         }),
+        OwnerOp::ViewBell { view: 1, begins: Some(true), finished: None },
         OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
             from: vec![],
             to: vec![],
@@ -748,6 +763,13 @@ fn owner_ops() -> Vec<OwnerOp> {
             to: common::window_ops::automation("Welcome"),
             before: None,
         },
+        OwnerOp::AskForVote {
+            ids: vec!["TST-1".into()],
+            who: vec!["agent-a".into()],
+            until: None,
+        },
+        OwnerOp::EndVote { vote: 1 },
+        OwnerOp::SettleVote { vote: 1 },
         OwnerOp::SkipAutomation { rule: 1, at: 1 },
         OwnerOp::UndoAutomation {
             anyway: None,
@@ -813,6 +835,7 @@ fn owner_ops() -> Vec<OwnerOp> {
                 status: None,
                 owners: Vec::new(),
                 cycle: None,
+                estimate: None,
                 starts_on: None,
                 due_on: None,
                 files: Vec::new(),
@@ -877,6 +900,8 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        overlaps: Vec::new(),
+        votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
@@ -915,6 +940,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -942,6 +968,22 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Roadmap, true),
         (
+            Op::Votes {
+                id: None,
+                rounds: None,
+                after: None,
+            },
+            true,
+        ),
+        (
+            Op::Vote {
+                id: id(),
+                size: None,
+                why: String::new(),
+            },
+            false,
+        ),
+        (
             Op::Cycles {
                 team: "TST".into(),
                 show: None,
@@ -962,6 +1004,26 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::List(ListFilter::default()), true),
         (Op::Areas { team: None }, true),
         (Op::Mine, true),
+        (Op::Repo { name: "a/b".into() }, true),
+        (
+            Op::ToMerge {
+                repo: "a/b".into(),
+                branch: "tst-1".into(),
+                number: None,
+            },
+            false,
+        ),
+        (
+            Op::Started {
+                id: id(),
+                repo: "a/b".into(),
+                branch: "tst-1".into(),
+                folder: "/missing".into(),
+                made: false,
+                on: None,
+            },
+            false,
+        ),
         (Op::View { id: id() }, true),
         (Op::Comments { id: id() }, true),
         (
@@ -1067,6 +1129,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             true,
         ),
         (Op::CanvasLook(1), true),
+        (
+            Op::CanvasShot(serde_json::from_value(json!({"canvas":1})).unwrap()),
+            true,
+        ),
+        (
+            Op::CanvasCheck(serde_json::from_value(json!({"canvas":1,"thing":"One"})).unwrap()),
+            true,
+        ),
         (
             Op::CanvasPicture(
                 serde_json::from_value(json!({"canvas":1,"name":"Logo","sha":"0".repeat(64)}))
@@ -1416,6 +1486,22 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Links { id: id() }, true),
+        (
+            Op::Find {
+                words: text(),
+                limit: Some(5),
+                how: nonlinear_wire::How::Best,
+                expand: false,
+            },
+            true,
+        ),
+        (
+            Op::Map {
+                name: None,
+                all: false,
+            },
+            true,
+        ),
     ]
 }
 
@@ -1472,11 +1558,17 @@ async fn the_read_only_key_can_read_but_not_change() {
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Rooms, _) => assert_eq!(answer.status, 403),
+            (Op::Repo { .. }, _) => assert_eq!(answer.status, 404),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
-            (Op::Canvas { .. } | Op::CanvasHtml { .. } | Op::CanvasLook(_), _) => {
-                assert_eq!(answer.status, 404);
-            }
+            (
+                Op::Canvas { .. }
+                | Op::CanvasHtml { .. }
+                | Op::CanvasLook(_)
+                | Op::CanvasShot(_)
+                | Op::CanvasCheck(_),
+                _,
+            ) => assert_eq!(answer.status, 404),
             (_, true) => assert_eq!(answer.status, 200, "{op:?}: {}", answer.body),
             (_, false) => {
                 let why = answer.refused(403);
@@ -1575,8 +1667,13 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
     for (op, _) in agent_ops() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
+            // No linked repository or issue worktree in this copy.
+            Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
+            // No vote runs.
+            Op::Vote { .. } => 400,
             // There is no such folder.
             Op::Folder { .. } | Op::EditFolder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
@@ -1586,6 +1683,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No window is open that could draw it.
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
             Op::Unclaim { .. } => 409,
             _ => 200,
@@ -1609,7 +1708,9 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         let answer = s.call(&owner, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // What only makes sense for an agent, the core says so.
-            Op::SignOn { .. }
+            Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            Op::Started { .. }
+            | Op::SignOn { .. }
             | Op::SignOff
             | Op::RunsAs { .. }
             | Op::Heard { .. }
@@ -1624,6 +1725,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Next { .. }
             | Op::Check { .. }
             | Op::Judge { .. }
+            | Op::Vote { .. }
             | Op::Folder { .. }
             | Op::EditFolder { .. } => 400,
             Op::Attach { .. }
@@ -1631,6 +1733,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No window is open that could draw it.
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,
         };
         assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
@@ -1649,9 +1753,18 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
         }
         let expected = match op {
+            OwnerOp::WorkRepo { .. }
+            | OwnerOp::WorkFolder { .. }
+            | OwnerOp::LinkPull { .. }
+            | OwnerOp::GoesFirst { .. }
+            | OwnerOp::TrustAuthor { .. } => 404,
+            OwnerOp::MayMerge { .. } => 400,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
-            // Cycles are off.
-            OwnerOp::CycleDates { .. } | OwnerOp::DiscardUpdate { .. } => 400,
+            // Cycles and estimates are off.
+            OwnerOp::CycleDates { .. }
+            | OwnerOp::AskForVote { .. }
+            | OwnerOp::DiscardUpdate { .. } => 400,
+            OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
@@ -3221,6 +3334,7 @@ async fn the_log_says_how_many_files_a_backup_let_go_and_names_none() {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: vec![nonlinear_core::NewFile {
@@ -3852,7 +3966,8 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::ShowDocsItem { .. }
+            WindowOp::ShowFolder { .. }
+            | WindowOp::ShowDocsItem { .. }
             | WindowOp::AddDocsFolder { .. }
             | WindowOp::ChangeDocsFolder { .. }
             | WindowOp::WriteDocsText { .. }
@@ -3903,10 +4018,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 ChatOp::MacChange { .. }
                 | ChatOp::MacStart { .. }
                 | ChatOp::MacStop { .. }
+                | ChatOp::MacUnload { .. }
                 | ChatOp::MacBefore { .. }
                 | ChatOp::MacKey { .. },
             ) => 404,
-            WindowOp::Chats(ChatOp::MacAdd { .. }) => 400,
+            WindowOp::Chats(ChatOp::MacAdd { .. } | ChatOp::MacDiscover { .. }) => 400,
             // A window key alone cannot give a test server a native permission pane.
             WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
             // A window still needs this project’s current orchestrator.
@@ -3935,6 +4051,7 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::WhoWorks
             | ChatOp::MacEngines
             | ChatOp::MacModels
+            | ChatOp::MacRefresh
             | ChatOp::MacBefore { .. }
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
@@ -3949,11 +4066,15 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Model { .. }
             | ChatOp::Rename { .. }
             | ChatOp::Usual { .. }
+            | ChatOp::MacDiscover { .. }
+            | ChatOp::MacDismiss { .. }
+            | ChatOp::MacLlama
             | ChatOp::MacPick { .. }
             | ChatOp::MacAdd { .. }
             | ChatOp::MacChange { .. }
             | ChatOp::MacStart { .. }
             | ChatOp::MacStop { .. }
+            | ChatOp::MacUnload { .. }
             | ChatOp::WorkPane { .. } => true,
         },
         WindowOp::CodeDraft { .. }
@@ -4006,6 +4127,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::PreviewUndo { .. }
+        | WindowOp::ChangeFinding(_)
         | WindowOp::KeepTabs { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
@@ -4017,6 +4139,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Numbers
         | WindowOp::MacNotices
         | WindowOp::Basics
+        | WindowOp::Bell(_)
         | WindowOp::SavedViews
         | WindowOp::Favorites
         | WindowOp::AutomationRuns { .. }
@@ -4032,6 +4155,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }
+        | WindowOp::Finding
         | WindowOp::PagesMap { .. }
         | WindowOp::IssuesLines { .. }
         | WindowOp::FarPicture { .. }
@@ -4091,6 +4215,11 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::GitWork { .. }
+        | WindowOp::WhereItWouldStart { .. }
+        | WindowOp::SharedWork { .. }
+        | WindowOp::ShowFolder { .. }
+        | WindowOp::Worktrees
         | WindowOp::Fit { .. }
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
@@ -4122,6 +4251,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AtLogin { on: None }
         | WindowOp::ReadList { .. }
         | WindowOp::WhoWaits { .. }
+        | WindowOp::CanvasAsks
+        | WindowOp::AnswerCanvasAsk { .. }
+        | WindowOp::PointAt(_)
         | WindowOp::Tabs { .. }
         | WindowOp::Lately => false,
         WindowOp::Tools => false,
@@ -4346,6 +4478,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink
+            | WindowOp::ShowFolder { .. }
             | WindowOp::SaveMade { .. }
             | WindowOp::KeyModels { .. }
             | WindowOp::FarPicture { .. }

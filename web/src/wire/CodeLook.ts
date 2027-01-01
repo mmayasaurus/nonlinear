@@ -3,6 +3,10 @@ import type { CodeChange } from "./CodeChange.ts";
 
 export type CodeLook = { 
 /**
+ * Match a merged pull request to this checkout, even if a branch name is reused.
+ */
+head?: string, 
+/**
  * Nothing if a commit is checked out by itself.
  */
 branch: string | null, 

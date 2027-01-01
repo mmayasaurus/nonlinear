@@ -7,7 +7,9 @@ import { offToWrite } from '../../parts/away.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import type { FocusEditor } from '../../parts/page/page-text.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { answerOnItsWay, checkOnItsWay, commentOnItsWay } from '../../parts/on-its-way.ts'
@@ -138,6 +140,7 @@ function OneIssue(props: IssuePageProps) {
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { onDuplicate: props.onDuplicate, onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
+  const openPulls = issue.pulls.filter(inProgress)
   const attach = (files: File[]) => {
     if (mayAttach(files, 0, off)) uploads.onAttach(files)
   }
@@ -167,6 +170,7 @@ function OneIssue(props: IssuePageProps) {
                 {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
                 <AllOff value={undefined}>{props.ask}</AllOff>
                 {use(Around)?.favorite}
+                {props.bell}
                 <span ref={more} className="issue-head-menu">
                   <IssueMenu
                     id={issue.id}
@@ -268,9 +272,13 @@ function OneIssue(props: IssuePageProps) {
                       onSave={(from, now, then) => {
                         onEdit({ field: 'description', from, to: now }, then)
                       }}
+                      onClosed={planning?.onDescriptionClosed}
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
-                    {issue.pulls.filter(({ state }) => state === 'open' || state === 'draft').map((pull) => <PullPanel key={pull.url} pull={pull} />)}
+                    {props.git?.where}
+                    {openPulls.length > 0 && <LongList label="Open pull requests" rows={openPulls} keep={needsOwner} active={(pull) => pull.state === 'open'}>
+                      {(shown) => shown.map((pull) => <PullPanel key={pull.url} pull={pull} actions={props.git?.actions} />)}
+                    </LongList>}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />
@@ -327,9 +335,10 @@ function OneIssue(props: IssuePageProps) {
                 </div>
                 <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
                   {planning?.beside}
-                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
+                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} start={props.git ? props.git.start : null} />
                   <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
-                  <PullCards pulls={issue.pulls} />
+                  <PullCards pulls={issue.pulls} git={props.git} />
+                  {props.git?.link}
                 </aside>
               </div>
             </Beside>
@@ -385,24 +394,40 @@ const pullStateNames: Record<PullView['state'], string> = {
   closed: 'Closed',
 }
 
+function inProgress({ state }: PullView) {
+  return state === 'open' || state === 'draft'
+}
+
+function needsOwner({ state, status, work }: PullView) {
+  return state === 'open' && (status?.verdict === 'blocked' || !!work?.approved ||
+    (status?.verdict === 'clean' && work?.who === 'after_yes' && work.into_default && work.counts && !work.waiting))
+}
+
 /** Pull requests linked to this issue, at the bottom of the right sidebar. */
-function PullCards({ pulls }: { pulls: readonly PullView[] }) {
+function PullCards({ pulls, git }: { pulls: readonly PullView[]; git: IssuePageProps['git'] }) {
+  const list = useNextLine()
   if (pulls.length === 0) return null
   return (
-    <ul className="issue-pulls" aria-label="Pull requests">
-      {pulls.map((pull) => (
-        <li key={`${pull.repo}#${String(pull.number)}`}>
-          <Leads href={pull.url} className="issue-pull-card">
-            <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
-            <span className="issue-pull-label">
-              <strong>Pull request {pull.number}</strong>
-              {pull.from_outside && <FromOutside />}
-            </span>
-            <span className="issue-pull-state">{pullStateNames[pull.state]}</span>
-          </Leads>
-        </li>
-      ))}
-    </ul>
+    <LongList label="Pull requests" rows={pulls} keep={needsOwner} active={inProgress}>
+      {(shown) => (
+        <ul ref={list} className="issue-pulls" aria-label="Pull requests">
+          {shown.map((pull) => (
+            <li key={pull.url} data-key={pull.url}>
+              <Leads href={pull.url} className="issue-pull-card">
+                <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
+                <span className="issue-pull-label">
+                  <strong>Pull request {pull.number}</strong>
+                  <Words>{pull.repo}</Words>
+                  {pull.from_outside && <FromOutside />}
+                </span>
+                <span className="issue-pull-state">{pullStateNames[pull.state]}</span>
+              </Leads>
+              {git?.unlink(pull)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </LongList>
   )
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useDrafts, useIssue, useLast, usePref, useSameIssue, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
@@ -67,7 +68,7 @@ function WithoutFolder({ id, drop, problem }: Pick<WorkProps, 'id' | 'drop'> & {
   return <>
     {problem
       ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-      : <><div className="pane-lost">{notes.lost}</div>{notes.loose}<NoFolder issue={id} /></>}
+      : <><div className="pane-lost">{notes.lost}</div>{notes.loose}{notes.missing && <p role="status"><Words>{notes.missing}</Words></p>}<NoFolder issue={id} /></>}
     {book.problem && <p role="alert">{book.problem}</p>}
     <DraftPicker drafts={drafts} label="Copy draft" choose={(item) => {
       choose(item.interrupted ? item.key : undefined)
@@ -109,6 +110,9 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
   })
   const { issue } = useIssue(id)
   const { look, problem } = useLooks(id, folder.n, against)
+  const merged = writing?.folder === folder.n && look?.head
+    ? issue?.pulls.find((pull) => pull.state === 'merged' && !pull.from_outside && pull.branch === look.branch && pull.work?.commit === look.head)
+    : undefined
   const [path, open] = useKept<string | undefined>(`code-file-${folder.n}`, undefined)
   const [follows, follow] = useKept('code-follows', false)
   const [side, setSide] = usePref<Side>('code.side', 'one', (it) => it === 'one' || it === 'two')
@@ -155,7 +159,7 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
       }}
       onFolder={(n) => { write(undefined); rest.onFolder(n) }}
       onFollow={(on) => { write(undefined); follow(on) }}
-      editor={writing && <Editor key={writing.key} {...{ id, writing, book, discard, look }} close={() => { write(undefined) }} saveRef={save} />}
+      editor={writing && <Editor key={writing.key} {...{ id, writing, book, discard, look }} merged={merged?.number} close={() => { write(undefined) }} saveRef={save} />}
       openIn={<>
         <Button size="snug" icon="search" keys="⌘P" onPress={() => { find(true) }}>Find files</Button>
         {finding && <Find key={folder.n} id={id} folder={folder.n} onClose={() => { find(false) }} open={begin} />}

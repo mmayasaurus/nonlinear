@@ -1,10 +1,9 @@
 //! A page name is resolved only among the pages this caller can see.
 
 use nonlinear_wire::{
-    AnswerSuggestions, Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageSuggestions,
-    PageVersion, PageView, Show, SuggestionAnswer, SuggestionEnd, SuggestionStays,
-    SuggestionsAnswered, SuggestionsOf, WritePage, Wrote, by_an_agent, issues_blocks, name_key,
-    quoted, quoted_by, quoted_from,
+    AnswerSuggestions, Attached, IssuesBlock, NewPage, Op, PageLine, PageSuggestions, PageVersion,
+    PageView, Show, SuggestionAnswer, SuggestionEnd, SuggestionStays, SuggestionsAnswered,
+    SuggestionsOf, WritePage, Wrote, by_an_agent, issues_blocks, quoted, quoted_by, quoted_from,
 };
 
 use crate::args::{Command, PageCommand, PageText, Suggest};
@@ -207,20 +206,7 @@ impl Ready {
                 words: String::new(),
             },
         )?;
-        let key = name_key(title);
-        let mut matching = lines.iter().filter(|p| name_key(&p.name) == key);
-        let non = &self.show.non;
-        let page = matching.next().ok_or_else(|| {
-            Failed::new(format!(
-                "Page not found. Run {non} pages and use the page number."
-            ))
-        })?;
-        if matching.next().is_some() {
-            return Err(Failed::new(format!(
-                "Several pages have that title. Run {non} pages and use the page number."
-            )));
-        }
-        Ok(page.id)
+        PageLine::named(title, lines.iter(), &self.show.non).map_err(Failed::new)
     }
 
     pub(crate) fn pages(&mut self, cmd: &Command) -> Result<Done, Failed> {
@@ -479,20 +465,7 @@ impl Ready {
                         if let Some(owner) = &p.line.owner {
                             lines.push(format!("Maintained by {}.", show.who(owner)));
                         }
-                        lines.push(match p.line.checked {
-                            Checked::No => "Not checked yet.".into(),
-                            Checked::Until(None) => "Checked.".into(),
-                            Checked::Until(Some(day)) => format!("Checked until {day}."),
-                            Checked::Due(day) => format!("Due for review since {day}."),
-                            Checked::ChangedSince { by } => {
-                                format!("Changed since the last check by {}.", show.who(&by))
-                            }
-                            Checked::Wrong { words, by, .. } => format!(
-                                "Needs review, reported by {}.\n{}",
-                                show.who(&by),
-                                quoted_by(&words, false, show.another(&by)),
-                            ),
-                        });
+                        lines.push(show.checked(&p.line.checked));
                     }
                     if p.suggestions > 0 && version.is_none() {
                         lines.push(format!(

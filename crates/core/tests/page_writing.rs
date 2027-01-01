@@ -882,12 +882,22 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
     let b = Bench::quick();
     let agent = b.agent("agent-a", "one");
     let s = &b.store;
+    let project = s
+        .add_project(&owner_ctx(), common::edits::new_project("Manual"))
+        .unwrap();
+    s.set_bell(
+        &owner_ctx(),
+        &nonlinear_wire::BellTarget::Project(project),
+        nonlinear_wire::Bell::Everything,
+    )
+    .unwrap();
     let base = "Beginning.\n\nHere are the words.\n";
     let page = s
         .new_page(
             &owner_ctx(),
             &NewPage {
                 name: "Instructions".into(),
+                project: Some(project),
                 text: base.into(),
                 ..Default::default()
             },
@@ -914,6 +924,30 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
         )
         .unwrap();
     let actor = agent.ctx().actor;
+    let find = |words| {
+        s.find(&agent.ctx(), words, 0, nonlinear_wire::How::Words, false)
+            .unwrap()
+            .hits
+    };
+    assert_eq!(find("clear")[0].at.id, id);
+    assert_eq!(find("Beginning")[0].at.id, page);
+    assert_eq!(
+        s.pages(&agent.ctx(), None, "Instructions").unwrap()[0].id,
+        page
+    );
+    // A search result is not the full version a shift needs before writing.
+    assert!(matches!(
+        s.write_page(
+            &agent.ctx(),
+            &WritePage {
+                page,
+                text: base.into(),
+                ..Default::default()
+            }
+        )
+        .unwrap(),
+        Wrote::WhichStart
+    ));
     assert_eq!(s.canvas_news(actor, None, None).unwrap().page, Some(page));
     let text = format!("Added above.\n\n{base}");
     s.write_page(
@@ -946,9 +980,14 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
     let sent = messages();
     assert_eq!(sent.numbers.unread, 1);
     let line = &sent.lines[0];
+    assert_eq!(line.reason.as_deref(), Some("In Manual"));
     let link = line.page_note.as_ref().unwrap();
     assert_eq!((link.id, link.note), (page, id));
     assert_eq!(line.text.as_deref(), Some("Yes."));
+    let reply = &find("Yes")[0];
+    assert_eq!(reply.hit.kind, "page_note");
+    assert!(reply.hit.outside);
+    assert_eq!(reply.hit.id, page.to_string());
     assert!(line.outside);
     for (kind, what) in [
         (nonlinear_core::TrashKind::Page, page),
@@ -971,6 +1010,8 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
     )
     .unwrap();
     assert!(s.notes(actor, NotesOf::Page(page)).is_err());
+    assert!(find("clear").is_empty());
+    assert!(find("Yes").is_empty());
     let part = NotesOf::PagePart {
         page,
         before: Some(id),

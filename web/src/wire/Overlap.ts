@@ -5,6 +5,10 @@
  */
 export type Overlap = { issue: string, files: Array<string>, 
 /**
+ * The overlap includes a path reported by GitHub.
+ */
+real: boolean, 
+/**
  * Somebody outside wrote one of the two issues, so the files may be their words.
  */
 outside: boolean, };

@@ -62,7 +62,7 @@ test.describe('adding a folder', () => {
   test('agents start with no access and files stay read-only', async ({ page }) => {
     await open(page, { add: '' })
     await expect(answer(page, 'No')).toBeChecked()
-    await expect(answer(page, 'Only look')).toBeChecked()
+    await expect(answer(page, 'Read only')).toBeChecked()
     await expect(answer(page, 'Read and write')).not.toBeChecked()
     await expect(answer(page, 'Agents can read and write')).toBeDisabled()
     await meanwhile(page, 'holds')
@@ -78,7 +78,7 @@ test.describe('adding a folder', () => {
     await answer(page, 'Read and write').press('Space')
     await answer(page, 'Agents can read and write').press('Space')
     await expect(answer(page, 'Agents can read and write')).toBeChecked()
-    await answer(page, 'Only look').press('Space')
+    await answer(page, 'Read only').press('Space')
     await expect(answer(page, 'Agents can read Agents')).toBeChecked()
     await expect(page.getByRole('switch', { name: 'Include files that may contain passwords' })).toHaveCount(0)
     await button(page, 'Add this folder').click()
@@ -308,7 +308,7 @@ test.describe('looking through a folder', () => {
   test('where Nonlinear only looks, nothing can be written, and it says what to do', async ({ page }) => {
     await open(page, { open: IDEAS, look: '' })
     await enter(page, 'New note')
-    await expect(page.getByRole('tooltip')).toHaveText('Allow Nonlinear to write to this folder in its settings first')
+    await expect(page.getByRole('tooltip')).toHaveText('Choose Read and write in Folder settings first.')
     await enter(page, 'Ideas for the phone')
     await expect(page.getByRole('textbox', { name: 'Page name' })).toHaveCount(0)
     await expect(page.locator('.docs-page-facts')).toContainText('Read only')
@@ -1190,7 +1190,7 @@ test.describe('a table', () => {
 
   for (const [when, goes, why, comes] of [
     ['while Nonlinear doesn’t answer', 'away', 'Unavailable while Nonlinear isn’t responding', 'back'],
-    ['when Nonlinear may only look', 'only-look', 'Allow Nonlinear to write to this folder in its settings first', 'may-write'],
+    ['when Nonlinear may only look', 'only-look', 'Choose Read and write in Folder settings first.', 'may-write'],
   ] as const) {
     test(`an open cell turns read-only ${when}, keeps what was typed, and can be copied`, async ({ page }) => {
       await open(page, { open: COSTS })

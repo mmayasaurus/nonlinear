@@ -46,6 +46,7 @@ struct Says {
     runs: RunsWhere,
     settings: Vec<&'static str>,
     loaded: Vec<EngineModel>,
+    lists: usize,
     is_loaded: Option<bool>,
     /// How long it is silent before it says where it is.
     silent: Duration,
@@ -75,6 +76,7 @@ impl Engine for Another {
         }
     }
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
+        self.change(|says| says.lists += 1);
         Ok(self.now().loaded)
     }
     fn is_loaded(&self, _: &MacModel) -> Option<bool> {
@@ -135,6 +137,7 @@ fn bench() -> Bench {
         runs: RunsWhere::ThisMac,
         settings: Vec::new(),
         loaded: Vec::new(),
+        lists: 0,
         is_loaded: None,
         silent: Duration::ZERO,
     })));
@@ -698,7 +701,8 @@ fn where_it_runs_changes_what_is_said_and_never_what_it_may_do() {
         );
         // Another computer's memory is its own business.
         let is_here = matches!(runs, RunsWhere::ThisMac | RunsWhere::MaybeElsewhere);
-        let held = json!([{ "held": { "engine": "Tern", "name": "big", "size": null } }]);
+        let held =
+            json!(["unknown_size", { "held": { "engine": "Tern", "name": "big", "size": null } }]);
         let expected = if is_here { held } else { json!([]) };
         let before = json!({ "mac_before": { "model": 1 } });
         assert_eq!(b.ask(before), expected);
@@ -895,6 +899,60 @@ fn a_silent_engine_holds_up_no_stop() {
     assert!(since.elapsed() < Duration::from_secs(60));
 }
 
+fn pin(b: &Bench) {
+    b.s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE mac_engines SET listens='first' WHERE id=2", [])?;
+            tx.event("mac_engine.change", None, Value::Null, json!({}))
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_program_that_does_not_report_loading_needs_no_second_start() {
+    let b = bench();
+    pin(&b);
+    b.another.change(|says| {
+        says.is_loaded = Some(false);
+        says.loaded = vec![EngineModel {
+            name: "their/model".into(),
+            ..EngineModel::default()
+        }];
+    });
+    let chat = b.chat();
+    b.ask(json!({"mac_start":{"model":1}}));
+    assert_eq!(b.hears(chat, "First"), whole());
+    b.say(chat, "Second");
+    until("the next answer", || {
+        let state = b.ask(json!({"open":{"chat":chat,"before":null}}));
+        assert_ne!(state["chat"]["state"]["waits"]["start"]["model"], 1);
+        b.played.asked().len() == 2 && b.last(chat) == whole()
+    });
+}
+
+#[test]
+fn chat_updates_share_a_recent_list_but_a_start_checks_again() {
+    let b = bench();
+    b.another.change(|says| {
+        says.loaded = vec![EngineModel {
+            name: "their/model".into(),
+            size: Some(100),
+            ..EngineModel::default()
+        }]
+    });
+    pin(&b);
+    assert_eq!(b.model(1)["size"], 100);
+    b.ask(json!("mac_engines"));
+    assert_eq!(b.model(1)["size"], 100);
+    assert_eq!(b.another.now().lists, 1);
+    b.ask(json!({"mac_before":{"model":1}}));
+    assert_eq!(b.another.now().lists, 2);
+    b.ask(json!("mac_refresh"));
+    b.model(1);
+    assert_eq!(b.another.now().lists, 3);
+}
+
 #[test]
 fn a_message_that_would_load_a_model_there_is_held_up_like_a_start() {
     let b = bench();
@@ -1009,7 +1067,7 @@ impl Engine for Second {
         None
     }
     fn size(&self, _: &MacModel) -> Option<u64> {
-        None
+        Some(1)
     }
     fn ours(&self) -> Option<&dyn Started> {
         Some(self)
@@ -1073,7 +1131,8 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     let played = as_splash(home.path());
     let file = home.path().join("model.gguf");
     fs::write(&file, "x").unwrap();
-    let program = home.path().join(".local/bin/splash");
+    let program = home.path().join(".local/bin/llama-server");
+    std::os::unix::fs::symlink("splash", &program).unwrap();
     let (places, second) = (Places::under(home.path()), Second(program.clone()));
     let s = Open::with(|settings| {
         // Splash is there beside it.
@@ -1105,6 +1164,8 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     pick("engine", &program);
     let at = |nth: usize| s.store.mac_engines().unwrap()[nth].address.clone();
     assert_eq!((at(0), at(1)), (None, program.to_str().map(str::to_owned)));
+    // This shell stand-in needs to run the test executable and write its log.
+    ask(json!({"mac_change":{"model":model,"change":{"start":{"outside":true}}}}));
     // It starts with its own line, and answers.
     let all = ask(json!("models"));
     let place = json!({ "mac": { "model": model } });
@@ -1114,7 +1175,161 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
     ask(json!({ "say": { "chat": chat, "words": "Hello?", "files": [] } }));
     until("the answer", || {
         let said = s.store.chat(chat, None).unwrap().said;
-        said.last().unwrap().state == SaidState::Whole
+        let state = &said.last().unwrap().state;
+        assert!(!matches!(state, SaidState::Failed(_)), "{state:?}");
+        state == &SaidState::Whole
     });
     assert_eq!(played.args()[..2], ["--second", file.to_str().unwrap()]);
+}
+
+#[test]
+fn finding_uses_the_served_name_of_a_splash_folder() {
+    let b = bench();
+    let name = "local/embeddinggemma-2-small";
+    let folder = b.home.path().join("embeddinggemma-2 small");
+    fs::create_dir(&folder).unwrap();
+    let id =
+        b.s.store
+            .mac_model_add(
+                &owner_ctx(),
+                &NewMacModel {
+                    engine: 1,
+                    name: "Embedding".into(),
+                    model: ModelAt::Folder(folder),
+                    helper: None,
+                    start: Tuning::default(),
+                    opens: Vec::new(),
+                },
+            )
+            .unwrap();
+    b.ask(json!({"mac_start":{"model":id}}));
+    common::open::until_it_answers("the model to start", || {
+        let state = &b.model(id)["state"];
+        assert!(state.get("failed").is_none(), "{state}");
+        state == "running" || state.get("running").is_some()
+    });
+    let page =
+        b.s.store
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: "Returns".into(),
+                    text: "Give the money back.".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    let set = |key: &str, value: Value| {
+        b.s.asks(&json!({"set_pref":{"key":format!("finding.{key}"),"value":value}}))
+            .ok()
+    };
+    let search = |how: &str| {
+        b.s.window(&json!({"find":{
+            "words":"refund", "how":how, "limit":10, "expand":false
+        }}))
+        .ok()
+    };
+    set("engine", json!(id));
+    set("when", json!("manual"));
+    set("wait_ms", json!(5000));
+    assert_eq!(search("best")["hits"], json!([]));
+    assert!(b.played.asked().is_empty());
+    let response = json!({"model":name, "data":[{"index":0,"embedding":vec![0.5;768]}]});
+    b.played.set("answer", &format!("200\n{response}"));
+    set("meaning", json!(true));
+    b.s.asks(&json!({"change_finding":"read_new"})).ok();
+    common::open::until_it_answers("the page to be read", || {
+        let state = b.s.asks(&json!("finding")).ok();
+        assert!(state["trouble"].is_null(), "{}", state["trouble"]);
+        state["progress"]["done"] == 1
+    });
+    let asked = b.played.asked();
+    assert_eq!(asked[0]["body"]["model"], name);
+    assert_eq!(
+        asked[0]["body"]["input"],
+        json!(["task: search result | query: test"])
+    );
+    assert!(
+        asked[1]["body"]["input"][0]
+            .as_str()
+            .unwrap()
+            .contains("Give the money back.")
+    );
+    assert_eq!(search("words")["hits"], json!([]));
+    assert_eq!(asked, b.played.asked());
+    let found = search("best");
+    assert_eq!(found["hits"][0]["at"]["id"], page, "{found}");
+    assert_eq!(found["hits"][0]["why"], "meaning");
+    set("meaning", json!(false));
+    assert_eq!(search("best")["hits"], json!([]));
+    assert_eq!(b.played.asked().len(), asked.len() + 1);
+}
+
+#[test]
+fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
+    let b = bench();
+    let id = b.add("local/embeddinggemma-2", 2);
+    let mut body = (0..40)
+        .map(|n| format!("## Box {n}\n\nPut the cover on.\n\n"))
+        .collect::<String>();
+    body.push_str(&format!(
+        "## Dense\n\n{}\n\n## Later\n\nStill readable.\n",
+        "unreadable".repeat(500)
+    ));
+    b.s.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Covers".into(),
+                text: body,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    b.played.set("timed", "");
+    for (key, value) in [
+        ("engine", json!(id)),
+        ("when", json!("manual")),
+        ("wait_ms", json!(5000)),
+        ("meaning", json!(true)),
+    ] {
+        b.s.asks(&json!({"set_pref":{"key":format!("finding.{key}"),"value":value}}))
+            .ok();
+    }
+    b.s.asks(&json!({"change_finding":"read_new"})).ok();
+    common::open::until_it_answers("a batch to begin", || {
+        let state = b.s.asks(&json!("finding")).ok();
+        assert!(state["trouble"].is_null(), "{}", state["trouble"]);
+        b.played.asked().len() >= 2
+    });
+    let search = |how: &str| {
+        b.s.window(&json!({"find":{"words":"lid","how":how,"limit":1,"expand":false}}))
+            .ok()
+    };
+    assert_eq!(search("words")["hits"], json!([]));
+    b.played.set("release-batch", "");
+    let began = Instant::now();
+    let found = search("best");
+    let elapsed = began.elapsed();
+    assert_eq!(found["hits"][0]["why"], "meaning", "{found}");
+    common::open::until_it_answers("the reader to finish", || {
+        let state = b.s.asks(&json!("finding")).ok();
+        assert!(state["trouble"].is_null(), "{state}");
+        state["progress"]["remaining"] == 0 && state["progress"]["failed"] == 1
+    });
+    let calls = b.played.asked();
+    let query = calls
+        .iter()
+        .position(|r| r["body"]["input"][0] == "task: search result | query: lid")
+        .unwrap();
+    let size = calls[query + 1]["body"]["input"].as_array().unwrap().len();
+    println!("Search during an 80 ms batch: {elapsed:?}. Next batch: {size} inputs.");
+    assert!(size <= 4);
+    let inputs = calls
+        .iter()
+        .flat_map(|call| call["body"]["input"].as_array().unwrap())
+        .map(|text| text.as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(inputs.iter().all(|text| text.len() <= 2000));
+    assert!(inputs.iter().any(|text| text.contains("Still readable.")));
 }

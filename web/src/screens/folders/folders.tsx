@@ -122,7 +122,7 @@ export function Folders(props: FoldersProps | ReadProps) {
   useLayoutEffect(() => {
     now.current = open
   })
-  const textOff = off ?? (folder.away ? `Reconnect “${folder.away.disk}” first` : folder.write ? undefined : 'Allow Nonlinear to write to this folder in its settings first')
+  const textOff = off ?? (folder.away ? `Reconnect “${folder.away.disk}” first` : folder.write ? undefined : 'Choose Read and write in Folder settings first.')
   const isFolder = open === '' || entry?.kind === 'folder'
   /** The folder that somebody unfolded last. What is wrong with one that is open stands at the right. */
   const [unfolded, setUnfolded] = useState<string | null>(null)

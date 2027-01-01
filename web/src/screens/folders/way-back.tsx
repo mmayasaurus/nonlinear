@@ -63,7 +63,7 @@ export function WayBack({ changes, onPutBack, onLookAt, single, total = changes?
     <Scroller label={CHANGED} className="folder-scroll">
       <div ref={all} className="folder-column" data-narrow>
         <h2>{CHANGED}</h2>
-        <p className="way-back-intro">{total === 1 ? '1 change' : `${String(total)} changes`}. Nonlinear saved a copy before each change.</p>
+        <p className="way-back-intro">{total === 1 ? '1 change' : `${String(total)} changes`}. Nonlinear keeps the previous text when you change an existing file.</p>
         {load ? (
           <>
             <Days changes={changes} {...{ ticked, setTicked, isSending, onLookAt, single }} />
@@ -91,13 +91,13 @@ export function WayBack({ changes, onPutBack, onLookAt, single, total = changes?
                 throw why
               }), () => {
                 setTicked(new Set())
-                toast({ text: removes ? 'File moved to Trash' : its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this restore from the list.', icon: 'undo' })
+                toast({ text: removes ? 'File moved to Trash' : its.length === 1 ? '1 file restored' : `${String(its.length)} files restored`, note: 'You can undo this change from the list.', icon: 'undo' })
               })
             }}
           >
             {removes ? 'Move to Trash' : count === 0 ? 'Restore selected' : count === 1 ? 'Restore 1 file' : `Restore ${String(count)} files`}
           </Button>
-          <span>{removes ? 'Undoing creation moves this file to the Mac’s Trash.' : 'Restores appear here too, so you can undo them.'}</span>
+          <span>{removes ? 'This file was created by Nonlinear. Undoing that change moves it to your Mac’s Trash.' : 'Restores appear here too, so you can undo them.'}</span>
         </div>
         {problem !== undefined && <Refused what={unsure ? 'Check the file before trying again.' : 'No version was restored.'}>{problem}</Refused>}
       </div>

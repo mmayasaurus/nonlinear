@@ -40,7 +40,7 @@ export interface CommandMenuProps {
   onSearch: (typed: string) => void
   /** The issues that were found, and for which words. Those for other words are shown only
       as far as they fit what is typed now. */
-  found: { words: string; issues: readonly IssueRow[]; pages?: readonly Command[] | undefined; settings?: readonly Command[] }
+  found: { words: string; issues: readonly IssueRow[]; total?: number | undefined; matches?: readonly Command[] | undefined; settings?: readonly Command[]; byWordsOnly?: string | null | undefined }
   crew: readonly CrewView[]
   onOpenIssue: (id: string) => void
   /** Without one of these two the menu doesn't offer that. */
@@ -161,6 +161,10 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
       : [
           ...(onSearchEverything ? [{
             id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search' as const,
+            note: found.words.trim() === words ? [
+              found.total !== undefined && `See all ${String(found.total)} results.`,
+              found.byWordsOnly && `By words only. ${found.byWordsOnly}`,
+            ].filter(Boolean).join(' ') || undefined : undefined,
             onDo: () => {
               onSearchEverything(words)
             },
@@ -176,7 +180,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
     words === '' || !onGuide
       ? []
       : fromTheGuide(findArticles(articles, words, { inBody: false }).map((hit) => ({ ...hit, summary: wordsOf(hit.article).first })), onGuide)
-  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more, guide, found.pages, found.words.trim() === words ? found.settings : undefined)
+  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more, guide, words && found.words.trim() === words ? found.matches : undefined, found.settings)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
   const marks = useVirtualLines(typed, sections.flatMap(({ lines }) => lines.map(({ id }) => id)), found.words.trim() === words)
   // Until somebody goes somewhere, the first line is the one that Enter does, also when the
@@ -257,7 +261,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
     >
       <MenuLines
         label="Commands"
-        search="Find an issue or a command"
+        search="Search the workspace, settings or commands"
         searchNote={<Keys press={['Esc']} />}
         filter={false}
         onSearch={(now) => {
@@ -352,9 +356,9 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                     note={one.note}
                     right={
                       one.id === 'search-everything'
-                        ? 'Comments, files, shared brain'
+                        ? 'All results'
                         : one.right !== undefined
-                          ? <span className="command-guide-right"><Words>{one.right}</Words></span>
+                          ? <><span className="command-guide-right"><Words>{one.right}</Words></span>{one.row && <About issue={one.row} crew={crew} today={today} />}</>
                           : one.caps && <Keys press={one.caps} />
                     }
                     onAction={choose(id)}

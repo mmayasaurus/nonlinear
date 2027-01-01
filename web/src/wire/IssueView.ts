@@ -36,7 +36,20 @@ stuck: string | null, stuck_at: number | null,
 /**
  * Who said why.
  */
-stuck_by: string | null, priority: number, estimate: number | null, starts_on: string | null, cycle?: number, 
+stuck_by: string | null, priority: number, 
+/**
+ * It is there too while its team hides estimates.
+ */
+estimate: number | null, 
+/**
+ * The estimate as the team writes it, such as `L`. None while the team hides estimates.
+ */
+size?: string, 
+/**
+ * While a vote on the estimate runs: how many of those asked have voted, and how many they
+ * are. `Op::Votes` has the rest.
+ */
+voted?: [number, number], starts_on: string | null, cycle?: number, 
 /**
  * The number on the team's calendar.
  */

@@ -92,6 +92,7 @@ fn serve(agent: Option<&str>) -> Result<(), String> {
     let output = for_a_protocol()
         .map_err(|error| format!("Standard output can't be used. Details: {error}"))?;
     let runtime = Builder::new_current_thread()
+        .thread_stack_size(crate::args::STACK)
         .enable_all()
         .build()
         .map_err(|error| format!("It can't be started. Details: {error}"))?;
@@ -250,13 +251,18 @@ impl ServerHandler for Tools {
             work(&all, agent, &asked.name, given, said, until)
         });
         let Came {
-            text, code, told, ..
+            text,
+            picture,
+            code,
+            told,
+            ..
         } = came.await;
         if let Some(told) = told {
             let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
             untold.insert(context.id, told);
         }
-        let content = vec![ContentBlock::text(as_text(&text))];
+        let mut content = vec![ContentBlock::text(as_text(&text))];
+        content.extend(picture.map(|(kind, data)| ContentBlock::image(data, kind)));
         Ok(match code {
             WORKED => CallToolResult::success(content),
             _ => CallToolResult::error(content),
@@ -268,6 +274,7 @@ impl ServerHandler for Tools {
 /// What came of a tool.
 struct Came {
     text: String,
+    picture: Option<(String, String)>,
     code: u8,
     told: Option<Told>,
     retired: bool,
@@ -279,6 +286,7 @@ impl From<Failed> for Came {
             text: failed.text(),
             code: failed.code(),
             retired: failed.is_retired(),
+            picture: None,
             told: None,
         }
     }
@@ -426,9 +434,11 @@ fn asked(
     if let Some(notice) = notice.as_ref().filter(|notice| !notice.line.is_empty()) {
         text.push_str(&format!("\n\n{}", notice.line));
     }
+    let picture = ready.picture.take();
     let told = notice.map(|notice| Told { ready, notice });
     Ok(Came {
         text,
+        picture,
         code,
         told,
         retired,

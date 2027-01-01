@@ -2156,6 +2156,7 @@ fn what_an_agent_reads_from_a_copy_is_marked() {
             prefix: "OTH".into(),
             name: "Outside team".into(),
             highest: 1,
+            estimates: None,
         }],
         statuses: vec![StatusIn {
             theirs: "s".into(),

@@ -1,3 +1,4 @@
+import type { FindPlace } from '../../wire/FindPlace.ts'
 import type { Checked } from '../../wire/Checked.ts'
 import type { PageHow } from '../../wire/PageHow.ts'
 import type { PageLine } from '../../wire/PageLine.ts'
@@ -89,6 +90,8 @@ export interface NeedsWork {
 
 /** A page with its text. */
 export interface PageView extends PageLine {
+  /** Null when a search led here but the page has changed. */
+  found?: FindPlace | null
   /** The agents that may decide on suggestions here. */
   deciders?: readonly string[]
   text: string

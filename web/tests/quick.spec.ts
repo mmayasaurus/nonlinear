@@ -387,7 +387,7 @@ test('"Try again" for the keys is sent once, and the focus is where they are pre
   await expect(async () => {
     await page.clock.runFor(15_100)
     await expect(box).toContainText('Shortcut not detected', { timeout: 500 })
-  }).toPass()
+  }).toPass({ timeout: 15_000 })
   await button(page, 'Try again').focus()
   await page.keyboard.press('Enter')
   // The Mac hasn’t answered yet. What it said the last time isn’t the answer to this one.
