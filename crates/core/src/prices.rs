@@ -1,15 +1,12 @@
 //! What tokens cost whoever pays for each of them, and what a price goes by.
 //!
-//! The prices are those of Anthropic's own page, as it was on 2026-12-30:
-//! platform.claude.com/docs/en/about-claude/pricing. They stand here and nowhere else. Whoever
-//! changes one reads that page, changes them all, and changes that day.
-//!
-//! A number that can't be told isn't guessed: a model that isn't in the list has no price, and
-//! neither has an answer that doesn't say what its price goes by. Of Codex's
-//! models only the words are kept that a price would go by, and no price stands here yet.
-//! Searches on the web cost a little beside the tokens, and that isn't in here.
+//! A session file keeps what a price depends on. Look up the price for that day,
+//! using the first list for earlier days. Searches and other tools are separate.
 
-use crate::Used;
+use crate::{CoreError, Store, Used};
+use nonlinear_wire::ModelPrice;
+use rusqlite::{Connection, params};
+use std::collections::{HashMap, HashSet};
 
 /// The words of a rate. The first two are Claude Code's own, in `usage.speed` of each answer.
 /// Its documentation calls the form of its files its own affair. That the word stands there is
@@ -27,18 +24,21 @@ const KEPT_UNSAID: &str = "kept-unsaid";
 /// The whole question was longer than this. These are the marks at which a price changes on the
 /// pages of those who make models, as they were on 2026-12-30. A mark that isn't here can't be
 /// asked for later, so there are more than today's prices need:
+/// - 32,000: the first long prompt rates in the public OpenRouter list.
 /// - 100,000: Haiku 5.5. No other model of Anthropic's has a mark any more. Early in 2026 some of
 ///   them had one at 200,000.
 /// - 128,000 and 256,000: models of Alibaba (alibabacloud.com/help/en/model-studio/model-pricing).
 /// - 200,000: Gemini 3.1 Pro (aistudio.google.com/docs/pricing) and Grok 4
 ///   (docs.grok.com/docs/models).
 /// - 272,000: OpenAI (developers.openai.com/api/docs/pricing).
-const OVER: [(i64, &str); 5] = [
+const OVER: [(i64, &str); 7] = [
     (272_000, "over-272k"),
     (256_000, "over-256k"),
     (200_000, "over-200k"),
+    (199_999, "at-200k"),
     (128_000, "over-128k"),
     (100_000, "over-100k"),
+    (32_000, "over-32k"),
 ];
 /// The answer came from several questions, and they weren't all on the same side of each mark, or
 /// not all of them can be read.
@@ -83,7 +83,42 @@ pub fn rate_of(said: Priced, used: &Used) -> String {
 
 /// How long a question was. A price with a mark goes by all of it, also by what was kept.
 fn asked(used: &Used) -> i64 {
-    used.input + used.cache_read + used.cache_write
+    used.input
+        .saturating_add(used.cache_read)
+        .saturating_add(used.cache_write)
+}
+
+pub(crate) fn new_marks(rate: &str, used: &Used) -> String {
+    match (Words::of(rate).over, asked(used)) {
+        (Some("over-128k"), 200_000) => rate.replace("over-128k", "at-200k"),
+        (None, 32_001..=100_000) => format!("{rate} over-32k").trim_start().to_owned(),
+        _ => rate.to_owned(),
+    }
+}
+
+/// What can still be inferred once only the sum of the questions remains.
+pub(crate) fn archived_rate(model: &str, rate: &str, used: &Used) -> Option<String> {
+    let (boundary, flag) = match (Words::of(rate).over, asked(used)) {
+        (None, 32_001..) => (32_001, "old-32k"),
+        // Two questions over 128,000 can't total 200,000. For a larger total
+        // to include one of exactly 200,000, the rest must fit one question
+        // (128,001 to 200,000) or at least two (256,002 or more).
+        (Some("over-128k"), 200_000) => return Some(new_marks(rate, used)),
+        (Some("over-128k"), 328_001..=400_000 | 456_002..) => (200_000, "old-200k"),
+        _ => return None,
+    };
+    let flag = if has_own_price(model) {
+        LISTS
+            .iter()
+            .flat_map(|list| list.rates)
+            .any(|p| p.model == model && p.from == boundary)
+            .then_some(OVER_SOME)?
+    } else {
+        // The first public list arrives after the upgrade. Keep the old range
+        // for lists that don't change price at this particular boundary.
+        flag
+    };
+    Some(format!("{rate} {flag}").trim_start().to_owned())
 }
 
 fn mark(asked: i64) -> Option<&'static str> {
@@ -117,6 +152,7 @@ struct Words<'a> {
     tier: Option<&'a str>,
     geo: Option<&'a str>,
     kept_unsaid: bool,
+    peak: Option<&'a str>,
     over: Option<&'a str>,
 }
 
@@ -126,9 +162,11 @@ impl<'a> Words<'a> {
         for word in rate.split(' ').filter(|word| !word.is_empty()) {
             match word {
                 KEPT_UNSAID => words.kept_unsaid = true,
+                "off-peak" | "tier-off-peak" => words.peak = Some("off-peak"),
+                "peak" => words.peak = Some("peak"),
                 _ if word.starts_with("tier-") => words.tier = Some(word),
                 _ if word.starts_with("geo-") => words.geo = Some(word),
-                _ if word.starts_with("over-") => words.over = Some(word),
+                _ if word.starts_with("over-") || word == "at-200k" => words.over = Some(word),
                 _ => words.speed = Some(word),
             }
         }
@@ -166,6 +204,7 @@ pub(crate) fn joined(first: (&str, &Used), second: (&str, &Used), used: &Used) -
         one.speed.or(other.speed),
         one.tier.or(other.tier),
         one.geo.or(other.geo),
+        one.peak.or(other.peak),
         (used.cache_write > 0 && !says_how_long).then_some(KEPT_UNSAID),
         over.unwrap_or_else(|| mark(asked(used))),
     ];
@@ -216,8 +255,6 @@ const fn price(input: i64, write: i64, write_long: i64, read: i64, output: i64) 
 enum Fast {
     /// Everything costs twice as much then.
     Double,
-    /// It could until this day, and that price isn't on the page any more. The days are from
-    /// platform.claude.com/docs/en/release-notes/overview.
     Until(&'static str),
     No,
 }
@@ -279,12 +316,15 @@ pub fn message_cost(model: &str, used: &Used) -> Option<u64> {
         },
         used,
     );
-    cost(model, &rate, used, "").map(|n| (n as u64).div_ceil(1000))
+    let n = claude_cost(model, &rate, used, CLAUDE.since)?;
+    u128::try_from(n).ok()?.div_ceil(1000).try_into().ok()
 }
 
-/// What this would have cost, in billionths of a dollar. Nothing if that can't be told. `day` is
-/// the one that it was on.
-pub(crate) fn cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i64> {
+/// What this would have cost, in billionths of a dollar. Nothing if that can't be told.
+fn claude_cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i128> {
+    if used.cache_write_long > used.cache_write || used.all().iter().any(|n| *n < 0) {
+        return None;
+    }
     let name = without_its_day(model);
     let (_, fast, mut price) = *PRICES.iter().find(|(one, ..)| *one == name)?;
     let (mut speed, mut in_the_us) = (None, false);
@@ -294,7 +334,7 @@ pub(crate) fn cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i6
             FAST => speed = Some(true),
             BESIDE_FAST => speed = None,
             IN_THE_US => in_the_us = true,
-            // Every mark is at 100,000 or above it.
+            "over-32k" => {}
             word if OVER.iter().any(|(_, over)| *over == word) => {
                 if name == HAIKU_5_5 {
                     price = HAIKU_5_5_OVER_100K;
@@ -307,17 +347,16 @@ pub(crate) fn cost(model: &str, rate: &str, used: &Used, day: &str) -> Option<i6
     }
     let times = match (fast, speed) {
         (_, Some(false)) | (Fast::No, None) => 1,
-        (Fast::Double, Some(true)) => 2,
         (Fast::Until(last), None) if day > last => 1,
-        (Fast::Double | Fast::Until(_), None) | (Fast::No | Fast::Until(_), Some(true)) => {
-            return None;
-        }
+        (Fast::Until(_), _) => return None,
+        (Fast::Double, Some(true)) => 2,
+        (Fast::Double, None) | (Fast::No, Some(true)) => return None,
     };
-    let sum = used.input * price.input
-        + (used.cache_write - used.cache_write_long) * price.write
-        + used.cache_write_long * price.write_long
-        + used.cache_read * price.read
-        + used.output * price.output;
+    let sum = i128::from(used.input) * i128::from(price.input)
+        + i128::from(used.cache_write - used.cache_write_long) * i128::from(price.write)
+        + i128::from(used.cache_write_long) * i128::from(price.write_long)
+        + i128::from(used.cache_read) * i128::from(price.read)
+        + i128::from(used.output) * i128::from(price.output);
     let sum = sum.checked_mul(times)?;
     Some(if in_the_us { sum / 10 * 11 } else { sum })
 }
@@ -329,5 +368,397 @@ fn without_its_day(model: &str) -> &str {
     match name.rsplit_once('-') {
         Some((name, day)) if day.len() == 8 && day.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => name,
+    }
+}
+
+/// Standard rates in millionths of a dollar per million tokens, shared with key estimates.
+pub struct ApiRate {
+    pub model: &'static str,
+    pub from: u64,
+    pub rate: ModelPrice,
+    pub cached: u64,
+}
+
+const fn api(model: &'static str, from: u64, input: u64, output: u64, cached: u64) -> ApiRate {
+    ApiRate {
+        model,
+        from,
+        rate: ModelPrice { input, output },
+        cached,
+    }
+}
+
+pub const GOOGLE: &[ApiRate] = &[
+    api("gemini-4-carbon", 0, 4_000_000, 20_000_000, 200_000),
+    api("gemini-4-neon", 0, 3_000_000, 15_000_000, 150_000),
+];
+pub const XAI: &[ApiRate] = &[
+    api("grok-4.7", 0, 2_000_000, 6_000_000, 500_000),
+    api("grok-4.7", 200_000, 4_000_000, 12_000_000, 1_000_000),
+    api("grok-4.6", 0, 2_000_000, 6_000_000, 500_000),
+    api("grok-4.6", 200_000, 4_000_000, 12_000_000, 1_000_000),
+    api("grok-4.5", 0, 2_000_000, 6_000_000, 300_000),
+    api("grok-4.5", 200_000, 4_000_000, 12_000_000, 600_000),
+    api("grok-4.3", 0, 1_250_000, 2_500_000, 200_000),
+    api("grok-4.3", 200_000, 2_500_000, 5_000_000, 400_000),
+];
+pub const META: &[ApiRate] = &[
+    api("muse-spark-1.3", 0, 1_250_000, 4_250_000, 150_000),
+    api("muse-spark-1.2", 0, 1_250_000, 4_250_000, 150_000),
+    api("muse-spark-1.1", 0, 1_250_000, 4_250_000, 150_000),
+];
+pub const ZAI: &[ApiRate] = &[
+    api("glm-5.4", 0, 1_400_000, 4_400_000, 260_000),
+    api("glm-5.3", 0, 1_400_000, 4_400_000, 260_000),
+    api("glm-5.3-flash", 0, 150_000, 500_000, 30_000),
+];
+pub const DEEPSEEK: &[ApiRate] = &[
+    api("deepseek-flash", 0, 300_000, 1_200_000, 6_000),
+    api("deepseek-v4-pro", 0, 1_320_000, 3_960_000, 44_000),
+];
+pub const MOONSHOT: &[ApiRate] = &[
+    api("kimi-k3.2-flash", 0, 300_000, 1_200_000, 6_000),
+    api("kimi-k3.1-pro", 0, 2_000_000, 10_000_000, 200_000),
+    api("kimi-k3", 0, 3_000_000, 15_000_000, 300_000),
+];
+pub const OPENAI: &[ApiRate] = &[
+    api("gpt-6.3-astra", 0, 8_000_000, 40_000_000, 400_000),
+    api("gpt-6.3-astra", 272_001, 16_000_000, 60_000_000, 800_000),
+    api("gpt-6.2-sol", 0, 2_000_000, 10_000_000, 100_000),
+    api("gpt-6.2-sol", 272_001, 4_000_000, 15_000_000, 200_000),
+    api("gpt-6.1-terra", 0, 1_000_000, 5_000_000, 50_000),
+    api("gpt-6.1-terra", 272_001, 2_000_000, 7_500_000, 100_000),
+    api("gpt-6-luna", 0, 100_000, 500_000, 10_000),
+    api("gpt-6-luna", 272_001, 200_000, 750_000, 20_000),
+    api("gpt-5-mini", 0, 250_000, 2_000_000, 25_000),
+];
+
+// Checked 2026-12-31. The first Anthropic list was recorded on December 30.
+// Add another dated list for a change. Never apply a newer price to older work.
+struct List {
+    company: &'static str,
+    page: &'static str,
+    since: &'static str,
+    rates: &'static [ApiRate],
+}
+
+macro_rules! list {
+    ($company:literal, $page:literal, $since:literal, $rates:expr) => {
+        List {
+            company: $company,
+            page: concat!("\n", $page, "\n").trim_ascii(),
+            since: $since,
+            rates: $rates,
+        }
+    };
+}
+
+#[rustfmt::skip]
+const CLAUDE: List = list!("Anthropic", "https://platform.claude.com/docs/en/about-claude/pricing", "2026-12-30", &[]);
+#[rustfmt::skip]
+const LISTS: &[List] = &[
+    list!("OpenAI", "https://developers.openai.com/api/docs/pricing", "2026-12-31", OPENAI),
+    list!("Google", "https://aistudio.google.com/docs/pricing", "2026-12-31", GOOGLE),
+    list!("xAI", "https://docs.grok.com/developers/pricing", "2026-12-31", XAI),
+    list!("Moonshot", "https://platform.kimi.ai/docs/pricing/chat", "2026-12-31", MOONSHOT),
+    list!("DeepSeek", "https://api-docs.deepseek.com/quick_start/pricing/", "2026-12-31", DEEPSEEK),
+    list!("Z.ai", "https://docs.z.ai/guides/overview/pricing", "2026-12-31", ZAI),
+    list!("Meta", "https://dev.meta.ai/docs/pricing-rate-limits", "2026-12-31", META),
+    list!("OpenAI", "https://developers.openai.com/api/docs/pricing", "2026-12-31", &[
+        api("gpt-6.2-astra", 0, 8_000_000, 40_000_000, 400_000),
+        api("gpt-6.2-astra", 272_001, 16_000_000, 60_000_000, 800_000),
+        api("gpt-6-astra", 0, 10_000_000, 50_000_000, 1_000_000),
+        api("gpt-6-astra", 272_001, 20_000_000, 75_000_000, 2_000_000),
+        api("gpt-6.1-sol", 0, 2_000_000, 10_000_000, 100_000),
+        api("gpt-6.1-sol", 272_001, 4_000_000, 15_000_000, 200_000),
+        api("gpt-6-sol", 0, 2_000_000, 10_000_000, 200_000),
+        api("gpt-6-sol", 272_001, 4_000_000, 15_000_000, 400_000),
+        api("gpt-5.6-sol", 0, 5_000_000, 30_000_000, 500_000),
+        api("gpt-5.6-sol", 272_001, 10_000_000, 45_000_000, 1_000_000),
+        api("gpt-5.6-terra", 0, 2_000_000, 12_000_000, 200_000),
+        api("gpt-5.6-terra", 272_001, 4_000_000, 18_000_000, 400_000),
+        api("gpt-5.6-luna", 0, 200_000, 1_200_000, 20_000),
+        api("gpt-5.6-luna", 272_001, 400_000, 1_800_000, 40_000),
+        api("gpt-5.5", 0, 5_000_000, 30_000_000, 500_000),
+        api("gpt-5.5", 272_001, 10_000_000, 45_000_000, 1_000_000),
+        api("gpt-5.4", 0, 2_500_000, 15_000_000, 250_000),
+        api("gpt-5.4", 272_001, 5_000_000, 22_500_000, 500_000),
+        api("gpt-5.4-mini", 0, 750_000, 4_500_000, 75_000),
+        api("gpt-5.2", 0, 1_750_000, 14_000_000, 175_000),
+        api("gpt-5.1", 0, 1_250_000, 10_000_000, 125_000),
+    ]),
+];
+
+pub fn has_own_price(model: &str) -> bool {
+    message_price(model).is_some()
+        || LISTS
+            .iter()
+            .any(|list| list.rates.iter().any(|p| p.model == model))
+}
+
+pub(crate) type Source = (String, String, String, Option<String>);
+
+/// Trillionths of a dollar. Keep the fractions until the whole group is known.
+pub(crate) fn cost(
+    prices: &PublicPrices,
+    model: &str,
+    rate: &str,
+    used: &Used,
+    day: &str,
+) -> Option<(i128, Source)> {
+    let source = |list: &List| {
+        let page = if model == "gpt-5-mini" {
+            concat!(
+                "\n",
+                "https://developers.openai.com/api/docs/models/gpt-5-mini",
+                "\n"
+            )
+            .trim()
+        } else {
+            list.page
+        };
+        (list.company.into(), page.into(), list.since.into(), None)
+    };
+    if message_price(model).is_some() {
+        return claude_cost(model, rate, used, day).map(|n| (n * 1000, source(&CLAUDE)));
+    }
+    let mut length = Some(0);
+    let mut uncertain_after = None;
+    let mut off_peak = None;
+    let mut fast = false;
+    for word in rate.split_whitespace() {
+        match word {
+            STANDARD | "tier-default" | "tier-standard" => (),
+            OVER_SOME => length = None,
+            "old-32k" => uncertain_after = Some(32_000),
+            "old-200k" => uncertain_after = Some(199_999),
+            "off-peak" | "tier-off-peak" if model.starts_with("deepseek-") => off_peak = Some(true),
+            "peak" if model.starts_with("deepseek-") => off_peak = Some(false),
+            "tier-fast" | "tier-priority" if model.starts_with("gpt-") => fast = true,
+            _ => match OVER.iter().find(|(_, mark)| *mark == word) {
+                Some((n, _)) => length = Some((*n + 1) as u64),
+                None => return None,
+            },
+        }
+    }
+    let amount = |input, output, cached: Option<u64>| {
+        let read = if used.cache_read == 0 { 0 } else { cached? };
+        Some(
+            i128::from(used.input) * i128::from(input)
+                + i128::from(used.output) * i128::from(output)
+                + i128::from(used.cache_read) * i128::from(read),
+        )
+    };
+    if has_own_price(model) {
+        let first = LISTS
+            .iter()
+            .filter(|l| l.rates.iter().any(|p| p.model == model))
+            .map(|l| l.since)
+            .min()?;
+        let best = LISTS
+            .iter()
+            .filter(|list| list.since <= day.max(first))
+            .flat_map(|list| list.rates.iter().map(move |p| (list, p)))
+            .filter(|(_, p)| p.model == model && p.from <= length.unwrap_or(0))
+            .max_by_key(|(list, p)| (list.since, p.from));
+        let (list, p) = best?;
+        if length.is_none() && list.rates.iter().any(|r| r.model == model && r.from > 0) {
+            return None;
+        }
+        let mut n = amount(p.rate.input, p.rate.output, Some(p.cached))?;
+        if used.cache_write > 0 {
+            if list.company != "Moonshot" {
+                return None;
+            }
+            n += i128::from(used.cache_write) * i128::from(p.rate.input);
+        }
+        if fast {
+            // OpenAI calls priority and fast the same tier. Older models list only short contexts.
+            n = match model {
+                "gpt-5.5" if p.from == 0 => n * 5 / 2,
+                "gpt-5.4" if p.from == 0 => n * 2,
+                _ if model.starts_with("gpt-6") || model.starts_with("gpt-5.6-") => n * 2,
+                _ => return None,
+            };
+        }
+        if list.company == "DeepSeek" && off_peak? {
+            n /= 2;
+        }
+        return Some((n, source(list)));
+    }
+    if fast || off_peak.is_some() || used.cache_write != 0 || model.is_empty() {
+        return None;
+    }
+    let (from, quote) = prices.get(model, day)?;
+    let length = if quote.long.is_empty() { 0 } else { length? };
+    if quote
+        .long
+        .iter()
+        .any(|(min, ..)| Some(*min) == uncertain_after || !OVER.iter().any(|(n, _)| n == min))
+    {
+        return None;
+    }
+    let (_, rate, cached) = quote
+        .long
+        .iter()
+        .copied()
+        .filter(|(min, ..)| *min < length as i64)
+        .max_by_key(|(min, ..)| *min)
+        .unwrap_or((0, quote.rate, quote.cached));
+    amount(rate.input, rate.output, cached).map(|n| {
+        (
+            n,
+            (
+                "OpenRouter".into(),
+                concat!("\n", "https://openrouter.ai/api/v1/models", "\n")
+                    .trim()
+                    .into(),
+                from.into(),
+                Some(model.into()),
+            ),
+        )
+    })
+}
+
+/// No account, key or usage goes into this list.
+#[derive(PartialEq, Eq)]
+pub struct PublicRate {
+    pub model: String,
+    pub rate: ModelPrice,
+    pub cached: Option<u64>,
+    /// Rates above each prompt length, in ascending order.
+    pub long: Vec<(i64, ModelPrice, Option<u64>)>,
+}
+
+// An absent quote ends a price without erasing what earlier days cost.
+#[derive(Default)]
+pub(crate) struct PublicPrices(HashMap<String, Vec<(String, Option<PublicRate>)>>);
+
+impl PublicPrices {
+    pub(crate) fn read(conn: &Connection) -> rusqlite::Result<Self> {
+        let mut all = Self::default();
+        // A space can't occur in a model name. The base row comes before its thresholds.
+        let mut statement = conn.prepare(
+            "SELECT model,day,input,output,cached FROM public_prices
+             ORDER BY day, instr(model, ' '), CAST(substr(model,instr(model, ' ')+1) AS INTEGER)",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(0)?;
+            let day: String = row.get(1)?;
+            let (model, threshold) = name
+                .split_once(' ')
+                .map_or((name.as_str(), None), |(model, min)| (model, Some(min)));
+            let history = all.0.entry(model.into()).or_default();
+            if row.get::<_, i64>(2)? == -1 {
+                history.push((day, None));
+                continue;
+            }
+            let price = |index, n: i64| {
+                u64::try_from(n).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, n))
+            };
+            let rate = ModelPrice {
+                input: price(2, row.get(2)?)?,
+                output: price(3, row.get(3)?)?,
+            };
+            let cached = row
+                .get::<_, Option<i64>>(4)?
+                .map(|n| price(4, n))
+                .transpose()?;
+            if let Some(min) = threshold {
+                if let Some((date, Some(p))) = history.last_mut()
+                    && *date == day
+                {
+                    p.long.push((min.parse().unwrap_or(-1), rate, cached));
+                }
+            } else {
+                history.push((
+                    day,
+                    Some(PublicRate {
+                        model: name,
+                        rate,
+                        cached,
+                        long: Vec::new(),
+                    }),
+                ));
+            }
+        }
+        Ok(all)
+    }
+
+    fn get(&self, model: &str, day: &str) -> Option<(&str, &PublicRate)> {
+        let history = self.0.get(model)?;
+        let at = history.partition_point(|(date, _)| date.as_str() <= day);
+        let (from, price) = history.get(at.saturating_sub(1))?;
+        Some((from, price.as_ref()?))
+    }
+}
+
+impl Store {
+    /// Claim the day before going online, across windows, failures and restarts.
+    pub fn begin_price_check(&self) -> Result<Option<String>, CoreError> {
+        self.without_history(|tx| {
+            let Some(day) = crate::days::day_of(tx.now, &jiff::tz::TimeZone::system()) else {
+                return Ok(None);
+            };
+            let day = day.to_string();
+            let claimed = tx.conn.execute(
+                "INSERT INTO price_checks(day,at)
+                VALUES(?1,?2)
+                ON CONFLICT DO NOTHING",
+                params![day, tx.now],
+            )?;
+            Ok((claimed > 0).then_some(day))
+        })
+    }
+
+    pub fn keep_public_prices(&self, day: &str, rates: &[PublicRate]) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            let price = |n: u64| {
+                i64::try_from(n)
+                    .map_err(|_| CoreError::Invalid("The price is too high to record.".into()))
+            };
+            let old = PublicPrices::read(tx.conn)?;
+            let present: HashSet<_> = rates.iter().map(|p| p.model.as_str()).collect();
+            let mut add = tx.conn.prepare(
+                "INSERT INTO public_prices(model,day,input,output,cached)
+                VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO NOTHING",
+            )?;
+            // Only a complete, successful response reaches here.
+            for model in old.0.keys() {
+                if !present.contains(model.as_str())
+                    && old.get(model, day).is_some_and(|(from, _)| from < day)
+                {
+                    add.execute(params![model, day, -1, -1, None::<i64>])?;
+                }
+            }
+            for p in rates {
+                if !crate::is_a_models_name(&p.model)
+                    || has_own_price(&p.model)
+                    || old
+                        .get(&p.model, day)
+                        .is_some_and(|(from, old)| from == day || (from < day && old == p))
+                {
+                    continue;
+                }
+                add.execute(params![
+                    p.model,
+                    day,
+                    price(p.rate.input)?,
+                    price(p.rate.output)?,
+                    p.cached.map(price).transpose()?
+                ])?;
+                for (min, rate, cached) in &p.long {
+                    add.execute(params![
+                        format!("{} {min}", p.model),
+                        day,
+                        price(rate.input)?,
+                        price(rate.output)?,
+                        cached.map(price).transpose()?
+                    ])?;
+                }
+            }
+            Ok(())
+        })
     }
 }
