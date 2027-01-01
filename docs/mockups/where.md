@@ -201,7 +201,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LabelJoin` | Dialog joining one label into another | built | `/team/:team/settings/labels`, join.tsx | |
 | `TeamProof`, `TeamProofSmall` | Team Proof levels and Who checks summary | built | `/team/:team/settings/proof`, proof.tsx | Inline full table instead of `Per project, type or pull requests…` link; no folded `More options` (`Required before moving`, `Branch checks`) |
 | `ProjectMenu` | Project menu with Rules and Settings on the title and in `/projects` | built | project/top.tsx, project/menu.tsx, projects/live-actions.tsx | |
-| `ProjectSettings`, `ProjectSettingsDark`, `ProjectSettingsSmall` | Project settings: name, goal, mark, state, dates, lead | built | `/project/:project/settings`, settings.tsx | The import switch is drawn only. `From, to` uses one combined button instead of two separate start/end buttons |
+| `ProjectSettings`, `ProjectSettingsDark`, `ProjectSettingsSmall` | Project settings: name, goal, mark, state, dates, lead | built | `/project/:project/settings`, settings.tsx | Which imported chats agents can search is drawn only. `From, to` uses one combined button instead of two separate start/end buttons |
 | `ProjectWho`, `ProjectWhoDark`, `ProjectWhoSmall` | Project settings, People | not built | settings.tsx | Four audiences with counts, one list of teams and people, separate choice for agent conversations. |
 | `ProjectCode` | Project settings, Code | not built | settings.tsx | Two folders on this Mac, one linked to GitHub. |
 | `ProjectTrash` | Dialog confirming putting project in trash | built | putting.tsx | |
@@ -899,7 +899,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `BringRemembers`, `BringRemembersDark` | Review seven lines pasted from Claude | not built | | Choose who gets each note. The email address and another person’s name start unchecked. |
 | `ChatsBringClaude` | Importing a Claude export with drop zone and missing file | not built | | |
 | `ChatsBringMac` | Local Claude Code and Codex chats found on Mac | not built | | |
-| `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking chats to import with search and project | not built | | Project agents can search only after opt-in. |
+| `ChatsBringChoose`, `ChatsBringChooseDark`, `ChatsBringChooseSmall` | Picking chats to import with search and project | not built | | The tick counts for the chats chosen here, not for earlier or later ones. |
 | `ChatBrought`, `ChatBroughtDark`, `ChatBroughtSmall` | Imported conversation with missing picture and Go on | not built | | |
 | `ChatsNoneBring` | Empty Chats screen offering Bring in chats | not built | | |
 | `DiskImage` | macOS DMG Finder window dragging app to Applications | not built | | |

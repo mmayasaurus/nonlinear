@@ -2404,7 +2404,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What was chosen at the thing itself counts, else what its folder says, else its project.
 - Done: What agents can't see is in no list, search, brief or log of theirs, and nothing there is offered to them.
 - Done: An agent that may only read is refused each change in one sentence.
-- Done: Chats never inherit general project access. The owner must share the chat or explicitly enable access to imported chats in its project.
+- Done: Chats never inherit general project access. The owner must share the chat or, if it was imported, tick it for the agents of its project.
 - Done: "Share…" stands at the head of each thing and in ⌘K, and in words beside it stands what holds, such as "Agents can read it".
 - Done: "Only some…" lets the owner pick agents and AIs. Unselected agents cannot find or access the page anywhere, including search and the shared brain.
 - Done: "Send to…" sends the owner's line and a link to an agent, chat or room. The link opens the latest version of the page.
