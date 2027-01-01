@@ -24,7 +24,9 @@ use nonlinear_core::Ms;
 use nonlinear_server::{AskFor, Log, NotTyped, Secret};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject, Sel};
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication, NSControl,
     NSEvent, NSEventModifierFlags, NSScreen, NSSecureTextField, NSTextField, NSView, NSWindow,
@@ -505,6 +507,133 @@ pub fn ask(question: &Question) -> Option<Answer> {
         // The Mac closed it. Nobody has answered.
         None
     }
+}
+
+fn accepts_work_press(elapsed: Duration, enter: bool) -> bool {
+    !enter && elapsed >= Duration::from_millis(600)
+}
+
+// AppKit draws the whole question in a separate, immovable window. There is no
+// web view, page key, Tauri command, or address at which a press can be sent.
+define_class!(
+    // SAFETY: An ordinary NSObject used only for the lifetime of the modal loop.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NonlinearWorkPress"]
+    #[ivars = Cell<(Instant, Option<isize>)>]
+    struct WorkPress;
+
+    impl WorkPress {
+        #[unsafe(method(choose:))]
+        fn choose(&self, sender: &NSControl) {
+            let app = NSApplication::sharedApplication(self.mtm());
+            let (shown, _) = self.ivars().get();
+            let code = sender.tag();
+            if code != 0 {
+                let enter = app.currentEvent().is_some_and(|event| {
+                    matches!(event.r#type(), objc2_app_kit::NSEventType::KeyDown | objc2_app_kit::NSEventType::KeyUp)
+                        && matches!(event.keyCode(), 36 | 76) // Return or keypad Enter
+                });
+                if !accepts_work_press(shown.elapsed(), enter) {
+                    return;
+                }
+            }
+            self.ivars().set((shown, Some(code)));
+            app.stopModalWithCode(code);
+        }
+    }
+);
+
+pub fn work_pane(
+    pane: &nonlinear_server::WorkPane,
+) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
+    use nonlinear_server::{WorkAnswer, WorkChoice};
+    use objc2_app_kit::NSTextView;
+
+    const CANNOT_OPEN: &str = "The question couldn’t open. Try again.";
+    let main = MainThreadMarker::new().ok_or(CANNOT_OPEN)?;
+    let app = NSApplication::sharedApplication(main);
+    if app.modalWindow().is_some() {
+        return Err("Another question is open. Close it and try again.");
+    }
+    if !app.windows().iter().any(|w| w.isVisible()) {
+        return Err("No window is visible. Open Nonlinear and try again.");
+    }
+    let alert = NSAlert::new(main);
+    alert.setMessageText(&NSString::from_str(pane.title));
+    alert.setInformativeText(&NSString::from_str("Nonlinear asks you · Test copy"));
+    let deny = pane.choices.contains(&WorkChoice::Deny);
+    let frame = |y, height| NSRect::new(NSPoint::new(0., y), NSSize::new(460., height));
+    let view = NSView::initWithFrame(NSView::alloc(main), frame(0., 260.));
+    let scroll = NSTextView::scrollableTextView(main);
+    scroll.setFrame(if deny {
+        frame(36., 224.)
+    } else {
+        frame(0., 260.)
+    });
+    let document = scroll.documentView().ok_or(CANNOT_OPEN)?;
+    let text = document.downcast_ref::<NSTextView>().ok_or(CANNOT_OPEN)?;
+    text.setRichText(false);
+    text.setImportsGraphics(false);
+    text.setAutomaticLinkDetectionEnabled(false);
+    text.setEditable(false);
+    text.setString(&NSString::from_str(&pane.text));
+    view.addSubview(&scroll);
+    let field = NSTextField::initWithFrame(NSTextField::alloc(main), frame(0., 26.));
+    if deny {
+        field.setPlaceholderString(Some(&NSString::from_str(
+            "Reason if you don’t allow it (optional)",
+        )));
+        view.addSubview(&field);
+    }
+    alert.setAccessoryView(Some(&view));
+    let target = WorkPress::alloc(main).set_ivars(Cell::new((Instant::now(), None)));
+    // SAFETY: Standard NSObject initialization. The target outlives the buttons.
+    let target: Retained<WorkPress> = unsafe { msg_send![super(target), init] };
+    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    let mut buttons = vec![cancel];
+    for choice in &pane.choices {
+        let label = match choice {
+            WorkChoice::MoreRules(n) => format!("Show {n} more"),
+            _ => choice.label().to_owned(),
+        };
+        buttons.push(alert.addButtonWithTitle(&NSString::from_str(&label)));
+    }
+    alert.layout();
+    let window = alert.window();
+    window.setMovable(false);
+    for (index, button) in buttons.iter().enumerate() {
+        button.setTag(index as isize);
+        button.setKeyEquivalent(&NSString::from_str(if index == 0 { "\x1b" } else { "" }));
+        // SAFETY: Only buttons in this alert send choose: with themselves as NSControl.
+        unsafe {
+            button.setTarget(Some(&target));
+            button.setAction(Some(sel!(choose:)));
+        }
+    }
+    window.setInitialFirstResponder(Some(&buttons[0]));
+    if cfg!(not(feature = "trial")) {
+        app.activate();
+    }
+    window.makeKeyAndOrderFront(None);
+    target.ivars().set((Instant::now(), None));
+    let pressed = app.runModalForWindow(&window);
+    window.orderOut(None);
+    // A window closing, or another modal loop ending, cannot stand in for a button.
+    if target.ivars().get().1 != Some(pressed) || pressed == 0 {
+        return Ok(None);
+    }
+    let index = usize::try_from(pressed)
+        .ok()
+        .and_then(|i| i.checked_sub(1))
+        .ok_or(CANNOT_OPEN)?;
+    let choice = *pane.choices.get(index).ok_or(CANNOT_OPEN)?;
+    let reason = if choice == WorkChoice::Deny {
+        field.stringValue().to_string()
+    } else {
+        String::new()
+    };
+    Ok(Some(WorkAnswer { choice, reason }))
 }
 
 // Stop the loop ourselves so the field can be cleared before the window goes away.

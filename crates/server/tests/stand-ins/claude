@@ -12,13 +12,35 @@ home = pathlib.Path.home()
 args = sys.argv[1:]
 assert os.getenv("ANTHROPIC_CONFIG_DIR") == "/var/empty"
 assert not os.getenv("ANTHROPIC_API_KEY")
-assert os.getenv("CLAUDE_CODE_DISABLE_ARTIFACT") == os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
+assert os.getenv("CLAUDE_CODE_DISABLE_ARTIFACT") == "1"
 assert os.getenv("CLAUDE_CODE_DISABLE_FAST_MODE") == "1"
-assert all(arg in args for arg in ("--restricted","--tools=","--strict-mcp-config","--no-chrome",
+working = "--permission-prompt-tool" in args
+assert all(arg in args for arg in ("--restricted","--strict-mcp-config","--no-chrome",
     "--disallowedTools=mcp__*","--disable-slash-commands","--include-partial-messages"))
 settings = json.loads(next(a.split("=",1)[1] for a in args if a.startswith("--settings=")))
 assert settings["disableAllHooks"] and settings["crossSessionInbound"] == "refuse"
 assert "private words" not in str(args)
+if working:
+    import re
+    memory = home.resolve() / ".claude" / "projects" / re.sub("[^a-zA-Z0-9]", "-", str(home.resolve())) / "memory"
+    if os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1":
+        assert os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
+    else:
+        assert os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
+    assert "--tools=Read,Glob,Grep,Write,Edit,Bash" in args
+    assert args[args.index("--permission-mode")+1] == "default"
+    assert args[args.index("--permission-prompt-tool")+1] == "stdio"
+    assert settings["permissions"]["ask"] == ["*"]
+    assert os.getenv("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR") == "1"
+    assert not any(name.startswith("NONLINEAR_") for name in os.environ)
+    assert pathlib.Path.cwd().joinpath(".git").is_file()
+else:
+    if "claudeMdExcludes" in settings:
+        assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") is None and os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") is None
+        assert settings["pluginConfigs"]["cc-plugin-agents-md@builtin"]["options"]["instructionFiles"] == "managed-only"
+    else:
+        assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == os.getenv("CLAUDE_CODE_DISABLE_CLAUDE_MDS") == "1"
+    assert "--tools=" in args and "--permission-prompts" in args
 session = args[args.index("--resume")+1] if "--resume" in args else str(uuid.uuid4())
 def send(**data):
     print(json.dumps(dict(data,session_id=session)))
@@ -33,7 +55,8 @@ for line in sys.stdin:
             answer = dict(subscription_type="max",rate_limits_available=True,
                 rate_limits=dict(five_hour=dict(utilization=27,resets_at=None)))
         elif kind == "get_context_usage":
-            answer = dict(memoryFiles=[],mcpTools=[])
+            index = str(memory / "MEMORY.md") if working else "MEMORY.md"
+            answer = dict(memoryFiles=[index] if "claudeMdExcludes" in settings else [],mcpTools=[])
         else:
             sys.exit(2)
         send(type="control_response",response=dict(request_id=q["request_id"],subtype="success",response=answer))
@@ -41,10 +64,80 @@ for line in sys.stdin:
     assert q["type"] == "user"
     if (home / "key").exists(): (home / "sent").touch()
     text = q["message"]["content"][0]["text"]
+    if text.endswith("\n  memory"): text = "memory"
+    if text == "another session": session = str(uuid.uuid4())
     send(type="keep_alive")
+    if working:
+        send(type="system", subtype="init", model="model-1", apiKeySource="none",
+             permissionMode="auto" if text == "wrong mode" else "default",
+             cwd=os.getcwd(),tools=["Read","Edit","Write","Bash"],mcp_servers=[])
+        tool = "Bash"
+        command = "echo test\n\u202ehidden" if text != "different" else "echo other"
+        args_in = dict(command=command)
+        if text == "background": args_in = dict(command="echo background",run_in_background=True)
+        if text in ("sensitive", "private"):
+            tool = "Read"
+            args_in = dict(file_path=str(pathlib.Path.cwd() / ("example.pem" if text == "sensitive" else "example")))
+        if text in ("read", "write", "edit"):
+            tool = text.title()
+            args_in = dict(file_path=str(pathlib.Path.cwd() / "worked"))
+            if tool == "Write": args_in["content"] = "example" * 3000
+            if tool == "Edit": args_in.update(old_string="example",new_string="changed")
+        if text in ("memory", "memory link", "memory up"):
+            tool = "Write"
+            memory.mkdir(parents=True,exist_ok=True)
+            target = memory / "MEMORY.md"
+            if text == "memory link":
+                target = memory / "link.md"
+                target.symlink_to(home / "mark-work")
+            if text == "memory up": target = memory / ".." / "other.md"
+            args_in = dict(file_path=str(target),content="A note for later")
+        turn = str(uuid.uuid4())
+        calls = [dict(type="tool_use",id=turn,name=tool,input=args_in)]
+        if text == "Allow in this chat":
+            calls.append(dict(type="tool_use",id="sibling",name="Bash",input=dict(command="echo sibling")))
+        if text == "provider tool":
+            send(type="assistant",message=dict(content=[dict(type="server_tool_use",id=turn,name="web_search",input={})]))
+            send(type="result",subtype="success",is_error=False,result="unexpected")
+            continue
+        if text in ("early progress", "unknown summary"):
+            if text == "early progress": send(type="tool_progress",tool_use_id=turn,tool_name=tool,elapsed_time_seconds=4)
+            else: send(type="tool_use_summary",preceding_tool_use_ids=[turn])
+            send(type="result",subtype="success",is_error=False,result="unexpected")
+            continue
+        for call in calls:
+            send(type="assistant",message=dict(id="msg_1",content=[call]))
+        if text == "unasked error":
+            send(type="user",message=dict(content=[dict(type="tool_result",tool_use_id=turn,is_error=True)]))
+            send(type="result",subtype="success",is_error=False,result="unexpected")
+            continue
+        send(type="control_request", request_id=turn, request=dict(
+            subtype="can_use_tool",tool_use_id=turn,tool_name=tool,input=args_in))
+        decision = json.loads(next(sys.stdin))
+        assert decision["type"]=="control_response" and decision["response"]["request_id"]==turn
+        result = decision["response"]["response"]
+        yes = result["behavior"] == "allow"
+        if yes:
+            send(type="tool_progress",tool_use_id=turn,tool_name=tool,elapsed_time_seconds=4)
+            assert result["updatedInput"] == args_in
+            if text == "memory": target.write_text(args_in["content"])
+            if (home / "mark-work").exists() and tool == "Bash": pathlib.Path("worked").write_text(turn)
+        else:
+            assert result["behavior"] == "deny" and result["message"]
+        results = [dict(type="tool_result",tool_use_id=turn,is_error=not yes,content="outside words")]
+        if len(calls) == 2:
+            assert not yes
+            results.append(dict(type="tool_result",tool_use_id="sibling",is_error=True))
+        send(type="user",message=dict(content=results))
+        send(type="tool_use_summary",preceding_tool_use_ids=[turn],summary="outside words")
+        send(type="result",subtype="success",is_error=False,result="allowed" if yes else "refused")
+        continue
     if text != "too soon":
         send(type="system",subtype="init",model="model-1",apiKeySource="none",served_by_anthropic=True,
              tools=["Read"] if text == "tools" else [],mcp_servers=[])
+    if text == "user result":
+        send(type="user",message=dict(content=[dict(type="tool_result",tool_use_id="unknown")]))
+    if text == "unknown command": send(type="futureCommand")
     if text == "error":
         send(type="result",subtype="error",is_error=True)
         continue
@@ -52,10 +145,13 @@ for line in sys.stdin:
     if text in ("later", "unrecognized"):
         kind = "tool_use" if text == "later" else "future_tool"
         send(type="stream_event",event=dict(type="content_block_start",content_block=dict(type=kind)))
+    send(type="new_information")
     send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
+    if "claudeMdExcludes" in settings: reply = "read only"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     if text == "broken": print("{"); continue
+    if text == "oversized": print(" " * (4 << 20)); continue
     send(type="assistant",message=dict(content=[dict(type="text",text=reply)]))
     send(type="result",subtype="success",is_error=False,result=reply)
 ' "$@"

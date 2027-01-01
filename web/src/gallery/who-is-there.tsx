@@ -5,6 +5,7 @@ import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AgentTalk, type TalkChange } from '../screens/crew/agent-talk.tsx'
+import { SampleCrewContext } from './crew-context.tsx'
 import { lineOrNext } from '../screens/crew/crew-page.tsx'
 import { PausedBar, PauseNew } from '../screens/crew/pause.tsx'
 import { StopAll } from '../screens/crew/stop-all.tsx'
@@ -197,6 +198,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   return (
     <>
       <WhoIsThere
+        contextSettings={<SampleCrewContext />}
         {...{ members, accounts, links, writing, off, projects, teams, pauses, nearly, stopped }}
         there={Object.values(there).map((one) => ({ ...one, name: long(one.name) }))}
         retired={asked.has('retired') ? someRetired : []}

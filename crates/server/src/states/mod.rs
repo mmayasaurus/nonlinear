@@ -26,7 +26,8 @@ pub struct StateKept {
 }
 
 /// None means no limit. The turn's wait never applies to "now".
-pub struct Options {
+pub struct Options<'a> {
+    pub stop: Option<&'a std::sync::atomic::AtomicBool>,
     pub watching: Watching,
     pub file_bytes: Option<u64>,
     pub ignored_files: Option<u32>,
@@ -38,9 +39,10 @@ pub struct Options {
     pub turn: Option<(i64, i64)>,
 }
 
-impl Default for Options {
+impl Default for Options<'_> {
     fn default() -> Self {
         Self {
+            stop: None,
             watching: Watching::default(),
             file_bytes: Some(50 * 1024 * 1024),
             ignored_files: Some(1000),

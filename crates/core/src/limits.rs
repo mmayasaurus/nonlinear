@@ -116,7 +116,7 @@ impl Store {
         })
     }
 
-    /// What an account's program said last up to now. The clock may have run ahead.
+    /// What an account's program said last up to now, allowing for a small clock correction.
     pub fn known_allowances(
         &self,
         program: AiProgram,
@@ -132,7 +132,8 @@ impl Store {
         now: Ms,
     ) -> Result<Option<KnownAllowances>, CoreError> {
         let sql = "SELECT max(at) FROM limit_readings WHERE account = ?1 AND at <= ?2";
-        let at: Option<Ms> = conn.query_row(sql, params![account, now], |r| r.get(0))?;
+        let through = now.saturating_add(crate::clock::SMALL_CORRECTION);
+        let at: Option<Ms> = conn.query_row(sql, params![account, through], |r| r.get(0))?;
         let Some(at) = at else { return Ok(None) };
         let mut statement = conn.prepare(
             "SELECT name, models, left_kind, left_value, left_of, left_note,

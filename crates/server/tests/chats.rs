@@ -623,8 +623,11 @@ async fn a_stop_is_a_stop_within_a_second_and_the_next_message_works() {
 #[tokio::test]
 async fn the_seventh_program_takes_the_place_of_the_quietest() {
     let (s, page, fake) = talking();
-    for _ in 0..7 {
+    for i in 0..7 {
         begin(&s, &page).await;
+        if i == 0 {
+            s.clock.advance(-86_400_000);
+        }
         s.clock.advance(1);
     }
     assert_eq!(fake.ended(), [1]);
@@ -648,7 +651,8 @@ async fn the_seventh_program_takes_the_place_of_the_quietest() {
 async fn ten_quiet_minutes_end_a_program_and_the_next_word_brings_it_back() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
-    s.clock.advance(600_000);
+    s.clock.advance(-86_400_000);
+    s.clock.sleep(600_000);
     until(|| fake.ended() == [chat]).await;
     s.call(&page, say(chat, "one")).await.ok();
     ended(&s, chat).await;
@@ -1058,6 +1062,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::MacStop { .. }
                     | ChatOp::MacBefore { .. }
                     | ChatOp::MacKey { .. }
+                    | ChatOp::WorkPane { .. }
                     | ChatOp::Plan { .. }
                     | ChatOp::Lead { .. }
                     | ChatOp::Offers { .. }

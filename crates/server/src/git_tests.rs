@@ -376,7 +376,7 @@ fn asking_only_for_ignore_rules_also_checks_for_developer_tools() {
         Path::new(FINDS_TOOLS)
     ));
     assert_eq!(
-        git.ask_with(By::Rules, b"./out/\0".to_vec(), &absent),
+        git.ask_with(By::Rules, b"./out/\0".to_vec(), None, &absent),
         Err(NoAnswer::Silent)
     );
 }

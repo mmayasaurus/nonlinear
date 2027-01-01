@@ -552,6 +552,15 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
         return Ok(());
     };
     let passed = tx.now - last;
+    // Keep the age of a wrapper's end at the last tick. Otherwise a delayed hook
+    // could revive it at once, or a real continuation could wait for the clock to catch up.
+    if passed < -crate::clock::SMALL_CORRECTION {
+        tx.conn.execute(
+            "UPDATE sessions SET run_ended_at = run_ended_at + ?1
+             WHERE ended_at IS NULL AND run_ended_at > ?2",
+            [passed, tx.now],
+        )?;
+    }
     // Up to `gap` either way is a late tick, or a small correction of the clock.
     if passed.abs() <= tx.limits.gap {
         return Ok(());
