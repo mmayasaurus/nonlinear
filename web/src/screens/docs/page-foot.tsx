@@ -4,7 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { StillWrites } from '../../parts/off.tsx'
-import { Popup } from '../../parts/popup.tsx'
+import { Popup, useHeld } from '../../parts/popup.tsx'
 import { About } from '../said/about.tsx'
 import { counted } from '../said/said.ts'
 import { useCount } from './use-count.ts'
@@ -25,17 +25,18 @@ function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'>
   const { added, removed, total, chars, selected } = numbers
   // Round a large estimate up to the next hundred, as in the word count drawing.
   const tokens = chars < 4000 ? Math.ceil(chars / 4) : Math.ceil(chars / 400) * 100
-  const difference = added === undefined || removed === undefined ? undefined : {
-    label: `Compare changes since you started editing, ${counted(added, 'word')} added, ${number(removed)} removed`,
-    text: <><span className="foot-added">+{number(added)}</span> −{counted(removed, 'word')}</>,
-  }
   const count = (selected === undefined ? '' : `${number(selected)} of `) + counted(total, 'word')
   return (
     <>
       <span className="foot-wide">
         {numbers.lost ? <span>Couldn’t separate your edits from other changes.</span> : (
-          <Button look="quiet" label={difference?.label ?? 'Compare changes'} onPress={open}>
-            {difference?.text ?? 'Compare changes'}
+          <Button look="quiet" onPress={open}>
+            {added === undefined || removed === undefined ? 'Compare changes' : (
+              <>
+                <span className="foot-added">+{number(added)}</span> −{counted(removed, 'word')}
+                <span className="unseen"> Compare changes since you started editing, {counted(added, 'word')} added, {number(removed)} removed</span>
+              </>
+            )}
           </Button>
         )}
       </span>
@@ -110,6 +111,8 @@ export function PageFoot({ edit: { session, root, shown, foot }, children, page 
   const [on, set] = use(WordCountChoice) ?? local
   const [menu, open] = useState(false)
   const around = useRef<HTMLDivElement>(null)
+  // Leaving the editor to press a button can save the page and unwrap the status mid-press.
+  const { height, hold } = useHeld()
   // Making room for the bar (or a refusal that wraps) can move the bottom of
   // the scroller above the cursor before the next key tells the editor to scroll.
   useLayoutEffect(() => {
@@ -129,7 +132,7 @@ export function PageFoot({ edit: { session, root, shown, foot }, children, page 
     return () => { size.disconnect() }
   }, [foot, root])
   return (
-    <footer role="region" aria-label="Editing" className="page-foot" ref={foot}
+    <section aria-label="Editing" className="page-foot" ref={foot} style={{ height }} onPointerDownCapture={hold}
       onContextMenu={(event) => { event.preventDefault(); open(true) }}
       onKeyDown={(event) => {
         if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -151,6 +154,6 @@ export function PageFoot({ edit: { session, root, shown, foot }, children, page 
           </MenuSection>
         </Menu>
       )}
-    </footer>
+    </section>
   )
 }

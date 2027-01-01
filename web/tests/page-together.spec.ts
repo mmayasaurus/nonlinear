@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test'
-import { toEndOfText } from './keys.ts'
+import { toEndOfLine, toEndOfText } from './keys.ts'
 import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // A page that is written where it is read, on a real server, with an agent as the second writer.
@@ -316,9 +316,11 @@ test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ non
   await first.click()
   await first.selectText()
   await expect(bar.getByRole('button', { name: '2 of 5 words' })).toBeVisible()
-  await page.keyboard.press('End')
+  // Collapse the selection before typing. End can scroll the window on a Mac.
+  await page.keyboard.press('ArrowRight')
   await page.keyboard.type(' My words.')
-  await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('My words.')
+  await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('First paragraph. My words.')
+  await expect(bar.getByRole('button', { name: '7 words' })).toBeVisible()
   await expect(bar).toContainText('Saved')
   const write = await agentIn(nonlinear, id)
   await write((text) => text.replace('Second paragraph.', 'Second paragraph. Their words.'))
@@ -335,7 +337,7 @@ test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ non
     ? route.fulfill({ status: 400, json: { stand_down: null, message: 'The page changed. Try again.', detail: null, notice: null } })
     : route.fallback())
   await first.click()
-  await page.keyboard.press('End')
+  await page.keyboard.press(toEndOfLine)
   await page.keyboard.type(' Again.')
   await page.getByRole('button', { name: /^About this page/ }).focus()
   await expect(bar.getByRole('alert')).toContainText('The page changed. Try again.')

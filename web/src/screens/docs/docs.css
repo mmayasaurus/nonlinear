@@ -1402,6 +1402,10 @@
       white-space: normal;
     }
     .link {
+      display: inline-block;
+      min-width: 24px;
+      margin-inline: -4px;
+      padding-inline: 4px;
       font-weight: 600;
     }
   }
