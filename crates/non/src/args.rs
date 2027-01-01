@@ -291,7 +291,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         what: Option<TriageCommand>,
     },
-    /// List open issues, urgent first, then by priority, oldest first
+    /// List open issues: urgent, then priority, then oldest
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
         /// Custom field like Size=Large
@@ -406,10 +406,10 @@ pub(crate) enum Command {
         #[arg(long, requires = "live")]
         live_offset: Option<u32>,
     },
-    /// Show issues you own or have claimed, in any team
+    /// Show issues you own or claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
     Mine,
-    /// Show status, files, questions, the last handoff and recent comments
+    /// Show status, files, questions, last handoff and recent comments
     #[command(after_help = "Example:\n  non view ABC-12")]
     View {
         /// The issue

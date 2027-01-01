@@ -187,7 +187,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             _ => size += length,
         }
     }
-    assert!(size <= 13_509, "{size}");
+    assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
     assert!(seeing <= 450, "{seeing}");
     assert!(extra <= 1_930, "{extra}");
