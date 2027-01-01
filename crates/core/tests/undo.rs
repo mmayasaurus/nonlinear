@@ -475,7 +475,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     initiative.save cycle.dates issue.cycle team.cycles
-    automation.save issue.own issue.snooze_time owner.favorites owner.tools view.save own_field.save
+    automation.save issue.own issue.snooze_time owner.favorites owner.sidebar owner.tools view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
@@ -1734,4 +1734,69 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     assert_eq!(row(&b, &fifth).priority, 0);
     undo(&b, taken.events[0]).unwrap();
     assert_eq!(row(&b, &fifth).priority, 4);
+}
+
+#[test]
+fn the_sidebar_changes_as_one_and_only_for_the_owner() {
+    use nonlinear_wire::{FavoriteItem, SetFavorites, SidebarLayout};
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one");
+    let first = b.store.favorites().unwrap();
+    let change = SetFavorites {
+        from: vec![],
+        to: vec![FavoriteItem {
+            id: 1,
+            name: "Daily".into(),
+            href: None,
+            folder: None,
+            position: 1,
+        }],
+        layout: Some((
+            SidebarLayout::default(),
+            SidebarLayout {
+                hidden: vec!["/inbox".into()],
+                ..Default::default()
+            },
+        )),
+    };
+    assert!(matches!(
+        b.store.set_favorites(&agent.ctx(), change.clone()),
+        Err(CoreError::Forbidden(_))
+    ));
+    let mut invalid = change.clone();
+    invalid
+        .layout
+        .as_mut()
+        .unwrap()
+        .1
+        .hidden
+        .push("/waiting".into());
+    assert!(b.store.set_favorites(&owner_ctx(), invalid).is_err());
+    assert_eq!(b.store.favorites().unwrap(), first);
+    let event = b.store.set_favorites(&owner_ctx(), change.clone()).unwrap()[0];
+    let now = b.store.favorites().unwrap();
+    assert_eq!(now.pins, change.to);
+    assert_eq!(now.layout.hidden, ["/inbox"]);
+    // A second window has the same pins, but hasn't heard of the hidden place.
+    let stale = SetFavorites {
+        from: now.pins.clone(),
+        to: vec![],
+        layout: None,
+    };
+    assert!(b.store.set_favorites(&owner_ctx(), stale).is_err());
+    assert_eq!(b.store.favorites().unwrap(), now);
+    let back = undo(&b, event).unwrap();
+    assert_eq!(b.store.favorites().unwrap(), first);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(b.store.favorites().unwrap(), now);
+
+    let backup = b.store.back_up().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let copy = elsewhere.path().join("restored");
+    nonlinear_core::restore_into(&backup.dir, &copy).unwrap();
+    let home = nonlinear_core::Home::open(&copy).unwrap();
+    let restored = nonlinear_core::Store::open(home, b.clock.clone()).unwrap();
+    restored.start_worked().unwrap();
+    restored.after_going_back().unwrap();
+    assert_eq!(restored.favorites().unwrap(), now);
 }

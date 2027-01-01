@@ -26,6 +26,7 @@
     }
 
     &[data-sidebar-hidden] {
+      position: relative;
       > .screen-frame {
         grid-column: 1 / -1;
       }
@@ -168,6 +169,49 @@
     font-family: var(--font-side);
     --ko: var(--side);
   }
+  /* The hidden sidebar comes out over the page. The gutter remains outside the page. */
+  .side-reveal {
+    position: absolute;
+    inset: var(--tools-height, 0) auto 0 0;
+    width: 8px;
+  }
+  .window-body[data-sidebar-hidden] > .side-reveal + .side-frame {
+    position: absolute;
+    z-index: 3;
+    inset: var(--tools-height, 0) auto 0 0;
+    background: var(--side);
+    box-shadow: var(--shadow-menu);
+  }
+  .window-body[data-sidebar-hidden] > .side-reveal:hover + .side-frame,
+  .window-body[data-sidebar-hidden] > .side-reveal + .side-frame:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+    display: flex;
+  }
+
+  /* Keep the links, their accessible names and their scroll position at both widths. */
+  .side-frame[data-icons] > .side {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--side);
+
+    &:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+      z-index: 3;
+      width: 236px;
+      box-shadow: var(--shadow-menu);
+    }
+    &:not(:hover, :focus-within, :has(.row-actions[data-open])) {
+      :is(.side-head, .side-foot, .side-scroll) {
+        min-width: 236px;
+      }
+      :is(.side-name, .side-label, .side-count, .side-team, .set-side-agent-name, .favorite-fold) {
+        clip-path: inset(50%);
+      }
+      .favorite[data-inside] {
+        padding-left: 10px;
+      }
+    }
+  }
+
   .side-scroll {
     display: flex;
     flex: 1;

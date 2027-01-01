@@ -1,7 +1,7 @@
 import { createContext, use, useId, useLayoutEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import type { Command, CommandGroup } from '../../screens/command/commands.tsx'
 import { useGo } from '../../screens/shell/router.tsx'
-import { MenuItem as Line, MenuRule as Rule, MenuSection as Section } from '../menu.tsx'
+import { MenuItem as Line, MenuRule as Rule, MenuSection as Section, SubMenu as Beside } from '../menu.tsx'
 
 interface Offer {
   name: string
@@ -51,6 +51,13 @@ function Register({ add, children, text, icon, href, off, onAction }: ComponentP
     onDo: () => { onAction?.(); if (href) go.to(href) },
   }), [add, key, words, icon, off, onAction, href, go])
   return null
+}
+
+/** The command menu opens the same choices from the focused line. */
+export function SubMenu({ onAction, ...props }: ComponentProps<typeof Beside> & { onAction: () => void }) {
+  return use(Collect)
+    ? <MenuItem icon={props.icon} off={props.off} onAction={onAction}>{props.label}</MenuItem>
+    : <Beside {...props} />
 }
 
 export function MenuRule() {

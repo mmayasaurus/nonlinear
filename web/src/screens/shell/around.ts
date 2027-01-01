@@ -23,6 +23,7 @@ export interface AroundAScreen {
   /** The same action as the pin, for a page that isn't open. */
   favoriteFor?: (href: string) => FavoriteAction
   favoriteFolders?: {
+    pinned: string
     folders: readonly { id: number; name: string }[]
     putIn: (href: string, into: number | null) => void
   } | undefined

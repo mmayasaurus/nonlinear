@@ -6,7 +6,7 @@ import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
 import { useLoadedSnoozed } from '../yours/live-snooze.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
-import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
+import { useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
@@ -50,7 +50,7 @@ import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, use
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
-import { NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
+import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
 import './shell.css'
 
@@ -284,7 +284,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs?.row)
+  const { star, own, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs?.row)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -392,7 +392,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
   const [dragged, setDragged] = useState<number>()
-  const chosen = dragged ?? (keptWidth >= NARROWEST && keptWidth <= WIDEST ? keptWidth : undefined)
+  const requested = dragged ?? keptWidth
+  const chosen = (requested === ICONS && canToggle) || (requested >= NARROWEST && requested <= WIDEST) ? requested : undefined
   const onWidth = (width: number | undefined, isDone: boolean) => {
     // While Nonlinear doesn't answer it is only so in this window.
     if (isDone && notNow === undefined) {
@@ -622,6 +623,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <div className="window-body" data-sidebar-hidden={((canToggle && hidden) || isAlone) || undefined}>
             {!isSettingUp && tools}
             {!isSettingUp && tabs && <WindowTabs tabs={tabs} beside={((canToggle && hidden) || isAlone) ? 0 : chosen ?? usual} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
+            {canToggle && hidden && <span className="side-reveal" aria-hidden="true" />}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
@@ -642,7 +644,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   team={team}
                   onTeam={onTeam}
                   projects={teamProjects}
-                  favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
+                  own={own}
                   projectFold={projectFold}
                   ProjectActions={LiveProjectActions}
                   rows={rows}

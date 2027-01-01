@@ -94,6 +94,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 4/11 | begun | #148, #227, #229 | Calendar uses team and project issues, with week-start/project-bars display controls, narrow Month/Week drawer, and due-only move confirmation. The live drag and undo still need a WebKit check. |
 | 4/12 | begun | #148, #227, #229 | Timeline uses issue and project dates, with horizontal scrolling, left/right off-screen jump pills, undated-count display toggle, and searchable undated popover with Set dates. Moving bars in the live window still needs a WebKit check. |
 | 4/13 | begun | #140, #227, #229 | Map uses live dependencies across teams, with collapse back to longest chain / fold again, circle box labels, and filtered-empty tie action. Drawing a link and undoing it still need a WebKit check. |
+| 4/14c | begun | #0 | The live sidebar uses the owner’s order, hidden places and named sections. Pins keep their folders. Menus, dragging, reset and undo are connected. Two windows, the narrow and hidden sidebar, and keyboard and pointer moves still need a WebKit check. |
 | 4/16 | begun | #172, #232 | Quick Add saves drafts, finds likely duplicates and files issues from its own Mac window. Both menus, ⌘K and Preferences → General are wired. The browser and window tests passed before the key and offline fixes. Rerun them and try the shortcut from three apps, including one in full screen. |
 
 ## Rooms, the orchestrator, pages and the canvas

@@ -4,7 +4,7 @@ import type { CodeHits } from '../wire/CodeHits.ts'
 import type { DocsPlace } from '../wire/DocsPlace.ts'
 import type { DocsChoice } from '../wire/DocsChoice.ts'
 import type { DocsRead } from '../wire/DocsRead.ts'
-import type { FavoriteItem } from '../wire/FavoriteItem.ts'
+import type { Sidebar } from '../wire/Sidebar.ts'
 import type { OwnField } from '../wire/OwnField.ts'
 import type { SavedView } from '../wire/SavedView.ts'
 import type { AccountLimits } from '../wire/AccountLimits.ts'
@@ -348,7 +348,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   house_rule_versions: import('../wire/HouseRuleVersion.ts').HouseRuleVersion[]
   rules_of: import('../wire/RulesTold.ts').RulesTold
   saved_views: SavedView[]
-  favorites: FavoriteItem[]
+  favorites: Sidebar
   snoozed: [string, number | null][]
   waiting_on_you: WaitingOnYou
   project_course: import('../wire/ProjectCourse.ts').ProjectCourse

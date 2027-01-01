@@ -3341,14 +3341,21 @@ async fn what_the_owner_is_told() {
         &s,
         &window,
         Op::Owner(OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            layout: Some((
+                Default::default(),
+                nonlinear_wire::SidebarLayout {
+                    hidden: vec!["/inbox".into()],
+                    ..Default::default()
+                },
+            )),
             from: vec![],
             to: vec![favorite.clone()],
         })),
     )
     .await;
-    let kept: Vec<nonlinear_wire::FavoriteItem> =
-        ask(&s, &window, Op::Window(WindowOp::Favorites)).await;
-    assert_eq!(kept, vec![favorite]);
+    let kept: nonlinear_wire::Sidebar = ask(&s, &window, Op::Window(WindowOp::Favorites)).await;
+    assert_eq!(kept.pins, vec![favorite]);
+    assert_eq!(kept.layout.hidden, ["/inbox"]);
     let op = nonlinear_wire::Snooze {
         id: ids[0].clone(),
         until: None,

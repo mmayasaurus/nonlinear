@@ -629,6 +629,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             table: json!({}),
         }),
         OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            layout: None,
             from: vec![],
             to: vec![],
         }),

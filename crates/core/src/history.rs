@@ -853,6 +853,9 @@ fn words(
         "issue.not_related" => text("name"),
         "issue.relate" | "issue.unrelate" => relation(side, false),
         "issue.team" => text("issue"),
+        "owner.sidebar" => side["layout"]["hidden"]
+            .as_array()
+            .map(|items| nonlinear_wire::counted(items.len(), "hidden place")),
         "owner.favorites" => side
             .as_array()
             .map(|items| nonlinear_wire::counted(items.len(), "sidebar pin")),

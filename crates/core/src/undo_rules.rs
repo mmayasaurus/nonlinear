@@ -446,7 +446,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
         "view.save" => Way::View,
-        "owner.favorites" => Way::Favorites,
+        "owner.favorites" | "owner.sidebar" => Way::Favorites,
         "owner.tools" => Way::SameTool,
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
         "own_field.save" => Way::SaveField,

@@ -66,7 +66,7 @@ pub use skills::WhenGiven;
 mod yours;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
-    Snooze,
+    Sidebar, SidebarLayout, Snooze,
 };
 
 pub use asked::{
