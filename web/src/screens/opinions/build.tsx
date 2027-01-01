@@ -29,7 +29,8 @@ export function Build({ issue, value, close }: Props) {
   const [choice, choose] = useState(String(value.opinions[0]?.crew ?? 'own'))
   const agent = value.opinions.find((one) => String(one.crew) === choice)
   const undoing = useUndoing()
-  const { send, isSaving, refused, changed } = useSend(undoing.sent)
+  const { send, isSaving, refused, changed, forget } = useSend(undoing.sent)
+  const cancel = () => { forget(); close() }
   const off = useNotNow()
   const writing = useDrafts(issue.id)
   const name = `plan ${String(value.round)} ${choice} `
@@ -55,10 +56,10 @@ export function Build({ issue, value, close }: Props) {
   }
   const rows = (field: 'means' | 'parts', text: string) => <PlanLines key={name + field} text={text} parts={field === 'parts'} rests={isSaving}
     onChange={(to) => { changed(); writing.write(name + field, to) }} />
-  return <Dialog title="Build it this way" width={580} isOpen onClose={close}
-    note={seen.id + ' · No work starts yet.'}
+  return <Dialog title="Build it this way" width={580} isOpen onClose={cancel}
+    note={seen.id + (children.length ? ' · New sub-issues are unassigned.' : ' · No work starts yet.')}
     actions={<>
-      <Button onPress={close}>Cancel</Button>
+      <Button onPress={cancel}>Cancel</Button>
       <Button look="primary" isDisabled={empty} isPending={isSaving} off={off} onPress={save}>
         {children.length === 0 ? 'Save plan' : 'Save plan and create ' + number(children.length) + (children.length === 1 ? ' sub-issue' : ' sub-issues')}
       </Button>

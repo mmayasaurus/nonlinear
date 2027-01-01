@@ -648,6 +648,15 @@ pub(crate) fn end_due(tx: &Tx) -> Result<(), CoreError> {
 /// numbers may have been seen since, and nobody is to vote who knows them. `through`: the last
 /// event of that day, so that a vote asked for after the start goes on.
 pub(crate) fn end_after_going_back(tx: &Tx, through: Option<i64>) -> Result<(), CoreError> {
+    // A summary still belongs to the same writer, but the shift that heard is gone.
+    // A delayed restore must leave a notice delivered since the backup alone.
+    tx.conn.execute(
+        "UPDATE votes SET summary_told=NULL WHERE summary_by IS NOT NULL AND summary IS NULL
+         AND summary_told IS NOT NULL AND (?1 IS NULL OR NOT EXISTS(
+             SELECT 1 FROM events e WHERE e.id>?1 AND e.issue_id=votes.issue_id
+             AND e.kind='opinion.told' AND e.after->>'vote'=votes.id))",
+        [through],
+    )?;
     let all: Vec<(i64, i64, bool)> = tx
         .conn
         .prepare(
@@ -809,6 +818,7 @@ pub(crate) fn heard(tx: &Tx, crew: i64, votes: &[i64]) -> Result<(), CoreError> 
         .prepare(
             "UPDATE vote_asked SET told_at = ?1 WHERE crew_id = ?2 AND told_at IS NULL
                  AND vote_id IN (SELECT value FROM json_each(?3))
+                 AND EXISTS(SELECT 1 FROM votes v WHERE v.id=vote_asked.vote_id AND v.ended_at IS NULL)
              RETURNING vote_id, (SELECT issue_id FROM votes WHERE id = vote_id), (SELECT opinions IS NOT NULL FROM votes WHERE id = vote_id)",
         )?
         .query_map(params![tx.now, crew, json!(votes).to_string()], |r| {

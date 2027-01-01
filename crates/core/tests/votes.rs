@@ -514,6 +514,17 @@ fn an_opinion_reads_and_changes_nothing() {
     assert_eq!(after.opinions.len(), 2);
     let issue = b.store.view_issue(&id).unwrap();
     assert!(issue.claim.is_none() && issue.estimate.is_none() && issue.description.is_empty());
+
+    // A single respondent has no other opinion to reconsider.
+    let one = b
+        .store
+        .request_opinions(&owner_ctx(), &id, &who, None, &options(true))
+        .unwrap();
+    b.store
+        .opinion(&a.ctx(), &id, one, &opinion("Only answer", 3.))
+        .unwrap();
+    b.store.end_opinions(&owner_ctx(), one).unwrap();
+    assert!(read().ended.is_some() && !read().second);
 }
 
 #[test]
@@ -657,6 +668,34 @@ fn nothing_is_built_without_the_owner() {
     assert!(b.store.build_opinion(&owner_ctx(), &plan).is_err());
     let back = b.store.undo(&owner_ctx(), events[0], None).unwrap();
     unchanged();
-    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let redone = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
     saved();
+    b.store.undo(&owner_ctx(), redone.events[0], None).unwrap();
+    let backlog = basics(&b).teams[0]
+        .statuses
+        .iter()
+        .find(|s| s.kind == "backlog")
+        .unwrap()
+        .id;
+    change_it(
+        &b,
+        What::Status(backlog),
+        Field::Hidden,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    let next = b.store.build_opinion(&owner_ctx(), &plan).unwrap();
+    assert_eq!(b.store.view_issue("TST-4").unwrap().status_kind, "triage");
+    b.store.undo(&owner_ctx(), next[0], None).unwrap();
+    change_it(
+        &b,
+        What::Status(triage),
+        Field::Hidden,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    b.store.build_opinion(&owner_ctx(), &plan).unwrap();
+    assert_eq!(b.store.view_issue("TST-6").unwrap().status_kind, "todo");
 }

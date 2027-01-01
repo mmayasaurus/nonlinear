@@ -9,7 +9,7 @@ function rowOf(at: EventTarget | null) {
   if (!(at instanceof Element) || isWrittenIn(at, '') || at.closest('[contenteditable], .pop, .veil, .picture-editor')) return
   const row = at.closest<HTMLElement>(targets)
   if (!row || hasChosenText(at)) return
-  if (row.matches('header, .page-head, [role=banner]') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
+  if (row.matches('header, .page-head, [role=banner], .docs-page') && at.closest('a[href], button') && !at.closest('[data-action-button]')) return
   return row
 }
 
@@ -63,7 +63,7 @@ export function useActionKeys() {
       if (event.key === 'ArrowRight' && !event.shiftKey) {
         // Grids already take the arrow through a line's controls, starting at its move handle.
         if (row.closest('[role=grid], [role=treegrid], [role=tablist], .calendar-day, .issue-column, header')) return
-        if (event.target.closest('[role=grid]')) return
+        if (event.target.closest('[role=grid], .docs-page')) return
         const dots = row.querySelector<HTMLElement>('[data-action-button], .project-actions button, .issue-more button')
         if (!dots || dots === event.target || dots.closest(targets) !== row) return
         if (dots instanceof HTMLButtonElement) dots.focus()

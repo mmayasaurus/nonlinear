@@ -2,6 +2,11 @@
 use crate::{AskedToVote, Ms};
 use serde::{Deserialize, Serialize};
 
+/// The same examples in command help and in notices for agents using only tools.
+pub const OPINION_ANSWER: &str = r#"{"advice":"do_it_but","why":"The copy could be stale. Check it first.","steps":["Compare versions","Copy the changes"],"size":3,"risk":"Losing an edit","read":[]}"#;
+pub const OPINION_SUMMARY: &str =
+    r#"{"agree":[{"text":"Check versions first","by":[1,2]}],"differ":[],"questions":[]}"#;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +140,7 @@ pub struct OpinionRound {
     /// Only closed rounds. During a second round these are the original answers.
     pub opinions: Vec<OpinionGiven>,
     pub writer: Option<String>,
+    pub writer_unavailable: bool,
     pub summary: Option<OpinionSummary>,
 }
 

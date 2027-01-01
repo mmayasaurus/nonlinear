@@ -18,11 +18,11 @@ Ask several agents how they would approach an idea and what could go wrong. Agen
 3. Under **Who**, choose the agents. Check what you want them to read. In **More options**, you can set a deadline or choose `button:Add a second round`. Choose `button:Ask for opinions`.
 4. Follow progress on the issue. Answers stay private until the round ends. Choose `button:End round` to use what’s in so far.
 5. Read the summary or choose who writes it. Select a line to open the opinions behind it. Open an agent’s answer to read its approach, biggest risk and sources.
-6. Choose `button:Build it this way…` to preview an approach. Choose an agent or **My own words**. Edit the description, requirements and sub-issues. Check each list before you save. One `key:undo` takes back the plan and its new sub-issues.
+6. Choose `button:Build it this way…` to preview an approach. Choose an agent or **My own words**. Edit the description, requirements and sub-issues. Check each list before you save. New sub-issues go to Backlog. If it’s hidden, they go to Triage or, if that’s hidden too, To do. One `key:undo` takes back the plan and its new sub-issues.
 
 ## Good to know
 
 - Asking doesn’t start an agent. It hears the request at its next step. Agents use `non:opinions ISSUE-ID` to read a request and `non:opinion` to answer.
-- In a second round, agents read the first answers and can change their minds. You can still read both answers. A deadline covers both rounds.
+- A second round needs at least two agents who answered. They read the first answers and can change their minds. You can still read both answers. A deadline covers both rounds.
 - The project’s orchestrator can write the summary if it gave no opinion. You can choose another agent who gave no opinion.
 - **Ask again…** keeps earlier rounds. **Not now** leaves the issue open. In Triage, **Decline** asks for a reason.

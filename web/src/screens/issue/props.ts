@@ -9,6 +9,7 @@ import type { FileView } from '../../wire/FileView.ts'
 import type { Flag } from '../../wire/Flag.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { OpinionRound } from '../../wire/OpinionRound.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
@@ -327,6 +328,8 @@ export interface IssuePageProps {
 
 /** The places of an issue page for estimates, votes, steps and cycles. */
 export interface PlanningOfIssue {
+  /** For recovering drafts. Null when nobody has asked, undefined while loading. */
+  request?: OpinionRound | null | undefined
   opinions?: ReactNode
   opinionActions?: ReactNode
   /** Lines of the column: `PlanFacts`. */

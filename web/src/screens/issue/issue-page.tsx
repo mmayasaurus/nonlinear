@@ -295,7 +295,7 @@ function OneIssue(props: IssuePageProps) {
                       off={off}
                     />
                     <FirstTies {...ties} />
-                    <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
+                    <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, request: planning?.request, fields: props.yours?.fields?.all })} />
                     <Activity
                       commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                       days={days}
@@ -318,10 +318,10 @@ function OneIssue(props: IssuePageProps) {
                     />
                   </article>
                   <QuoteInComment container={page} field={commentField} disabled={offToWrite(off) !== undefined} onQuote={quoteInComment} />
-                  {planning?.opinionActions && <Foot>{planning.opinionActions}</Foot>}
-                  {waitsForYou && (
+                  {(planning?.opinionActions || waitsForYou) && (
                     <Foot>
-                      <Verdict
+                      {planning?.opinionActions}
+                      {waitsForYou && <Verdict
                         issue={issue}
                         finishedAt={finishedAt}
                         writing={writing}
@@ -331,7 +331,7 @@ function OneIssue(props: IssuePageProps) {
                         names={{ todo: nameOf('todo'), done: nameOf('done') }}
                         onAccept={props.onAccept}
                         onSendBack={props.onSendBack}
-                      />
+                      />}
                     </Foot>
                   )}
                 </div>

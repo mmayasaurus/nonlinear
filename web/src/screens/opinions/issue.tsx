@@ -3,11 +3,12 @@ import { useAskOpinions } from './asking.ts'
 import { pageHref } from '../find/leads.ts'
 import { roomHref } from '../rooms/words.ts'
 import { chatHref } from '../chats/chat.tsx'
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -29,31 +30,41 @@ import './opinions.css'
 export function useOpinions(issue: IssueView) {
   const { id } = issue
   const read = useAnswer({ opinions: { id } }, { issues: [id], parts: ['teams', 'crew'] })
-  const [latest, ...past] = useLast(read.answer, id) ?? []
+  const rounds = useLast(read.answer, id)
+  const [latest, ...past] = rounds ?? []
   const [later, setLater] = useState<number>()
-  if (read.problem) return { beside: <Refused what="Couldn’t load the opinions.">{read.problem}</Refused> }
-  if (!latest) return {}
+  const show = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const failed = read.problem && <Refused what="Couldn’t load the opinions.">{read.problem}</Refused>
+  if (!latest) return { request: rounds ? null : undefined, beside: failed }
   const waiting = latest.ended === null
   const source = latest.options.source ?? past.find((one) => one.options.source)?.options.source
   const from = source && ('page' in source ? pageHref(source.page)
     : 'chat' in source ? chatHref(source.chat.chat) + '&said=' + String(source.chat.said)
       : roomHref(source.room.room, source.room.post))
   return {
-    beside: waiting && <Waiting value={latest} />,
+    request: latest,
+    beside: <>{failed}{waiting && <Waiting value={latest} returnTo={() => heading.current} />}</>,
     opinions: <>
       {from && <Button look="text" icon="link" href={from}>{'page' in source ? 'Original page' : 'Original message'}</Button>}
       {!waiting && (later === latest.round
-        ? <Button look="quiet" onPress={() => { setLater(undefined) }}>Show opinions</Button>
-        : <Back key={latest.round} value={latest} issue={issue} />)}
+        ? <Button ref={show} look="quiet" onPress={() => {
+          setLater(undefined)
+          requestAnimationFrame(() => { heading.current?.focus() })
+        }}>Show opinions</Button>
+        : <Back heading={heading} key={latest.round} value={latest} issue={issue} />)}
       {past.length > 0 && <Earlier rounds={past} issue={issue} />}
     </>,
-    opinionActions: !waiting && later !== latest.round && <Decide key={latest.round} issue={issue} value={latest} onLater={() => { setLater(latest.round) }} />,
+    opinionActions: !waiting && later !== latest.round && <Decide key={latest.round} issue={issue} value={latest} onLater={() => {
+      setLater(latest.round)
+      requestAnimationFrame(() => { show.current?.focus() })
+    }} />,
   }
 }
 
 function Earlier({ rounds, issue }: { rounds: OpinionRound[]; issue: IssueView }) {
   const [open, setOpen] = useState(false)
-  return <div>
+  return <div className="opinion-earlier">
     <Button look="quiet" aria-expanded={open} onPress={() => { setOpen(!open) }}>{open ? 'Hide earlier opinions' : 'Earlier opinions'}</Button>
     {open && <LongList label="Earlier opinions" rows={rounds} keyOf={(one) => one.round}>
       {(shown) => shown.map((one) => <div key={one.round} data-key={one.round}><Back value={one} issue={issue} /></div>)}
@@ -61,13 +72,15 @@ function Earlier({ rounds, issue }: { rounds: OpinionRound[]; issue: IssueView }
   </div>
 }
 
-function Waiting({ value: { round, until, asked, second } }: { value: OpinionRound }) {
+function Waiting({ value: { round, until, asked, second }, returnTo }: { value: OpinionRound; returnTo: ReturnTo }) {
   const { crew } = useBasics()
   const off = useNotNow()
   const { send, isSaving, refused } = useSend()
+  const sentIt = useSentIt(isSaving)
+  const box = useGoesAway<HTMLElement>(returnTo, sentIt.isOwn)
   const ends = useClock((now) => until === null ? 'all answers are in' : when(until, now, 'at'))
   const count = asked.filter((one) => one.has_voted).length
-  return <section className="vote" aria-label="Opinions">
+  return <section ref={box} className="vote opinion-wait" aria-label="Opinions">
     <h2>Opinions{second && ' · Second round'}</h2>
     <p className="plan-quiet" role="status">{number(count)} of {number(asked.length)} {asked.length === 1 ? 'is' : 'are'} back</p>
     <LongList label="Asked for opinions" rows={asked} keyOf={(one) => one.crew}>
@@ -81,7 +94,10 @@ function Waiting({ value: { round, until, asked, second } }: { value: OpinionRou
       })}</ul>}
     </LongList>
     <p className="vote-mine plan-quiet">Answers stay private until {ends} or you end the round.</p>
-    <Button look="quiet" off={off} isPending={isSaving} onPress={() => { send({ owner: { end_opinions: { round } } }) }}>End round</Button>
+    <Button look="quiet" off={off} isPending={isSaving} onPress={() => {
+      sentIt.sent()
+      send({ owner: { end_opinions: { round } } }, sentIt.taken)
+    }}>End round</Button>
     <Refused what="Couldn’t end the round.">{refused}</Refused>
   </section>
 }
@@ -91,14 +107,14 @@ const order = ['do_it', 'do_it_but', 'dont'] as const
 
 function Reasons({ answer }: { answer: Opinion }) {
   return <div className="opinion-words">
-    <Markdown text={answer.why} outside />
+    <p><Words>{answer.why}</Words></p>
     <p><strong>How</strong> · {answer.steps.map((step, index) => <span key={index}>{index > 0 && ' · '}<Words>{step}</Words></span>)}</p>
     <p><strong>Biggest risk</strong> · <Words>{answer.risk}</Words></p>
-    <div className="plan-quiet">Read · {answer.read.length === 0 ? 'Nothing' : answer.read.map((text, i) => <Markdown key={i} text={text} outside />)}</div>
+    {answer.read.length > 0 && <div className="plan-quiet">Read · {answer.read.map((text, i) => <Markdown key={i} text={text} />)}</div>}
   </div>
 }
 
-function Back({ value, issue }: { value: OpinionRound; issue: IssueView }) {
+function Back({ value, issue, heading }: { value: OpinionRound; issue: IssueView; heading?: RefObject<HTMLHeadingElement | null> }) {
   const { round, summary, writer, opinions } = value
   const basics = useBasics()
   const estimates = scaleOf(basics, issue.team)
@@ -129,7 +145,7 @@ function Back({ value, issue }: { value: OpinionRound; issue: IssueView }) {
   </div>
   return <section className="opinions" aria-label="Opinions" ref={panel}>
     <div className="opinion-title">
-      <h2>Opinions</h2><span className="plan-quiet">{counts}</span>
+      <h2 ref={heading} tabIndex={-1}>Opinions</h2><span className="plan-quiet">{counts}</span>
       {summary && writer && <span className="plan-quiet">{face(writer)} Summary by <Words>{writer}</Words></span>}
     </div>
     {value.options.question && value.options.question !== issue.description && <p><Words>{value.options.question}</Words></p>}
@@ -138,6 +154,7 @@ function Back({ value, issue }: { value: OpinionRound; issue: IssueView }) {
       {lines('Where they differ', summary.differ)}
       {lines('Only you can decide', summary.questions)}
     </> : opinions.length === 0 ? <p>Nobody answered.</p> : <div>
+      {value.writer_unavailable && <p>The chosen agent can no longer write this summary.</p>}
       {writer && <p>Waiting for a summary from <Words>{writer}</Words>.</p>}
       {writers.length > 0 ? <Menu label="Who writes the summary" button={<Button off={off} isPending={isSaving}>Choose who sums up…</Button>}>
         {writers.map(({ name }) => <MenuItem key={name} text={name} onAction={() => { send({ owner: { choose_summary_writer: { round, name } } }) }}><Words>{name}</Words></MenuItem>)}
@@ -167,7 +184,7 @@ function Decide({ issue, value, onLater }: { issue: IssueView; value: OpinionRou
   const ask = useAskOpinions()
   const writing = useDrafts(id)
   const undoing = useUndoing()
-  const { send, isSaving, refused } = useSend(undoing.sent)
+  const { send, isSaving, refused, changed, forget } = useSend(undoing.sent)
   const off = useNotNow()
   const [preview, show] = useState(false)
   const [decline, setDecline] = useState(false)
@@ -177,7 +194,12 @@ function Decide({ issue, value, onLater }: { issue: IssueView; value: OpinionRou
     {preview && <Build issue={issue} value={value} close={() => { show(false) }} />}
     {ask && <Button off={off} onPress={() => { ask({ id, again: value }) }}>Ask again…</Button>}
     <Button look="quiet" onPress={onLater}>Not now</Button>
-    {status_kind === 'triage' && <Say isOpen={decline} onOpenChange={setDecline} title={`Why not ${id}?`} field="Why not"
+    {status_kind === 'triage' && <Say isOpen={decline} title={`Why not ${id}?`} field="Why not"
+      changed={changed} refusal={<Refused what="Couldn’t decline the issue." isKept>{refused}</Refused>}
+      onOpenChange={(open) => {
+        if (!open) forget()
+        setDecline(open)
+      }}
       name={WHY} writing={writing} off={off} isSaving={isSaving} returnTo={() => button.current} act="Decline"
       hint="The reason stays on the issue." button={<Button ref={button} look="quiet" off={off}>Decline</Button>}
       onSay={(why, then) => send({ judge: { ids: [id], verdict: { decline: { why } } } }, (events) => {
@@ -185,6 +207,5 @@ function Decide({ issue, value, onLater }: { issue: IssueView; value: OpinionRou
         setDecline(false)
         if (events?.length) undoing.changed('Triage updated.', events, [id])
       })} />}
-    <Refused what="Couldn’t decline the issue.">{refused}</Refused>
   </div>
 }

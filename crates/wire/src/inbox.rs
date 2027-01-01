@@ -65,6 +65,8 @@ pub enum InboxKind {
     PageNote,
     /// A vote on an estimate is over, and the owner didn't end it.
     VoteEnded,
+    /// The last round of opinions the owner requested is over.
+    OpinionsEnded,
     Activity,
     InView,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
@@ -74,7 +76,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 21] = [
+    pub const ALL: [InboxKind; 22] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -94,6 +96,7 @@ impl InboxKind {
         InboxKind::UpdateDrafted,
         InboxKind::PageNote,
         InboxKind::VoteEnded,
+        InboxKind::OpinionsEnded,
         InboxKind::Activity,
         InboxKind::InView,
     ];
@@ -122,6 +125,7 @@ impl InboxKind {
             InboxKind::UpdateDrafted => "update_drafted",
             InboxKind::PageNote => "page_note",
             InboxKind::VoteEnded => "vote_ended",
+            InboxKind::OpinionsEnded => "opinions_ended",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -155,6 +159,7 @@ impl InboxKind {
             | InboxKind::UpdateDrafted
             | InboxKind::PageNote
             | InboxKind::VoteEnded
+            | InboxKind::OpinionsEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -184,6 +189,7 @@ impl InboxKind {
             | InboxKind::UpdateDrafted
             | InboxKind::PageNote
             | InboxKind::VoteEnded
+            | InboxKind::OpinionsEnded
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou

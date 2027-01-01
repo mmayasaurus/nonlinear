@@ -18,6 +18,23 @@
     align-items: center;
     gap: 8px;
   }
+  .opinion-actions:not(:last-child) {
+    margin-bottom: 12px;
+  }
+  .opinion-wait, .opinion-earlier {
+    > .button-quiet {
+      padding-inline: 0;
+
+      &[aria-expanded='true'] {
+        color: var(--mut);
+        font-weight: 500;
+
+        &:not([data-hovered], [data-pressed]) {
+          background: transparent;
+        }
+      }
+    }
+  }
   .opinion-title {
     margin-bottom: 12px;
 
@@ -68,6 +85,9 @@
   .opinion-words {
     margin: 0 0 13px 22px;
 
+    > p:first-child {
+      white-space: pre-wrap;
+    }
     > div {
       margin-block: 7px;
     }
@@ -100,6 +120,10 @@
     .tick-field {
       min-height: 28px;
     }
+  }
+  .opinion-materials {
+    display: grid;
+    justify-items: start;
   }
   .opinion-project, .opinion-pick {
     display: flex;

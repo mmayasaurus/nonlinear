@@ -3,6 +3,7 @@
 //! A second round is a new ballot so an old answer or reminder cannot race it.
 use super::*;
 use crate::issues::{Found, issue_name};
+use crate::sizes::{LONG, PATH, at_most_if_any};
 use nonlinear_wire::{
     Opinion, OpinionGiven, OpinionOptions, OpinionReply, OpinionRound, OpinionSummary,
 };
@@ -25,6 +26,24 @@ impl Store {
             let team = crate::teams::team_id(tx.conn, &ask.team)?;
             let status = crate::triage::for_outside(tx.conn, team)?
                 .ok_or_else(|| invalid("Show Triage in this team’s statuses first."))?;
+            use nonlinear_wire::{ChatPlace, OpinionSource};
+            let outside = match &ask.options.source {
+                None => false,
+                Some(OpinionSource::Page { id, .. }) => {
+                    crate::imported::from_outside(tx.conn, "page", *id)?
+                }
+                Some(OpinionSource::Chat { chat, .. }) => {
+                    match crate::chats::kept(tx.conn, *chat) {
+                        Ok(original) => matches!(original.row.place, ChatPlace::Brought {}),
+                        // A missing source cannot vouch for the words in a draft.
+                        Err(CoreError::NotFound(_)) => true,
+                        Err(error) => return Err(error),
+                    }
+                }
+                Some(OpinionSource::Room { room, post }) => {
+                    crate::rooms::post_outside(tx.conn, ctx.actor, room, *post)?
+                }
+            };
             let idea = nonlinear_wire::NewIssue {
                 team: Some(ask.team.clone()),
                 project: Some(ask.project),
@@ -40,7 +59,7 @@ impl Store {
                     .take(nonlinear_wire::pasted::TITLE_LIMIT)
                     .collect(),
                 description: ask.idea.clone(),
-                outside: ask.options.source.is_some(),
+                outside,
                 ..Default::default()
             };
             let ids = crate::issues::from_notes(tx, &[idea])?;
@@ -97,10 +116,9 @@ impl Store {
                 edit_in(tx, &[Edit { what: What::Issue(issue.name.clone()), changes }], Purpose::Change)?;
             }
             if !plan.parts.is_empty() {
-                // No assignment, and nothing enters the queue of work an agent can take.
-                let backlog = crate::teams::first_status(tx.conn, issue.team, "backlog")?;
+                let status = crate::teams::for_plan(tx.conn, issue.team)?.id;
                 let parts: Vec<_> = plan.parts.iter().map(|title| NewIssue {
-                    title: title.clone(), parent: Some(issue.name.clone()), status: Some(backlog.id),
+                    title: title.clone(), parent: Some(issue.name.clone()), status: Some(status),
                     ..Default::default()
                 }).collect();
                 crate::issues::from_notes(tx, &parts)?;
@@ -138,7 +156,7 @@ impl Store {
                 ));
             }
             let mut query = conn.prepare_cached(
-                "SELECT v.id,v.opinions,v.until,v.ended_at,v.first_round,c.name,v.summary,v.settled_by
+                "SELECT v.id,v.opinions,v.until,v.ended_at,v.first_round,c.name,v.summary,v.settled_by,v.summary_by
                 FROM votes v LEFT JOIN crew c ON c.id=v.summary_by
                 WHERE v.issue_id=?1 AND v.opinions IS NOT NULL
                   AND NOT EXISTS(SELECT 1 FROM votes n WHERE n.first_round=v.id)
@@ -153,6 +171,11 @@ impl Store {
                 if actor != Actor::Owner {
                     options.source = None;
                 }
+                let summary: Option<String> = r.get(6)?;
+                let writer_unavailable = match (summary.is_none(), r.get::<_, Option<i64>>(8)?) {
+                    (true, Some(crew)) => !eligible(conn, round, crew)?,
+                    _ => false,
+                };
                 rounds.push(OpinionRound {
                     built: built(conn, r.get(7)?)?,
                     round,
@@ -162,9 +185,9 @@ impl Store {
                     ended: r.get(3)?,
                     second: first.is_some(),
                     opinions: answers(conn, round, first)?,
-                    writer: r.get(5)?,
-                    summary: r
-                        .get::<_, Option<String>>(6)?
+                    writer: if writer_unavailable { None } else { r.get(5)? },
+                    writer_unavailable,
+                    summary: summary
                         .map(|s| serde_json::from_str(&s))
                         .transpose()?,
                 });
@@ -275,7 +298,11 @@ fn request(
     until: Option<Ms>,
     options: &OpinionOptions,
 ) -> Result<i64, CoreError> {
+    at_most_if_any(LONG, options.question.as_deref(), "The question", SHORTER)?;
     let crew = recipients(tx, who, until)?;
+    if crew.len() != who.len() {
+        return Err(invalid("Choose each agent only once."));
+    }
     if tx
         .conn
         .prepare_cached(
@@ -326,6 +353,14 @@ fn available(conn: &Connection, round: i64) -> Result<i64, CoreError> {
 
 fn check_answer(conn: &Connection, issue: &Found, answer: &Opinion) -> Result<(), CoreError> {
     estimates::can_be_chosen(conn, issue.team, answer.size)?;
+    at_most(LONG, &answer.why, "The reason", SHORTER)?;
+    at_most(LONG, &answer.risk, "The biggest risk", SHORTER)?;
+    for step in &answer.steps {
+        at_most(LINE, step, "Each step", SHORTER)?;
+    }
+    for source in &answer.read {
+        at_most(PATH, source, "Each file or page reference", SHORTER)?;
+    }
     if answer.why.trim().is_empty()
         || answer.risk.trim().is_empty()
         || answer.steps.is_empty()
@@ -431,13 +466,13 @@ pub(super) fn finish(
             ))?
             .query_map([vote], |r| r.get(0))?
             .collect::<Result<Vec<i64>, _>>()?;
-        if !crew.is_empty() {
+        if crew.len() > 1 {
             let found = find_issue(tx.conn, &issue_name(tx.conn, issue)?)?;
             begin(tx, &found, &crew, until, &options, Some(vote))?;
             return Ok(());
         }
     }
-    inbox::tell(tx, InboxKind::Activity, About::issue(issue))?;
+    inbox::tell_anyway(tx, InboxKind::OpinionsEnded, About::issue(issue))?;
     if let Some(project) = project
         && let Some(role) = crate::orchestrator::active(tx.conn, project)?
         && eligible(tx.conn, vote, role.crew)?
@@ -451,6 +486,7 @@ fn eligible(conn: &Connection, vote: i64, crew: i64) -> Result<bool, CoreError> 
     let team = conn.prepare_cached(&format!(
         "SELECT i.team_id FROM {AVAILABLE} AND v.id=?1 AND v.ended_at IS NOT NULL AND v.summary IS NULL
            AND NOT EXISTS(SELECT 1 FROM votes n WHERE n.first_round=v.id)
+           AND EXISTS(SELECT 1 FROM crew WHERE id=?2 AND trashed_at IS NULL)
            AND EXISTS(SELECT 1 FROM vote_said s WHERE s.vote_id=coalesce(v.first_round,v.id))
            AND NOT EXISTS(SELECT 1 FROM vote_said s WHERE s.vote_id IN (v.id,v.first_round)
                           AND s.who='crew:'||?2)"
@@ -491,7 +527,10 @@ fn summarize(
             "Only the chosen agent can summarize the closed round.".into(),
         ));
     }
-    let all = answers(tx.conn, vote, first)?;
+    let authors: std::collections::HashSet<_> = answers(tx.conn, vote, first)?
+        .into_iter()
+        .map(|one| one.crew)
+        .collect();
     if summary.questions.len() > 3 || (summary.agree.is_empty() && summary.differ.is_empty()) {
         return Err(invalid(
             "Say where the agents agree or differ. Ask at most three questions for the owner.",
@@ -503,12 +542,14 @@ fn summarize(
         .chain(&summary.differ)
         .chain(&summary.questions)
     {
+        at_most(LINE, &line.text, "Each line of the summary", SHORTER)?;
+        let mut cited = std::collections::HashSet::new();
+        if line.by.iter().any(|id| !cited.insert(id)) {
+            return Err(invalid("Name each agent only once on a summary line."));
+        }
         if line.text.trim().is_empty()
             || line.by.is_empty()
-            || line
-                .by
-                .iter()
-                .any(|n| !all.iter().any(|one| one.crew == *n))
+            || line.by.iter().any(|n| !authors.contains(n))
         {
             return Err(invalid(
                 "Give each line text and the crew numbers of the opinions behind it.",
@@ -548,7 +589,7 @@ pub(super) fn notice(
     while let Some(r) = rows.next()? {
         let (vote, id, team, summary, second): (i64, String, i64, bool, bool) =
             (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
-        if summary && !crate::claims::may_work_in(conn, crew, team)? {
+        if summary && !eligible(conn, vote, crew)? {
             continue;
         }
         let options: OpinionOptions = serde_json::from_str(&r.get::<_, String>(5)?)?;
@@ -556,7 +597,11 @@ pub(super) fn notice(
             line.push('\n');
         }
         if summary {
-            line.push_str(&format!("Summarize the opinions on {id}. Read `non opinions {id}`. Run `non opinion {id} {vote} --summary JSON`. See `non opinion --help`."));
+            line.push_str(&format!(
+                "Summarize the opinions on {id}. Read `non opinions {id}`. Cite crew numbers on every line. \
+                 Ask at most three questions for the owner. Run `non opinion {id} {vote} --summary JSON`. \
+                 Use this form: {}", nonlinear_wire::OPINION_SUMMARY
+            ));
         } else {
             let materials = options.materials();
             let sizes = estimates::of_team(conn, team)?.steps_in_words();
@@ -568,7 +613,9 @@ pub(super) fn notice(
                 line.push_str("Read the first opinions. You can change your mind. Say why. ");
             }
             line.push_str(&format!(
-                "Run `non opinion {id} {vote} --answer JSON`. See `non opinion --help`."
+                "Run `non opinion {id} {vote} --answer JSON`. Choose do_it, do_it_but or dont. \
+                 List file or page links in read, or [] for nothing. Use this form: {}",
+                nonlinear_wire::OPINION_ANSWER
             ));
         }
         ids.push(vote);

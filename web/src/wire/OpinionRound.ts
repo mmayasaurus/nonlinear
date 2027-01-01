@@ -8,4 +8,4 @@ export type OpinionRound = { built: boolean, round: number, options: OpinionOpti
 /**
  * Only closed rounds. During a second round these are the original answers.
  */
-opinions: Array<OpinionGiven>, writer: string | null, summary: OpinionSummary | null, };
+opinions: Array<OpinionGiven>, writer: string | null, writer_unavailable: boolean, summary: OpinionSummary | null, };

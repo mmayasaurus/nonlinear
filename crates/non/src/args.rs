@@ -254,18 +254,18 @@ pub(crate) enum Command {
     },
     /// Give an opinion or write a summary. Use - to read JSON from stdin
     #[command(
-        after_help = r#"Read only the selected material. Do not claim the issue or change anything.
+        after_help = format!(r#"Read only the selected material. Do not claim the issue or change anything.
 Use do_it, do_it_but or dont. Explain why in two or three sentences. Give the steps, a size on the team’s scale and the biggest risk.
 List links to the files and pages you read. Use [] if you read nothing.
 In round two explain any change of mind. A summary cites crew numbers on every line and asks at most three questions only the owner can decide.
 
 Answer JSON:
-  {"advice":"do_it_but","why":"The copy could be stale. Check it first.","steps":["Compare versions","Copy the changes"],"size":3,"risk":"Losing an edit","read":[]}
+  {}
 Summary JSON:
-  {"agree":[{"text":"Check versions first","by":[1,2]}],"differ":[],"questions":[]}
+  {}
 
 Example:
-  non opinion ABC-12 1 --answer -"#
+  non opinion ABC-12 1 --answer -"#, nonlinear_wire::OPINION_ANSWER, nonlinear_wire::OPINION_SUMMARY)
     )]
     Opinion {
         /// The issue

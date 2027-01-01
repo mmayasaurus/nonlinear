@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { clockNow } from '../../parts/clock.ts'
+import '../../parts/picker.css'
 import { OwnTime, readOwnTime } from '../crew/own-time.tsx'
 import '../crew/there.css'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -49,11 +51,13 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
   const { projects, crew, teams } = useBasics()
   const off = useNotNow()
   const go = useGo()
-  const { send, isSaving, refused, changed } = useSend()
+  const { send, isSaving, refused, changed, forget } = useSend()
+  const form = useRef<HTMLDivElement>(null)
+  const cancel = () => { forget(); close() }
   const again = 'id' in about ? about.again : undefined
   const source = 'id' in about ? again?.options.source : about.source
   const writing = useDrafts(issue?.id ?? 'opinions')
-  const draft = 'opinion ' + (source ? JSON.stringify(source) : String(again?.round ?? 'idea'))
+  const draft = 'opinion ' + (again ? String(again.round) : source ? JSON.stringify(source) : 'idea')
   const idea = textOf(writing, draft, 'idea' in about ? about.idea : again?.options.question ?? issue?.description ?? '')
   const [chosen, setChosen] = useState('idea' in about ? about.project ?? (projects.length === 1 ? projects[0]?.id : undefined) : issue?.project)
   const project = projects.find((one) => one.id === chosen)
@@ -61,7 +65,8 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
     ? 'Show Triage in this team’s statuses first.' : undefined
   const agents = votersOf(crew, issue?.team ?? project?.team)
   const first = suggested(agents)
-  const [selected, select] = useState(again?.asked.map((one) => one.crew))
+  const [selected, setSelected] = useState(again?.asked.map((one) => one.crew))
+  const select = (names: string[] | undefined) => { changed(); setSelected(names) }
   const picked = agents.filter(({ name }) => (selected ?? first).includes(name))
   const who = picked.map(({ name }) => name)
   const many = number(who.length) + (who.length === 1 ? ' agent' : ' agents')
@@ -81,26 +86,28 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
     if (until === undefined) return
     const done = () => {
       writing.putAway(draft, idea)
-      if (wait === 'other') writing.putAway(draft + ' time', own.text)
+      if (own.text) writing.putAway(draft + ' time', own.text)
+      if (!form.current?.isConnected) return false
       close()
+      return true
     }
     if (issue) {
       send({ owner: { request_opinions: { id: issue.id, who, until, options: { ...options, question: idea } } } }, done)
     } else if (project) {
       send({ owner: { ask_about_idea: { team: project.team, project: project.id, idea, who, until, options } } }, (id) => {
-        done()
-        if (id) go.to(addressOf('/issue/:issue', { issue: id }))
+        if (done() && id) go.to(addressOf('/issue/:issue', { issue: id }))
       })
     }
   }
-  const button = who.length === 0 ? 'Choose agents' : selected === undefined && who.length > 1 ? many + ', from different AIs' : many
-  return <Dialog isOpen width={580} title={issue ? 'Ask for opinions' : 'Ask for opinions on an idea'} onClose={close}
+  const different = picked.length > 1 && new Set(picked.map((one) => one.family)).size === picked.length
+  const button = who.length === 0 ? 'Choose agents' : different ? many + ', from different AIs' : many
+  return <Dialog isOpen width={580} title={issue ? 'Ask for opinions' : 'Ask for opinions on an idea'} onClose={cancel}
     note={who.length ? many + (options.code ? (who.length === 1 ? ' will read the project.' : ' will each read the project.') : ' will review the idea.') : 'Choose who to ask.'}
     actions={<>
-      <Button onPress={close}>Cancel</Button>
+      <Button onPress={cancel}>Cancel</Button>
       <Button look="primary" off={off ?? triage} isPending={isSaving} isDisabled={(custom && !('at' in read)) || !who.length || (!issue && (!project || !idea.trim()))} onPress={ask}>Ask for opinions</Button>
     </>}>
-    <div className="opinion-ask">
+    <div className="opinion-ask" ref={form}>
       {issue && <>
         <p className="plan-quiet"><Words>{[issue.id, project?.name].filter(Boolean).join(' · ')}</Words></p>
         <h3><Words>{issue.title}</Words></h3>
@@ -116,7 +123,7 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
         <strong>Who</strong>
         <div>
           <div className="opinion-pick">
-            <Menu label="Who" width={330} button={<Button label={'Who, ' + button}><Words>{button}</Words></Button>}>
+            <Menu label="Who" width={330} button={<Button label={'Who, ' + button}><Words>{button}</Words><span className="picker-caret"><Icon name="chevron" size={13} /></span></Button>}>
               {first.length > 0 && <MenuItem onAction={() => { select(undefined) }}>Use suggested agents</MenuItem>}
               <MenuItem isDisabled={!agents.length} onAction={() => { select(agents.map((one) => one.name)) }}>Everyone</MenuItem>
               <MenuSection label="Agents" several value={who} onChange={select}>
@@ -131,9 +138,9 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
       </div>
       <div className="opinion-option">
         <strong>They look at</strong>
-        <div>
+        <div className="opinion-materials">
           {([['code', 'This project’s code'], ['docs', 'Docs'], ['brain', 'The shared brain']] as const).map(([key, label]) =>
-            <Tick key={key} label={label} isSelected={options[key]} onChange={(on) => { setOptions({ ...options, [key]: on }) }} />)}
+            <Tick key={key} label={label} isSelected={options[key]} onChange={(on) => { changed(); setOptions({ ...options, [key]: on }) }} />)}
         </div>
       </div>
       <Fold name="More options" count={2} about="How long to wait, second round">
@@ -142,7 +149,7 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
           <div className="vote-until">
             <Segments<Wait> label="Wait for answers" value={wait}
               choices={[{ id: 'hour', name: '1 hour' }, { id: 'today', name: 'Until tonight' }, { id: 'none', name: 'Until all are in' }, { id: 'other', name: 'Other…' }]}
-              onChange={setWait} />
+              onChange={(to) => { changed(); setWait(to) }} />
             {wait === 'other' && <OwnTime value={own} onChange={(to) => {
               changed()
               setDay(to.day)
@@ -150,7 +157,7 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
             }} read={read} />}
           </div>
         </div>
-        <Tick label="Add a second round" isSelected={options.second} onChange={(second) => { setOptions({ ...options, second }) }} />
+        <Tick label="Add a second round" isSelected={options.second} onChange={(second) => { changed(); setOptions({ ...options, second }) }} />
         <p className="plan-quiet">After all answers are in, each agent reads the others and can change its mind.</p>
       </Fold>
       <Refused what="Couldn’t ask for opinions." isKept>{refused}</Refused>
