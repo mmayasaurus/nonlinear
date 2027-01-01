@@ -93,7 +93,12 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
               <Viewport key={`${String(screen.html)}-${String(length)}-${String(again)}`}
                 {...{ name, w: Math.round(placeOf(shape).w), thing, screen, shape, ...rest }}
                 before={before} play={(n) => { if (!writing) onTravel([...trail, n]) }} />
-            </div> : <div className="canvas-widths" role="region" aria-label="Screen widths" tabIndex={0}>
+            </div> : <div className="canvas-widths" role="region" aria-label="Screen widths" tabIndex={0}
+              onKeyDown={({ key, target, currentTarget, metaKey, ctrlKey, altKey }) => {
+                // WebKit doesn't roll this row sideways by itself.
+                if (target !== currentTarget || metaKey || ctrlKey || altKey) return
+                if (key === 'ArrowLeft' || key === 'ArrowRight') currentTarget.scrollBy({ left: key === 'ArrowLeft' ? -80 : 80 })
+              }}>
               {widths.map(({ name, w }) => <Viewport key={`${String(screen.html)}-${name}`} {...{ name, w, thing, screen, shape, ...rest }} />)}
             </div>
           : thing && shape && typeof thing.screen?.html === 'number'
