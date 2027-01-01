@@ -61,6 +61,18 @@ export function elementOf(doc: Document, path: string): Element | null {
   return one
 }
 
+/** Check the whole page, even names beyond the parts list. A normalized
+    spelling may make another name ambiguous, but cannot identify a part. */
+export function uniqueNames(doc: Document) {
+  const names = new Map<string, Element | null>()
+  for (const node of doc.querySelectorAll('[data-name]')) {
+    const raw = node.getAttribute('data-name') ?? ''
+    const key = raw.trim().replace(/\s+/gu, ' ')
+    names.set(key, key === raw && !names.has(key) ? node : null)
+  }
+  return names
+}
+
 /** A saved path identifies the original node, even when another part has
     moved into its place in the preview. Unsaved copies have no original. */
 export function previewPart(screen: Pick<Shown, 'parts' | 'originals'>, path: string, name: string | null) {
@@ -109,7 +121,7 @@ const PATIENCE = 3_000
 /** The address of a picture of the page in a frame. The page goes into an SVG, which every web view can draw, and
     which runs nothing and loads nothing. It is exactly as big as the screen, or `100vh` would mean something
     else in it. */
-function addressOf(doc: Document, w: number, h: number): string {
+function addressOf(doc: Document, w: number, h: number, top = 0): string {
   const all = doc.documentElement.cloneNode(true) as HTMLElement
   const page = doc.createElement('div')
   const styleOf = (one: Element) => doc.defaultView?.getComputedStyle(one)
@@ -127,6 +139,7 @@ function addressOf(doc: Document, w: number, h: number): string {
   }
   // The margin of what stands first would else move the page and not what is on it.
   if (root?.display === 'block') all.style.display = 'flow-root'
+  if (top) all.style.translate = `0 -${String(top)}px`
   page.append(all)
   const inside = new XMLSerializer().serializeToString(page)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(w)}" height="${String(h)}"><foreignObject width="${String(w)}" height="${String(h)}">${inside}</foreignObject></svg>`
@@ -182,8 +195,8 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
 }
 
 /** A picture of a screen as it stands in its frame. Nothing comes back if this screen can't be written that way. */
-export function drawnScreen(doc: Document, w: number, h: number): Promise<HTMLImageElement | null> {
-  return imageAt(addressOf(doc, w, h))
+export function drawnScreen(doc: Document, w: number, h: number, top = 0): Promise<HTMLImageElement | null> {
+  return imageAt(addressOf(doc, w, h, top))
 }
 
 export async function imageAt(address: string, patience = PATIENCE): Promise<HTMLImageElement | null> {

@@ -1,4 +1,4 @@
-import { elementOf } from '../screens/canvas/frames.ts'
+import { elementOf, uniqueNames } from '../screens/canvas/frames.ts'
 import { preview, textOn } from '../screens/canvas/hand.ts'
 import type { CanvasChange } from '../wire/CanvasChange.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
@@ -162,13 +162,16 @@ export class CanvasServer {
       const { name, path, to } = edit
       const [part, twice] = current.parts.filter((one) => one.name === name)
       if (!part || twice || 'arrange' in to || part.role !== base.parts.find((one) => one.path === path)?.role) return null
-      if ([...latest.querySelectorAll('[data-name]')].filter((el) => el.getAttribute('data-name') === name).length !== 1) return null
       const a = elementOf(before, path)
       const b = elementOf(latest, part.path)
-      if (!a || !b || a.localName !== b.localName || [a, b].some((el) => el.getAttribute('data-name') !== name)) return null
+      if (!a || !b || a.localName !== b.localName || uniqueNames(before).get(name) !== a || uniqueNames(latest).get(name) !== b) return null
       const value = (el: Element) => {
         if ('text' in to) return textOn(el)
         if ('picture' in to) return el.getAttribute('src')
+        if ('go' in to) {
+          const go = el.getAttribute('data-go')
+          return go === '' ? null : go
+        }
         const property = 'style' in to ? to.style.property : 'hidden' in to ? 'display' : 'background' in to ? 'background' : 'color'
         const { style } = el as HTMLElement
         return Array.from(style).filter((key) => key === property || key.startsWith(property + '-'))

@@ -1,7 +1,8 @@
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
-import { cssOf, fill, imageAt, pictureOfHtml } from './frames.ts'
+import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import { areaOfPart, cssOf, drawnScreen, fill, imageAt, inFrame, pictureOfHtml } from './frames.ts'
 import { placeOf } from './marks.ts'
 import type { Shape } from './sync.ts'
 
@@ -38,6 +39,13 @@ export async function pictureOfScreen(shape: Shape, view: ScreenView, look: Proj
   let words = ''
   const address = await pictureOfHtml(view.html, cssOf(look, dark), dark, w, h, isOver, (text) => { words = text.trim() }, patience)
   const picture = await imageAt(address, patience)
+  const canvas = raster(picture, w, h, scale)
+  const dataURL = canvas.toDataURL('image/png')
+  if (!dataURL.startsWith('data:image/png')) throw new Error('The screen is too large. Try a smaller size.')
+  return { x, y, width: w, height: h, dataURL, words }
+}
+
+function raster(picture: HTMLImageElement | null, w: number, h: number, scale: number) {
   const canvas = document.createElement('canvas')
   const size = Math.min(scale, 4096 / Math.max(w, h))
   canvas.width = Math.max(1, Math.round(w * size))
@@ -45,7 +53,27 @@ export async function pictureOfScreen(shape: Shape, view: ScreenView, look: Proj
   const on = canvas.getContext('2d')
   if (!on || !picture) throw new Error('The screen couldn’t be drawn. Reload the canvas and try again.')
   on.drawImage(picture, 0, 0, canvas.width, canvas.height)
-  const dataURL = canvas.toDataURL('image/png')
-  if (!dataURL.startsWith('data:image/png')) throw new Error('The screen is too large. Try a smaller size.')
-  return { x, y, width: w, height: h, dataURL, words }
+  return canvas
+}
+
+/** A note shows the layout it was written on, even after leaving the preview. */
+export function pictureAtWidth(shape: Shape, view: ScreenView, look: ProjectLook | null, w: number, part?: ScreenPart) {
+  const { h } = placeOf(shape)
+  const dark = isDark(shape)
+  return inFrame(view.html, cssOf(look, dark), dark, w, h, new AbortController().signal, async (doc) => {
+    await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
+    const at = part && areaOfPart(doc, part.path)
+    if (part && !at) return null
+    const top = at ? Math.max(0, Math.min(doc.documentElement.scrollHeight - h, at.y - 32)) : 0
+    const image = raster(await drawnScreen(doc, w, h, top), w, h, Math.min(2, 1568 / Math.max(w, h)))
+    if (at) {
+      const on = image.getContext('2d')
+      if (!on) return null
+      on.scale(image.width / w, image.height / h)
+      on.strokeStyle = 'red'
+      on.lineWidth = 3
+      on.strokeRect(at.x, at.y - top, at.w, at.h)
+    }
+    return new Promise<Blob | null>((done) => { image.toBlob(done, 'image/png') })
+  })
 }
