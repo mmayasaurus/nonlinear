@@ -406,7 +406,10 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     );
 
     answers(&server, &key);
-    let shot = agent.types(command(&saved, "non canvas shot"));
+    let shot = agent.types(&format!(
+        "{} --width 768",
+        command(&saved, "non canvas shot")
+    ));
     let path = common::last(&shot).strip_prefix("> ").unwrap();
     assert_eq!(std::fs::read(path).unwrap(), [0, 0, 0], "{shot}");
     std::fs::remove_file(path).unwrap();

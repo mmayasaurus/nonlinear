@@ -3,6 +3,7 @@ import type { Store } from '../../store/store.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasWants } from '../../wire/CanvasWants.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { screenKey, targetsOf } from './called.ts'
 import { answerTo } from './for-agents.tsx'
 import { inFrame } from './frames.ts'
 import { Sync, type Shape } from './sync.ts'
@@ -27,6 +28,16 @@ beforeAll(async () => {
 
 const thing = (n: number, body: { id: string } & Record<string, JsonValue>, more: Partial<CanvasThing> = {}): CanvasThing => ({ id: body.id, n, name: '', body, whole: false, by: 'agent-a', change: 1, gone: false, ...more })
 const by = (shapes: readonly Shape[], id: string) => shapes.find((shape) => shape.id === id) as unknown as Record<string, unknown>
+
+test('Play only knows unique, filled local screens, never an address or a duplicate', () => {
+  const screen = { html: 1, version: 1, by: 'agent-a', waits_for: null }
+  const one = thing(1, { id: 'one' }, { name: 'First', screen })
+  const next = thing(2, { id: 'two' }, { name: 'Quiet hours', screen })
+  const targets = targetsOf([one, next, { ...next, name: 'QUIET  HOURS', n: 3 }, { ...one, gone: true }, { ...one, name: 'Waiting', screen: { ...screen, html: null } }, { ...one, name: 'javascript:no()' }])
+  expect(targets.get(screenKey('first'))).toBe(one)
+  expect(targets.get(screenKey('Quiet hours'))).toBeNull()
+  expect(targets.size).toBe(2)
+})
 
 test('what an agent wrote in short becomes whole shapes, with words and arrows', () => {
   const things = [
@@ -118,7 +129,7 @@ test('the words of a box fit in a saved ID and never take the place of another s
 })
 
 test('a screen takes its parts along, and a deleted one leaves them on the canvas', async () => {
-  const { change, copy, takeAway } = await import('./excalidraw.ts')
+  const { change, copy, takeAway, tidy } = await import('./excalidraw.ts')
   const one = (id: string, more: Record<string, unknown>) => ({ id, type: 'rectangle', x: 10, y: 10, version: 1, versionNonce: 1, isDeleted: false, index: null, ...more })
   let all: readonly Shape[] = [
     one('screen', { type: 'frame', x: 0, width: 200, height: 200 }), one('box', { frameId: 'screen' }),
@@ -133,6 +144,8 @@ test('a screen takes its parts along, and a deleted one leaves them on the canva
   const copied = all.slice(5)
   expect(copied.map((shape) => shape['x'])).toEqual([29, 39, 39, 39])
   expect(copied.filter((shape) => shape['frameId'] === copied[0]?.id)).toHaveLength(3)
+  tidy(api)
+  expect(all.map((shape) => shape['x'])).toEqual([5, 15, 15, 500, 15, 285, 295, 295, 295])
   all = all.slice(0, 5)
   takeAway(api, 'screen')
   expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, false, false, false, false])

@@ -270,17 +270,48 @@ export function zoomTo(api: Api, zoom: number, room: { w: number; h: number }): 
 const onScreens = (shapes: readonly Shape[]) => screensOf(shapes.filter(({ isDeleted }) => !isDeleted).map((shape) => ({ id: shape.id, body: shape }) as unknown as CanvasThing))
 
 /** Changes shapes as a hand would. What stands in a box moves with it, and what is on a screen too. */
-export function change(api: Api, ids: readonly string[], to: (shape: Shape) => Partial<Shape>): void {
-  const all = new Set(ids)
+export function change(api: Api, ids: readonly string[], to: (shape: Shape, parent: string) => Partial<Shape>): void {
+  const all = new Map(ids.map((id) => [id, id]))
   const shapes = asShapes(api.getSceneElementsIncludingDeleted())
-  for (const [part, screen] of onScreens(shapes)) if (all.has(screen)) all.add(part)
-  for (const shape of shapes) if (typeof shape['containerId'] === 'string' && all.has(shape['containerId'])) all.add(shape.id)
+  for (const [part, screen] of onScreens(shapes)) if (all.has(screen)) all.set(part, screen)
+  for (const shape of shapes) {
+    const parent = typeof shape['containerId'] === 'string' && all.get(shape['containerId'])
+    if (parent) all.set(shape.id, parent)
+  }
   api.updateScene({
     elements: asElements(shapes.map((shape) => {
-      if (!all.has(shape.id) || shape.isDeleted) return shape
-      return { ...shape, ...to(shape), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
+      const parent = all.get(shape.id)
+      if (!parent || shape.isDeleted) return shape
+      return { ...shape, ...to(shape, parent), version: shape.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }
     })),
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  })
+}
+
+/** Keep the stack order and the distance of every mark from its own screen.
+    One scene change gives the whole arrangement one undo. */
+export function tidy(api: Api): void {
+  const frames = api.getSceneElements().filter((one) => one.type === 'frame')
+  if (frames.length < 2) return
+  const across = Math.ceil(Math.sqrt(frames.length))
+  const left = Math.min(...frames.map((one) => one.x))
+  let x = left
+  let y = Math.min(...frames.map((one) => one.y))
+  let bottom = y
+  const move = new Map<string, { x: number; y: number }>()
+  for (const [i, frame] of frames.entries()) {
+    if (i && i % across === 0) {
+      x = left
+      y = bottom + 150
+    }
+    move.set(frame.id, { x: x - frame.x, y: y - frame.y })
+    x += frame.width + 80
+    bottom = Math.max(bottom, y + frame.height)
+  }
+  if ([...move.values()].every((by) => !by.x && !by.y)) return
+  change(api, [...move.keys()], (shape, parent) => {
+    const by = move.get(parent)
+    return by ? { x: Number(shape['x']) + by.x, y: Number(shape['y']) + by.y } : {}
   })
 }
 

@@ -33,6 +33,7 @@ const sizes = ['font-size', 'padding', 'gap', 'margin', 'border-radius', 'width'
 
 export function allowed(to: PartTo): boolean {
   if ('arrange' in to) return ['up', 'down', 'copy', 'remove'].includes(to.arrange)
+  if ('go' in to) return to.go === null || typeof to.go === 'string'
   if ('text' in to) return typeof to.text === 'string'
   if ('hidden' in to) return typeof to.hidden === 'boolean'
   if ('picture' in to) return typeof to.picture === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,[a-zA-Z0-9+/=]+$/.test(to.picture)
@@ -104,6 +105,9 @@ export function preview(doc: Document, edits: PartEdit[], parts: ScreenPart[]) {
         element.after(copy)
         nodes.push({ part: { ...part, name: `${name}-copy` }, element: copy })
       }
+    } else if ('go' in to) {
+      if (to.go === null) element.removeAttribute('data-go')
+      else element.setAttribute('data-go', to.go)
     } else if ('text' in to) {
       const node = label(element)
       if (node) node.textContent = to.text

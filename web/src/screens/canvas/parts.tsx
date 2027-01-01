@@ -5,7 +5,7 @@ import { Field } from '../../parts/field.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuRule, SubMenu } from '../../parts/menu.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
@@ -20,6 +20,8 @@ import { EXAMPLE, usual } from './palette.ts'
 
 /** What a press in the menu asks for. */
 export interface PartDoes {
+  destinations: readonly string[]
+  destination: string | null
   onNote: () => void
   onDraw: () => void
   onChange: () => void
@@ -58,6 +60,10 @@ export function PartMenu({ part, does, isOpen, onOpenChange, returnTo, off, read
         <MenuItem icon="crew" off={no} onAction={does.onChange}>Change this…</MenuItem>
         <MenuItem icon="mock" off={no} onAction={does.onVersions}>Ask for versions of this part…</MenuItem>
         <MenuRule />
+        <SubMenu label="Go to screen" icon="play" off={why} search={does.destinations.length > 12 ? 'Find a screen' : undefined}>
+          <MenuItem id="none" {...(!does.destination && { icon: 'check' })} onAction={() => { does.onTo({ go: null }) }}>No destination</MenuItem>
+          {does.destinations.map((name) => <MenuItem key={name} id={`to ${name}`} text={name} {...(does.destination === name && { icon: 'check' })} onAction={() => { does.onTo({ go: name }) }}><Words>{name}</Words></MenuItem>)}
+        </SubMenu>
         <MenuItem icon="write" off={why} onAction={does.onEdit}>Edit by hand…</MenuItem>
         <MenuItem icon="text" off={noText} onAction={does.onText}>Edit text…</MenuItem>
         <MenuItem icon="brush" off={why} onAction={does.onColor}>Change color…</MenuItem>

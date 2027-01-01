@@ -86,6 +86,23 @@ struct Left {
     is_any: bool,
 }
 
+/// A destination is a name, never an address or a path. Never shorten a name
+/// to make it fit: that might name a different screen.
+fn destination(name: &str) -> bool {
+    !name.is_empty()
+        && name == name.trim()
+        && !name.starts_with(['#', '?', '/'])
+        && !name.contains(['/', '\\'])
+        && !name.split_once(':').is_some_and(|(scheme, rest)| {
+            !rest.starts_with(' ')
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        })
+        && name.chars().count() <= crate::sizes::NAME
+        && nonlinear_wire::is_readable_line(name)
+}
+
 /// Leaves in a document only what a screen may have.
 fn clean(doc: &Document) -> Result<Left, CoreError> {
     let mut out: BTreeMap<&str, usize> = BTreeMap::new();
@@ -117,7 +134,12 @@ fn clean(doc: &Document) -> Result<Left, CoreError> {
         }
         for attr in node.attrs() {
             let name = attr.name.local.to_ascii_lowercase();
-            if name.starts_with("on") || LEADS.contains(&&*name) {
+            if &*name == "data-go" && !attr.value.is_empty() && !destination(&attr.value) {
+                // Explicitly disconnected. A revision must not inherit an old link here.
+                node.set_attr("data-go", "");
+                *out.entry("invalid screen link").or_default() += 1;
+                is_any = true;
+            } else if name.starts_with("on") || LEADS.contains(&&*name) {
                 node.remove_attr(&attr.name.local);
                 is_any = true;
             } else if LOADS.contains(&&*name) {
@@ -236,6 +258,7 @@ pub(super) struct Page {
     pub html: String,
     pub parts: Vec<ScreenPart>,
     pub removed: Vec<String>,
+    pub missing_links: Vec<String>,
     pub left_out: Vec<String>,
     /// Names that several parts have.
     pub twice: Vec<String>,
@@ -311,6 +334,7 @@ fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError
         parts,
         left_out,
         removed: Vec::new(),
+        missing_links: Vec::new(),
         twice,
     })
 }
@@ -393,7 +417,7 @@ fn part_of(node: &NodeRef, path: &str) -> Option<ScreenPart> {
     let name = given("data-name");
     let id = given("id");
     let role = role_of(node, &tag);
-    if role == "box" && name.is_none() && id.is_none() {
+    if role == "box" && name.is_none() && id.is_none() && !node.has_attr("data-go") {
         return None;
     }
     let holds_others = matches!(
@@ -577,6 +601,13 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
         color => Ok(color.map(str::to_owned)),
     };
     match to {
+        PartTo::Go(Some(name)) if destination(name) => {
+            node.set_attr("data-go", name);
+        }
+        PartTo::Go(Some(_)) => return Err(invalid("Choose a screen on this canvas.")),
+        PartTo::Go(None) => {
+            node.remove_attr("data-go");
+        }
         PartTo::Arrange(how) => {
             let edge = || invalid("This part can’t move any farther. Choose another position.");
             match how {
@@ -733,6 +764,10 @@ fn value(node: &NodeRef, property: &str) -> Option<String> {
                 .into_iter()
                 .find_map(|attr| node.attr(attr).map(|s| s.to_string()))
         }),
+        "destination" => node
+            .attr("data-go")
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string()),
         "picture" => node.attr("src").map(|s| s.to_string()),
         _ => {
             let style = node.attr("style")?;
@@ -749,6 +784,7 @@ fn field(to: &PartTo) -> &str {
         PartTo::Hidden(_) => "display",
         PartTo::Arrange(_) => "position",
         PartTo::Picture(_) => "picture",
+        PartTo::Go(_) => "destination",
         PartTo::Style { property, .. } => property,
     }
 }
@@ -769,6 +805,7 @@ pub(super) fn description(edit: &PartEdit) -> String {
         }
         .into(),
         PartTo::Picture(_) => "replaced".into(),
+        PartTo::Go(name) => name.clone().unwrap_or_else(|| "cleared".into()),
         PartTo::Style { value, .. } => value.clone(),
     };
     format!("{} · {} {to}", edit.name, field(&edit.to))
@@ -818,12 +855,67 @@ impl<'a> Named<'a> {
         let (Ok((a, before)), Ok((b, after))) = (self.one(name), other.one(name)) else {
             return false;
         };
+        if property == "destination" {
+            return value(&a, property) == value(&b, property);
+        }
         a.node_name() == b.node_name()
             && before.role == after.role
             && (property != "position" || before.path == after.path)
             && (property != "text" || a.text() == b.text())
             && value(&a, property) == value(&b, property)
     }
+}
+
+/// Keep only links whose source can still be identified without using a path
+/// from another version. Explicit data-go (including an empty value) wins for
+/// an agent's own links. An agent may not overwrite a hand edit.
+pub(super) fn keep_links(
+    old: &super::screens::Kept,
+    new: &mut Page,
+    inherit: bool,
+) -> Result<(), CoreError> {
+    if !old.html.contains("data-go") && old.missing_links.is_empty() {
+        return Ok(());
+    }
+    let a = page(&old.html)?;
+    let b = page(&new.html)?;
+    let before = Named::new(&a, &old.parts);
+    let after = Named::new(&b, &new.parts);
+    let mut missing: Vec<_> = old
+        .missing_links
+        .iter()
+        .filter(|name| after.one(name).is_err())
+        .cloned()
+        .collect();
+    let mut changed = false;
+    for part in &old.parts {
+        let Some(name) = &part.name else { continue };
+        let Ok((node, _)) = before.one(name) else {
+            continue;
+        };
+        let Some(go) = value(&node, "destination").filter(|go| destination(go)) else {
+            continue;
+        };
+        let Ok((next, _)) = after.one(name) else {
+            missing.push(name.clone());
+            continue;
+        };
+        if inherit && !next.has_attr("data-go") {
+            next.set_attr("data-go", &go);
+            changed = true;
+        }
+    }
+    if changed {
+        *new = finished(&b, std::mem::take(&mut new.left_out))?;
+    }
+    if !missing.is_empty() {
+        new.left_out.push(format!(
+            "{} without a unique part",
+            counted(missing.len(), "screen link")
+        ));
+    }
+    new.missing_links = missing;
+    Ok(())
 }
 
 /// Hand edits follow the version, including through undo and restore. A later
@@ -847,9 +939,10 @@ pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<()
     }
     for part in &old.parts {
         if let (Some(name), Some(fields)) = (&part.name, &part.hand)
-            && !fields
-                .iter()
-                .all(|field| before.unchanged(&after, name, field))
+            && !fields.iter().all(|field| {
+                (field == "destination" && after.one(name).is_err())
+                    || before.unchanged(&after, name, field)
+            })
         {
             return Err(invalid(
                 "The owner changed this screen by hand. Read its current HTML, keep the named parts and their hand edits, or save under another name and ask the owner to choose.",
@@ -863,7 +956,12 @@ pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<()
 pub(super) fn carry(old: &super::screens::Kept, new: &mut Page) {
     new.removed.clone_from(&old.removed);
     for part in old.parts.iter().filter(|p| p.hand.is_some()) {
-        if let Some(now) = new.parts.iter_mut().find(|p| p.name == part.name) {
+        if let Some(now) = new.parts.iter_mut().find(|p| p.name == part.name)
+            && !part
+                .name
+                .as_ref()
+                .is_some_and(|name| new.twice.contains(name))
+        {
             now.hand.clone_from(&part.hand);
         }
     }
@@ -911,7 +1009,18 @@ pub(super) fn edited(
             "This screen already has those values. Check the current version.",
         ));
     }
-    carry(if separate { base } else { current }, &mut done);
+    let source = if separate { base } else { current };
+    // A hand can remove a whole container of linked parts. Never put a
+    // destination back after the owner explicitly cleared it.
+    if edits
+        .iter()
+        .any(|edit| matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)))
+    {
+        keep_links(source, &mut done, false)?;
+    } else {
+        done.missing_links.clone_from(&source.missing_links);
+    }
+    carry(source, &mut done);
     for edit in edits {
         if matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)) {
             done.removed.push(edit.name.clone());

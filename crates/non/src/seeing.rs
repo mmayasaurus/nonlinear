@@ -264,6 +264,7 @@ impl Ready {
                 selected,
                 seen,
                 large,
+                width,
                 to,
                 ..
             } => {
@@ -281,6 +282,7 @@ impl Ready {
                     of,
                     seen: *seen,
                     large: *large,
+                    width: *width,
                 };
                 let mut made = None;
                 let mut done =
@@ -468,8 +470,10 @@ pub(crate) fn guide(show: &Show) -> String {
          - Fit the design to the requested screen size. Anything outside the screen is cut off.\n\
          - Give each part that might receive feedback a unique data-name, such as \
          data-name=\"save\". Keep the names in every version, so that notes stay attached.\n\
+         - For Play, add data-go=\"Settings\" to a named part to open the screen named Settings on this canvas. \
+         Omit it to keep the link in later versions or use data-go=\"\" to clear your link.\n\
          - To change one part, save just that part with --part.\n\
-         - After each save, preview the screen with {non} canvas shot. Add --large for more detail. \
+         - After each save, preview the screen with {non} canvas shot. Add --width 768 for a tablet or --large for more detail. \
          Run {non} canvas check to check for layout and readability problems.\n\
          - Then reply to the note with --did --change NUMBER. Only the owner can resolve the note. \
          An issue still needs its own proof."

@@ -77,11 +77,12 @@ const NOT_GIVEN: [(&str, &str); 9] = [
 
 /// Every agent reads each input at each start. These work, and an answer or the guide of
 /// `canvas look` names them where they help.
-const UNSAID: [(&str, &str); 6] = [
+const UNSAID: [(&str, &str); 7] = [
     ("canvas shot", "plain"),
     ("canvas shot", "selected"),
     ("canvas shot", "seen"),
     ("canvas shot", "large"),
+    ("canvas shot", "width"),
     ("canvas check", "after"),
     ("canvas check", "seen"),
 ];

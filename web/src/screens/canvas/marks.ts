@@ -140,6 +140,10 @@ export function whereIs(mark: CanvasMark, on: readonly On[], things: readonly Ca
   const [first] = on
   if (first && on.length > 1) return `on ${String(on.length)} things`
   const thing = first && things.find(({ n }) => n === first.thing)
+  if (thing && first.preview) {
+    const part = first.part ? lower(titledPart(first.part)) + ' in ' : ''
+    return `on ${part}${nameOf(thing).name} · ${String(first.preview.width)} px · version ${String(first.preview.version)}`
+  }
   if (thing && first.part) return `on ${lower(titledPart(first.part))}`
   if (thing) {
     const { name, isNamed } = nameOf(thing)

@@ -1,7 +1,24 @@
+import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import { nameKey } from '../files/kinds.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { addressOf } from '../shell/screen.ts'
 
 export const canvasHref = (id: number) => addressOf('/canvas/:canvas', { canvas: String(id) })
+
+// Keep addresses out of the destination picker, including in older screens.
+const canLink = (name: string) => !!name.trim() && name === name.trim() && !/^[#?]|[\\/]|^[a-z0-9+.-]+:(?! )/iu.test(name)
+export const screenKey = (name: string) => nameKey(name.trim().replace(/\s+/gu, ' '))
+
+/** Only local, filled screens. Never choose the first of two with the same name. */
+export function targetsOf(things: readonly CanvasThing[]) {
+  const targets = new Map<string, CanvasThing | null>()
+  for (const thing of things) {
+    if (thing.gone || typeof thing.screen?.html !== 'number' || !canLink(thing.name)) continue
+    const key = screenKey(thing.name)
+    targets.set(key, targets.has(key) ? null : thing)
+  }
+  return targets
+}
 
 // What a part of a screen is called, on the drawing, in the list and in a note.
 
