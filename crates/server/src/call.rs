@@ -1759,9 +1759,11 @@ impl Asked<'_> {
             OwnerOp::SaveMilestone { from, to, before } => {
                 value(store.save_milestone(ctx, from.as_ref(), &to, before))
             }
-            OwnerOp::DiscardUpdate { project, draft } => {
-                value(store.discard_update(ctx, project, draft))
-            }
+            OwnerOp::DiscardUpdate {
+                project,
+                draft,
+                unsaved,
+            } => value(store.discard_update(ctx, project, draft, unsaved.as_ref())),
             OwnerOp::PublishUpdate {
                 project,
                 draft,

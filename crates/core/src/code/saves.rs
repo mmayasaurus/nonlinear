@@ -478,6 +478,51 @@ mod tests {
             [draft.clone()]
         );
 
+        use crate::testing::shown;
+        use nonlinear_wire::{EmptyTrash, TrashId, TrashKind};
+        let kind = TrashKind::Issue;
+        opened.trash(&owner_ctx(), kind, &id).unwrap();
+        let these = shown(
+            &opened,
+            &[TrashId {
+                kind,
+                id: id.clone(),
+            }],
+        );
+        let err = opened.empty_trash(&owner_ctx(), &these).unwrap_err();
+        let CoreError::Unsent {
+            message,
+            shown: anyway,
+        } = err
+        else {
+            panic!("{err:?}")
+        };
+        assert!(message.contains(&draft.path));
+        // Change only the revision, keeping even the same trip to Trash.
+        draft.revision = Uuid::new_v4();
+        opened
+            .without_history(|tx| {
+                tx.conn.execute(
+                    "UPDATE code_drafts SET revision=?1, draft=?2 WHERE key=?3",
+                    params![
+                        draft.revision.to_string(),
+                        serde_json::to_string(&draft)?,
+                        key.to_string()
+                    ],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        assert!(matches!(
+            opened.empty_trash_as_shown(&owner_ctx(), &EmptyTrash::Confirmed { these, anyway }),
+            Err(CoreError::Unsent { .. })
+        ));
+        opened.put_back(&owner_ctx(), kind, &id).unwrap();
+        assert_eq!(
+            opened.code_drafts(&id, None).unwrap().drafts,
+            [draft.clone()]
+        );
+
         // Another window finishes a draft between pages.
         for _ in 0..15 {
             draft.key = Uuid::new_v4();

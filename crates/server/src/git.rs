@@ -330,7 +330,7 @@ impl Git<'_> {
                 ));
         }
         command.args(args);
-        self.run(command, None, Limit::Whole(64 * 1024 * 1024), until)
+        self.run(command, None, Limit::Whole(64 * 1024 * 1024), until, None)
             .ok()
     }
 
