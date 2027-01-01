@@ -79,6 +79,22 @@ fn only_the_owner_can_join_two_destinations_and_undo_restores_the_question() {
     assert!(store.tool_answers().unwrap().is_empty());
     store.undo(&owner_ctx(), cleared[0], None).unwrap();
     assert_eq!(store.tool_answers().unwrap(), [saved[0].pair.clone()]);
+    // By way of a third tool, two are the same. Nobody can say then that they aren't.
+    let pair = |one: char, other: char| ToolPair {
+        one: one.to_string().repeat(64),
+        other: other.to_string().repeat(64),
+        same: None,
+    };
+    for (one, other) in [('c', 'd'), ('d', 'e')] {
+        store
+            .same_tool(&owner_ctx(), &pair(one, other), Some(true))
+            .unwrap();
+    }
+    assert!(
+        store
+            .same_tool(&owner_ctx(), &pair('c', 'e'), Some(false))
+            .is_err()
+    );
 }
 
 #[test]
