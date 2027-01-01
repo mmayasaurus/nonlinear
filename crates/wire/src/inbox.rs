@@ -267,8 +267,10 @@ pub struct InboxPage {
     pub numbers: Numbers,
     /// The last event that is in here. Give it back as `page_at` to say what was read.
     pub at: i64,
-    // All visible lines for this filter, including the earlier ones.
-    pub total: u32,
+    /// All visible lines for this filter. Only sent with the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub total: Option<u32>,
 }
 
 /// Everything under "Waiting on you".
@@ -308,6 +310,8 @@ pub enum ReadLines {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WorthNotice {
+    /// An issue, project or saved view already allowed this notice.
+    pub chosen: bool,
     pub ask: Option<i64>,
     /// The number of its line.
     pub line: i64,

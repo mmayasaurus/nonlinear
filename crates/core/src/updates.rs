@@ -110,13 +110,7 @@ impl Store {
         fits(text)?;
         self.write(ctx, "draft_update", &(project, over, health, text), |tx| {
             let project = find(&visible_projects(tx.conn, tx.ctx.actor)?, project)?.id;
-            let written = save_draft(tx, project, over, health, text)?;
-            inbox::tell(
-                tx,
-                InboxKind::UpdateDrafted,
-                inbox::About::default().project(project),
-            )?;
-            Ok(written)
+            save_draft(tx, project, over, health, text)
         })
     }
 
@@ -278,7 +272,11 @@ fn save_draft(
     let written = newest_event(tx.conn)?;
     tx.conn
         .execute("UPDATE updates SET upto = ?2 WHERE id = ?1", (id, written))?;
-    inbox::tell(tx, InboxKind::UpdateDrafted, inbox::About::default())?;
+    inbox::tell(
+        tx,
+        InboxKind::UpdateDrafted,
+        inbox::About::default().project(project),
+    )?;
     Ok(written)
 }
 

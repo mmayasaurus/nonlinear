@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::{Bell, BellTarget, SavedView};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -34,7 +34,33 @@ impl Store {
         } else {
             "follow"
         };
-        self.write(ctx, op, &(what, bell), |tx| save(tx, what, bell, None))
+        self.write(ctx, op, &(what, bell), |tx| {
+            save(tx, choice(tx.conn, what)?, bell, None)
+        })
+    }
+
+    pub fn set_view_bell(
+        &self,
+        ctx: &Ctx,
+        view: i64,
+        begins: Option<bool>,
+        finished: Option<bool>,
+    ) -> Result<Vec<i64>, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can change notifications.".into(),
+            ));
+        }
+        // Another window can change the other switch right up to this write.
+        self.write(ctx, "view_bell", &(view, begins, finished), |tx| {
+            let current = choice(tx.conn, &BellTarget::View(view))?;
+            let bell = Bell::View {
+                begins: begins.unwrap_or(matches!(current.2, Bell::View { begins: true, .. })),
+                finished: finished
+                    .unwrap_or(matches!(current.2, Bell::View { finished: true, .. })),
+            };
+            save(tx, current, bell, None)
+        })
     }
 }
 
@@ -69,17 +95,18 @@ fn read(value: Option<String>) -> Result<Bell, CoreError> {
 
 fn save(
     tx: &Tx,
-    what: &BellTarget,
+    (table, id, old): (&str, i64, Bell),
     bell: Bell,
-    expected: Option<Bell>,
+    expected: Option<(Bell, i64)>,
 ) -> Result<Vec<i64>, CoreError> {
-    let (table, id, old) = choice(tx.conn, what)?;
-    if expected.is_some_and(|was| was != old) {
+    if let Some((was, event)) = expected
+        && (was != old || chosen_since(tx.conn, table, id, event)?)
+    {
         return Err(CoreError::Invalid(
             "The notification setting has changed since then. Check the current setting before trying again.".into(),
         ));
     }
-    let view = matches!(what, BellTarget::View(_));
+    let view = table == "saved_views";
     if bell != Bell::Default && view != matches!(bell, Bell::View { .. }) {
         return Err(CoreError::Invalid(
             "This notification option isn’t available here. Choose another option.".into(),
@@ -112,10 +139,27 @@ fn save(
             [id],
         )?;
     }
-    let issue = matches!(what, BellTarget::Issue(_)).then_some(id);
+    let issue = (table == "issues").then_some(id);
     let side = |setting| json!({"target": table, "id": id, "bell":setting});
     tx.event("bell.set", issue, side(old), side(bell))?;
     Ok(vec![newest_event(tx.conn)?])
+}
+
+// A later choice can have the same value. Undo and redo belong to the
+// original choice, so only compare independent choices that still hold.
+fn chosen_since(conn: &Connection, table: &str, id: i64, event: i64) -> Result<bool, CoreError> {
+    let first = crate::undo_rules::original_step(conn, event)?.unwrap_or(event);
+    let mut query = conn.prepare(
+        "SELECT step FROM events WHERE id>?1 AND kind='bell.set' AND undoes IS NULL
+         AND after->>'target'=?2 AND after->>'id'=?3 ORDER BY id DESC",
+    )?;
+    let mut rows = query.query(params![first, table, id])?;
+    while let Some(row) = rows.next()? {
+        if crate::undo_rules::held_after(conn, row.get(0)?, i64::MAX)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
@@ -132,7 +176,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     };
     let before = serde_json::from_value(event.before["bell"].clone())?;
     let after = serde_json::from_value(event.after["bell"].clone())?;
-    save(tx, &what, before, Some(after))?;
+    save(tx, choice(tx.conn, &what)?, before, Some((after, event.id)))?;
     Ok("Restored the previous notification setting.".into())
 }
 
@@ -175,7 +219,9 @@ pub(crate) fn delivery(
     };
     Ok(match read(own.or(parent))? {
         Bell::Nothing => None,
-        Bell::NeedsMe => (kind == InboxKind::Stuck).then_some(reason),
+        Bell::NeedsMe => {
+            matches!(kind, InboxKind::Stuck | InboxKind::NeedsSomebody).then_some(reason)
+        }
         Bell::Everything if kind != InboxKind::InView => Some(reason),
         _ if kind == InboxKind::Activity && !crate::inbox::chosen(conn, kind)? => None,
         _ => Some(Reason {
@@ -185,12 +231,10 @@ pub(crate) fn delivery(
     })
 }
 
-// A match that is still in its first minute. Keep the cause so a batch stays
-// together across a restart, and an undo can take the line back.
+// Keep each match’s cause so Undo can take just its part out of a batch.
 #[derive(Serialize, Deserialize)]
 struct Pending {
     due: Ms,
-    step: i64,
     event: i64,
 }
 
@@ -253,6 +297,9 @@ pub(crate) fn after_change(tx: &Tx, since: i64) -> Result<(), CoreError> {
             kind.as_str(),
             "view.save"
                 | "view.put_back"
+                | "status.hidden"
+                | "label.trash"
+                | "label.put_back"
                 | "project.put_back"
                 | "project.trash"
                 | "team.put_back"
@@ -408,13 +455,29 @@ fn refresh(
         let mut matches: Matches = serde_json::from_str(prior.as_deref().unwrap_or("{}"))?;
         let only = changed.as_deref().filter(|_| !baseline && !flags && !reset);
         let mut dirty = baseline;
-        let fits =
-            match crate::views_saved::matching_in(tx.conn, view, tx.now, quiet, only, |_, _| {}) {
-                // A filter that this version cannot read must not stop somebody
-                // else's work. Report it when the owner saves the view or bell.
-                Err(CoreError::Invalid(_)) if !baseline => continue,
-                other => other?,
-            };
+        let fits = match crate::views_saved::matching_in(
+            tx.conn,
+            view,
+            tx.now,
+            quiet,
+            only,
+            |_, _| {},
+        ) {
+            // A filter that this version cannot read must not stop somebody
+            // else's work, even on the first look after a restore.
+            Err(error @ CoreError::Invalid(_)) => {
+                // Still explain the problem to someone saving this very filter or choice.
+                if baseline && let Some((since, _)) = change && tx.conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE id>?1 AND
+                         ((kind='view.save' AND after->>'view'=?2) OR
+                          (kind='bell.set' AND after->>'target'='saved_views' AND after->>'id'=?2)))",
+                        params![since, id], |r| r.get::<_, bool>(0))? {
+                        return Err(error);
+                    }
+                continue;
+            }
+            other => other?,
+        };
         let mut now = Matches::new();
         if only.is_some()
             && let Some((_, ids)) = change
@@ -426,7 +489,7 @@ fn refresh(
                 }
             }
         }
-        let mut batches: BTreeMap<i64, Vec<(i64, i64)>> = BTreeMap::new();
+        let mut batch = Vec::new();
         for issue in fits {
             let old = matches.remove(&issue);
             dirty |= old.is_none();
@@ -440,17 +503,14 @@ fn refresh(
                         } else {
                             changed.get(&issue)
                         };
-                        event.filter(|e| !e.owner).map(|e| (since + 1, e.event))
+                        event.filter(|e| !e.owner).map(|e| (since, e.event))
                     }
                     None => Some((0, 0)),
                 };
                 match cause {
-                    Some((step, event))
-                        if step == 0 || !already_told(tx.conn, issue, step - 1)? =>
-                    {
+                    Some((since, event)) if event == 0 || !already_told(tx.conn, issue, since)? => {
                         Some(Pending {
                             due: tx.now.saturating_add(60_000),
-                            step,
                             event,
                         })
                     }
@@ -468,10 +528,7 @@ fn refresh(
                 if told.insert(issue)
                     && delivery(tx.conn, InboxKind::InView, Some(issue), None, Some(id))?.is_some()
                 {
-                    batches
-                        .entry(pending.step)
-                        .or_default()
-                        .push((issue, pending.event));
+                    batch.push((issue, pending.event));
                 }
                 now.insert(issue, None);
             } else {
@@ -483,16 +540,43 @@ fn refresh(
             && tx.ctx.actor != Actor::Owner
         {
             for issue in matches.keys().filter(|id| changed.contains_key(id)) {
-                // Completion already has a line. Only add the view's reason
-                // when neither the issue nor its project has a closer one.
-                tx.conn.execute(
-                    "UPDATE inbox SET bell_view=?1 WHERE whose='owner' AND issue_id=?2 AND event_id>?3
-                     AND kind='finished' AND bell_issue IS NULL AND bell_project IS NULL AND bell_view IS NULL",
-                    params![id, issue, since])?;
+                // A merge can leave work in review. Only a move to Done counts.
+                let done: Option<(i64, Option<u32>)> = tx.conn.query_row(
+                    "SELECT id, after->>'pull' FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.status'
+                     AND after->>'kind'='done' AND before->>'kind'!='done' ORDER BY id DESC LIMIT 1",
+                    params![issue, since], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+                let Some((event, pull)) = done else { continue };
+                let line: Option<i64> = tx
+                    .conn
+                    .query_row(
+                        "SELECT l.id FROM inbox l JOIN events e ON e.id=l.event_id
+                     WHERE l.whose='owner' AND l.issue_id=?1 AND l.event_id>?2 AND l.event_id<=?3
+                     AND ((l.kind='finished' AND l.event_id=?3) OR
+                          (l.kind='pull_merged' AND e.after->>'number'=?4))
+                     ORDER BY l.event_id DESC LIMIT 1",
+                        params![issue, since, event, pull],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(line) = line {
+                    tx.conn.execute(
+                        "UPDATE inbox SET bell_view=?1 WHERE id=?2 AND bell_issue IS NULL
+                         AND bell_project IS NULL AND bell_view IS NULL",
+                        params![id, line],
+                    )?;
+                } else {
+                    // The last open pull can close after the merge was already reported.
+                    inbox::tell_about(
+                        tx,
+                        InboxKind::Finished,
+                        About::issue(*issue).view(id),
+                        event,
+                    )?;
+                }
             }
         }
-        for batch in batches.values() {
-            arrived(tx, view, batch)?;
+        if !batch.is_empty() {
+            arrived(tx, view, &batch)?;
         }
         if !dirty && matches.is_empty() {
             if new_day && change.is_none() {

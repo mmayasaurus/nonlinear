@@ -230,7 +230,10 @@ export function choiceOf(op: Op): string | undefined {
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
   if ('follow' in owner) return notificationChoice(owner.follow.what)
-  if ('view_bell' in owner) return notificationChoice({ view: owner.view_bell.view })
+  if ('view_bell' in owner) {
+    const { view, begins } = owner.view_bell
+    return `${notificationChoice({ view })} ${begins === undefined ? 'finished' : 'begins'}`
+  }
   if ('answer' in owner) return `ask ${String(owner.answer.ask)}`
   if ('reject_report' in owner) return `ask ${String(owner.reject_report.ask)}`
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`

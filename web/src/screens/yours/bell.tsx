@@ -23,11 +23,18 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
   // Keep the last choice on screen until its read comes back. A refusal
   // goes to Not saved, where the owner can retry or let it go.
   const key = notificationChoice(what)
-  const pending = useUnsaved().findLast(({ op, needsYou }) => !needsYou && choiceOf(op) === key)?.op
-  const owner = typeof pending === 'object' && 'owner' in pending && typeof pending.owner === 'object' ? pending.owner : undefined
-  const answer: Bell | undefined = owner && 'view_bell' in owner
-    ? (owner.view_bell.begins || owner.view_bell.finished ? { view: owner.view_bell } : 'default')
-    : owner && 'follow' in owner ? owner.follow.level : saved
+  let answer: Bell | undefined = saved
+  for (const { op, needsYou } of useUnsaved()) {
+    if (needsYou || typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object') continue
+    const { owner } = op
+    if ('follow' in owner && choiceOf(op) === key) answer = owner.follow.level
+    if ('view' in what && 'view_bell' in owner && owner.view_bell.view === what.view) {
+      const current = typeof answer === 'object' ? answer.view : undefined
+      const begins = owner.view_bell.begins ?? current?.begins ?? false
+      const finished = owner.view_bell.finished ?? current?.finished ?? false
+      answer = begins || finished ? { view: { begins, finished } } : 'default'
+    }
+  }
   const off = away ?? problem ?? (answer === undefined ? 'Loading notifications…' : undefined)
   const label = `Notifications for ${name}`
   const button = (state: string, toggle?: () => void) => (
@@ -44,18 +51,18 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
   if ('view' in what) {
     const { begins, finished } = typeof answer === 'object' ? answer.view : { begins: false, finished: false }
     const state = begins ? (finished ? 'Issues added to this view and completed issues' : 'Issues added to this view') : finished ? 'Completed issues' : 'Off'
-    const change = (next: { begins: boolean; finished: boolean }) => {
+    const change = (next: { begins: boolean } | { finished: boolean }) => {
       undoing.sent(store.send({ owner: { view_bell: { view: what.view, ...next } } }, noted).answer)
     }
     return (
-      <Popup label={label} width={370} button={button(state, () => { change({ begins: !begins, finished }) })}>
+      <Popup label={label} width={370} button={button(state, () => { change({ begins: !begins }) })}>
         <div className="view-bell">
           <strong><Words>{name}</Words></strong>
           <p>You’ll see a notification in your Inbox if an issue stays in this view for a minute. Your own changes won’t trigger notifications.</p>
           <Switch label="Notify me when an issue appears" isSelected={begins}
-            onChange={(on) => { change({ begins: on, finished }) }} />
+            onChange={(on) => { change({ begins: on }) }} />
           <Switch label="Notify me when an issue is completed" isSelected={finished}
-            onChange={(on) => { change({ begins, finished: on }) }} />
+            onChange={(on) => { change({ finished: on }) }} />
         </div>
       </Popup>
     )

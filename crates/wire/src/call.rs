@@ -603,8 +603,12 @@ pub enum OwnerOp {
     },
     ViewBell {
         view: i64,
-        begins: bool,
-        finished: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        begins: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        finished: Option<bool>,
     },
     SaveView(crate::SavedView),
     SetFavorites(crate::SetFavorites),

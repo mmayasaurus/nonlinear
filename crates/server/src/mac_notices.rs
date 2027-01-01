@@ -14,12 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nonlinear_core::{CoreError, InboxKind, Store};
-use nonlinear_wire::CopyKind;
+use nonlinear_wire::{CopyKind, WorthNotice};
 use tokio::sync::Notify;
 use tokio::task;
 use tokio::time::sleep;
 
-use crate::desk::{self, Desk, MacNotice};
+use crate::desk::{self, Desk};
 use crate::door::App;
 use crate::log::Log;
 
@@ -35,7 +35,7 @@ struct Now {
     /// The kinds that the owner wants to hear of.
     kinds: BTreeSet<InboxKind>,
     /// Every open line of these kinds, the oldest first.
-    open: Vec<MacNotice>,
+    open: Vec<WorthNotice>,
     waiting: u32,
     /// The owner is still answering the first questions.
     is_setting_up: bool,
@@ -130,12 +130,12 @@ pub(crate) async fn follow(app: Arc<App>) {
 /// Nothing while Nonlinear goes back to a backup.
 fn look(store: &Store) -> Result<Option<Now>, CoreError> {
     let kinds = store.mac_notice_kinds()?.into_iter().collect();
-    let mut open: Vec<MacNotice> = Vec::new();
+    let mut open: Vec<WorthNotice> = Vec::new();
     loop {
         let after = open.last().map_or(0, |last| last.line);
         let some = store.worth_a_notice(after, AT_ONCE)?;
         let is_all = some.len() < AT_ONCE as usize;
-        open.extend(some.into_iter().map(MacNotice::from));
+        open.extend(some);
         if is_all {
             break;
         }
@@ -188,13 +188,7 @@ impl Told {
             // Whoever wants to hear of another kind from now on means what comes, and not all
             // that is there already.
             let is_new_kind = |kinds: &BTreeSet<InboxKind>| {
-                // A completion can also be here through a saved view.
-                let kind = if one.kind == InboxKind::Finished && !now.kinds.contains(&one.kind) {
-                    InboxKind::InView
-                } else {
-                    one.kind
-                };
-                now.kinds.contains(&kind) && !kinds.contains(&kind)
+                !one.chosen && now.kinds.contains(&one.kind) && !kinds.contains(&one.kind)
             };
             // While the owner is setting Nonlinear up, all that can come is about Nonlinear itself,
             // such as that there is no second backup folder yet. The next question there asks for
@@ -204,7 +198,7 @@ impl Told {
                 continue;
             }
             // A later notice can come first. Keep the gap until the app says it showed this one.
-            match desk.tell(one) {
+            match desk.tell(&one.clone().into()) {
                 Ok(desk::Told::Unasked | desk::Told::WithOthers) => {
                     self.pending.insert(one.line);
                 }
@@ -222,4 +216,45 @@ impl Told {
             desk.badge(waiting);
         }
     }
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_completion_already_chosen_is_not_old_news() {
+    use nonlinear_core::testing::{Bench, owner_ctx};
+    use nonlinear_wire::{Bell, BellTarget};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store
+        .set_bell(
+            &owner_ctx(),
+            &BellTarget::Issue(id.clone()),
+            Bell::Everything,
+        )
+        .unwrap();
+    let mut told = Told::default();
+    let desk = desk::StandIn::default();
+    let log = Log::new(|_| {});
+    told.goes_by(&look(&b.store).unwrap().unwrap(), &desk, &log);
+    b.store.check(&z.ctx(), &id, true, "Checked.").unwrap();
+    b.store
+        .set_pref(
+            &owner_ctx(),
+            "mac_notices.finished",
+            serde_json::json!(true),
+        )
+        .unwrap();
+    let now = look(&b.store).unwrap().unwrap();
+    assert!(!now.is_setting_up);
+    told.goes_by(&now, &desk, &log);
+    assert!(
+        desk.told()
+            .iter()
+            .any(|ask| matches!(ask, desk::AskedOfMac::Tell(n) if n.kind == InboxKind::Finished))
+    );
 }

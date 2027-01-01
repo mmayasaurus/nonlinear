@@ -3327,16 +3327,12 @@ async fn what_the_owner_is_told() {
         }),
     )
     .await;
-    let _: Vec<i64> = ask(
-        &s,
-        &window,
-        Op::Owner(OwnerOp::ViewBell {
-            view,
-            begins: false,
-            finished: true,
-        }),
-    )
-    .await;
+    // Each window sends only the switch its owner changed.
+    let begins = json!({"owner":{"view_bell":{"view":view,"begins":true}}});
+    let finished = json!({"owner":{"view_bell":{"view":view,"finished":true}}});
+    let (one, two) = tokio::join!(s.call(&window, begins), s.call(&window, finished));
+    one.ok();
+    two.ok();
     let shown: nonlinear_wire::Bell = ask(
         &s,
         &window,
@@ -3346,7 +3342,7 @@ async fn what_the_owner_is_told() {
     assert_eq!(
         shown,
         nonlinear_wire::Bell::View {
-            begins: false,
+            begins: true,
             finished: true
         }
     );

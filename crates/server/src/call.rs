@@ -1701,11 +1701,7 @@ impl Asked<'_> {
                 view,
                 begins,
                 finished,
-            } => value(store.set_bell(
-                ctx,
-                &nonlinear_wire::BellTarget::View(view),
-                nonlinear_wire::Bell::View { begins, finished },
-            )),
+            } => value(store.set_view_bell(ctx, view, begins, finished)),
             OwnerOp::SaveView(change) => value(store.save_view(ctx, change)),
             OwnerOp::SetFavorites(change) => {
                 for address in change.to.iter().filter_map(|one| one.href.as_deref()) {

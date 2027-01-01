@@ -4,7 +4,11 @@ import type { InboxKind } from "./InboxKind.ts";
 /**
  * Something that is worth a notice on the Mac.
  */
-export type WorthNotice = { ask: number | null, 
+export type WorthNotice = { 
+/**
+ * An issue, project or saved view already allowed this notice.
+ */
+chosen: boolean, ask: number | null, 
 /**
  * The number of its line.
  */

@@ -349,7 +349,7 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
     let mut statement = tx.conn.prepare(
         // Undo leaves a stopped automation off. Its alert still matters.
         "SELECT id, events, kind='automation' FROM inbox
-         WHERE (issue_id IN (SELECT value FROM json_each(?1)) OR (kind='in_view' AND issue_id IS NULL))
+         WHERE (issue_id IN (SELECT value FROM json_each(?1)) OR kind='in_view')
          AND NOT (kind='automation' AND (SELECT kind FROM events WHERE id=event_id)='automation.stop')",
     )?;
     let lines: Vec<(i64, String, bool)> = statement
@@ -551,10 +551,11 @@ const LINES: &str = "
              WHEN l.bell_project IS NOT NULL THEN 'In ' || (SELECT p.name FROM projects p JOIN teams t ON t.id=p.team_id
                  WHERE p.id=l.bell_project AND p.trashed_at IS NULL AND t.trashed_at IS NULL)
              WHEN l.bell_view IS NOT NULL THEN
-                 iif(l.kind='finished','Completed in “','Added to “') || (SELECT v.name FROM saved_views v
+                 iif(l.kind='in_view','Added to “','Completed in “') || (SELECT v.name FROM saved_views v
                      LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
                      WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL) || '”'
-        END, e.kind, iif(l.kind='in_view', l.bell_view, NULL)
+        END, e.kind, iif(l.kind='in_view', l.bell_view, NULL),
+        l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen
     FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -788,10 +789,12 @@ impl Store {
                 lines.push(line(conn, row)?.0);
             }
             Ok(InboxPage {
-                total: if before.is_none() && lines.len() < limit as usize {
-                    lines.len() as u32
+                total: if before.is_some() {
+                    None
+                } else if lines.len() < limit as usize {
+                    Some(lines.len() as u32)
                 } else {
-                    count_lines(conn, filter, false)?
+                    Some(count_lines(conn, filter, false)?)
                 },
                 lines,
                 numbers: numbers(conn, self.now())?,
@@ -856,6 +859,15 @@ impl Store {
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
                    AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_NOTICES})
+                   -- A view keeps its arrival event even when Undo changes its count.
+                   AND (kind!='in_view' OR NOT EXISTS(
+                       SELECT 1 FROM json_each(inbox.events) cause JOIN events e ON e.id=cause.value
+                       WHERE e.step IN (
+                           WITH RECURSIVE changed(step) AS (
+                               SELECT undoes FROM events WHERE id>?2 AND undoes IS NOT NULL
+                               UNION SELECT it.undoes FROM changed JOIN events it ON it.id=changed.step
+                                   WHERE it.undoes IS NOT NULL)
+                           SELECT step FROM changed)))
                    AND NOT EXISTS(
                        SELECT 1 FROM saved_views v LEFT JOIN projects p ON p.id=v.project_id
                        WHERE inbox.kind='in_view' AND v.id=inbox.bell_view AND (
@@ -983,10 +995,9 @@ impl Store {
             } else {
                 Vec::new()
             };
-            let view_notices = kinds.contains(&InboxKind::InView);
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND (l.kind IN ({}) OR l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR (?5 AND l.bell_view IS NOT NULL)) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND (l.kind IN ({}) OR chosen) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
@@ -1000,7 +1011,7 @@ impl Store {
             );
             let mut statement = conn.prepare(&sql)?;
             let mut rows =
-                statement.query(params![1, after, limit, serde_json::to_string(&checks)?,view_notices])?;
+                statement.query(params![1, after, limit, serde_json::to_string(&checks)?])?;
             let mut notices = Vec::new();
             while let Some(row) = rows.next()? {
                 let (line, mut title, mut outside) = line(conn, row)?;
@@ -1011,6 +1022,7 @@ impl Store {
                     outside |= crate::imported::from_outside(conn, "project", project)?;
                 }
                 notices.push(WorthNotice {
+                    chosen: row.get(29)?,
                     ask: line.ask,
                     line: line.id,
                     at: line.at,

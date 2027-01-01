@@ -632,7 +632,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             view: json!({"v":2,"filter":[]}),
             table: json!({}),
         }),
-        OwnerOp::ViewBell { view: 1, begins: true, finished: false },
+        OwnerOp::ViewBell { view: 1, begins: Some(true), finished: None },
         OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
             from: vec![],
             to: vec![],
