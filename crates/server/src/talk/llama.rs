@@ -62,7 +62,10 @@ impl Engine for Llama {
             return None;
         };
         let mut bytes = 0u64;
-        for first in std::iter::once(file).chain(&model.helper) {
+        for first in std::iter::once(file)
+            .chain(&model.helper)
+            .chain(&model.projector)
+        {
             for (_, size) in model_files(first).ok()? {
                 bytes = bytes.saturating_add(size);
             }
@@ -209,6 +212,7 @@ impl Started for Llama {
         };
         if std::iter::once(file)
             .chain(&model.helper)
+            .chain(&model.projector)
             .any(|first| model_files(first).is_err())
         {
             return Err("A model file is missing or a later part is a link. Choose the complete model again.".into());
@@ -232,6 +236,9 @@ impl Started for Llama {
             ("--sleep-idle-seconds", opt.sleep.to_string()),
         ] {
             args.extend([option.into(), value.into()]);
+        }
+        if let Some(projector) = &model.projector {
+            args.extend(["--mmproj".into(), projector.into()]);
         }
         if let Some(helper) = &model.helper {
             args.extend(["--spec-draft-model".into(), helper.into()]);
@@ -403,7 +410,7 @@ pub(super) fn confine(line: &StartLine) -> io::Result<Vec<std::ffi::OsString>> {
         )),
     }
     for (index, pair) in line.args.windows(2).enumerate() {
-        if pair[0] == "--model" || pair[0] == "--spec-draft-model" {
+        if pair[0] == "--model" || pair[0] == "--spec-draft-model" || pair[0] == "--mmproj" {
             for (part, (file, _)) in model_files(Path::new(&pair[1]))?.iter().enumerate() {
                 let name = format!("FILE{index}_{part}");
                 literal(&name, file);
@@ -464,6 +471,7 @@ mod tests {
             name: "model-a".into(),
             model: ModelAt::File(file.clone()),
             helper: None,
+            projector: None,
             start: Tuning::default(),
             usual: Tuning::default(),
             last_start_secs: None,
@@ -493,6 +501,17 @@ mod tests {
             ]
         );
         assert_eq!(llama.size(&model), Some(24));
+        let picture = home.path().join("picture.gguf");
+        std::fs::write(&picture, [1; 12]).unwrap();
+        model.projector = Some(picture.clone());
+        let line = llama.line(&model, &socket, 42).unwrap();
+        assert!(
+            line.args
+                .windows(2)
+                .any(|pair| pair[0] == "--mmproj" && pair[1] == picture)
+        );
+        assert_eq!(llama.size(&model), Some(36));
+        model.projector = None;
         let split = home.path().join("main-00001-of-00003.gguf");
         let helper = home.path().join("draft-00001-of-00002.gguf");
         for part in [

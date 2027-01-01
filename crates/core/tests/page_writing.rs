@@ -469,6 +469,8 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
         .attach_to_page(&owner_ctx(), source, "diagram.png", &image, None, None)
         .unwrap();
     write(&owner_ctx(), page, &base, "My paragraph.");
+    let before = s.page(&owner_ctx(), page, None).unwrap().line;
+    b.clock.advance(1000);
     let alternative = format!(
         "Their paragraph with [cup](/file/{}), [diagram](/file/{}) and [guess](/file/{}).",
         cup.id, diagram.id, pot.id
@@ -486,6 +488,8 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     .unwrap();
     let now = s.page(&owner_ctx(), page, None).unwrap();
     assert!(now.files.is_empty());
+    // Leaving another version beside the text hasn't edited the text itself.
+    assert_eq!((now.line.writer, now.line.at), (before.writer, before.at));
     trash(&b, TrashKind::Page, source);
     empty(&b, &[(TrashKind::Page, &source)]);
     assert!(s.page_file(&agent.ctx(), diagram.id).is_err());
@@ -1018,4 +1022,110 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
     common::bin::trash(&b, nonlinear_core::TrashKind::Note, id);
     common::bin::empty(&b, &[(nonlinear_core::TrashKind::Note, &id)]);
     assert!(messages().lines.is_empty());
+}
+
+#[test]
+fn only_a_change_of_text_or_name_changes_who_edited_the_page_and_when() {
+    let b = Bench::new();
+    let s = &b.store;
+    let agent = b.agent("agent-a", "other");
+    let new = |name: &str| {
+        s.new_page(
+            &owner_ctx(),
+            &NewPage {
+                name: name.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let page = new("First");
+    let parent = new("Parent");
+    let read = || s.page(&owner_ctx(), page, None).unwrap();
+    let start = read().line.at;
+    let write = |text: &str| {
+        s.page(&agent.ctx(), page, None).unwrap();
+        assert!(matches!(
+            s.write_page(
+                &agent.ctx(),
+                &WritePage {
+                    page,
+                    text: text.into(),
+                    ..Default::default()
+                }
+            )
+            .unwrap(),
+            Wrote::Done { .. }
+        ));
+    };
+    b.clock.advance(1000);
+    write("One");
+    let edited = read();
+    assert_eq!(
+        (edited.line.writer.as_str(), edited.line.at),
+        ("agent-a", start + 1000)
+    );
+    b.clock.advance(1000);
+    s.move_page(&owner_ctx(), page, Some(parent), None).unwrap();
+    s.change_page(
+        &owner_ctx(),
+        page,
+        &PageAction::Access {
+            private: false,
+            only_owner_writes: true,
+        },
+    )
+    .unwrap();
+    s.check_page(&owner_ctx(), page, None, "").unwrap();
+    let still = read().line;
+    assert_eq!(
+        (still.writer, still.at),
+        (edited.line.writer, edited.line.at)
+    );
+    let rename = |from: &str, name: &str| {
+        s.change_page(
+            &owner_ctx(),
+            page,
+            &PageAction::Rename {
+                from: from.into(),
+                name: name.into(),
+            },
+        )
+        .unwrap()
+    };
+    rename("First", "Second");
+    let renamed = read();
+    assert_eq!(
+        (renamed.line.writer.as_str(), renamed.line.at),
+        ("owner", start + 2000)
+    );
+    assert_eq!(renamed.writers, edited.writers);
+    b.clock.advance(1000);
+    rename("Second", " Second ");
+    assert_eq!(read().line.at, renamed.line.at);
+    s.change_page(
+        &owner_ctx(),
+        page,
+        &PageAction::Access {
+            private: false,
+            only_owner_writes: false,
+        },
+    )
+    .unwrap();
+    write("One more");
+    let versions = s.page_versions(&owner_ctx(), page).unwrap();
+    assert!(
+        matches!(&versions[1].how, nonlinear_wire::PageHow::Renamed { from, name } if from == "First" && name == "Second")
+    );
+    let restore = PageAction::PutBack {
+        version: renamed.version,
+        from: "Second".into(),
+    };
+    b.clock.advance(1000);
+    s.change_page(&owner_ctx(), page, &restore).unwrap();
+    let now = read();
+    assert_eq!(now.line.name, "First");
+    assert_eq!(now.text, "One more");
+    assert_eq!(now.line.at, start + 4000);
+    assert!(s.change_page(&owner_ctx(), page, &restore).is_err());
 }

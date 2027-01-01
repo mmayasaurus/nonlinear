@@ -39,6 +39,7 @@ export interface ManyChatsRef {
   open: (chat: number) => void
   /** What the command menu can do with the chat that was used last. Nothing if none shows. */
   commands: () => CommandGroup | undefined
+  openNew: (chat: number) => void
 }
 
 export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'onNew' | 'tabs' | 'arrange' | 'isOwn' | 'children'> {
@@ -51,12 +52,13 @@ export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'on
   opening: Sending
   /** Draws a chat, with what it gets from the page. */
   children: (chat: number, standing: Standing) => ReactNode
+  pending?: readonly number[]
   ref?: Ref<ManyChatsRef>
 }
 
 /** The page of the chats, with as many of them as somebody likes: beside each other, floating,
     in the tabs, or in windows of their own. */
-export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ...chats }: ManyChatsProps) {
+export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children, ref, ...chats }: ManyChatsProps) {
   const { list, more = {}, models, off } = chats
   const saved = useKeptPage(kept)
   // Opening a chat in a backup or while offline mustn't queue a layout change for later.
@@ -80,7 +82,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
   const heldName = useRef<{ chat: number; name: string } | null>(null)
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
-  const known = useMemo(() => new Set(rows.keys()), [rows])
+  const known = useMemo(() => new Set([...rows.keys(), ...(pending ?? [])]), [rows, pending])
   const nameOf = useCallback((chat: number) => { const row = rows.get(chat); return row ? chatName(row) : 'A chat' }, [rows])
 
   const least = useMemo(() => room ?? { width: 1, height: 1 }, [room])
@@ -169,6 +171,11 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
     onOwnWindow(chat, () => { goesAway(chat, intoWindow(chat), false) })
   }
   const around: Around = { view, room: least, nameOf, act, away: goesAway, goTo: (chat) => { setUsed(staying(still, [chat])); leadTo(chat) }, onOwnWindow: ownWindow, off }
+  const openNew = (chat: number) => {
+    const target = placeForNew(view, chat, least)
+    act(chat, target ? putAt(chat, target) : bringUp(chat, now))
+    leadFromTop(chat)
+  }
   const tabHere = (chat: number): TabHere[] => {
     const row = rows.get(chat)
     if (!row) return []
@@ -183,7 +190,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
     else if (target) press(target.chat.id)
     else toast({ text: 'No other open chat needs you.' })
   }
-  useImperativeHandle(ref, () => ({ next, open: press, commands: () => (now === null ? undefined : onChat(now, around)) }))
+  useImperativeHandle(ref, () => ({ openNew, next, open: press, commands: () => (now === null ? undefined : onChat(now, around)) }))
 
   // If the chat goes away with the keyboard in it, to the trash or in another window, what is typed
   // on goes nowhere. What is done here with a chat's place leads the keyboard somewhere by itself.
@@ -300,12 +307,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
         onNew={(model, tuning, isTab, then, project) => {
           onNew(model, tuning, (chat) => {
             then()
-            const target = placeForNew(view, chat, least)
             if (isTab && project === undefined) onlyTab(chat)
-            else {
-              act(chat, target ? putAt(chat, target) : bringUp(chat, now))
-              leadFromTop(chat)
-            }
+            else openNew(chat)
           }, project)
         }}
       >

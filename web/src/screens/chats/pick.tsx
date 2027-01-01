@@ -64,6 +64,7 @@ interface NewChatProps extends PickProps {
   onStart: (model: ModelView, change: Tuning | null, isTab: boolean, project?: number) => void
   /** Chats can stand beside each other here, so it says how one becomes a tab. */
   hasTabs?: boolean
+  justTalk?: boolean
 }
 
 export function WorkProject({ value, onChange }: { value: number | null; onChange: (project: number | null) => void }) {
@@ -85,7 +86,7 @@ export function WorkProject({ value, onChange }: { value: number | null; onChang
 }
 
 /** A new chat: which model, and what for. */
-export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
+export function NewChat({ onStart, hasTabs = false, justTalk = false, ...pick }: NewChatProps) {
   /** Only what is changed here, for each model by its number. All else is as usual. */
   const [set, setSet] = useState<Readonly<Record<number, Tuning>>>({})
   const [work, setWork] = useState<number | null>(null)
@@ -103,7 +104,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         onStart(model, changeOf(model), isTab, works(model) ? project ?? undefined : undefined)
       }}
       keys={(model) => hasTabs && !works(model)}
-      above={(model) => model && 'mac' in model.place ? null : (
+      above={(model) => justTalk || (model && 'mac' in model.place) ? null : (
         <>
           <Choices
             label="What for?"

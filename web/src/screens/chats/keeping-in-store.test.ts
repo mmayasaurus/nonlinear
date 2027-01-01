@@ -3,11 +3,22 @@ import { Listed, row } from '../../store/listed.ts'
 import { prefOf } from '../../store/ops.ts'
 import { Store } from '../../store/store.ts'
 import type { ChatNews } from '../../wire/ChatNews.ts'
+import { finishCopy } from './live.tsx'
 import { Keeper } from './keeping.ts'
 import { asTab, beside, bringUp, closeTab, readPage, saves, type Change } from '../../parts/panes/layout.ts'
 
 // The same rule as in `keeping.test.ts`, with the store that the window really has: two of them,
 // at one server that answers by a list.
+
+test('a reply from before a restore cannot write or open a draft in the restored chat', () => {
+  const writes: unknown[] = []
+  let data = 1
+  const store = { whichData: () => data, write: (...args: unknown[]) => { writes.push(args) } }
+  const sent = store.whichData()
+  data++
+  finishCopy(store, sent, 7, [], (id) => { writes.push(id) })
+  expect(writes).toEqual([])
+})
 
 const PAGE = 'chats.page'
 const stores: Store[] = []

@@ -360,6 +360,8 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
     );
     ctx.request_id = Some(Uuid::new_v4());
     src.claim(&ctx, &issue, false, &[]).unwrap();
+    src.keep_conversations(&owner_ctx(), &src.kept_chats(Some(30), false).unwrap())
+        .unwrap();
     let snapshot = src.back_up().unwrap();
 
     // Put backup into a fresh folder by hand.
@@ -424,10 +426,14 @@ fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
     jobs.round();
     assert_eq!(open_claims(), 1, "round 1 still blocked");
 
+    let restored = store.kept_chats(Some(30), false).unwrap();
+    assert!(restored.paused);
+    store.keep_conversations(&owner_ctx(), &restored).unwrap();
     // Unblock: round 2 retries `after_going_back` and settles the backup.
     deny_claims(&store, false);
     jobs.round();
     assert_eq!(open_claims(), 0, "round 2 must settle the backup");
+    assert!(!store.kept_chats(Some(30), false).unwrap().paused);
     let put_back: i64 = store
         .read(|c| {
             Ok(c.query_row(

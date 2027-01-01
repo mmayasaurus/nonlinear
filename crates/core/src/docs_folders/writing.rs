@@ -5,6 +5,8 @@ use std::fs::File;
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{DocsAction, DocsChange, DocsEdit, DocsRecovery, DocsVersion, name_key};
@@ -12,7 +14,7 @@ use rusqlite::{OptionalExtension, params};
 use rustix::fs::{self, AtFlags, Mode, OFlags, RenameFlags};
 use serde_json::{Value, json};
 
-use super::{DocsFolder, inside};
+use super::{DocsFolder, NoteEdit, inside};
 use crate::{
     Actor, CoreError, Ctx, Store, ask_disk, code::holds_passwords, files::folder_text, home,
 };
@@ -99,6 +101,46 @@ impl Store {
             .into_iter()
             .find(|f| f.id == id)
             .ok_or_else(changed)
+    }
+
+    /// Credit a writer only for the same file and the exact bytes of the last confirmed change.
+    pub fn note_edit(
+        &self,
+        ctx: &Ctx,
+        folder: &DocsFolder,
+        path: &str,
+        text: &str,
+        identity: Identity,
+    ) -> Result<NoteEdit, CoreError> {
+        if self.owners_folder(ctx, folder.id)? != *folder
+            || !inside(path)
+            || (!folder.hidden && path.split('/').any(|p| p.starts_with('.')))
+            || holds_passwords(path, text.as_bytes())
+        {
+            return Ok(NoteEdit::Outside);
+        }
+        self.read(|c| {
+            let latest = c.query_row(
+                "SELECT e.at,e.actor,d.id,d.replacement=?5 AND coalesce(e.after->>'$.action.rename.to',d.path)=?4,e.after->>'action',
+                   (SELECT w.after->'identity' FROM events w
+                    WHERE w.id>d.id AND w.kind='docs_folder.written' AND w.after->>'change'=d.id LIMIT 1)
+                 FROM docs_changes d JOIN events e ON e.id=d.id
+                 WHERE d.folder_id=?1 AND d.device=?2 AND d.inode=?3 AND d.confirmed
+                   AND (d.path=?4 OR e.after->>'$.action.rename.to'=?4)
+                 ORDER BY d.id DESC LIMIT 1",
+                params![folder.id, folder.identity.0 as i64, folder.identity.1 as i64, path, text],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, bool>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?)),
+            ).optional()?;
+            if let Some((at, actor, change, true, action, saved)) = latest
+                && action != "trash"
+            {
+                if saved.as_deref().and_then(|s| serde_json::from_str::<Identity>(s).ok()) != Some(identity) {
+                    return Ok(NoteEdit::Unknown);
+                }
+                return Ok(NoteEdit::Written { at, writer: crate::views::shown(c, actor)?, change });
+            }
+            Ok(NoteEdit::Outside)
+        })
     }
 
     pub fn docs_changes(
@@ -697,16 +739,29 @@ impl Store {
             started: Instant::now(),
         };
         let place = folder.clone();
+        // Either the worker starts the rename or the caller cancels it. A
+        // timeout before that point must never be followed by a late change.
+        let claimed = Arc::new(AtomicBool::new(false));
+        let worker = Arc::clone(&claimed);
         let identity = ask_disk(Path::new(&folder.path), move || {
             let _grant = grant;
-            change.apply(&place, crew.is_some(), to_trash)
+            change.apply(&place, crew.is_some(), &worker, to_trash)
         })
-        .ok_or(CoreError::DocsUncertain)?
+        .unwrap_or_else(|| Err(io::ErrorKind::TimedOut.into()))
         .map_err(|err| {
-            if err.kind() == io::ErrorKind::AlreadyExists {
-                taken()
-            } else {
-                CoreError::DocsUncertain
+            if claimed.swap(true, Ordering::SeqCst) {
+                return CoreError::DocsUncertain;
+            }
+            match err.kind() {
+                io::ErrorKind::AlreadyExists => taken(),
+                io::ErrorKind::InvalidData => changed(),
+                io::ErrorKind::WouldBlock => {
+                    CoreError::Invalid("The file is busy. Try again when it’s free.".into())
+                }
+                _ => CoreError::Invalid(
+                    "Nonlinear didn’t change the file. Check the folder in Finder and try again."
+                        .into(),
+                ),
             }
         })?;
         // The original request already has a reply. Confirmation is its own event.
@@ -981,7 +1036,7 @@ struct Change {
     parent: Identity,
     staged: String,
     #[cfg(feature = "testing")]
-    before_exchange: Option<Box<dyn FnOnce() + Send>>,
+    before_exchange: Option<crate::store::BeforeDocsExchange>,
     started: Instant,
 }
 
@@ -1048,11 +1103,22 @@ impl Drop for Staged<'_> {
     }
 }
 
+// Closing our handle alone need not release the lock. A program starting
+// at the same time can hold a duplicate until exec, even with CLOEXEC.
+struct Locked(File);
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 impl Change {
     fn apply(
         self,
         folder: &DocsFolder,
         agent: bool,
+        claimed: &AtomicBool,
         to_trash: impl FnOnce(&Path) -> io::Result<()>,
     ) -> io::Result<Option<Identity>> {
         let root = folder.open()?;
@@ -1065,6 +1131,86 @@ impl Change {
                     && self.started.elapsed() < Duration::from_secs(3),
             )
         };
+        let move_file = |from: &str,
+                         into: &File,
+                         to: &str,
+                         source: Identity,
+                         replace: Option<Identity>|
+         -> io::Result<()> {
+            let flags = if replace.is_some() {
+                RenameFlags::EXCHANGE
+            } else {
+                RenameFlags::NOREPLACE
+            };
+            if claimed.swap(true, Ordering::SeqCst) {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let Err(error) = fs::renameat_with(&dir, from, into, to, flags) else {
+                return Ok(());
+            };
+            // Trust a definite refusal only on a known local disk. A network
+            // server can report even EEXIST on replay after a successful move.
+            use rustix::io::Errno;
+            let refused = matches!(
+                error,
+                Errno::ACCESS
+                    | Errno::PERM
+                    | Errno::ROFS
+                    | Errno::EXIST
+                    | Errno::NOENT
+                    | Errno::NOSPC
+                    | Errno::DQUOT
+                    | Errno::BUSY
+                    | Errno::NOTEMPTY
+                    | Errno::NOTDIR
+                    | Errno::ISDIR
+                    | Errno::INVAL
+                    | Errno::LOOP
+                    | Errno::NAMETOOLONG
+                    | Errno::XDEV
+                    | Errno::MLINK
+                    | Errno::NOTSUP
+                    | Errno::NOSYS
+                    | Errno::BADF
+                    | Errno::FAULT
+                    | Errno::TXTBSY
+            ) && fs::fstatfs(&dir).is_ok_and(|disk| {
+                #[cfg(target_os = "macos")]
+                {
+                    disk.f_flags & 0x1000 != 0 // MNT_LOCAL
+                }
+                #[cfg(target_os = "linux")]
+                // Only known local types, not every disk the watcher can try.
+                // ext, tmpfs, xfs, btrfs and overlayfs.
+                {
+                    matches!(
+                        u64::try_from(disk.f_type),
+                        Ok(0xef53 | 0x0102_1994 | 0x5846_5342 | 0x9123_683e | 0x794c_7630)
+                    )
+                }
+                #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+                {
+                    let _ = disk;
+                    false
+                }
+            });
+            // For I/O errors and remote disks, compare both entries against
+            // the open files. A failed lookup is not proof of an absent name.
+            if refused
+                || match (named(&dir, from), named(into, to)) {
+                    (Ok(a), Ok(b)) => {
+                        a == source && b != source && replace.is_none_or(|old| b == old)
+                    }
+                    (Ok(a), Err(e)) => {
+                        a == source && replace.is_none() && e.kind() == io::ErrorKind::NotFound
+                    }
+                    _ => false,
+                }
+            {
+                claimed.store(false, Ordering::SeqCst);
+            }
+            Err(error.into())
+        };
         let old = if let Some(was) = self.identity {
             let old = root.file(&self.path)?;
             let writable = File::from(fs::openat(
@@ -1076,17 +1222,22 @@ impl Change {
             // Hold the lock through the exchange. Other programs need not
             // take it, so both identity and contents must still be checked.
             writable.try_lock().map_err(io::Error::from)?;
+            let writable = Locked(writable);
             let current = || {
                 same(was == number(&root.file(&self.path)?)? && read_text(&old)? == self.original)
             };
-            same(was == number(&old)? && was == number(&writable)?)?;
+            same(was == number(&old)? && was == number(&writable.0)?)?;
             current()?;
             match &self.action {
                 DocsAction::Rename { to } => {
                     available(&root, to)?;
                     current()?;
                     check()?;
-                    fs::renameat_with(&dir, name, &dir, split(to).1, RenameFlags::NOREPLACE)?;
+                    #[cfg(feature = "testing")]
+                    if let Some(run) = self.before_exchange {
+                        run(&writable.0);
+                    }
+                    move_file(name, &dir, split(to).1, was, None)?;
                     crate::wait_for_the_disk(&dir)?;
                     same(was == number(&root.file(to)?)? && read_text(&old)? == self.original)?;
                     return Ok(Some(was));
@@ -1112,7 +1263,7 @@ impl Change {
                     same(number(&room)? == made)?;
                     current()?;
                     check()?;
-                    fs::renameat_with(&dir, name, &room, name, RenameFlags::NOREPLACE)?;
+                    move_file(name, &room, name, was, None)?;
                     let moved = || -> io::Result<()> {
                         crate::wait_for_the_disk(&room)?;
                         crate::wait_for_the_disk(&dir)?;
@@ -1131,8 +1282,16 @@ impl Change {
                         // The original is either back, still in the staging
                         // folder, or already in Trash. Never replace a new file.
                         if sibling(&room, name).is_ok_and(|id| id == was) {
-                            fs::renameat_with(&room, name, &dir, name, RenameFlags::NOREPLACE)?;
+                            if let Err(error) =
+                                fs::renameat_with(&room, name, &dir, name, RenameFlags::NOREPLACE)
+                                && !named(&room, name)
+                                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                            {
+                                return Err(error.into());
+                            }
                             crate::wait_for_the_disk(&dir)?;
+                            current()?;
+                            claimed.store(false, Ordering::SeqCst);
                         }
                         return Err(reason);
                     }
@@ -1166,7 +1325,7 @@ impl Change {
         crate::wait_for_the_disk(&next)?;
         let now = number(&next)?;
         same(read_text(&next)? == self.replacement && now == sibling(&dir, staged)?)?;
-        if let Some((file, _, was)) = &old {
+        if let Some((file, _writable, was)) = &old {
             if agent {
                 same((file.metadata()?.mode() | next.metadata()?.mode()) & 0o111 == 0)?;
             }
@@ -1174,17 +1333,17 @@ impl Change {
             check()?;
             #[cfg(feature = "testing")]
             if let Some(run) = self.before_exchange {
-                run();
+                run(&_writable.0);
             }
             // Retain the displaced inode. A program may still be writing
             // through an open descriptor when the exchange finishes.
-            fs::renameat_with(&dir, staged, &dir, name, RenameFlags::EXCHANGE)?;
+            move_file(staged, &dir, name, now, Some(*was))?;
             cleanup.entry = None;
             same(*was == sibling(&dir, staged)? && read_text(file)? == self.original)?;
         } else {
             available(&root, &self.path)?;
             check()?;
-            fs::renameat_with(&dir, staged, &dir, name, RenameFlags::NOREPLACE)?;
+            move_file(staged, &dir, name, now, None)?;
             cleanup.entry = None;
         }
         crate::wait_for_the_disk(&dir)?;

@@ -207,6 +207,8 @@ const calls: Record<string, (id: string) => string> = {
   all_keys_limit: () => 'The monthly limit for all API keys',
   pick_key_model: () => 'Choosing a model for an API key',
   rename_crew: () => 'A new name for a crew member',
+  'chat bring_in': () => 'Bringing in conversations',
+  'chat keep_conversations': () => 'A change to how long conversations stay',
   'chat new': () => 'A new chat',
   'chat lead': () => 'The project’s chat',
   'chat take_offer': () => 'Accepting a proposal',

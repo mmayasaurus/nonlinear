@@ -16,7 +16,6 @@ import type { ChatAccount } from './words.ts'
 /** The names of the drafts of one chat: what is written to the model, its new name, what is told
     the model about the whole chat, and what is typed into a free line of its settings. The
     store keeps them under the chat's number: `useDrafts('chat-12')`. */
-export const openChat = (chat: number) => ({ window: { chats: { open: { chat, before: null } } } })
 export const LIST_OP = { window: { chats: { list: { words: '', limit: 0 } } } } as const
 export const BY_CHATS = { parts: ['chats', 'trash'] as const }
 
@@ -97,6 +96,7 @@ export interface ChatDoes {
   onModelSettings?: (model: ModelView) => void
   /** Starts a model on this Mac after it waited for confirmation, then resumes the chat. */
   onStartModel?: (model: number) => void
+  onContinue?: () => void
 }
 
 export interface ChatProps {

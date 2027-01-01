@@ -6,7 +6,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { copyText } from '../../parts/copy-button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { Markdown } from '../../parts/markdown.tsx'
+import { clean, Markdown, OUTSIDE } from '../../parts/markdown.tsx'
 import type { OpenQuote } from '../../parts/side-tabs/talk-sidebar.ts'
 import { parseCodeQuotes } from '../../parts/side-tabs/code-quote.ts'
 import { MessageQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
@@ -14,11 +14,13 @@ import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { plainSize } from '../files/kinds.ts'
 import { ReplyBill } from '../keys/chat-spend.tsx'
+import { ownerInCopy } from './words.ts'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
   one: ChatSaid
   free?: boolean
+  outside?: boolean
   ended?: number | undefined
   found?: boolean
   /** The model of the chat, if the message doesn't name its own. */
@@ -31,7 +33,7 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, free, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ one, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
@@ -45,16 +47,17 @@ export const Said = memo(function Said({ one, free, ended, found = false, model,
     )
   }
   if (by === 'owner') {
-    const parsed = parseCodeQuotes(words)
+    const parsed = outside ? { rest: clean(words), quotes: [] } : parseCodeQuotes(words)
     return (
       <li {...here} className="said-owner">
-        <span className="unseen">You:</span>
-        <div className="said-ground">
+        {outside ? <span><Words>{ownerInCopy(model)}</Words></span> : <span className="unseen">You:</span>}
+        <div className={outside ? 'said-ground outside' : 'said-ground'}>
+          {outside && <p className="outside-says">{OUTSIDE}</p>}
           {one.files.map((file) => <Along key={file.id} file={file} src={pictureOf?.(file)} />)}
           <MessageQuoteTags quotes={parsed.quotes} onOpen={onOpenQuote} />
           <AsWritten text={parsed.rest} found={found} />
         </div>
-        {words !== '' && <Copy text={words} label="Copy your message" />}
+        {words !== '' && <Copy text={words} label={outside ? 'Copy message' : 'Copy your message'} />}
         {time}
         {state === 'waits' && <p className="said-state">{waitsFor}</p>}
       </li>
@@ -64,7 +67,7 @@ export const Said = memo(function Said({ one, free, ended, found = false, model,
   return (
     <li {...here} className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
-      <Answer text={words} isComing={state === 'coming'} />
+      {outside ? <Markdown text={words} outside /> : <Answer text={words} isComing={state === 'coming'} />}
       <div className="said-meta">
         <Duration one={one} ended={ended} />
         {time}

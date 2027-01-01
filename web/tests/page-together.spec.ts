@@ -1,5 +1,5 @@
 import type { Page, Request } from '@playwright/test'
-import { toEndOfText } from './keys.ts'
+import { toEndOfLine, toEndOfText } from './keys.ts'
 import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // A page that is written where it is read, on a real server, with an agent as the second writer.
@@ -304,4 +304,118 @@ test('an older version never replaces an edit that is not on the screen', async 
   await expect(page.getByText('Fourth words.')).toBeVisible()
   await back.click()
   await expect.poll(async () => (await nonlinear.call(read(id))).text).toBe('First words.\n')
+})
+
+test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ nonlinear, openWindow }) => {
+  const id = await make(nonlinear, 'First paragraph.\n\n## Later\n\nSecond paragraph.\n')
+  const page = await openWindow({ path: `/docs?doc=${String(id)}`, mayComplain: true })
+  const bar = page.locator('.page-foot')
+  await expect(field(page)).toBeVisible()
+  await expect(bar).toHaveCount(0)
+  const first = field(page).getByText('First paragraph.')
+  await first.click()
+  await first.selectText()
+  await expect(bar.getByRole('button', { name: '2 of 5 words' })).toBeVisible()
+  // Collapse the selection before typing. End can scroll the window on a Mac.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.type(' My words.')
+  await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('First paragraph. My words.')
+  await expect(bar.getByRole('button', { name: '7 words' })).toBeVisible()
+  await expect(bar).toContainText('Saved')
+  const write = await agentIn(nonlinear, id)
+  await write((text) => text.replace('Second paragraph.', 'Second paragraph. Their words.'))
+  await expect(bar.getByRole('button', { name: '9 words' })).toBeVisible()
+  await expect(bar.getByRole('button', { name: /agent-a edited “Later”/ })).toBeVisible()
+  await bar.getByRole('button', { name: /Compare changes.*2 words added, 0 removed/ }).click()
+  const compare = page.getByRole('dialog', { name: 'Changes since you started editing' })
+  await expect(compare).toContainText('My words.')
+  await expect(compare).not.toContainText('Their words.')
+  await page.keyboard.press('Escape')
+
+  let refuse = true
+  await page.route('**/v1/call', (route) => refuse && route.request().postData()?.includes('"write_page"')
+    ? route.fulfill({ status: 400, json: { stand_down: null, message: 'The page changed. Try again.', detail: null, notice: null } })
+    : route.fallback())
+  await first.click()
+  await page.keyboard.press(toEndOfLine)
+  await page.keyboard.type(' Again.')
+  await page.getByRole('button', { name: /^About this page/ }).focus()
+  await expect(bar.getByRole('alert')).toContainText('The page changed. Try again.')
+  await expect(field(page)).toContainText('Again.')
+  refuse = false
+  await bar.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('My words. Again.')
+  await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('Their words.')
+  await expect(bar).toHaveCount(0)
+
+  // The plain field keeps the draft on screen while another writer changes the page.
+  await page.getByRole('button', { name: 'More about this page' }).click()
+  await page.getByRole('menuitem', { name: 'Show as text' }).click()
+  const plain = page.getByRole('textbox', { name: 'Notes, as text' })
+  refuse = true
+  const draft = 'A new line.\n' + await plain.inputValue()
+  await plain.fill(draft)
+  await write((text) => text.replace('Their words.', 'Another sentence.'))
+  await bar.getByRole('button', { name: 'agent-a edited “Later”' }).click()
+  await expect(plain).toHaveValue(draft)
+  await expect(plain).toBeFocused()
+  expect(await plain.evaluate((field: HTMLTextAreaElement) => field.selectionStart)).toBe(draft.indexOf('Second paragraph.'))
+})
+
+test('a rename opens from the time below the title and puts back only the name', async ({ nonlinear, openWindow }) => {
+  const id = await make(nonlinear, 'First words.\n')
+  await nonlinear.call({ owner: { change_page: { page: id, change: { rename: { from: 'Notes', name: 'Later' } } } } })
+  const page = await openWindow({ path: `/docs?doc=${String(id)}` })
+  const facts = page.locator('.docs-page-facts')
+  await expect(facts.getByRole('link', { name: 'you', exact: true })).toBeVisible()
+  await facts.getByRole('button', { name: /Show versions/ }).click()
+  await expect(page.locator('.docs-versions-says')).toContainText('Renamed from “Notes”')
+  const write = await agentIn(nonlinear, id)
+  await write(() => 'First words. More words.\n')
+  await page.getByRole('button', { name: 'Restore previous name' }).click()
+  await expect(field(page)).toContainText('More words.')
+})
+
+test('the last line stays above the editing bar at phone width', async ({ nonlinear, openWindow }) => {
+  const id = await make(nonlinear, '## **Earlier section**\n\nOld **text**.\n\n' + 'A paragraph.\n\n'.repeat(43) + 'Last line.\n')
+  const page = await openWindow({ path: `/docs?doc=${String(id)}` })
+  await page.setViewportSize({ width: 375, height: 612 })
+  await field(page).getByText('Last line.').click()
+  await page.keyboard.press(toEndOfText)
+  await page.keyboard.type(' Here.')
+  const bar = page.locator('.page-foot')
+  await expect(bar.getByRole('button', { name: '93 words' })).toBeVisible()
+  await expect(bar.getByText(/characters/)).toBeHidden()
+  await expect.poll(() => bar.evaluate((foot) => {
+    const caret = window.getSelection()?.getRangeAt(0).getBoundingClientRect()
+    return !!caret && caret.height > 0 && caret.top >= 0 && caret.bottom <= foot.getBoundingClientRect().top
+  })).toBe(true)
+  await expect.poll(() => bar.evaluate((foot) => {
+    const offset = getComputedStyle(document.documentElement).getPropertyValue('--toasts-above')
+    return window.innerHeight - 20 - Number.parseFloat(offset) <= foot.getBoundingClientRect().top + 1
+  })).toBe(true)
+  await bar.getByRole('button', { name: /Compare changes/ }).click()
+  const comparison = page.getByRole('dialog', { name: 'Changes since you started editing' })
+  await expect(comparison.locator('[data-changed]')).toHaveCount(2)
+  await expect(comparison.locator('[data-changed]').last()).toContainText('Here.')
+  await page.keyboard.press('Escape')
+  await bar.getByRole('button', { name: '93 words' }).click()
+  await expect(page.getByRole('dialog', { name: 'Word count' })).toContainText('tokens')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await bar.click({ button: 'right' })
+  const setting = 'Word count while editing'
+  await page.getByText(setting, { exact: true }).click()
+  await expect(bar.getByRole('button', { name: '93 words' })).toHaveCount(0)
+  const preferences = await openWindow({ path: '/preferences/docs' })
+  const count = preferences.getByRole('switch', { name: setting })
+  await expect(count).not.toBeChecked()
+  await count.press('Space')
+  await expect(bar.getByRole('button', { name: '93 words' })).toBeVisible()
+  const write = await agentIn(nonlinear, id)
+  await write((text) => text.replace('Old **text**.', 'Updated **text**.'))
+  const changed = field(page).locator('p').filter({ hasText: 'Updated text.' })
+  await expect(changed).not.toBeInViewport()
+  await bar.getByRole('button', { name: 'agent-a edited “Earlier section”' }).click()
+  await expect(changed).toBeInViewport()
 })

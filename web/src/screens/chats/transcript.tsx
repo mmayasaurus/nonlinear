@@ -1,5 +1,6 @@
 import { When } from '../../parts/ago.tsx'
 import { copyText } from '../../parts/copy-button.tsx'
+import { OUTSIDE } from '../../parts/markdown.tsx'
 import { MenuItem } from '../../parts/menu.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Store } from '../../store/store.ts'
@@ -7,7 +8,7 @@ import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { fenceAfter } from './in-pieces.ts'
 import type { ChatDoes } from './props.ts'
-import { chatName } from './words.ts'
+import { chatName, ownerInCopy } from './words.ts'
 
 export function DayLine({ at, before }: { at: number; before: number | undefined }) {
   if (!Number.isFinite(at) || before === undefined || !Number.isFinite(before) || new Date(before).toDateString() === new Date(at).toDateString()) return null
@@ -20,16 +21,18 @@ export function questionText({ ask }: ChatSaid) {
 }
 
 function markdown({ chat, said }: ChatPage) {
+  const outside = 'brought' in chat.place
+  const owner = outside ? ownerInCopy(chat.model) : 'You'
   const lines = said.map((one) => {
     const { by, at, model, words, files } = one
-    const who = by === 'owner' ? 'You' : by === 'note' ? 'Nonlinear' : model ?? chat.model
+    const who = by === 'owner' ? owner : by === 'note' ? 'Nonlinear' : model ?? chat.model
     const names = files.map(({ name }) => `Attachment: ${name}`)
     const when = by !== 'note' && Number.isFinite(at) ? ` · ${new Date(at).toISOString()}` : ''
     const fence = words.split(/\r?\n/).reduce<string | undefined>(fenceAfter, undefined)
     const body = fence ? `${words}${words.endsWith('\n') ? '' : '\n'}${fence}` : words
     return [`## ${who}${when}`, body, questionText(one), ...names].filter(Boolean).join('\n\n')
   })
-  return [`# ${chatName(chat)}`, ...lines].join('\n\n') + '\n'
+  return [`# ${chatName(chat)}`, ...(outside ? [OUTSIDE] : []), ...lines].join('\n\n') + '\n'
 }
 
 export function Transcript({ page, does, off, find }: { page: ChatPage; does: ChatDoes; off: string | undefined; find: () => void }) {

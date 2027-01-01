@@ -84,4 +84,10 @@
       flex: 1;
     }
   }
+
+  .bring-lines {
+    height: min(34vh, 360px);
+    overflow: auto;
+    outline: none;
+  }
 }
