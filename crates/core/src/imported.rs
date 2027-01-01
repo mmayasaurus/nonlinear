@@ -972,10 +972,10 @@ impl Copying<'_> {
             let prefix = teams::clean_prefix(&t.prefix)?;
             let name = crate::crew::readable_name(&t.name)?;
             let renamed = if let Some(id) = old {
-                let old_prefix: String = self.tx.conn.query_row(
-                    "SELECT prefix FROM teams WHERE id=?1",
+                let (old_prefix, next_number): (String, i64) = self.tx.conn.query_row(
+                    "SELECT prefix, next_number FROM teams WHERE id=?1",
                     [id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
                 if old_prefix != prefix {
                     let mut statement = self.tx.conn.prepare(
@@ -994,6 +994,7 @@ impl Copying<'_> {
                             ));
                         }
                     }
+                    crate::put_back::keep_number(self.tx, &old_prefix, next_number)?;
                     Some((old_prefix, issues))
                 } else {
                     None
@@ -1001,11 +1002,15 @@ impl Copying<'_> {
             } else {
                 None
             };
+            let mut first = next(t.highest)?;
+            if old.is_none() || renamed.is_some() {
+                first = first.max(crate::put_back::first_number(self.tx, &prefix)?);
+            }
             let id: i64 = self.tx.conn.query_row(
                 "INSERT INTO teams(id,prefix,name,next_number,proof_rules) VALUES(?1,?2,?3,?4,?5)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,
                 next_number=max(teams.next_number,excluded.next_number) WHERE emptied_at IS NULL RETURNING id",
-                params![old, prefix, name, next(t.highest)?, teams::PROOF_RULES],
+                params![old, prefix, name, first, teams::PROOF_RULES],
                 |r| r.get(0),
             )?;
             if let Some((old_prefix, issues)) = renamed {

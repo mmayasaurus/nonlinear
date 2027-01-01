@@ -301,7 +301,28 @@ fn a_second_write_can_revert_the_first_even_after_reading_history() {
             },
         )
         .unwrap();
-    for text in ["A1\n\nB", "A\n\nB1"] {
+    // Both writers make the same first edit. The next one starts from there.
+    let first = WritePage {
+        page,
+        text: "A1\n\nB".into(),
+        ..Default::default()
+    };
+    s.write_page(
+        &owner_ctx(),
+        &WritePage {
+            start: Some("A\n\nB".into()),
+            ..first.clone()
+        },
+    )
+    .unwrap();
+    let at = s.newest().unwrap();
+    assert!(matches!(
+        s.write_page(&agent.ctx(), &first).unwrap(),
+        Wrote::Done { version: None, .. }
+    ));
+    assert_eq!(s.newest().unwrap(), at);
+    assert_eq!(s.page_versions(&owner_ctx(), page).unwrap().len(), 2);
+    for text in ["A\n\nB1", "A1\n\nB"] {
         let w = WritePage {
             page,
             text: text.into(),
@@ -428,10 +449,76 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
         s.attach_to_page(&agent.ctx(), mine, "a.png", &sha, None, None)
             .is_err()
     );
+    // This other page also names the cup before the agent can read it.
+    let page = s
+        .new_page(&owner_ctx(), &new("Destination", false))
+        .unwrap();
+    s.page(&agent.ctx(), page, None).unwrap();
+    let base = format!("First paragraph with [cup](/file/{}).", cup.id);
+    write(&agent.ctx(), page, "", &base);
+
     // The owner moves the passage over.
     write(&owner_ctx(), ours, &format!("{shown}\nMore.\n"), "More.\n");
     write(&owner_ctx(), ours, "More.\n", &format!("More.\n\n{shown}"));
     assert_eq!(can_see(), [true; 2]);
+
+    // An alternative may bring only the pictures its writer could read.
+    let source = s.new_page(&owner_ctx(), &new("Source", false)).unwrap();
+    let (image, _) = s.save_blob(&owner_ctx(), &b"diagram"[..]).unwrap();
+    let diagram = s
+        .attach_to_page(&owner_ctx(), source, "diagram.png", &image, None, None)
+        .unwrap();
+    write(&owner_ctx(), page, &base, "My paragraph.");
+    let alternative = format!(
+        "Their paragraph with [cup](/file/{}), [diagram](/file/{}) and [guess](/file/{}).",
+        cup.id, diagram.id, pot.id
+    );
+    s.write_page(
+        &agent.ctx(),
+        &WritePage {
+            page,
+            text: alternative.clone(),
+            beside: true,
+            take_out: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let now = s.page(&owner_ctx(), page, None).unwrap();
+    assert!(now.files.is_empty());
+    trash(&b, TrashKind::Page, source);
+    empty(&b, &[(TrashKind::Page, &source)]);
+    assert!(s.page_file(&agent.ctx(), diagram.id).is_err());
+    write(
+        &owner_ctx(),
+        page,
+        &now.text,
+        &format!("{}\n\nMore.", now.text),
+    );
+    let now = s.page(&owner_ctx(), page, None).unwrap();
+    s.change_page(
+        &owner_ctx(),
+        page,
+        &PageAction::Settle {
+            id: now.beside[0].id,
+            how: nonlinear_wire::Settle::Both,
+            from: now.sha,
+        },
+    )
+    .unwrap();
+    let settled = s.page(&agent.ctx(), page, None).unwrap();
+    assert!(settled.text.contains(&alternative));
+    assert_eq!(
+        settled.files.iter().map(|f| f.id).collect::<Vec<_>>(),
+        [cup.id, diagram.id]
+    );
+    let export = s.pages_for_export(&owner_ctx(), Some(page)).unwrap();
+    assert_eq!(
+        export[0].files.iter().map(|f| f.id).collect::<Vec<_>>(),
+        [cup.id, diagram.id]
+    );
+    assert!(s.page_file(&agent.ctx(), diagram.id).is_ok());
+    assert!(s.page_file(&agent.ctx(), pot.id).is_err());
 
     // Everybody can read a notice, so it doesn't say what a file of a page is called.
     let whole = s.blob_path(&other).unwrap();

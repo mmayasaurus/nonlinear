@@ -190,7 +190,8 @@ pub(crate) struct Call<'a> {
     pub step: i64,
     /// The step that it takes back, if it does that.
     pub undoes: Option<i64>,
-    pub rolled_back: &'a std::cell::Cell<u64>,
+    /// Changes counted by SQLite that need no event: rolled-back writes and page reads.
+    pub without_event: &'a std::cell::Cell<u64>,
 }
 
 /// One change in progress.
@@ -207,7 +208,7 @@ pub struct Tx<'a> {
 
 impl<'a> Tx<'a> {
     // SQLite's total_changes includes writes rolled back to a savepoint.
-    // Subtract only those writes when checking that the call left history.
+    // After a rollback count the whole savepoint once, including any page reads.
     pub(crate) fn try_record<T>(
         &self,
         save: impl FnOnce() -> Result<T, CoreError>,
@@ -221,7 +222,7 @@ impl<'a> Tx<'a> {
         save: impl FnOnce() -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let before = self.conn.total_changes();
-        let already = self.call.map_or(0, |call| call.rolled_back.get());
+        let already = self.call.map_or(0, |call| call.without_event.get());
         let shifts = self.shifts.borrow().len();
         self.conn.execute_batch("SAVEPOINT record")?;
         let result = save();
@@ -234,7 +235,7 @@ impl<'a> Tx<'a> {
             self.conn.execute_batch("ROLLBACK TO record")?;
             self.shifts.borrow_mut().truncate(shifts);
             if let Some(call) = self.call {
-                call.rolled_back
+                call.without_event
                     .set(already + (self.conn.total_changes() - before));
             }
         }
@@ -1240,9 +1241,9 @@ fn change<T: Serialize>(
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
     let history = newest_event(tx.conn)?;
-    let rolled_back = std::cell::Cell::new(0);
+    let without_event = std::cell::Cell::new(0);
     let call = Call {
-        rolled_back: &rolled_back,
+        without_event: &without_event,
         op: asked.op,
         step: history + 1,
         undoes: None,
@@ -1265,7 +1266,7 @@ fn change<T: Serialize>(
     }
     let value = outcome?;
     // Ask the table: a row the change added may have been rolled back since.
-    if tx.conn.total_changes() > before + rolled_back.get() && newest_event(tx.conn)? <= history {
+    if tx.conn.total_changes() > before + without_event.get() && newest_event(tx.conn)? <= history {
         return Err(CoreError::Internal(
             "A change was made without saying so in the history, so nothing was saved. \
              This is a bug in Nonlinear."

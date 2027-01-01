@@ -203,7 +203,7 @@ function Inside(props: UpdatesProps) {
                 else writing.writeOver(WORDS, to, shown)
               }}
             />
-            <p role="status" className="update-anew">{anew !== null && going !== 'discard' && <Words>{anew}</Words>}</p>
+            <p role="status" className="update-anew">{anew !== null && <Words>{anew}</Words>}</p>
             {isOther && draft && <Changed draft={draft} crew={crew} writing={writing} shown={shown} onSeen={onSeen} onDrop={() => { drop([WORDS, HEALTH]) }} returnTo={() => field.current} />}
             {isOther && !draft && (
               <WhileHere role="status" className="update-changed" returnTo={() => field.current}>

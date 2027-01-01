@@ -291,6 +291,11 @@ pub(crate) fn came_in_since(
     let on_issue = "issue_id IN (SELECT id FROM issues WHERE trashed_at IS NULL
         AND iif(:is_team,team_id=:it,project_id=:it))";
     let on_canvas = format!("project_id IN ({projects}) OR {on_issue}");
+    let on_note = format!(
+        "(pin_kind='canvas' AND pin_ref IN (SELECT id FROM canvases WHERE trashed_at IS NULL AND ({on_canvas})))
+         OR (pin_kind='page' AND pin_ref IN (SELECT id FROM pages WHERE trashed_at IS NULL AND project_id IN ({projects})))
+         OR (pin_kind='lines' AND {on_issue})"
+    );
     let added = |kind, event, within: &str| {
         let name = crate::trash::in_events(kind);
         let table = crate::trash::table(kind);
@@ -318,15 +323,7 @@ pub(crate) fn came_in_since(
             &format!("project_id IN ({projects})"),
         ),
         added(TrashKind::Canvas, "canvas.new", &on_canvas),
-        added(
-            TrashKind::Note,
-            "note.add",
-            &format!(
-                "(pin_kind='canvas' AND pin_ref IN (SELECT id FROM canvases WHERE trashed_at IS NULL AND ({on_canvas})))
-                 OR (pin_kind='page' AND pin_ref IN (SELECT id FROM pages WHERE trashed_at IS NULL AND project_id IN ({projects})))
-                 OR (pin_kind='lines' AND {on_issue})"
-            ),
-        ),
+        added(TrashKind::Note, "note.add", &on_note),
         added(
             TrashKind::Message,
             "room.say",
@@ -352,7 +349,14 @@ pub(crate) fn came_in_since(
         added(TrashKind::OwnField, "own_field.save", team),
         added(TrashKind::Comment, "comment.add", on_issue),
         added(TrashKind::Link, "link.add", on_issue),
-        added(TrashKind::File, "attachment.add", on_issue),
+        added(
+            TrashKind::File,
+            "attachment.add",
+            &format!(
+                "{on_issue} OR id IN ({})",
+                crate::pages::files_only_in(projects)
+            ),
+        ),
         added(TrashKind::Project, "project.add", team),
         added(TrashKind::Label, "label.create", team),
         added(
@@ -378,6 +382,24 @@ pub(crate) fn came_in_since(
         while let Some(row) = rows.next()? {
             came.push(Binned::numbered(conn, kind, row.get(0)?)?.name);
         }
+    }
+    // Updates and replies have no line of their own in Trash.
+    let mut others = conn.prepare(&format!(
+        "{new}
+         SELECT iif(state='out','update number ','draft update number ') || id
+         FROM updates WHERE trashed_at IS NULL AND project_id IN ({projects})
+           AND id IN (SELECT after ->> 'update' FROM since
+               WHERE kind IN ('update.publish','update.draft'))
+         UNION ALL
+         SELECT 'reply number ' || id || ' on note number ' || note_id FROM note_replies
+         WHERE trashed_at IS NULL AND note_id IN
+           (SELECT id FROM notes WHERE trashed_at IS NULL AND ({on_note}))
+           AND id IN (SELECT after ->> 'reply' FROM since WHERE kind='note.answer')
+         ORDER BY 1"
+    ))?;
+    let values = rusqlite::named_params! { ":step": step, ":stay": stay, ":it": one.id, ":is_team": of_the_team };
+    for name in others.query_map(values, |r| r.get::<_, String>(0))? {
+        came.push(name?);
     }
     if came.is_empty() {
         return Ok(None);

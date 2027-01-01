@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use nonlinear_wire::{
     HealthSaid, LateMilestone, Milestone, PlannedProject, ProjectHealth, ProjectPlan,
-    ProjectUpdate, UpdateDraft, UpdateFacts, UpdatesPage, name_key,
+    ProjectUpdate, UpdateDraft, UpdateFacts, UpdateWords, UpdatesPage, name_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -110,74 +110,37 @@ impl Store {
         fits(text)?;
         self.write(ctx, "draft_update", &(project, over, health, text), |tx| {
             let project = find(&visible_projects(tx.conn, tx.ctx.actor)?, project)?.id;
-            if tx.ctx.actor == Actor::Owner && number_of_draft(tx.conn, project)? != over {
-                return Err(another_draft());
-            }
-            let was: Option<(i64, String, String, String)> = tx
-                .conn
-                .query_row(
-                    "SELECT id, health, text, drafted_by FROM updates
-                     WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
-                    [project],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?;
-            let author = tx.ctx.actor.author()?;
-            if let Some((_, _, _, by)) = &was
-                && by == "owner"
-                && tx.ctx.actor != Actor::Owner
-            {
-                return Err(CoreError::Invalid(
-                    "The owner already has a draft for this project. Share your update in a comment."
-                        .into(),
-                ));
-            }
-            let word = word_of(health);
-            let id = match &was {
-                Some((id, ..)) => {
-                    tx.conn.execute(
-                        "UPDATE updates SET health = ?2, text = ?3, drafted_by = ?4, at = ?5
-                         WHERE id = ?1",
-                        params![id, word, text, author, tx.now],
-                    )?;
-                    *id
-                }
-                None => {
-                    tx.conn.execute(
-                        "INSERT INTO updates(project_id, state, health, text, drafted_by, at)
-                         VALUES(?1, 'draft', ?2, ?3, ?4, ?5)",
-                        params![project, word, text, author, tx.now],
-                    )?;
-                    tx.conn.last_insert_rowid()
-                }
-            };
-            // The history keeps the words of a draft that another one takes the place of.
-            let side = |health: &str, text: &str| json!({ "project": project, "update": id, "health": health, "text": text });
-            tx.event(
-                "update.draft",
-                None,
-                was.map_or(Value::Null, |(_, health, text, _)| side(&health, &text)),
-                side(&word, text),
-            )?;
-            // What was done since a draft was written is counted from here. It is the number of these words, too.
-            let written = newest_event(tx.conn)?;
-            tx.conn.execute(
-                "UPDATE updates SET upto = ?2 WHERE id = ?1",
-                (id, written),
-            )?;
-            inbox::tell(tx, InboxKind::UpdateDrafted, inbox::About::default())?;
-            Ok(written)
+            save_draft(tx, project, over, health, text)
         })
     }
 
-    pub fn discard_update(&self, ctx: &Ctx, project: i64, draft: i64) -> Result<i64, CoreError> {
+    /// `unsaved` goes into the draft before that is discarded, so Undo brings it back too. Either
+    /// both happen or nothing does.
+    ///
+    /// This changes the Rust API. Callers of the former three-argument method pass `None`
+    /// last and set `unsaved: None` in `OwnerOp::DiscardUpdate`. Serialized requests can
+    /// still omit the field.
+    pub fn discard_update(
+        &self,
+        ctx: &Ctx,
+        project: i64,
+        draft: i64,
+        unsaved: Option<&UpdateWords>,
+    ) -> Result<i64, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can discard a project update.".into(),
             ));
         }
-        self.write(ctx, "discard_update", &(project, draft), |tx| {
-            discard(tx, project, draft, true)?;
+        if let Some(words) = unsaved {
+            fits(&words.text)?;
+        }
+        self.write(ctx, "discard_update", &(project, draft, unsaved), |tx| {
+            let newest = match unsaved {
+                Some(words) => save_draft(tx, project, Some(draft), words.health, &words.text)?,
+                None => draft,
+            };
+            discard(tx, project, newest, true)?;
             Ok(newest_event(tx.conn)?)
         })
     }
@@ -247,6 +210,70 @@ impl Store {
             Ok(id)
         })
     }
+}
+
+fn save_draft(
+    tx: &crate::Tx,
+    project: i64,
+    over: Option<i64>,
+    health: ProjectHealth,
+    text: &str,
+) -> Result<i64, CoreError> {
+    if tx.ctx.actor == Actor::Owner && number_of_draft(tx.conn, project)? != over {
+        return Err(another_draft());
+    }
+    let was: Option<(i64, String, String, String)> = tx
+        .conn
+        .query_row(
+            "SELECT id, health, text, drafted_by FROM updates
+             WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
+            [project],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let author = tx.ctx.actor.author()?;
+    if let Some((_, _, _, by)) = &was
+        && by == "owner"
+        && tx.ctx.actor != Actor::Owner
+    {
+        return Err(CoreError::Invalid(
+            "The owner already has a draft for this project. Share your update in a comment."
+                .into(),
+        ));
+    }
+    let word = word_of(health);
+    let id = match &was {
+        Some((id, ..)) => {
+            tx.conn.execute(
+                "UPDATE updates SET health = ?2, text = ?3, drafted_by = ?4, at = ?5
+                 WHERE id = ?1",
+                params![id, word, text, author, tx.now],
+            )?;
+            *id
+        }
+        None => {
+            tx.conn.execute(
+                "INSERT INTO updates(project_id, state, health, text, drafted_by, at)
+                 VALUES(?1, 'draft', ?2, ?3, ?4, ?5)",
+                params![project, word, text, author, tx.now],
+            )?;
+            tx.conn.last_insert_rowid()
+        }
+    };
+    // The history keeps the words of a draft that another one takes the place of.
+    let side = |health: &str, text: &str| json!({ "project": project, "update": id, "health": health, "text": text });
+    tx.event(
+        "update.draft",
+        None,
+        was.map_or(Value::Null, |(_, health, text, _)| side(&health, &text)),
+        side(&word, text),
+    )?;
+    // What was done since a draft was written is counted from here. It is the number of these words, too.
+    let written = newest_event(tx.conn)?;
+    tx.conn
+        .execute("UPDATE updates SET upto = ?2 WHERE id = ?1", (id, written))?;
+    inbox::tell(tx, InboxKind::UpdateDrafted, inbox::About::default())?;
+    Ok(written)
 }
 
 fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), CoreError> {
