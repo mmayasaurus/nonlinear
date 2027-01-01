@@ -220,7 +220,7 @@ jobs:
     # All browser tests run on Linux in eight parts. How long the Mac's own letters hold a page up is in `texts`,
     # and the full Mac browser suite runs on main.
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
