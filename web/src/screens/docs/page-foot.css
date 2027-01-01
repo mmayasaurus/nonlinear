@@ -1,6 +1,8 @@
 @layer screens {
   .page-foot {
+    display: flex;
     flex: none;
+    flex-direction: column;
     align-self: stretch;
     container-type: inline-size;
     max-height: 40%;
@@ -22,7 +24,10 @@
   }
   .page-foot-line {
     display: flex;
+    flex: 1 0 auto;
     flex-wrap: wrap;
+    /* While the bar keeps its height, the first and the last row stay where they are pressed. */
+    align-content: space-between;
     align-items: center;
     gap: 2px;
     min-height: 32px;
