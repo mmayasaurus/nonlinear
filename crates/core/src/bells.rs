@@ -75,12 +75,14 @@ fn save(
     let (table, id, old) = choice(tx.conn, what)?;
     if expected.is_some_and(|was| was != old) {
         return Err(CoreError::Invalid(
-            "This bell changed again. Check its setting.".into(),
+            "Notifications changed again. Check the current setting.".into(),
         ));
     }
     let view = matches!(what, BellTarget::View(_));
     if bell != Bell::Default && view != matches!(bell, Bell::View { .. }) {
-        return Err(CoreError::Invalid("Choose a setting for this bell.".into()));
+        return Err(CoreError::Invalid(
+            "Choose when to get notifications.".into(),
+        ));
     }
     let bell = match bell {
         Bell::View {
@@ -121,7 +123,11 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         Some("issues") => BellTarget::Issue(issue_name(tx.conn, id)?),
         Some("projects") => BellTarget::Project(id),
         Some("saved_views") => BellTarget::View(id),
-        _ => return Err(CoreError::Invalid("This bell is unavailable.".into())),
+        _ => {
+            return Err(CoreError::Invalid(
+                "This notification setting is unavailable.".into(),
+            ));
+        }
     };
     let before = serde_json::from_value(event.before["bell"].clone())?;
     let after = serde_json::from_value(event.after["bell"].clone())?;
@@ -169,7 +175,7 @@ pub(crate) fn delivery(
     Ok(match read(own.or(parent))? {
         Bell::Nothing => None,
         Bell::NeedsMe => (kind == InboxKind::Stuck).then_some(reason),
-        Bell::Everything => Some(reason),
+        Bell::Everything if kind != InboxKind::InView => Some(reason),
         _ if kind == InboxKind::Activity && !crate::inbox::chosen(conn, kind)? => None,
         _ => Some(Reason {
             view,
@@ -189,7 +195,23 @@ struct Pending {
 
 type Matches = BTreeMap<i64, Option<Pending>>;
 
+// Keep the settings. Rebuild membership only after the old claims have ended.
+pub(crate) fn after_restore(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute("UPDATE saved_views SET bell_matches=NULL, bell_due=NULL, bell_day=NULL WHERE bell IS NOT NULL", [])?;
+    Ok(())
+}
+
+struct Changed {
+    event: i64,
+    owner: bool,
+    team: i64,
+    project: Option<i64>,
+}
+
 pub(crate) fn after_change(tx: &Tx, since: i64) -> Result<(), CoreError> {
+    if tx.call.is_some_and(|call| call.op == "after_going_back") {
+        return Ok(());
+    }
     // A submission, question or mention can include a comment. Give its own
     // line priority over the ordinary activity of the issue.
     if tx.ctx.actor != Actor::Owner {
@@ -214,14 +236,15 @@ pub(crate) fn after_change(tx: &Tx, since: i64) -> Result<(), CoreError> {
             }
         }
     }
-    if !listening(tx.conn)? {
+    if !listening(tx.conn)? || crate::put_back::skip_claims_through(tx.conn)?.is_some() {
         return Ok(());
     }
     let mut changes = BTreeMap::new();
     let mut reset = false;
-    let mut query = tx
-        .conn
-        .prepare("SELECT issue_id,id,kind FROM events WHERE id>?1 ORDER BY id")?;
+    let mut query = tx.conn.prepare(
+        "SELECT e.issue_id,e.id,e.kind,e.actor='owner',i.team_id,i.project_id
+            FROM events e LEFT JOIN issues i ON i.id=e.issue_id WHERE e.id>?1 ORDER BY e.id",
+    )?;
     let mut rows = query.query([since])?;
     while let Some(row) = rows.next()? {
         let kind: String = row.get(2)?;
@@ -233,16 +256,26 @@ pub(crate) fn after_change(tx: &Tx, since: i64) -> Result<(), CoreError> {
                 | "project.trash"
                 | "team.put_back"
                 | "team.trash"
+                | "issue.team"
+                | "issue.project"
                 | "bell.set"
         ) {
             reset = true;
         }
         if let Some(issue) = row.get::<_, Option<i64>>(0)? {
-            changes.insert(issue, row.get(1)?);
+            changes.insert(
+                issue,
+                Changed {
+                    event: row.get(1)?,
+                    owner: row.get(3)?,
+                    team: row.get(4)?,
+                    project: row.get(5)?,
+                },
+            );
         }
     }
     if reset || !changes.is_empty() {
-        refresh(tx, Some((since, &changes)))?;
+        refresh(tx, Some((since, &changes)), reset)?;
     }
     Ok(())
 }
@@ -260,17 +293,45 @@ fn already_told(conn: &Connection, issue: i64, since: i64) -> Result<bool, CoreE
 
 pub(crate) fn clock(tx: &Tx) -> Result<(), CoreError> {
     if listening(tx.conn)? {
-        refresh(tx, None)?;
+        refresh(tx, None, false)?;
     }
     Ok(())
 }
 
+// A blocker or a claim on the same files can change a flag on another
+// issue. Keep the event that caused it, including when the owner did it.
+fn flag_cause<'a>(
+    conn: &Connection,
+    issue: i64,
+    changes: &'a BTreeMap<i64, Changed>,
+    blocked: bool,
+    same_files: bool,
+) -> Result<Option<&'a Changed>, CoreError> {
+    let mut newest = changes.get(&issue);
+    for (&other, change) in changes {
+        if newest.is_some_and(|later: &Changed| later.event > change.event) {
+            continue;
+        }
+        if (blocked && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM relations WHERE from_id=?1 AND to_id=?2 AND kind='blocks')",
+            [other,issue], |r| r.get::<_,bool>(0))?)
+            || (same_files && crate::overlaps::with_the_same_files(conn, &[other])?.contains(&issue)) {
+            newest = Some(change);
+        }
+    }
+    Ok(newest.or_else(|| changes.values().max_by_key(|c| c.event)))
+}
+
 /// Reuse the saved filter, including the local calendar and snoozed issues.
 /// Turning a bell on or saving another filter takes a fresh starting point.
-fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), CoreError> {
+fn refresh(
+    tx: &Tx,
+    change: Option<(i64, &BTreeMap<i64, Changed>)>,
+    reset: bool,
+) -> Result<(), CoreError> {
     let day = crate::snooze::today(tx.now)?;
     let mut query = tx.conn.prepare(
-        "SELECT id,bell,bell_matches FROM saved_views WHERE bell IS NOT NULL AND whose='owner'
+        "SELECT id,bell,bell_matches,bell_day IS NOT ?2 FROM saved_views WHERE bell IS NOT NULL AND whose='owner'
          AND trashed_at IS NULL AND (?1 OR bell_day IS NOT ?2 OR bell_due<=?3) ORDER BY id",
     )?;
     let rows = query
@@ -279,6 +340,7 @@ fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), Co
                 row.get::<_, i64>(0)?,
                 row.get(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, bool>(3)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -290,7 +352,8 @@ fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), Co
         .transpose()?;
     let views = crate::views_saved::saved(tx.conn)?;
     let mut told = BTreeSet::new();
-    for (id, bell, prior) in rows {
+    let quiet = crate::claims::quiet_before(tx.conn, tx.now, tx.limits)?;
+    for (id, bell, prior, new_day) in rows {
         let Bell::View { begins, finished } = read(bell)? else {
             continue;
         };
@@ -302,17 +365,39 @@ fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), Co
             continue;
         };
         let baseline = prior.is_none();
+        let filters = view.view["filter"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        // “No flags” also depends on both kinds of flag.
+        let watches = |name: &str| {
+            filters.iter().any(|f| {
+                f["by"] == "flag"
+                    && f["any"]
+                        .as_array()
+                        .is_some_and(|choices| choices.iter().any(|v| v.is_null() || v == name))
+            })
+        };
+        let blocked = watches("blocked");
+        let same_files = watches("same_files");
+        let flags = blocked || same_files;
+        // Check both the old and the new scope on moves. Flags can depend
+        // on blockers in another project or team.
+        if !reset
+            && !baseline
+            && !flags
+            && let Some((_, issues)) = change
+            && !issues.values().any(|c| {
+                view.team.is_none_or(|team| team == c.team)
+                    && view
+                        .project
+                        .is_none_or(|project| Some(project) == c.project)
+            })
+        {
+            continue;
+        }
         let mut matches: Matches = serde_json::from_str(prior.as_deref().unwrap_or("{}"))?;
-        let quiet = crate::claims::quiet_before(tx.conn, tx.now, tx.limits)?;
-        // Most changes touch only one issue. A flag can also change when a
-        // different issue stops blocking this one or sharing its files.
-        let only = changed.as_deref().filter(|_| {
-            !baseline
-                && change.is_some_and(|(_, ids)| !ids.is_empty())
-                && !view.view["filter"]
-                    .as_array()
-                    .is_some_and(|filters| filters.iter().any(|f| f["by"] == "flag"))
-        });
+        let only = changed.as_deref().filter(|_| !baseline && !flags && !reset);
+        let mut dirty = baseline;
         let fits = match crate::views_saved::matching_in(tx.conn, view, tx.now, quiet, only) {
             // A filter that this version cannot read must not stop somebody
             // else's work. Report it when the owner saves the view or bell.
@@ -332,11 +417,20 @@ fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), Co
         }
         let mut batches: BTreeMap<i64, Vec<(i64, i64)>> = BTreeMap::new();
         for issue in fits {
-            let pending = if let Some(old) = matches.remove(&issue) {
+            let old = matches.remove(&issue);
+            dirty |= old.is_none();
+            let pending = if let Some(old) = old {
                 old
-            } else if !baseline && begins && tx.ctx.actor != Actor::Owner {
+            } else if !baseline && begins {
                 let cause = match change {
-                    Some((since, changed)) => changed.get(&issue).map(|event| (since + 1, *event)),
+                    Some((since, changed)) => {
+                        let event = if flags {
+                            flag_cause(tx.conn, issue, changed, blocked, same_files)?
+                        } else {
+                            changed.get(&issue)
+                        };
+                        event.filter(|e| !e.owner).map(|e| (since + 1, e.event))
+                    }
                     None => Some((0, 0)),
                 };
                 match cause {
@@ -354,9 +448,12 @@ fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), Co
             } else {
                 None
             };
-            if let Some(ref pending) = pending
+            // Only the clock delivers, after all the changes in this round.
+            if change.is_none()
+                && let Some(ref pending) = pending
                 && pending.due <= tx.now
             {
+                dirty = true;
                 if told.insert(issue)
                     && delivery(tx.conn, InboxKind::InView, Some(issue), None, Some(id))?.is_some()
                 {
@@ -386,12 +483,20 @@ fn refresh(tx: &Tx, change: Option<(i64, &BTreeMap<i64, i64>)>) -> Result<(), Co
         for batch in batches.values() {
             arrived(tx, view, batch)?;
         }
+        if !dirty && matches.is_empty() {
+            if new_day && change.is_none() {
+                tx.conn.execute(
+                    "UPDATE saved_views SET bell_day=?1 WHERE id=?2",
+                    params![day, id],
+                )?;
+            }
+            continue;
+        }
         let due = now.values().flatten().map(|p| p.due).min();
         let kept = serde_json::to_string(&now)?;
         tx.conn.execute(
-            "UPDATE saved_views SET bell_matches=?1,bell_day=?2,bell_due=?3
-            WHERE id=?4 AND (bell_matches IS NOT ?1 OR bell_day IS NOT ?2 OR bell_due IS NOT ?3)",
-            params![kept, day, due, id],
+            "UPDATE saved_views SET bell_matches=?1,bell_day=iif(?5,?2,bell_day),bell_due=?3 WHERE id=?4",
+            params![kept, day, due, id, baseline || change.is_none()],
         )?;
     }
     Ok(())

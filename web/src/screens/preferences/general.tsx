@@ -1,5 +1,5 @@
 import { StatusMark } from '../../icons/marks.tsx'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { SendWith } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -79,6 +79,13 @@ export function Preferences({
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
   const switches = useRef<HTMLDivElement>(null)
+  const [allNotices, setAllNotices] = useState(false)
+  // Keep every switch that's on or has changed from its default in sight.
+  const first = tellings.filter(({ usual, id }) => usual || tells.includes(id))
+  const others = tellings.filter(({ usual, id }) => !usual && !tells.includes(id))
+  const shown = Math.max(9, first.length)
+  const more = tellings.length - shown
+  const notices = [...first, ...others].slice(0, allNotices ? undefined : shown)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
   return (
     <div className="prefs">
@@ -144,7 +151,7 @@ export function Preferences({
           )}
           {/* It can have the focus, for the moment after the box above it went. */}
           <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
-            {tellings.map(({ id, name: what, about }) => (
+            {notices.map(({ id, name: what, about }) => (
               <div key={id} className="prefs-notice">
                 <Switch
                   label={what}
@@ -158,6 +165,9 @@ export function Preferences({
               </div>
             ))}
           </div>
+          {more > 0 && <Button size="small" again onPress={() => { setAllNotices(!allNotices) }}>
+            {allNotices ? 'Show fewer' : `Show ${String(more)} more`}
+          </Button>}
         </Setting>
         {setup}
         {practice}

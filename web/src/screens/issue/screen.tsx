@@ -98,7 +98,7 @@ function OneIssue({ id, name }: { id: string; name: string }) {
             <span className="issue-id">{now.id}</span>
             <h1 className="issue-head-title"><Words>{now.title}</Words></h1>
             <IssueTabs id={now.id} code />
-            <Notifications what={{ issue: now.id }} name={now.id} />
+            <Notifications what={{ issue: now.id }} name={now.id} inProject={now.project !== null} />
           </header>
           <Suspense fallback={<p className="issue-quiet">Loading files…</p>}><Code id={now.id} /></Suspense>
         </div>

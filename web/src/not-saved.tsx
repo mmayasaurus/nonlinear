@@ -10,6 +10,7 @@ import { useLook } from './screens/find/look.ts'
 import { wordsOf } from './screens/yours/field-values.ts'
 import type { OwnValue } from './screens/table/own.ts'
 import { endsClaim } from './screens/issues/ends.ts'
+import { callName } from './store/calls.ts'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
 import { changesLinks, changesOf, claimIn, isTyped, statusNumber, writtenIn } from './store/ops.ts'
@@ -25,7 +26,8 @@ import type { JsonValue } from './wire/serde_json/JsonValue.ts'
 
 /** Something short that the server refused. What was there is back already, and the reason is
     all that is left to say. */
-const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesLinks(op) && writtenIn(op).length === 0
+const isOnlySaid = ({ state, op }: Unsaved) => state === 'refused' && !changesLinks(op) &&
+  !['follow', 'view_bell'].includes(callName(op)) && writtenIn(op).length === 0
 
 // React Aria puts `data-exiting` on `.veil` (ModalOverlay) and `.pop` (Popover).
 // Every `.popup` Dialog lives inside a `.pop` Popover and never gets `data-exiting` itself.

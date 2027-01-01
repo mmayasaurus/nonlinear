@@ -16,8 +16,8 @@ export const tellings = [
   { id: 'woke', name: 'Snoozed issue returned', usual: false, about: 'A snoozed issue returns when the time is up or sooner if there’s new activity.' },
   { id: 'reaction', name: 'Agent reaction', usual: false, about: 'An agent added an emoji to an issue or comment.' },
   { id: 'automation', name: 'Automation alerts', usual: false, about: 'An automation sends you a message or Nonlinear turns it off after a problem.' },
-  { id: 'activity', name: 'Issue activity', usual: false, about: 'New issues, comments, claims, and handoffs. An issue or project bell takes priority.' },
-  { id: 'in_view', name: 'Saved view matches', usual: false, about: 'An issue matches a saved view with notifications on.' },
+  { id: 'activity', name: 'Issue activity', usual: false, about: 'New issues, comments, claims, and handoffs. Issue and project settings take priority.' },
+  { id: 'in_view', name: 'Activity in a saved view', usual: false, about: 'An issue starts to match or is finished in a saved view you follow.' },
   { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review.' },
 ] as const
 

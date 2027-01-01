@@ -26,7 +26,7 @@ test('a project, an issue and a saved view each keep their own bell', async ({ n
   const saved = await openWindow({ path: `/view/${String(view)}` })
   await saved.getByRole('button', { name: /^Tell me about Review queue,/ }).click()
   const begins = saved.getByRole('switch', { name: 'Tell me when an issue begins to fit' })
-  await begins.click()
+  await begins.press('Space')
   await expect(begins).toBeChecked()
   await expect(saved.getByRole('switch', { name: 'Tell me when an issue is finished' })).not.toBeChecked()
   await saved.keyboard.press('Escape')

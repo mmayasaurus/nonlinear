@@ -1,3 +1,4 @@
+import type { BellTarget } from '../wire/BellTarget.ts'
 import type { Change } from '../wire/Change.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { Field } from '../wire/Field.ts'
@@ -202,6 +203,8 @@ export function textOf(value: JsonValue | undefined): string | null {
 export const keeps = (key: string, value: JsonValue, there: string | null): Op =>
   isDraftKey(key) ? { window: { set_draft: { key, there, value } } } : { window: { set_pref: { key, value } } }
 
+export const notificationChoice = (target: BellTarget) => `notifications ${JSON.stringify(target)}`
+
 /** One choice that a later press replaces in full. A proof without a line
     is a comment. Of the ties only "related" goes both ways. */
 export function choiceOf(op: Op): string | undefined {
@@ -222,6 +225,8 @@ export function choiceOf(op: Op): string | undefined {
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
+  if ('follow' in owner) return notificationChoice(owner.follow.what)
+  if ('view_bell' in owner) return notificationChoice({ view: owner.view_bell.view })
   if ('answer' in owner) return `ask ${String(owner.answer.ask)}`
   if ('reject_report' in owner) return `ask ${String(owner.reject_report.ask)}`
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
@@ -344,6 +349,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   }
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
+    if ('follow' in op.owner || 'view_bell' in op.owner) return 'prefs'
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
     if ('place_note' in op.owner || 'settle_note' in op.owner || 'note_to_issue' in op.owner) return 'notes'
     if ('skip_automation' in op.owner || 'undo_automation' in op.owner) return 'teams'

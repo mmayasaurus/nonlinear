@@ -9,4 +9,4 @@ export type InboxPage = { lines: Array<InboxLine>, numbers: Numbers,
 /**
  * The last event that is in here. Give it back as `page_at` to say what was read.
  */
-at: number, };
+at: number, total: number, };

@@ -138,8 +138,8 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     // Check the issue's bell before grouping ordinary findings for the day.
     let issue = issue.filter(|_| !daily || reason.issue.is_some() || reason.project.is_some());
     if tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM inbox WHERE whose='owner' AND event_id=?1 AND issue_id IS ?2)",
-        params![event, issue],
+        "SELECT EXISTS(SELECT 1 FROM inbox WHERE whose='owner' AND event_id=?1 AND issue_id IS ?2 AND kind=?3)",
+        params![event, issue, kind.name()],
         |r| r.get::<_, bool>(0),
     )? {
         return Ok(());
@@ -524,9 +524,9 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
     UNION SELECT l.event_id FROM inbox l JOIN saved_views v ON v.id=l.bell_view
         LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
-        WHERE l.bell_view IS NOT NULL AND (v.trashed_at IS NOT NULL OR p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
-    UNION SELECT l.event_id FROM inbox l JOIN projects p ON p.id=l.bell_project
-        WHERE p.trashed_at IS NOT NULL";
+        WHERE l.kind='in_view' AND (v.trashed_at IS NOT NULL OR p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN projects p ON p.id=l.bell_project JOIN teams t ON t.id=p.team_id
+        WHERE l.issue_id IS NULL AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
@@ -547,10 +547,13 @@ const LINES: &str = "
         iif(l.kind = 'update_drafted' AND json_valid(e.after), e.after ->> 'project', NULL),
         iif(l.kind = 'update_drafted' AND json_valid(e.after), substr(e.after ->> 'text', 1, ?1), NULL),
         CASE WHEN l.bell_issue IS NOT NULL THEN 'On ' || t.prefix || '-' || i.number
-             WHEN l.bell_project IS NOT NULL THEN 'In ' || (SELECT name FROM projects WHERE id=l.bell_project)
+             WHEN l.bell_project IS NOT NULL THEN 'In ' || (SELECT p.name FROM projects p JOIN teams t ON t.id=p.team_id
+                 WHERE p.id=l.bell_project AND p.trashed_at IS NULL AND t.trashed_at IS NULL)
              WHEN l.bell_view IS NOT NULL THEN
-                 iif(l.kind='finished','Finished in ','New in ') || (SELECT name FROM saved_views WHERE id=l.bell_view)
-        END, e.kind
+                 iif(l.kind='finished','Finished in ','New in ') || (SELECT v.name FROM saved_views v
+                     LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
+                     WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL)
+        END, e.kind, iif(l.kind='in_view', l.bell_view, NULL)
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -622,6 +625,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     };
     let line = InboxLine {
         reason: r.get(26)?,
+        view: r.get(28)?,
         room,
         project: r.get(24)?,
         id: r.get(0)?,
@@ -718,14 +722,23 @@ pub(crate) fn count_waiting(conn: &Connection, owner: bool) -> Result<u32, CoreE
     Ok(questions.saturating_add(checks))
 }
 
-fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
-    // All that weren't read, less those of what is in the trash, which are few.
-    let happened = kinds_of(InboxFilter::Happened);
-    let unread: u32 = conn.query_row(
+// Count the lines first, then subtract those in the trash or snoozed.
+fn count_lines(
+    conn: &Connection,
+    filter: InboxFilter,
+    only_unread: bool,
+) -> Result<u32, CoreError> {
+    let kinds = kinds_of(filter);
+    let unread = if only_unread {
+        "AND read_at IS NULL"
+    } else {
+        ""
+    };
+    Ok(conn.query_row(
         &format!(
             "SELECT
                  (SELECT count(*) FROM inbox
-                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened}
+                  WHERE whose = 'owner' {unread} AND count > 0 AND kind {kinds}
                     AND event_id NOT IN ({HIDDEN_NOTICES}))
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
@@ -734,12 +747,16 @@ fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
                       WHERE t.trashed_at IS NOT NULL
                       UNION SELECT issue_id FROM snoozed WHERE whose='owner' AND woke_at IS NULL) gone
                   CROSS JOIN inbox l ON l.issue_id = gone.id
-                  WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
-                    AND l.kind {happened} AND l.event_id NOT IN ({HIDDEN_NOTICES}))"
+                  WHERE l.whose = 'owner' {unread} AND l.count > 0
+                    AND l.kind {kinds} AND l.event_id NOT IN ({HIDDEN_NOTICES}))"
         ),
         [],
         |r| r.get(0),
-    )?;
+    )?)
+}
+
+fn numbers(conn: &Connection, now: Ms) -> Result<Numbers, CoreError> {
+    let unread = count_lines(conn, InboxFilter::Happened, true)?;
     Ok(Numbers {
         triage: crate::triage::count(conn, now)?,
         waiting: waiting(conn)?,
@@ -770,6 +787,11 @@ impl Store {
                 lines.push(line(conn, row)?.0);
             }
             Ok(InboxPage {
+                total: if before.is_none() && lines.len() < limit as usize {
+                    lines.len() as u32
+                } else {
+                    count_lines(conn, filter, false)?
+                },
                 lines,
                 numbers: numbers(conn, self.now())?,
                 at: newest_event(conn)?,
@@ -833,8 +855,16 @@ impl Store {
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
                    AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_NOTICES})
-                   AND NOT EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind='view.put_back'
-                       AND after ->> 'view'=inbox.bell_view)
+                   AND NOT EXISTS(
+                       SELECT 1 FROM saved_views v LEFT JOIN projects p ON p.id=v.project_id
+                       WHERE inbox.kind='in_view' AND v.id=inbox.bell_view AND (
+                           v.id IN (SELECT after ->> 'view' FROM events WHERE id>?2 AND kind='view.put_back')
+                           OR v.project_id IN (SELECT after ->> 'project' FROM events WHERE id>?2 AND kind='project.put_back')
+                           OR coalesce(p.team_id,v.team_id) IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')))
+                   AND NOT EXISTS(
+                       SELECT 1 FROM projects p WHERE inbox.issue_id IS NULL AND p.id=inbox.bell_project AND (
+                           p.id IN (SELECT after ->> 'project' FROM events WHERE id>?2 AND kind='project.put_back')
+                           OR p.team_id IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')))
                    AND event_id NOT IN (
                        SELECT n.event_id FROM room_names n JOIN rooms r ON r.id=n.room_id
                        LEFT JOIN projects p ON p.id=r.project_id

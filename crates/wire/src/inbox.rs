@@ -227,6 +227,10 @@ pub struct InboxLine {
     pub read_at: Option<Ms>,
     /// Since when it doesn't wait any more. Only for what waits for the owner.
     pub done_at: Option<Ms>,
+    // The saved view to open for a new match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub view: Option<i64>,
 }
 
 /// Which lines to give.
@@ -263,6 +267,8 @@ pub struct InboxPage {
     pub numbers: Numbers,
     /// The last event that is in here. Give it back as `page_at` to say what was read.
     pub at: i64,
+    // All visible lines for this filter, including the earlier ones.
+    pub total: u32,
 }
 
 /// Everything under "Waiting on you".

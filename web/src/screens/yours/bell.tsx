@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { capsFor } from '../../keys.ts'
 import { IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
@@ -6,8 +5,8 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Switch } from '../../parts/tick.tsx'
-import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useNotNow, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { choiceOf, notificationChoice } from '../../store/ops.ts'
 import type { Bell } from '../../wire/Bell.ts'
 import type { BellTarget } from '../../wire/BellTarget.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -17,19 +16,24 @@ const levels = { everything: 'Everything', needs_me: 'When it needs me', nothing
 const always = 'Questions and anything in Waiting on you always come through.'
 
 export function Notifications({ what, name, inProject }: { what: BellTarget; name: string; inProject?: boolean }) {
-  const { answer, problem } = useAnswer({ window: { bell: what } }, { parts: ['prefs', 'trash'] })
+  const { answer: saved, problem } = useAnswer({ window: { bell: what } }, { parts: ['prefs', 'trash'] })
   const undoing = useUndoing()
-  const sending = useSend(undoing.sent)
+  const store = useStore()
   const away = useNotNow()
-  useEffect(() => {
-    if (sending.refused) toast({ text: 'Couldn’t change notifications.', note: sending.refused, wrong: true })
-  }, [sending.refused])
+  // Keep the last choice on screen until its read comes back. A refusal
+  // goes to Not saved, where the owner can retry or let it go.
+  const key = notificationChoice(what)
+  const pending = useUnsaved().findLast(({ op, needsYou }) => !needsYou && choiceOf(op) === key)?.op
+  const owner = typeof pending === 'object' && 'owner' in pending && typeof pending.owner === 'object' ? pending.owner : undefined
+  const answer: Bell | undefined = owner && 'view_bell' in owner
+    ? (owner.view_bell.begins || owner.view_bell.finished ? { view: owner.view_bell } : 'default')
+    : owner && 'follow' in owner ? owner.follow.level : saved
   const off = away ?? problem ?? (answer === undefined ? 'Loading notifications…' : undefined)
   const label = `Tell me about ${name}`
   const button = (state: string, toggle?: () => void) => (
     <IconButton icon="bell" size={32} iconSize={18} off={off} data-bell="" data-chosen={answer && answer !== 'default' ? '' : undefined}
       label={`${label}, ${state}`} ref={(element) => {
-        if (!element || !toggle || off !== undefined || sending.isSaving) return
+        if (!element || !toggle || off !== undefined) return
         element.addEventListener('nonlinear:follow', toggle)
         return () => { element.removeEventListener('nonlinear:follow', toggle) }
       }} />
@@ -41,16 +45,16 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
     const { begins, finished } = typeof answer === 'object' ? answer.view : { begins: false, finished: false }
     const state = begins ? (finished ? 'New matches and completed issues' : 'New matches') : finished ? 'Completed issues' : 'Off'
     const change = (next: { begins: boolean; finished: boolean }) => {
-      sending.send({ owner: { view_bell: { view: what.view, ...next } } }, noted)
+      undoing.sent(store.send({ owner: { view_bell: { view: what.view, ...next } } }, noted).answer)
     }
     return (
       <Popup label={label} width={370} button={button(state, () => { change({ begins: !begins, finished }) })}>
         <div className="view-bell">
           <strong><Words>{name}</Words></strong>
           <p>New matches appear in Inbox after a minute. Your own changes don’t count.</p>
-          <Switch label="Tell me when an issue begins to fit" isSelected={begins} isReadOnly={sending.isSaving}
+          <Switch label="Tell me when an issue begins to fit" isSelected={begins}
             onChange={(on) => { change({ begins: on, finished }) }} />
-          <Switch label="Tell me when an issue is finished" isSelected={finished} isReadOnly={sending.isSaving}
+          <Switch label="Tell me when an issue is finished" isSelected={finished}
             onChange={(on) => { change({ begins, finished: on }) }} />
         </div>
       </Popup>
@@ -60,7 +64,7 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
   const inherited = issue && inProject ? 'Use project settings' : 'Use Preferences'
   const level = typeof answer === 'string' && answer !== 'default' ? answer : null
   const change = (next: Extract<Bell, string>) => {
-    sending.send({ owner: { follow: { what, level: next } } }, noted)
+    undoing.sent(store.send({ owner: { follow: { what, level: next } } }, noted).answer)
   }
   return (
     <Menu label={label} width={issue ? 330 : 344} button={button(level ? levels[level] : inherited, () => { change(level === 'everything' ? 'default' : 'everything') })}

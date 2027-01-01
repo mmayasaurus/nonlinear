@@ -2441,6 +2441,21 @@ fn one_event_tells_once_whatever_has_a_bell() {
         lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
         Some(&*format!("On {to}"))
     );
+    trash(&b, TrashKind::Team, "TST");
+    let moved = lines(&b, HAPPENED);
+    assert_eq!(moved[0].text.as_deref(), Some("One"));
+    assert_eq!(moved[0].reason, None);
+    put_back(&b, TrashKind::Team, "TST");
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert_eq!(lines(&b, HAPPENED)[0].text.as_deref(), Some("One"));
+    assert_eq!(
+        one::<i64>(
+            &b,
+            "SELECT count(*) FROM events WHERE kind='bell.set' AND after->>'target'='projects'"
+        ),
+        0
+    );
 }
 
 #[test]
@@ -2554,5 +2569,21 @@ fn a_view_tells_only_what_begins_to_fit() {
     assert_eq!(
         lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
         Some("Finished in Claimed")
+    );
+    let finished = lines(&b, HAPPENED).last().unwrap().id;
+    trash(&b, TrashKind::View, view);
+    assert_eq!(lines(&b, HAPPENED).last().unwrap().id, finished);
+    empty(&b, &[(TrashKind::View, &view)]);
+    let kept = lines(&b, HAPPENED).pop().unwrap();
+    assert_eq!(
+        (kept.id, kept.kind, kept.reason),
+        (finished, InboxKind::Finished, None)
+    );
+    assert_eq!(
+        one::<i64>(
+            &b,
+            "SELECT count(*) FROM events WHERE kind IN ('bell.set','bell.arrived') AND after->>'removed' IS NOT 1"
+        ),
+        0
     );
 }

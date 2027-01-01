@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
@@ -38,6 +38,8 @@ import type { CircleView } from '../rooms/made-of.ts'
 import { useSentOnce } from '../rooms/taken.ts'
 import { roomExtras } from '../rooms/write.tsx'
 import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
+import { counted } from '../said/said.ts'
+import { viewAddress } from '../yours/saved-views.tsx'
 import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
 
@@ -54,6 +56,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   crew: readonly CrewView[]
   teams?: readonly TeamView[] | undefined
   projects?: readonly Pick<ProjectView, 'id' | 'name'>[] | undefined
+  views?: readonly { id: number; name: string }[] | undefined
   /** The agents that can take work in `team`, with what each is doing now. */
   crewNow?: ((team: string) => readonly CrewNow[]) | undefined
   /** The issue as it is now. */
@@ -71,6 +74,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   onReadAll: () => void
   /** How many unread lines there are in all, including any on earlier pages. */
   unreadCount?: number | undefined
+  total?: number | undefined
   /** There are earlier ones than those in `lines`. */
   hasMore?: boolean
   onMore?: () => void
@@ -117,9 +121,27 @@ export function Inbox(props: InboxProps) {
   const before = onlyUnread ? [] : sorted.before
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
   const shown = all.find(({ id }) => String(id) === isOpen)
-  const sub = 'Recent activity. No reply needed.'
+  const total = onlyUnread ? unreadCount : props.total
+  const sub = total === undefined ? 'Recent activity. No reply needed.' : `${counted(total, onlyUnread ? 'unread item' : 'item')}. No reply needed.`
   const lost = <Lost {...props} />
   const list = useRef<PaneListRef>(null)
+  const column = useRef<HTMLDivElement>(null)
+  const earlier = onlyUnread ? earlierUnread : hasMore
+  useEffect(() => {
+    const box = column.current?.querySelector<HTMLElement>('.pane-list')
+    if (!box || !earlier || !onMore || isLoading || problem !== undefined) return
+    // An unread page can be shorter than the window, even empty.
+    const lookAhead = () => {
+      if (box.clientHeight && box.scrollHeight - box.scrollTop - box.clientHeight < 400) onMore()
+    }
+    const size = new ResizeObserver(lookAhead)
+    size.observe(box)
+    box.addEventListener('scroll', lookAhead)
+    return () => {
+      size.disconnect()
+      box.removeEventListener('scroll', lookAhead)
+    }
+  }, [earlier, isLoading, onMore, problem, lines, onlyUnread])
   // "Leave it" takes its line away. The line after it has the focus then, or the one before.
   const goOn: ReturnTo = () => {
     const at = all.findIndex(({ id }) => id === shown?.id)
@@ -162,7 +184,6 @@ export function Inbox(props: InboxProps) {
       sub={sub}
       right={<>
         <Tick label="Unread only" isSelected={onlyUnread}
-          off={!onlyUnread && earlierUnread ? 'Show earlier activity to load the remaining unread items.' : undefined}
           onChange={(on) => {
             filtering.current = true
             setOnlyUnread(on)
@@ -183,7 +204,7 @@ export function Inbox(props: InboxProps) {
     >
       {lost}
       <Panes>
-        <div className="inbox-list">
+        <div className="inbox-list" ref={column}>
           <PaneList
             ref={list}
             label="What happened"
@@ -204,26 +225,16 @@ export function Inbox(props: InboxProps) {
             }}
           />
           {onlyUnread && unread.length === 0 && !problem && (
-            <p className="inbox-more" role="status">{earlierUnread ? 'Show earlier activity to look for unread items.' : 'No unread activity.'}</p>
+            <p className="inbox-more" role="status">{earlierUnread ? 'Looking for unread items…' : 'No unread activity.'}</p>
           )}
           {problem !== undefined && <Refused what="Couldn’t load Inbox just now.">{problem}</Refused>}
-          {hasMore && (!onlyUnread || earlierUnread) && onMore && <More onMore={onMore} isLoading={isLoading} />}
+          {problem !== undefined && onMore && <Button size="small" again onPress={onMore}>Try again</Button>}
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet><Empty title="This item is no longer available.">Select another item in the sidebar.</Empty></Quiet>
         )}
       </Panes>
     </Screen>
-  )
-}
-
-/** "Show earlier ones". When those were the last, it goes, and the list has the focus. */
-function More({ onMore, isLoading }: { onMore: () => void; isLoading: boolean }) {
-  const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>('.inbox-list .pane-list'))
-  return (
-    <div ref={box} className="inbox-more">
-      <Button size="small" again isPending={isLoading} onPress={onMore}>Show earlier activity</Button>
-    </div>
   )
 }
 
@@ -305,10 +316,11 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
+function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
+  const view = line.kind === 'in_view' && issue === null && line.view !== undefined ? viewAddress(line.view) : undefined
   const says = sayInbox(line)
   const now = sayNow(line, row)
   // Only who has the issue is told about a comment on it.
@@ -324,7 +336,8 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
           : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
+      about={view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
+        : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
@@ -346,6 +359,7 @@ function Shown({ line, projects, crew, teams, crewNow, row: rowNamed, hrefOf, me
           })}
         </div>
       )}
+      {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
       {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts, messageHref }} />}

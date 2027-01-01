@@ -989,8 +989,11 @@ fn empty(
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
-    (TrashKind::View, "DELETE FROM inbox WHERE bell_view IN (SELECT value FROM json_each(:these))"),
-    (TrashKind::Project, "DELETE FROM inbox WHERE bell_project IN (SELECT value FROM json_each(:these))"),
+    // On a live issue the view or project only explains why it was sent.
+    (TrashKind::View, "DELETE FROM inbox WHERE kind='in_view' AND bell_view IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::View, "UPDATE inbox SET bell_view=NULL WHERE bell_view IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Project, "DELETE FROM inbox WHERE issue_id IS NULL AND bell_project IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Project, "UPDATE inbox SET bell_project=NULL WHERE bell_project IN (SELECT value FROM json_each(:these))"),
     (TrashKind::OwnField, "UPDATE issue_fields SET value=NULL WHERE field_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Issue, "UPDATE issue_fields SET value=NULL WHERE issue_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Comment, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE comment_id IN (SELECT value FROM json_each(:these))"),
@@ -2389,6 +2392,21 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;
+        if matches!(kind, TrashKind::Project | TrashKind::View) {
+            let condition = format!(
+                "kind='bell.set' AND after ->> 'target'='{}'
+                AND after ->> 'id' IN (SELECT value FROM json_each(?2))",
+                table(kind)
+            );
+            blank(conn, &condition, going.list(kind))?;
+        }
+        if kind == TrashKind::View {
+            blank(
+                conn,
+                "kind='bell.arrived' AND after ->> 'view' IN (SELECT value FROM json_each(?2))",
+                going.list(kind),
+            )?;
+        }
     }
     if going.of(TrashKind::Message).next().is_some() {
         blank(

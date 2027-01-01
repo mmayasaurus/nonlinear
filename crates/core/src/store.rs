@@ -1058,7 +1058,12 @@ impl Store {
         match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
             Ok(value) => {
                 inner.commit()?;
-                crate::snooze::wake_due(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
+                let wake = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts);
+                let since = newest_event(&outer)?;
+                crate::snooze::wake_due(&wake)?;
+                if newest_event(&outer)? > since {
+                    crate::bells::after_change(&wake, since)?;
+                }
                 *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
@@ -1167,16 +1172,22 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 /// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     let pending = put_back::skip_claims_through(tx.conn)?;
+    let since = newest_event(tx.conn)?;
     if pending.is_none() {
         crate::cycles::advance(tx, None)?;
     }
     crate::snooze::wake_due(tx)?;
-    crate::bells::clock(tx)?;
     claims::catch_up(tx)?;
     match pending {
         Some(None) => Ok(()),
         Some(Some(through)) => claims::end_quiet_after(tx, through),
-        None => claims::end_quiet(tx),
+        None => {
+            claims::end_quiet(tx)?;
+            if newest_event(tx.conn)? > since {
+                crate::bells::after_change(tx, since)?;
+            }
+            crate::bells::clock(tx)
+        }
     }
 }
 

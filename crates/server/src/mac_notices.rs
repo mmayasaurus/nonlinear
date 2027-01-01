@@ -188,7 +188,13 @@ impl Told {
             // Whoever wants to hear of another kind from now on means what comes, and not all
             // that is there already.
             let is_new_kind = |kinds: &BTreeSet<InboxKind>| {
-                now.kinds.contains(&one.kind) && !kinds.contains(&one.kind)
+                // A completion can also be here through a saved view.
+                let kind = if one.kind == InboxKind::Finished && !now.kinds.contains(&one.kind) {
+                    InboxKind::InView
+                } else {
+                    one.kind
+                };
+                now.kinds.contains(&kind) && !kinds.contains(&kind)
             };
             // While the owner is setting Nonlinear up, all that can come is about Nonlinear itself,
             // such as that there is no second backup folder yet. The next question there asks for

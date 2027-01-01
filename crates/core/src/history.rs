@@ -504,7 +504,23 @@ fn lines(
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        if whole && issue.is_none() {
+        if what == "bell.arrived" || (what == "bell.set" && issue.is_none()) {
+            let target = if what == "bell.arrived" {
+                Some("saved_views")
+            } else {
+                after["target"].as_str()
+            };
+            about = match (target, after["view"].as_i64().or_else(|| after["id"].as_i64())) {
+                (Some("projects"), Some(id)) => one(conn,
+                    "SELECT p.name FROM projects p JOIN teams t ON t.id=p.team_id
+                     WHERE p.id=?1 AND p.trashed_at IS NULL AND t.trashed_at IS NULL", id)?,
+                (Some("saved_views"), Some(id)) => one(conn,
+                    "SELECT v.name FROM saved_views v LEFT JOIN projects p ON p.id=v.project_id
+                     LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
+                     WHERE v.id=?1 AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL", id)?,
+                _ => None,
+            };
+        } else if whole && issue.is_none() {
             about = about_change(conn, &what, &before)?;
         }
         let of_the_trash = trashed_words(conn, event, &what, &before, issue, issue_is_outside)?;
@@ -862,7 +878,9 @@ fn words(
                 _ => None,
             },
         },
-        "bell.arrived" => number("count").map(|count| format!("{count} new in a saved view")),
+        "bell.arrived" => number("count")
+            .and_then(|n| usize::try_from(n).ok())
+            .map(|count| nonlinear_wire::counted(count, "issue")),
         "view.save" => side["saved"]["name"].as_str().map(str::to_owned),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {

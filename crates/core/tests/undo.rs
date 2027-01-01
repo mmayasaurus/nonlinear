@@ -443,6 +443,18 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    says(
+        &|| {
+            b.store
+                .set_bell(
+                    &owner_ctx(),
+                    &nonlinear_wire::BellTarget::Issue(first.clone()),
+                    nonlinear_wire::Bell::Everything,
+                )
+                .unwrap();
+        },
+        &[],
+    );
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
