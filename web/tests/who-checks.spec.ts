@@ -86,6 +86,14 @@ test('the page says what the setting is, which lines have another choice, and wh
         - radio "Only me"
         - radio "No review"
       - paragraph: "By default, an agent using a different kind of model reviews the work. If none is on shift, any other agent can review it. With “No review”, “Done” means only that an agent marked the work complete."
+      - strong: Pull requests
+      - radiogroup "Who checks pull requests":
+        - radio "Same as issues" [checked]
+        - radio "Different model if available"
+        - radio "Any other agent"
+        - radio "Only me"
+        - radio "No review"
+      - paragraph: Nonlinear saves this choice. It doesn’t start a review.
       - heading "Exceptions by project or work type" [level=2]
       - paragraph: "The nearest counts: the type in this project, the project, the type in Test, Test."
       - 'button "Add: Exceptions by project or work type"': Add…
@@ -94,20 +102,30 @@ test('the page says what the setting is, which lines have another choice, and wh
           - strong: Docs
           - text: "Type of work · Every project This type is at “Checks”. Applies only if any requirement isn’t marked as met."
           - 'button "Any other agent Who checks: Docs"': Any other agent
+          - 'button "Same as issues Who checks pull requests: Docs"': Same as issues
           - 'button "Remove: Docs"': Remove
         - listitem:
           - strong: Bugs in Claims and status
           - text: Type of work in a project · The nearest “Done” then only means that an agent said so.
           - 'button "No review Who checks: Bugs in Claims and status"': No review
+          - 'button "Only me Who checks pull requests: Bugs in Claims and status"': Only me
           - 'button "Remove: Bugs in Claims and status"': Remove
         - listitem:
           - strong: Phone app
           - text: Project · Every type of work
           - 'button "Only me Who checks: Phone app"': Only me
+          - 'button "Same as issues Who checks pull requests: Phone app"': Same as issues
           - 'button "Remove: Phone app"': Remove
   `)
-  // "Something else for pull requests" isn't there yet: nobody reviews pull requests here so far.
-  await expect(page.getByText('pull request', { exact: false }).filter({ hasText: 'Something else' })).toHaveCount(0)
+  // A separate reviewer survives an issue change, until explicitly set back to the same.
+  const pulls = page.getByRole('radiogroup', { name: 'Who checks pull requests' })
+  await pulls.getByRole('radio', { name: 'Only me' }).press('Space')
+  await expect(pulls.getByRole('radio', { name: 'Only me' })).toBeChecked()
+  await choice(page, 'Any other agent').click()
+  await expect(choice(page, 'Any other agent')).toBeChecked()
+  await expect(sent(page).last()).toHaveText(edit({ ...line(null, null, 'other_kind'), pulls: 'owner' }, { ...line(null, null, 'any_other'), pulls: 'owner' }))
+  await pulls.getByRole('radio', { name: 'Same as issues' }).click()
+  await expect(sent(page).last()).toHaveText(edit({ ...line(null, null, 'any_other'), pulls: 'owner' }, line(null, null, 'any_other')))
 })
 
 test('the team’s own choice is one press, and “No review” says what it means', async ({ page }) => {
@@ -118,7 +136,7 @@ test('the team’s own choice is one press, and “No review” says what it mea
   await choice(page, 'No review').click()
   await expect(sent(page)).toHaveCount(2)
   await expect(sent(page).last()).toHaveText(edit(line(null, null, 'owner'), line(null, null, 'nobody')))
-  await expect(page.locator('.who-checks-note')).toHaveText('“Done” then only means that an agent said so.')
+  await expect(page.locator('.who-checks-note').first()).toHaveText('“Done” then only means that an agent said so.')
   // The same choice once more sends nothing.
   await page.mouse.move(0, 0)
   await page.clock.install()
@@ -135,6 +153,8 @@ test('a line gets another choice, or goes, and the next line has the focus then'
   // What the line says for pull requests stays with it.
   await pick(page, 'Who checks: Bugs in Claims and status', 'Only me')
   await expect(sent(page).last()).toHaveText(edit({ ...line(1, 'bug', 'nobody'), pulls: 'owner' }, { ...line(1, 'bug', 'owner'), pulls: 'owner' }))
+  await pick(page, 'Who checks pull requests: Bugs in Claims and status', 'Same as issues')
+  await expect(sent(page).last()).toHaveText(edit({ ...line(1, 'bug', 'owner'), pulls: 'owner' }, line(1, 'bug', 'owner')))
   // Taken away: what it expects to find is the line as the page shows it now.
   await button(page, 'Remove: Docs').focus()
   await page.keyboard.press('Enter')

@@ -5,6 +5,7 @@ import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { useStay } from './not-saved.ts'
 
 interface RenameProps {
   /** What is called so: "Paper and ink". */
@@ -38,6 +39,7 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
   /** It goes for a reason that was given already. The field also loses the focus then. */
   const isOver = useRef(false)
   const now = text.trim()
+  useStay(() => !isOver.current && now !== '' && now !== name, 'Press Enter to save the new name or Esc to cancel.')
   const isTwice = now !== name && taken.some((one) => one.trim().toLowerCase() === now.toLowerCase())
   const error = now === '' ? `${what} needs a name.` : isTwice ? 'This name is already in use.' : undefined
   const save = () => {
@@ -89,7 +91,8 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
         off={off}
         onChange={setText}
         onBlur={() => {
-          if (isOver.current || off !== undefined || save()) return
+          // A click elsewhere mustn't accept writing over a name changed in another window.
+          if (isOver.current || off !== undefined || isOther || save()) return
           isOver.current = true
           toast({ text: `“${name}” wasn’t renamed`, note: error ?? '' })
           onClose()

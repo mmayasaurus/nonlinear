@@ -20,4 +20,8 @@ used_at: number, state: ChatState,
  * For a chat that was looked for by words: a few of the words around them, on one
  * line.
  */
-found: string | null, work?: ChatWork, };
+found: string | null, work?: ChatWork, 
+/**
+ * Set together, only on the project’s private conversation.
+ */
+lead_project?: number, lead_crew?: number, has_open_ask: boolean, };

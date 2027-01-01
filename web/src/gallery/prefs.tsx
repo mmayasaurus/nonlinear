@@ -922,14 +922,14 @@ function Bin({ nothing = false, emptying = false, withDrafts = false }: { nothin
             files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: nothing ? 2 : 0 },
             files_may_stay_longer: [],
           }}
-          onPutBack={(item) => {
-            note(`put back ${item.kind} ${item.id}`)
-            setPuttingBack((those) => [...those, item])
+          onPutBack={(these) => {
+            for (const item of these) note(`put back ${item.kind} ${item.id}`)
+            setPuttingBack((those) => [...those, ...these])
             setRefused({})
             server(() => {
-              setPuttingBack((those) => those.filter((one) => one !== item))
+              setPuttingBack((those) => those.filter((one) => !these.includes(one)))
               if (asked.has('refuses')) setRefused({ putBack: 'TST-14 is gone for good, so its file has nowhere to go.' })
-              else setItems((there) => there.filter((one) => one !== item))
+              else setItems((there) => there.filter((one) => !these.includes(one)))
             })
           }}
           puttingBack={puttingBack}

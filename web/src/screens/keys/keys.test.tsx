@@ -140,8 +140,8 @@ test('chat pickers and FirstChat never default to an API key', () => {
   expect(newChatHtml).not.toContain('aria-selected="true"')
   const pickWords = words(newChatHtml)
   expect(pickWords).toContain('API keys')
-  expect(pickWords).toContain('Costs real money')
-  expect(pickWords).toContain('$0.60 / $2.40 per 1M')
+  expect(pickWords).toContain('May cost money')
+  expect(pickWords).toContain('$0.60 in · $2.40 out')
   expect(pickWords).toContain('Price not reported')
   expect(pickWords).toContain('Choose a model')
   expect(pickWords).not.toContain('Start model-a')
@@ -185,6 +185,8 @@ test('chat spend footer, reply bill, and trouble states handle limit, paused, wa
   expect(footWords).toContain('Costs real money.')
   expect(footWords).toContain('Work key')
   expect(footWords).toContain('$0.02 spent in this chat')
+  expect(footWords).toContain('$6.20 of $25 today')
+  expect(footWords).toContain('$31.40 of $200 this month')
 
   const billWords = words(renderToStaticMarkup(
     <>
@@ -232,6 +234,21 @@ test('chat spend footer, reply bill, and trouble states handle limit, paused, wa
   ))
   expect(retryWords).toContain('The service is busy. Retrying in 5 seconds.')
   expect(retryWords).toContain('Stop')
+
+  // The waiting question can have been saved before the previous reply started.
+  const queued: ChatPage = {
+    ...sampleKeyChat,
+    chat: { ...sampleKeyChat.chat, state: 'quiet' },
+    said: [
+      { id: 2, by: 'owner', words: 'Next?', files: [], state: 'waits', model: null, at: 0 },
+      { id: 3, by: 'model', words: 'Part', files: [], state: 'stopped', model: null, at: 0 },
+    ],
+  }
+  const next = words(renderToStaticMarkup(
+    <Trouble page={queued} accounts={[]} companyKeys={sampleCompanyKeys} model={undefined} saving={{}} returnTo={() => null} onOther={noop} does={does} />,
+  ))
+  expect(next).toContain('Send now')
+  expect(next).not.toContain('Ask again')
 })
 
 test('models list handles 420 items and shows refresh errors beside cached data', () => {
@@ -267,6 +284,7 @@ test('models list handles 420 items and shows refresh errors beside cached data'
   )
   const customWords = words(customHtml)
   expect(customWords).not.toContain('Refresh')
+  expect(customWords).not.toContain('Couldn’t refresh models.')
   expect(customWords).toContain('This service doesn’t list models.')
 
   // 420 models list renders cleanly under Virtualizer and counts all 420 items.
@@ -283,5 +301,5 @@ test('models list handles 420 items and shows refresh errors beside cached data'
     />,
   ))
   expect(bigWords).toContain('420 models')
-  expect(bigWords).toContain('Models without a reported price are never treated as free.')
+  expect(bigWords).toContain('Prices for 1M tokens')
 })

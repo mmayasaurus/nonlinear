@@ -26,6 +26,8 @@ interface PlanFrameProps {
   writing: Drafting
   /** The list of notes that shows now. */
   notes?: NotesHere | undefined
+  /** Other suggestions can still be reviewed. Null while loading. */
+  lists?: readonly NotesHere[] | null
   /** The goal that is being written now. */
   goal?: GoalView | undefined
   /** The question that shows now, after several tries. */
@@ -35,14 +37,21 @@ interface PlanFrameProps {
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing, notes, goal, failed, drop }: PlanFrameProps) {
+export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing, notes, lists, goal, failed, drop }: PlanFrameProps) {
   const frame = useStaysShown<HTMLDivElement>(toTalk)
   const widened = useEffectEvent(() => { onWide?.() })
   useEffect(() => {
     const one = frame.current
     if (!one || !isTalkOpen) return
     const watching = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width >= SIDE_BY_SIDE) widened()
+      if (entry && entry.contentRect.width >= SIDE_BY_SIDE) {
+        // The panel buttons change places. Close can become Open in Chats.
+        const buttons = document.querySelector('.lead-talk .lead-panes:focus-within')
+        if (buttons && one.contains(buttons)) {
+          one.querySelector<HTMLTextAreaElement>('.lead-talk .chat-write textarea')?.focus()
+        }
+        widened()
+      }
     })
     watching.observe(one)
     return () => { watching.disconnect() }
@@ -50,7 +59,7 @@ export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing,
   return (
     <div ref={frame} className="lead-beside lead-plan" data-open={isTalkOpen || undefined}>
       <div className="lead-page">
-        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} {...(drop && { drop })} />
+        <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => lists === null ? null : goneFrom(name, notes, goal, failed, lists)} {...(drop && { drop })} />
         {children}
       </div>
       {talk}
@@ -60,9 +69,10 @@ export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing,
 
 /** What a page shows, and below it the bar that says what a press does. */
 export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode }) {
+  const sheet = useGoesAway<HTMLDivElement>(toTheTop)
   return (
     <>
-      <div className="lead-sheet" data-place="plan">{children}</div>
+      <div ref={sheet} className="lead-sheet" data-place="plan">{children}</div>
       {bar}
     </>
   )
@@ -70,7 +80,8 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
 
 /** Where the focus goes when what had it goes with the page around it: to the title of the page
     that is there then. What isn't drawn can't have it. */
-export const toTheTop = () => [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? null
+export const toTheTop = () =>
+  [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? [...document.querySelectorAll<HTMLElement>('.lead-none h2')].find(isShown) ?? null
 
 /** Where the focus goes when the chat of the plan goes out of sight, or the button that leads to it:
     to that button if it is there, else to the title of the page, else to the page itself. */

@@ -1,12 +1,12 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
-import type { Draft, Drafting, Sending } from '../../parts/drafts.ts'
+import { leftOf, type Draft, type Drafting, type Sending } from '../../parts/drafts.ts'
 import type { AgentNow, Line, SaidView } from './made-of.ts'
 import type { RoomProps } from './rooms.tsx'
 import { Room } from './rooms.tsx'
 import { RoomTalk } from './talk.tsx'
-import { WORDS, type GoingAlong } from './write.tsx'
+import { NAMES, WORDS, type GoingAlong } from './write.tsx'
 
 interface CapturedMenu {
   label: string
@@ -81,7 +81,11 @@ function makeDrafts(initial: Record<string, string> = {}): Drafting {
   return {
     get drafts() { return drafts },
     write(name, text) { drafts = { ...drafts, [name]: { from: drafts[name]?.from ?? '', text } } },
-    putAway(name) { drafts = Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name)) },
+    putAway(name, sent) {
+      const left = leftOf(name, drafts[name], sent)
+      if (left) drafts = { ...drafts, [name]: left }
+      else this.throwAway(name)
+    },
     throwAway(name) { drafts = Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name)) },
   }
 }
@@ -188,6 +192,20 @@ test('selected files are passed on to onSay, including for a file-only message',
     ['log.txt 5001'],
     expect.any(Function),
   )
+})
+
+test('a late send keeps a mention at the same distance from the end of a new draft', () => {
+  const writing = makeDrafts({ [WORDS]: '@agent-a', [NAMES]: '8\tcrew 1' })
+  const onSay = vi.fn<RoomProps['onSay']>()
+  clearSend()
+  renderToStaticMarkup(<RoomTalk {...makeRoomProps({ writing, onSay })} />)
+  captured.send?.()
+  const saved = onSay.mock.calls[0]?.[2]
+  if (!saved) throw new Error('The room did not send the message.')
+  writing.write(WORDS, 'Ask @agent-a')
+  saved('Ask @agent-a')
+  expect(writing.drafts[WORDS]?.text).toBe('Ask @agent-a')
+  expect(writing.drafts[NAMES]?.text).toBe('8\tcrew 1')
 })
 
 test('a file-only owner message shows its file without an empty text bubble', () => {

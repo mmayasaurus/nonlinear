@@ -145,6 +145,7 @@
     }
   }
   .past-before {
+    white-space: pre-wrap;
     color: var(--mut);
   }
   .past-after {

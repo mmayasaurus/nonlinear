@@ -5,6 +5,7 @@ several accounts: signing in for you, signed-out states and news, account choice
 between accounts before and after, limited account, nine accounts of six companies,
 optional quiet hours under More options, changed in another window, six programs in hooks,
 grouped Runs on, and Usage when a program doesn't tell)."""
+from agent_choices import choice as agent_choice
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -948,7 +949,7 @@ def QuietHours(mode="Light"):
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 9px">'
         f'{time_btn("Quiet hours from", "11:00 PM")}'
         f'<span style="{MUT}">to</span>{time_btn("Quiet hours to", "7:00 AM")}'
-        f'<span style="{SMALL}; {MUT}">on this Mac</span>'
+        f'<span style="{SMALL}; {MUT}">on this Mac</span>{agent_choice(p)}'
         f'</div>'
     )
     def pick_acct(name):
@@ -1016,7 +1017,7 @@ def QuietHours(mode="Light"):
     row_conv = (
         f'<li style="display: flex; align-items: center; gap: 14px; padding: 11px 16px 12px 41px; border-top: 1px solid var(--line)">'
         f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
-        f'<span style="display: block; font-size: 14px; {B}">Conversations</span>'
+        f'<span style="display: block; font-size: 14px; {B}">Chats</span>'
         f'<span style="display: block; {SMALL}; {MUT}; max-width: 68ch; text-wrap: pretty">Kept as a copy on this Mac when a conversation ends. 1.2 GB since March.</span>'
         f'</span>'
         f'<span style="display: inline-flex; align-items: center; gap: 10px; flex: none">'
@@ -1096,6 +1097,8 @@ def grouped_account_menu(p):
         for name, sub_html, extra_line, pct, is_at in items:
             bg = "background: var(--sel); --ko: var(--sel)" if is_at else "background: none"
             g = gauge(pct) if pct is not None else ""
+            if company == "OpenRouter":
+                g, sub_html = f'<span style="{SMALL}; {MUT}">{sub_html}</span>', ""
             extra_h = f'<span style="display: block; {SMALL}; {MUT}; line-height: 1.3">{extra_line}</span>' if extra_line else ""
             rows.append(
                 f'<button role="option" aria-selected="{"true" if is_at else "false"}" style="display: block; width: 100%; box-sizing: border-box; padding: 2px 10px 3px; border: 0; border-radius: 7px; text-align: left; {bg}">'
@@ -1133,9 +1136,10 @@ def grouped_account_menu(p):
             ("Grok", "Not tried yet. It may not work.", no_hooks, None, False),
         ]),
     ]
+    groups.insert(2, ("OpenRouter", [(openrouter.FEATURED[0], openrouter.formatModelPrice(openrouter.FEATURED[5]), "", None, False)]))
     inner = "".join(grp(c, xs, i == 0) for i, (c, xs) in enumerate(groups))
     foot = f'<p style="display: flex; gap: 6px; margin: 3px 4px 0; padding: 5px 6px 2px; border-top: 1px solid var(--line); {SMALL}; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></p>'
-    return f'<div style="{POP}; position: absolute; z-index: 4; right: 0; top: 44px; width: 520px"><div role="listbox" aria-label="Runs on, grouped by company">{inner}</div>{foot}</div>'
+    return f'<div style="{POP}; position: absolute; z-index: 4; right: 0; top: 44px; width: 520px">{openrouter.price_head()}<div role="listbox" tabindex="0" style="max-height: 500px; overflow: auto" aria-label="Runs on, grouped by company">{inner}</div>{foot}</div>'
 
 def AgentRunsOn():
     """Adding an agent: Runs on grouped by company once there are more than six accounts."""

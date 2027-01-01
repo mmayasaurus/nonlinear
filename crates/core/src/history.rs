@@ -840,6 +840,14 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "owner.tools" => Some(
+            match side["same"].as_bool() {
+                Some(true) => "Same tool",
+                Some(false) => "Separate tools",
+                None => "No answer",
+            }
+            .into(),
+        ),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
@@ -1018,9 +1026,8 @@ fn words(
         "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))
         }
-        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
-            number("chat").map(chat_number)
-        }
+        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
+        | "chat.offer_choice" | "chat.took_offer" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {
             let how = match side["state"].as_str() {
                 Some("whole") => "the answer is there",

@@ -422,6 +422,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             words: word.into(),
             files: Vec::new(),
             drawings: None,
+            purpose: None,
         }),
         WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
         WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),
@@ -485,6 +486,23 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             chat: 1,
             project: None,
         }),
+        WindowOp::Chats(ChatOp::Plan { project: 1 }),
+        WindowOp::Chats(ChatOp::Lead {
+            project: 1,
+            crew: 1,
+            model: 1,
+            tuning: Tuning::default(),
+        }),
+        WindowOp::Chats(ChatOp::Offers { chat: 1 }),
+        WindowOp::Chats(ChatOp::TakeOffer {
+            id: 1,
+            seal: word.into(),
+            taken: vec![],
+        }),
+        WindowOp::Chats(ChatOp::LeaveOffer {
+            id: 1,
+            seal: word.into(),
+        }),
         WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),
@@ -507,6 +525,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Tools,
+        WindowOp::SameTool {
+            pair: nonlinear_wire::ToolPair {
+                one: "a".repeat(64),
+                other: "b".repeat(64),
+                same: None,
+            },
+            same: Some(false),
+        },
     ]);
     ops
 }

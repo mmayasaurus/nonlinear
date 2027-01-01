@@ -394,7 +394,90 @@ Team and project issues use `web/src/screens/issues/screen.tsx`. Each of the fou
 - [ ] **Step 1: Write the failing tests:** `⌘T`, `⌘W`, `⇧⌘T`, `⌃Tab`, `⌘1` to `⌘9`, and `⌘`-click; back and forward stay inside a tab; `⇧⌘T` brings back the last 20, each with its way back; the last tab closes the window, not the app; a pinned tab stays at the left, isn't closed by `⌘W`, and opens other pages in a new tab; tabs can be moved, also by keyboard; they are there again after quitting and after a crash; a tab whose issue is in the trash says so; two windows keep their own; a copy that can only be looked at writes no `tabs.json`; 30 tabs need no more memory than one plus 20 MB, because only the one in front is built.
 - [ ] **Step 2: Implement.** "Close window" with `⌘W` in `menu.rs` is the Mac's own entry now and becomes one of ours. So `⌘T` and `⌘W` leave the list `taken` in `keys.ts`. On Windows the same keys with `Ctrl` come from the app's menu, too (stage 15, Task 7). The menu tells the page with one of the fixed words, in the way of `nonlinear:go` in `app.rs`. Linear's changelog of 2026-06-18 describes pins and separate histories. We found no page about reopening a closed tab; ours works as in browsers.
 
+### Task 14b: Tabs and pins for everything *(asked for on 2026-12-31, belongs to Task 14 and goes before it)*
+
+Use "Pin to sidebar" and "Unpin from sidebar" in the issue and project menus, the button at the top, and their accessible names. Keep ⌥F. Check the same labels in `web/tests/favorites.spec.ts` and `real-projects.spec.ts`. The sidebar section says "Pinned".
+
+*The owner: "make everything able to be opened in a new tab" and "anything can be pinned in the sidebar", by a right-click and by buttons in sight, "so you could have a wiki page open in one tab and chats in the other".*
+
+1. **Everything that has an address can be a tab:** a page in Docs, a conversation, a room, a canvas, an issue, a project, a saved view, a settings page. The row is always there, with "+" at its end, also when only one tab is open.
+2. **One row for the whole window.** Chats has had a row of its own for open conversations. Two rows of tabs above each other would be the same thing twice, so an open conversation stands in the window's row like any page. Its tab has the agent's face, and a dot when it waits for you.
+3. **As many tabs on the screen at once as fit,** whatever they are: a conversation, a page of the wiki, an issue and a canvas. *(The owner, on seeing the drawings: "everything that's tabbed can be optionally dragged into a window in the main screen, and then every tab that's on the screen can also be resized … and rearranged".)* It is what Chats does today with conversations, so its part (`web/src/screens/chats/{layout.ts,places.tsx}`) is made general and moves to `web/src/parts/panes/`. Nothing is built a second time.
+   - **Drag a tab onto the page.** The side where it would land lights up and says so in words: left, right, above, below, or in place of what is there. Drag it back into the row, and it is only a tab again. "Open beside" and the keys do the same.
+   - **The lines between them move,** by mouse and by keys. A double-click on a line makes both sides equal. A double-click on a head lets that one fill the window, and again brings the others back.
+   - **One of them has the keys.** It has a quiet frame, and `⌘W`, `⌘F` and all other shortcuts are for that one.
+   - **None gets smaller than 320 by 300 pixels.** What no longer fits goes back into the row, and returns when the window is bigger. The panel at the right of a conversation folds first.
+   - **"Save this layout…"** keeps an arrangement under a name ("Morning": the orchestrator, the plan, my wiki page). It can be pinned to the sidebar like anything else.
+   - **A second screen:** "Open in a window of its own" makes a real window of the Mac.
+   - **What it doesn't do.** A link opens where it was pressed and never splits the page by itself. No agent opens, moves or closes anything there; it can only offer a link. The list of settings isn't split: a page of settings is one tab.
+4. **"Pin to sidebar"** is what the star did as "Add to favorites". It is one thing with one name: the button at the head of each screen, menus outside the sidebar, and the section "Pinned" in the sidebar with its folders. What was a favorite is there as before.
+5. **Three ways to each, all with the same words.** *A right-click* outside the sidebar on any row or card, any link to something inside, and on the head of a screen: "Open in new tab", "Open beside", "Pin to sidebar", "Copy link". *A button* at the head of each screen: the pin, and beside it a small menu with the other three. *The keys:* `⌘`-click and a click with the middle button open a new tab. A row shows its "…" on hover and when the keys are on it, and always where there is no hover, as rows of issues do today. It has the same menu, so nobody has to know about the right-click.
+6. **Nobody is asked to understand two kinds of pin.** A tab's own menu says "Keep at the left".
+
+Tests on top of Task 14's: `everything_with_an_address_opens_in_a_tab` (walks `addresses.txt`), `there_is_one_row_of_tabs`, `a_conversation_beside_a_page_keeps_both_drafts`, `chats_keep_the_layouts_they_have`, `what_doesnt_fit_is_a_tab_and_comes_back`, `everything_a_drag_does_the_keys_do_too`, `the_keys_are_for_the_one_with_the_frame`, `a_saved_layout_opens_with_what_is_still_there`, `a_favorite_from_before_is_pinned`, `each_menu_has_the_same_four_lines`.
+
+### Task 14c: A sidebar of your own *(asked for on 2026-12-31, after Task 14b)*
+
+*The owner: "so that the sidebar can be customized, and you can name and move around the different sections", with wiki pages and other screens pinned there, "PLEASE push back on anything that's a bad idea".*
+
+**What is there already:** the star at the head of a screen puts it into "Favorites", with folders that have a name, can be moved by mouse and keys, and fold. What can't be changed yet are the lines and sections that Nonlinear puts there by itself.
+
+**The sidebar has three parts.**
+
+| | What stands there | What you can do |
+|---|---|---|
+| **Places** | Waiting on you, Inbox, My issues, Chats, Docs and the others | Put them in your own order, hide them, or drag them into a section |
+| **Sections** | Yours, with your names: "Every morning", "Wool shop". And "Projects", which fills itself | Name, move, fold and remove them. Anything with an address goes in: a wiki page, a conversation, a room, a canvas, an issue, a project, a saved view, a place |
+| **The foot** | Usage and stats, Crew and accounts, Trash, Preferences | It stays |
+
+1. **A folder of favorites becomes a section.** They are the same thing, so there is one of them. What was pinned without a folder stands in the section "Pinned". Nothing has to be sorted again.
+2. **Each thing stands in the sidebar once.** Dragging Docs into a section moves it there. A pinned project leaves the list under "Projects"; the page Projects still has all of them.
+3. **Sections hold things and never other sections.** Two levels are quick to read. Docs has its own tree for more.
+4. **"Waiting on you" can be moved but not hidden,** because agents stop there until they get an answer. The same for the foot: it is the way back when everything else is hidden.
+5. **No page of settings for it.** Each line and each section has a "…" button, in sight on hover and when the keys are on it. It opens the same menu as a right-click and `⇧F10`, so nothing needs a drag: "Move up", "Move down", "Move to section", "Hide from sidebar", and at a section "Rename", "New section" and "Remove section". Removing one puts the places in it back under Places, where they were, and only unpins the rest. "Hidden places" in the same menu brings them back, each by itself, and "Reset sidebar" brings back the order from the first day and keeps your sections.
+6. **Tabs and pins stay two things.** A tab is what you are working on now. A pin is where you come back every day. Neither makes the other by itself.
+7. **It is yours alone.** No agent and no import changes it. When there are other people, each has their own. The phone keeps its own bar at the foot.
+
+Tests: `a_folder_of_favorites_is_a_section_with_the_same_things`, `each_thing_stands_once`, `waiting_on_you_cant_be_hidden`, `everything_a_drag_does_a_menu_does_too`, `reset_keeps_the_sections`, `a_removed_section_gives_the_places_back`, `a_new_part_of_nonlinear_shows_up_even_in_an_order_of_ones_own`.
+
+### Task 14d: A right-click on everything *(asked for on 2026-12-31, begins with Task 14b)*
+
+*The owner: "anything that can be interacted with can be right clicked on to pull up a menu of things you can do", on a tab, and in the wiki "a dropdown menu of formatting options".*
+
+**What is there already.** A right-click works on issues (list, board, table, search) and on projects. About forty other places have a "…" button with a menu and no right-click. In the wiki, marking text brings up the bar with Bold, Italic, headings and links, `/` puts something in, and the grip beside a block has a menu. A right-click there brings up the Mac's own menu for text.
+
+**The rule: one list of actions for each kind of thing, and four ways to it.** The list is written once, in `web/src/parts/actions/`. The right-click, the "…" button, `⇧F10` and `⌘K` with that thing chosen show the same lines with the same words. On the phone it is a long press. So nothing can be found only by a right-click, and no menu falls behind another.
+
+**The order is always the same:** 1. where to: *Open in new tab*, *Open beside*, *Pin to sidebar*, *Copy link*. (In the sidebar itself the third is left out: what stands there can be hidden or moved.) 2. What this kind of thing can do, the most used first. 3. *Move to Trash* or the like, alone at the end. At most about ten lines; more goes into a line that opens ("Status", "Priority", "Move to").
+
+| A right-click on | Shows, after the first four |
+|---|---|
+| A tab | Keep at the left, Open in a window of its own, Close, Close the others, Bring back the last one |
+| A line or section of the sidebar | As in Task 14c |
+| An issue | As today: status, priority, who has it, due date, snooze, duplicate, brief |
+| A page in the tree of Docs, a folder | New page inside, Rename, Move to, Agents on this page, Versions |
+| A conversation, a room | Rename, Mark as read, Find in it, Share |
+| A message | Quote, Copy text, Make an issue from it, Save as a decision |
+| An agent | Write to it, Give it an issue, Pause new work, Its rules |
+| A file or picture | Open, Save as, Show in Finder, Put on a canvas |
+| Something on the canvas | Write a note on it, Duplicate, In front, Behind, Lock |
+| A changed line of code | Write a note, Quote in the chat, Copy the place, Open in the editor |
+| Marked text that nobody is writing in | Copy, Quote, Make an issue from it, Ask an agent about it |
+| The empty part of a board column, a calendar day, a canvas | New issue here, or Add |
+
+**Where our menu doesn't come: in text that somebody is writing.** The Mac's own menu has what people need there and what a page can't do as well: corrections of spelling, Look Up, Paste. In the wiki it stays, and "Format" is added to it, if the Mac's web view lets us (`willOpenMenu` of its view; tried first, in a small app of its own). If it doesn't, formatting stays in the bar above marked text, and we say so instead of taking the corrections away. In a browser and on the phone it is that bar anyway.
+
+**On an empty place with nothing to do, nothing opens.** The web view's own "Reload" and "Back" don't belong in an app.
+
+**Several things chosen:** the menu is for all of them and says how many. A right-click on something that isn't chosen is only for that.
+
+**Order of the work.** 1. The part, with issues and projects moved onto it, and nothing changes for them. 2. Tabs and the sidebar, with Tasks 14b and 14c. 3. The places that have a "…" button, one screen after the other. 4. What has no menu yet: messages, marked text, lines of code, empty places. 5. "Format" in the Mac's own menu, if the trial says yes.
+
+Tests: `every_kind_has_one_list` (a new kind of thing without one fails), `the_button_and_the_right_click_show_the_same`, `the_way_with_keys_opens_it_at_the_line`, `writing_keeps_the_macs_own_menu`, `an_empty_place_shows_no_reload`, `a_right_click_beside_the_chosen_ones_means_only_that_one`.
+
 ### Task 15: The menu bar's list
+
+“Show in the menu bar” switches the entire item on or off. Beside the icon choose “How many wait for you” (first setting), “The issue in work” (the unfinished issue most recently changed by an agent across all windows, icon alone if none) or “Nothing” (icon alone).
 **Files:** Create: `crates/app/src/waiting_menu.rs`. Modify: `crates/app/src/menu.rs`. Test: in `waiting_menu.rs`
 **Interfaces — Consumes:** `Bar` and `Entry` in `menu.rs`: the menu has a line "Waiting on you" with a number already. **Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
 - [ ] **Step 1: Write the failing tests:** up to 10 that wait, the oldest first, then up to 5 unread from the inbox, then "And 4 more…"; a title is cut after 60 characters, never inside an emoji; `&` in a title is shown (Tauri's menus swallow a single one, `docs.rs/tauri`, `MenuItem`); without titles there are only numbers and kinds; an address holds only IDs; nothing waits: "Nothing is waiting for you."; 100 changes in a second make one new menu; "Practice" never shows in it.

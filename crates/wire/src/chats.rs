@@ -77,6 +77,15 @@ pub struct ChatRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub work: Option<ChatWork>,
+    /// Set together, only on the project’s private conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub lead_project: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub lead_crew: Option<i64>,
+    #[serde(default)]
+    pub has_open_ask: bool,
 }
 
 /// The chats that were asked for, whichever was used last first.
@@ -145,6 +154,10 @@ pub struct ChatSaid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub memory: Option<String>,
+    /// A private question. Its answer goes only to this chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub ask: Option<crate::AskView>,
 }
 
 /// Who said something.
@@ -257,6 +270,16 @@ impl Tuning {
     }
 }
 
+/// A project chat can carry a private answer or a text imported for review.
+/// Neither is inferred from the words of a message.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChatPurpose {
+    Notes,
+    AnswerTo(i64),
+}
+
 /// The window chooses a model by its number in the server's list. Only the server
 /// makes a `NewChat` with a name and a place.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -291,6 +314,9 @@ pub enum ChatOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         drawings: Option<Vec<crate::ChatDrawing>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        purpose: Option<ChatPurpose>,
     },
     /// Like AskAgain, gives the oldest waiting message first. Otherwise
     /// gives the new answer's number, or null if none began.
@@ -365,6 +391,29 @@ pub enum ChatOp {
     WorkPane {
         chat: i64,
         project: Option<i64>,
+    },
+    /// The current orchestrator’s chat, if it has one.
+    Plan {
+        project: i64,
+    },
+    /// Open or begin that chat. Nothing runs until the owner sends a message.
+    Lead {
+        project: i64,
+        crew: i64,
+        model: u32,
+        tuning: Tuning,
+    },
+    Offers {
+        chat: i64,
+    },
+    TakeOffer {
+        id: i64,
+        seal: String,
+        taken: Vec<crate::NoteTaken>,
+    },
+    LeaveOffer {
+        id: i64,
+        seal: String,
     },
 }
 

@@ -119,14 +119,14 @@ function OneIssue(props: IssuePageProps) {
 
   const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
-  const ties = { onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
+  const ties = { onDuplicate: props.onDuplicate, onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
   const attach = (files: File[]) => {
     if (mayAttach(files, 0, off)) uploads.onAttach(files)
   }
   return (
     <AllOff value={off}>
-      <ThrowAway value={throwAway}>
+      <ThrowAway value={(place) => { throwAway(place === 'web link' ? ['web link', 'link title'] : place) }}>
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
             <header className="issue-head">
@@ -157,10 +157,12 @@ function OneIssue(props: IssuePageProps) {
                     isFlagged={isFlagged}
                     onFlag={flag}
                     onSnooze={snooze.open}
+                    onWake={snooze.wake}
                     off={off}
                     onMoveTeam={props.onMoveTeam}
                     onSaveTemplate={props.onSaveTemplate}
                     onCopyMarkdown={props.onCopyMarkdown}
+                    onCopyBrief={props.onCopyBrief}
                     onCopyBranch={props.onCopyBranch}
                     asksTrash={issue.claim !== null}
                     onTrash={() => {
@@ -183,6 +185,16 @@ function OneIssue(props: IssuePageProps) {
               />
             </header>
             <SavingNote place="trash" writing={writing} />
+            <ClaimQuestion
+              rows={rows}
+              shown={rows}
+              known={known}
+              off={off}
+              returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
+              onEdit={(edits) => {
+                for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
+              }}
+            >
             <Beside panel={props.panel && <AllOff value={undefined}>{props.panel}</AllOff>}>
               <div className="issue-both">
                 <div className="issue-main">
@@ -246,6 +258,7 @@ function OneIssue(props: IssuePageProps) {
                     {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} onRestoreFile={props.onRestoreFile} />
                     <Ties {...ties} />
+                    {props.webLinks}
                     <Files
                       {...uploads}
                       files={issue.attachments}
@@ -296,22 +309,12 @@ function OneIssue(props: IssuePageProps) {
                 <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
                   {planning?.beside}
                   <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
-                  <ClaimQuestion
-                    rows={rows}
-                    shown={rows}
-                    known={known}
-                    off={off}
-                    returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
-                    onEdit={(edits) => {
-                      for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
-                    }}
-                  >
-                    <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
-                  </ClaimQuestion>
+                  <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
                   <PullCards pulls={issue.pulls} />
                 </aside>
               </div>
             </Beside>
+            </ClaimQuestion>
             {snooze.hanging}
           </div>
         </DropFiles>

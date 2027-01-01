@@ -25,7 +25,7 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
   const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
 
   await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible()
-  await button(page, 'Add a key').click()
+  await button(page, 'Add a key…').click()
 
   const dialog = page.getByRole('dialog', { name: 'Add an API key' })
   await expect(dialog).toBeVisible()
@@ -75,7 +75,7 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
   await enableStandInKeys(nonlinear)
   const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
 
-  await button(page, 'Add a key').click()
+  await button(page, 'Add a key…').click()
   const dialog = page.getByRole('dialog', { name: 'Add an API key' })
   await expect(dialog).toBeVisible()
 

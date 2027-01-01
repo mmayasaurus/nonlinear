@@ -12,12 +12,13 @@ interface ShortcutsProps {
   onClose: () => void
   /** Whether what a key does is there in this window. Without it all of them are. */
   isThere?: ((does: Does) => boolean) | undefined
+  hasIssue?: boolean
   /** Opens the guide for the screen behind this list. */
   onGuide?: (() => void) | undefined
 }
 
 /** The list of all shortcuts. It comes from `src/keys.ts`, as what the keys do. */
-export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: ShortcutsProps) {
+export function Shortcuts({ isOpen, onClose, isThere = () => true, hasIssue = true, onGuide }: ShortcutsProps) {
   const groups = keyGroups
     .map((group) => ({ ...group, lines: group.lines.filter(({ does }) => does.some(({ id }) => isThere(id))) }))
     .filter(({ lines }) => lines.length > 0)
@@ -45,6 +46,17 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: Sh
                           </dd>
                         </div>
                       ))}
+                      {/* These are handled separately by the window and by Favorites and Snooze. */}
+                      {lines.some(({ does }) => does.some(({ id }) => id === 'back')) && (
+                        <>
+                          <div className="shortcuts-line"><dt>Back</dt><dd><Keys press={['⌘', '[']} /></dd></div>
+                          <div className="shortcuts-line"><dt>Forward</dt><dd><Keys press={['⌘', ']']} /></dd></div>
+                          <div className="shortcuts-line"><dt>Add to or remove from Favorites</dt><dd><Keys press={['⌥', 'F']} /></dd></div>
+                        </>
+                      )}
+                      {hasIssue && lines.some(({ does }) => does.some(({ id }) => id === 'status')) && (
+                        <div className="shortcuts-line"><dt>Snooze an open issue</dt><dd><Keys press={['H']} /></dd></div>
+                      )}
                     </dl>
                   </section>
                 ))}

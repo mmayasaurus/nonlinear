@@ -108,7 +108,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   const [words, setWords] = useState('')
   const [textSize, setTextSize] = useState(8)
   const [spot, setSpot] = useState<{ x: number; y: number } | null>(null)
-  const [area, setArea] = useState<Area | null>(null)
+  const [picked, setArea] = useState<Area | null>(null)
   /** What the hand draws right now. */
   const [way, setWay] = useState<readonly (readonly [number, number])[]>([])
   /** A slider that is being dragged. */
@@ -167,6 +167,8 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
   }
   const go = (to: number) => { setPast({ all, at: Math.min(all.length - 1, Math.max(0, to)) }) }
   const size = useMemo(() => (below ? now.steps.reduce(sizeAfter, { w: below.width, h: below.height }) : null), [below, now.steps])
+  // Turning, resizing or undoing can change the bounds while the crop tool is open.
+  const area = picked && size ? inside(picked, size) : null
   /** How big a line or a letter is in this picture: the same share of a small one and of a big one. */
   const share = size ? Math.max(size.w, size.h) / 400 : 1
   const thick = Math.max(1, width * share)
@@ -349,6 +351,7 @@ export function PictureEditor({ id, name, start, getPicture, keepPicture, onCutO
       const touched = isUntouched(whole) ? null : whole
       const picture = touched ? await saved(steps.draw(below, whole), first.type) : await getPicture(whole.from)
       await onSave({ picture, size, touched, before: start.steps.reduce(sizeAfter, { w: first.sheet.width, h: first.sheet.height }) }, asCopy)
+      drafting.putAway(draft, JSON.stringify(whole))
       onClose()
     })
   }

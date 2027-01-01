@@ -499,6 +499,22 @@ test.describe('the page of a file', () => {
     await expect(page.locator('.toast')).toHaveCount(0)
   })
 
+  test('a damaged attachment is offered only as a copy after a warning', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear, 'Dye the wool')
+    const { id: number } = await attach(nonlinear, id, 'notes.txt', 'one')
+    const { attachments } = await nonlinear.call({ view: { id } })
+    const sha = attachments[0]?.versions[0]?.sha
+    if (!sha) throw new Error('The attachment has no version.')
+    writeFileSync(join(nonlinear.folder, 'files', sha.slice(0, 2), sha), 'spoiled')
+    const page = await openWindow({ path: at(id, number), mayComplain: true })
+    await expect(heading(page, 'notes.txt is damaged')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0)
+    for (const [name, action] of [['Save as it is…', 'save_as'], ['Show in Finder', 'show_in_finder']] as const) {
+      await button(page, name).click()
+      await expect.poll(() => askedOfMac(nonlinear).some((one) => Object.hasOwn(one, action))).toBe(true)
+    }
+  })
+
   test('nothing in a file ever runs, and a broken picture says so', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear, 'Dye the wool')
     const code = '<html><script>window.itRan = true</script><img src=x onerror="window.itRan = true"></html>'

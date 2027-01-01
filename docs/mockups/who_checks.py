@@ -8,7 +8,7 @@
   and "Also my Anthropic profiles on this Mac"), all off at first and always in sight.
 - InboxSuggested (+ Dark, + Small): Inbox with the filter "Suggested" listing what agents
   suggest across rules, pages and issues, all with the same look and three answers
-  ("Take it", "Change it", "Leave it").
+  ("Accept", "Edit", "Decline").
 Today is Friday, December 18, 2026."""
 from kit import *
 import automations  # keeps earlier tooltip numbering stable
@@ -52,6 +52,12 @@ def WhoChecks(small=False, mode="Light"):
     Something else for pull requests, per-project and per-type-of-work differences,
     and folded Before a card moves."""
     p = Page()
+    proof = proof_body(p, small)
+    body = sidebar(p, "team", small) + main(proof)
+    return page("Proof: Who checks an agent’s work", p, body, small, mode=mode)
+
+
+def proof_body(p, small, review_row=""):
     intro_ = (
         f'<p style="margin: 0 0 {8 if small else 12}px; font-size: {13 if small else 14}px; '
         f'line-height: 1.44; max-width: 76ch; {MUT}; text-wrap: pretty">'
@@ -63,11 +69,12 @@ def WhoChecks(small=False, mode="Light"):
     pad_c = "9px 13px 10px" if small else "13px 16px 14px"
     r_pad = 7 if small else 10
     pr_pad = 6 if small else 8
+    from agent_choices import choice
     team_head = (
         f'<li style="padding: {pad_c}">'
         f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: {6 if small else 8}px">'
         f'<span style="font-size: {14 if small else 15}px; font-weight: 700">Who checks an agent’s work</span>'
-        f'<span style="{SMALL}; {MUT}">Whole team · Nonlinear</span></div>'
+        f'{choice(p, "Whoever is free", work=True)}</div>'
         f'<div>{rad(p, "Who checks an agent’s work", "Another kind of model", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=r_pad)}</div>'
         f'<p style="margin: {5 if small else 7}px 0 0; {SMALL}; line-height: 1.42; {MUT}">'
         f'At first: Another kind of model (if none is on shift, any other agent). '
@@ -82,7 +89,7 @@ def WhoChecks(small=False, mode="Light"):
         f'<div>{rad(p, "Something else for pull requests", "The same", "The same", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=pr_pad)}</div>'
         f'</li>'
     )
-    team_card = card([team_head, pr_row], "Who checks an agent’s work for Nonlinear")
+    team_card = card([team_head, review_row or pr_row], "Who checks an agent’s work for Nonlinear")
 
     # Card 2: Differences by project, type of work, and type in a project (the nearest counts)
     diff_head = (
@@ -139,6 +146,9 @@ def WhoChecks(small=False, mode="Light"):
             "Only me", "Another kind of model",
         ),
     ]
+    if review_row:
+        diff_rows.insert(2, diff_row(wave("--prog", 16), "Claims and status", "Project",
+                                     "The same", "2 reviews"))
     diff_card = card(diff_rows, "Differences by project or type of work")
 
     # Folded More options: Proof levels and Before a card moves
@@ -147,10 +157,12 @@ def WhoChecks(small=False, mode="Light"):
         if small else
         "Proof levels by type of work, required before moving, and branch checks."
     )
+    if review_row:
+        more_says = "Review filters, proof levels and checks before a card moves."
     more_card = (
         f'<div style="margin-top: {9 if small else 14}px; border: 1px solid var(--line); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card)">'
-        f'{_fold_row(p, "More options", 3, more_says, pad=13 if small else 16, small=small)}</div>'
+        f'{_fold_row(p, "More options", 5 if review_row else 3, more_says, pad=13 if small else 16, small=small)}</div>'
     )
 
     inner = intro_ + team_card + diff_head + diff_card + more_card
@@ -168,8 +180,7 @@ def WhoChecks(small=False, mode="Light"):
     head_ = pagehead("Settings of Nonlinear", "proof", tabs, right)
     if small:
         head_ = head_.replace("gap: 18px; min-height", "gap: 10px; min-height").replace("padding: 0 11px", "padding: 0 8px")
-    body = sidebar(p, "team", small) + main(head_ + col_)
-    return page("Proof: Who checks an agent’s work", p, body, small, mode=mode)
+    return head_ + col_
 
 
 # ================================================================
@@ -259,19 +270,18 @@ def AccountMoney(small=False, mode="Light"):
 
 def InboxSuggested(small=False, mode="Light"):
     """Inbox with the filter 'Suggested' active: lists what agents suggest across rules, pages and issues,
-    all using the exact same look and three answers (Take it, Change it, Leave it)."""
+    all using the exact same look and three answers (Accept, Edit, Decline)."""
+    import chat_messages as chat
+    from page_suggest import WHY, actions, passage, reply
     p = Page()
 
-    # Left list: three-way filter (What matters | The rest | Suggested 4)
+    # Left list: three-way filter (What matters | The rest | Suggested 3)
     flt = (
         f'<div style="padding: 0 8px 4px">'
-        f'{rad(p, "Which part", "Suggested 4", "What matters", "The rest", "Suggested 4", pad=6 if small else 10).replace("display: inline-flex", "display: grid; grid-template-columns: 1fr 0.85fr 1fr; width: 100%")}'
+        f'{rad(p, "Which part", "Suggested 3", "What matters", "The rest", "Suggested 3", pad=6 if small else 10).replace("display: inline-flex", "display: grid; grid-template-columns: 1fr 0.85fr 1fr; width: 100%")}'
         f'</div>'
     )
-    flt_note = (
-        f'<p style="margin: 0; padding: 2px 12px 4px; {SMALL}; line-height: 1.38; {MUT}">'
-        f'{"Issues, pages and rules. Answering here or there ends it in both." if small else "What your agents suggest at issues, pages and rules. Answering here or there ends it in both places."}</p>'
-    )
+    flt_note = f'<p style="margin: 0; padding: 2px 12px 4px; {SMALL}; {MUT}">Nothing changes until you accept.</p>'
 
     def sug_item(who, kind_tag, title_t, sub_t, when, on=False):
         bg = "background: var(--sel); --ko: var(--sel)" if on else ""
@@ -289,94 +299,34 @@ def InboxSuggested(small=False, mode="Light"):
         )
 
     items_left = "".join([
-        sug_item("Merino", "Rule", "Run claim tests before a pull request", "Claims and status", "6 min", on=True),
-        sug_item("Shetland", "Issue", "Priority: High on NON-53", "Pictures in old issues", "8 min"),
-        sug_item("Shetland", "Page", "Add 30-minute file-change rule", "How claims work", "38 min"),
-        sug_item("Weld", "Issue draft", "Draft for NON-35 (Ask me first)", "Compare both sides", "1 hr"),
+        sug_item("Shetland", "Page", "Shetland · 2 changes" if small else "Shetland suggested 2 changes", "How claims work", "6 min", on=True),
+        sug_item("Merino", "Rule", "Run claim tests before a pull request", "Claims and status", "8 min"),
+        sug_item("Merino", "Page", "Replace “ends” with “expires”", "How claims work", "14 min"),
     ])
-    sec_h = f'<h2 style="margin: 0; padding: 6px 12px 2px; {SMALL}; font-weight: 600; {MUT}">From your agents <span style="font-weight: 400">4</span></h2>'
-    quiet_foot = (
-        "" if small else
-        f'<div style="margin-top: auto; padding: 10px 12px 14px; border-top: 1px solid var(--line); {SMALL}; {MUT}; line-height: 1.42">'
-        f'Each suggestion also stays at its rule, page or issue. Nothing changes until you press Take it.</div>'
-    )
+    sec_h = f'<h2 style="margin: 0; padding: 6px 12px 2px; {SMALL}; font-weight: 600; {MUT}">From your agents <span style="font-weight: 400">3</span></h2>'
     left = (
         f'<section aria-label="Suggested items" style="flex: 0 0 {300 if small else 404}px; box-sizing: border-box; '
         f'padding: {10 if small else 14}px 8px 0; border-right: 1px solid var(--line); overflow: hidden; '
         f'display: flex; flex-direction: column; gap: 6px">'
-        f'{flt}{flt_note}<div>{sec_h}{items_left}</div>{quiet_foot}</section>'
+        f'{flt}{flt_note}<div style="overflow: auto" tabindex="0">{sec_h}{items_left}</div></section>'
     )
 
-    # Right detail pane: focused detail view for the selected suggestion (Merino's rule), matching Inbox's hand
-    open_head = (
-        f'<div style="display: flex; align-items: center; gap: {12 if small else 14}px">'
-        f'{p.av("Merino", 40 if small else 48)}'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.32">'
-        f'<div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">'
-        f'<h2 style="margin: 0; font-size: {19 if small else 22}px; font-weight: 700">Merino suggested a rule</h2>'
-        f'{pill("Rule", "acc", "height: 22px")}</div>'
-        f'<span style="{SMALL}; {MUT}">6 min ago · Stands on <a href="RulePage.dc.html" style="{LINK}; {SMALL}">Rules · Claims and status</a></span></div></div>'
-    )
-    # Focused card uses the same unified suggestion grammar (what, why, and the three answers: Take it, Change it, Leave it)
-    rule_box = (
-        f'<section aria-label="Suggested rule" style="flex: none; max-width: 660px; border: 1.5px solid var(--acc); border-radius: 10px; '
-        f'background: var(--card); --ko: var(--card); overflow: hidden">'
-        f'<div style="padding: {"13px 15px" if small else "16px 18px"}; display: flex; flex-direction: column; gap: 8px">'
-        f'<div style="font-size: {15 if small else 16}px; font-weight: 700; line-height: 1.35">“Always run the claim tests before opening a pull request.”</div>'
-        f'<div style="display: flex; flex-wrap: wrap; gap: 6px 16px; {SMALL}; {MUT}">'
-        f'<span><strong style="color: var(--ink)">For:</strong> Claims and status</span>'
-        f'<span><strong style="color: var(--ink)">How it is kept:</strong> Nonlinear makes sure</span></div>'
-        f'<p style="margin: 2px 0 0; {SMALL}; line-height: 1.48; {MUT}; max-width: 64ch">'
-        f'Merino: “Two pull requests this week broke double-claim locking when a test was skipped.”</p></div>'
-        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: {"10px 15px" if small else "12px 18px"}; '
-        f'border-top: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
-        f'{act("Take it")}{act("Change it")}{act("Leave it")}'
-        f'<span style="margin-left: auto; {SMALL}; {MUT}">{"Opens filled in on Rules." if small else "“Change it” opens it filled in on Rules."}</span>'
-        f'</div></section>'
-    )
-
-    # Calm context block underneath (where it came from and where it lives)
-    def ctx_row(first, k, v):
-        top_b = "" if first else "; border-top: 1px solid var(--line)"
-        return (
-            f'<li style="display: flex; align-items: baseline; gap: 12px; padding: {"8px 13px" if small else "10px 16px"}{top_b}; {SMALL}; line-height: 1.42">'
-            f'<span style="flex: 0 0 {100 if small else 120}px; font-weight: 600; {MUT}">{k}</span>'
-            f'<span style="flex: 1; min-width: 0">{v}</span></li>'
-        )
-    ctx_rows = [
-        ctx_row(True, "Found during", '<a href="Issue.dc.html" style="font-weight: 600; color: var(--acc)">NON-14</a> · Two agents can’t claim the same issue'),
-        ctx_row(False, "Where it stays", 'Also shown at the top of <a href="RulePage.dc.html" style="font-weight: 600; color: var(--acc)">Rules</a> until you answer in either place.'),
-        ctx_row(False, "If you take it", "Nonlinear runs the claim tests automatically before any agent opens a pull request in Claims and status."),
-    ]
-    ctx_sec = (
-        f'<section aria-label="About this suggestion" style="flex: none; max-width: 660px">'
-        f'<h3 style="margin: 0 0 6px; font-size: 14px; font-weight: 700">Where it comes from</h3>'
-        f'{card(ctx_rows, "About this suggestion")}'
-        f'<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: {10 if small else 14}px">'
-        f'<a href="RulePage.dc.html" style="{SEC}; height: 30px; {SMALL}">Open Rules</a>'
-        f'<a href="Issue.dc.html" style="{SEC}; height: 30px; {SMALL}">Open NON-14</a>'
-        f'</div></section>'
-    )
-
-    pad = "16px 20px" if small else "28px 40px"
+    pad = "16px 18px" if small else "28px 40px"
     right = (
-        f'<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: {pad}; '
-        f'overflow: hidden; display: flex; flex-direction: column; gap: {14 if small else 20}px">'
-        f'{open_head}{rule_box}{ctx_sec}</article>'
-    )
-
-    bar_ = top(
-        "Inbox",
-        "What happened. Nothing here blocks an agent.",
-        f'<button style="{SEC}">{p.ic("check", 16)}Mark all as read</button>',
-    )
-    return page(
-        "Inbox: Suggested",
-        p,
-        sidebar(p, "inbox", small) + main(bar_ + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>'),
-        small,
-        mode=mode,
-    )
+        f'<article tabindex="0" aria-label="Page suggestion" style="flex: 1; min-width: 0; padding: {pad}; overflow: auto">'
+        f'<div style="max-width: 660px"><div style="display: flex; align-items: center; gap: 12px">'
+        f'{p.av("Shetland", 36)}<div><strong style="font-size: 18px">Shetland suggested 2 changes to <a href="PageSuggest.dc.html" style="{LINK}">How claims work</a></strong>'
+        f'<div style="{SMALL}; {MUT}; margin-top: 4px">6 min ago · 1 of 2 <button style="{LINK}; margin-left: 8px">Next</button></div></div></div>'
+        f'<section style="margin-top: 16px; border: 1.5px solid var(--acc); border-radius: 10px; overflow: hidden">'
+        f'<div style="padding: 14px 16px; font-size: 15px; line-height: 1.5">{passage()}'
+        f'<p style="margin: 10px 0 0; {SMALL}; {MUT}">{WHY}</p></div>'
+        f'<div style="padding: 10px 14px; background: var(--well); border-top: 1px solid var(--line)">{actions()}</div></section>'
+        f'<p style="margin: 16px 0 10px; line-height: 1.45"><strong>Merino</strong> <span style="{SMALL}; {MUT}">3 min ago</span>'
+        f'<br>That would have helped me yesterday.</p>{reply()}</div></article>')
+    bar = top("Inbox", "", f'<button style="{SEC}">{p.ic("check", 16)}Mark all as read</button>')
+    body = bar + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>'
+    return chat.window(p, "Inbox · Suggested", body, small, mode,
+                       opened=[(p.ic("inbox", 17), "Inbox", True)], side=sidebar(p, "inbox", small))
 
 
 # ================================================================

@@ -75,13 +75,43 @@
     font-size: 13px;
   }
 
+  .prefs-later {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+
+    li {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+    }
+    li + li {
+      border-top: 1px solid var(--line);
+    }
+    strong {
+      margin-right: auto;
+    }
+  }
+
   .prefs-switches {
     display: grid;
     justify-items: start;
     margin-left: -6px;
   }
+  .prefs-notice {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
   .prefs-switches-two {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+    column-gap: 8px;
+
+    .switch-field {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
 
     .switch {
       white-space: normal;

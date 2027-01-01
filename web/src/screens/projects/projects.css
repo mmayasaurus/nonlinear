@@ -1,0 +1,162 @@
+@layer screens {
+  .projects-tools,
+  .projects-hidden {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 18px;
+  }
+  .projects-tools .field {
+    flex: 1 1 170px;
+    max-width: 320px;
+    min-width: 0;
+    margin-right: auto;
+  }
+  .projects-hidden {
+    padding-block: 0 6px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .projects-options .picker {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .projects-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .projects-grid {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline: none;
+  }
+  .projects-list .projects-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 8.5% 80px 88px 122px 52px 8.5% 84px 84px 26px;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 18px 10px;
+    font-size: 13px;
+
+    > *,
+    > [role='gridcell'] > * {
+      min-width: 0;
+    }
+  }
+  .projects-head {
+    min-height: 34px;
+    border-block: 1px solid var(--line);
+    color: var(--mut);
+  }
+  .projects-name,
+  .projects-lead,
+  .projects-done {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+
+    .title {
+      min-width: 0;
+    }
+    > :not(.title, .plan-bar) {
+      flex: none;
+    }
+  }
+  .projects-lead > .title {
+    flex: 1;
+  }
+  .projects-name {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .projects-priority {
+    display: flex;
+  }
+  .projects-team,
+  .projects-start,
+  .projects-end {
+    color: var(--mut);
+  }
+  @container screen (width > 1080px) {
+    .projects-start > span,
+    .projects-end > span {
+      display: none;
+    }
+  }
+  .projects-done {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @container screen (max-width: 1080px) {
+    .projects-head.projects-columns {
+      display: none;
+    }
+    .issue-row.projects-columns {
+      grid-template-columns: minmax(0, 1fr) 108px 148px 110px 26px 26px;
+      grid-template-areas:
+        "name state done start priority menu"
+        "team health lead end priority menu";
+      row-gap: 3px;
+      padding-block: 8px;
+
+      .project-actions { grid-area: menu; }
+    }
+    .projects-name { grid-area: name; }
+    .projects-team { grid-area: team; padding-left: 25px; }
+    .projects-state { grid-area: state; }
+    .projects-health { grid-area: health; }
+    .projects-done { grid-area: done; }
+    .projects-priority { grid-area: priority; }
+    .projects-lead { grid-area: lead; }
+    .projects-start { grid-area: start; }
+    .projects-end { grid-area: end; }
+  }
+
+  @container screen (max-width: 720px) {
+    .issue-row.projects-columns {
+      grid-template-columns: minmax(0, 1fr) 114px 110px 26px 26px;
+      grid-template-areas:
+        "name name name priority menu"
+        "team state done done done"
+        "lead start end end end"
+        "health health health health health";
+      gap: 4px 8px;
+      padding: 6px 10px 8px 14px;
+    }
+    .projects-team { padding-left: 0; }
+    .projects-health:empty,
+    .projects-start:empty,
+    .projects-end:empty,
+    .projects-lead:empty {
+      display: none;
+    }
+    .projects-tools,
+    .projects-hidden {
+      padding-inline: 12px;
+    }
+  }
+
+  @container screen (max-width: 470px) {
+    .projects-tools .field {
+      flex-basis: 100%;
+      max-width: none;
+    }
+    .issue-row.projects-columns {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 26px 26px;
+      grid-template-areas:
+        "name name priority menu"
+        "team state state state"
+        "done health health health"
+        "lead lead lead lead"
+        "start end end end";
+    }
+    .projects-list .screen-quiet {
+      padding: 32px 14px;
+    }
+  }
+}

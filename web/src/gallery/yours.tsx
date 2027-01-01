@@ -337,6 +337,10 @@ function WithFavorites() {
             setClosed((was) => new Set(isClosed ? [...was, id] : [...was].filter((one) => one !== id)))
           }}
           onOpen={(href) => { send('open', href); setHere(href) }}
+          onRename={(id, name) => {
+            send('rename', id, name)
+            setNow((all) => ({ ...all, folders: all.folders.map((one) => one.id === id ? { ...one, name } : one) }))
+          }}
           onMove={(move) => {
             send('move', move)
             setNow((all) => afterMove(all.favorites, all.folders, move))

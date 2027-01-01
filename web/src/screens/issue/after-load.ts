@@ -75,9 +75,14 @@ export function noteWords(issue: string, place: Place, words: string | null, had
   }
 }
 
+/** Descriptions and edits to existing comments keep their indentation and line breaks. */
+function sameWords({ place, words }: Pick<Noted, 'place' | 'words'>, text: string | null | undefined) {
+  return place === 'description' || place.startsWith('comment ') ? text === words : text?.trim() === words.trim()
+}
+
 /** Whether an issue has words that were sent from a place of its page. */
 export function hasWords(issue: Pick<IssueView, 'title' | 'description' | 'done_means' | 'comments' | 'asks'>, { place, words, at, had = [] }: Omit<Noted, 'issue'>): boolean {
-  const isIt = (text: string | null | undefined) => text?.trim() === words.trim()
+  const isIt = (text: string | null | undefined) => sameWords({ place, words }, text)
   if (place === 'title' || place === 'description') return isIt(issue[place])
   // Somebody may write the same words twice on purpose, so an older one doesn't count.
   if (place === 'comment' || checkOfDraft(place)) return issue.comments.some((one) => one.author === 'owner' && one.at >= at - 1_000 && isIt(one.body) && !had.includes(one.id))
@@ -125,7 +130,7 @@ function takeOut(store: Store, issue: string) {
       const isSaved = hasWords(view, one)
       if (isSaved) {
         const draft = store.drafts(now).drafts[one.place]
-        if (draft?.text.trim() === one.words.trim()) store.write(now, one.place, null)
+        if (sameWords(one, draft?.text)) store.write(now, one.place, null)
         // Somebody has gone on writing. Only for something new is that a thing of its own.
         else if (one.place === 'comment' || newLineOf(one.place) !== null) store.write(now, one.place, restAfter(draft, one.words)?.text ?? null)
       }

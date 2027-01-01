@@ -4,6 +4,7 @@ import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
@@ -11,6 +12,7 @@ import { isWholeList, useVirtualLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Reached } from '../../parts/menu.tsx'
+import { Tick } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { ChatList } from '../../wire/ChatList.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
@@ -53,11 +55,12 @@ export function FindChat(props: FindChatProps) {
 
 function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, hasTabs = false, trash, onClose }: FindChatProps) {
   const [typed, setTyped] = useState('')
+  const [asTab, setAsTab] = useState(false)
   const { chats, in_trash: inTrash } = found.list
   const words = typed.trim()
   /** What stands here isn't what was found for these words. */
-  const isOld = found.words.trim() !== words
-  const no = isOld && noSearch?.words.trim() === words ? noSearch.says : undefined
+  const no = noSearch?.words.trim() === words ? noSearch.says : undefined
+  const isOld = found.words.trim() !== words || no !== undefined
   const isSearching = isOld && no === undefined
   // What was found last time was for other words.
   const begin = useEffectEvent(() => { onSearch('') })
@@ -80,14 +83,15 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
         if (key !== undefined) setWent(key)
       }}
       onKeyDownCapture={(event) => {
+        if (isComposing(event)) return
         lines.onKeyDownCapture(event)
         // The keys can also be in the list itself.
-        const isAtLines = event.target instanceof HTMLInputElement || isWholeList(event.target) || (event.target instanceof Element && event.target.closest('[role=option]') !== null)
+        const isAtLines = event.target instanceof HTMLInputElement ? event.target.type === 'search' : isWholeList(event.target) || (event.target instanceof Element && event.target.closest('[role=option]') !== null)
         if (event.key !== 'Enter' || event.isDefaultPrevented() || !isAtLines) return
         event.preventDefault()
         event.stopPropagation()
         const key = went !== null && has(went) ? went : String(chats[0]?.id ?? '')
-        isOpened(key, event.shiftKey && hasTabs)
+        isOpened(key, hasTabs && (event.shiftKey || asTab))
       }}
     >
       <Autocomplete
@@ -120,9 +124,12 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
             aria-label={words === '' ? 'All chats' : `Chats with “${words}”`}
             className="pop-lines find-lines"
             autoFocus="first"
-            onAction={(key) => { isOpened(String(key), false) }}
+            onAction={(key) => { isOpened(String(key), hasTabs && asTab) }}
           >
-            {chats.map((chat) => <Line key={chat.id} chat={chat} runs={more[modelOf(chat, models)?.id ?? -1]?.runs} words={found.words.trim()} isOpen={open.has(chat.id)} />)}
+            {chats.map((chat) => {
+              const model = modelOf(chat, models)
+              return <Line key={chat.id} chat={chat} model={model?.name ?? chat.model} runs={more[model?.id ?? -1]?.runs} words={found.words.trim()} isOpen={open.has(chat.id)} />
+            })}
           </ListBox>
           </Reached>
         ) : (
@@ -139,7 +146,7 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
           )}
         </span>
         <Keys press={['⏎']} /> opens it
-        {hasTabs && <><Keys press={['⇧', '⏎']} /> as a tab</>}
+        {hasTabs && <><Keys press={['⇧', '⏎']} /><Tick label="Open in a tab" isSelected={asTab} onChange={setAsTab} /></>}
       </div>
     </div>
   )
@@ -147,9 +154,9 @@ function Inside({ onSearch, found, noSearch, models, more = {}, open, onOpen, ha
 
 const states = { writes: 'Writing', starts: 'Starting' } as const
 
-function Line({ chat, runs, words, isOpen }: { chat: ChatRow; runs: RunsAt | undefined; words: string; isOpen: boolean }) {
-  const { id, place, model, used_at: at, state, found } = chat
-  const doing = chat.work?.asking ? 'Asks you something' : typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
+function Line({ chat, model, runs, words, isOpen }: { chat: ChatRow; model: string; runs: RunsAt | undefined; words: string; isOpen: boolean }) {
+  const { id, place, used_at: at, state, found } = chat
+  const doing = chat.work?.asking || chat.has_open_ask ? 'Asks you something' : typeof state === 'object' ? 'Waits for something' : state === 'quiet' ? undefined : states[state]
   const says = [isOpen && 'Open', doing].filter(Boolean).join(', ')
   return (
     <ListBoxItem id={String(id)} textValue={chatName(chat)} className="chat-find-line">

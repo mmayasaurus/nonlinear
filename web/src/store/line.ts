@@ -827,9 +827,18 @@ export class Line {
       const written = mine && !typed ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
       const lines = written.map(({ text }) => text).join('\n')
       if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
-      // The question was about one field of one thing. What else the call changes was never
-      // in question, so it goes on without this one.
-      const rest = mine && withoutChange(one.op, mine.what, field)
+      // Marking a duplicate and closing it was one choice. Keeping the other status cancels
+      // both. In a mixed edit the other fields and links still go on without this field.
+      const edit = typeof one.op === 'object' && 'edit_issue' in one.op ? one.op.edit_issue : undefined
+      const closing = field === 'status' && edit?.changes.length === 1 && edit.duplicate?.length === 1 &&
+        !changesLinks({ edit_issue: { ...edit, duplicate: [] } })
+      let rest = mine && !closing && withoutChange(one.op, mine.what, field)
+      // These settings belonged to the orchestrator the owner just passed over.
+      if (mine && field === 'orchestrator' && 'project' in mine.what) {
+        for (const other of ['shown_name', 'orchestrator_face', 'orchestrator_model', 'orchestrator_tuning'] as const) {
+          if (rest) rest = withoutChange(rest, mine.what, other)
+        }
+      }
       if (rest) this.#again(one, rest)
       else this.#drop(one)
       return

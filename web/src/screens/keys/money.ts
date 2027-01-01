@@ -1,7 +1,10 @@
+import { listed } from '../../parts/listed.ts'
+import { readNumber } from '../../parts/number.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { Company } from '../../wire/Company.ts'
 import type { KeyCost } from '../../wire/KeyCost.ts'
 import type { KeyLimit } from '../../wire/KeyLimit.ts'
+import type { KeyModelFee } from '../../wire/KeyModelFee.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { KeyState } from '../../wire/KeyState.ts'
 import type { ModelPrice } from '../../wire/ModelPrice.ts'
@@ -37,24 +40,25 @@ export function formatLimit(limit: KeyLimit): string {
   return `$${dollars.toLocaleString('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`
 }
 
+/** Read commas as the other number fields do. Never round a price or a limit to fit. */
+function dollarUnits(raw: string, perDollar: number): number | null {
+  const text = raw.trim().replace(/^\$/, '').trim()
+  if (/^[+-]|\.$/.test(text)) return null
+  const amount = readNumber(text)
+  if ('wrong' in amount) return null
+  const units = Math.round(amount.value * perDollar)
+  return Number.isSafeInteger(units) && units / perDollar === amount.value ? units : null
+}
+
 /** Parses a typed dollar amount ("20", "$2.50", "1,000") into positive whole cents, or null if invalid. */
 export function parseDollarCents(raw: string): number | null {
-  const cleaned = raw.trim().replace(/^\$/, '').replaceAll(',', '').trim()
-  if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(cleaned)) return null
-  const [whole = '0', frac = ''] = cleaned.split('.')
-  const cents = Number(whole) * 100 + Number(frac.padEnd(2, '0'))
-  if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_CENTS) return null
-  return cents
+  const cents = dollarUnits(raw, 100)
+  return cents !== null && cents > 0 && cents <= MAX_CENTS ? cents : null
 }
 
 /** Parses a typed dollar-per-million-token price ("0.50", "$2", "0") into millionths of a dollar, or null if invalid. */
 export function parsePricePerMillion(raw: string): number | null {
-  const cleaned = raw.trim().replace(/^\$/, '').replaceAll(',', '').trim()
-  if (!/^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$/.test(cleaned)) return null
-  const dollars = Number(cleaned)
-  if (!Number.isFinite(dollars) || dollars < 0) return null
-  const micros = Math.round(dollars * MICROS_PER_DOLLAR)
-  return Number.isSafeInteger(micros) ? micros : null
+  return dollarUnits(raw, MICROS_PER_DOLLAR)
 }
 
 /** Formats a dollar-per-million-token price (millionths of a dollar) for editing in a field. */
@@ -70,16 +74,16 @@ export function isKnownPrice(price: ModelPrice | null): price is ModelPrice {
 }
 
 /** True only when both input and output prices are explicitly reported as zero. Never true for missing prices. */
-export function isFreePrice(price: ModelPrice | null): boolean {
-  return isKnownPrice(price) && price.input === 0 && price.output === 0
+export function isFreePrice(price: ModelPrice | null, fees: readonly KeyModelFee[] = []): boolean {
+  return fees.length === 0 && isKnownPrice(price) && price.input === 0 && price.output === 0
 }
 
 function formatRate(microsPerMillion: number): string {
   const dollars = microsPerMillion / MICROS_PER_DOLLAR
   if (dollars === 0) return '$0'
-  if (dollars < 0.01) return `$${dollars.toFixed(4).replace(/0+$/, '')}`
+  if (dollars < 0.01) return `$${priceInputValue(microsPerMillion)}`
   if (Number.isInteger(dollars)) return `$${dollars.toLocaleString('en-US')}`
-  const fixed = dollars.toFixed(4).replace(/0+$/, '')
+  const fixed = priceInputValue(microsPerMillion)
   const [whole = '0', frac = ''] = fixed.split('.')
   return `$${Number(whole).toLocaleString('en-US')}.${frac.padEnd(2, '0')}`
 }
@@ -94,35 +98,26 @@ function centsInWords(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`
 }
 
+const feeUnits = { request: 'request', image: 'picture', web_search: 'web search', internal_reasoning: 'reasoning token' }
+
 /** Plain-language summary of a model price (page estimate + exact rate per million tokens). */
-export function formatModelPrice(price: ModelPrice | null, isFrom = false): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
-  if (!isKnownPrice(price)) {
-    return { main: 'Price not reported', isFree: false, isUnknown: true }
-  }
-  if (price.input === 0 && price.output === 0) {
-    return {
-      main: isFrom ? 'From free (varies by host)' : 'Free',
-      isFree: true,
-      isUnknown: false,
-    }
-  }
+export function formatModelPrice(price: ModelPrice | null, isFrom = false, variable = false, fees: readonly KeyModelFee[] = []): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
+  const each = fees.length ? listed(fees.map((fee) => feeUnits[fee])) : ''
+  const extra = each && `Also costs something for each ${each}.`
+  const suffix = extra ? `. ${extra}` : ''
+  if (variable) return { main: 'Depends on the model it picks' + suffix, isFree: false, isUnknown: true }
+  if (!isKnownPrice(price)) return { main: 'Price not reported' + suffix, isFree: false, isUnknown: true }
+  if (isFreePrice(price)) return { main: each ? `Costs something for each ${each}, nothing for the text` : 'Free', isFree: !each, isUnknown: false }
   const read100Cents = (price.input * 100 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const write10Cents = (price.output * 10 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const lead = isFrom ? 'From about' : 'About'
-  const exactLead = isFrom ? 'From ' : ''
+  const exactLead = isFrom ? 'from ' : ''
   return {
-    main: `${lead} ${centsInWords(read100Cents)} to read 100 pages, ${centsInWords(write10Cents)} to write 10`,
-    exact: `${exactLead}${formatRate(price.input)} in / ${formatRate(price.output)} out per 1M tokens`,
+    main: `${lead} ${centsInWords(read100Cents)} to read 100 pages, ${centsInWords(write10Cents)} to write 10${suffix || '.'}`,
+    exact: `${exactLead}${formatRate(price.input)} in · ${formatRate(price.output)} out${extra ? ' · ' + extra : ''}`,
     isFree: false,
     isUnknown: false,
   }
-}
-
-/** Compact single-line price for model pickers and summaries. */
-export function formatCompactPrice(price: ModelPrice | null, isFrom = false): string {
-  if (!isKnownPrice(price)) return 'Price not reported'
-  if (price.input === 0 && price.output === 0) return isFrom ? 'From free' : 'Free'
-  return `${isFrom ? 'From ' : ''}${formatRate(price.input)} / ${formatRate(price.output)} per 1M`
 }
 
 /** Formats a context window size in tokens into readable words ("128K tokens"). */

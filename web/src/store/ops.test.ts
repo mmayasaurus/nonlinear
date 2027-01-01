@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Op } from '../wire/Op.ts'
-import { moreOf, putOnto, rebase, thingsOf, writtenIn } from './ops.ts'
+import { choiceOf, moreOf, putOnto, rebase, thingsOf, writtenIn } from './ops.ts'
 
 const from = { '*': 'agent', bug: 'agent', chore: 'checks' }
 
@@ -43,6 +43,15 @@ test('moving, answering, settling and trashing the same note wait for each other
   }
   expect(moreOf({ add_note: { pin: { lines: at }, body: 'Look here', for_who: null, picture: null } })).toBe('notes')
   expect(thingsOf({ owner: { settle_note: { note: 5, settled: true } } })).not.toEqual(trash)
+})
+
+test('a grouping choice refreshes preferences and never makes drafts of the fingerprints', () => {
+  const answer = (other: string, same: boolean): Op => ({ window: { same_tool: { pair: { one: 'a', other, same: null }, same } } })
+  const op = answer('b', true)
+  expect(writtenIn(op)).toEqual([])
+  expect(moreOf(op)).toBe('prefs')
+  expect(choiceOf(op)).toBe(choiceOf(answer('b', false)))
+  expect(choiceOf(op)).not.toBe(choiceOf(answer('c', true)))
 })
 
 test('an issue ID prefix counts as written only if it isn’t the one made from the name', () => {

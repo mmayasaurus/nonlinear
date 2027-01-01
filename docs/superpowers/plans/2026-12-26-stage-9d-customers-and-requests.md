@@ -289,6 +289,8 @@ Waits for 9a's forms and stage 3's Task 8.
 
 ### Task 7: Web: requests and customers
 
+Use the saved-view bell from 9h/13. Press "Following" to stop. Notify on a new request, a completed request or a change of owner. Merge follows once when two customers merge. Removing a customer ends the follow with a final Inbox line. Test `following_survives_a_merge_once_and_ends_with_a_notice`.
+
 **Files:** Create: `web/src/screens/{requests,customers}/`. Modify: `screens/issue/`, `screens/projects/`, `keys.ts`, 9a's Triage. Test: `web/tests/requests.spec.ts`
 
 - [ ] **Step 1: Write the failing tests:** Requests is in the sidebar once there is one, and `G` then `Q` opens it; one is written down by hand from there, wherever requests are shown, and with `⌃R` anywhere; new ones first; with one key each: new issue from it (empty title, the request beside it), belongs to… (search, with likely ones on top), no, trash; many at once; who it is: "Maybe …?" and one press; a request on its issue and on its project, with "matters" as a mark and a word; a customer's page with all they asked for and what became of it; a name that is there already is said while it is typed; merge two, with which one stays and each value that will stay shown before the press; views, filters and an order: asked by more than two, by whom, what matters, the most asked for first; follow a customer; save all of a customer, an issue or a project as a table file (CSV; a field that begins with `=`, `+`, `-` or `@` is written so that no table program runs it); before details of a person are saved: "This can't be undone later"; "Forget this person" shows each thing that goes, and until when backups have it; HTML, links and pictures in a request are text; keyboard alone, VoiceOver, Lexend.

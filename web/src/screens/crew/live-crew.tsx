@@ -1,13 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
-import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
+import { Button } from '../../parts/button.tsx'
 import { taskCounts } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
-import { changesOf } from '../../store/ops.ts'
+import { changesOf, roomKey } from '../../store/ops.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
@@ -15,9 +18,11 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { Had } from '../../wire/Had.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { Op } from '../../wire/Op.ts'
-import { useKept } from '../shell/around.ts'
+import { rulesPageOf } from '../house-rules/live.tsx'
+import { roomHref, useRoomSidebar } from '../rooms/live.tsx'
+import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useNonLink } from '../preferences/non-link.ts'
-import { useChoice } from '../shell/router.tsx'
+import { useChoice, useGo, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { isWritingAbout } from './agent-draft.ts'
 import { AgentForm, type ChangedMeanwhile } from './agent-form.tsx'
@@ -29,8 +34,9 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { ContextDefaults, CrewContext } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
-import { useFoldersCard } from './live-folders.tsx'
+import { byAsks, useFoldersCard } from './live-folders.tsx'
 import { LivePause, LivePaused, LiveTakeBack } from './live-pause.tsx'
+import { Profile } from './profile.tsx'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -73,7 +79,7 @@ export function useMembers() {
   return { members, answer, problem }
 }
 
-/** A portrait on a row or card opens the same strip as the crew list. Keep the number so that
+/** A portrait on a row or card opens a work strip. Keep the number so that
     it follows a rename and never opens for somebody else with the old name. */
 export function useWorkBeside() {
   const { members } = useMembers()
@@ -131,7 +137,10 @@ export function LiveCrew() {
   const closeChange = ({ id, before }: { id: number; before?: SignOn }) => {
     setOpen((now) => (now === open ? (crew.some((one) => one.id === id) && before) || null : now))
   }
-  useClosesWithItsData(open?.what === 'retire' || open?.what === 'context', close)
+  // While the replacement data loads, the forms below disappear but this page stays.
+  useClosesWithItsData(open !== null, close)
+  // A newly added agent can be missing from the list for a moment. A retired one can't sign on.
+  if (open?.what === 'sign-on' && retired.some(({ id }) => id === open.crew.id)) setOpen(null)
   const editing = open?.what === 'context' ? crew.find((one) => one.id === open.crew.id) : undefined
   useLayoutEffect(() => {
     if (open?.what !== 'context' || editing) return
@@ -160,7 +169,14 @@ export function LiveCrew() {
     <>
       {open?.what === 'pause' && <LivePause returnTo={open.returnTo} start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
       {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
-      <CrewPage
+      {member ? (
+        <Profile key={member.crew.id} crew={member.crew}
+          onPause={() => { setOpen({ what: 'pause', crew: member.crew, returnTo: undefined }) }}
+          onSignOn={() => { setOpen({ what: 'sign-on', crew: member.crew }) }}
+        >
+          <Beside member={member} running={running.get(member.crew.id)} profile />
+        </Profile>
+      ) : <CrewPage
         paused={<LivePaused accounts={accounts ?? []} />}
         onPause={(crew) => { setOpen({ what: 'pause', crew, returnTo: crew && lineOrNext(crew.id) }) }}
         onTakeBack={(crew) => { setOpen({ what: 'undo', crew, returnTo: lineOrNext(crew.id) }) }}
@@ -177,6 +193,7 @@ export function LiveCrew() {
           })
         }}
         running={running}
+        tasks={(agent) => <CrewTasks crew={agent} />}
         total={total}
         countsProblem={countsProblem}
         retired={retired}
@@ -188,15 +205,13 @@ export function LiveCrew() {
         off={off}
         writing={writing}
         drop={drop}
-        chosen={member?.crew.id ?? null}
-        beside={member && <Beside member={member} running={running.get(member.crew.id)} onClose={() => { choose('') }} />}
         onAdd={() => { setOpen({ what: 'add' }) }}
         onChange={({ id }) => { setOpen({ what: 'change', id }) }}
         onShowSignOn={(one) => { setOpen({ what: 'sign-on', crew: one }) }}
         onRetire={(one) => { setOpen({ what: 'retire', crew: one, returnTo: lineOrNext(one.id) }) }}
         onBringBack={({ id }) => { bringBack(id) }}
         bringingBack={bringingBack}
-      />
+      />}
       {open?.what === 'context' && editing && (
         <Dialog isOpen title={`Memory and rules for ${editing.name}`} close="Close" onClose={close} returnTo={open.returnTo}>
           <ContextDefaults agent={editing.id} />
@@ -233,9 +248,27 @@ export function LiveCrew() {
   )
 }
 
+// Crew needs only the counts. The room asks for the list when somebody opens it.
+function CrewTasks({ crew }: { crew: CrewView }) {
+  const room = { one: crew.id }
+  const built = useIsBuilt()
+  const go = useGo()
+  const sidebar = useRoomSidebar(room, true, true)
+  const box = useGoesAway<HTMLDivElement>(() => agentLine(crew.id))
+  if (!built('/rooms')) return null
+  return (
+    <div ref={box} className="crew-tasks">
+      <Button size="small" label={`View background tasks for ${crew.name}`} onPress={() => {
+        sidebar.open({ kind: 'tasks', selected: undefined })
+        go.to(roomHref(room))
+      }}>View background tasks</Button>
+    </div>
+  )
+}
+
 /** The work of one agent, all of it: the list has only what each of them does now. Who that is,
     and when they were last heard from, is as the list has it, so the two never disagree. */
-export function Beside({ member, onClose, extra, running }: { member: CrewMember; running?: string | undefined; onClose?: (() => void) | undefined; extra?: ReactNode }) {
+export function Beside({ member, onClose, extra, running, profile = false }: { profile?: boolean; member: CrewMember; running?: string | undefined; onClose?: (() => void) | undefined; extra?: ReactNode }) {
   const { teams } = useBasics()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: member.crew.id } } }, byWork)
   // An answer from before stays while the next one is on its way, also if that one fails.
@@ -245,7 +278,21 @@ export function Beside({ member, onClose, extra, running }: { member: CrewMember
     ? { ...answer, crew: { ...member.crew, on_shift: answer.crew.on_shift } }
     : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
-  return <WorkStrip member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={useCrewLinks()} statusName={({ status }) => names.get(status)} onClose={onClose} extra={extra} place="crew-work" />
+  const isBuilt = useIsBuilt()
+  const { answer: asks } = useAnswer(shown.work.waiting_on_you > 0 ? 'ask_list' : undefined, byAsks)
+  const [room] = useWords('room')
+  const direct = { one: shown.crew.id }
+  const links = useCrewLinks(asks)
+  const questions = profile && links.askedBy(shown.crew).map(({ href, question }) =>
+    <TextLink key={href} href={href}><Words>{question}</Words></TextLink>)
+  return (
+    <WorkStrip profile={profile}
+      member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={links}
+      messageHref={isBuilt('/rooms') && room !== roomKey(direct) ? roomHref(direct) : undefined}
+      rulesHref={isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(shown.crew.id)) : undefined}
+      statusName={({ status }) => names.get(status)} onClose={onClose} extra={profile ? <>{questions}{running && <CrewTasks crew={shown.crew} />}</> : extra} place="crew-work"
+    />
+  )
 }
 
 interface FormProps {

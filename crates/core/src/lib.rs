@@ -92,6 +92,8 @@ mod named_in;
 mod next;
 mod notes;
 mod notices;
+mod offers;
+mod orchestrator;
 mod overlaps;
 mod own_fields;
 mod owner_name;
@@ -99,6 +101,7 @@ mod pages;
 pub mod pasted;
 mod pause;
 mod people;
+mod plan_chat;
 mod prefs;
 mod prices;
 mod project_lines;
@@ -126,6 +129,7 @@ mod search;
 mod sent;
 mod shape;
 mod sizes;
+pub mod skill_fits;
 mod snippets;
 mod snooze;
 mod stats;
@@ -143,6 +147,7 @@ mod things;
 mod to_tell;
 mod token_sums;
 mod tokens;
+pub mod tools_same;
 mod trash;
 mod trash_list;
 mod triage;
@@ -232,6 +237,7 @@ pub use nonlinear_wire::{
 };
 // The owner's own models.
 pub use nonlinear_wire::{EngineKind, OwnTokens, OwnUse};
+pub use orchestrator::Orchestrator;
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 // What the screens read beside the rows.

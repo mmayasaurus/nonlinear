@@ -8,10 +8,16 @@ use crate::access::{can_see_team, visible_issue_id};
 use crate::claims::{held_by, may_work_in, quiet_before, status_kind};
 use crate::issues::{Found, add_comment, find_issue};
 use crate::store::newest_event;
-use crate::teams::{Way, first_status, status_numbered, team_id};
+use crate::teams::{Status, Way, first_status, status_numbered, team_id};
 use crate::undo::Event;
 use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
+
+/// An issue with outside text begins here whenever the team uses Triage.
+pub(crate) fn for_outside(conn: &Connection, team: i64) -> Result<Option<Status>, CoreError> {
+    let status = first_status(conn, team, "triage")?;
+    Ok((!status.hidden).then_some(status))
+}
 
 pub(crate) fn arrival(
     tx: &Tx,
@@ -23,8 +29,10 @@ pub(crate) fn arrival(
     if !outside && !agent {
         return Ok((None, None));
     }
-    let status = first_status(tx.conn, team, "triage")?;
-    if status.hidden || (!outside && !rule(tx.conn, team)?.agents_wait) {
+    let Some(status) = for_outside(tx.conn, team)? else {
+        return Ok((None, None));
+    };
+    if !outside && !rule(tx.conn, team)?.agents_wait {
         return Ok((None, None));
     }
     let mut found_at = None;

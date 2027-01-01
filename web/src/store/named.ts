@@ -49,6 +49,9 @@ const fields: Record<Field, string> = {
   agreement: 'text “How to work here”',
   orchestrator: 'orchestrator',
   shown_name: 'name that is shown',
+  orchestrator_face: 'orchestrator’s face',
+  orchestrator_model: 'orchestrator’s model',
+  orchestrator_tuning: 'orchestrator’s model settings',
   state: 'state',
   proof_rules: 'rules for proof',
   who_checks: 'choice of who checks',
@@ -191,6 +194,9 @@ const calls: Record<string, (id: string) => string> = {
   pick_key_model: () => 'Choosing a model for an API key',
   rename_crew: () => 'A new name for a crew member',
   'chat new': () => 'A new chat',
+  'chat lead': () => 'The project’s chat',
+  'chat take_offer': () => 'Accepting a proposal',
+  'chat leave_offer': () => 'Declining a proposal',
   'chat say': () => 'What you said in a chat',
   'chat go_on': () => 'Letting a model go on',
   'chat ask_again': () => 'Asking a model again',
@@ -203,6 +209,7 @@ const calls: Record<string, (id: string) => string> = {
   answer_name_folder: () => 'Your answer about a name in a folder',
   ask_about_folders: () => 'Whether you are asked about new folders',
   count_tokens: () => 'Whether tokens are counted',
+  same_tool: () => 'How your tools are grouped',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */

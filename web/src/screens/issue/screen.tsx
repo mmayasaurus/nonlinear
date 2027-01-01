@@ -4,7 +4,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
-import { restAfter } from '../../parts/drafts.ts'
+import { restAfter, textOf } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
@@ -24,6 +24,8 @@ import type { Op } from '../../wire/Op.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { IssueCanvases } from '../canvas/live.tsx'
 import { roomHref } from '../rooms/live.tsx'
+import { saidKey } from '../rooms/words.ts'
+import { roomExtras } from '../rooms/write.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -34,6 +36,7 @@ import { useHistoryUndo } from '../history/history.tsx'
 import { useTakingBack } from '../history/live.tsx'
 import { useKeptHistory } from '../history/reader.ts'
 import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
+import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useChoice, useGo } from '../shell/router.tsx'
@@ -53,6 +56,7 @@ import { asRow } from './as-row.ts'
 import { crewNowOf } from './holder.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
+import { WebLinks } from './web-links.tsx'
 import { useSendsFrom } from './sent.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 
@@ -252,6 +256,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const data = useWhichData()
   const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
   const pageOf = useIssuePages(id)
+  const linksCall = { links: { id } }
+  const webLinks = useAnswer(linksCall, { issues: [id], parts: ['trash'] })
+  const links = useLast(webLinks.answer, `${name} ${String(data)}`)
   const { page } = useKeptHistory(read, lines, data)
   const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
@@ -294,15 +301,17 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   }
 
   const pending = useRef(new Set<string>())
+  const once = (place: string, start: () => Promise<unknown>) => {
+    if (pending.current.has(place) || isOnItsWay(writing, place)) return
+    pending.current.add(place)
+    const done = () => { pending.current.delete(place) }
+    void start().then(done, done)
+  }
   const reaction = (to: ReactsTo) => `reaction ${String('comment' in to ? to.comment : null)} `
   const react = (to: ReactsTo, mark: string, add: boolean, then: () => void) => {
     const place = reaction(to) + mark
-    if (pending.current.has(place) || isOnItsWay(writing, place)) return
-    pending.current.add(place)
     const comment = 'comment' in to ? to.comment : null
-    const { answer } = send(place, null, { react: { id, emoji: mark, comment, add } }, then)
-    const done = () => { pending.current.delete(place) }
-    void answer.then(done, done)
+    once(place, () => send(place, null, { react: { id, emoji: mark, comment, add } }, then).answer)
   }
   /** The page says itself what was saved. This is for ⌘Z, and lets the draft go. */
   const saved = (then: () => void) => (events: readonly number[] | undefined) => {
@@ -324,7 +333,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     send(checkPlace(checkedSince(issue)), text, { check: { id, had, pass, text } }, then)
   }
   /** It shows on this page, whichever of the two issues it is a change of. */
-  const changeTie = (op: Extract<Op, { edit: unknown } | { relate: unknown } | { unrelate: unknown }> | { owner: Extract<OwnerOp, { not_related: unknown }> }) => {
+  const changeTie = (op: Extract<Op, { edit: unknown } | { edit_issue: unknown } | { relate: unknown } | { unrelate: unknown }> | { owner: Extract<OwnerOp, { not_related: unknown }> }) => {
     undoing.sent(send('ties', null, op, saved(nothing)).answer)
   }
   const parentOf = (child: string, from: string | null, to: string | null) => {
@@ -339,6 +348,19 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const at = { issue: id }
   const to: To = {
     room: roomHref({ issue: id }),
+    ...(isBuilt('/rooms') && {
+      reply: (comment: number) => {
+        const target = saidKey({ comment })
+        const current = store.drafts(id).drafts
+        // A room and its issue share a composer. Never turn a waiting message into a reply.
+        if (current['room reply']?.text !== target) {
+          if (current.comment?.text || Object.keys(roomExtras).some((key) => current[key]?.text)) {
+            toast({ text: 'You have a draft in this room.', note: 'Finish it before you reply.' })
+          } else writing.write('room reply', target)
+        }
+        go.to(roomHref({ issue: id }, { comment }))
+      },
+    }),
     issue: (other) => addressOf('/issue/:issue', { issue: other }),
     file: (file, version) => addressOf('/issue/:issue/file/:file', { issue: id, file }) + (version === null ? '' : `?version=${String(version)}`),
     project: issue.project === null ? null : addressOf('/project/:project/:page?', { project: issue.project }),
@@ -380,6 +402,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     <div className="issue-screen" onClickCapture={openFile}>
       <PagesAround value={pageOf}>
       <IssuePage
+        ask={<Ask project={issue.project} issue={id} />}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
         filePicture={(file) => filePictureUrl(String(file.id))}
@@ -405,6 +428,34 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onOpenFact={setOpenFact}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         canvases={<IssueCanvases issue={id} />}
+        webLinks={<WebLinks answer={links} problem={webLinks.problem} writing={writing}
+          again={() => { askAgain(store, linksCall) }}
+          onAdd={(address, close) => {
+            const url = textOf(writing, 'web link')
+            const title = textOf(writing, 'link title')
+            const link = { id, url: url.trim(), title: title.trim() || address.hostname }
+            once('web link', () => send('web link', url, { window: { add_link: link } }, () => {
+              // The two fields belong together, even if only one changed while saving.
+              const now = store.drafts(id)
+              if (textOf(now, 'web link') !== url || textOf(now, 'link title') !== title) return
+              writing.putAway('web link', url)
+              writing.putAway('link title', title)
+              close()
+            }).answer)
+          }}
+          onRemove={(link) => {
+            const place = placeOf('link', link)
+            if (saving[place]?.state === 'refused') {
+              onAgain(place)
+              return
+            }
+            once(place, () => {
+              const { answer } = send(place, null, { owner: { trash: [{ kind: 'link', id: String(link) }] } }, saved(nothing))
+              undoing.sent(answer)
+              return answer
+            })
+          }}
+        />}
         history={past}
         onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}
@@ -491,7 +542,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onSearch={setTyped}
         onTie={(kind, other) => {
           if (kind === 'parent') parentOf(id, issue.parent, other)
+          else if (kind === 'child') parentOf(other, null, id)
           else changeTie(tie(id, kind, other, 'relate'))
+        }}
+        onDuplicate={(other, status) => {
+          const linked = issue.links.some((link) => link.issue === other && link.kind === 'duplicate_of')
+          changeTie({ edit_issue: { id, changes: [status], duplicate: linked ? [] : [other], blocked_by: [], not_blocked_by: [] } })
         }}
         onUntie={({ kind, issue: other }: Link) => {
           if (kind === 'parent') parentOf(id, other, null)
@@ -508,6 +564,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         })}
         onCopyMarkdown={() => {
           copyLater(id, store.call({ window: { as_text: { id } } }))
+        }}
+        onCopyBrief={() => {
+          copyLater(`${id} brief`, store.call({ brief: { id, part: null } }))
         }}
         onCopyBranch={() => {
           copyLater('Branch name', Promise.resolve(issue.branch_name))

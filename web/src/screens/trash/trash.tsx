@@ -4,12 +4,15 @@ import type { IconName } from '../../icons/icons.ts'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { useClock, When, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { useChosen } from '../../parts/chosen.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
+import { matches, normalize } from '../../parts/find-words.ts'
 import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -19,6 +22,7 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import type { TrashKind } from '../../wire/TrashKind.ts'
 import { useRestsForNewWords } from '../crew/rests.ts'
 import { whoDid } from '../history/past.ts'
+import { Quiet } from '../panes/panes.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
@@ -46,7 +50,7 @@ export interface NotBack {
 
 export interface TrashProps {
   trash: InTrash
-  onPutBack: (item: TrashItem) => void
+  onPutBack: (items: TrashItem[]) => void
   /** Those that are being put back now: a second one can be pressed while the first one goes. */
   puttingBack: readonly ShownInTrash[]
   /** Opens `TrashEmpty`. Nothing is removed before that has its answer. */
@@ -58,11 +62,34 @@ export interface TrashProps {
   off?: string | undefined
 }
 
+const kinds: Record<TrashKind, string> = {
+  canvas: 'Canvas', note: 'Note', issue: 'Issue', comment: 'Comment', file: 'File', link: 'Link',
+  project: 'Project', label: 'Label', template: 'Issue template', automation: 'Automation',
+  initiative: 'Initiative', house_rule: 'Rule for agents', milestone: 'Milestone', fact: 'Shared brain',
+  crew: 'Agent', team: 'Team', view: 'Saved view', own_field: 'Custom field', chat: 'Chat',
+  message: 'Room message', page: 'Page', docs_folder: 'Folder in Docs', look: 'Saved look',
+  // eslint-disable-next-line no-restricted-syntax -- a kind of item in Trash
+  font: 'Font',
+}
+
 /** The trash. Nothing in it is gone. */
 export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], problem, off }: TrashProps) {
   const { items } = trash
   const busy = new Set(puttingBack.map(keyOf))
   const still = stillThere(trash)
+  const [search, setSearch] = useState('')
+  const [kind, setKind] = useState<TrashKind | 'all'>('all')
+  const words = normalize(search)
+  const terms = words.split(' ')
+  const visible = items.filter((item) => (kind === 'all' || item.kind === kind) &&
+    (!words || matches(`${calledInTrash(item)} ${heldInWords(item)} ${whoDid(item.by)}`, terms)))
+  const choices = new Set(items.map((item) => item.kind))
+  if (kind !== 'all') choices.add(kind)
+  const { chosen, choose } = useChosen({
+    shown: [{ id: 'trash', keys: visible.map(keyOf) }],
+    isOwn: (key) => busy.has(key) || items.some((item) => keyOf(item) === key),
+  })
+  const selected = visible.filter((item) => chosen.has(keyOf(item)))
   // When a line goes, the next one has the focus, and never a button in it.
   const list = useNextLine()
   return (
@@ -78,6 +105,22 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
           </Goes>
         )}
       </header>
+      {items.length > 0 && (
+        <Goes className="thrown-head">
+          <Field label="Search Trash" hideLabel placeholder="Search Trash" icon="search" width={220} value={search} onChange={setSearch} />
+          <Picker<TrashKind | 'all'> label="Filter by kind" none="All kinds" caret
+            choices={[{ id: 'all', name: 'All kinds' }, ...[...choices].map((id) => ({ id, name: kinds[id] }))]}
+            value={kind} onChange={setKind} />
+          {selected.length > 0 && (
+            <Goes>
+              <Button icon="undo" off={off} isPending={selected.some((item) => busy.has(keyOf(item)))}
+                onPress={() => { onPutBack(selected) }}>
+                Restore {counted(selected.length, 'item')}
+              </Button>
+            </Goes>
+          )}
+        </Goes>
+      )}
       {still.length > 0 && (
         <div className="thrown-unfinished" role="status">
           <StatusMark kind="progress" silent />
@@ -108,14 +151,24 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
         </div>
       ))}
       {items.length === 0 ? (
-        <Empty icon="trash" title="Trash is empty">
-          You can restore items you’ve moved to Trash.
-        </Empty>
+        <Quiet>
+          <Empty icon="trash" title="Trash is empty">
+            You can restore items you’ve moved to Trash.
+          </Empty>
+        </Quiet>
       ) : (
         <Scroller label="Items in Trash" className="thrown-scroll" place="trash">
           <ul ref={list} data-plain-list>
-            {items.map((item) => (
+            {visible.map((item) => (
               <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
+                <Tick label={`Select ${calledInTrash(item)}`} hideLabel isSelected={chosen.has(keyOf(item))}
+                  onChange={(on) => {
+                    const next = new Set(chosen)
+                    if (on) next.add(keyOf(item))
+                    else next.delete(keyOf(item))
+                    choose(next)
+                  }}
+                />
                 <Mark kind={item.kind} />
                 <div>
                   <strong>
@@ -135,7 +188,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
                   label={`Restore ${calledInTrash(item)}`}
                   isPending={busy.has(keyOf(item))}
                   onPress={() => {
-                    onPutBack(item)
+                    onPutBack([item])
                   }}
                   off={off}
                 >
@@ -144,6 +197,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
               </li>
             ))}
           </ul>
+          {visible.length === 0 && <Quiet><p role="status">No matches. Try another search or kind.</p></Quiet>}
         </Scroller>
       )}
     </div>
@@ -158,9 +212,11 @@ export function TrashNotHere({ problem }: { problem: string | undefined }) {
         <h1>Trash</h1>
       </header>
       {problem !== undefined && (
-        <Empty icon="trash" title="Can’t show Trash">
-          <Words>{problem}</Words>
-        </Empty>
+        <Quiet>
+          <Empty icon="trash" title="Can’t show Trash">
+            <Words>{problem}</Words>
+          </Empty>
+        </Quiet>
       )}
     </div>
   )
@@ -169,9 +225,9 @@ export function TrashNotHere({ problem }: { problem: string | undefined }) {
 /** Around a button that goes away with what it is about. The page has the focus then. */
 function Goes({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <span ref={useGoesAway<HTMLSpanElement>()} className={className}>
+    <div ref={useGoesAway<HTMLDivElement>()} className={className}>
       {children}
-    </span>
+    </div>
   )
 }
 
@@ -242,7 +298,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
   const chosen = items.filter((item) => ticked.has(keyOf(item)))
   const drafts = draftsFor(chosen, asked)
-  const { begins, isStill } = useRestsForNewWords(drafts?.shown ?? '')
+  // A new line can turn “Deselect all” into “Select all” while the key is down.
+  // A restore in another window can also change what would be removed.
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([items.map(keyOf), drafts?.shown, until, copies, trash.backup_folder_unreadable]))
   // Only of what goes: a file that stays in the trash is no reason to speak of files.
   const hasFiles = chosen.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
   const isAll = items.length > 0 && chosen.length === items.length
@@ -339,7 +397,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
         <span>Select the items to remove. The rest stay in Trash.</span>
         <Button
           look="text"
+          onPressStart={begins}
           onPress={() => {
+            if (!isStill()) return
             setTicked(new Set(isAll ? [] : items.map(keyOf)))
             onChange?.()
           }}
@@ -372,7 +432,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
                   <Title>{calledInTrash(item)}</Title>
                 </span>
                 <small>
-                  <Words>{heldInWords(item)}</Words>
+                  <Words>{ticked.has(key) ? heldInWords(item) : 'Stays in Trash'}</Words>
                 </small>
               </li>
             )

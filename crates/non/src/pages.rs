@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use nonlinear_wire::{
     Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageVersion, PageView, Show, WritePage,
-    Wrote, by_an_agent, for_a_shell, issues_blocks, name_key, quoted, quoted_by, quoted_from,
+    Wrote, by_an_agent, issues_blocks, name_key, quoted, quoted_by, quoted_from,
 };
 
 use crate::args::{Command, PageCommand, PageText};
@@ -23,7 +23,7 @@ fn is_picture(name: &str) -> bool {
 const CHANGED: &str = "\nThis list changed. Read the page again to see the latest version.\n";
 
 /// The issues that a block lists now, below it.
-fn rows_of(block: &IssuesBlock) -> String {
+fn rows_of(block: &IssuesBlock, non: &str) -> String {
     let mut lines: Vec<String> = block
         .rows
         .iter()
@@ -40,7 +40,7 @@ fn rows_of(block: &IssuesBlock) -> String {
     match (lines.is_empty(), block.more) {
         (true, _) => lines.push("No open issues match now.".into()),
         (_, 0) => {}
-        (_, more) => lines.push(format!("{more} more fit. Use non list to see them.")),
+        (_, more) => lines.push(format!("{more} more. See open issues with {non} list.")),
     }
     for line in &block.unknown {
         lines.push(format!("This line isn’t understood: {line}"));
@@ -84,13 +84,16 @@ impl Ready {
         )?;
         let key = name_key(title);
         let mut matching = lines.iter().filter(|p| name_key(&p.name) == key);
-        let page = matching
-            .next()
-            .ok_or_else(|| Failed::new("Page not found. Run non pages and use the page number."))?;
+        let non = &self.show.non;
+        let page = matching.next().ok_or_else(|| {
+            Failed::new(format!(
+                "Page not found. Run {non} pages and use the page number."
+            ))
+        })?;
         if matching.next().is_some() {
-            return Err(Failed::new(
-                "Several pages have that title. Run non pages and use the page number.",
-            ));
+            return Err(Failed::new(format!(
+                "Several pages have that title. Run {non} pages and use the page number."
+            )));
         }
         Ok(page.id)
     }
@@ -197,7 +200,7 @@ impl Ready {
                     // From below, so that the places above stay right. Somebody can have written
                     // on the page since it was read for its lists.
                     for (text, end) in issues_blocks(&p.text).into_iter().rev().filter(|_| *live) {
-                        let rows = lists.get(&text).map(rows_of);
+                        let rows = lists.get(&text).map(|block| rows_of(block, &show.non));
                         p.text.insert_str(end, rows.as_deref().unwrap_or(CHANGED));
                         let its = lists.get(&text).into_iter().flat_map(|list| &list.rows);
                         has_outside |= its.into_iter().any(|row| row.outside);
@@ -242,7 +245,10 @@ impl Ready {
                     };
                     let mut files = p.files.iter().filter(|file| shown(file.id)).peekable();
                     if files.peek().is_some() {
-                        lines.push("--- Files ---\nTo copy one: non save NUMBER --to PATH".into());
+                        lines.push(format!(
+                            "--- Files ---\nTo copy one: {} save NUMBER --to PATH",
+                            show.non
+                        ));
                         lines.extend(files.map(|file| {
                             format!("{}  {}", file.id, quoted_from(&file.name, file.outside))
                         }));
@@ -266,8 +272,8 @@ impl Ready {
                     text: markdown(words)?,
                     private: false,
                 };
-                self.change(cmd, Op::NewPage(new), |_, id: i64| {
-                    format!("Created page {id}. Read it with non page {id}.")
+                self.change(cmd, Op::NewPage(new), |show, id: i64| {
+                    format!("Created page {id}. Read it with {} page {id}.", show.non)
                 })
             }
             Some(PageCommand::Attach {
@@ -277,9 +283,9 @@ impl Ready {
                 anyway,
             }) => {
                 let page = self.page_id(cmd, title)?;
+                let non = format!("{} page", self.show.non);
                 let line = |options: &str| {
-                    let path = for_a_shell(&path.to_string_lossy());
-                    format!("non page attach {page} {path}{options}")
+                    crate::words::attach_line(&non, &page.to_string(), path, options)
                 };
                 let (name, sha, from) =
                     self.send_file(cmd, (path, *anyway), name.as_deref(), line)?;
@@ -357,7 +363,7 @@ impl Ready {
                 let done = self.change(cmd, Op::WritePage(write), |show, result: Wrote| match result {
                     Wrote::Done { beside, .. } if !beside.is_empty() => format!("Saved page {page}. The owner can review the conflicting text beside it."),
                     Wrote::Done { .. } => format!("Saved page {page}."),
-                    Wrote::WhichStart => format!("Sign on and read the page with non page {page} before writing it."),
+                    Wrote::WhichStart => format!("Before editing, sign on and read the page with {} page {page}.", show.non),
                     Wrote::LeavesOut { pieces, writers, .. } => {
                         let parts = pieces.iter().zip(&writers)
                             .map(|(piece, by)| quoted_by(piece, false, show.another(by)))
@@ -373,7 +379,7 @@ impl Ready {
                             })
                             .collect::<Vec<_>>()
                             .join("\n");
-                        format!("Run non page {page} and revise your text, or repeat the write with --beside.\n{parts}")
+                        format!("Run {} page {page} and revise your text, or retry with --beside to save conflicts for the owner to review.\n{parts}", show.non)
                     }
                 })?;
                 if done.ok.get("done").is_some() {

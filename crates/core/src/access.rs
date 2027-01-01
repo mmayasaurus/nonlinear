@@ -1,5 +1,6 @@
 //! Which issues an agent may change: one that it works on, or one that it filed, as long as
-//! nobody else has it and it is still to do. The owner may change all of them.
+//! nobody else has it and it is still to do. A project's orchestrator can also
+//! organize its issues. The owner may change all of them.
 
 use std::collections::{HashMap, HashSet};
 
@@ -113,6 +114,8 @@ pub(crate) fn visible_projects(
         return Ok(projects);
     };
     projects.retain_mut(|project| {
+        // A model can have settings with the owner's own words in them.
+        project.orchestrator_tuning = None;
         let mut partners = project.partner_teams.take().unwrap_or_default();
         partners.retain(|team| teams.contains(team));
         if !teams.contains(&project.team) {
@@ -138,6 +141,34 @@ pub(crate) fn find_to_change(tx: &Tx, id: &str) -> Result<Found, CoreError> {
         Ok((issue, _)) => Err(ended_in_the_trash(tx, &issue)?.unwrap_or(refused)),
         Err(_) => Err(refused),
     }
+}
+
+/// A shared project gives no rights in another team's issues. The role is
+/// checked where it is used, even if a session began before it changed.
+pub(crate) fn leads(conn: &Connection, crew: i64, issue: &Found) -> Result<bool, CoreError> {
+    let project: Option<i64> = conn
+        .prepare_cached("SELECT project_id FROM issues WHERE id = ?1")?
+        .query_row([issue.id], |r| r.get(0))?;
+    let Some(project) = project else {
+        return Ok(false);
+    };
+    Ok(may_work_in(conn, crew, issue.team)?
+        && crate::orchestrator::active(conn, project)?.is_some_and(|role| role.crew == crew))
+}
+
+/// Even the orchestrator has to respect its own claims. Another session
+/// cannot speak for the one doing the work, and a reviewer changes nothing.
+pub(crate) fn may_organize(tx: &Tx, issue: &Found) -> Result<bool, CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(false);
+    };
+    if !leads(tx.conn, crew, issue)? {
+        return Ok(false);
+    }
+    if holder(tx.conn, issue.id)?.is_some_and(|claim| claim.crew == crew) {
+        may_change(tx, issue)?;
+    }
+    Ok(true)
 }
 
 /// Refuses an agent that may not change this issue. `edit_rules.rs` says which of its

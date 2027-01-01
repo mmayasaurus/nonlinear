@@ -83,7 +83,7 @@
   }
 
   /* Every no that has no button in sight any more. */
-  .chat-nos > .refused:not(:empty) {
+  .chat-nos > .refused:not([data-empty]) {
     padding: 6px 16px 3px;
   }
 
@@ -149,6 +149,7 @@
   }
 
   .said-owner {
+    position: relative;
     align-self: flex-end;
     display: flex;
     flex-direction: column;
@@ -176,16 +177,6 @@
   .said-coming {
     font-family: var(--font-docs);
     line-height: 1.55;
-  }
-
-  .said-caret {
-    display: inline-block;
-    width: 8px;
-    height: 15px;
-    margin-left: 1px;
-    border-radius: 1px;
-    background: var(--ink);
-    vertical-align: -2px;
   }
 
   .said-note,
@@ -227,9 +218,14 @@
     background: var(--panel);
     opacity: 0;
 
-    .said-model:is(:hover, :focus-within) > & {
+    :is(.said-model, .said-owner):is(:hover, :focus-within) > & {
       opacity: 1;
     }
+  }
+  .said-owner > .said-copy {
+    top: 5px;
+    right: 100%;
+    padding-right: 4px;
   }
 
   .said-picture {
@@ -282,7 +278,7 @@
     gap: 8px;
     margin-top: 9px;
   }
-  .halt-words > .refused:not(:empty) {
+  .halt-words > .refused:not([data-empty]) {
     margin-top: 7px;
   }
 
@@ -349,6 +345,20 @@
     }
     .field-box > .icon-button {
       margin-bottom: 2px;
+    }
+  }
+
+  .chat-write .button[aria-label='Stop'] .button-keys {
+    display: none;
+  }
+  @container (width >= 480px) {
+    .chat-write .field-box .button[aria-label='Stop'] {
+      width: auto;
+      padding-inline: 8px;
+
+      .button-keys {
+        display: inline;
+      }
     }
   }
 
@@ -460,10 +470,24 @@
     font-size: 13px;
     font-weight: 400;
 
-    .mark {
+    > .mark {
       flex: none;
       rotate: 90deg;
       color: var(--mut);
+    }
+  }
+  .tune-instructions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--acc);
+
+    &::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
     }
   }
   .tune-button-words {

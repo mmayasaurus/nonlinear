@@ -352,14 +352,17 @@ impl Ready {
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
-        let from = input::fill(command, &home, dash_is_text, json)?;
-        let (mut ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)
-            .map_err(|mut why| {
-                if practice && why.message == crate::words::NOT_RUNNING {
-                    why.message = crate::client::CLOSED.into();
-                }
-                why
-            })?;
+        let non = crate::words::command_for(named.as_ref(), practice);
+        let from = input::fill(command, &home, dash_is_text, json, &non)?;
+        let (mut ready, only_reads) =
+            Ready::signed_in(command, Client::new(home), place, named, non).map_err(
+                |mut why| {
+                    if practice && why.message == crate::words::NOT_RUNNING {
+                        why.message = crate::client::CLOSED.into();
+                    }
+                    why
+                },
+            )?;
         if !may_work {
             ready.name = Err(Unnamed::Refused);
         }
@@ -382,6 +385,7 @@ impl Ready {
         mut client: Client,
         place: Place,
         mut named: Option<Named>,
+        non: String,
     ) -> Result<(Ready, Option<String>), Failed> {
         let mut only_reads = None;
         let mut waits = None;
@@ -398,7 +402,7 @@ impl Ready {
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
-            .map_err(|error| failed(error, command))?;
+            .map_err(|error| failed_for(&non, error, command))?;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
             // The name of somebody who was retired is in no file any more either. That one
             // has to stop, whatever it asks for.
@@ -422,12 +426,11 @@ impl Ready {
             }
             only_reads = Some(format!("{who}\nSo this only reads. {advice}\n"));
         }
-        let explicit = named.as_ref().is_some_and(|n| n.source == Source::Option);
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
             .map(|named| client.current_name(named.name));
         let mut show = Show::new(name.as_deref());
-        show.non = crate::words::non_for(name.as_deref().filter(|_| explicit));
+        show.non = non;
         let ready = Ready {
             client,
             place,
@@ -522,7 +525,12 @@ impl Ready {
         op: Op,
     ) -> Result<T, Failed> {
         let reply = self.client.call_with_notice(&self.place, op, WAIT, false);
-        found(&reply.map_err(|error| failed(error, command))?.ok, None)
+        found(
+            &reply
+                .map_err(|error| failed_for(&self.show.non, error, command))?
+                .ok,
+            None,
+        )
     }
 
     /// Asks for something that changes nothing, and shows what came.
@@ -1108,7 +1116,7 @@ impl Ready {
                 } else {
                     let rooms: Vec<_> = self.before(command, Op::Rooms)?;
                     Op::ReadRoom {
-                        room: crate::rooms::find(&rooms, room)?,
+                        room: crate::rooms::find(&non, &rooms, room)?,
                         before: crate::rooms::said(before.as_deref())?,
                     }
                 };
@@ -1122,7 +1130,7 @@ impl Ready {
                 file,
             } => {
                 let rooms: Vec<_> = self.before(command, Op::Rooms)?;
-                let mut say = crate::rooms::message(&rooms, room, text, to, answer.as_deref())?;
+                let mut say = crate::rooms::message(&non, &rooms, room, text, to, answer.as_deref())?;
                 if let Some(path) = file {
                     let nonlinear_wire::RoomId::Issue(id) = &say.room else {
                         return Err(Failed::new(
@@ -1137,7 +1145,7 @@ impl Ready {
                     });
                 }
                 self.change(command, Op::Say(say), |_, sent| {
-                    crate::rooms::saved(&rooms, sent, text, to)
+                    crate::rooms::saved(&non, &rooms, sent, text, to)
                 })
             }
             Command::Comments { id } => {
@@ -1445,7 +1453,7 @@ impl Ready {
                 };
                 self.change(command, op, |_, number: i64| {
                     format!(
-                        "Saved as fact {number}. Others can find it with non search and in \
+                        "Saved as fact {number}. Others can find it with {non} search and in \
                          relevant issue briefs."
                     )
                 })
@@ -1561,10 +1569,10 @@ impl Ready {
                 under,
                 anyway: *anyway,
             };
-            return self.change(command, op, |_, ids: Vec<String>| {
+            return self.change(command, op, |show, ids: Vec<String>| {
                 let mismatch = ids.len() != shown.len();
                 let mut text = if mismatch {
-                    "Nonlinear sent the wrong number of issue IDs. Check `non list` before filing again.".into()
+                    format!("Nonlinear sent the wrong number of issue IDs. Check `{} list` before filing again.", show.non)
                 } else if ids.len() == 1 {
                     "Filed one issue.".into()
                 } else {
@@ -1659,7 +1667,7 @@ impl Ready {
             }
         };
         let sent = self.client.send_file(&self.place, &file, WAIT);
-        let sent = sent.map_err(|error| failed(error, command))?;
+        let sent = sent.map_err(|error| failed_for(&self.show.non, error, command))?;
         let Saved { sha, .. } = found(&sent.ok, None)?;
         Ok((name, sha, file.from))
     }
@@ -1672,7 +1680,8 @@ impl Ready {
         path: (&Path, bool),
         name: Option<&str>,
     ) -> Result<Done, Failed> {
-        let line = |options: &str| crate::words::attach_line(id, path.0, options);
+        let non = self.show.non.clone();
+        let line = |options: &str| crate::words::attach_line(&non, id, path.0, options);
         let (name, sha, from) = self.send_file(command, path, name, line)?;
         let op = Op::Attach {
             issue: id.into(),

@@ -362,7 +362,9 @@ test('a field says what is wrong with it', async ({ page }) => {
   )
   // Several lines grow with what is written.
   const long = page.getByRole('textbox', { name: 'Description' })
+  await long.fill('')
   const before = (await long.boundingBox())?.height ?? 0
+  expect(before).toBeGreaterThanOrEqual(await long.evaluate((field) => parseFloat(getComputedStyle(field).lineHeight) * Number(field.getAttribute('rows'))))
   await long.fill('one line\n'.repeat(9))
   expect((await long.boundingBox())?.height).toBeGreaterThan(before + 60)
 })

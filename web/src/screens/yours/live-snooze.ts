@@ -4,9 +4,15 @@ import { useUndoing } from '../shell/undoing.tsx'
 import type { SnoozeOp } from './made-of.ts'
 import type { Snoozing } from './snoozed-row.tsx'
 
-export function useSnoozed() {
+export function useLoadedSnoozed() {
   const { answer } = useAnswer({ window: 'snoozed' }, { parts: ['snooze'] })
-  return useMemo(() => new Map(answer?.map(([id, until]) => [id, { until }])), [answer])
+  return useMemo(() => answer && new Map(answer.map(([id, until]) => [id, { until }])), [answer])
+}
+
+const empty: Snoozing['of'] = new Map()
+
+export function useSnoozed() {
+  return useLoadedSnoozed() ?? empty
 }
 
 export function useSnoozing(): Snoozing {

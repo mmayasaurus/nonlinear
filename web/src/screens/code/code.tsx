@@ -25,7 +25,7 @@ import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { asOneLine, lastOf } from '../said/folders.ts'
-import { Changes, OpenThread, readingIn, type LineRange, type NotesHere, type QuotedLines, type Side } from './changes.tsx'
+import { Changes, WithoutLines, readingIn, type LineRange, type NotesHere, type QuotedLines, type Side } from './changes.tsx'
 import { first, inOrder, isHidden, nameOf, newest, placeOf } from './files.ts'
 import { countOf } from './notes.tsx'
 import type { CodeNotes } from './use-notes.tsx'
@@ -108,7 +108,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
   const files = useMemo(() => inOrder(look?.files ?? []), [look])
   const latest = newest(files)
   const chosen = follows ? latest?.path : path
-  const current = chosen === undefined ? first(files) : files.find((file) => file.path === chosen)
+  const current = chosen === undefined ? first(files) : files.find((file) => file.path === chosen) ?? files.find((file) => file.was === chosen)
   const waits = notes?.waits(current)
   const [query, search] = useState('')
   const matches = useMemo(() => {
@@ -186,7 +186,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
             {!isSmall && <Field label="Find a file" hideLabel placeholder="Find a file" icon="search" look="medium" value={query} onChange={search} />}
           </div>
           {!compact && picker}
-          {!isSmall && query.trim() !== '' && matches.length === 0 && look && <p className="code-message" role={statusRole}>No matching files.</p>}
+          {!isSmall && query.trim() !== '' && matches.length === 0 && look && <p className="code-message" role={statusRole}>No matching files in this list.</p>}
           {!isSmall && <Files files={matches} selected={current?.path} onOpen={onOpen} onShow={show} countIn={notes?.countIn} {...{ active, author, portrait, onOpenOwnTab }} />}
           {!isSmall && look && look.more > 0 && <p className="code-message">{look.more.toLocaleString('en-US')} more {look.more === 1 ? 'file isn’t' : 'files aren’t'} listed.</p>}
           {!compact && follow}
@@ -226,6 +226,8 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
             comparedWith: look.compared_with, tries: shown?.tries ?? 0, onShow: () => { show(current) },
           })}</Fragment> : files.length === 0 ? (
             <Empty icon="file" title="No changes yet">Files appear here as soon as they’re saved.</Empty>
+          ) : look.more > 0 ? (
+            <Empty icon="file" title="File isn’t listed"><Words>{`Only some changed files are shown. Check the work folder for ${asOneLine(nameOf(chosen ?? ''))}.`}</Words></Empty>
           ) : (
             <Empty icon="file" title="No changes in this file"><Words>{`${asOneLine(nameOf(chosen ?? ''))} matches the version you’re comparing with. Choose another file.`}</Words></Empty>
           ))}
@@ -351,7 +353,7 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
     <section className="code-file" aria-label="File changes" tabIndex={-1} ref={section}>
       {!file || hidden ? head(null) : null}
       {problem !== undefined && <p className="code-message" role={statusRole}>{problem}</p>}
-      {notes && (restricted || hidden || (!file && problem !== undefined)) && <OpenThread notes={notes} />}
+      {notes && (restricted || hidden || (!file && problem !== undefined)) && <WithoutLines notes={notes} />}
       {hidden ? (
         <Empty icon="key" title="This file may hold passwords" actions={<Button isPending={isShowing} onPress={() => { stay(); onShow() }}>Show file anyway</Button>}>
           It stays visible until you open another file or leave this tab. Agents may still be able to read it.

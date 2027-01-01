@@ -98,7 +98,7 @@ const copyHere = async (text: string) => {
   await navigator.clipboard.writeText(text)
 }
 
-function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, waiting, refused: no, keys, onCopy = copyHere }: QuickAddProps) {
+function Writing({ draft: given, onClose, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, waiting, refused: no, keys, onCopy = copyHere }: QuickAddProps) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const { title } = draft
   const words = useRef<HTMLInputElement>(null)
@@ -261,7 +261,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
         )}
       </div>
       {refused === undefined && (
-        <div className="quick-does">
+        <div className="quick-does" data-in-words={isInWords || undefined}>
           {isCreating ? (
             <span role="status">{waiting ?? 'Creating issue…'}</span>
           ) : mark ? (
@@ -271,16 +271,16 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
             </>
           ) : hasWords ? (
             <>
-              {isInWords && <Does keys={['Enter']}>Create issue</Does>}
-              <Does keys={capsFor('send')}>Create and open</Does>
-              {isInWords && found.length > 0 && <Does keys={['↓']}>Select a match</Does>}
+              <Does keys={['Enter']} onPress={() => { send(false) }}>Create issue</Does>
+              <Does keys={capsFor('send')} onPress={() => { send(true) }}>Create and open</Does>
+              {found.length > 0 && <Does keys={['↓']}>Select a match</Does>}
             </>
           ) : null}
           {hasWords ? (
-            <Does keys={['Esc']} isLast>Save draft</Does>
+            <Does keys={['Esc']} isLast onPress={isCreating ? undefined : onClose}>{isCreating ? 'Close' : 'Save draft'}</Does>
           ) : (
             <>
-              <Does keys={['Esc']}>Close</Does>
+              <Does keys={['Esc']} onPress={onClose}>Close</Does>
               {keys && <Does keys={keys} isLast>Toggle Quick Add</Does>}
             </>
           )}
@@ -291,8 +291,13 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
 }
 
 /** What a key does here. */
-function Does({ keys, isLast = false, children }: { keys: readonly string[]; isLast?: boolean; children: ReactNode }) {
-  return <span data-last={isLast || undefined}><Keys press={keys} /><span>{children}</span></span>
+function Does({ keys, isLast = false, children, onPress }: { keys: readonly string[]; isLast?: boolean; children: ReactNode; onPress?: (() => void) | undefined }) {
+  const caps = <Keys press={keys} silent={!!onPress} />
+  return (
+    <span data-last={isLast || undefined} data-words-only={keys[0] === 'Enter' || keys[0] === '↓' || undefined}>
+      {onPress ? <Button look="quiet" size="small" onPress={onPress}>{caps}{children}</Button> : <>{caps}<span>{children}</span></>}
+    </span>
+  )
 }
 
 interface PicksProps {
@@ -328,6 +333,7 @@ function Picks({ draft, set, onInto, basics, back, off }: PicksProps) {
         {...back}
         off={off}
         label="Project"
+        search="Find a project"
         none="No project"
         icon="folder"
         choices={[

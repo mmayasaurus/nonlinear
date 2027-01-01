@@ -29,6 +29,7 @@ fn a_proposed_option_value_beginning_with_a_dash_still_parses() {
     let mut options = String::new();
     with_option(&mut options, "--name", Some("--anyway"));
     let line = attach_line(
+        "non",
         "TST-1",
         std::path::Path::new("plain.txt"),
         &(options + " --anyway"),

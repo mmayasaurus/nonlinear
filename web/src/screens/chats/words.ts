@@ -1,4 +1,5 @@
 import type { IconName } from '../../icons/icons.ts'
+import { inNumbers, readNumber } from '../../parts/number.ts'
 import { hasWords } from '../../parts/plain.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { ChatNews } from '../../wire/ChatNews.ts'
@@ -31,7 +32,8 @@ const isSamePlace = (one: ChatPlace, two: ChatPlace) =>
 
 /** The model of a chat in the server's list. Nothing if it isn't there any more. */
 export function modelOf({ place, model }: Pick<ChatRow, 'place' | 'model'>, models: readonly ModelView[]): ModelView | undefined {
-  return models.find((one) => one.name === model && isSamePlace(one.place, place))
+  // A Mac model keeps its number when renamed. A key or account can have many models.
+  return models.find((one) => ('mac' in place || one.name === model) && isSamePlace(one.place, place))
 }
 
 export function accountOf(place: ChatPlace, accounts: readonly ChatAccount[]): ChatAccount | undefined {
@@ -305,11 +307,9 @@ export function numberTrouble(typed: string, { from, to }: { from: number; to: n
 
 /** "48,000" and "0.95" as numbers. */
 export function asNumber(typed: string): number | undefined {
-  const plain = typed.trim().replaceAll(',', '')
-  return /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(plain) ? Number(plain) : undefined
+  const number = readNumber(typed)
+  return 'value' in number ? number.value : undefined
 }
-
-export const inNumbers = (number: number) => number.toLocaleString('en-US', { maximumFractionDigits: 4 })
 
 /** How far one press of an arrow key goes: a hundredth of the way, as 1, 2 or 5 of something. */
 export function stepOf({ from, to, usual }: { from: number; to: number; usual: number }): number {
@@ -328,6 +328,16 @@ export const chatName = ({ name }: Pick<ChatRow, 'name'>) => (name.trim() === ''
 /** Whether a state is that of a chat with an answer on its way. */
 export const isBusy = ({ state }: Pick<ChatRow, 'state'>) => state === 'writes' || state === 'starts'
 
+/** The last page moves as replies come in. Keep the part already read up to the overlap.
+    Without an overlap, let the owner load back from the new end instead of hiding a gap. */
+export function withEarlier(earlier: ChatPage, latest: ChatPage): ChatPage {
+  const first = latest.said[0]
+  if (!latest.more || !first) return latest
+  const at = earlier.said.findIndex(({ id }) => id === first.id)
+  if (at <= 0) return latest
+  return { ...latest, said: [...earlier.said.slice(0, at), ...latest.said], more: earlier.more }
+}
+
 /** A chat with what has just come. `null`: something is missing in between, so the chat has to be
     asked for again. An answer goes on only where it ended. `last`: the number of the last piece of
     this answer that came. The first one is always whole. */
@@ -344,11 +354,11 @@ export function withNews(page: ChatPage, news: ChatNews, last: number | undefine
 /** What a new issue begins with that is made from a chat: its name, and the last question with
     its answer. Nothing is saved by it. */
 export function issueFrom({ chat, said }: ChatPage): { title: string; description: string } {
-  const answer = said.findLast(({ by, words }) => by === 'model' && words.trim() !== '')
-  const question = said.findLast(({ by, id }) => by === 'owner' && (!answer || id < answer.id))
+  const answer = said.findLast(({ by }) => by === 'model')
+  const question = said.findLast(({ by, state, id }) => by === 'owner' && (!answer || (state === 'whole' && id < answer.id)))
   const parts = [
     question && question.words.trim().replace(/^/gm, '> '),
-    answer && `${answer.model ?? chat.model}:\n\n${answer.words.trim()}`,
+    answer?.words.trim() && `${answer.model ?? chat.model}:\n\n${answer.words.trim()}`,
   ]
   return { title: chat.name, description: parts.filter(Boolean).join('\n\n') }
 }

@@ -6,6 +6,7 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 export interface AgentMenuProps {
   name: string
   onContext?: (() => void) | undefined
+  rulesHref?: string | undefined
   onChange: () => void
   onShowSignOn: () => void
   /** Opens "Pause new work" for this agent. Without it that line isn't there. */
@@ -23,7 +24,7 @@ export interface AgentMenuProps {
 }
 
 /** What there is to do with an agent. */
-export function AgentMenu({ name, onContext, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
+export function AgentMenu({ name, onContext, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
   return (
     <Menu
       label={name}
@@ -38,6 +39,7 @@ export function AgentMenu({ name, onContext, onChange, onShowSignOn, onPause, on
       <MenuItem icon="send" onAction={onShowSignOn}>
         Sign-on instructions
       </MenuItem>
+      {rulesHref && <MenuItem icon="list" href={rulesHref}>View rules</MenuItem>}
       <MenuRule />
       {onPause && <MenuItem icon="pause" off={off} onAction={onPause}>Pause new work…</MenuItem>}
       {onTakeBack && <MenuItem icon="undo" off={off} onAction={onTakeBack}>Undo changes since…</MenuItem>}

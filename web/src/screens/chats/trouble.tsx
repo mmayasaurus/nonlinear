@@ -85,13 +85,15 @@ export function Trouble({ page, accounts, companyKeys, accountsHref, model, more
       Go on with another model…
     </Button>
   )
+  // These send a message too. Wait for the same saves as the writing field.
+  const wait = saving.say?.isSaving ? 'Wait for the chat to be saved.' : undefined
   const again = (name: string) => (
-    <Button size="snug" look="primary" isPending={saving.go_on?.isSaving ?? false} onPress={does.onGoOn}>
+    <Button size="snug" look="primary" off={wait} isPending={saving.go_on?.isSaving ?? false} onPress={does.onGoOn}>
       {name}
     </Button>
   )
   const ask = (
-    <Button size="snug" isPending={saving.ask_again?.isSaving ?? false} onPress={does.onAskAgain}>
+    <Button size="snug" off={wait} isPending={saving.ask_again?.isSaving ?? false} onPress={does.onAskAgain}>
       Ask again
     </Button>
   )
@@ -269,14 +271,17 @@ export function Trouble({ page, accounts, companyKeys, accountsHref, model, more
   }
 
   if (chat.state !== 'quiet') return null
-  const last = said.findLast(({ by }) => by !== 'note')
-  if (last?.by === 'owner' && last.state === 'waits') {
+  // Both Continue and Ask again send waiting messages first, even when an
+  // earlier question's answer comes after them in the list.
+  const waiting = said.filter(({ by, state }) => by === 'owner' && state === 'waits').length
+  if (waiting > 0) {
     return (
-      <Halt key="waits" returnTo={returnTo} no={noAgain} icon="pause" title="Not sent yet" actions={<>{again('Send it now')}{other}</>}>
-        Nonlinear stopped before your last message went out. Nothing sends it by itself.
+      <Halt key="waits" returnTo={returnTo} no={noAgain} icon="pause" title="Not sent yet" actions={<>{again(waiting === 1 ? 'Send now' : 'Send all now')}{other}</>}>
+        {waiting === 1 ? 'Your message is saved.' : 'Your messages are saved. Choose “Send all now” to send them in order.'}
       </Halt>
     )
   }
+  const last = said.findLast(({ by }) => by !== 'note')
   if (last?.by !== 'model') return null
   if (last.state === 'stopped') {
     return (

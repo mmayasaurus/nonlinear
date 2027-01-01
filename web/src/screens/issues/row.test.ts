@@ -32,6 +32,8 @@ test('a card looks different by what can make it higher, and only if the view sh
   expect(look(more)).toBe(look())
   const each: [Show, Partial<IssueRow>][] = [['comments', { comments: 9 }], ['files', { files: 4 }], ['labels', { labels: [] }], ['due', { due_on: '2027-01-01' }], ['done_means', { done_means: [3, 3] }]]
   for (const [what, its] of each) expect(look(its, [...usual, what]), what).not.toBe(look({}, [...usual, what]))
+  expect(look({ owners: ['owner'] }, ['owner'])).not.toBe(look({ owners: [] }, ['owner']))
+  expect(look({ owners: ['owner'] })).toBe(look({ owners: [] }))
   expect(look({ claim: null }, [])).toBe(look({}, []))
   expect(look({ project: 2 })).toBe(look())
   expect(look({ project: 2 }, usual, true)).not.toBe(look({}, usual, true))

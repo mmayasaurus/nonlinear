@@ -29,6 +29,12 @@ export function askOfDraft(name: string): number | null {
   return id === undefined ? null : Number(id)
 }
 
+/** A chat may have older questions that haven’t been loaded yet. */
+export function goneAnswer(one: AskView | undefined, more: boolean) {
+  if (!one) return more ? null : 'as an answer to a question that is over'
+  return one.answer === null ? null : `as an answer to “${questionOf(one.question).asked}”, which is over`
+}
+
 /** A choice as an agent wrote it: its first line is the answer, and the rest explains it.
     Two choices are the same if their first lines are. */
 export function choiceOf(choice: string): { answer: string; why: string } {
@@ -168,7 +174,8 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
-  const before = was === null ? null : choiceOf(was).answer
+  // Who pressed a choice gave its first line. Own words can begin like one and go on.
+  const before = was === null ? null : was.trim()
   const choices = ask.choices.map(choiceOf)
   const going = onItsWay?.answer ?? null
   const mayNot = off !== undefined || allOff !== undefined
@@ -252,9 +259,16 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
         </p>
       )}
       {before !== null && !choices.some(({ answer }) => answer === before) && (
-        <p className="question-note">
-          <Words>{`Your current answer is “${before}”`}</Words>
-        </p>
+        before.includes('\n') ? (
+          <div>
+            <p className="question-note">Your current answer:</p>
+            <Markdown text={before} />
+          </div>
+        ) : (
+          <p className="question-note">
+            <Words>{`Your current answer is “${before}”`}</Words>
+          </p>
+        )
       )}
       <OwnAnswer
         hasChoices={choices.length > 0}

@@ -9,6 +9,7 @@ import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { rulesPageOf } from '../house-rules/live.tsx'
+import { useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Brain, factOf } from './brain.tsx'
@@ -92,6 +93,7 @@ export function ProjectBrain({ project }: { project: ProjectView }) {
 function Inside({ project }: { project: ProjectView }) {
   const store = useStore()
   const { crew } = useBasics()
+  const [fact] = useWords('fact')
   const off = useNotNow()
   const today = useToday()
   const undoing = useUndoing()
@@ -120,6 +122,7 @@ function Inside({ project }: { project: ProjectView }) {
       useField={useNotedField}
       rulesHref={rulesPageOf('for', `project-${String(project.id)}`)}
       lines={shown}
+      found={fact}
       everywhere={everywhere}
       write={store.write}
       onTrash={async (id) => {

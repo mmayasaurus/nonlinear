@@ -46,8 +46,8 @@ export const CHANGES = 'It can change issues, but it starts nobody.'
 const place = models[0]?.place ?? { mac: { model: 1 } }
 const sample = (id: number, foot: string, all: readonly { one: ChatSaid; below?: BelowAll[number] }[]): LeadSample => ({
   page: {
-    chat: { id, name: 'What waits for what', place, model: 'Opus 5.6', used_at: now, state: 'quiet', found: null },
-    tuning: { effort: 'high' }, instructions: '', said: all.map(({ one }) => one), more: false, limit: null,
+    chat: { id, name: 'What waits for what', place, model: 'Opus 5.6', used_at: now, state: 'quiet', found: null, has_open_ask: false },
+    tuning: { effort: 'high' }, instructions: '', said: all.map(({ one, below }) => below?.asks?.[0] ? { ...one, ask: below.asks[0] } : one), more: false, limit: null,
   },
   below: Object.fromEntries(all.flatMap(({ one, below }) => (below ? [[one.id, below]] : []))),
   foot,

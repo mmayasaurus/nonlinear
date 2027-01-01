@@ -55,7 +55,7 @@ vi.mock('react', async (original) => {
 
 vi.mock('../panes/panes.tsx', async (original) => ({
   ...await original<typeof import('../panes/panes.tsx')>(),
-  Panes: () => null,
+  PaneList: () => null,
 }))
 
 const stores: Store[] = []
@@ -79,7 +79,7 @@ const renderInbox = (more: Partial<InboxProps>) =>
       {...({
         lines: [readLine], since: 5, began: 30, crew: [], row: () => undefined, hrefOf: (id: string) => `/issue/${id}`,
         today: '2026-12-30', open: null, onOpen: () => undefined, onRead: () => undefined, onReadAll: () => undefined,
-        waitingHref: '/waiting', useAllDrafts: () => [], write: () => undefined,
+        waitingHref: '/waiting', useAllDrafts: () => [], write: () => undefined, useDrafts: () => ({ drafts: {} }),
         ...more,
       } as InboxProps)}
     />,
@@ -89,6 +89,20 @@ test('Mark all as read turns off when nothing is unread and stays on when unread
   expect(renderInbox({ unreadCount: 0 })).toContain('No unread activity')
   expect(renderInbox({ unreadCount: 2 })).not.toContain('No unread activity')
   expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('No unread activity')
+})
+
+test('a room reply cannot go out as a plain comment from the Inbox', () => {
+  const html = renderInbox({
+    messageHref: (room) => room !== 'everyone' && 'issue' in room ? `/rooms?room=${room.issue}` : '/rooms',
+    useDrafts: () => ({
+      drafts: { comment: { from: '', text: 'Reply' }, 'room reply': { from: '', text: 'c3' } },
+      write: vi.fn(), throwAway: vi.fn(), putAway: vi.fn(),
+    }),
+    useSend: () => ({ send: vi.fn(), forget: vi.fn(), isSaving: false, refused: undefined }),
+    useUnsaved: () => [],
+  })
+  expect(html).not.toContain('<textarea')
+  expect(html).toContain('href="/rooms?room=TST-1"')
 })
 
 test('after an uncertain error, warning on B then C leaves the guard open so confirming C sends once', async () => {

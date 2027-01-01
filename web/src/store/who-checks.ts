@@ -95,5 +95,7 @@ export function nearest(lines: readonly WhoChecksLine[], { project, type }: Plac
 export function lineInWords(line: WrittenLine, names: ReadonlyMap<number, string> = new Map()): string {
   const project = line.project === null ? undefined : (names.get(line.project) ?? 'a project')
   const place = line.type !== null && project !== undefined ? `${line.type} in ${project}: ` : line.type !== null ? `${line.type}: ` : project !== undefined ? `${project}: ` : ''
-  return `${place}${line.issues === null ? 'no line' : whoName(line.issues)}`
+  if (line.issues === null) return `${place}no line`
+  const pulls = line.pulls === null ? '' : `, pull requests: ${whoName(line.pulls)}`
+  return `${place}${whoName(line.issues)}${pulls}`
 }

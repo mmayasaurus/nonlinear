@@ -5,6 +5,8 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button, IconButton } from './button.tsx'
+import { copyText } from './copy-button.tsx'
+import { AllOff } from './off.tsx'
 import { BlocksAround, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
@@ -23,6 +25,9 @@ interface MarkdownProps {
   comment?: number | undefined
   /** Somebody outside wrote it, neither the owner nor the crew. */
   outside?: boolean
+  /** What stands around it has a Copy of its own, which leaves out keys and the like. So its code
+      has none, which would copy all of it. */
+  isCopiedAround?: boolean
   /** Who is named in it with an @, as the core says. Those stand out, and nobody else: what only
       looks like a name stays text. */
   names?: readonly string[]
@@ -64,7 +69,7 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 
 /** A text of an agent, the owner or somebody outside. Nothing in it can be more than text:
     no HTML, no pictures from elsewhere, and links that look like links. */
-export function Markdown({ text: written, comment, outside = false, names = nobody, places = noPlaces, slots = noSlots, pages }: MarkdownProps) {
+export function Markdown({ text: written, comment, outside = false, isCopiedAround = false, names = nobody, places = noPlaces, slots = noSlots, pages }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
   const issues = useKnown(text)
@@ -94,7 +99,9 @@ export function Markdown({ text: written, comment, outside = false, names = nobo
   const formatted = isWaiting ? last?.text === text && last.shown : now
   const words = formatted ? (
     <InSlots value={slots}>
-      <div className="markdown">{formatted}</div>
+      <CopiedAround value={isCopiedAround}>
+        <div className="markdown">{formatted}</div>
+      </CopiedAround>
     </InSlots>
   ) : (
     <>
@@ -115,6 +122,7 @@ export function Markdown({ text: written, comment, outside = false, names = nobo
 const noPlaces: readonly ChangedPlace[] = []
 const noSlots: readonly Slot[] = []
 const InSlots = createContext(noSlots)
+const CopiedAround = createContext(false)
 /** What a text has to be read with, written out, one thing in a line: what the window knows about
     its issues, what is to be marked, where the page puts something in, where the pages are
     that it links to, and who is named in it. The text is read again when one of them changes. */
@@ -566,12 +574,33 @@ function withLetters(address: string): string {
 /** Whether this stands in a link already. */
 const InLink = createContext(false)
 
-/** Written links can open an issue, its files, those of a page or a canvas. */
+/** A path pasted as a word of its own. Only localLink decides whether it can open. */
+export const pastedPath = /(?<![^\s("'“‘])\/(?:[a-zA-Z0-9/=&-]|\?(?=[a-zA-Z])){1,100}(?=$|[\s)"'”’\],;:!]|\?(?![a-zA-Z])|\.(?=[\s)"'”’\]]|$))/g
+
+/** Only addresses the window copies, never arbitrary routes or extra options. */
 export function localLink(to: string, picture: boolean) {
-  if (!picture && /^\/canvas\/[1-9]\d{0,15}$/.test(to)) return Number.isSafeInteger(Number(to.slice(8)))
   if (fileIn(to)) return true
-  const match = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
-  return match && anId.test(match[1] ?? '') && (!picture || match[2] !== undefined)
+  const issue = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
+  if (issue && anId.test(issue[1] ?? '')) return !picture || issue[2] !== undefined
+  if (picture || to.length > 100) return false
+  if (to.match(/\d+/g)?.some((digits) => !Number.isSafeInteger(Number(digits)))) return false
+  if (/^\/(?:canvas|view|project)\/[1-9]\d*$/.test(to)) return true
+  if (/^\/(?:docs|project\/[1-9]\d*\/pages)\?doc=[1-9]\d*$/.test(to)) return true
+  if (/^\/chats\?chat=[1-9]\d*$/.test(to)) return true
+  const file = /^\/(?:issue\/([^/]+)\/)?file\/[1-9]\d*\?version=[1-9]\d*$/.exec(to)
+  if (file) return file[1] === undefined || anId.test(file[1])
+  const room = /^\/rooms\?room=([^&]+)(?:&post=([cm])[1-9]\d*)?$/.exec(to)
+  if (!room?.[1]) return false
+  if (anId.test(room[1])) return room[2] !== 'm'
+  return room[2] !== 'c' && /^room-(?:everyone|(?:one|project)-[1-9]\d*|pair-[1-9]\d*-[1-9]\d*)$/.test(room[1])
+}
+
+function findPaths() {
+  return (tree: Parameters<typeof findAndReplace>[0]) => {
+    findAndReplace(tree, [pastedPath, (url: string) => localLink(url, false)
+      ? { type: 'link', url, children: [{ type: 'text', value: url }] }
+      : false], { ignore: ['link', 'linkReference'] })
+  }
 }
 
 function OutLink({ to, title = '', children, words, picture = false }: { to: string; title?: string; children: ReactNode; words: string; picture?: boolean }) {
@@ -1026,6 +1055,11 @@ function countAll(watch: Watch) {
     for (let next = open.pop(); next; next = open.pop()) {
       const { piece, depth } = next
       const words = wordsIn(piece)
+      // A code block also has a wrapper and a button of its own.
+      if (piece.tagName === 'pre') {
+        watch.shown += 2
+        watch.pieces += 2
+      }
       watch.pieces++
       watch.shown++
       for (const some of words) watch.shown += some.length
@@ -1113,10 +1147,21 @@ const components: Components = {
   },
   pre: function Code({ node, children }) {
     const Issues = use(BlocksAround)?.issues
+    const isCopiedAround = use(CopiedAround)
     const [code] = node?.children ?? []
     const names = code?.type === 'element' ? code.properties['className'] : undefined
-    if (!Issues || !Array.isArray(names) || !names.includes(`language-${ISSUES}`)) return <pre>{children}</pre>
-    return <Issues text={wordsOf(code).replace(/\n$/, '')} />
+    const text = wordsOf(code).replace(/\n$/, '')
+    if (Array.isArray(names)) {
+      if (names.includes(`language-${ISSUES}`)) return Issues ? <Issues text={text} /> : <pre>{children}</pre>
+      if (names.some((name) => /^language-(?:mermaid|diagram)$/i.test(name))) return <pre>{children}</pre>
+    }
+    if (isCopiedAround) return <pre>{children}</pre>
+    return (
+      <div className="markdown-code">
+        <pre>{children}</pre>
+        <AllOff value={undefined}><IconButton size={26} icon="docs" label="Copy code" onPress={() => { copyText(text) }} /></AllOff>
+      </div>
+    )
   },
   blockquote: ({ node, children }) => {
     const fold = node?.properties['dataFold']
@@ -1195,8 +1240,8 @@ const optionsFor = (watch: Watch, known: string): Options => {
   return {
     // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
     // `findIssues`: it goes by where each word stands in the text as it was written. `findPages`
-    // before `findNames`, or a name would cut the name of a page in two.
-    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
+    // before `findPaths` and `findNames`, so neither cuts the name of a page in two.
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], [findPages, pages], findPaths, [findNames, names], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
     rehypePlugins: [[countAll, watch], breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.

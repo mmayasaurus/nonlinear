@@ -144,6 +144,13 @@ test('the dark side is changed while the window stays light', async ({ page }) =
   expect(await wears(page, 'panel')).toBe(side)
   await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
   await expectNoBarriers(page)
+  await page.setViewportSize({ width: 960, height: 640 })
+  const show = button(page, 'Preview in dark mode')
+  await show.press('Enter')
+  await expect(preview).toHaveCSS('background-color', 'rgb(16, 16, 16)')
+  expect(await wears(page, 'panel')).toBe(side)
+  await page.keyboard.press('Escape')
+  await expect(show).toBeFocused()
 })
 
 test('another theme and back keeps the own colors, and "Reset to theme" takes them off', async ({ page }) => {

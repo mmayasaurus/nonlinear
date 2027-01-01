@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tone } from '../src/gallery/samples.ts'
 import type { PullView } from '../src/wire/PullView.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { attach, hold } from './real-parts.ts'
+import { attach, column, hold } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
@@ -53,14 +53,29 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   const page = await openWindow({ path: '/team/TST/settings', causes: [/^failed: \/v1\/(changes|call)$/] })
   const cycles = page.locator('#sidebar a[href="/team/TST/cycles"]')
   await expect(cycles).toHaveCount(0)
-  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'On', exact: true }).press('Space')
+  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'Cycles', exact: true }).press('Space')
   await expect(cycles).toBeVisible()
   // The link is there before the answer is.
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
-  const [current] = await nonlinear.call({ cycles: { team: 'TST' } })
+  const [current, next, later] = await nonlinear.call({ cycles: { team: 'TST' } })
   if (!current) throw new Error('No current cycle.')
   const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
+  if (!next || !later) throw new Error('Expected two planned cycles.')
+  await file(nonlinear.call, 'Later work', { cycle: later.id })
   await cycles.click()
+  await page.getByRole('link', { name: /Cycle \d+, next/ }).press('Enter')
+  await page.getByRole('button', { name: /Planned cycle/ }).press('Enter')
+  await page.getByRole('option', { name: new RegExp(`Cycle ${String(later.number)}\\b`) }).press('Enter')
+  await expect(page.getByRole('main')).toContainText('Later work')
+  await expect(page.getByRole('button', { name: 'Start now…' })).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Board' }).press('Space')
+  await page.getByRole('button', { name: 'New issue with status In progress' }).press('Enter')
+  await page.getByRole('dialog', { name: 'New issue' }).getByRole('textbox', { name: 'Title' }).fill('Check the outline')
+  await page.keyboard.press('Meta+Enter')
+  await expect(column(page, 'In progress').getByText('Check the outline')).toBeVisible()
+  await page.getByRole('link', { name: 'Finished', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'No finished cycles yet' })).toBeVisible()
+  await page.getByRole('link', { name: /Cycle \d+, now/ }).click()
   await expect(page.getByRole('main')).toContainText('Check the dates')
   await page.reload()
   await expect(page.getByRole('main')).toContainText('Check the dates')
@@ -69,7 +84,9 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await page.getByRole('button', { name: 'New initiative' }).click()
   const dialog = page.getByRole('dialog', { name: 'New initiative' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('First goal')
-  await dialog.getByRole('checkbox', { name: 'First project' }).press('Space')
+  await dialog.getByRole('button', { name: /Projects$/ }).press('Enter')
+  await page.getByRole('option', { name: 'First project' }).click()
+  await page.keyboard.press('Escape')
   await dialog.getByRole('button', { name: 'Save initiative' }).click()
   await expect(page.getByRole('button', { name: 'First goal', exact: true })).toBeVisible()
   await page.reload()
@@ -109,8 +126,9 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
 })
 
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/team/TST/settings' })
-  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'On', exact: true })
+  const page = await openWindow({ path: '/triage' })
+  await page.getByRole('link', { name: 'Open team settings' }).click()
+  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'Triage', exact: true })
   await toggle.press('Space')
   await expect(toggle).toBeChecked()
   const queue = page.locator('#sidebar a[href="/triage"]')
@@ -608,6 +626,11 @@ test.describe('the shared brain', () => {
     await expect(lines(page)).toContainText(['Claim before you code.'])
     await expect(page.getByRole('textbox')).toHaveCount(0)
     const agent = await nonlinear.asAgent('agent-a')
+    await button(page, 'Add a fact').press('Enter')
+    await field(page, 'Add a fact').fill('The sample is dry.')
+    await page.keyboard.press('Meta+Enter')
+    await expect(lines(page).filter({ hasText: 'The sample is dry.' })).toBeVisible()
+    await expect(button(page, 'Add a fact')).toBeVisible()
     // Its source is in words of its own, and leads nowhere.
     await agent.call({ learn: { kind: 'learned', text: 'The dye needs an hour.', source: 'a talk about TST-1 / dyes', project: id } })
     const learned = lines(page).filter({ hasText: 'The dye needs an hour.' })
@@ -1290,6 +1313,50 @@ test.describe('teams', () => {
     await message(page, 'Moved Wool to Trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(button(page, 'Wool, go to another team')).toBeVisible()
     expect((await basics(nonlinear)).projects).toHaveLength(1)
+  })
+
+  test('settings counts open just those issues, across teams for a shared label', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
+    await nonlinear.call({ owner: { add_label_to_team: { team: null, group: null, name: 'Tools', color: null } } })
+    const statuses = (await team(nonlinear))?.statuses
+    const todo = statuses?.find((one) => one.kind === 'todo')
+    const backlog = statuses?.find((one) => one.kind === 'backlog')
+    if (!todo || !backlog) throw new Error('The team needs To do and Backlog.')
+    const one = await file(nonlinear.call, 'First tool', { labels: ['Tools'], status: todo.id })
+    const two = await file(nonlinear.call, 'Second tool', { team: 'TST2', labels: ['Tools'] })
+    await file(nonlinear.call, 'Another issue', { status: backlog.id })
+    await nonlinear.call({ owner: { save_field: {
+      id: 0, revision: 0, team: null, name: 'Size', kind: 'number', choices: [], position: 1, agents_may_set: false,
+    } } })
+    await nonlinear.call({ set_field: { id: two, field: 'Size', value: '12' } })
+    const page = await openWindow({ path: '/team/TST/settings/labels' })
+    await button(page, '2 issues with Tools: show the issues').press('Enter')
+    const list = page.getByRole('dialog', { name: 'Issues with Tools' })
+    await expect(list.getByRole('link')).toHaveCount(2)
+    await expect(list).toContainText(two)
+    await page.keyboard.press('Escape')
+    // The grid is one Tab stop. Enter it at the row, then Tab along its controls.
+    await page.getByRole('link', { name: 'Custom fields', exact: true }).press('Enter')
+    const size = button(page, '1 issue with Size: show the issues')
+    await expect(size).toBeVisible()
+    await page.getByRole('row', { name: /Size/ }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(size).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('dialog', { name: 'Issues with Size' }).getByRole('link')).toContainText(two)
+    await page.keyboard.press('Escape')
+    await page.getByRole('link', { name: 'Statuses', exact: true }).press('Enter')
+    const count = button(page, '1 issue with To do: show the issues')
+    await expect(count).toBeVisible()
+    await line(page, 'To do').focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(count).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.table-row[data-issue]')).toHaveCount(1)
+    await expect(page.locator(`.table-row[data-issue="${one}"]`)).toBeVisible()
   })
 
   test('statuses are renamed, hidden, ordered by mouse and by keys, and added', async ({ nonlinear, openWindow }) => {

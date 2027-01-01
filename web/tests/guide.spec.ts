@@ -233,6 +233,10 @@ test('⌘? and the Help menu toggle the guide, restore focus, and stay quiet beh
   await expect(guide).toBeVisible()
   await lead(page, '/trash')
   await expect.poll(async () => (await there(nonlinear, id)).title).toBe('Dyec the wool')
+  await lead(page, `/issue/${id}`)
+  await expect(guide.getByRole('heading', { name: 'An issue', exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Pages of the issue' }).getByRole('link', { name: 'Code' }).press('Enter')
+  await expect(guide.getByRole('heading', { name: 'The Code tab and Changes sidebar' })).toBeVisible()
 })
 
 test('⌘K opens the guide for this screen and lists From the guide last', async ({ openWindow }) => {
