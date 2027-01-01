@@ -257,7 +257,6 @@ pub use remains::{ENGINES, FOR_OTHERS, PROJECT_RULES, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};
 pub use scratch::{Scratch, clear_scratch, folder_for_terminal, scratch_folder};
-pub use store::{Store, Tx};
 pub use store::{Store, Tx, for_agent};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{
