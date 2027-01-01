@@ -6,6 +6,7 @@ mod auth;
 mod backups;
 mod blobs;
 mod call;
+mod canvas_asks;
 pub mod carry;
 mod chat_folders;
 mod chats;

@@ -124,11 +124,11 @@ function addressOf(doc: Document, w: number, h: number): string {
 
 /** One frame at a time: a list of canvases can have many screens. */
 let before: Promise<unknown> = Promise.resolve()
-/** The same for a screen that nobody has opened, for the small pictures. It stands in a frame for a moment, out
-    of sight: only there it looks as it will. `isOver`: nobody waits for it anymore, so it isn't drawn, and the
+/** Does something with the page of a screen that nobody has opened. It stands in a frame for a moment, out of
+    sight: only there it looks as it will. `isOver`: nobody waits for it anymore, so it isn't drawn, and the
     next one takes its turn. */
-export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, onText?: (text: string) => void): Promise<string> {
-  const next = before.then(() => new Promise<string>((done, fail) => {
+export function inFrame<T>(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, work: (doc: Document) => T | Promise<T>): Promise<T> {
+  const next = before.then(() => new Promise<T>((done, fail) => {
     isOver.throwIfAborted()
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
@@ -145,14 +145,13 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
     const late = setTimeout(no, PATIENCE)
     isOver.addEventListener('abort', no)
     frame.onerror = no
-    frame.onload = () => {
+    frame.onload = async () => {
       try {
         const doc = frame.contentDocument
         if (!doc) throw new Error('The screen didn’t load.')
         fill(doc, html, css, isDark)
-        onText?.(doc.body.innerText)
-        const address = addressOf(doc, w, h)
-        end(() => { done(address) })
+        const made = await work(doc)
+        end(() => { done(made) })
       } catch {
         no()
       }
@@ -162,6 +161,13 @@ export function pictureOfHtml(html: string, css: string, isDark: boolean, w: num
   }))
   before = next.catch(() => undefined)
   return next
+}
+/** The address of a picture of such a screen, for the small pictures and for an agent. */
+export function pictureOfHtml(html: string, css: string, isDark: boolean, w: number, h: number, isOver: AbortSignal, onText?: (text: string) => void): Promise<string> {
+  return inFrame(html, css, isDark, w, h, isOver, (doc) => {
+    onText?.(doc.body.innerText)
+    return addressOf(doc, w, h)
+  })
 }
 
 /** A picture of a screen as it stands in its frame. Nothing comes back if this screen can't be written that way. */

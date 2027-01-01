@@ -43,6 +43,7 @@ pub(crate) struct Live {
     /// Told when the regular jobs have something to do that shouldn't wait for their next round.
     pub(crate) jobs_wanted: Notify,
     pub(crate) waits: crate::waits::Waits,
+    pub(crate) canvas_asks: crate::canvas_asks::CanvasAsks,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -64,6 +65,7 @@ impl Live {
             life: hex(&random_bytes()?[..8]),
             jobs_wanted: Notify::new(),
             waits: crate::waits::Waits::default(),
+            canvas_asks: Default::default(),
         })
     }
 
@@ -163,6 +165,8 @@ struct Following {
     first: bool,
     /// It hears nothing more before this.
     quiet_until: Instant,
+    /// The small window draws nothing for anybody.
+    _window: Option<crate::canvas_asks::AWindow>,
     _place: Place,
 }
 
@@ -198,6 +202,7 @@ pub(crate) fn follow(
         named: [0; Part::ALL.len()],
         first: true,
         quiet_until: Instant::now(),
+        _window: (!quick).then(|| live.canvas_asks.a_window()),
         _place: place,
     };
     let messages = stream::unfold(following, |mut following| async move {

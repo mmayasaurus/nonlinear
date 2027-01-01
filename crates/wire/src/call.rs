@@ -165,6 +165,9 @@ pub enum Op {
     CanvasPicture(crate::PutPicture),
     /// The look of the project that a canvas belongs to. Answers `ProjectLook` or `null`.
     CanvasLook(i64),
+    /// Both need an open window, and wait for its answer.
+    CanvasShot(crate::CanvasShot),
+    CanvasCheck(crate::CanvasCheck),
     CanvasUndo {
         canvas: i64,
         change: Option<i64>,

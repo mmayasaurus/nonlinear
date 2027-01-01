@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::args::{CanvasCommand, Command, NoteCommand};
 use crate::commands::Ready;
 use crate::ending::{Done, Failed};
+use crate::seeing;
 
 fn parent(id: &str) -> CanvasOf {
     id.parse()
@@ -21,7 +22,7 @@ fn parent(id: &str) -> CanvasOf {
 
 // On an outside issue the outside warning takes the place of the agent warning.
 // Keep the author's name too when the heading doesn't already give it.
-fn with_author(text: &str, outside: bool, by: Option<&str>) -> String {
+pub(crate) fn with_author(text: &str, outside: bool, by: Option<&str>) -> String {
     let words = quoted_by(text, outside, by);
     match by {
         Some(name) if outside => format!("{}\n{words}", quoted("By ", name)),
@@ -120,7 +121,10 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
         let by = note.part_by.as_deref().and_then(|by| show.another(by));
         // Only a window can measure it. A note of an agent comes without.
         let size = if part.at.w > 0. {
-            format!(", {:.0} × {:.0}", part.at.w, part.at.h)
+            format!(
+                ", {:.0} × {:.0} when the note was written",
+                part.at.w, part.at.h
+            )
         } else {
             String::new()
         };
@@ -137,18 +141,49 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
     }
     if !note.to_fill.is_empty() {
         let who = note.for_who.as_deref().unwrap_or("an agent");
-        let all: Vec<_> = note.to_fill.iter().map(|n| format!("#{n}")).collect();
         text.push_str(&format!(
-            "\nScreens reserved for {who}: {}. To fill the first one, run {non} canvas screen {canvas} '{}' FILE.html",
-            all.join(", "),
-            all[0]
+            "\nScreens reserved for {who}: {}. Read the styles and how to make a screen with \
+             {non} canvas look {canvas}. Then fill the first one with {non} canvas screen {canvas} \
+             '#{}' {}",
+            seeing::reserved(note),
+            note.to_fill[0],
+            seeing::html(show)
         ));
     }
-    if note.picture.is_some() {
+    if let Some((was, now)) = note.versions {
         text.push_str(&format!(
-            "\nSave the picture with {non} note picture {} spot.png",
-            note.id
+            "\nWritten on version {was}, at change {}. ",
+            spot.change
         ));
+        text.push_str(&if was == now {
+            "That version is still there.".into()
+        } else {
+            format!("The screen is at version {now} now.")
+        });
+        // A part that is lost has no path that leads anywhere.
+        if let (Some(part), Some(on), false) = (
+            part,
+            spot.on.iter().find(|on| on.part.is_some()),
+            note.found == Found::Lost,
+        ) {
+            text.push_str(&format!(
+                " Read the part with {non} canvas html {canvas} '#{}' --part {}",
+                on.thing, part.path
+            ));
+        }
+    }
+    if note.picture.is_some() {
+        // A tool can't open what a command saves.
+        text.push_str(&match show.by_a_tool {
+            true => format!(
+                "\nSee its picture with {non} canvas shot {canvas} --note {}",
+                note.id
+            ),
+            false => format!(
+                "\nSave the picture with {non} note picture {} spot.png",
+                note.id
+            ),
+        });
         if note.plain.is_some() {
             text.push_str(". Add --plain to leave out the annotations.");
         }
@@ -180,6 +215,20 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
         nonlinear_wire::counted(view.things.len(), "shape"),
         nonlinear_wire::counted(notes.len(), "note")
     );
+    if !view.pointing.is_empty() {
+        let by = |n| {
+            let its = view.things.iter().find(|thing| thing.n == n)?;
+            its.screen.as_ref()?.by.clone()
+        };
+        text.push('\n');
+        text.push_str(&seeing::selected(
+            show,
+            view.canvas.id,
+            &view.pointing,
+            view.canvas.outside,
+            by,
+        ));
+    }
     let shapes = view.things.iter().map(|thing| {
         let b = &thing.body;
         let size = |key: &str| {
@@ -259,13 +308,18 @@ fn steps(text: &str) -> Result<Vec<CanvasStep>, Failed> {
         .collect()
 }
 
-fn drawn(_: &Show, done: Drawn) -> String {
+fn drawn(show: &Show, canvas: i64, done: &Drawn) -> String {
     let shapes = done
         .things
         .iter()
         .map(|n| format!("#{n}"))
         .collect::<Vec<_>>();
-    format!("Saved change {} for {}.", done.change, shapes.join(", "))
+    format!(
+        "Saved change {} for {}. See it with {} canvas shot {canvas}",
+        done.change,
+        shapes.join(", "),
+        show.non
+    )
 }
 
 fn size(text: Option<&str>) -> Result<Option<(u32, u32)>, Failed> {
@@ -415,7 +469,7 @@ impl Ready {
                     picture_was: None,
                     steps: steps(text)?,
                 };
-                self.change(command, Op::CanvasDraw(draw), drawn).map_err(|mut error| {
+                self.change(command, Op::CanvasDraw(draw), |show, done| drawn(show, *canvas, &done)).map_err(|mut error| {
                     let now = &error.detail["now"];
                     if let (Some(n), Some(change)) = (now["thing"].as_u64(), now["change"].as_i64()) {
                         let current = if now["gone"] == true { "Removed".into() } else { now["body"].to_string() };
@@ -455,10 +509,18 @@ impl Ready {
                     self.show.non,
                     nonlinear_wire::for_a_shell(name)
                 );
-                self.change(command, Op::CanvasScreen(new), |show, done: ScreenSaved| {
-                    screen_saved(&show.non, *canvas, &done)
-                })
-                .map_err(|error| is_newer(error, &read))
+                let mut saved = None;
+                let mut done = self
+                    .change(command, Op::CanvasScreen(new), |show, done: ScreenSaved| {
+                        saved = Some((*canvas, done.thing, done.change));
+                        screen_saved(&show.non, *canvas, &done)
+                    })
+                    .map_err(|error| is_newer(error, &read))?;
+                if let Some(saved) = saved {
+                    done.text
+                        .push_str(&self.after_a_screen(command, saved, *note));
+                }
+                Ok(done)
             }
             Some(CanvasCommand::Html {
                 canvas,
@@ -538,18 +600,23 @@ impl Ready {
                     say: say.clone().unwrap_or_default(),
                     note: *note,
                 };
-                self.change(command, Op::CanvasPicture(new), drawn)
-                    .map_err(|error| {
-                        is_newer(
-                            error,
-                            &format!("Review it with {} canvas {canvas}", self.show.non),
-                        )
-                    })
+                self.change(command, Op::CanvasPicture(new), |show, done| {
+                    drawn(show, *canvas, &done)
+                })
+                .map_err(|error| {
+                    is_newer(
+                        error,
+                        &format!("Review it with {} canvas {canvas}", self.show.non),
+                    )
+                })
+            }
+            Some(what @ (CanvasCommand::Shot { .. } | CanvasCommand::Check { .. })) => {
+                self.see(command, what)
             }
             Some(CanvasCommand::Look { canvas }) => self.look(
                 command,
                 Op::CanvasLook(*canvas),
-                |_, its: Option<ProjectLook>| look(its.as_ref()),
+                |show, its: Option<ProjectLook>| look(its.as_ref()) + &seeing::guide(show),
             ),
             Some(CanvasCommand::Undo { canvas }) => self.change(
                 command,
@@ -558,7 +625,7 @@ impl Ready {
                     change: None,
                     anyway: None,
                 },
-                drawn,
+                |show, done| drawn(show, *canvas, &done),
             ),
         }
     }

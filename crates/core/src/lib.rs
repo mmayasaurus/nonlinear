@@ -172,7 +172,7 @@ pub use pages::{FileForExport, PageForExport, file_addresses, linked_names};
 pub use backup_let_go::{LetGoStep, Meddle};
 pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
-pub use canvas::find_again;
+pub use canvas::{CanvasTarget, find_again};
 pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};

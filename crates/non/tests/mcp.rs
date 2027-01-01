@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 56] = [
+const TOOLS: [&str; 58] = [
     "areas",
     "ask",
     "ask_answered",
@@ -42,12 +42,14 @@ const TOOLS: [&str; 56] = [
     "automations",
     "brief",
     "canvas",
+    "canvas_check",
     "canvas_draw",
     "canvas_html",
     "canvas_list",
     "canvas_look",
     "canvas_new",
     "canvas_screen",
+    "canvas_shot",
     "canvas_undo",
     "check",
     "claim",
@@ -124,6 +126,8 @@ fn it_offers_exactly_these_tools() {
         "canvas",
         "canvas_list",
         "canvas_html",
+        "canvas_shot",
+        "canvas_check",
         "canvas_look",
         "notes",
         "wait",
@@ -164,12 +168,13 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
-    let (mut size, mut rooms, mut extra) = (0, 0, 0);
+    let (mut size, mut rooms, mut extra, mut seeing) = (0, 0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
             Some("rooms" | "say" | "read") => rooms += length,
+            Some("canvas_shot" | "canvas_check") => seeing += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
                 | "update",
@@ -179,6 +184,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     }
     assert!(size <= 13_500, "{size}");
     assert!(rooms <= 900, "{rooms}");
+    assert!(seeing <= 750, "{seeing}");
     assert!(extra <= 1_400, "{extra}");
 }
 

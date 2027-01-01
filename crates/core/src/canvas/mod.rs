@@ -8,6 +8,7 @@ mod links;
 pub(crate) mod look;
 mod pick;
 mod screens;
+mod shot;
 pub(crate) mod spots;
 mod undo;
 
@@ -21,7 +22,8 @@ use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
 pub(crate) use pick::{becomes, now, set, tidied};
-pub(crate) use screens::{designer, to_fill};
+pub(crate) use screens::{designer, to_fill, versions};
+pub use shot::CanvasTarget;
 pub(crate) use undo::undo_event;
 
 fn missing() -> CoreError {
@@ -352,5 +354,7 @@ fn view(
         canvas,
         things,
         changes,
+        // Only the server knows, and only for a moment.
+        pointing: Vec::new(),
     })
 }

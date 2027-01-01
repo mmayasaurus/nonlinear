@@ -113,6 +113,8 @@ fn filled(words: &[String]) -> Vec<OsString> {
                     | "--limit"
                     | "--line"
                     | "--version"
+                    | "--change"
+                    | "note"
                     | "answered"
             )
         )

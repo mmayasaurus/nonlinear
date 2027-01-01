@@ -1,6 +1,7 @@
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ForAgents } from '../canvas/for-agents.tsx'
 import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
@@ -73,6 +74,7 @@ export function Shell(props: ShellProps) {
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
               <Window {...props} />
+              <ForAgents />
             </UndoingProvider>
           )}
         </Router>

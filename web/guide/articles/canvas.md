@@ -16,6 +16,7 @@ Use a canvas to sketch a design, compare screens from agents and leave feedback 
 - Open **Canvases** in a project or on an issue. Open a canvas or choose `button:New canvas`, give it a title and choose `button:Create canvas`.
 - On a blank canvas, choose `button:Start drawing`. Draw by hand or open **Shapes**. For other ideas, open **Add a screen**, choose `button:Ask agents for a screen…`, describe it and pick agents, a size and the number of versions.
 - Choose **Write a note**, then **A part of a screen**. Click the part, write your feedback and choose `button:Add note`. If you can’t select a part, try **An area** and drag around it.
+- Agents can look at their screens and check them while Nonlinear is open. They also see what you have selected, so “make this bigger” works in another app too.
 - Drop a picture on the canvas, select it and choose `button:Touch up…`. Crop, paint or choose `button:Remove background`. Choose `button:Save as a copy` to keep both pictures.
 - Open **More** → `button:Send to…`. Choose what to send and where. For an issue, **Current drawing** sends a copy and **Linked** shows the latest drawing. For a page or room, choose **Whole canvas**. Choose `button:Send`.
 - To keep a file, choose **More** → `button:Save as…`. Pick a format and choose `button:Save…`. Choose a single HTML screen if you want the HTML option.

@@ -19,6 +19,9 @@ import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { CanGoBack } from '../wire/CanGoBack.ts'
 import type { CanvasNews } from '../wire/CanvasNews.ts'
+import type { CanvasAsk } from '../wire/CanvasAsk.ts'
+import type { CanvasChecked } from '../wire/CanvasChecked.ts'
+import type { CanvasShown } from '../wire/CanvasShown.ts'
 import type { CanvasOfChat } from '../wire/CanvasOfChat.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasView } from '../wire/CanvasView.ts'
@@ -142,6 +145,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   canvas_html: ScreenView
   canvas_picture: Drawn
   canvas_look: ProjectLook | null
+  canvas_shot: CanvasShown
+  canvas_check: CanvasChecked
   notes: NoteView[]
   add_note: number
   answer_note: number
@@ -330,6 +335,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   canvas_since: CanvasView
   finish_shapes: null
   who_waits: string[]
+  canvas_asks: CanvasAsk[]
+  answer_canvas_ask: boolean
+  point_at: null
   room_page: RoomPage
   seen_room: null
   list_room: null
@@ -501,6 +509,9 @@ const kinds = {
   canvas_html: 'looks',
   canvas_picture: 'changes',
   canvas_look: 'looks',
+  // Only agents ask for these, and a window answers.
+  canvas_shot: 'once',
+  canvas_check: 'once',
   notes: 'looks',
   add_note: 'changes',
   answer_note: 'changes',
@@ -685,6 +696,9 @@ const windowKinds = {
   canvas_since: 'looks',
   finish_shapes: 'once',
   who_waits: 'looks',
+  canvas_asks: 'looks',
+  answer_canvas_ask: 'once',
+  point_at: 'once',
   room_page: 'looks',
   seen_room: 'changes',
   list_room: 'changes',

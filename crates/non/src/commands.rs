@@ -148,6 +148,8 @@ pub(crate) fn changes(command: &Command) -> bool {
                 | Some(
                     args::CanvasCommand::List { .. }
                     | args::CanvasCommand::Html { .. }
+                    | args::CanvasCommand::Shot { .. }
+                    | args::CanvasCommand::Check { .. }
                     | args::CanvasCommand::Look { .. },
                 ),
             ..
@@ -320,6 +322,8 @@ pub(crate) struct Ready {
     pub client: Client,
     pub place: Place,
     pub(crate) show: Show,
+    /// What a tool shows beside its words: a kind such as `image/png`, and the picture in base64.
+    pub(crate) picture: Option<(String, String)>,
     /// The agent's name as it was given, if the crew has it.
     name: Result<String, Unnamed>,
     /// What the hooks of this run have noted while the name in a file didn't count yet.
@@ -435,6 +439,7 @@ impl Ready {
             client,
             place,
             show,
+            picture: None,
             name: name.ok_or(if only_reads.is_some() {
                 Unnamed::Refused
             } else {
@@ -745,7 +750,14 @@ impl Ready {
                     did: *did,
                     change_ref: change.map(|n| n.to_string()),
                 },
-                |_, _: i64| format!("Replied to note {note}."),
+                |_, _: i64| match did {
+                    // An agent that is through with a note often has an issue too.
+                    true => format!(
+                        "Replied to note {note} and marked it done. Only the owner resolves it. \
+                         This is no proof on an issue. Add that with {non} prove."
+                    ),
+                    false => format!("Replied to note {note}."),
+                },
             ),
             Command::Note { .. } => Err(Failed::new("Enter the note number and your reply.")),
             Command::Wait { canvas, duration } => {

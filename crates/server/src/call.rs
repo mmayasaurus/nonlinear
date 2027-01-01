@@ -20,6 +20,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
+use crate::canvas_asks::{self, Seen};
 use crate::copies::Copies;
 use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
@@ -82,6 +83,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasHtml { .. } => ("canvas html", Looks),
         Op::CanvasPicture(_) => ("canvas picture", Works),
         Op::CanvasLook(_) => ("canvas look", Looks),
+        Op::CanvasShot(_) => ("canvas shot", Looks),
+        Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
@@ -96,6 +99,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
+        // They change nothing of Nonlinear's: what they say is only in memory.
+        Op::Window(WindowOp::CanvasAsks) => ("canvas asks", Shows),
+        Op::Window(WindowOp::AnswerCanvasAsk { .. }) => ("answer canvas ask", Shows),
+        Op::Window(WindowOp::PointAt(_)) => ("point at", Shows),
         Op::Rooms => ("rooms", Looks),
         Op::Say(_) => ("say", Works),
         Op::ReadNew => ("read new", Works),
@@ -698,6 +705,13 @@ pub(crate) async fn answer(
         // A timeout asks the same question once more, including any pending note.
         let _ = timeout(limit, app.live.after(*at)).await;
     }
+    // Neither must one that waits for a window.
+    let seen = match &call.op {
+        Ok(op) if allowed(caller, call.needs).is_ok() => {
+            canvas_asks::ask(app, caller.actor(), op).await
+        }
+        _ => None,
+    };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
     if let Ok(Some(who)) = &visitor {
@@ -748,7 +762,7 @@ pub(crate) async fn answer(
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
     blocking(move || {
-        let answer = work_on(&app, caller, call, visitor);
+        let answer = work_on(&app, caller, call, visitor, seen);
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -766,6 +780,7 @@ fn work_on(
     caller: Caller,
     call: Arrived,
     visitor: Result<Option<Visitor>, Refusal>,
+    seen: Option<Result<Seen, Refusal>>,
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let writing_page = matches!(&op, Ok(Op::WritePage(_)));
@@ -797,6 +812,7 @@ fn work_on(
             is_there: call.is_there,
             visitor: None,
             is_read: call.is_read,
+            seen,
             ctx: Ctx {
                 actor: caller.actor(),
                 session: None,
@@ -1031,6 +1047,8 @@ struct Asked<'a> {
     is_read: bool,
     /// As in `Call`.
     with: Option<&'a RunsWith>,
+    /// What a window said, for a call that needs one.
+    seen: Option<Result<Seen, Refusal>>,
     ctx: Ctx,
 }
 
@@ -1194,10 +1212,22 @@ impl Asked<'_> {
         newest: &mut Option<Newest>,
         held: &mut Option<HeldForOwner>,
     ) -> Result<Value, Refusal> {
+        let seen = self.seen.take();
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
+            Op::CanvasShot(_) | Op::CanvasCheck(_) => {
+                let seen = seen.unwrap_or_else(|| Err(Refusal::crashed()))?;
+                canvas_asks::give(self.app, ctx.actor, &op, &seen)
+            }
             Op::Wait { canvas, after, .. } => value(store.canvas_news(ctx.actor, canvas, after)),
-            Op::Canvas { id, at } => value(store.canvas(ctx.actor, id, at)),
+            Op::Canvas { id, at } => {
+                let mut view = store.canvas(ctx.actor, id, at)?;
+                if at.is_none() && self.caller != Caller::Window {
+                    let on = self.app.live.canvas_asks.pointed(id);
+                    view.pointing = store.pointed(ctx.actor, id, on)?;
+                }
+                value(Ok(view))
+            }
             Op::CanvasList(of) => value(store.canvases(ctx.actor, of)),
             Op::CanvasNew(new) => value(store.add_canvas(ctx, new)),
             Op::CanvasDraw(draw) => {

@@ -298,3 +298,184 @@ fn the_window_copies_no_character_that_non_view_would_mark() {
         assert!(same, "{what}: the copy isn't what non view prints");
     }
 }
+
+/// A call of our own page.
+fn by_the_window(server: &Server, key: &str, op: &Value) -> Value {
+    let here = format!("http://127.0.0.1:{}", server.file().port);
+    let place = json!({"program":"window","folder":"/"});
+    let call = json!({"request_id":uuid::Uuid::new_v4(),"place":place,"op":op});
+    let answer = ureq::post(format!("{here}/v1/call"))
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Origin", here)
+        .header("Sec-Fetch-Site", "same-origin")
+        .send(call.to_string());
+    let text = answer.unwrap().body_mut().read_to_string().unwrap();
+    serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
+}
+
+/// Answers what agents want to see, as a window does: with a picture of three bytes, and with as many
+/// findings as the version is missing until the third.
+fn answers(server: &Arc<Server>, key: &str) {
+    let hears = follow(server, key);
+    let (server, key) = (Arc::clone(server), key.to_owned());
+    let window = move |op| by_the_window(&server, &key, &op);
+    thread::spawn(move || {
+        while let Ok((_, changes)) = hears.recv() {
+            if !changes.parts.contains(&nonlinear_wire::Part::CanvasAsks) {
+                continue;
+            }
+            for ask in window(json!({"window":"canvas_asks"})).as_array().unwrap() {
+                let view = window(json!({"canvas":{"id":ask["canvas"],"at":null}}));
+                let change = &view["canvas"]["change"];
+                let answer = if let Some(check) = ask["wants"].get("check") {
+                    let thing = view["things"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|one| one["n"] == check["thing"]);
+                    let version = thing.unwrap()["screen"]["version"].as_u64().unwrap();
+                    let part =
+                        json!({"name":"keep","id":null,"role":"button","text":"Keep","path":"0"});
+                    let one = json!({"part":part,"what":{"contrast":{"is":4.46,"needs":4.5}}});
+                    let count = if version == 1 { 21 } else { 0 };
+                    json!({"check":{"change":change,"measured":{"version":version,"width":390,"height":844,"dark":false,
+                        "unknown":1,"total":count,"findings":vec![one; if check["after"] == 20 { 1 } else { count.min(20) }]}}})
+                } else {
+                    json!({"picture":{"change":change,"picture":{"kind":"image/png","data":"AAAA","width":9,"height":9}}})
+                };
+                window(json!({"window":{"answer_canvas_ask":{"ask":ask["id"],"answer":answer}}}));
+            }
+        }
+    });
+}
+
+/// The command that a text names, from there to the end of its line or sentence.
+fn command<'a>(text: &'a str, begins: &str) -> &'a str {
+    let from = text
+        .find(begins)
+        .unwrap_or_else(|| panic!("no {begins} in {text}"));
+    let rest = text[from..].lines().next().unwrap();
+    let ends = [" and ", ". ", ", "]
+        .iter()
+        .filter_map(|end| rest.find(end))
+        .min();
+    rest[..ends.unwrap_or(rest.len())].trim_end_matches('.')
+}
+
+/// Each answer names the next step, and whoever goes by those gets to the end, by commands and by tools.
+#[test]
+fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
+    let (server, key) = with_a_window();
+    let team = Team::on(Arc::clone(&server));
+    let agent = team.agent("agent-a");
+    let id = team.issue("Sign in");
+    let canvas = agent.ok(&["canvas", "new", &id, "Sketch"]).to_string();
+    team.owner(json!({"owner":{"ask_screens":{"canvas":canvas.parse::<i64>().unwrap(),"text":"Calm","who":["agent-a","agent-a"],"size":[390,844]}}}));
+
+    let asked = agent.does(&["notes", "--canvas", &canvas]);
+    assert!(asked.contains("#1 (390 × 844), #2 (390 × 844)"), "{asked}");
+    assert!(
+        agent
+            .types(command(&asked, "non canvas look"))
+            .contains("data-name")
+    );
+    let saved = agent.does(&[
+        "canvas",
+        "screen",
+        &canvas,
+        "#1",
+        "--html",
+        "<button data-name=keep>Keep</button>",
+    ]);
+    assert!(saved.contains("Still reserved for you: #2"), "{saved}");
+    let why = agent.fails(1, &["canvas", "shot", &canvas, "#1"]);
+    assert!(
+        why.contains("Nonlinear's window is closed. No picture."),
+        "{why}"
+    );
+
+    answers(&server, &key);
+    let shot = agent.types(command(&saved, "non canvas shot"));
+    let path = common::last(&shot).strip_prefix("> ").unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), [0, 0, 0], "{shot}");
+    std::fs::remove_file(path).unwrap();
+    let check = agent.types(command(&saved, "non canvas check"));
+    assert!(
+        check.contains("20. Contrast is 4.4:1. It needs 4.5:1.") && !check.contains("\n21. "),
+        "{check}"
+    );
+    let rest = agent.types(command(
+        &check[check.find("For the next ones").unwrap()..],
+        "non canvas check",
+    ));
+    assert!(
+        rest.contains("21. ") && rest.contains("> 21. button \"keep\" at 0"),
+        "{rest}"
+    );
+
+    // "Make this one bigger" means what the owner has selected.
+    let html = &agent.ok(&["canvas", &canvas])["things"][0]["screen"]["html"];
+    let on = json!({"thing":1,"within":{"x":0.0,"y":0.0,"w":1.0,"h":1.0},"html":html,
+        "part":{"name":"keep","id":null,"role":"button","text":"Keep","path":"0","at":{"x":0.0,"y":0.0,"w":120.0,"h":40.0}}});
+    let point = json!({"window":{"point_at":{"canvas":canvas.parse::<i64>().unwrap(),"window":uuid::Uuid::nil(),"on":[on]}}});
+    by_the_window(&server, &key, &point);
+    let read = agent.does(&["canvas", &canvas]);
+    assert!(
+        read.contains("The owner has selected a part of #1, 120 × 40 pixels."),
+        "{read}"
+    );
+    agent.types(command(&read, "non canvas html"));
+
+    // The second save and all that follows, by tools alone.
+    let mut mcp = common::mcp::Mcp::start(&agent);
+    let with = |given: Value| {
+        let mut all = given.as_object().unwrap().clone();
+        all.insert("folder".into(), json!(agent.folder));
+        all.insert("canvas".into(), json!(canvas.parse::<i64>().unwrap()));
+        Value::Object(all)
+    };
+    let html = "<button data-name=keep style='color:#000'>Keep</button>";
+    for name in ["#1", "#2", "#2"] {
+        let saved = mcp.does("canvas_screen", with(json!({"name":name,"html":html})));
+        assert!(!saved.contains("FILE"), "{saved}");
+    }
+    let clean = mcp.does("canvas_check", with(json!({"name":"#2"})));
+    assert!(
+        clean.contains("The contrast of 1 text isn't known"),
+        "{clean}"
+    );
+    let picture = |mcp: &mut common::mcp::Mcp, given| {
+        let said = mcp.ask(
+            "tools/call",
+            json!({"name":"canvas_shot","arguments":with(given)}),
+        );
+        said["result"]["content"][1].clone()
+    };
+    let image = json!({"type":"image","data":"AAAA","mimeType":"image/png"});
+    assert_eq!(picture(&mut mcp, json!({"name":"#2"})), image);
+    // That of a note is the one it was written with, with the marks and without.
+    let owner = nonlinear_core::testing::owner_ctx();
+    let [marked, plain] =
+        [&b"marked"[..], b"plain"].map(|bytes| server.store.save_blob(&owner, bytes).unwrap().0);
+    let pin = json!({"canvas":{"canvas":canvas.parse::<i64>().unwrap(),"spot":{"change":2,"mark":"whole","on":[]}}});
+    let note = json!({"pin":pin,"body":"Look","for_who":team.real("agent-a"),"picture":marked,"plain":plain});
+    let note = server
+        .store
+        .add_note(&owner, serde_json::from_value(note).unwrap())
+        .unwrap();
+    assert_eq!(picture(&mut mcp, json!({"note":note}))["data"], "bWFya2Vk");
+    assert_eq!(
+        picture(&mut mcp, json!({"note":note,"plain":true}))["data"],
+        "cGxhaW4="
+    );
+
+    let saved = agent.does(&["canvas", "screen", &canvas, "#2", "--html", html]);
+    let reply = agent.types(command(&saved, "non note"));
+    assert!(reply.contains("Only the owner resolves it."), "{reply}");
+    let notes = agent.ok(&["notes", "--canvas", &canvas]);
+    let change = agent.ok(&["canvas", &canvas])["canvas"]["change"].to_string();
+    assert_eq!(
+        (&notes[0]["state"], &notes[0]["replies"][0]["change_ref"]),
+        (&json!("did"), &json!(change))
+    );
+}

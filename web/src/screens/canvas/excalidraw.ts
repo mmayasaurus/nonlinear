@@ -5,6 +5,7 @@ import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { nameKey } from '../files/kinds.ts'
 import { anew } from './copies.ts'
+import { placeOf } from './marks.ts'
 import { recolorForDark } from './picture/pixels.ts'
 import { isKnown, type Board, type Shape } from './sync.ts'
 import { isDark, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
@@ -372,7 +373,14 @@ export interface HowToSave {
   scale: 1 | 2
   /** White below it, instead of nothing. */
   hasGround: boolean
+  /** Only this place of the canvas, for a PNG. */
+  within?: Area | null
+  /** Its longer side in pixels, for a PNG that an agent looks at. */
+  most?: number
 }
+/** Of a picture with this longer side, an agent's model sees at most this share of a square undiminished: 1.2
+    megapixels for 1,568 pixels. */
+const SHARE = 1_200_000 / 1_568 ** 2
 /** No web view makes a picture that is longer. */
 const LONGEST = 8_192
 /** Around a drawing. A screen fills its picture by itself. */
@@ -394,7 +402,10 @@ function asGiven(all: readonly Shape[], files: BinaryFiles): { shapes: Shape[]; 
 
 /** A file of these shapes. One screen alone is cut off at its edges, with all that lies on it. */
 export async function fileOf(all: readonly Shape[], ids: readonly string[] | null, kept: BinaryFiles, how: HowToSave, screens: ScreensToSave): Promise<{ picture: Blob; words: string }> {
-  const selected = shapesOf(all, ids)
+  const { within, most = LONGEST } = how
+  const near = ({ x, y, w, h }: Area) => !within || (x < within.x + within.w && within.x < x + w && y < within.y + within.h && within.y < y + h)
+  const selected = shapesOf(all, ids).filter((shape) => near(placeOf(shape)))
+  if (within && selected.length === 0) throw new Error('Nothing is drawn in that area.')
   const { shapes: chosen, files } = asGiven(selected, kept)
   const byId = new Map(screens.things.map((thing) => [thing.id, thing]))
   const images: Shape[] = []
@@ -435,10 +446,13 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
     const drawn = await (exportToSvg as (of: object) => Promise<SVGSVGElement>)(given)
     return { picture: new Blob([new XMLSerializer().serializeToString(drawn)], { type: 'image/svg+xml' }), words }
   }
+  // It cuts a picture off at a frame, and needs only its edges. What lies in another frame would be left out.
+  const edges = within && asShapes(convertToExcalidrawElements([{ type: 'rectangle', x: within.x, y: within.y, width: within.w, height: within.h }]))[0]
   const drawn = await (exportToCanvas as (of: object) => Promise<HTMLCanvasElement>)({
     ...given,
+    ...(edges && { elements: elements.map((one) => ({ ...one, frameId: null })), exportPadding: 0, exportingFrame: edges }),
     getDimensions: (width: number, height: number) => {
-      const scale = Math.min(how.scale, LONGEST / Math.max(width, height))
+      const scale = Math.min(how.scale, LONGEST / Math.max(width, height), most / Math.max(width, height), how.most === undefined ? Infinity : Math.sqrt((most ** 2 * SHARE) / (width * height)))
       return { width: width * scale, height: height * scale, scale }
     },
   })
@@ -448,7 +462,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
 }
 
 /** The same without an open canvas: what the server has, drawn as somebody would see it. */
-export async function pictureOfThings(screens: ScreensToSave, ids: readonly string[] | null, getPicture: (sha: string) => Promise<{ type: string; data: string }>) {
+export async function pictureOfThings(screens: ScreensToSave, ids: readonly string[] | null, getPicture: (sha: string) => Promise<{ type: string; data: string }>, how: Partial<HowToSave> = {}) {
   const { things } = screens
   await lettersFor(things)
   const files: Record<string, unknown> = {}
@@ -459,7 +473,7 @@ export async function pictureOfThings(screens: ScreensToSave, ids: readonly stri
     const its = await getPicture(id).catch(() => null)
     if (its) files[id] = { id, dataURL: its.data, mimeType: its.type, created: 0 }
   }))
-  return fileOf(toWhole(things, [], things), ids, files as BinaryFiles, { as: 'png', scale: 1, hasGround: true }, screens)
+  return fileOf(toWhole(things, [], things), ids, files as BinaryFiles, { as: 'png', scale: 1, hasGround: true, ...how }, screens)
 }
 
 /** The drawing in a file of Excalidraw's. `null`: it is none. */

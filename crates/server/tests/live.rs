@@ -505,3 +505,132 @@ fn a_store_that_cannot_be_read_ends_the_stream_and_says_so_in_the_log() {
     let failed = "telling the window what changed failed";
     until("the line", || s.lines.all().join("\n").contains(failed));
 }
+
+/// Only a window can lay a screen out. An agent that wants to see one waits for its answer.
+#[test]
+fn an_agent_sees_a_canvas_through_exactly_one_answer_of_an_open_window() {
+    let s = open();
+    let id = s.issue("Sign in");
+    s.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (a, window) = (s.crew_key(), |op: serde_json::Value| s.asks(&op));
+    let agent = |op: serde_json::Value| s.call(&a, &op);
+    let canvas = agent(json!({"canvas_new":{"of":{"issue":id},"title":"Sketch"}})).ok();
+    let screen = |html: &str| {
+        let put = json!({"canvas_screen":{"canvas":canvas,"name":"Start","html":html}});
+        agent(put).ok()["change"].as_i64().unwrap()
+    };
+    let first = screen("<button data-name=keep>Keep</button>");
+    let shot = json!({"canvas_shot":{"canvas":canvas,"of":{"thing":"Start"}}});
+    let why = agent(shot.clone()).refused(503);
+    assert_eq!(why, "Nonlinear's window is closed. No picture.");
+
+    let _follows = s.follow(newest(&s.store));
+    let asks = || window(json!("canvas_asks")).ok();
+    let asked = || {
+        until("the question", || {
+            asks().as_array().is_some_and(|all| !all.is_empty())
+        });
+        asks()
+    };
+    let answer = |ask: &serde_json::Value, answer: serde_json::Value| {
+        window(json!({"answer_canvas_ask":{"ask":ask["id"],"answer":answer}})).ok()
+    };
+    let picture = |change: i64| json!({"picture":{"change":change,"picture":{"kind":"image/png","data":"AAAA","width":1,"height":1}}});
+    // Two that want the same. Whichever window answers first counts, for both.
+    thread::scope(|scope| {
+        let both = [0, 1].map(|_| scope.spawn(|| agent(shot.clone())));
+        let all = asked();
+        assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+        assert_eq!(all[0]["wants"]["picture"]["thing"], 1);
+        // Until the second one is there too.
+        thread::sleep(NOTHING);
+        assert_eq!(answer(&all[0], picture(first)), true);
+        assert_eq!(answer(&all[0], picture(first)), false);
+        for one in both {
+            let shown = one.join().unwrap().ok();
+            assert_eq!(shown["picture"]["data"], "AAAA", "{shown}");
+            assert_eq!(shown["change"], first);
+        }
+    });
+    assert_eq!(asks(), json!([]));
+
+    // What was drawn before the newest change is no picture of now.
+    let waits = |op: &serde_json::Value, then: &dyn Fn(&serde_json::Value)| {
+        thread::scope(|scope| {
+            let one = scope.spawn(|| agent(op.clone()));
+            then(&asked()[0]);
+            one.join().unwrap()
+        })
+    };
+    let why = waits(&shot, &|ask| {
+        screen("<main><button data-name=keep>Keep</button></main>");
+        answer(ask, picture(first));
+    });
+    assert!(why.refused(409).contains("changed in the meantime"));
+    let mut old = shot.clone();
+    old["canvas_shot"]["seen"] = json!(first);
+    assert!(agent(old).refused(400).contains("--seen"));
+
+    // Twenty at a time, and how many there are.
+    let check = |after: usize| json!({"canvas_check":{"canvas":canvas,"thing":"#1","after":after}});
+    let finds = |ask: &serde_json::Value| {
+        let one = json!({"part":null,"what":{"cut_off":{"side":"width","shows":1.0,"needs":2.0}}});
+        let measured = json!({"version":2,"width":390,"height":844,"dark":false,"unknown":0,"total":21,"findings":vec![one; if ask["wants"]["check"]["after"] == 0 { 20 } else { 1 }]});
+        assert_eq!(
+            answer(
+                ask,
+                json!({"check":{"change":first + 1,"measured":measured}})
+            ),
+            true
+        );
+    };
+    for (after, count) in [(0, 20), (20, 1)] {
+        let found = waits(&check(after), &finds).ok();
+        assert_eq!(
+            found["measured"]["findings"].as_array().unwrap().len(),
+            count
+        );
+        assert_eq!(
+            (found["measured"]["total"].as_u64(), &found["by"]),
+            (Some(21), &json!("agent-a"))
+        );
+    }
+
+    // What the owner has selected goes along with a part that moved, and goes when it is let go.
+    let point = |window: &str, on: serde_json::Value| {
+        let window = format!("00000000-0000-0000-0000-00000000000{window}");
+        json!({"point_at":{"canvas":canvas,"window":window,"on":on}})
+    };
+    let part = json!({"name":"keep","id":null,"role":"button","text":"Keep","path":"0/0","at":{"x":0.0,"y":0.0,"w":9.0,"h":9.0}});
+    let mark = agent(json!({"canvas":{"id":canvas}})).ok()["things"][0]["screen"]["html"].clone();
+    let all = json!({"x":0.0,"y":0.0,"w":1.0,"h":1.0});
+    window(point(
+        "1",
+        json!([{"thing":1,"within":all,"part":part,"html":mark}]),
+    ))
+    .ok();
+    screen("<main><p>New</p><button data-name=keep>Keep</button></main>");
+    let selected = || agent(json!({"canvas":{"id":canvas}})).ok()["pointing"].clone();
+    assert_eq!(selected()[0]["part"]["path"], "0/1");
+    // Another window has nothing selected, and that says nothing about this one.
+    window(point("2", json!([]))).ok();
+    assert_eq!(selected()[0]["thing"], 1);
+    window(point("1", json!([]))).ok();
+    assert!(selected().is_null());
+
+    // Whoever may not see the canvas anymore gets nothing, also if the picture was made already.
+    let other = nonlinear_core::NewCrew {
+        teams: vec!["OTH".into()],
+        ..common::open::crew("agent-b")
+    };
+    let (_, b) = s.store.add_crew(&owner_ctx(), other).unwrap();
+    s.call(&b, &shot).refused(404);
+    assert_eq!(asks(), json!([]));
+    let crew = agent(json!("whoami")).ok()["crew"].clone();
+    let only = json!({"edit":[{"what":{"crew":crew},"changes":[{"field":"teams","from":[],"to":["OTH"]}]}]});
+    let gone = waits(&shot, &|ask| {
+        s.window(&only).ok();
+        answer(ask, picture(99));
+    });
+    gone.refused(404);
+}

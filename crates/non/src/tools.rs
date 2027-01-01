@@ -60,7 +60,7 @@ const NONE: [(&str, &str); 21] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 8] = [
+const NOT_GIVEN: [(&str, &str); 9] = [
     ("page", "raw"),
     ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
@@ -71,6 +71,7 @@ const NOT_GIVEN: [(&str, &str); 8] = [
     ("edit", "description_file"),
     ("canvas screen", "file"),
     ("canvas html", "to"),
+    ("canvas shot", "to"),
     ("say", "file"),
 ];
 
@@ -269,6 +270,10 @@ impl Tool {
                         | ("canvas_draw" | "canvas_screen", "say" | "note" | "seen")
                         | ("canvas_screen", "html" | "name")
                         | ("canvas_html", "version" | "part" | "name")
+                        | (
+                            "canvas_shot" | "canvas_check",
+                            "name" | "seen" | "selected" | "plain" | "note"
+                        )
                         | ("note", "did" | "change")
                         | ("note_new", "thing")
                         | ("note" | "note_new", "text")
