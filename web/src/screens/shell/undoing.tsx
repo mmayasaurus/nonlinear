@@ -76,7 +76,11 @@ const isUndo = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 /** The events that a call gave, whichever way it says them. */
 function eventsIn(answer: JsonValue | undefined): readonly number[] {
   if (typeof answer === 'number') return [answer]
-  if (typeof answer === 'object' && answer !== null && 'event' in answer && typeof answer['event'] === 'number') return [answer['event']]
+  if (typeof answer === 'object' && answer !== null) {
+    // The first picture goes back with its canvas, by the creation event.
+    if ('created' in answer && Array.isArray(answer['created']) && typeof answer['created'][1] === 'number') return [answer['created'][1]]
+    if ('event' in answer && typeof answer['event'] === 'number') return [answer['event']]
+  }
   const events = typeof answer === 'object' && answer !== null && 'events' in answer ? answer['events'] : answer
   if (Array.isArray(events) && Array.isArray(events[1])) return events[1].filter((event) => typeof event === 'number')
   return Array.isArray(events) ? events.filter((one) => typeof one === 'number') : []

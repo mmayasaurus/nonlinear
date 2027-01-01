@@ -86,7 +86,7 @@ export class App extends Copy {
   js = (window: string, code: string): Promise<unknown> => this.#send({ do: 'js', window, code })
   order = (what: string, window: string): Promise<unknown> => this.#send({ do: what, window })
 
-  /** Another window, as ⌘-click opens one. Gives back its label, without waiting for its page. */
+  /** Another window, as the menu of a tab opens one. Gives back its label, without waiting for its page. */
   async another(address: string): Promise<string> {
     await this.call({ window: { new_window: { address } } })
     return `more-${String(this.#more++)}`

@@ -3978,6 +3978,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
         | WindowOp::PreviewUndo { .. }
+        | WindowOp::KeepTabs { .. }
         | WindowOp::KeepLately { .. } => true,
         WindowOp::CanvasSince { .. }
         | WindowOp::FindInRooms { .. }
@@ -4095,6 +4096,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CanvasAsks
         | WindowOp::AnswerCanvasAsk { .. }
         | WindowOp::PointAt(_)
+        | WindowOp::Tabs { .. }
         | WindowOp::Lately => false,
         WindowOp::Tools => false,
     }
@@ -4349,10 +4351,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         } else if matches!(op, WindowOp::NewWindow { .. } | WindowOp::Quick(_)) {
             // The Mac would show that address in the Nonlinear of every day.
             let why = answer.refused(400);
-            assert!(
-                why.starts_with("Backup previews use a single window"),
-                "{why}"
-            );
+            assert!(why.starts_with("You can only open one window"), "{why}");
         } else {
             assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
         }

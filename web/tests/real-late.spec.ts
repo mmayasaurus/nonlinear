@@ -848,7 +848,7 @@ test.describe('what was sent and what comes back', () => {
 
 test.describe('the list', () => {
   const trash = async (page: Page, id: string) => {
-    await row(page, id).click({ modifiers: ['Meta'] })
+    await row(page, id).press('x')
     await page.getByRole('toolbar').getByRole('button', { name: 'Trash' }).click()
     const question = page.getByRole('dialog', { name: `Put ${id} in the trash?` })
     await expect(question).toContainText(`agent-a has ${id}.`)

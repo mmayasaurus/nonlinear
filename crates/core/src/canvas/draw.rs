@@ -481,6 +481,7 @@ impl<'a> Save<'a> {
             params![canvas, change, event, say, note, undoes, serde_json::to_string(&self.numbers)?, serde_json::to_string(&self.before)?],
         )?;
         Ok(Drawn {
+            created: None,
             change,
             event,
             things: self.numbers,

@@ -55,7 +55,7 @@ test('the sign stays in a broken screen and the guide leaves room for a screenâ€
   const page = await openWindow({ shows: 'shell', path: '/waiting' })
   const sign = page.getByRole('button', { name: 'Open guide for this screen' })
   // The star comes with the first answer. Without it the next stop is the sign.
-  const star = page.getByRole('button', { name: 'Add to Favorites', exact: true })
+  const star = page.getByRole('button', { name: 'Pin to sidebar', exact: true })
   await expect(star).toBeVisible()
   await page.getByRole('button', { name: 'Change something' }).focus()
   await page.keyboard.press('Tab')

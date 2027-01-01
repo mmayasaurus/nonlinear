@@ -145,7 +145,10 @@ export function toTheServer(key: string, here = ''): Carrier {
       // A change gets there even if the window goes at this moment. If it is sent once more, the
       // one before has come to nothing, so it takes no room any more.
       const others = [...outliving].reduce((all, [id, { size }]) => (id === call.request_id ? all : all + size), 0)
-      const keepalive = kindOf(call.op) === 'changes' && others + body.length <= OUTLIVES
+      // Reload can interrupt both the tab save and the list of recent pages opened with it.
+      const page = typeof call.op === 'object' && 'window' in call.op ? call.op.window : undefined
+      const keep = kindOf(call.op) === 'changes' || page === 'lately' || (typeof page === 'object' && 'keep_tabs' in page)
+      const keepalive = keep && others + body.length <= OUTLIVES
       const mine = { size: body.length }
       if (keepalive) outliving.set(call.request_id, mine)
       try {

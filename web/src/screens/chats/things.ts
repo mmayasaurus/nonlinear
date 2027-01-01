@@ -102,7 +102,7 @@ export function thingsFor(chat: number, { view, room, nameOf, act, away, goTo, o
   const stands = [
     ...(isFloat || fills ? [back] : [line('float', 'Float over the others', 'float', () => { act(chat, floatAt(chat, floatsAt(view, room))) }, { off: docked.length < 2 ? ALONE : undefined })]),
     ...(fills ? [] : [fill]),
-    line('window', 'Open in a window of its own', 'window', () => { onOwnWindow(chat) }, { off }),
+    line('window', 'Open in new window', 'window', () => { onOwnWindow(chat) }, { off }),
   ]
   const all = [...rects.keys()]
   const next = all[(all.indexOf(chat) + 1) % all.length]
@@ -111,7 +111,7 @@ export function thingsFor(chat: number, { view, room, nameOf, act, away, goTo, o
     others: [
       line('next', 'Next chat', 'chevron', () => { if (next !== undefined) goTo(next) }, { off: all.length < 2 ? 'It is the only one here' : undefined }),
       line('put away', 'Put it away, it stays in the tabs', 'away', () => { away(chat, putAway(chat), false) }),
-      line('close', 'Close its tab', 'close', () => { away(chat, closeTab(chat), true) }),
+      line('close', 'Close tab', 'close', () => { away(chat, closeTab(chat), true) }),
     ],
     places: isFloat || page.fills !== null ? [] : targetsFor(view, chat, room).map((target) =>
       to(`place ${target.side} ${target.of.join()}`, whereItStands(target, nameOf), 'beside', target, ALONE)),
