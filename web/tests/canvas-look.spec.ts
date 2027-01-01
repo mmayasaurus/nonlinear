@@ -202,7 +202,7 @@ test('a problem only on the phone opens that width and follows the part through 
   await expect(line).not.toContainText('Tablet')
   await line.press('Enter')
   await expect(page.getByRole('region', { name: 'Preview at Phone · 390 px' }).locator('.canvas-ring')).toBeVisible()
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('region', { name: /^Compare/ }).getByRole('button', { name: 'Done', exact: true }).click()
   await panel.getByRole('button', { name: 'Not a problem' }).click()
   await expect(panel.getByText('0 things to look at')).toBeVisible()
   await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
