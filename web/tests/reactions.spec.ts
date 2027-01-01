@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { expectNoBarriers, inLooks } from './gallery.ts'
 import { expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
@@ -113,7 +113,7 @@ test('the owner’s comment and a handoff both allow reactions', async ({ page }
   await expect(page.locator('.reactions')).toHaveCount(3)
 })
 
-for (const mode of ['light', 'dark']) {
+for (const mode of inLooks(['light', 'dark'])) {
   test(`it can be read: ${mode}`, async ({ page }) => {
     await openYours(page, 'issue', { mode, theme: 'fleece' })
     await add(page).click()

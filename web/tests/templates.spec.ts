@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, sayHeld, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -64,7 +64,7 @@ for (const [name, size, look] of [
     test.slow()
     await page.setViewportSize(size)
     for (const only of ['Templates', 'TemplatesForm', 'TemplatesProject', 'TemplatesNone', 'FormFill']) {
-      for (const mode of ['light', 'dark']) {
+      for (const mode of inLooks(['light', 'dark'])) {
         await open(page, only, { mode, ...look })
         await expectNothingCutOff(page, only)
         await picture(page, `${only}-${name}-${mode}`)
