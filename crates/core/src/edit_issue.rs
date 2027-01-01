@@ -258,7 +258,15 @@ pub(crate) fn set(
             }
             return crate::cycles::assign(tx, issue.id, to.as_i64(), None);
         }
-        Field::Estimate => ("estimate", to.clone()),
+        Field::Estimate => {
+            // One that was there before the scale can always come back.
+            if let (Purpose::Change, Some(size), Some(team)) = (purpose, to.as_f64(), issue.team)
+                && !same(to, &issue.column(tx.conn, "estimate")?)
+            {
+                crate::estimates::can_be_chosen(tx.conn, team, size)?;
+            }
+            ("estimate", to.clone())
+        }
         Field::StartsOn => ("starts_on", to.clone()),
         Field::DueOn => ("due_on", to.clone()),
         Field::ProofLevel => return set_proof_level(tx, issue.id, to),
@@ -322,6 +330,13 @@ pub(crate) fn set(
         touch(tx, issue.id)?;
         if matches!(field, Field::Type | Field::Project) {
             crate::inbox::rules_changed(tx, None, Some(issue.id))?;
+        }
+        if field == Field::Estimate {
+            let taken_back = match purpose {
+                Purpose::TakeBack { event, .. } => Some(event),
+                _ => None,
+            };
+            crate::votes::estimated(tx, issue.id, taken_back)?;
         }
         if field == Field::Description {
             crate::named_in::issue(tx.conn, issue.id)?;

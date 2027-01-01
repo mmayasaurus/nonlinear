@@ -13,8 +13,17 @@ function rowOf(at: EventTarget | null) {
   return row
 }
 
+/** Autocomplete keeps focus in the field while the arrows choose a result. */
+export function activeRow(at: Element | null) {
+  if (at instanceof HTMLInputElement && at.selectionStart === at.selectionEnd) {
+    const option = document.getElementById(at.getAttribute('aria-activedescendant') ?? '')
+    if (option?.hasAttribute('data-actions')) return option
+  }
+  return at
+}
+
 export function focusedOffer() {
-  const row = rowOf(document.activeElement)
+  const row = rowOf(activeRow(document.activeElement))
   if (row?.matches('[data-offer]')) return row
   const offer = row?.querySelector('[data-offer]')
   return offer && offer.closest(targets) === row ? offer : undefined
@@ -47,8 +56,10 @@ export function useActionKeys() {
     }
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey || event.isComposing || document.querySelector('.pop, .veil')) return
-      const row = rowOf(event.target)
-      if (!row || !(event.target instanceof Element)) return
+      if (!(event.target instanceof Element)) return
+      const at = event.key === 'ArrowRight' ? event.target : activeRow(event.target)
+      const row = rowOf(at)
+      if (!row || !at) return
       if (event.key === 'ArrowRight' && !event.shiftKey) {
         // Grids already take the arrow through a line's controls, starting at its move handle.
         if (row.closest('[role=grid], [role=treegrid], [role=tablist], .calendar-day, .issue-column, header')) return
@@ -59,7 +70,7 @@ export function useActionKeys() {
       } else {
         if (row.matches('[data-project-id], [data-issue]')) return
         if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-        if (!show(event.target)) return
+        if (!show(at)) return
       }
       event.preventDefault()
       event.stopPropagation()

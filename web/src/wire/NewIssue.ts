@@ -48,6 +48,10 @@ status: number | null,
  */
 owners: Array<string>, starts_on?: string, cycle?: number, 
 /**
+ * As in an edit: on the scale of its team.
+ */
+estimate?: number, 
+/**
  * A day such as `2026-12-31`.
  */
 due_on: string | null, 

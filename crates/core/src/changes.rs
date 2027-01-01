@@ -137,9 +137,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
         | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "pull.verdict" | "proof.add" => (&[], Others::None),
-        "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
-            (&[Part::Inbox], Others::None)
-        }
+        "issue.wait_pull" | "issue.release_pull" => (&[], Others::AtWork),
+        "pull.change" | "pull.new" => (&[Part::Inbox], Others::AtWork),
+        "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
@@ -153,6 +153,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
+        // Each row of the team has its estimate only while the team shows them.
+        "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
+        "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
             (&[Part::Teams], Others::None)
         }
@@ -172,7 +176,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
-        "repo.name" => (&[], Others::OfRepo),
+        "repo.name" | "repo.default_branch" => (&[], Others::OfRepo),
+        "team.merging" => (&[Part::Teams], Others::OfTeam),
+        "repo.approve" | "repo.merge_approval" | "repo.trust" | "repo.work" | "repo.folder" => {
+            (&[Part::Teams], Others::OfRepo)
+        }
+        "claim.started" | "pull.link" => (&[Part::Teams, Part::Crew], Others::AtWork),
         "issue.parent" => (&[], Others::Parents),
         // Nobody has it any more, or somebody checks it now.
         "claim.end" | "claim.start" => (&[Part::Inbox], Others::SameFiles),
@@ -208,6 +217,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "initiative.trash" | "initiative.put_back" => {
             (&[Part::Projects, Part::Trash], Others::None)
         }
+        "project.name" => (&[Part::Projects, Part::Inbox], Others::None),
         "initiative.save"
         | "project.add"
         | "project.agreement"
@@ -218,7 +228,6 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.labels"
         | "project.lead"
         | "project.look"
-        | "project.name"
         | "project.orchestrator"
         | "project.orchestrator_face"
         | "project.orchestrator_model"
@@ -260,7 +269,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Asks, Part::Inbox], Others::None)
         }
         "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
-        "inbox.read" => (&[Part::Inbox], Others::None),
+        "bell.set" => (&[Part::Prefs, Part::Inbox], Others::None),
+        "bell.arrived" | "inbox.read" => (&[Part::Inbox], Others::None),
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
@@ -279,7 +289,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "docs_folder.trash" | "docs_folder.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "claim.ask_handoff" | "claim.told"
+        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
         | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
@@ -332,7 +342,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "owner.favorites" => (&[Part::Views], Others::None),
         "owner.tools" => (&[Part::Prefs], Others::None),
-        "view.save" | "view.trash" | "view.put_back" => (&[Part::Views, Part::Trash], Others::None),
+        "view.save" | "view.trash" | "view.put_back" => {
+            (&[Part::Views, Part::Trash, Part::Inbox], Others::None)
+        }
         "message.put_back" | "message.trash" => {
             (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
         }
@@ -369,7 +381,8 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
         // A canvas of that issue and its notes say where the words come from.
         "issue.outside" => &[Part::Canvases, Part::Notes],
         "comment.add" => &[Part::Rooms, Part::Inbox],
-        "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
+        "comment.body" | "comment.trash" | "comment.put_back" => &[Part::Rooms],
+        "handoff.add" => &[Part::Rooms, Part::Inbox],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
         "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain, Part::Snooze],
@@ -391,6 +404,7 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.estimates' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'own_field.save' THEN after ->> 'own_field'
@@ -403,6 +417,13 @@ const SINCE: &str = "
             -- It is about no issue, and all that have a live claim go by it.
             WHEN 'clock.gap' THEN 0
             WHEN 'repo.name' THEN after ->> 'repo'
+            WHEN 'repo.default_branch' THEN after ->> 'repo'
+            WHEN 'team.merging' THEN after ->> 'team'
+            WHEN 'repo.work' THEN after ->> 'repo'
+            WHEN 'repo.approve' THEN after ->> 'repo'
+            WHEN 'repo.merge_approval' THEN after ->> 'repo'
+            WHEN 'repo.trust' THEN after ->> 'repo'
+            WHEN 'repo.folder' THEN after ->> 'repo'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
@@ -601,7 +622,10 @@ impl Others {
             }
             Others::AtWork => {
                 "SELECT issue_id FROM claims
-                 WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0"
+                 WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0
+                 UNION SELECT ip.issue_id FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
+                 WHERE ip.kind IN ('part','finishes') AND p.state IN ('open','draft') AND p.changed_files IS NOT NULL
+                 AND json_array_length(?1)>0"
             }
             Others::Claimed => {
                 "SELECT issue_id FROM claims
@@ -624,7 +648,11 @@ impl Others {
                  CROSS JOIN relations ON relations.from_id = these.value
                  UNION
                  SELECT relations.from_id FROM json_each(?1) these
-                 CROSS JOIN relations ON relations.to_id = these.value"
+                 CROSS JOIN relations ON relations.to_id = these.value
+                 UNION
+                 SELECT other.issue_id FROM json_each(?1) these
+                 CROSS JOIN issue_pulls ip ON ip.issue_id = these.value
+                 CROSS JOIN issue_pulls other ON other.pull_id = ip.pull_id"
             }
             Others::Wearing => {
                 "SELECT issue_id FROM issue_labels

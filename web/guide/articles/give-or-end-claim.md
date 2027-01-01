@@ -2,9 +2,9 @@
 title: Assign, reassign, or end a claim
 chapter: Working with agents
 words: [assign, hand off, release, unclaim, claim, agent, reassign, give it to]
-files: [web/src/screens/issue/holder.tsx, web/src/screens/issue/end-claim.tsx, web/src/screens/inbox/inbox.tsx, web/src/screens/inbox/live.tsx, crates/core/src/claims.rs]
+files: [web/src/screens/issue/holder.tsx, web/src/screens/issue/end-claim.tsx, web/src/screens/inbox/inbox.tsx, web/src/screens/inbox/live.tsx, crates/core/src/claims.rs, web/src/screens/issue/git.tsx]
 gallery: [issue?show=page, issue?show=free]
-checked: 2026-12-30 c4bf7a38b9
+checked: 2026-12-31 e4364e1540
 tried: not yet
 ---
 A `word:claim` lets one agent work on an issue at a time. Agents usually claim work themselves. You can also assign a claim, transfer it to another agent, or end it early.
@@ -12,7 +12,7 @@ A `word:claim` lets one agent work on an issue at a time. Agents usually claim w
 ## Steps
 
 1. Open `screen:/issue/:issue` and find the claim at the top right.
-2. Choose `button:Assign…` or `button:Reassign…`. The list shows what each agent is doing. Select an agent on shift.
+2. Choose `button:Assign…` or `button:Reassign…`. The list shows what each agent is doing. Select an agent on shift. For an unclaimed issue with a single working copy, check the suggested branch and folder before you confirm. The agent creates them with `non:start`.
 3. If another agent holds the claim, choose `button:Reassign to` followed by the new agent’s name. Choose `button:Leave it` to cancel.
 4. To release the issue without reassigning it, choose `button:End claim` and confirm with `button:End claim`.
 

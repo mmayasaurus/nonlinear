@@ -435,6 +435,12 @@ fn a_pull(team: &Team, id: &str, state: PullState, at: i64) -> SeenPull {
         state,
         from: Some(repository(team).0),
         by_a_person: true,
+        work: nonlinear_core::SeenWork {
+            viewer: true,
+            author_id: Some("1".into()),
+            checks: Some((1, 0, 0)),
+            ..Default::default()
+        },
         created_at: at,
         merged_at: is_over.then_some(at),
         closed_at: is_over.then_some(at),

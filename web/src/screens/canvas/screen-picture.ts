@@ -12,6 +12,9 @@ export interface ScreensToSave {
   getScreen: (thing: CanvasThing, isToSave?: boolean) => Promise<ScreenView>
 }
 
+/** No window could do it: what was asked for isn’t there, or is too big. Every other error is about this window. */
+export class NotThere extends Error {}
+
 /** Keep the core's cleaned page and the project's colors. No frame, app URLs, or drawing data. */
 export function standalone(html: string, look: ProjectLook | null, dark: boolean): Blob {
   const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
@@ -29,12 +32,12 @@ export function standalone(html: string, look: ProjectLook | null, dark: boolean
 export const isDark = (shape: Shape) => (shape['customData'] as { dark?: unknown } | undefined)?.dark === true
 
 /** The frame renderer uses HTML inside an SVG. Only its pixels may go into a drawing file. */
-export async function pictureOfScreen(shape: Shape, view: ScreenView, look: ProjectLook | null, scale: number) {
+export async function pictureOfScreen(shape: Shape, view: ScreenView, look: ProjectLook | null, scale: number, patience?: number, isOver = new AbortController().signal) {
   const { x, y, w, h } = placeOf(shape)
   const dark = isDark(shape)
   let words = ''
-  const address = await pictureOfHtml(view.html, cssOf(look, dark), dark, w, h, new AbortController().signal, (text) => { words = text.trim() })
-  const picture = await imageAt(address)
+  const address = await pictureOfHtml(view.html, cssOf(look, dark), dark, w, h, isOver, (text) => { words = text.trim() }, patience)
+  const picture = await imageAt(address, patience)
   const canvas = document.createElement('canvas')
   const size = Math.min(scale, 4096 / Math.max(w, h))
   canvas.width = Math.max(1, Math.round(w * size))

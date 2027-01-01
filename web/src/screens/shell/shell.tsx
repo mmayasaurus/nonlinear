@@ -1,6 +1,7 @@
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ForAgents } from '../canvas/for-agents.tsx'
 import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
@@ -52,6 +53,7 @@ import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, o
 import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
+import { LiveVotes } from '../votes/live.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -77,7 +79,8 @@ export function Shell(props: ShellProps) {
         <Router preview={quick || (typeof copy === 'object' && 'backup' in copy)}>
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
-              <Window {...props} />
+              <LiveVotes><Window {...props} /></LiveVotes>
+              <ForAgents />
             </UndoingProvider>
           )}
         </Router>
@@ -486,6 +489,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
+    if (does === 'bell' && !isInGuide()) {
+      const bell = main.current?.querySelector<HTMLButtonElement>('[data-bell]')
+      bell?.dispatchEvent(new Event('nonlinear:follow'))
+      return !!bell
+    }
     if (does === 'guide') {
       actGuide(false)
       return true
@@ -581,8 +589,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle, open: (id) => { openGuide(id, { takes: true, returnTo: captureFocus(false) }) } },
+  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle, openGuide])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ favoriteFor, entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [favoriteFor, address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])

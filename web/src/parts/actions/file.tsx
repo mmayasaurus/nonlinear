@@ -1,6 +1,6 @@
 import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
-import { useNotNow, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { Drawn } from '../../wire/Drawn.ts'
@@ -9,6 +9,7 @@ import type { VersionView } from '../../wire/VersionView.ts'
 import { canvasHref } from '../../screens/canvas/called.ts'
 import { asPicture } from '../../screens/canvas/picture/kind.ts'
 import { copyLater } from '../../screens/copying.ts'
+import { splitAddress } from '../../screens/command/lately.ts'
 import { isDamaged } from '../../screens/files/content.ts'
 import { endingOf, opensOnMac } from '../../screens/files/kinds.ts'
 import { entryNow, useGo } from '../../screens/shell/router.tsx'
@@ -62,12 +63,19 @@ export function useFileActions(name: string, id: number, version: number, damage
 }
 
 interface Props {
-  file: FileView
-  shown: VersionView
+  file: Pick<FileView, 'id' | 'name'>
+  shown: Pick<VersionView, 'version' | 'sha'>
   href: string
   changes: readonly string[]
   actions?: ReturnType<typeof useFileActions>
   damaged?: boolean
+}
+
+/** A search result names a version. Look up its file only while offering its actions. */
+export function FoundFileLines({ id, version, href }: { id: number; version: number; href: string }) {
+  const { answer } = useAnswer({ file: { id, version } }, { parts: ['pages', 'trash'] })
+  if (!answer) return <Destinations href={href} />
+  return <FileLines file={{ id, name: answer.name }} shown={answer} href={href} changes={answer.issue ? [answer.issue] : []} />
 }
 
 /** Ask only for the version whose name was on the menu. */
@@ -133,7 +141,7 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
     <MenuItem icon="away" off={off} onAction={onSave}>{damaged ? 'Save as it is…' : 'Save as…'}</MenuItem>
     <MenuItem icon="folder" off={off} onAction={onShowInFinder}>Show in Finder</MenuItem>
     {issue && <MenuItem icon="shape" off={useFile ?? (allowed ? undefined : 'Choose a PNG, JPEG, GIF, WebP, or SVG file')} onAction={onCanvas}>Create canvas from image</MenuItem>}
-    <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(`${href}?version=${String(version)}`)) }}>Copy link to this version</MenuItem>
+    <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(`${splitAddress(href).path}?version=${String(version)}`)) }}>Copy link to this version</MenuItem>
     <MenuRule />
     <MenuItem icon="trash" off={off} onAction={() => {
       undoing.sent(store.send({ owner: { trash: [{ kind: 'file', id: String(id) }] } }, (events) => {

@@ -78,7 +78,7 @@ fn words(after: &str) -> Option<Vec<String>> {
         let is_value = words.last().is_some_and(|last| last.starts_with("--"))
             || matches!(
                 (words.first().map(String::as_str), words.len()),
-                (Some("react"), 2) | (Some("set"), 2 | 3)
+                (Some("react" | "vote"), 2) | (Some("set"), 2 | 3)
             );
         let is_sub = words == ["ask"] && matches!(bare, "list" | "answered");
         let is_ours = bare.starts_with("--")
@@ -107,6 +107,8 @@ fn filled(words: &[String]) -> Vec<OsString> {
             before.map(String::as_str),
             Some(
                 "save"
+                    | "merge"
+                    | "--after"
                     | "canvas"
                     | "--canvas"
                     | "--file"
@@ -117,12 +119,14 @@ fn filled(words: &[String]) -> Vec<OsString> {
                     | "--version"
                     | "--page"
                     | "--before"
+                    | "--change"
+                    | "note"
                     | "answered"
             )
         )
     };
     let fill = |(at, word): (usize, &String)| match word.as_str() {
-        "NUMBER" | "FILE-NUMBER" => "7".into(),
+        "NUMBER" | "FILE-NUMBER" | "SIZE" => "7".into(),
         word if word.starts_with('{') && number(at) => "7".into(),
         word if word.starts_with('{') => "TST-1".into(),
         word => word.into(),

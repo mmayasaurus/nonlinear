@@ -14,6 +14,7 @@ workspace = true
 everyday = []
 
 [dependencies]
+base64 = { workspace = true }
 jiff = { workspace = true }
 nonlinear-wire = { path = "../wire" }
 clap = { workspace = true }

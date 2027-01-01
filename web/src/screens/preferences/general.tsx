@@ -6,6 +6,7 @@ import { Choices } from '../../parts/choices.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { NonLink } from '../../wire/NonLink.ts'
@@ -143,21 +144,25 @@ export function Preferences({
             <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
           )}
           {/* It can have the focus, for the moment after the box above it went. */}
-          <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
-            {tellings.map(({ id, name: what, about }) => (
-              <div key={id} className="prefs-notice">
-                <Switch
-                  label={what}
-                  isSelected={tells.includes(id)}
-                  onChange={(on) => {
-                    onTell(id, on)
-                  }}
-                  off={off}
-                />
-                <About what={`About ${what}`}>{about}</About>
+          <LongList label="Notification options" rows={tellings} first={9} keep={({ usual, id }) => usual || tells.includes(id)}>
+            {(notices) => (
+              <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
+                {notices.map(({ id, name: what, about }) => (
+                  <div key={id} data-key={id} className="prefs-notice">
+                    <Switch
+                      label={what}
+                      isSelected={tells.includes(id)}
+                      onChange={(on) => {
+                        onTell(id, on)
+                      }}
+                      off={off}
+                    />
+                    <About what={`About ${what}`}>{about}</About>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+          </LongList>
         </Setting>
         {setup}
         {practice}

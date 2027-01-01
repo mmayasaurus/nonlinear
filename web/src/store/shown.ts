@@ -117,6 +117,7 @@ export const plain = {
   type: 'type',
   area: 'area',
   cycle: 'cycle',
+  estimate: 'estimate',
   priority: 'priority',
   starts_on: 'starts_on',
   due_on: 'due_on',
@@ -192,8 +193,8 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
   const withChanges = <T extends object>(item: T) => {
     const next = { ...item }
     for (const { field, to } of changes) {
-      // An unset look or a team’s disabled cycles may be omitted.
-      if (!Object.hasOwn(item, field) && field !== 'look' && field !== 'cycles' && !field.startsWith('orchestrator_')) continue
+      // An unset look or a team’s disabled cycles and estimates may be omitted.
+      if (!Object.hasOwn(item, field) && field !== 'look' && field !== 'cycles' && field !== 'estimates' && !field.startsWith('orchestrator_')) continue
       // One line of them, and the rest stay as they are.
       if (field === 'who_checks') {
         const line = asLine(to)

@@ -257,6 +257,14 @@ pub struct NoteView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<u32>>"))]
     pub to_fill: Vec<u32>,
+    /// The width and height of each of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<(u32, u32)>>"))]
+    pub fill_sizes: Vec<(u32, u32)>,
+    /// The version of its screen that it was written on, and the one that is there now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub versions: Option<(u32, u32)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

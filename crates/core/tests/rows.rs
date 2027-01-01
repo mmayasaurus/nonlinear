@@ -424,6 +424,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             kind: view.kind.clone(),
             area: view.area.clone(),
             cycle: view.cycle,
+            estimate: view.size.as_ref().and(view.estimate),
             project: view.project,
             milestone: view.milestone.as_ref().map(|one| one.id),
             parent: view.parent.clone(),

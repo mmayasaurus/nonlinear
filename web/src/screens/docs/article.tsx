@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { isKeyFor } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
@@ -35,6 +35,7 @@ import { About, useAboutFocus } from './about-page.tsx'
 import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
 import { Check } from './check.tsx'
+import { markResult, passageOf } from '../find/passage.ts'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
@@ -161,6 +162,16 @@ export function Article(props: ArticleProps) {
     ),
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
+  const found = useMemo(() => page.found && passageOf(page.text, page.found), [page.found, page.text])
+  if (found && canMark) {
+    inText.push({ key: 'search', line: found.line, now: null, show: <Here key={found.line} around={around} /> })
+  }
+  useEffect(() => {
+    if (!found || !isAsText || text.value !== page.text) return
+    const field = box.current?.querySelector<HTMLTextAreaElement>('.page-plain textarea')
+    field?.focus()
+    field?.setSelectionRange(found.start, found.end)
+  }, [found, isAsText, text.value, page.text, box])
   /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
   const isRefused = text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
@@ -383,6 +394,7 @@ export function Article(props: ArticleProps) {
               />
             )}
             {note && !isAsText && <Properties properties={note.properties} />}
+            {found === null && <p role="status">This page has changed since the search.</p>}
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
             <div ref={around} onKeyDownCapture={(event) => {
@@ -656,4 +668,32 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
       </Ask>
     </span>
   )
+}
+
+/** The editor places its own decoration after mounting. Markdown puts a
+    slot just before the block. Wait for either in this page alone. */
+function Here({ around }: { around: RefObject<HTMLDivElement | null> }) {
+  const mark = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const root = around.current
+    if (!root) return
+    let clear: (() => void) | undefined
+    const find = () => {
+      const decorated = root.querySelector('[data-found-passage]')
+      let block = mark.current?.closest('.markdown-slot')?.nextElementSibling
+      while (block?.matches('.markdown-slot')) block = block.nextElementSibling
+      if (!decorated && !block) return
+      observer.disconnect()
+      if (decorated) decorated.scrollIntoView({ block: 'center' })
+      else clear = markResult(block)
+    }
+    const observer = new MutationObserver(find)
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['data-found-passage'] })
+    find()
+    return () => {
+      observer.disconnect()
+      clear?.()
+    }
+  }, [around])
+  return <span ref={mark} className="unseen">Search result</span>
 }

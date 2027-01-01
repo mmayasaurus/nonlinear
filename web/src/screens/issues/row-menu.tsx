@@ -1,6 +1,7 @@
 import { use, useLayoutEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { hasChosenText } from '../../parts/chosen-text.ts'
 import { isWrittenIn, restKeys, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
+import { activeRow } from '../../parts/actions/keys.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { IssueMenu } from '../issue/menu.tsx'
 import { Around } from '../shell/around.ts'
@@ -49,20 +50,22 @@ interface RowMenuProps extends RowActions {
   off?: string | undefined
   line?: Anchor
   returnTo: ReturnTo
-  onOpen?: ((id: string) => void) | undefined
+  onOpen?: ((id: string, key?: string) => void) | undefined
   onPreview?: ((id: string) => void) | undefined
   snoozing?: Snoozing | undefined
   snoozeKey?: boolean
   isDragging?: boolean
 }
 
-type Step = 'menu' | 'due_on' | 'snooze' | 'trash'
+type Step = 'menu' | 'due_on' | 'estimate' | 'snooze' | 'trash'
 
 interface Target {
   step: Step
   id: string
   ids: string[]
   element: HTMLElement
+  key: string | undefined
+  href: string | undefined
   crossOffset: number
 }
 
@@ -85,15 +88,13 @@ export function useRowMenu(props: RowMenuProps) {
     }
     if (x === undefined) element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const crossOffset = x === undefined ? 0 : x - element.getBoundingClientRect().left
-    setTarget({ id, ids, element, crossOffset, step: 'menu' })
+    const { key, tabHref } = element.dataset
+    setTarget({ id, ids, element, crossOffset, step: 'menu', key, href: tabHref })
     return true
   }
   const show = (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-    let at = event.target
     // In Search the marked option has no DOM focus. Right-click in the field still edits text.
-    if (!props.line && 'key' in event && at instanceof HTMLInputElement && at.selectionStart === at.selectionEnd) {
-      at = document.getElementById(at.getAttribute('aria-activedescendant') ?? '') ?? at
-    }
+    const at = !props.line && 'key' in event && event.target instanceof Element ? activeRow(event.target) : event.target
     if (!(at instanceof Element) || !event.currentTarget.contains(at) || event.defaultPrevented) return
     if (isWrittenIn(at, '') || at.closest('a[href], [contenteditable], [data-dragging]')) return
     if (!at.closest('[data-issue]') || hasChosenText(at)) return
@@ -141,7 +142,7 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
   const asksTrash = !single || first.claim !== null
   const hung = { anchor, known, off, returnTo }
   if (next === 'trash' && onTrash) return <TrashQuestion {...hung} rows={rows} isOpen onClose={onClose} onYes={() => { onTrash(ids) }} />
-  if (next === 'due_on') return <ChangeMenu {...hung} rows={rows} what={next} isOpen onOpenChange={onClose} />
+  if (next === 'due_on' || next === 'estimate') return <ChangeMenu {...hung} rows={rows} what={next} isOpen onOpenChange={onClose} />
   if (next === 'snooze' && snoozing) return (
     <SnoozeRow {...hung} row={first} snoozing={snoozing} onSnooze={(op) => { snoozing.onSnooze(id, op) }} onClose={onClose} />
   )
@@ -149,7 +150,8 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
   return (
     <IssueMenu
       id={id}
-      row={{ ids, crossOffset, anchor, returnTo, onClose, snoozeKey, rows, known, caps: !!line, onOpen, onPreview, due: () => { setNext('due_on') } }}
+      row={{ ids, crossOffset, anchor, returnTo, onClose, snoozeKey, rows, known, caps: !!line, href: target.href,
+        onOpen: onOpen && ((one) => { onOpen(one, target.key) }), onPreview, due: () => { setNext('due_on') }, estimate: () => { setNext('estimate') } }}
       off={off}
       history={single && around?.isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', { issue: id }) : null}
       isFlagged={toFlagged(rows, true).length === 0}

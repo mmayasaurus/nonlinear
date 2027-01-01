@@ -201,3 +201,125 @@ fn the_smallest_live_allowance_counts_and_our_share_can_run_out_first() {
     assert_eq!(github.pause_of(&known), Duration::from_secs(60));
     assert!(look(2_500, 200, 1_500).is_some());
 }
+
+#[test]
+fn worktrees_need_every_page_including_open_requests_without_an_issue() {
+    use super::{GitHub, Seen, Went, lock, look};
+    use nonlinear_core::WorkClone;
+    use serde_json::json;
+
+    let github = GitHub::new(Default::default(), None);
+    github.went.send_replace(Went::Fine);
+    let mut copy = WorkClone {
+        repo: "a/b".into(),
+        github_id: 17,
+        folder: "/work".into(),
+        quiet_hours: None,
+        busy: vec![],
+        drafts: Default::default(),
+        extra: vec![],
+        pulls: vec![],
+    };
+    let see = |id: i64, next: bool, missing: bool, into_main: bool| {
+        let at = "2026-12-27T01:00:00Z";
+        let mut open = json!({
+            "number":7,"title":"A change","body":"","state":"OPEN","isDraft":true,
+            "createdAt":at,"updatedAt":at,"headRefName":"work","headRefOid":"a".repeat(40),
+            "baseRefName":"main","headRepository":{"nameWithOwner":"a/b"},"isCrossRepository":false
+        });
+        if missing {
+            open["headRefName"] = json!(null);
+        }
+        let mut side = open.clone();
+        side["number"] = json!(9);
+        side["state"] = json!("MERGED");
+        side["headRefName"] = json!("side");
+        side["baseRefName"] = json!("experiment");
+        side["closedAt"] = json!(at);
+        side["mergedAt"] = json!(at);
+        side["mergeCommit"] = json!({"oid":"f".repeat(40),"parents":{"totalCount":2}});
+        let mut closed = vec![side];
+        if into_main {
+            let mut final_pull = closed[0].clone();
+            final_pull["number"] = json!(10);
+            final_pull["headRefName"] = json!("experiment");
+            final_pull["headRefOid"] = json!("f".repeat(40));
+            final_pull["baseRefName"] = json!("main");
+            final_pull["mergeCommit"] = json!({"oid":"d".repeat(40),"parents":{"totalCount":1}});
+            closed.push(final_pull);
+        }
+        let mut fork = open.clone();
+        fork["number"] = json!(8);
+        fork["isCrossRepository"] = json!(true);
+        fork["headRepository"] = json!({"nameWithOwner":"c/b"});
+        let mut all = lock(&github.repos);
+        let known = all.entry("a/b".into()).or_default();
+        let nodes = if next || missing {
+            vec![open, fork]
+        } else {
+            vec![]
+        };
+        let reply = json!({"data":{"repository":{
+            "databaseId":id,"nameWithOwner":"a/b","isPrivate":false,"defaultBranchRef":{"name":"main","target":{"oid":"d".repeat(40)}},
+            "open":{"nodes":nodes,"pageInfo":{"hasNextPage":next,"endCursor":"more"}},
+            "closed":{"nodes":closed,"pageInfo":{"hasNextPage":false}}
+        }}});
+        let page = look::read(&reply, None, known.open.as_deref(), None).unwrap();
+        known.saw(
+            Seen {
+                work: page.work,
+                name: page.repo.name,
+                refreshed: false,
+                through: None,
+                started_at: None,
+                open: page.open,
+                closed: page.closed,
+                since: None,
+                quiet: false,
+                left_out: page.odd > 0,
+            },
+            NOW,
+            NOW,
+        );
+    };
+    see(17, true, false, false);
+    assert!(github.work_for(&copy, NOW).is_none());
+    see(17, false, false, false);
+    let (pass, until) = github.work_for(&copy, NOW).unwrap();
+    assert_eq!(until, NOW + 5 * MINUTE);
+    assert!(
+        matches!(&pass.pulls[..], [pull,side] if pull.branch == "work" && pull.open && pull.issue.is_none() && side.squash.is_none())
+    );
+    // An older number or its name alone is never evidence of a merge.
+    let mut old = pass.pulls[0].clone();
+    old.open = false;
+    let mut answer =
+        json!({"merged":true,"number":7,"repo":17,"source":17,"branch":"work","head":old.commit});
+    answer["default_branch"] = json!("main");
+    answer["base_ref"] = json!("experiment");
+    assert!(!super::confirmed_merge(&answer, 17, &old));
+    answer["base_ref"] = json!("main");
+    assert!(super::confirmed_merge(&answer, 17, &old));
+    answer["head"] = json!("b".repeat(40));
+    assert!(!super::confirmed_merge(&answer, 17, &old));
+    answer["head"] = json!(old.commit);
+    answer["source"] = json!(18);
+    assert!(!super::confirmed_merge(&answer, 17, &old));
+    assert!(github.work_for(&copy, NOW + 5 * MINUTE + 1).is_none());
+    copy.github_id = 18;
+    assert!(github.work_for(&copy, NOW).is_none());
+    see(17, true, false, false);
+    see(18, false, false, false);
+    assert!(github.work_for(&copy, NOW).is_none());
+    see(18, false, true, false);
+    assert!(github.work_for(&copy, NOW).is_none());
+    see(18, false, false, false);
+    assert_eq!(github.work_for(&copy, NOW).unwrap().0.pulls.len(), 1);
+    see(18, false, false, true);
+    let (pass, _) = github.work_for(&copy, NOW).unwrap();
+    let side = &pass.pulls[0];
+    assert_eq!(side.branch, "side");
+    assert_eq!(side.in_default, Some("d".repeat(40)));
+    assert_eq!(side.squash, None);
+    assert_eq!(pass.pulls[1].squash, Some("d".repeat(40)));
+}

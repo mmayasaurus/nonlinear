@@ -50,6 +50,14 @@ fn says_so(data: &Path, name: &str) -> bool {
 /// Whoever adds something new to the data folder finds out here that `what_remains` has to know it.
 #[test]
 fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
+    let saved = TempDir::new().unwrap();
+    for name in ["finding.db", "finding.db-journal"] {
+        fs::write(saved.path().join(name), "partial").unwrap();
+        assert!(says_so(saved.path(), name));
+    }
+    fs::create_dir(saved.path().join("models")).unwrap();
+    fs::write(saved.path().join("models/partial"), "partial").unwrap();
+    assert!(says_so(saved.path(), "models"));
     let place = Place::new();
     // Used in a window: a team, an agent with a key, an attached file, and a copy of that for
     // another program.

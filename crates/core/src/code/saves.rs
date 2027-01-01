@@ -355,7 +355,7 @@ impl Store {
             tx.conn.execute(
                 "INSERT INTO code_saves(event, issue_id, folder, path, stamp, kept, lines, claim)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT c.id FROM claims c JOIN sessions s ON c.session_id=s.id
-                 WHERE c.issue_id=?2 AND c.ended_at IS NULL AND coalesce(s.worktree, s.folder)=?8))",
+                 WHERE c.issue_id=?2 AND c.ended_at IS NULL AND coalesce(c.folder, s.worktree, s.folder)=?8))",
                 params![event, issue.id, save.folder, save.path, save.stamp, save.kept, lines, save.root],
             )?;
             for (after, sha, size) in [

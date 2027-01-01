@@ -99,6 +99,8 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  /** A message to bring into view when arriving from Search. */
+  found?: { id: number; words: string } | undefined
   contextSettings?: ReactNode
   projectName?: string | undefined
   /** Project conversations use the same controls, with the live issues and suggestions below each answer. */
