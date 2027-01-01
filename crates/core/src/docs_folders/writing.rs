@@ -357,6 +357,21 @@ impl Store {
         edit: &DocsEdit,
         to_trash: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
     ) -> Result<i64, CoreError> {
+        self.write_docs_text_if(ctx, id, revision, edit, |_, _| true, to_trash)?
+            .ok_or_else(changed)
+    }
+
+    /// Only the validated destination can be approved, including for a restore.
+    /// Return None before recording or changing anything if the Mac needs to ask.
+    pub fn write_docs_text_if(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        revision: i64,
+        edit: &DocsEdit,
+        allow: impl FnOnce(&Path, (u64, u64)) -> bool,
+        to_trash: impl FnOnce(&Path) -> io::Result<()> + Send + 'static,
+    ) -> Result<Option<i64>, CoreError> {
         let crew = match ctx.actor {
             Actor::Owner => None,
             Actor::Crew(crew) if matches!(edit, DocsEdit::Text { .. }) => Some(crew),
@@ -372,7 +387,7 @@ impl Store {
             let saved = self.write(ctx, "write_docs_text", &input, |_| {
                 Err(CoreError::DocsUncertain)
             })?;
-            return self.confirmed_docs_change(saved);
+            return self.confirmed_docs_change(saved).map(Some);
         }
         if !folder.write || folder.revision != revision {
             return Err(changed());
@@ -446,7 +461,7 @@ impl Store {
                 ));
             }
         }
-        let (original, identity) = {
+        let (original, identity, parent) = {
             let place = folder.clone();
             let item = path.clone();
             let kind = action.clone();
@@ -460,12 +475,14 @@ impl Store {
                     ),
                 };
                 let root = place.open().map_err(opening)?;
+                let parent =
+                    number(&root.directory(split(&item).0).map_err(opening)?).map_err(opening)?;
                 if let DocsAction::Rename { to } = &kind {
                     available(&root, to).map_err(opening)?;
                 }
                 if kind == DocsAction::Create {
                     available(&root, &item).map_err(opening)?;
-                    return Ok::<_, CoreError>((String::new(), None));
+                    return Ok::<_, CoreError>((String::new(), None, parent));
                 }
                 let file = root.file(&item).map_err(opening)?;
                 let text = read_text(&file).map_err(|err| {
@@ -477,7 +494,11 @@ impl Store {
                         opening(err)
                     }
                 })?;
-                Ok((text, Some(home::number(&file.metadata().map_err(opening)?))))
+                Ok((
+                    text,
+                    Some(home::number(&file.metadata().map_err(opening)?)),
+                    parent,
+                ))
             })
             .ok_or_else(changed)??
         };
@@ -533,7 +554,15 @@ impl Store {
             return Err(private());
         }
         if action == DocsAction::Edit && replacement == original {
-            return Ok(0);
+            return Ok(Some(0));
+        }
+        let destination = match &action {
+            DocsAction::Rename { to } => to,
+            _ => path,
+        };
+        if action != DocsAction::Trash && !allow(&Path::new(&folder.path).join(destination), parent)
+        {
+            return Ok(None);
         }
         // Check current project membership inside the same transaction as
         // the recovery copy, then again before handing anything to the disk.
@@ -572,7 +601,7 @@ impl Store {
             Ok(n)
         })?;
         if !first {
-            return self.confirmed_docs_change(number);
+            return self.confirmed_docs_change(number).map(Some);
         }
         // Recheck the grant as well as both copies after the commit.
         let kept: bool = self.read(|c| {
@@ -593,6 +622,7 @@ impl Store {
             original,
             replacement,
             identity,
+            parent,
             staged,
             started: Instant::now(),
         };
@@ -630,7 +660,7 @@ impl Store {
             Ok(number)
         })
         .map_err(|_| CoreError::DocsUncertain)?;
-        Ok(number)
+        Ok(Some(number))
     }
 }
 
@@ -742,28 +772,13 @@ fn read_text(mut file: &File) -> io::Result<String> {
 fn metadata(from: &File, to: &File) -> io::Result<()> {
     let info = from.metadata()?;
     let new = to.metadata()?;
-    if info.uid() != new.uid() || info.gid() != new.gid() || info.mode() & 0o6000 != 0 {
+    if info.uid() != new.uid()
+        || info.gid() != new.gid()
+        || !crate::file_attributes::writable(&info)
+    {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let mut names = vec![0; fs::flistxattr_query(from)?];
-    let len = fs::flistxattr(from, names.as_mut_slice())?;
-    for name in names[..len].split(|b| *b == 0).filter(|s| !s.is_empty()) {
-        // Managed by the kernel. Copying compression metadata onto the
-        // replacement could also make its uncompressed bytes unreadable.
-        #[cfg(target_os = "macos")]
-        if matches!(
-            name,
-            b"com.apple.macl"
-                | b"com.apple.provenance"
-                | b"com.apple.decmpfs"
-                | b"com.apple.rootless"
-        ) {
-            continue;
-        }
-        let mut bytes = vec![0; fs::fgetxattr_query(from, name)?];
-        let len = fs::fgetxattr(from, name, bytes.as_mut_slice())?;
-        fs::fsetxattr(to, name, &bytes[..len], fs::XattrFlags::empty())?;
-    }
+    crate::file_attributes::copy_attributes(from, to, true)?;
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::FileTimesExt;
@@ -868,6 +883,7 @@ struct Change {
     original: String,
     replacement: String,
     identity: Option<Identity>,
+    parent: Identity,
     staged: String,
     started: Instant,
 }
@@ -944,6 +960,7 @@ impl Change {
         let root = folder.open()?;
         let (parent, name) = split(&self.path);
         let dir = root.directory(parent)?;
+        same(self.parent == number(&dir)?)?;
         let check = || {
             same(
                 number(&dir)? == number(&root.directory(parent)?)?
@@ -972,7 +989,7 @@ impl Change {
                     current()?;
                     check()?;
                     fs::renameat_with(&dir, name, &dir, split(to).1, RenameFlags::NOREPLACE)?;
-                    dir.sync_all()?;
+                    crate::wait_for_the_disk(&dir)?;
                     same(was == number(&root.file(to)?)? && read_text(&old)? == self.original)?;
                     return Ok(Some(was));
                 }
@@ -999,8 +1016,8 @@ impl Change {
                     check()?;
                     fs::renameat_with(&dir, name, &room, name, RenameFlags::NOREPLACE)?;
                     let moved = || -> io::Result<()> {
-                        room.sync_all()?;
-                        dir.sync_all()?;
+                        crate::wait_for_the_disk(&room)?;
+                        crate::wait_for_the_disk(&dir)?;
                         let place = root.path().join(parent).join(&self.staged);
                         let info = place.symlink_metadata()?;
                         same(
@@ -1017,7 +1034,7 @@ impl Change {
                         // folder, or already in Trash. Never replace a new file.
                         if sibling(&room, name).is_ok_and(|id| id == was) {
                             fs::renameat_with(&room, name, &dir, name, RenameFlags::NOREPLACE)?;
-                            dir.sync_all()?;
+                            crate::wait_for_the_disk(&dir)?;
                         }
                         return Err(reason);
                     }
@@ -1048,7 +1065,7 @@ impl Change {
         if let Some((file, _, _)) = &old {
             metadata(file, &next)?;
         }
-        next.sync_all()?;
+        crate::wait_for_the_disk(&next)?;
         let now = number(&next)?;
         same(read_text(&next)? == self.replacement && now == sibling(&dir, staged)?)?;
         if let Some((file, _, was)) = &old {
@@ -1065,7 +1082,7 @@ impl Change {
             fs::renameat_with(&dir, staged, &dir, name, RenameFlags::NOREPLACE)?;
             cleanup.entry = None;
         }
-        dir.sync_all()?;
+        crate::wait_for_the_disk(&dir)?;
         same(now == number(&root.file(&self.path)?)? && read_text(&next)? == self.replacement)?;
         Ok(Some(now))
     }

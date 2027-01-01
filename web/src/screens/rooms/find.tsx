@@ -4,7 +4,7 @@ import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { useAnswer } from '../../store/hooks.tsx'
 import { copyLater } from '../copying.ts'
-import { ViewSearch } from '../issues/view-search.tsx'
+import { MatchSteps, ViewSearch } from '../issues/view-search.tsx'
 import '../issues/issues.css'
 import type { RoomId, SaidId } from './made-of.ts'
 import { roomKey, saidKey } from './words.ts'
@@ -48,8 +48,7 @@ export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, on
       >
         {typed?.trim() && <>
           <span role="status" title={problem}>{problem ? 'Search failed' : !query || !answer ? 'Searching…' : count ? `${String(index + 1)} of ${String(count)}${count === 500 ? '+' : ''}` : 'No matches'}</span>
-          <span className="room-previous"><IconButton label="Previous match" icon="chevron" size={26} again isDisabled={count < 2} onPress={() => { move(-1) }} /></span>
-          <span className="room-next"><IconButton label="Next match" icon="chevron" size={26} again isDisabled={count < 2} onPress={() => { move(1) }} /></span>
+          <MatchSteps count={count} move={move} />
           <AllRooms text={typed.trim()} href={href} />
         </>}
       </ViewSearch>
@@ -59,7 +58,7 @@ export function RoomTools({ room, href, onJump, onMark, onHide, hidesSettled, on
           <MenuItem icon="check" isDisabled={!onMark} off={off} onAction={() => { onMark?.() }}>Mark all as read</MenuItem>
           <MenuItem icon="away" isDisabled={!onSettled} onAction={() => { onSettled?.() }}>{hidesSettled ? 'Show resolved' : 'Hide resolved'}</MenuItem>
           <MenuRule />
-          <MenuItem icon="link" onAction={() => { copyLater('The room link', Promise.resolve(href(room))) }}>Copy link to this room</MenuItem>
+          <MenuItem icon="link" onAction={() => { copyLater('The room link', Promise.resolve(href(room))) }}>Copy link</MenuItem>
           {onHide && <MenuItem icon="close" off={off} onAction={onHide}>Hide from Rooms list</MenuItem>}
         </Menu>
       )}

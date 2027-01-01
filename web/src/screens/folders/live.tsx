@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Leads } from '../../parts/link.tsx'
@@ -75,7 +75,7 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
       undoing.changed('Removed the folder from Docs. Your files stayed on your Mac.', events ?? [], [])
     })
     undoing.sent(result)
-    return result.then(() => { go.to(docsHref) })
+    return result.then(() => { if (entryNow() === entry) go.to(docsHref) })
   }
   if (chosen || editing) {
     return <AddFolder key={chosen?.pick ?? id} {...{ projects, docsHref, onChoose, onCancel, onAdd, off }}
@@ -89,12 +89,13 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
   if (id && !answer) return <Screen title="Docs">{failure || <p className="docs-waits" role="status" aria-busy="true">Loading folder…</p>}</Screen>
   if (place) {
     const onReplace = () => store.call({ window: { pick_docs_folder: { replace: place.id } } }).then((picked) => {
-      if (!picked) return
+      if (!picked || entryNow() !== entry) return
       const { id, agents, hidden, project, revision: from } = place
       return tell({ window: { change_docs_folder: { id, agents, hidden, project, from, write: false, agent_write: false, pick: picked.pick } } })
-        .then(() => { go.to(folderHref(id)) })
+        .then(() => { if (entryNow() === entry) go.to(folderHref(id)) })
     })
-    return <Browse key={JSON.stringify([data, id])} {...{ place, path, onChoose, onReplace }} />
+    // The same number can now point at another folder or hide files that were in sight.
+    return <Browse key={JSON.stringify([data, id, place.revision])} {...{ place, path, onChoose, onReplace }} />
   }
   return children(
     <section aria-labelledby="docs-folders">
@@ -147,19 +148,31 @@ function useMatches({ id, revision }: DocsPlace, words: string) {
   const store = useStore()
   const settled = useSettled(words)
   const online = useStanding().is === 'here'
-  const [found, setFound] = useState<{ words: string; entries: DocsEntry[] | string }>()
+  const [found, setFound] = useState<{ words: string; entries: DocsEntry[] | string; next?: number | null }>()
   useEffect(() => {
     if (!settled || !online) return
     let here = true
     store.call(read(id, '', null, 0, settled)).then((answer) => {
-      if (here) setFound({ words: settled, entries: typeof answer === 'object' && 'listing' in answer ? answer.listing.entries : 'Reconnect the folder and try again.' })
+      if (here) setFound(typeof answer === 'object' && 'listing' in answer
+        ? { words: settled, ...answer.listing }
+        : { words: settled, entries: 'Reconnect the folder and try again.' })
     }).catch((why: unknown) => {
       if (here) setFound({ words: settled, entries: why instanceof Error ? why.message : 'Try again in a moment.' })
     })
     return () => { here = false }
   }, [store, id, revision, settled, online])
   if (!words) return undefined
-  if (found?.words === words) return found.entries
+  if (found?.words === words) {
+    const { entries, next } = found
+    if (typeof entries === 'string' || next == null || !online) return entries
+    const onMore = () => store.call(read(id, '', null, next, words)).then((answer) => {
+      if (typeof answer !== 'object' || !('listing' in answer)) throw new Error('Reconnect the folder and try again.')
+      // A file can have moved down the list between the two looks.
+      const all = new Map([...entries, ...answer.listing.entries].map((one) => [one.path, one]))
+      setFound((now) => now === found ? { words, entries: [...all.values()], next: answer.listing.next } : now)
+    })
+    return { matches: entries, onMore }
+  }
   return online ? undefined : 'Search will resume when Nonlinear reconnects.'
 }
 
@@ -193,8 +206,6 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const settingsHref = hrefOf(path) + '&settings=1'
   const onOpen = (to: string) => { go.to(hrefOf(to)) }
   const stamps = useRef(new Map<string, string>())
-  // Changing which files are visible doesn't change the date of a folder.
-  useEffect(() => { stamps.current.clear() }, [place.revision])
   // The parent can watch an open file or a refused name without opening it again.
   // A refusal has no stamp until the first check. A missing name has a null stamp.
   const waiting = useRef(new Map<string, string | null | undefined>())
@@ -223,7 +234,12 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
     const watched = [...waiting.current.keys()].filter((one) => one !== '' && folderOf(one) === at)
     const names = watched.map((one) => one.slice(at ? at.length + 1 : 0))
     const result = await store.call(read(id, at, more ? null : known, more ? offset : 0, '', false, [...names, ...rows])).catch((why: unknown) => {
-      if (active() && why instanceof CallRefused && why.status < 500) waiting.current.set(at, undefined)
+      if (active() && why instanceof CallRefused && why.status < 500) {
+        waiting.current.set(at, undefined)
+        stamps.current.delete(at)
+        // A folder that went away can no longer tell us that its open file went with it.
+        for (const one of watched) waiting.current.delete(one)
+      }
       throw why
     })
     if (!active()) return
@@ -265,6 +281,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
       }
       return
     }
+    // A new listing has no stamps for the children. Check them again, also when a folder returns.
+    for (const one of watched) waiting.current.delete(one)
     if (typeof result === 'object' && 'listing' in result) {
       const page = result.listing
       if (more && listing.stamp !== page.stamp) {
@@ -355,7 +373,8 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   const entry = (Object.hasOwn(seen, parent) ? seen[parent] : undefined)?.find((one) => one.path === path) ?? (listing || file
     ? { path, name, kind: file?.kind ?? 'folder', at: 0, count: null } as const : undefined)
   const next = listing?.next
-  const onMore = next == null ? undefined : () => { setLimit({ path, offset: next }) }
+  const onMore = useMemo(() => next == null || next === offset || !online ? undefined :
+    () => { setLimit({ path, offset: next }) }, [next, offset, path, online])
   const different = answer === 'different'
   const folderLoading = !here && (!path || entry?.kind === 'folder')
   const canOpen = file && file.kind !== 'keys'
@@ -369,7 +388,7 @@ function Browse({ place, path, onChoose, onReplace }: { place: DocsPlace; path: 
   ) : listing || away || folderLoading ? (
     <Listing key={path} {...{ folder, name, hrefOf, settingsHref, onOpen, onLookAgain }}
       entries={Object.hasOwn(seen, path) ? seen[path] : undefined} problem={here?.problem} onLook={() => { check((n) => n + 1) }}
-      watch={watch} onMore={onMore} />
+      watch={watch} onMore={onMore} total={listing?.total} />
   ) : here?.problem ? (
     <div className="folder-column">
       <Refused what="Couldn’t open this item.">{here.problem}</Refused>

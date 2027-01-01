@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { listed } from '../../parts/listed.ts'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -6,7 +6,6 @@ import { toast } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { GitHubNow } from '../../wire/GitHubNow.ts'
-import type { Joining as BeforeJoin } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { MadeLike } from '../../wire/MadeLike.ts'
 import type { RepoChoice } from '../../wire/RepoChoice.ts'
@@ -29,12 +28,14 @@ import { TeamGitHub } from './github.tsx'
 import { nameOfGone } from './gone.ts'
 import { LabelJoin } from './join.tsx'
 import { canJoin } from './label-groups.ts'
-import { Labels } from './labels.tsx'
+import { Labels, type LabelLines } from './labels.tsx'
 import { TeamNew } from './new.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
 import '../panes/panes.css'
-import { LiveFields } from '../yours/live-fields.tsx'
+import { useFinished, withFinished } from '../issues/finished.ts'
+import { IssuesBehind } from '../usage/behind.tsx'
+import { LiveFields, openTeamTable } from '../yours/live-fields.tsx'
 import './settings.css'
 
 // The settings of a team, and adding one, with what the store has.
@@ -170,7 +171,9 @@ function StatusesPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const off = useNotNow()
   const counts = useCounts(team.prefix).answer
-  return <Statuses {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
+  const store = useStore()
+  const go = useGo()
+  return <Statuses onIssues={({ id }) => { openTeamTable(go, team, { by: 'status', is: true, any: [id] }, store.whichData()) }} {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
 }
 
 function LabelsPage({ team }: { team: TeamView }) {
@@ -178,14 +181,24 @@ function LabelsPage({ team }: { team: TeamView }) {
   const off = useNotNow()
   const basics = useBasics()
   const counts = useCounts(team.prefix).answer
+  const store = useStore()
+  const go = useGo()
+  const [sharedId, setShared] = useState<number | null>(null)
+  const shared = basics.labels.find((one) => one.id === sharedId && one.team === null)
+  const rows = useRows()
+  const finished = useFinished(!!shared)
+  if (sharedId !== null && !shared) setShared(null)
   const labels = useMemo(() => basics.labels.filter((one) => one.team === null || one.team === team.prefix), [basics.labels, team.prefix])
   /** By number: its name and its group can be others while the question is open. */
   const [asking, setAsking] = useState<{ what: 'join' | 'trash'; label: number } | null>(null)
   const label = labels.find(({ id }) => id === asking?.label)
+  if (asking && !label) setAsking(null)
   const near = useNeighbor()
+  const virtual = useRef<LabelLines>(null)
   // The last label of a group takes the head of it along. What was before it then, or if nothing is
   // left, the button for a new one.
   const returnTo = () => {
+    if (virtual.current) return virtual.current.returnTo()
     const list = '[data-place="team-labels"]'
     return near.returnTo() ?? [...document.querySelectorAll<HTMLElement>(`${list} [data-key]`)].at(-1) ?? document.querySelector<HTMLElement>(`${list} .team-list-more button`)
   }
@@ -199,12 +212,20 @@ function LabelsPage({ team }: { team: TeamView }) {
   }
   return (
     <>
-      <Labels
+      <Labels virtual={virtual}
         {...{ team, labels, counts, off, useSend, useUnsaved, useDrafts, edit }}
         useField={useNotedField}
+        onIssues={(one) => {
+          if (one.team === null) setShared(one.id)
+          else openTeamTable(go, team, { by: 'label', is: true, any: [one.id] }, store.whichData())
+        }}
         onJoin={(one) => { ask('join', one) }}
         onTrash={(one) => { ask('trash', one) }}
       />
+      {shared && <IssuesBehind
+        finished={finished}
+        behind={{ title: `Issues with ${shared.name}`, issues: withFinished(rows, finished, () => true).filter((row) => row.labels.includes(shared.id)).map((row) => row.id), isOpen: true }}
+        issueHref={(issue) => addressOf('/issue/:issue', { issue })} onClose={() => { setShared(null) }} />}
       {label && asking?.what === 'trash' && <PuttingInTrash what={{ kind: 'label', id: String(label.id) }} name={label.name} onClose={close} returnTo={returnTo} />}
       {label && asking?.what === 'join' && (
         <Joining
@@ -219,18 +240,14 @@ function LabelsPage({ team }: { team: TeamView }) {
   )
 }
 
-/** What joining these two would do. Any issue can get one of them while the question is open. */
-function Counted({ from, into, children }: { from: number; into: number; children: (before: BeforeJoin | undefined) => ReactNode }) {
-  const { answer } = useAnswer({ window: { before_join: { from, into } } }, { anyIssue: true, parts: ['labels', 'projects'] })
-  return children(answer)
-}
-
 function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelView; others: readonly LabelView[]; issuesOf: (label: number) => number; onClose: () => void; returnTo: ReturnTo }) {
   const [chosen, setChosen] = useState<number | null>(null)
   const off = useNotNow()
   const undoing = useUndoing()
   const { send, isSaving, refused, forget } = useSend(undoing.sent)
   const into = others.find(({ id }) => id === chosen)
+  // Keep the same dialog and its focus when choosing another label. Any issue can change the preview.
+  const { answer, problem } = useAnswer(into ? { window: { before_join: { from: label.id, into: into.id } } } : undefined, { anyIssue: true, parts: ['labels', 'projects'] })
   const isStill = useStillSays('')
   const all = {
     label, others, issuesOf, chosen, isSaving, refused, off, onClose, returnTo,
@@ -239,23 +256,19 @@ function Joining({ label, others, issuesOf, onClose, returnTo }: { label: LabelV
       setChosen(id)
     },
   }
-  // Only once there are two of them can anybody say what joining them does.
-  if (!into) return <LabelJoin {...all} before={undefined} onJoin={() => undefined} />
   return (
-    <Counted key={into.id} from={label.id} into={into.id}>
-      {(before) => (
-        <LabelJoin
-          {...all}
-          before={before}
-          onJoin={({ mark }) => {
-            send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
-              if (isStill()) onClose()
-              undoing.changed(`Merged ${label.name} into ${into.name}.`, events ?? [], [])
-            })
-          }}
-        />
-      )}
-    </Counted>
+    <LabelJoin
+      {...all}
+      before={problem ? undefined : answer}
+      problem={problem}
+      onJoin={({ mark }) => {
+        if (!into) return
+        send({ owner: { join_labels: { from: label.id, into: into.id, seen: mark } } }, (events) => {
+          if (isStill()) onClose()
+          undoing.changed(`Merged ${label.name} into ${into.name}.`, events ?? [], [])
+        })
+      }}
+    />
   )
 }
 
@@ -357,8 +370,8 @@ export function NewTeam({ close }: ScreenProps) {
     if (!isHere) return
     go.to(isBuilt('/team/:team/issues') ? addressOf('/team/:team/issues', { team: made }) : addressOf('/team/:team/settings/:page?', { team: made }), { instead: true })
   }, [isHere, made, go, isBuilt])
-  const onMade = (prefix: string, name: string, like?: MadeLike) => {
-    setMade(prefix)
+  const onMade = (prefix: string, name: string, like: MadeLike | undefined, visit: boolean) => {
+    if (visit) setMade(prefix)
     if (!like) return
     const text = `${name} added.`
     const note = like.took.length > 0

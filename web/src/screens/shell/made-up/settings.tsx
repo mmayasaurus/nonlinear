@@ -6,11 +6,13 @@ import { accounts, hookPlaces, members, retired } from '../../../gallery/crew-sa
 import { sampleCompanyKeysEmpty } from '../../../gallery/keys-samples.ts'
 import { PracticeExample } from '../../../gallery/practice.tsx'
 import { FoldersInSettings } from '../../../gallery/screens-waiting.tsx'
+import { ToolsInSettings } from '../../../gallery/tools.tsx'
 import type { Drafting } from '../../../parts/drafts.ts'
 import { toast } from '../../../parts/toast.tsx'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
+import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
 import { CrewPage } from '../../crew/crew-page.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
@@ -206,7 +208,7 @@ function MadeUpRules() {
 
 export function MadeUpCrew({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' ? page : 'crew'
+  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' ? page : 'crew'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   if (!isLoaded) return <CrewScreen page={pageId} isLoading />
   if (page === 'rules') return <MadeUpRules />
@@ -253,8 +255,10 @@ export function MadeUpCrew({ page }: ScreenProps) {
     )
   }
   if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />
+  if (page === 'tools') return <ToolsInSettings isEmpty={isEmpty} />
   return (
     <CrewPage
+      contextSettings={<SampleCrewContext />}
       members={members}
       retired={isEmpty ? [] : retired}
       accounts={accounts}

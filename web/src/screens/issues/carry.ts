@@ -11,6 +11,8 @@ import type { Known, SortBy, View } from './view.ts'
 export interface Carried {
   /** As it was when it was picked up: that is what the owner saw. */
   row: IssueRow
+  /** The cards picked up together, before any agent could move one of them. */
+  together?: readonly IssueRow[]
   by: 'keys' | 'pointer'
   /** The column that it stands in, by the ID of the group. */
   to: string
@@ -46,11 +48,16 @@ export function orderWhy(sortBy: SortBy): string | undefined {
 }
 
 /** Picks a card up where it stands. */
-export function pickUp(groups: readonly Group[], id: string, by: Carried['by']): Carried | null {
+export function pickUp(groups: readonly Group[], id: string, by: Carried['by'], chosen?: ReadonlySet<string>): Carried | null {
   for (const { id: to, rows } of groups) {
     const at = rows.findIndex((row) => row.id === id)
     const row = rows[at]
-    if (row) return { row, by, to, at }
+    if (row) {
+      const together = chosen && chosen.size > 1 && chosen.has(id)
+        ? groups.flatMap((group) => group.rows.filter((one) => chosen.has(one.id)))
+        : undefined
+      return { row, by, to, at, ...(together && { together }) }
+    }
   }
   return null
 }
@@ -101,13 +108,17 @@ export function putDown(groups: readonly Group[], { row, to, at }: Carried, know
   const column = groups.find(({ id }) => id === to)
   const status = column && statusIn(column, row.team, known)
   if (!column || status === undefined) return null
+  return placeIn(column.rows, row, at, status, isByHand)
+}
+
+export function placeIn(rows: readonly IssueRow[], row: IssueRow, at: number, status: number, isByHand: boolean): Place | null {
   // Teams share a column, and each has an order of its own in it.
   const above = (rows: readonly IssueRow[]) => rows.findLast((one) => one.status === status)?.id ?? null
-  const others = column.rows.filter(({ id }) => id !== row.id)
+  const others = rows.filter(({ id }) => id !== row.id)
   const after = isByHand ? above(others.slice(0, at)) : null
   if (status === row.status) {
-    const was = column.rows.findIndex(({ id }) => id === row.id)
-    if (!isByHand || (was >= 0 && above(column.rows.slice(0, was)) === after)) return null
+    const was = rows.findIndex(({ id }) => id === row.id)
+    if (!isByHand || (was >= 0 && above(rows.slice(0, was)) === after)) return null
   }
   return { id: row.id, from: row.status, status, after, had: row.claim && { crew: row.claim.crew, since: row.claim.since } }
 }

@@ -20,6 +20,7 @@ import { aboutOf, type FromStore } from '../panes/store.ts'
 import type { Adding } from './adding.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
 import { asNew, nameKey, projectsIn, wrongWith, type Listed } from './several.ts'
+import '../team/team.css'
 
 export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts'> {
   /** The prefix of the team that gets it. */
@@ -48,6 +49,10 @@ const LEAD = 'new project lead'
     opens the small window says "Go on writing". */
 export function isMakingProject(ofTeam: Pick<Drafting, 'drafts'>): boolean {
   return [NAME, GOAL, MARK, LEAD].some((name) => textOf(ofTeam, name).trim() !== '')
+}
+
+function Destination({ team }: { team: string }) {
+  return <>Team <span className="team-prefix">{team}</span></>
 }
 
 /** The small window that makes a project. Everything in it is a draft of its team: its name,
@@ -165,6 +170,7 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = nu
   return (
     <Dialog
       title="Add a project"
+      sub={<Destination team={team} />}
       isOpen
       // Also while it is being made: that goes on, and if the server says no, the window says so.
       onClose={onClose}
@@ -282,6 +288,7 @@ function Several({ team, listed, has, adding, off, onAdd, onLetGo, onClose }: Se
   return (
     <Dialog
       title={`Add ${many(listed.length)}`}
+      sub={<Destination team={team} />}
       isOpen
       // It can't be left in the middle, or nobody would see what became of the rest. Esc comes here.
       onClose={() => { if (!isAdding) onClose() }}

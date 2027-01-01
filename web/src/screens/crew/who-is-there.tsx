@@ -133,6 +133,7 @@ export function WhoIsThere(props: WhoIsThereProps) {
                 props.onBringBack(one)
               }}
             />
+            {props.contextSettings}
           </div>
         </section>
         {beside && <div className="crew-beside">{beside}</div>}
@@ -221,6 +222,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
       <span className="there-does">
         <span className="there-more">
           <AgentMenu
+            rulesHref={links.rules?.(crew.id)}
             name={crew.name}
             off={off}
             isWriting={isWritingAbout(writing.drafts, crew.id)}

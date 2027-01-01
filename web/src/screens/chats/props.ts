@@ -49,12 +49,15 @@ export interface GoingAlong {
     `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
 export type ChatPlaceOfNo =
   | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
-  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model'
+  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model' | 'work_pane'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
     puts the words away that were sent. */
 export interface ChatDoes {
+  onWork?: (project: number | null) => void
+  onSaveMarkdown?: (words: string) => void
+  onChatsKey?: (action: 'new' | 'next') => void
   /** The words as they were written, and all files that go along. Only these files are let go
       afterwards: another one can have come since. */
   onSay: (words: string, then: () => void) => unknown
@@ -78,7 +81,7 @@ export interface ChatDoes {
   /** A switch that costs real money. The Mac asks in a window of its own, so nothing has
       changed before `page.tuning` says so. `saving.money` is on its way as long as the Mac asks,
       and has the reason if nothing came of it. */
-  onMoney: (name: string, isOn: boolean) => void
+  onMoney?: (name: string, isOn: boolean) => void
   /** This chat goes on with another model. Use `store.send` as for `onTune`. */
   onOtherModel: (model: ModelView, then: () => void) => void
   /** Another chat begins with this one so far, with another model. `along`: what stands in the
@@ -96,7 +99,14 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  contextSettings?: ReactNode
+  projectName?: string | undefined
+  /** Project conversations use the same controls, with the live issues and suggestions below each answer. */
+  afterMessage?: (id: number, returnTo: () => HTMLElement | null | undefined) => ReactNode
+  projectFoot?: ReactNode
+  sendOff?: string | undefined
   isLoading?: boolean | undefined
+  modelProblem?: string | undefined
   textOnly?: boolean
   /** The chat with what has come since in it: see `withNews`. */
   page: ChatPage
@@ -128,4 +138,13 @@ export interface ChatProps {
   isNow?: boolean | undefined
   /** Optional tabbed sidebar beside this chat (Overview, Changes, Changed files, Files, Tasks). */
   sidebar?: TalkSidebar | undefined
+}
+
+/** The card keeps a way back to the composer for after a decision. */
+export function AfterMessage({ id, render, returnTo }: {
+  id: number
+  render: NonNullable<ChatProps['afterMessage']>
+  returnTo: () => HTMLElement | null | undefined
+}) {
+  return render(id, returnTo)
 }

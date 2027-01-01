@@ -140,7 +140,7 @@ interface Ways {
   /** Somebody changed something: all of the text. */
   onText: (text: string) => void
   /** Something else is chosen, or something changed. `isOwn`: not by what others wrote. */
-  onMove: (isOwn: boolean) => void
+  onMove: (isOwn: boolean, onlyMoved: boolean) => void
   /** The piece at the cursor kept others waiting, and the cursor has left it. */
   onFree: () => void
   /** A key that a menu may take first. */
@@ -217,6 +217,8 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
           data !== null && data.files.length > 0 && !data.types.includes('text/plain') && ways.onFiles(data, besides(view.state.selection.$from), true),
         // Whoever chooses words with the pointer ends on a link sometimes, and wants to stay.
         handleClick: (view, _pos, event) => {
+          // Let the editor select an unloaded picture so the owner can choose “Show it”.
+          if (event.target instanceof Element && event.target.closest('[data-picture]')) return false
           const leads = event.button === 0 && !event.shiftKey && !event.altKey && view.state.selection.empty ? leadsFrom(event.target) : undefined
           if (!leads) return false
           event.preventDefault()
@@ -256,7 +258,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
               isWaiting = false
               ways.onFree()
             }
-            ways.onMove(!isShowing)
+            ways.onMove(!isShowing, isSame)
           },
         }),
       }),

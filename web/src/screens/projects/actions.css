@@ -1,0 +1,12 @@
+@layer screens {
+  .project-actions {
+    display: flex;
+    flex: none;
+  }
+
+  @media (hover: hover) {
+    [data-project-id]:not(:hover, :focus-within) .project-actions:not([data-open]) {
+      opacity: 0;
+    }
+  }
+}

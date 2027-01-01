@@ -83,11 +83,27 @@
   }
 
   /* Every no that has no button in sight any more. */
-  .chat-nos > .refused:not(:empty) {
+  .chat-nos > .refused:not([data-empty]) {
     padding: 6px 16px 3px;
   }
 
   /* What was said. It stands at the bottom as long as there is little of it. */
+  .chat-ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 12px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  .chat-ask > span {
+    flex: 1 1 140px;
+    color: var(--mut);
+  }
+
   .chat-said {
     flex: 1;
     display: flex;
@@ -133,6 +149,7 @@
   }
 
   .said-owner {
+    position: relative;
     align-self: flex-end;
     display: flex;
     flex-direction: column;
@@ -162,16 +179,6 @@
     line-height: 1.55;
   }
 
-  .said-caret {
-    display: inline-block;
-    width: 8px;
-    height: 15px;
-    margin-left: 1px;
-    border-radius: 1px;
-    background: var(--ink);
-    vertical-align: -2px;
-  }
-
   .said-note,
   .said-state {
     color: var(--mut);
@@ -184,6 +191,20 @@
     text-align: center;
     overflow-wrap: anywhere;
   }
+  .said-note details {
+    max-width: 100%;
+
+    summary {
+      cursor: pointer;
+    }
+
+    pre {
+      white-space: pre-wrap;
+      text-align: left;
+      color: var(--ink);
+    }
+  }
+
   .said-state {
     margin-top: 3px;
   }
@@ -197,9 +218,14 @@
     background: var(--panel);
     opacity: 0;
 
-    .said-model:is(:hover, :focus-within) > & {
+    :is(.said-model, .said-owner):is(:hover, :focus-within) > & {
       opacity: 1;
     }
+  }
+  .said-owner > .said-copy {
+    top: 5px;
+    right: 100%;
+    padding-right: 4px;
   }
 
   .said-picture {
@@ -252,7 +278,7 @@
     gap: 8px;
     margin-top: 9px;
   }
-  .halt-words > .refused:not(:empty) {
+  .halt-words > .refused:not([data-empty]) {
     margin-top: 7px;
   }
 
@@ -322,11 +348,47 @@
     }
   }
 
+  .chat-write .button[aria-label='Stop'] .button-keys {
+    display: none;
+  }
+  @container (width >= 480px) {
+    .chat-write .field-box .button[aria-label='Stop'] {
+      width: auto;
+      padding-inline: 8px;
+
+      .button-keys {
+        display: inline;
+      }
+    }
+  }
+
   .chat-stop {
     width: 11px;
     height: 11px;
     border-radius: 2px;
     background: var(--ink);
+  }
+
+  .work-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 6px;
+
+    > span {
+      overflow-wrap: anywhere;
+
+      &::after {
+        margin-left: 6px;
+        content: '·' / '';
+      }
+    }
+  }
+
+  @container chat (width < 480px) {
+    .work-folder {
+      order: -1;
+    }
   }
 
   .chat-foot {
@@ -408,10 +470,24 @@
     font-size: 13px;
     font-weight: 400;
 
-    .mark {
+    > .mark {
       flex: none;
       rotate: 90deg;
       color: var(--mut);
+    }
+  }
+  .tune-instructions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--acc);
+
+    &::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
     }
   }
   .tune-button-words {

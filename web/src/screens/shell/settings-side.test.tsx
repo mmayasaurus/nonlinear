@@ -88,6 +88,7 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
     ['AI accounts', '/crew/accounts'],
     ['Hooks', '/crew/hooks'],
     ['Agent names in folders', '/crew/folders'],
+    ['Tools and skills', '/crew/tools'],
   ])
   // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
   const onlyPrefs = buildSettingsGroups(todayBuilt.filter(({ address }) => address === '/preferences/:page?'))
@@ -108,7 +109,7 @@ test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
   expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([
     ['Preferences', ['General', 'Appearance', 'Backups', 'Practice']],
-    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders']],
+    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders', 'Tools and skills']],
   ])
 })
 
@@ -334,6 +335,7 @@ test('only pages that save preferences show the saving state', () => {
 test('a setting that is present but cannot take focus is reported as missing', () => {
   const setting = { matches: () => true, focus: () => undefined, scrollIntoView: () => undefined }
   const frame = {
+    closest: () => null,
     contains: () => true,
     querySelector: (selector: string) => selector === '[data-setting="retired"]' ? setting : null,
     querySelectorAll: () => [],

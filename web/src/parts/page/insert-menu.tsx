@@ -61,6 +61,7 @@ interface InsertMenuProps {
   id: string
   label: string
   lines: readonly InsertLine[]
+  total: number
   /** Which of them is marked. */
   marked: number
   onPick: (line: InsertLine) => void
@@ -69,15 +70,22 @@ interface InsertMenuProps {
 }
 
 /** The lines below the cursor. The focus stays in the text, and the text says which one is marked. */
-export function InsertMenu({ id, label, lines, marked, onPick, at }: InsertMenuProps) {
+export function InsertMenu({ id, label, lines, total, marked, onPick, at }: InsertMenuProps) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     // At the edge of the window there is room only once the page is scrolled.
     box.current?.scrollIntoView({ block: 'nearest' })
-  }, [at.top])
+  }, [at.top, lines.length])
   useLayoutEffect(() => {
     box.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
   }, [marked, lines])
+  if (lines.length === 0) {
+    return (
+      <div ref={box} className="pop page-insert" style={at}>
+        <div role="status" className="pop-nothing">No matching {label.toLowerCase()}. Try another search.</div>
+      </div>
+    )
+  }
   const groups = [...new Set(lines.map(({ group }) => group))]
   return (
     <div ref={box} className="pop page-insert" style={at}>
@@ -105,6 +113,7 @@ export function InsertMenu({ id, label, lines, marked, onPick, at }: InsertMenuP
           </div>
         ))}
       </div>
+      {total > lines.length && <div className="pop-foot" role="status">Showing {lines.length} of {total}. Type more to narrow the list.</div>}
       <div className="pop-foot page-insert-keys" aria-hidden="true">
         <span><Keys press={['↑', '↓']} /> Choose</span>
         <span><Keys press={['Enter']} /> Insert</span>

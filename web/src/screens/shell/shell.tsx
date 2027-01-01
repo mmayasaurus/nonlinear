@@ -1,26 +1,32 @@
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { LiveQuick } from '../quick/live.tsx'
+import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
+import { useLoadedSnoozed } from '../yours/live-snooze.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Keys } from '../../parts/keys.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { ChosenLook } from '../appearance/chosen.tsx'
-import { isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
+import { capsFor, isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
+import { LiveProjectActions } from '../projects/live-actions.tsx'
 import { useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
+import { LeadPanel, useLeadPanel } from '../plan/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { byWork, CREW } from '../crew/live-asks.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -37,7 +43,7 @@ import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useCanGoForward, useGo } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -76,7 +82,7 @@ export function Shell(props: ShellProps) {
 }
 
 /** Under these names the window keeps what the owner chose about itself. */
-const prefs = { width: 'shell.sidebar', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
+const prefs = { width: 'shell.sidebar', hidden: 'shell.sidebar.hidden', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
 
 function useSideFold(key: string, notNow: string | undefined): SideFold {
   const [kept, keep] = usePref<boolean>(key, false)
@@ -113,14 +119,17 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const standing = useStanding()
   const notNow = useNotNow()
   const rows = useRows()
+  const snoozed = useLoadedSnoozed()
   const address = useAddress()
+  const canForward = useCanGoForward(address)
   const go = useGo()
   const built = useMemo(() => lines.filter(isBuilt), [lines])
   const always = useMemo(() => lines.filter(isAlways), [lines])
   const copy = madeUp ?? basics.copy
   // In a backup that is only looked into nothing can be made, so nothing offers to.
   const isStill = typeof copy === 'object' && 'backup' in copy
-  const hasTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const usesTriage = basics.teams.some((team) => team.statuses.some((status) => status.kind === 'triage' && !status.hidden)) || rows.some((row) => row.status_kind === 'triage')
+  const hasTriage = useSyncExternalStore(store.subscribe, () => usesTriage || store.allDrafts().some(isTriageDraft))
 
   // ---- The team that the sidebar shows ----
 
@@ -210,8 +219,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
   const titled = isOver ? here : shown
-  const guide = useGuide(titled)
+  const guide = useGuide(titled, address.choices, typeof copy === 'string')
   const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
+  const lead = useLeadPanel(shownPath, below.choices, isOver || isAlone, isOpen ? closeGuide : undefined)
   const panel = isOpen && (
     <Panel
       guide={guide}
@@ -248,7 +258,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined)
+  const { star, list: favorites, hasFavorites, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -299,7 +309,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
-    if (hit.href === below.path) {
+    // Some controls, like saved looks, are on every tab.
+    if (hit.href === below.path && (hit.choices !== undefined || below.choices === '' ||
+      (hit.settingId !== undefined && frame?.querySelector(`[data-setting="${CSS.escape(hit.settingId)}"]`)))) {
       // It can be on another part of the page that is open. The search is empty again by now, and
       // its link gone before the click, so the link doesn't lead there.
       if (hit.choices !== undefined && hit.settingId !== undefined) {
@@ -329,13 +341,27 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       hit.settingId !== undefined
         ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
         : undefined
-    if (!fromLink) go.to(hit.href + (hit.choices ?? ''))
+    // A hit for this path leaves with the search results before its link can navigate.
+    if (!fromLink || hit.href === below.path) go.to(hit.href + (hit.choices ?? ''))
   }
 
   // ---- The sidebar ----
 
   const projectFold = useSideFold(prefs.projects, notNow)
   const shiftFold = useSideFold(prefs.shift, notNow)
+  const [hidden, setHidden] = useSideFold(prefs.hidden, notNow)
+  const canToggle = !isAlone && !isSettings
+  const sideButton = useRef<HTMLButtonElement>(null)
+  const [said, setSaid] = useState('')
+  const sideAction = hidden ? 'Show main sidebar' : 'Hide main sidebar'
+  const toggleSidebar = () => {
+    // Moving focus out of a rename can save an unfinished name.
+    if (!canToggle || (!hidden && document.querySelector('#sidebar .rename'))) return false
+    if (document.activeElement?.closest('#sidebar')) sideButton.current?.focus()
+    setHidden(!hidden)
+    setSaid(hidden ? 'Main sidebar shown.' : 'Main sidebar hidden.')
+    return true
+  }
   const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
@@ -458,12 +484,31 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     // From a screen that stands alone, such as the first start, only the screen leads on.
     if (isAlone) return false
+    if (does === 'main-sidebar') return toggleSidebar()
     const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
     go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
     return true
   }
+  const tools = (
+    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen ?? usual }}>
+      <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
+      <Arrow available={canForward} onPress={go.forward} />
+      {canToggle && (
+        <SideButton button={sideButton} action={sideAction} hidden={hidden} onPress={toggleSidebar}
+          useCount={offered.find(({ address }) => address === '/waiting')?.useCount} />
+      )}
+      {always.map(({ key, name }) => key === 'command' || key === 'shortcuts' ? (
+        <TooltipTrigger key={key} delay={250} closeDelay={0}>
+          <Button look="quiet" size="small" label={name} onPress={() => { press(key) }}>
+            <Keys press={capsFor(key)} silent />
+          </Button>
+          <Tooltip className="off-why" placement="bottom" offset={7}>{name}</Tooltip>
+        </TooltipTrigger>
+      ) : null)}
+    </div>
+  )
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
   const reach = useMemo(() => {
     if (isAlone) return []
@@ -502,8 +547,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    favorite: star, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [star, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
+  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
@@ -523,6 +568,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   return (
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
+    <LeadPanel value={lead.controls}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent} onGo={go.to}>
       <Around value={around}>
         <div className="window">
@@ -538,7 +584,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           {linkedTeam && standing.is === 'here' && !shownPath.endsWith('/settings/github') && (
             <GitHubBar href={addressOf('/team/:team/settings/:page?', { team: linkedTeam.prefix, page: 'github' })} />
           )}
-          <div className="window-body">
+          <span className="unseen" role="status">{said}</span>
+          <div className="window-body" data-sidebar-hidden={(canToggle && hidden) || undefined}>
+            {!isAlone && tools}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
@@ -561,7 +609,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   projects={teamProjects}
                   favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
                   projectFold={projectFold}
+                  ProjectActions={LiveProjectActions}
                   rows={rows}
+                  snoozed={snoozed}
                   onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}
@@ -573,7 +623,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               id="content"
               frame={main}
               path={shownPath}
-              panel={!isOver && panel}
+              panel={!isOver && (panel || lead.panel)}
               className={isAlone ? 'main main-alone' : 'main'}
               tabIndex={-1}
               aria-label={name}
@@ -609,9 +659,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                 isOpen={open === piece}
                 onClose={onClose}
                 press={press}
+                sidebarAction={canToggle ? sideAction : undefined}
+                onTeam={onTeam}
                 reach={reach}
                 offered={offered}
                 lately={lately}
+                chooseSetting={(hit) => { chooseSetting(hit, false) }}
                 openGuide={(id) => { openGuide(id, { takes: true, returnTo: beforeAlways.current }) }}
               />
             </Broke>
@@ -625,6 +678,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         <NotSaved />
       </Toasts>
     </LinksProvider>
+    </LeadPanel>
     </SendWithContext>
   )
 }
@@ -727,6 +781,36 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
       {children}
       {now && called !== id && issue?.id === called && <Elsewhere address={now(called)} />}
     </>
+  )
+}
+
+function Arrow({ back = false, available, onPress }: { back?: boolean; available: boolean; onPress: () => void }) {
+  const label = back ? 'Back' : 'Forward'
+  const hint = back ? 'Back (⌘[)' : 'Forward (⌘])'
+  return (
+    <TooltipTrigger delay={250} closeDelay={0} isDisabled={!available}>
+      <IconButton icon="chevron" label={label} size={26} again off={available ? undefined : hint} onPress={onPress} />
+      <Tooltip className="off-why" placement="bottom" offset={7}>{hint}</Tooltip>
+    </TooltipTrigger>
+  )
+}
+
+function SideButton({ button, action, hidden, onPress, useCount = () => undefined }: {
+  button: React.RefObject<HTMLButtonElement | null>
+  action: string
+  hidden: boolean
+  onPress: () => void
+  useCount: Built['useCount']
+}) {
+  const waiting = useCount() ?? 0
+  const dot = hidden && waiting > 0
+  const label = dot ? `${action}, ${String(waiting)} waiting on you` : action
+  return (
+    <TooltipTrigger delay={250} closeDelay={0}>
+      <IconButton ref={button} icon="sidepanel" size={26} label={label} again data-waiting={dot || undefined}
+        aria-controls="sidebar" aria-expanded={!hidden} aria-keyshortcuts="Control+Meta+S" onPress={onPress} />
+      <Tooltip className="off-why" placement="bottom" offset={7}>{label} ({capsFor('main-sidebar').join('')})</Tooltip>
+    </TooltipTrigger>
   )
 }
 

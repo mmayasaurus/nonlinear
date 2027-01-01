@@ -13,7 +13,7 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::access::{find_to_change, may_change};
+use crate::access::{find_to_change, may_change, may_organize};
 use crate::board::place_in_words;
 use crate::canvas;
 use crate::crew_settings::{has_the_same_teams, teams_in_words};
@@ -69,7 +69,7 @@ impl Store {
     /// the events that can be taken back: each says what was there and what is there now.
     ///
     /// The owner may change everything. An agent may change some fields of an issue that
-    /// it works on, or that it filed. `access.rs` says when.
+    /// it works on, that it filed or whose project it leads. `access.rs` says when.
     pub fn edit(&self, ctx: &Ctx, edits: &[Edit]) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "edit", &edits, |tx| {
             // What one is about is looked up even if it changes nothing.
@@ -196,8 +196,18 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
             return Err(CoreError::Forbidden(why.into()));
         }
         let thing = Thing::find(tx.conn, &edit.what)?;
-        // Before a word about its fields: whoever has to stay away hears that first.
-        if kind == Kind::Issue && !is_new {
+        // The role alone never gives the right to change what the issue asks for.
+        // A mixed edit still needs the right to every other field in it.
+        let leads = kind == Kind::Issue && may_organize(tx, &thing.as_issue())?;
+        let organizing = leads
+            && !edit.changes.is_empty()
+            && edit.changes.iter().all(|change| {
+                matches!(
+                    change.field,
+                    Field::Priority | Field::Labels | Field::Order | Field::Owners
+                )
+            });
+        if kind == Kind::Issue && !is_new && !organizing {
             may_change(tx, &thing.as_issue())?;
         }
         let mut changes = Vec::new();
@@ -209,10 +219,14 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
                     name_of(change.field)
                 ))
             })?;
-            if tx.ctx.actor != Actor::Owner
-                && let May::Owner(instead) = rule.may
-            {
-                return Err(CoreError::Forbidden(instead.into()));
+            if tx.ctx.actor != Actor::Owner {
+                match rule.may {
+                    May::Agents => (),
+                    May::Leads(_) if leads => (),
+                    May::Leads(instead) | May::Owner(instead) => {
+                        return Err(CoreError::Forbidden(instead.into()));
+                    }
+                }
             }
             fits(change.field, &change.from, Side::From)?;
             fits(change.field, &change.to, Side::To)?;
@@ -523,6 +537,13 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
     let comes = back.transpose()?;
     let with = Comes::With(also(Field::PickOne).and_then(Value::as_bool));
     for (rule, change) in changes {
+        // An earlier field in this same step may have moved the issue to
+        // another project. The old project's role no longer applies there.
+        if let (Actor::Crew(crew), May::Leads(why)) = (tx.ctx.actor, rule.may)
+            && !crate::access::leads(tx.conn, crew, &thing.as_issue())?
+        {
+            return Err(CoreError::Forbidden(why.into()));
+        }
         // What the group allows came back with the label, as far as this event changed it.
         if comes.is_some() && change.field == Field::PickOne {
             continue;

@@ -57,8 +57,8 @@ def side(p, active, waits="7", bare=False, small=False):
     if small: html = html.replace("height: 26px", "height: 25px")
     return html
 def phead(p, tab, name="", small=False):
-    """The head of a project with the tabs that it has in the end: Issues, Plan, Room, Pages, Settings. `name`: another project than Claims and status."""
-    html = projhead(p, tab, small).replace('"Plan.dc.html', '"ProjectPlan.dc.html')
+    """The head of a project with the tabs that it has in the end: Issues, Plan, Room, Canvases, Shared brain, Pages. `name`: another project than Claims and status."""
+    html = projhead(p, tab, small)
     if not name: return html
     html, n = re.subn(r'<div style="display: flex; gap: 4px"><svg.*?</div>', "", html, flags=re.S)  # nobody is at work in it yet
     assert n == 1
@@ -114,12 +114,12 @@ def triagelist(p, on, small=False):
     away = f'<button aria-expanded="false" style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left">{p.ic("chevron", 13, MUT)}<span style="{B}">Put away</span><span style="{SMALL}; {MUT}">2, the next comes back on Monday</span></button>'
     return f'<section aria-label="What waits for your yes" style="flex: 0 0 {244 if small else 390}px; box-sizing: border-box; padding: {8 if small else 14}px {6 if small else 10}px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: {6 if small else 14}px">{part("Found by your agents", ours_)}{part("Sent from outside", theirs)}{away}</section>'
 def suggestion(p, first, what, why, by="", where=""):
-    """One suggestion: unified look for issues, pages and rules, always with Take it, Change it, Leave it."""
+    """One suggestion: unified look for issues, pages and rules, always with Accept, Edit, Decline."""
     who = by and p.av(by, 24) or f'<span style="flex: none; width: 24px; display: flex; justify-content: center">{p.ic("same", 19, "color: var(--acc)")}</span>'
     where_h = f'<span style="margin-left: auto; {SMALL}; {MUT}; white-space: nowrap">{where}</span>' if where else ""
     acts = (
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 36px; margin-top: 7px">'
-        f'{act("Take it")}{act("Change it")}{act("Leave it")}</div>'
+        f'{act("Accept")}{act("Edit")}{act("Decline")}</div>'
     )
     return (
         f'<li style="padding: 9px 14px 10px{"" if first else "; border-top: 1px solid var(--line)"}">'

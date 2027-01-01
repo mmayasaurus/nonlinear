@@ -4,7 +4,7 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 const programWords = ['glm', ...Object.values(programs).flatMap(({ family, title, maker }) => [family, title, maker].map((word) => word.toLowerCase()))]
 
 /** The pages of Crew and accounts, shared by `all.ts`, the settings list, and each page's head. */
-export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders' } as const
+export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders', tools: 'Tools and skills' } as const
 export type CrewPageId = keyof typeof crewPages
 
 /** Searchable words and settings for each page of Crew and accounts, standing beside its pages. */
@@ -19,6 +19,7 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
         words: ['bring back', 'inactive', 'former'],
         ifMissing: 'No retired agents.',
       },
+      { id: 'chat-context', name: 'Memory and rules for all agents', words: ['memory', 'rule files', 'chats', 'read only'] },
     ],
   },
   rules: {
@@ -66,6 +67,12 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
     settings: [
       { id: 'ask-about-folders', name: 'Ask once per new folder', words: ['ask once for each new folder', 'question', 'file', 'name', 'turn off', 'trust'] },
       { id: 'folders', name: 'Folders', words: ['answers', 'yes', 'no', 'change'], ifMissing: 'Nonlinear hasn’t asked you about a folder yet.' },
+    ],
+  },
+  tools: {
+    words: ['mcp', 'servers', 'plug-ins', 'plugins', 'guides', 'connectors', ...programWords],
+    settings: [
+      { id: 'check-tools', name: 'Check now', words: ['refresh tools', 'look again', 'scan settings'], ifMissing: 'Add an AI account to see its tools.' },
     ],
   },
 }

@@ -229,6 +229,22 @@ fn awkward_text_arrives_unchanged() {
 }
 
 #[test]
+fn a_project_named_after_an_issue_never_gets_its_message_by_mistake() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let id = team.issue("One");
+    let project = json!({ "team": "TST", "name": id });
+    let number = team.owner(json!({ "owner": { "add_project": project } }));
+    let why = a.fails(1, &["say", &id, "For the issue"]);
+    assert!(why.contains("project:NUMBER"));
+    a.does(&["say", &format!("project:{number}"), "For the project"]);
+    let read = b.does(&["read", &format!("project:{number}")]);
+    assert!(read.contains("For the project"));
+    assert!(!read.contains("For the issue"));
+}
+
+#[test]
 fn json_is_valid_for_every_command() {
     let team = Team::new();
     let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));

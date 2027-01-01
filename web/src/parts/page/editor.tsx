@@ -13,7 +13,7 @@ import { useLinks, webAddress } from '../link.tsx'
 import { localLink, type PageHref, type Slot } from '../markdown.tsx'
 import { issueId } from '../pieces.ts'
 import { BlockMenu } from './block-menu.tsx'
-import { addBelow, insertLine, insertTable, isInTable, turnInto, type Kind } from './commands.ts'
+import { addBelow, codeOff, insertLine, insertTable, isInTable, turnInto, type Kind } from './commands.ts'
 import { fileIn, FilesAround } from './files.tsx'
 import { FormatBar } from './format-bar.tsx'
 import { fitting, InsertMenu, insertLines, moreLines, type InsertLine } from './insert-menu.tsx'
@@ -22,7 +22,7 @@ import { Diagram } from './diagram.tsx'
 import { insertDiagram, insertIssues, type LiveBlock } from './live-blocks.ts'
 import { openPage, type Block, type OpenedPage } from './milkdown.ts'
 import { PictureBar } from './picture-bar.tsx'
-import type { PictureAttrs } from './pictures.ts'
+import { leavePicture, type PictureAttrs } from './pictures.ts'
 import type { Named } from './signs.ts'
 import { useGrip } from './grip.ts'
 import { cellWithCursor, TableGrips } from './table-grips.tsx'
@@ -108,8 +108,9 @@ export default function PageEditor(props: PageEditorProps) {
   const isHere = page !== undefined && (page.view.hasFocus() || [...(box?.querySelectorAll('.page-format, .page-tools, .page-table-grip') ?? [])].some((one) => one.contains(document.activeElement)))
   const isBusy = isHere || isTurning || isAtGrip || changing !== undefined
   const asking = page && isHere ? askingIn(page, issueFrom) : undefined
-  const lines = asking === undefined ? [] : linesFor(asking, { isMore, pageNames, issues, inTable: page !== undefined && isInTable(page.view.state), short: !!field })
-  const isAsking = asking !== undefined && asking.from !== shut && lines.length > 0
+  const matches = asking === undefined || !page ? [] : linesFor(asking, { isMore, pageNames, issues, state: page.view.state, short: !!field })
+  const lines = asking?.for === 'block' ? matches : matches.slice(0, MOST_FOUND)
+  const isAsking = asking !== undefined && asking.from !== shut && (asking.for !== 'block' || lines.length > 0)
   const at = Math.min(marked, lines.length - 1)
   const chosen = page?.view.state.selection
   const withBar = page !== undefined && (isHere || isTurning) && !isPointing && !isBarShut && !isAsking && chosen instanceof TextSelection && !chosen.empty && !chosen.$from.parent.type.spec.code
@@ -124,7 +125,7 @@ export default function PageEditor(props: PageEditorProps) {
   }
   const pick = (line: InsertLine) => {
     if (!page || !asking) return
-    if (line.id === moreLines.id) {
+    if (line === moreLines) {
       showMore(true)
       return
     }
@@ -161,7 +162,6 @@ export default function PageEditor(props: PageEditorProps) {
   const onHold = useEffectEvent(props.onHold)
   const onFail = useEffectEvent(props.onFail)
   const follow = (to: string, isOurs: boolean) => {
-    // Of what somebody wrote, only an issue and its files open in the window.
     if (isOurs || localLink(to, false)) props.onGo(to)
     else {
       const address = webAddress(to)
@@ -175,12 +175,13 @@ export default function PageEditor(props: PageEditorProps) {
     caption.current.focus()
     return true
   }
-  const onMove = useEffectEvent((isOwn: boolean) => {
+  const onMove = useEffectEvent((isOwn: boolean, onlyMoved: boolean) => {
     const now = page?.view.state.selection.from ?? 0
     // What others write brings no bar back that somebody has closed.
     if (isOwn) shutBar(false)
     if (shut !== undefined && now <= shut) setShut(undefined)
-    if (issueFrom !== undefined && (now < issueFrom || issueFrom < (page?.view.state.selection.$from.start() ?? 0))) askIssue(undefined)
+    // Moving over words already on the page mustn't make them part of the issue search.
+    if (issueFrom !== undefined && (!isOwn || onlyMoved || now < issueFrom || issueFrom < (page?.view.state.selection.$from.start() ?? 0))) askIssue(undefined)
     if (!asking) showMore(false)
     redraw()
   })
@@ -204,6 +205,7 @@ export default function PageEditor(props: PageEditorProps) {
     if (event.metaKey || event.ctrlKey || event.altKey) return false
     if (event.key === 'Escape' && (withBar || picture)) {
       // Only the bar goes, and not the page.
+      if (picture) page?.run(leavePicture)
       shutBar(true)
       event.stopPropagation()
       return true
@@ -211,7 +213,7 @@ export default function PageEditor(props: PageEditorProps) {
     if (!isAsking) return onPictureKey(event)
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     const line = lines[at]
-    if (by !== 0) mark((at + by + lines.length) % lines.length)
+    if (by !== 0 && line) mark((at + by + lines.length) % lines.length)
     else if ((event.key === 'Enter' || event.key === 'Tab') && line) pick(line)
     else if (event.key === 'Escape') {
       askIssue(undefined)
@@ -251,7 +253,7 @@ export default function PageEditor(props: PageEditorProps) {
       live: first.current.live,
       onBlocks: (all) => { if (!isGone) setBlocks(all) },
       onText: (now) => { onText(now) },
-      onMove: (isOwn) => { onMove(isOwn) },
+      onMove: (isOwn, onlyMoved) => { onMove(isOwn, onlyMoved) },
       onFree: free,
       onKey: (event) => onKey(event),
       onLink: (to, isOurs) => { onLink(to, isOurs) },
@@ -291,7 +293,7 @@ export default function PageEditor(props: PageEditorProps) {
   }, [page])
   useEffect(() => {
     page?.lookAgain()
-  }, [page, known])
+  }, [page, known, files?.load])
   const places = JSON.stringify(slots.map(({ key, line, now }) => ({ key, line, now })))
   useLayoutEffect(() => {
     if (!page) return
@@ -318,7 +320,7 @@ export default function PageEditor(props: PageEditorProps) {
 
   // ---- The menu below the cursor ----
 
-  const markedId = isAsking ? `${listId}-${String(at)}` : undefined
+  const markedId = isAsking && lines[at] ? `${listId}-${String(at)}` : undefined
   useEffect(() => {
     page?.says({
       'aria-label': short ? name : `${name}, the text`,
@@ -471,7 +473,7 @@ export default function PageEditor(props: PageEditorProps) {
               redraw()
             }}
             onTurning={setTurning}
-            onDone={() => { page.view.focus() }}
+            onDone={() => { page.run(leavePicture); page.view.focus() }}
           />
         )}
         <FileTrigger ref={chooser} allowsMultiple onSelect={(those) => { if (page && those && those.length > 0) attach([...those], besides(page.view.state.selection.$from), false) }} />
@@ -480,6 +482,7 @@ export default function PageEditor(props: PageEditorProps) {
             id={listId}
             label={asking.for === 'block' ? 'Insert' : asking.for === 'page' ? 'Pages' : 'Issues'}
             lines={lines}
+            total={matches.length}
             marked={at}
             onPick={pick}
             at={belowOf(page, asking.from, box)}
@@ -525,11 +528,12 @@ function askingIn({ view }: OpenedPage, issueFrom: number | undefined): Asking |
   return page === undefined ? undefined : { for: 'page', from: $from.pos - page.length - 2, typed: page }
 }
 
-function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, inTable, short }: { short: boolean; isMore: boolean; pageNames: readonly string[]; issues: readonly { id: string; title: string }[]; inTable: boolean }): readonly InsertLine[] {
+function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, state, short }: { short: boolean; isMore: boolean; pageNames: readonly string[]; issues: readonly { id: string; title: string }[]; state: OpenedPage['view']['state'] }): readonly InsertLine[] {
   if (what === 'block') {
     // In a cell there is only room for words.
+    const inTable = isInTable(state)
     const offered = short ? insertLines.filter(({ group, id }) => group !== 'Insert' && id !== 'diagram') : insertLines
-    const all = inTable ? offered.filter(({ id, group }) => group === 'Insert' && id !== 'issues') : offered
+    const all = inTable ? offered.filter(({ id, group }) => group === 'Insert' && id !== 'issues') : codeOff(state) ? offered.filter(({ id }) => id !== 'code') : offered
     if (typed !== '' || isMore || inTable) return fitting(typed, all)
     return [...all.filter(({ group }) => group !== 'More'), moreLines]
   }
@@ -537,7 +541,7 @@ function linesFor({ for: what, typed }: Asking, { isMore, pageNames, issues, inT
     what === 'page'
       ? pageNames.map((words) => ({ id: words, words, icon: 'docs', group: 'Insert' }))
       : issues.map(({ id, title }) => ({ id, words: id, also: `${title} ${id.split('-')[1] ?? ''}`, note: title, icon: 'link', group: 'Insert' }))
-  return fitting(typed, found).slice(0, MOST_FOUND)
+  return fitting(typed, found)
 }
 
 /** The cursor goes to the end of the page, in a paragraph of its own. */

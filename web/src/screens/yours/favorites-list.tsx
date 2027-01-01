@@ -14,10 +14,12 @@ import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useOff } from '../../parts/off.tsx'
+import { counted } from '../said/said.ts'
 import type { OnShiftAgent } from '../shell/settings-find.ts'
 import { AgentsOnShift } from '../shell/sidebar.tsx'
 import { focusAfterMove } from './after-move.ts'
@@ -25,6 +27,8 @@ import { hasEnd, keyOf, linesOf, placeOf, type DropTarget, type FavoriteLine } f
 import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
 import { useNotSaved } from './not-saved.ts'
 import { useOwnKey } from './own-key.ts'
+import { Rename } from './rename.tsx'
+import './fields.css'
 import './favorites-list.css'
 
 /** What is being dragged says what it is, so that a folder never goes into another one. */
@@ -40,6 +44,8 @@ export interface FavoritesProps {
   /** The address of the page that is open. */
   here?: string | undefined
   onOpen: (href: string) => void
+  onRename?: (id: number, name: string) => void
+  renameOff?: string | undefined
   onRemove?: ((id: number) => void) | undefined
   onMove: (move: FavoriteMove) => void
   /** `then`: once the server has it, and not before. */
@@ -56,8 +62,15 @@ export interface FavoritesProps {
 /** The favorites in the sidebar, with their folders. A line is dragged into a folder, or moved
     with the keys: Tab leads to its handle, Enter takes it, the arrows choose the place, and Enter
     lets it go. */
-export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onRemove, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
+export function Favorites({ favorites, folders, closed, onFold, here, onOpen, onMove, onRemove, onRename, renameOff, onNewFolder, isAddingFolder = false, folderRefused, portraitOf, off }: FavoritesProps) {
   const lines = linesOf(favorites, folders, closed)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  if (renaming !== null && !lines.some(({ key }) => key === renaming)) setRenaming(null)
+  /** The folder whose menu is open, by its number: another window can take it away meanwhile. */
+  const [menuOf, setMenuOf] = useState<number | null>(null)
+  const menuAt = useRef<HTMLElement>(null)
+  const asked = folders.find(({ id }) => id === menuOf)
+  if (menuOf !== null && (!asked || off !== undefined)) setMenuOf(null)
   const [says, setSays] = useState('')
   const list = useGoesAway<HTMLDivElement>(() => document.querySelector('.favorite-star'))
   const named = lines.map(({ key }) => key).join('\n')
@@ -87,9 +100,13 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     const into = folders.find(({ id }) => id === its.into)
     setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
   }
+  /** Once the menu has closed and given the focus back: a name's field that loses it is left. */
+  const renameNext = (key: string) => {
+    requestAnimationFrame(() => { requestAnimationFrame(() => { setRenaming(key) }) })
+  }
   const { dragAndDropHooks } = useDragList({
     // Not by leaving `getItems` out: a list that can be dragged at one moment and not at the next one breaks the page.
-    isDisabled: off !== undefined,
+    isDisabled: off !== undefined || renaming !== null,
     getItems: (keys) =>
       [...keys].map((key) => ({ [String(key).startsWith('folder') ? FOLDER : FAVORITE]: String(key), 'text/plain': nameOf(String(key)) })),
     acceptedDragTypes: [FOLDER, FAVORITE],
@@ -137,10 +154,12 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         aria-labelledby="side-favorites"
         className="favorites-list"
         items={lines}
-        dependencies={[here, portraitOf]}
+        dependencies={[here, portraitOf, renaming, off, renameOff, onRename, onRemove]}
+        keyboardNavigationBehavior={renaming === null ? 'arrow' : 'tab'}
         dragAndDropHooks={dragAndDropHooks}
         renderEmptyState={() => <p className="favorites-none">Select the star at the top of a page to add it here.</p>}
         onAction={(key) => {
+          if (key === renaming) return
           const line = lines.find((one) => one.key === key)
           if (line?.is === 'folder') {
             isMine(line.key)
@@ -149,14 +168,53 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         }}
         {...lettersAreShortcuts}
       >
-        {(line) => <Line onRemove={onRemove} id={line.key} line={line} isHere={line.is === 'favorite' && line.favorite.href === here} canMove={off === undefined} portraitOf={portraitOf} />}
+        {(line) => {
+          const close = () => {
+            setRenaming(null)
+            lineOf(line.key)?.focus()
+          }
+          return (
+            <Line
+              onRemove={onRemove}
+              onMore={onRename && line.is === 'folder' ? () => {
+                menuAt.current = lineOf(line.key) ?? null
+                setMenuOf(line.folder.id)
+              } : undefined}
+              id={line.key}
+              line={line}
+              isHere={line.is === 'favorite' && line.favorite.href === here}
+              canMove={off === undefined && renaming === null}
+              portraitOf={portraitOf}
+              editor={renaming === line.key && line.is === 'folder' && onRename && (
+                <Rename
+                  name={line.folder.name}
+                  taken={folders.filter(({ id }) => id !== line.folder.id).map(({ name }) => name)}
+                  what="A folder"
+                  off={off ?? renameOff}
+                  onName={(to) => { onRename(line.folder.id, to); close() }}
+                  onClose={close}
+                />
+              )}
+            />
+          )
+        }}
       </GridList>
+      {asked && (
+        <Menu label={asked.name} width={214} anchor={menuAt} isOpen returnTo={() => lineOf(keyOf({ folder: asked.id })) ?? list.current}
+          onOpenChange={(isOpen) => { if (!isOpen) setMenuOf(null) }}>
+          <MenuItem icon="write" off={renameOff} onAction={() => { renameNext(keyOf({ folder: asked.id })) }}>Rename folder</MenuItem>
+          {onRemove && <MenuItem icon="close" onAction={() => { onRemove(asked.id) }}>Remove from Favorites</MenuItem>}
+        </Menu>
+      )}
       <p role="status" className="unseen">{says}</p>
     </section>
   )
 }
 
 interface LineProps {
+  editor: ReactNode
+  /** Opens the one menu beside the list. */
+  onMore: (() => void) | undefined
   onRemove: FavoritesProps['onRemove']
   id: string
   line: FavoriteLine
@@ -165,12 +223,13 @@ interface LineProps {
   portraitOf: FavoritesProps['portraitOf']
 }
 
-function Line({ id, line, isHere, canMove, portraitOf, onRemove }: LineProps) {
+function Line({ id, line, editor, onMore, isHere, canMove, portraitOf, onRemove }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
+  const count = line.is === 'favorite' ? line.favorite.count : undefined
   const said =
     line.is === 'folder'
       ? `${name}, folder, ${line.isOpen ? 'open' : `closed, ${String(line.holds)} in it`}`
-      : isHere ? `${name}, the page that is open` : name
+      : `${name}${count === undefined ? '' : `, ${counted(count, 'issue')}`}${isHere ? ', the page that is open' : ''}`
   return (
     <GridListItem
       id={id}
@@ -180,7 +239,7 @@ function Line({ id, line, isHere, canMove, portraitOf, onRemove }: LineProps) {
       data-here={isHere || undefined}
       data-folder={line.is === 'folder' || undefined}
     >
-      {({ isDropTarget }) => (
+      {({ isDropTarget }) => editor || (
         <>
           {canMove && (
             <Handle slot="drag" className="favorite-grip" aria-label={`Move ${name}`}>
@@ -191,9 +250,13 @@ function Line({ id, line, isHere, canMove, portraitOf, onRemove }: LineProps) {
           <span className="side-name"><Title lines={1}>{name}</Title></span>
           {line.is === 'folder' && !line.isOpen && line.holds > 0 && <span className="side-count">{line.holds}</span>}
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
-          {line.is === 'favorite' && line.favorite.count !== undefined && line.favorite.count > 0 && <span className="side-count">{line.favorite.count}</span>}
-          {onRemove && canMove && <IconButton icon="close" label={`Remove ${name} from Favorites`} size={26}
-            onPress={() => { onRemove(line.is === 'folder' ? line.folder.id : line.favorite.id) }} />}
+          {count !== undefined && <span className="side-count">{count}</span>}
+          {canMove && (onMore ? (
+            <IconButton icon="more" label={`More about ${name}`} size={26} aria-haspopup="menu" onPress={onMore} />
+          ) : onRemove && (
+            <IconButton icon="close" label={`Remove ${name} from Favorites`} size={26}
+              onPress={() => { onRemove(line.is === 'folder' ? line.folder.id : line.favorite.id) }} />
+          ))}
           {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “{name}”</span>}
         </>
       )}
@@ -231,11 +294,14 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   const [isOpen, setOpen] = useState(false)
   const [name, setName] = useState('')
   const isTwice = taken.some((one) => one.trim().toLowerCase() === name.trim().toLowerCase())
-  useNotSaved(() => (isSaving ? null : { words: name, why: off === undefined ? 'You left before the folder was created.' : `${off}.` }))
+  const sentName = useRef<string | null>(null)
+  useNotSaved(() => (isSaving && name.trim() === sentName.current ? null : { words: name, why: off === undefined ? 'You left before the folder was created.' : `${off}.` }),
+    'Choose “Add folder” or clear the folder name.')
   const add = () => {
     const now = name.trim()
     // A key sends as little as the button does.
     if (now === '' || isTwice || isSaving || off !== undefined) return
+    sentName.current = now
     onNewFolder(now, () => {
       // What was typed since stays.
       setName((is) => (is.trim() === now ? '' : is))

@@ -5,6 +5,7 @@ import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { askOfDraft, goneAnswer } from '../../parts/question.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
@@ -14,6 +15,7 @@ import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
 import { companyOfChat } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
 import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
+import { openQuoteIn } from '../../parts/side-tabs/talk-sidebar.ts'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
@@ -21,25 +23,30 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import { copyLater } from '../copying.ts'
+import { addressOf } from '../shell/screen.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { Fine } from './fine.tsx'
-import { useFollowing } from './following.ts'
+import { useChatTools } from './conversation.tsx'
 import { plainWords } from './heard.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
-import { OtherModel } from './pick.tsx'
-import { NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
+import { OtherModel, WorkProject } from './pick.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { chatName, isBusy, issueFrom, modelOf, placeIcon, placeName, plainSetting } from './words.ts'
+import { chatName, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
-import { whyHeld, Write } from './write.tsx'
+import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
+
+export const chatHref = (id: number) => `${addressOf('/chats')}?chat=${String(id)}`
 
 /** Of several models the last one counts. */
 const aModel = {
@@ -55,19 +62,20 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, isLoading, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
+  const modelOff = off ?? sendOff
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
-  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
+  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | 'work' | null>(null)
+  const [project, setProject] = useState<number | null>(null)
   const [isNaming, setNaming] = useState(false)
   const [pendingSecret, setPendingSecret] = useState<SidebarQuotePayload | null>(null)
   /** Esc ended the naming, and with it this no of the server. */
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
-  const last = said.at(-1)
-  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const { box, ...tools } = useChatTools({ page, does, off, saving, sendOff, projectName }, setOpens)
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -87,8 +95,10 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
   const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
-  /** What was typed for a setting that this model doesn't have. */
+  /** Answers to closed questions and settings this model no longer has. */
   const gone = (draft: string) => {
+    const asked = askOfDraft(draft)
+    if (asked !== null) return goneAnswer(said.find((one) => one.ask?.id === asked)?.ask, page.more)
     const setting = settingOfDraft(draft)
     if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
     const label = models.flatMap(({ can }) => can.map(plainSetting)).find((one) => one.name === setting)?.label ?? setting
@@ -103,6 +113,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
     ['It stays with this model.', saving.model?.refused],
     ['Not asked.', saving.ask_too?.refused],
     ['Not in Trash.', saving.trash?.refused],
+    ['Access unchanged.', saving.work_pane?.refused],
   ]
   /** Each of these begins a chat of its own, so none may take the place of another. */
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
@@ -120,6 +131,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
   }
 
   const handleQuote = (payload: SidebarQuotePayload) => {
+    if (modelOff !== undefined) return
     if (mayHoldPasswords(payload.path, payload.code, payload.serverFlagged)) {
       setPendingSecret(payload)
     } else {
@@ -127,19 +139,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
     }
   }
 
-  const handleOpenQuote = sidebar
-    ? (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
-        const issue = quote.issue ?? sidebar.quoteIssue
-        if (!issue) return
-        sidebar.controller.open({
-          kind: 'diff',
-          issue,
-          folder: quote.folder,
-          path: quote.path,
-          lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
-        })
-      }
-    : undefined
+  const handleOpenQuote = sidebar && openQuoteIn(sidebar)
 
   const defaultOverview = sidebar && (
     <div className="stabs-overview">
@@ -221,9 +221,17 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
-            {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
+            <MenuItem icon="link" onAction={() => { copyLater('the chat link', Promise.resolve(chatHref(chat.id))) }}>Copy link</MenuItem>
+            {tools.menu}
+            {does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
-            <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
+            <MenuItem
+              icon="folder"
+              off={off ?? (chat.work || model?.can_work ? undefined : noWork(models))}
+              onAction={() => { if (chat.work) tools.review(); else { setProject(null); setOpens('work') } }}
+            >
+              {chat.work ? 'Project access…' : 'Work in a project…'}
+            </MenuItem>
             <MenuRule />
             <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
           </Menu>
@@ -232,6 +240,7 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
       </header>
       {!isNaming && renameNo !== undefined && <div className="chat-no"><Refused what="Not renamed.">{renameNo}</Refused></div>}
 
+      {tools.search}
       <div ref={box} className="chat-said" role="group" aria-label="What was said" tabIndex={0}>
         <div>
           {page.more && (
@@ -241,22 +250,24 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
             </>
           )}
           <ol>
-            {said.map((one) => (
+            {said.flatMap((one, i) => [
+              tools.day(i, one.at),
               <Said
                 key={one.id}
-                one={one}
+                one={one} {...tools.message(one.id)}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
-                isLast={one === last}
+                isLast={one === tools.last}
                 pictureOf={pictureOf}
                 onOpenQuote={handleOpenQuote}
-              />
-            ))}
+              />,
+              afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={field} />,
+            ])}
           </ol>
           {/* VoiceOver only reads out what comes into something that it knows. */}
           <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
-            <AllOff value={off}>
+            <AllOff value={modelOff}>
               <Trouble
                 {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }}
                 returnTo={field}
@@ -273,22 +284,25 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
 
       {/* Right above the line to write in, so it is seen wherever one reads. */}
       <div className="chat-nos">
+        {tools.workQuestion}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
-      <AllOff value={off}>
-        <Write
+      {tools.end}
+      <AllOff value={modelOff}>
+        <Write said={said}
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}
-          notNow={whyNoSending(page, about, companyKeys)}
+          notNow={sendOff ?? whyNoSending(page, about, companyKeys)}
           noPictures={about?.pictures === false}
           textOnly={textOnly}
           onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
           onOpenQuote={handleOpenQuote}
           tune={
             <Tune
-              {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
+              off={modelOff}
+              {...{ page, contextSettings, tuner, model, accounts, companyKeys, writing, saving, does }}
               more={about}
               isOpen={opens === 'tune'}
               onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
@@ -298,11 +312,12 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           }
           foot={
             <>
-              {'key' in chat.place ? (
+              {projectFoot}
+              {tools.workFoot ?? ('key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
               ) : (
-                <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
-              )}
+                <Where talks={!projectFoot} place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
+              ))}
               {'account' in chat.place && <LeftOf page={page} accounts={accounts} />}
               {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
             </>
@@ -322,16 +337,16 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = !textOnly && off === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = !textOnly && modelOff === undefined && !inSmallWindow(event.target) ? 'copy' : 'none'
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         // Or the web view would leave the page and open the file.
         event.preventDefault()
         // What hangs on this chat, as a small window does, isn't the chat.
-        if (textOnly || inSmallWindow(event.target)) return
+        if (inSmallWindow(event.target)) return
         const { files: dropped, folders } = taken(event.dataTransfer)
-        if (mayAttach(dropped, folders, off)) does.onAddFiles(dropped)
+        if (mayAttach(dropped, folders, textOnly ? TEXT_ONLY : modelOff)) does.onAddFiles(dropped)
       }}
     >
       {sidebar ? (
@@ -355,12 +370,32 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
         talkColumn
       )}
 
+      {opens === 'work' && (
+        <Dialog
+          isOpen
+          title="Work in a project"
+          sub={WORK_NOTICE}
+          onClose={() => { setOpens(null) }}
+          returnTo={() => menu.current}
+          actions={
+            <Button look="primary" off={project === null ? 'Choose a project first' : off} onPress={() => {
+              if (project !== null) {
+                setOpens(null)
+                does.onWork?.(project)
+              }
+            }}>Choose folder…</Button>
+          }
+        >
+          <WorkProject value={project} onChange={setProject} />
+        </Dialog>
+      )}
+
       <SecretQuoteDialog
         filePath={pendingSecret?.path ?? null}
         company={company}
         onCancel={() => { setPendingSecret(null) }}
         onConfirm={() => {
-          if (pendingSecret) addQuoteToDraft(writing, pendingSecret)
+          if (pendingSecret && modelOff === undefined) addQuoteToDraft(writing, pendingSecret)
           setPendingSecret(null)
         }}
       />
@@ -375,14 +410,14 @@ function One({ page, models, isLoading, textOnly = false, accounts, companyKeys,
           onMoney={does.onMoney}
           onClose={() => { setOpens(null) }}
           returnTo={field}
-          off={off}
+          off={modelOff}
         />
       )}
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, companyKeys, keyPrices, more, isLoading }}
-          off={off ?? whyNotNow}
+          {...{ models, accounts, companyKeys, keyPrices, more, isLoading, modelProblem }}
+          off={modelOff ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(along, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
           isChosen={chosen !== undefined}
@@ -417,7 +452,7 @@ function goAlong(words: string, files: readonly GoingAlong[]): string {
 }
 
 /** What a message of the owner's that wasn't sent yet waits for. */
-function waitsFor({ chat: { state } }: ChatPage, more: MoreOfChat | undefined, away: string | undefined): string {
+export function waitsFor({ chat: { state } }: ChatPage, more: MoreOfChat | undefined, away: string | undefined): string {
   if (away !== undefined) return `Waits for ${away}`
   if (more?.line) return `Waits for ${more.line.computer}`
   if (state === 'starts') return 'Waits until it’s ready'

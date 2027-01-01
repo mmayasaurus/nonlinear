@@ -117,7 +117,7 @@ impl Store {
                 .conn
                 .query_row(
                     "SELECT id, health, text, drafted_by FROM updates
-                     WHERE project_id = ?1 AND state = 'draft'",
+                     WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
                     [project],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
@@ -170,6 +170,18 @@ impl Store {
         })
     }
 
+    pub fn discard_update(&self, ctx: &Ctx, project: i64, draft: i64) -> Result<i64, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can discard a project update.".into(),
+            ));
+        }
+        self.write(ctx, "discard_update", &(project, draft), |tx| {
+            discard(tx, project, draft, true)?;
+            Ok(newest_event(tx.conn)?)
+        })
+    }
+
     /// Publishes an update with what was counted since the last one. `draft` is the one that the
     /// owner began with: if there is another one by now, they are asked to look again.
     pub fn publish_update(
@@ -194,7 +206,7 @@ impl Store {
             let there: Option<i64> = tx
                 .conn
                 .query_row(
-                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft'",
+                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
                     [project],
                     |r| r.get(0),
                 )
@@ -237,6 +249,53 @@ impl Store {
     }
 }
 
+fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), CoreError> {
+    Thing::find(tx.conn, &What::Project(project))?;
+    if number_of_draft(tx.conn, project)? != away.then_some(draft) {
+        return Err(another_draft());
+    }
+    let at = away.then_some(tx.now);
+    let (id, before) = tx
+        .conn
+        .query_row(
+            "SELECT id, trashed_at FROM updates WHERE project_id = ?1 AND upto = ?2
+             AND state = 'draft' AND (trashed_at IS NULL) = ?3",
+            params![project, draft, away],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
+        )
+        .optional()?
+        .ok_or_else(another_draft)?;
+    tx.conn.execute(
+        "UPDATE updates SET trashed_at = ?1 WHERE id = ?2",
+        params![at, id],
+    )?;
+    // An owner's edit keeps the update number but has a new event. Resolve only
+    // the notices for that update, including the suggestion it began with.
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = ?1 WHERE whose = 'owner' AND kind = 'update_drafted'
+         AND done_at IS ?3 AND EXISTS (SELECT 1 FROM events e WHERE e.id = inbox.event_id
+                     AND e.kind = 'update.draft' AND e.after ->> 'update' = ?2)",
+        params![at, id, before],
+    )?;
+    let side =
+        |discarded| json!({"project":project, "update":id, "draft":draft, "discarded":discarded});
+    tx.event("update.discard", None, side(!away), side(away))?;
+    Ok(())
+}
+
+pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
+    let project = event.after["project"].as_i64().ok_or_else(another_draft)?;
+    let draft = event.after["draft"].as_i64().ok_or_else(another_draft)?;
+    let away = event.before["discarded"] == true;
+    discard(tx, project, draft, away)?;
+    Ok(if away {
+        "Discarded the draft."
+    } else {
+        "Restored the draft."
+    }
+    .into())
+}
+
 fn fits(text: &str) -> Result<(), CoreError> {
     at_most(LONG, text, "An update", SHORTER)?;
     if text.trim().is_empty() {
@@ -247,7 +306,8 @@ fn fits(text: &str) -> Result<(), CoreError> {
 
 /// The event that wrote the draft that is there now.
 fn number_of_draft(conn: &Connection, project: i64) -> Result<Option<i64>, CoreError> {
-    let sql = "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft'";
+    let sql =
+        "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL";
     Ok(conn.query_row(sql, [project], |r| r.get(0)).optional()?)
 }
 
@@ -267,14 +327,23 @@ pub(crate) fn health_of(word: String) -> Result<ProjectHealth, CoreError> {
 /// A project by its number or its name, among those that somebody may see.
 fn find<'a>(all: &'a [ProjectView], named: &str) -> Result<&'a ProjectView, CoreError> {
     let named = named.trim();
+    // A number is never a guess. If the project went to Trash while a draft was on its
+    // way, the words must not go to a different project named after that number.
+    if let Ok(id) = named.parse::<i64>()
+        && id > 0
+        && id.to_string() == named
+    {
+        return all.iter().find(|one| one.id == id).ok_or_else(|| {
+            CoreError::NotFound(format!(
+                "Couldn’t find project {id}. Check the project number and try again."
+            ))
+        });
+    }
+    let key = name_key(named);
     let found: Vec<&ProjectView> = all
         .iter()
-        .filter(|one| one.id.to_string() == named || name_key(&one.name) == name_key(named))
+        .filter(|one| name_key(&one.name) == key)
         .collect();
-    // A number is never a guess, even if another project is called like that.
-    if let Some(one) = found.iter().find(|one| one.id.to_string() == named) {
-        return Ok(one);
-    }
     match found[..] {
         [one] => Ok(one),
         [] => Err(CoreError::NotFound(format!(
@@ -581,7 +650,7 @@ fn draft(conn: &Connection, actor: Actor, project: i64) -> Result<Option<UpdateD
     type Row = (String, String, String, Ms, i64);
     let found: Option<Row> = conn
         .query_row(
-            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft'",
+            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
             [project],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )

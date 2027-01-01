@@ -120,7 +120,7 @@ export const ThrowAway = createContext<(place: Place) => void>(() => undefined)
 export function between(place: string): string {
   if (place === 'touches') return '\n'
   // These are one line each. A new line never comes back to the place of another one.
-  return place === 'title' || /^(line|own) /.test(place) ? ' ' : '\n\n'
+  return place === 'title' || place === 'web link' || place === 'link title' || /^(line|own) /.test(place) ? ' ' : '\n\n'
 }
 
 /** Where a text goes that comes back, if its place is for one thing only: each new line of

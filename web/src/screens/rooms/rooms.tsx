@@ -1,10 +1,12 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { use, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Popup } from '../../parts/popup.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
+import { Field } from '../../parts/field.tsx'
+import { matches, normalize } from '../../parts/find-words.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -13,10 +15,11 @@ import { addQuoteToDraft, mayHoldPasswords } from '../../parts/side-tabs/code-qu
 import type { SidebarQuotePayload } from '../../parts/side-tabs/code-tabs.tsx'
 import { SecretQuoteDialog } from '../../parts/side-tabs/quote-tags.tsx'
 import { SideLayout } from '../../parts/side-tabs/side-tabs.tsx'
-import type { TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
+import { openQuoteIn, type TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
+import { Around } from '../shell/around.ts'
 import type { MadeOf, RoomId, RoomView } from './made-of.ts'
 import type { RoomHere, RoomsProps, TalkProps } from './props.ts'
 import { readGiven, resolveGiven, takenAfter, whoCanBeNamed } from './naming.ts'
@@ -119,18 +122,6 @@ function RoomOf(props: RoomProps) {
     }
   }
 
-  const handleOpenQuote = (quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => {
-    const issue = quote.issue ?? sidebar.quoteIssue ?? (typeof props.here.room === 'object' && 'issue' in props.here.room ? props.here.room.issue : undefined)
-    if (!issue) return
-    sidebar.controller.open({
-      kind: 'diff',
-      issue,
-      folder: quote.folder,
-      path: quote.path,
-      lines: quote.from > 0 ? { from: quote.from, to: quote.to } : undefined,
-    })
-  }
-
   const oneAgent = typeof props.here.room === 'object' && 'one' in props.here.room ? props.here.room.one : null
   const oneWork = oneAgent !== null ? props.agentWork?.(oneAgent, undefined) : null
   const defaultOverview = (
@@ -157,7 +148,7 @@ function RoomOf(props: RoomProps) {
           defaultOverview,
         })}
       >
-        <RoomTalk {...props} onOpenQuote={handleOpenQuote} />
+        <RoomTalk {...props} onOpenQuote={openQuoteIn(sidebar)} />
       </SideLayout>
       <SecretQuoteDialog
         filePath={pendingSecret?.path ?? null}
@@ -182,7 +173,11 @@ function AtWork({ returnTo, children }: { returnTo: ReturnTo; children: ReactNod
 const kindOf = (room: RoomId) => (room === 'everyone' ? 'everyone' : 'project' in room ? 'project' : 'issue' in room ? 'issue' : 'one' in room ? 'one' : 'pair')
 
 function RoomList(props: RoomsProps) {
-  const { rooms, chatsHref } = props
+  const { filter, chatsHref } = props
+  const query = normalize(filter?.name ?? '')
+  const words = query.split(' ')
+  const rooms = props.rooms.filter(({ name, new: count }) =>
+    (!filter?.unread || count > 0) && (!query || matches(name, words)))
   const of = (kind: ReturnType<typeof kindOf>) => rooms.filter(({ room }) => kindOf(room) === kind)
   const group = (title: string, some: readonly RoomView[]) =>
     some.length > 0 && (
@@ -193,6 +188,11 @@ function RoomList(props: RoomsProps) {
     )
   return (
     <nav className="rooms-list" aria-label="Rooms" data-place="rooms">
+      {filter && <div className="rooms-filter">
+        <Field label="Find a room" hideLabel placeholder="Find a room" icon="search" look="medium" value={filter.name} onChange={filter.onName} />
+        <Switch label="Unread only" isSelected={filter.unread} onChange={filter.onUnread} />
+        {rooms.length === 0 && <p role="status">{query ? 'No matching rooms.' : 'No unread rooms.'}</p>}
+      </div>}
       <Lines some={of('everyone')} {...props} />
       {group('Projects', of('project'))}
       {group('Issues', of('issue'))}
@@ -283,6 +283,7 @@ function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue
       </Popup>}
       <span className="room-head-mark">{mark}</span>
       <h1><Title lines={1}>{here.name}</Title></h1>
+      {use(Around)?.favorite}
       {list && sidebar ? (
         <div className="room-faces">
           <Button size="small" label={`Show who’s in this room, ${howMany(here.agents.length, 'agent')} and you`} onPress={() => { sidebar.controller.open({ kind: 'overview' }) }}>
@@ -326,13 +327,16 @@ function Beside({ here, page, others, writing, saying, sidebar, cameOut = [], is
           <h2><Words>{title}</Words></h2>
           <ul className="room-people">
             {agents.map((agent) => {
-              const { words, color } = nowSaid(agent, here.room, now)
+              const { words, color } = agent.doing ?? nowSaid(agent, here.room, now)
               const who = (
                 <>
                   <Portrait name={agent.name} face={agent.portrait} size={30} silent />
                   <span>
                     <strong><Words>{agent.name}</Words></strong> <small><Words>{agent.family}</Words></small>
                     <small className="room-person-now" data-loud={color === 'mut' ? undefined : true} style={{ color: `var(--${color})` }}><Words>{words}</Words></small>
+                    {agent.doing && agent.doing.questions > 0 && (
+                      <small className="room-person-now">{howMany(agent.doing.questions, 'question')} for you</small>
+                    )}
                   </span>
                 </>
               )

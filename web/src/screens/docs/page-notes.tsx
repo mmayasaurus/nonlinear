@@ -2,6 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { NoteList } from '../../parts/notes/notes.tsx'
 import { OpenNote } from '../../parts/notes/open-note.tsx'
@@ -33,10 +34,10 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   const { send, stateOf } = useSendingTold()
   const [linked, setLinked] = useWords('note')
   const [open, setOpen] = useState<number | null>(Number(linked) || null)
-  const [extra, show] = useState(0)
+  const [count, show] = useState(0)
   const [needed, keep] = useState(0)
-  const first = Math.max(5, needed)
-  const read = useDocsParts<NoteView>(`page ${String(page.id)}`, first + extra + Number(open !== null),
+  const first = Math.max(5, needed) + Number(open !== null)
+  const read = useDocsParts<NoteView>(`page ${String(page.id)}`, Math.max(first, count),
     (before, limit) => ({ notes: { page_part: { page: page.id, selected: open, before, limit } } }),
     { parts: ['notes', 'pages', 'trash'] })
   if (read.total !== undefined && needed !== read.needed) keep(read.needed)
@@ -44,7 +45,7 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   const visible = useRef<HTMLElement>(null)
   const note = notes.find(({ id }) => id === open)
   const writing = useDrafts(`page-${String(page.id)}`)
-  const [resumed, resume] = useState<Passage | null>(null)
+  const [resumed, resume] = useState<Passage | null>(() => draftAt(linked)[0] ?? null)
   const chosen = at ?? resumed
   const name = chosen && place(chosen)
   const trouble = (one: Passage) => [place(one), `${place(one)} for`].some((key) => {
@@ -52,8 +53,11 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
     return state === 'refused' || state === 'only_here'
   })
   const drafts = Object.keys(writing.drafts).flatMap(draftAt).filter((one) => place(one) !== name)
-    .sort((a, b) => Number(trouble(b)) - Number(trouble(a)))
-  const finish = () => { resume(null); close() }
+  const finish = () => {
+    if (linked.startsWith('page note ') && previous.current === linked) choose(null)
+    resume(null)
+    close()
+  }
   const previous = useRef(linked)
   const choose = (id: number | null) => {
     setOpen(id)
@@ -65,28 +69,28 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
   }
   const current = useRef(open)
   useLayoutEffect(() => { current.current = open }, [open])
-  const changeLink = useEffectEvent(finish)
+  const changeLink = useEffectEvent(() => {
+    close()
+    resume(draftAt(linked)[0] ?? null)
+  })
   useLayoutEffect(() => {
     if (previous.current === linked) return
     previous.current = linked
     setOpen(Number(linked) || null)
     changeLink()
   }, [linked])
-  const [moreDrafts, expand] = useState(0)
-  const take = Math.max(5, drafts.filter(trouble).length) + moreDrafts
-  const left = (total ?? 0) - notes.length
   return (
     <section className="page-notes" ref={visible} tabIndex={-1}>
       <h3>Notes{total !== undefined && ` (${String(total)})`}</h3>
       {problem && <Refused>{problem}</Refused>}
       {!chosen && <p>{readOnly ? 'Select words and press N to leave a note.' : 'Select words and choose Note or press ⌥⌘M.'}</p>}
-      {drafts.length > 5 && <h3>Draft notes ({String(drafts.length)})</h3>}
-      {drafts.length > 0 && <div className="page-note-drafts">
-        {drafts.slice(0, take).map((one) => (
-          <Button key={place(one)} look="text" onPress={() => { close(); resume(one) }}>Continue note · {lines(one)}</Button>
-        ))}
-      </div>}
-      <More left={drafts.length - take} extra={moreDrafts} show={expand} />
+      {drafts.length > 0 && <LongList label="Draft notes" rows={drafts} keep={trouble} step={15}>
+        {(shown) => <div className="page-note-drafts">
+          {shown.map((one) => (
+            <Button key={place(one)} data-key={place(one)} look="text" onPress={() => { close(); resume(one) }}>Continue note · {lines(one)}</Button>
+          ))}
+        </div>}
+      </LongList>}
       {chosen && name && <Composer key={name} {...{ page, chosen, finish, choose }}
         returnTo={() => visible.current?.querySelector<HTMLElement>('.note-thread') ?? visible.current?.querySelector('button') ?? visible.current} />}
       {note && 'page' in note.pin && !chosen && (
@@ -109,8 +113,12 @@ export function PageNotes({ page, at, close, readOnly }: { page: PageView; readO
           onClose={() => { if (visible.current && current.current === note.id) choose(null) }}
         />
       )}
-      {notes.length > 0 && <NoteList notes={notes} where={where} now={open} onOpen={(id) => { finish(); choose(id) }} />}
-      <More left={left} extra={extra} show={show} />
+      {notes.length > 0 && total !== undefined && (
+        <LongList label="Notes" rows={notes} total={total} first={first} step={15} isLoading={read.isLoading}
+          chosen={({ id }) => id === open} onMore={notes.length < total ? show : undefined}>
+          {(shown) => <NoteList notes={shown} where={where} now={open} onOpen={(id) => { finish(); choose(id) }} />}
+        </LongList>
+      )}
     </section>
   )
 }
@@ -167,12 +175,4 @@ function Composer({ page, chosen, finish, choose, returnTo }: {
       <Button size="small" look="quiet" onPress={finish}>Close</Button>
     </div>
   </div>
-}
-
-function More({ left, extra, show }: { left: number; extra: number; show: (count: number) => void }) {
-  const count = Math.min(left, 15)
-  return <>
-    {left > 0 && <Button size="small" look="text" again onPress={() => { show(extra + count) }}>Show {String(count)} more</Button>}
-    {extra > 0 && <Button size="small" look="text" onPress={() => { show(0) }}>Show fewer</Button>}
-  </>
 }

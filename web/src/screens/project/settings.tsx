@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { colorName, LabelDot, pickedColors, priorities, PriorityMark, priorityName } from '../../icons/marks.tsx'
 import { Day } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { TextLink } from '../../parts/link.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
@@ -17,9 +19,11 @@ import { useGoesOn } from '../panes/goes-on.ts'
 import { Screen } from '../panes/panes.tsx'
 import { SavedText } from '../panes/saved-text.tsx'
 import type { FromStore } from '../panes/store.ts'
+import { addressOf } from '../shell/screen.ts'
 import { LeadPick, MarkPick } from './pieces.tsx'
 
 export interface ProjectSettingsProps extends Pick<FromStore, 'useField' | 'edit' | 'useUnsaved'> {
+  contextSettings?: ReactNode
   project: ProjectView
   crew: readonly CrewView[]
   /** Those of its team, and those of every team. */
@@ -56,7 +60,7 @@ export function ProjectSettings(props: ProjectSettingsProps) {
   return <Inside key={props.project.id} {...props} />
 }
 
-function Inside({ project, crew, labels, today, onTrash, off, useField, edit, useUnsaved }: ProjectSettingsProps) {
+function Inside({ project, contextSettings, crew, labels, today, onTrash, off, useField, edit, useUnsaved }: ProjectSettingsProps) {
   const what = { project: project.id }
   const unsaved = useUnsaved(what)
   // If the project goes while somebody writes here, the page has the focus, and the keys rest.
@@ -103,12 +107,13 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
   return (
     <Screen
       title={`${project.name} settings`}
-      right={
+      right={<>
+        <TextLink href={addressOf('/project/:project/:page?', { project: project.id })}>Back to project</TextLink>
         <p role="status" className="project-saved">
           {says === 'Everything is saved' && <Icon name="check" size={15} />}
           {says}
         </p>
-      }
+      </>}
     >
       <div ref={box} className="project-settings">
         <YouWereWriting
@@ -191,6 +196,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
             </div>
             {hasName && <p className="opened-note">Give the agent a name for this project only. Leave it blank to keep the original name.</p>}
           </SettingsLine>
+          {contextSettings && <SettingsLine name="Memory and rules">{contextSettings}</SettingsLine>}
           <SettingsLine name="Trash">
             <div className="project-set-row">
               <Button icon="trash" off={off} onPress={onTrash}>Move project to Trash…</Button>

@@ -373,6 +373,10 @@
       }
     }
   }
+  .page-issues-rows {
+    max-height: 50vh;
+    overflow: auto;
+  }
   .page-issues-head {
     display: flex;
     flex-wrap: wrap;
@@ -493,9 +497,13 @@
   }
   .docs-page-acts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 2px;
     margin-left: auto;
+  }
+  .docs-access {
+    color: var(--mut);
   }
   .docs-page-more {
     display: flex;
@@ -585,6 +593,10 @@
   /* What the page asks. */
   .docs-home-new {
     display: contents;
+  }
+  .docs-new-project {
+    min-width: 0;
+    max-width: min(200px, 100%);
   }
   .docs-panel {
     margin-bottom: 20px;
@@ -901,12 +913,6 @@
       border-inline-start: 2px solid var(--line);
       white-space: pre-wrap;
     }
-  }
-
-  .page-notes .note-list,
-  .page-note-drafts {
-    max-height: 40vh;
-    overflow: auto;
   }
 
   .page-note-drafts {

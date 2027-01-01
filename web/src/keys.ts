@@ -4,13 +4,13 @@ import { isComposing } from './parts/composing.ts'
 
 /** A key counts in one of these. `go` is what comes after G. `board`: only where the issues of a team
     or a project stand, and not in "My issues". The guide lists the keys of a screen by these. */
-type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat' | 'docs'
+type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat' | 'code' | 'docs'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
     `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
     page of the chats. `dialog`: a dialog, a menu or anything else is open over the page. `page`:
     anywhere else. */
-export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'docs' | 'dialog'
+export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'code' | 'docs' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -22,6 +22,7 @@ export const areas: Record<Where, readonly Area[]> = {
   chat: ['anywhere', 'chat'],
   dialog: [],
   docs: ['anywhere', 'docs'],
+  code: ['anywhere', 'code'],
 }
 
 interface Binding<Id extends string> {
@@ -73,8 +74,9 @@ const all = [
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show shortcuts', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
+      { words: 'Show or hide the main sidebar', does: [{ id: 'main-sidebar', area: 'anywhere', keys: ['⌃⌘S'], typing: true }] },
       { words: 'Open guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
-      { words: 'Close or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
+      { words: 'Close, stop a chat answer, or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
     ],
   },
   {
@@ -85,6 +87,7 @@ const all = [
       { words: 'Inbox', does: [{ id: 'inbox', area: 'go', keys: ['I'] }] },
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
+      { words: 'Projects', does: [{ id: 'projects', area: 'go', keys: ['P'] }] },
       { words: 'Chats', does: [{ id: 'chats', area: 'go', keys: ['H'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],
@@ -93,6 +96,12 @@ const all = [
     title: 'In Chats',
     side: 'left',
     lines: [
+      { words: 'New chat', does: [{ id: 'new-chat', area: 'chat', keys: ['⌥⌘N'], typing: true }] },
+      { words: 'Next chat that needs you', does: [{ id: 'next-chat', area: 'chat', keys: ['⌥⌘A'], typing: true }] },
+      { words: 'Change model', does: [{ id: 'chat-model', area: 'chat', keys: ['⇧⌘I'], typing: true }] },
+      { words: 'Change effort', does: [{ id: 'chat-effort', area: 'chat', keys: ['⇧⌘E'], typing: true }] },
+      { words: 'Find in this chat', does: [{ id: 'chat-find', area: 'chat', keys: ['⌘F'], typing: true }] },
+      { words: 'Go to the end', does: [{ id: 'chat-end', area: 'chat', keys: ['End'] }] },
       { words: 'Expand or restore a chat', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
       { words: 'Show or hide the sidebar', does: [{ id: 'sidebar', area: 'chat', keys: ['⌥⌘B'], typing: true }] },
       { words: 'Reopen the last closed sidebar tab', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
@@ -163,6 +172,14 @@ const all = [
       { words: 'Leave a note on a read-only page', does: [{ id: 'read-note', area: 'docs', keys: ['N'] }] },
     ],
   },
+  {
+    title: 'In the Code tab',
+    side: 'right',
+    lines: [
+      { words: 'Save the file', does: [{ id: 'save-code', area: 'code', keys: ['⌘S'], typing: true }] },
+      { words: 'Find files and code', does: [{ id: 'find-code', area: 'code', keys: ['⌘P'], typing: true }] },
+    ],
+  },
 ] as const satisfies readonly Group<string>[]
 
 /** What a shortcut does. */
@@ -178,7 +195,7 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
   '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
+  '⌘N', '⌘T', '⌘O', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
 /** How long G waits for its letter, in milliseconds. */

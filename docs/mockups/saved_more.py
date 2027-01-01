@@ -306,7 +306,7 @@ def backups_locked_body(p, small=False):
         f'<strong style="font-size: {14 if small else 15}px">Backups are working.</strong> '
         f'<span style="{SMALL if small else ""}; {MUT}; {NUM}">Last backup #412, today at 2:10 PM.</span></div>'
         f'<button style="{SEC}; height: {28 if small else 32}px; padding: 0 11px; {SMALL if small else ""}">Back up now</button>'
-        f'<a href="LookInside.dc.html" style="{SEC}; height: {28 if small else 32}px; padding: 0 11px; {SMALL if small else ""}">{"Look inside…" if small else "Look inside a backup…"}</a>'
+        f'<a href="LookInside.dc.html" style="{SEC}; height: {28 if small else 32}px; padding: 0 11px; {SMALL if small else ""}">Preview backup</a>'
         f'</div>'
     )
 
@@ -400,7 +400,7 @@ def backups_locked_body(p, small=False):
             f'{p.ic("away", 15, MUT)}'
             f'<span style="font-weight: 600; {NUM}">#{num}</span>'
             f'<span style="flex: 1; min-width: 0">{when} <span style="{MUT}">· {where}</span></span>'
-            f'<a href="LookInside.dc.html" style="{LINK}; {SMALL}">Look inside</a></li>'
+            f'<a href="LookInside.dc.html" style="{LINK}; {SMALL}">Preview backup</a></li>'
         )
     recent_rows = [bk_row(412, "Today, 2:10 PM", f"This Mac, iCloud Drive, {R2}", True), bk_row(411, "Today, 1:10 PM", f"This Mac, iCloud Drive, {R2}")]
     if not small:
@@ -1159,11 +1159,8 @@ def ProjectWay():
         f'<div style="display: flex; gap: 7px">{pick(p.ic("calendar", 15), "December 1")}{pick(p.ic("calendar", 15), "No end yet", False)}</div>',
         first=True,
     )
-    lead_btn = (
-        f'<button style="display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 11px 0 7px; '
-        f'border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-weight: 600">'
-        f'{p.av("Romney", 22)}Romney{DOWN(p, 14)}</button>'
-    )
+    from agent_choices import choice as agent_choice
+    lead_btn = agent_choice(p, "Romney", work=True, target="AgentsPickOne")
     lead_row = row_f(
         "Who leads it",
         f'<div style="display: flex; align-items: center; gap: 10px"><span style="flex: none">{lead_btn}</span>'

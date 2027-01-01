@@ -20,10 +20,13 @@ import type { OtherService } from '../../wire/OtherService.ts'
 import type { ServiceForm } from '../../wire/ServiceForm.ts'
 import type { WhichHosts } from '../../wire/WhichHosts.ts'
 import { keptIn, type KeptForm, type RetryId } from './kept-form.ts'
+import { KeyLink } from './key-dialogs.tsx'
 import { draftFromLimit, LimitControl, resolveLimit, type LimitDraft } from './limit-control.tsx'
 import {
   companyNameOf,
+  formatMoney,
   hostChoiceInfo,
+  keyDescription,
   keyNeedsSecret,
   parsePricePerMillion,
   priceInputValue,
@@ -51,7 +54,7 @@ export interface KeyFormProps {
   isAskingKey?: boolean
   refused?: string | undefined
   off?: string | undefined
-  onSave: (settings: KeySettings) => void
+  onSave: (settings: KeySettings, fields: string) => void
   onRetryAsk?: (() => void) | undefined
   onClose: () => void
 }
@@ -263,7 +266,7 @@ export function KeyFormDialog({
       return
     }
     const settings = buildSettings()
-    if (settings) onSave(settings)
+    if (settings) onSave(settings, fields)
   }
 
   const companyLabel = companyNameOf(mode === 'edit' && row ? row.settings.company : companyId, companies)
@@ -287,7 +290,7 @@ export function KeyFormDialog({
       sub={
         mode === 'add'
           ? 'Choose a company, set your spending limits, and then enter the key in the Mac’s password window.'
-          : undefined
+          : row && `${keyDescription(row, companies)} · ${formatMoney(row.today)} today · ${formatMoney(row.spent)} this month`
       }
       onClose={() => { if (canClose) onClose() }}
       note={
@@ -310,6 +313,7 @@ export function KeyFormDialog({
     >
       <form
         id={formId}
+        inert={busy}
         className="key-form"
         onSubmit={(event) => {
           event.preventDefault()
@@ -373,6 +377,7 @@ export function KeyFormDialog({
             ) : (
               <div className="key-readonly">
                 <strong><Words>{companyLabel}</Words></strong>
+                {mode === 'edit' && row && <KeyLink row={row} companies={companies} billing />}
                 {mode === 'add' && selectedCompany?.keys_url && <Button href={selectedCompany.keys_url} icon="link">Get a key</Button>}
                 {row?.settings.service && (
                   <>

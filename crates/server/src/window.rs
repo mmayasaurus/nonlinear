@@ -267,6 +267,14 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::Chats(op @ ChatOp::WorkPane { .. }) => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("chat work pane")?;
+            blocking(move || {
+                let _turn = turn;
+                crate::chats::answer(&app, &ctx, op)
+            }).await?
+        }
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }
@@ -379,6 +387,9 @@ pub(crate) async fn answer(
                         project.lead = None;
                         project.orchestrator = None;
                         project.shown_name = None;
+                        project.orchestrator_face = None;
+                        project.orchestrator_model = None;
+                        project.orchestrator_tuning = None;
                         project.look = None;
                         project.health = None;
                         project.starts_on = None;
@@ -617,15 +628,22 @@ pub(crate) async fn answer(
             })
             .await?
         }
-        WindowOp::OpenTool { id, folder } => {
+        WindowOp::OpenTool { id, folder, path } => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("open tool")?;
             ask(
                 &app,
                 window,
                 turn,
-                move |app| crate::code::folder(app, &id, &folder),
-                |desk, root| desk.open_tool(&root).map(|()| Value::Null),
+                move |app| {
+                    let root = crate::code::folder(app, &id, &folder)?;
+                    let item = path.map(|path| crate::code::save::for_tool(app, &root, &path).map(|file| (path, file))).transpose()?;
+                    Ok((root, item))
+                },
+                |desk, (root, item)| match item {
+                    Some((path, file)) => desk.show_docs_item(&root, &path, &file, true),
+                    None => desk.open_tool(&root),
+                }.map(|()| Value::Null),
             )
             .await
         }
@@ -959,11 +977,23 @@ pub(crate) async fn answer(
             .await?
         }
         WindowOp::WriteDocsText { id, revision, edit } => {
-            let desk = window.desk.clone();
-            blocking(move || {
-                app.in_place()?;
-                crate::docs_folders::edit_file(&app, &ctx, id, revision, edit, desk)
-            }).await?
+            let save = || {
+                let app = Arc::clone(&app);
+                let desk = window.desk.clone();
+                let ctx = ctx.clone();
+                let edit = edit.clone();
+                blocking(move || {
+                    app.in_place()?;
+                    crate::docs_folders::edit_file(&app, &ctx, id, revision, &edit, desk)
+                })
+            };
+            match save().await?? {
+                Ok(answer) => Ok(answer),
+                Err(target) => {
+                    confirm_save(&app, window, link, target).await?;
+                    save().await??.map_err(|_| crate::docs_folders::missing())
+                }
+            }
         }
         WindowOp::DocsChanges { id, change, before, limit } => {
             // A preview may also ask the disk for a late edit through an old handle.
@@ -1409,9 +1439,89 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::CodeDrafts { id, after } => {
+            if app.is_only_looked_at() {
+                return Err(Refusal::forbidden("Open the Code tab in your current copy."));
+            }
+            at_the_store(app, move |app| value(app.store.code_drafts(&id, after))).await
+        }
+        WindowOp::CodeDraft { id, key, seen, draft } => {
+            at_the_store(app, move |app| {
+                if let Some(draft) = &draft {
+                    app.store.code_root(&id, &draft.folder)?;
+                }
+                value(app.store.code_draft(&ctx, &id, key, seen, draft.as_ref(), None))
+            })
+            .await
+        }
+        WindowOp::CodeOpen { id, folder, path, edit, older } => {
+            blocking(move || {
+                app.in_place()?;
+                let work = crate::code::save::Work { app: &app, id: &id, n: &folder, path: &path };
+                if let Some(older) = older {
+                    let root = crate::code::folder(&app, &id, &folder)?;
+                    let stamp = crate::code::save::stamp(&app, &root, &path)?;
+                    let (version_count, versions) = app.store.code_versions(&id, &folder, &path, &stamp, Some(older))?;
+                    return Ok(json!(nonlinear_wire::CodeBuffer { stamp, versions, version_count, ..Default::default() }));
+                }
+                work.buffer(edit.as_ref(), None).map(|(buffer, _)| json!(buffer))
+            })
+            .await?
+        }
+        WindowOp::CodeSave { id, folder, path, edit } => {
+            let turn = app.busy.with("code save")?;
+            let check = Arc::clone(&app);
+            let (issue, n, shown, by) = (id.clone(), folder.clone(), path.clone(), ctx.clone());
+            let (target, edit, turn) = match blocking(move || {
+                check.in_place()?;
+                let work = crate::code::save::Work { app: &check, id: &issue, n: &n, path: &shown };
+                let (buffer, target) = work.save(&edit, &by)?;
+                Ok::<_, Refusal>(match target {
+                    Some(target) => Err((target, edit, turn)),
+                    None => Ok(json!(buffer)),
+                })
+            }).await?? {
+                Ok(answer) => return Ok(answer),
+                Err(question) => question,
+            };
+            confirm_save(&app, window, link, target).await?;
+            blocking(move || {
+                let _turn = turn;
+                app.in_place()?;
+                let work = crate::code::save::Work { app: &app, id: &id, n: &folder, path: &path };
+                let (buffer, question) = work.save(&edit, &ctx)?;
+                if question.is_some() {
+                    return Err(Refusal::invalid("The work folder changed. Check the file before saving again."));
+                }
+                Ok(json!(buffer))
+            })
+            .await?
+        }
+        WindowOp::CodeFind { id, folder, query, next, offset } => {
+            blocking(move || {
+                app.in_place()?;
+                app.find_code.part(&app, id, folder, query, next, offset)
+            })
+            .await?
+        }
         WindowOp::Lately => {
             let copy = window.copy;
             at_the_store(app, move |app| value(app.lately.list(&app.store, copy))).await
+        }
+        WindowOp::Tools => {
+            let ask = Arc::clone(&app);
+            let look = blocking(move || {
+                ask.in_place()?;
+                let _folders = ask.asked.using_folder();
+                value(crate::inventory::inventory(&ask.store, ask.settings.places.as_ref()))
+            });
+            tokio::select! {
+                answer = look => answer?,
+                () = app.live.over() => Err(CoreError::Stopping.into()),
+            }
+        }
+        WindowOp::SameTool { pair, same } => {
+            at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await
         }
     }
 }
@@ -1468,6 +1578,41 @@ async fn at_the_store<T: Send + 'static>(
         answer
     })
     .await?
+}
+
+async fn confirm_save(
+    app: &Arc<App>,
+    window: &Window,
+    link: Option<&Link>,
+    target: crate::code::save::Target,
+) -> Result<(), Refusal> {
+    let name = target
+        .0
+        .to_str()
+        .filter(|name| is_readable_line(name))
+        .ok_or_else(|| Refusal::invalid("Check the file name before saving."))?;
+    takes_its_time(link);
+    let dialog = app.busy.with_dialog("confirm code save")?;
+    let words = format!(
+        "This file can change what runs on this Mac. Allow saves until you quit Nonlinear?\n{name}"
+    );
+    let yes = ask(
+        app,
+        window,
+        dialog,
+        move |_| Ok(words),
+        |desk, words| Ok(json!(desk.yes(&words, "Save file"))),
+    )
+    .await?
+        == true;
+    app.code_answers
+        .lock()
+        .map_err(|_| Refusal::crashed())?
+        .insert(target, yes);
+    if !yes {
+        return Err(crate::code::save::declined());
+    }
+    Ok(())
 }
 
 /// The owner may take as long as they like, and the connection stays for that.

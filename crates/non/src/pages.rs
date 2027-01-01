@@ -1,9 +1,8 @@
 //! A page name is resolved only among the pages this caller can see.
-use std::collections::HashMap;
 
 use nonlinear_wire::{
     Attached, Checked, IssuesBlock, NewPage, Op, PageLine, PageVersion, PageView, Show, WritePage,
-    Wrote, by_an_agent, for_a_shell, issues_blocks, name_key, quoted, quoted_by, quoted_from,
+    Wrote, by_an_agent, issues_blocks, name_key, quoted, quoted_by, quoted_from,
 };
 
 use crate::args::{Command, PageCommand, PageText};
@@ -23,7 +22,7 @@ fn is_picture(name: &str) -> bool {
 const CHANGED: &str = "\nThis list changed. Read the page again to see the latest version.\n";
 
 /// The issues that a block lists now, below it.
-fn rows_of(block: &IssuesBlock) -> String {
+fn rows_of(block: &IssuesBlock, number: Option<usize>) -> String {
     let mut lines: Vec<String> = block
         .rows
         .iter()
@@ -37,10 +36,23 @@ fn rows_of(block: &IssuesBlock) -> String {
             format!("- {}  {title}{outside}{}", row.id, who.unwrap_or_default())
         })
         .collect();
-    match (lines.is_empty(), block.more) {
+    if block.total > 0 {
+        let what = if block.total == 1 { "issue" } else { "issues" };
+        lines.push(format!("{} matching {what} in all.", block.total));
+    }
+    match (block.total == 0, block.more) {
         (true, _) => lines.push("No open issues match now.".into()),
         (_, 0) => {}
-        (_, more) => lines.push(format!("{more} more fit. Use non list to see them.")),
+        (_, more) => {
+            let which = number
+                .map(|n| format!("--live-list {n} "))
+                .unwrap_or_default();
+            lines.push(format!(
+                "{more} more. Repeat the same command with {which}--live-offset {}. \
+                 The list may change. Omit --live-offset to start over.",
+                block.total - more
+            ));
+        }
     }
     for line in &block.unknown {
         lines.push(format!("This line isn’t understood: {line}"));
@@ -84,13 +96,16 @@ impl Ready {
         )?;
         let key = name_key(title);
         let mut matching = lines.iter().filter(|p| name_key(&p.name) == key);
-        let page = matching
-            .next()
-            .ok_or_else(|| Failed::new("Page not found. Run non pages and use the page number."))?;
+        let non = &self.show.non;
+        let page = matching.next().ok_or_else(|| {
+            Failed::new(format!(
+                "Page not found. Run {non} pages and use the page number."
+            ))
+        })?;
         if matching.next().is_some() {
-            return Err(Failed::new(
-                "Several pages have that title. Run non pages and use the page number.",
-            ));
+            return Err(Failed::new(format!(
+                "Several pages have that title. Run {non} pages and use the page number."
+            )));
         }
         Ok(page.id)
     }
@@ -172,6 +187,8 @@ impl Ready {
             version,
             raw,
             live,
+            live_list,
+            live_offset,
         } = cmd
         else {
             let Command::Pages { words, project } = cmd else {
@@ -207,24 +224,70 @@ impl Ready {
                     version: *version,
                     section: section.clone(),
                 };
-                let mut lists = HashMap::new();
+                let mut lists = Vec::new();
                 if *live {
-                    let view: PageView = self.before(cmd, op.clone())?;
-                    for (text, _) in issues_blocks(&view.text) {
-                        let list: IssuesBlock =
-                            self.before(cmd, Op::IssuesBlock { text: text.clone() })?;
-                        lists.insert(text, list);
+                    // The agent hasn't seen this one yet, and may never: what follows can fail. A page
+                    // read by its number of a version doesn't count as read, so a change that somebody
+                    // made meanwhile still stands against what the agent writes next.
+                    let mut first = op.clone();
+                    if let Op::Page {
+                        version: number @ None,
+                        section: None,
+                        ..
+                    } = &mut first
+                    {
+                        let all: Vec<PageVersion> = self.before(cmd, Op::PageVersions { page })?;
+                        // The present one comes first. A higher number can be an edit that was turned down.
+                        *number = all.first().map(|one| one.version);
+                    }
+                    let view: PageView = self.before(cmd, first)?;
+                    let blocks = issues_blocks(&view.text);
+                    if blocks.len() > 1 && live_offset.is_some() && live_list.is_none() {
+                        return Err(Failed::new(
+                            "This page has several lists. Add --live-list N, counting from 1.",
+                        ));
+                    }
+                    if live_list.is_some_and(|n| n == 0 || n > blocks.len()) {
+                        return Err(Failed::new(
+                            "No such list. Run without --live-list and --live-offset to see the lists in order.",
+                        ));
+                    }
+                    for (index, (text, _)) in blocks.into_iter().enumerate() {
+                        let offset = if live_list.unwrap_or(1) == index + 1 {
+                            live_offset.unwrap_or(0)
+                        } else {
+                            0
+                        };
+                        let list: IssuesBlock = self.before(
+                            cmd,
+                            Op::IssuesBlock {
+                                text: text.clone(),
+                                offset,
+                                extra: None,
+                            },
+                        )?;
+                        lists.push((text, list));
                     }
                 }
                 self.look(cmd, op, |show, mut p: PageView| {
                     let mut has_outside = false;
                     // From below, so that the places above stay right. Somebody can have written
                     // on the page since it was read for its lists.
-                    for (text, end) in issues_blocks(&p.text).into_iter().rev().filter(|_| *live) {
-                        let rows = lists.get(&text).map(rows_of);
-                        p.text.insert_str(end, rows.as_deref().unwrap_or(CHANGED));
-                        let its = lists.get(&text).into_iter().flat_map(|list| &list.rows);
-                        has_outside |= its.into_iter().any(|row| row.outside);
+                    if *live {
+                        let blocks = issues_blocks(&p.text);
+                        let several = blocks.len() > 1;
+                        for (index, (text, end)) in blocks.into_iter().enumerate().rev() {
+                            // Two lists can have identical filters but different offsets.
+                            if let Some((_, list)) =
+                                lists.get(index).filter(|(was, _)| *was == text)
+                            {
+                                p.text
+                                    .insert_str(end, &rows_of(list, several.then_some(index + 1)));
+                                has_outside |= list.rows.iter().any(|row| row.outside);
+                            } else {
+                                p.text.insert_str(end, CHANGED);
+                            }
+                        }
                     }
                     if *raw {
                         return p.text;
@@ -266,7 +329,10 @@ impl Ready {
                     };
                     let mut files = p.files.iter().filter(|file| shown(file.id)).peekable();
                     if files.peek().is_some() {
-                        lines.push("--- Files ---\nTo copy one: non save NUMBER --to PATH".into());
+                        lines.push(format!(
+                            "--- Files ---\nTo copy one: {} save NUMBER --to PATH",
+                            show.non
+                        ));
                         lines.extend(files.map(|file| {
                             format!("{}  {}", file.id, quoted_from(&file.name, file.outside))
                         }));
@@ -290,8 +356,8 @@ impl Ready {
                     text: markdown(words)?,
                     private: false,
                 };
-                self.change(cmd, Op::NewPage(new), |_, id: i64| {
-                    format!("Created page {id}. Read it with non page {id}.")
+                self.change(cmd, Op::NewPage(new), |show, id: i64| {
+                    format!("Created page {id}. Read it with {} page {id}.", show.non)
                 })
             }
             Some(PageCommand::Attach {
@@ -301,9 +367,9 @@ impl Ready {
                 anyway,
             }) => {
                 let page = self.page_id(cmd, title)?;
+                let non = format!("{} page", self.show.non);
                 let line = |options: &str| {
-                    let path = for_a_shell(&path.to_string_lossy());
-                    format!("non page attach {page} {path}{options}")
+                    crate::words::attach_line(&non, &page.to_string(), path, options)
                 };
                 let (name, sha, from) =
                     self.send_file(cmd, (path, *anyway), name.as_deref(), line)?;
@@ -381,7 +447,7 @@ impl Ready {
                 let done = self.change(cmd, Op::WritePage(write), |show, result: Wrote| match result {
                     Wrote::Done { beside, .. } if !beside.is_empty() => format!("Saved page {page}. The owner can review the conflicting text beside it."),
                     Wrote::Done { .. } => format!("Saved page {page}."),
-                    Wrote::WhichStart => format!("Sign on and read the page with non page {page} before writing it."),
+                    Wrote::WhichStart => format!("Before editing, sign on and read the page with {} page {page}.", show.non),
                     Wrote::LeavesOut { pieces, writers, .. } => {
                         let parts = pieces.iter().zip(&writers)
                             .map(|(piece, by)| quoted_by(piece, false, show.another(by)))
@@ -397,7 +463,11 @@ impl Ready {
                             })
                             .collect::<Vec<_>>()
                             .join("\n");
-                        format!("Run non page {page} and revise your text, or repeat the write with --beside.\n{parts}")
+                        if matches!(what, Some(PageCommand::Add { .. })) {
+                            format!("Run {} page {page} to check the headings. Retry {} page add {page} with --under and a current heading, or omit --under to append at the end.\n{parts}", show.non, show.non)
+                        } else {
+                            format!("Run {} page {page} and revise your text, or retry with --beside to save conflicts for the owner to review.\n{parts}", show.non)
+                        }
                     }
                 })?;
                 if done.ok.get("done").is_some() {

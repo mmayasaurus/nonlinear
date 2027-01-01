@@ -330,7 +330,7 @@ def PullThreadsAccount():
         f'<span style="display: flex; align-items: center; gap: 10px">'
         f'{p.ic("nobody", 20, "color: var(--prog)")}'
         f'<strong style="color: var(--prog)">Nobody takes care of these</strong>'
-        f'<button style="{PRIM}; height: 30px">Give it to…</button></span>'
+        f'<a href="AgentsPickWork.dc.html" aria-label="Who does it" style="{PRIM}; height: 30px">Give it to…</a></span>'
     )
 
     groups = (

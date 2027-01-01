@@ -4,9 +4,10 @@ import type { Command } from '@milkdown/kit/prose/state'
 import { Button } from '../button.tsx'
 import { isComposing } from '../composing.ts'
 import { Field } from '../field.tsx'
+import { localLink } from '../markdown.tsx'
 import { webAddress } from '../link.tsx'
 import { Menu, MenuItem, MenuSection } from '../menu.tsx'
-import { hasLook, kindOf, linkAt, setLink, toggleHighlight, toggleLook, turnInto, type Kind, type Look } from './commands.ts'
+import { codeOff, hasLook, kindOf, linkAt, setLink, toggleHighlight, toggleLook, turnInto, type Kind, type Look } from './commands.ts'
 import { kinds } from './insert-menu.tsx'
 import type { OpenedPage } from './milkdown.ts'
 
@@ -70,7 +71,7 @@ export function FormatBar({ page, at, onTurning, onDone, onNote }: { onNote?: ()
           <>
             <Menu label="Turn into" side="bottom start" onOpenChange={onTurning} button={<Button look="quiet" size="small" label={`Turn into, currently ${nameOf(kind)}`}>{nameOf(kind)}</Button>} returnTo={() => page.view.dom}>
               <MenuSection label="Turn into" value={kind} onChange={(to: Kind) => { run(turnInto(to)); onDone() }}>
-                {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon}>{one.words}</MenuItem>)}
+                {kinds.map((one) => <MenuItem key={one.kind} id={one.kind} icon={one.icon} off={one.kind === 'code' ? codeOff(state) : undefined}>{one.words}</MenuItem>)}
               </MenuSection>
             </Menu>
             <span className="page-format-rule" />
@@ -95,6 +96,7 @@ const nameOf = (kind: Kind) => kinds.find((one) => one.kind === kind)?.words ?? 
 /** What was typed, as an address that opens. Nobody has to type `https://`. */
 function asAddress(typed: string): string | undefined {
   const words = typed.trim()
+  if (localLink(words, false)) return words
   if (words === '' || /\s/.test(words)) return undefined
   if (/^[a-z][a-z0-9+.-]*:/i.test(words) && !/^[^/]*:\d/.test(words)) return webAddress(words)?.href
   return words.includes('.') || words.startsWith('localhost') ? webAddress(`https://${words}`)?.href : undefined

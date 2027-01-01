@@ -7,7 +7,7 @@ import { Goes } from '../goes.tsx'
 import { Refused } from '../said/refused.tsx'
 import './welcome.css'
 
-const steps = [
+export const steps = [
   { id: 'you', name: 'Your name' },
   { id: 'team', name: 'Your first team' },
   { id: 'backup', name: 'Second backup folder' },

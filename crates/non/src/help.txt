@@ -19,13 +19,12 @@ Use --outside for outside text in create, edit or comment. Read stdin with -. Li
   whoami       Show your identity and shift status
   run          Start an agent program on your shift, without any paid keys
   hooks        Show how AI programs report activity
-  mcp          Expose these commands as MCP tools to the calling program
+  mcp          Offer a subset of these commands as MCP tools
   pause        Pause new claims with the owner’s confirmation in the Mac app
   resume       Resume new claims with the owner’s confirmation in the Mac app
 Find and work on issues:
-  next         Show answers, checks, then new work. Urgent issues come first.
-               In each urgency group, waiting projects come last. Ties go by
-               current cycle, priority, current milestone, then oldest issue.
+  next         Show answers, checks, then new work. Urgent issues first, waiting projects last in each group.
+               Ties go by current cycle, priority, current milestone, then oldest issue.
   triage       List issues in Triage or review one for your team
   list         List open issues
   areas        List areas with open issues
@@ -35,6 +34,7 @@ Find and work on issues:
   update       Draft a project update. Only the owner can publish it
   pages        Find pages by title or text
   page         Read, write, extend, create or check a page, attach files or list versions
+               Continue the second list: non page TITLE --live --live-list 2 --live-offset 50
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
   edit-folder  Edit a file in a folder of Docs
@@ -64,7 +64,7 @@ Find and work on issues:
   create       File a new issue
 Canvases and notes:
   canvas       List, read, create or edit canvases
-  notes        Read notes on canvases and code
+  notes        Read notes on pages, canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
 Ask and tell:

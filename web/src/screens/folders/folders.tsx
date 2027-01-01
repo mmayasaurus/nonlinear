@@ -15,7 +15,8 @@ import { Refused } from '../said/refused.tsx'
 import { Gone } from './gone.tsx'
 import { FolderHead } from './head.tsx'
 import { KeysFile } from './keys-file.tsx'
-import { IsAway, Listing, More } from './listing.tsx'
+import { More } from '../../parts/long-list.tsx'
+import { IsAway, Listing } from './listing.tsx'
 import type { Folder, FolderEntry, OpenKeys, OpenNote, OpenTable, OpenText, OutsideChange } from './made-of.ts'
 import { Note } from './note.tsx'
 import { isNowhere, toList, toOpen } from './places.ts'
@@ -38,7 +39,7 @@ export interface FileHooks {
   useKeys: (path: string, isShown: boolean) => OpenKeys
   /** What has these words in its name, wherever it lies. `undefined` while it is looked for. Without
       words it asks for nothing. */
-  useFound: (words: string) => readonly FolderEntry[] | string | undefined
+  useFound: (words: string) => readonly FolderEntry[] | { matches: readonly FolderEntry[]; onMore: () => Promise<void> } | string | undefined
   usePageVersions: (page: number, version: number | null) => OldVersions
 }
 
@@ -104,13 +105,17 @@ export function Folders(props: FoldersProps | ReadProps) {
   // "Add a folder" comes in its place. The whole window has the focus then, as for any other page.
   const box = useGoesAway<HTMLDivElement>()
   const [words, setWords] = useState('')
-  const hits = useFound(words.trim())
+  const result = useFound(words.trim())
+  const paged = typeof result === 'object' && 'matches' in result
+  const hits = paged ? result.matches : result
   const found = useMemo(() => typeof hits === 'string' ? undefined : hits?.map(plainEntry), [hits])
   /** The note that was made here last. */
   const [fresh, setFresh] = useState<string | null>(null)
   /** Those that were put in the trash here. */
   const own = useRef(new Set<string>())
   const { send, stateOf } = useSending()
+  const moreNames = `more ${words.trim()}`
+  const notFound = stateOf(moreNames).problem
   const [making, adding] = [stateOf('new'), stateOf('add')]
   const now = useRef(open)
   useLayoutEffect(() => {
@@ -224,6 +229,12 @@ export function Folders(props: FoldersProps | ReadProps) {
               isOwn={(path) => own.current.has(path)}
             />}
             <div className="docs-list-foot">
+              {paged && (
+                <div className="folder-list-away">
+                  <More onPress={() => { send(moreNames, result.onMore) }} returnTo={toList} />
+                  {notFound && <Refused what="Couldn’t load more names.">{notFound}</Refused>}
+                </div>
+              )}
               {live && isAtRoot && !words.trim() && props.onMore && (
                 <div className="folder-list-away"><More onPress={props.onMore} returnTo={toList} /></div>
               )}

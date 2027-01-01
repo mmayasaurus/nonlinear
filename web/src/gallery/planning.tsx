@@ -5,7 +5,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { CycleNow } from '../screens/cycles/cycle.tsx'
 import { CycleNext } from '../screens/cycles/next.tsx'
-import { CycleOver } from '../screens/cycles/over.tsx'
+import { CycleOver, type CycleOverProps as OverProps } from '../screens/cycles/over.tsx'
 import { Roadmap } from '../screens/initiatives/roadmap.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
@@ -27,6 +27,10 @@ import { Updates } from '../screens/project/updates.tsx'
 import { draftAfter, type Draft } from '../parts/drafts.ts'
 import type { DraftsOver } from '../screens/planning/pieces.tsx'
 import { lateSteps } from '../screens/planning/words.ts'
+import { ProjectMenu } from '../screens/project/menu.tsx'
+import type { ActionProps } from '../screens/projects/actions.tsx'
+import { Projects } from '../screens/projects/projects.tsx'
+import { usual as usualProjects } from '../screens/projects/view.ts'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import { called } from './called.ts'
@@ -119,6 +123,7 @@ function Around({ of, children }: { of: PlannedProject; children: ReactNode }) {
   return (
     <ProjectScreen
       project={of.project} tab="plan" issuesHref="#issues" planHref="#plan" brainHref="#brain" settingsHref="#settings"
+      rulesHref="#rules" onCopy={soon('onCopy')}
       onTrash={soon('onTrash')} crew={of.project.state === 'planned' ? [] : crew} onNew={soon('onNew')} off={off}
     >
       {children}
@@ -217,6 +222,30 @@ function OneUpdate(first: Partial<UpdatesGiven>) {
   )
 }
 
+function ProjectActions({ project, anchor, returnTo, onClose }: ActionProps) {
+  const at = `#project-${String(project.id)}`
+  return <ProjectMenu {...{ project, off }} settingsHref={`${at}-settings`} rulesHref={`${at}-rules`}
+    onCopy={() => { called('onCopy', project.id) }}
+    onTrash={() => { called('onTrash', project.id) }}
+    row={{ anchor, returnTo, onClose, href: at, onNew: () => { called('onNew', project.id) },
+      favorite: { isOn: false, toggle: () => { called('onFavorite', project.id) }, off } }} />
+}
+
+function AllProjects({ count = 5 }: { count?: number }) {
+  const [view, onView] = useState(usualProjects)
+  const [search, onSearch] = useState('')
+  const [given] = useOthers({ plans: Array.from({ length: count }, (_, index) => {
+    const sample = [claims, phone, looks, code, more][index % 5] ?? claims
+    const name = index === 5 ? sample.project.goal : index < 5 ? sample.project.name : `${sample.project.name} ${String(index + 1)}`
+    const state = sample === more ? 'planned' : sample === phone ? 'paused' : sample.project.state
+    return { ...sample, project: { ...sample.project, id: index + 1, name, state, priority: (index + 1) % 5 } }
+  }) })
+  return <Projects {...{ view, onView, search, onSearch, today, crew }}
+    projects={given.plans.map(({ project }) => project)} teams={[{ id: 1, prefix: 'TST', name: 'Test' }]}
+    planned={new Map(given.plans.map((one) => [one.project.id, one]))}
+    Actions={ProjectActions} onOpen={(id) => { called('onOpen', id) }} newHref="#new" roadmapHref="/gallery.html?only=planning&show=Roadmap" />
+}
+
 type RoadProps = Parameters<typeof Roadmap>[0]
 
 function OneRoadmap(first: Partial<Pick<RoadProps, 'initiatives' | 'projects' | 'ways'>>) {
@@ -285,7 +314,6 @@ function OneNext(first: Partial<NextGiven>) {
   )
 }
 
-type OverProps = Parameters<typeof CycleOver>[0]
 type OverGiven = Pick<OverProps, 'today' | 'cycle' | 'past' | 'flow' | 'moved' | 'canceled' | 'reopened'>
 
 function OneOver(first: Partial<OverGiven>) {
@@ -513,6 +541,9 @@ const states: Record<string, () => ReactNode> = {
   Recurring: () => <OneRepeats />,
   RecurringNone: () => <OneRepeats repeats={[]} />,
   RecurringNew: () => <OneComeBack />,
+  Projects: () => <AllProjects />,
+  ProjectsMany: () => <AllProjects count={45} />,
+  ProjectsNone: () => <AllProjects count={0} />,
   Roadmap: () => <OneRoadmap />,
   RoadmapRests: () => <OneRoadmap projects={[{ ...claims, project: { ...claims.project, state: 'paused' } }, phone, { ...looks, project: { ...looks.project, state: 'canceled' } }, code, more]} />,
   RoadmapNone: () => <OneRoadmap initiatives={[]} ways={['list']} />,

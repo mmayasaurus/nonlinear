@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useAllDrafts, useAnswer, useBasics, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
+import { chatHref } from '../chats/chat.tsx'
 import { BY_CHATS, LIST_OP } from '../chats/props.ts'
 import { pageHref } from '../find/leads.ts'
 import { keyOf } from '../house-rules/who.tsx'
@@ -36,9 +37,10 @@ export function LiveDrafts() {
   const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
   const { answer: rules } = useAnswer(things.some(({ about }) => /^rule-\d+$/.test(about)) ? { window: 'house_rules' } : undefined, { parts: ['rules', 'trash'] })
   const hasSchedules = things.some(({ about }) => isSchedule(about))
-  const { answer: templates } = useTemplates(hasSchedules ? null : '')
-  const names = { initiatives: roadmap?.initiatives, templates }
-  const { answer: trash } = useAnswer(hasSchedules ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const { answer: templates } = useTemplates(hasSchedules || things.some(({ about }) => about.startsWith('template-')) ? null : '')
+  const { answer: notes } = useAnswer(things.some(({ about }) => about.startsWith('note-')) ? { notes: 'all' } : undefined, { parts: ['notes', 'names', 'trash'] })
+  const names = { initiatives: roadmap?.initiatives, templates, notes }
+  const { answer: trash } = useAnswer(hasSchedules || things.some(({ about }) => /^rules-\d+$/.test(about)) ? { window: 'trash' } : undefined, { parts: ['trash'] })
   // The chat list only includes the most recent chats. Check older ones individually.
   const gone = useGone(things.flatMap(({ about }) => {
     if (isIssue(about)) return [about]
@@ -49,19 +51,23 @@ export function LiveDrafts() {
     const { id, about, at } = thing
     const said = saidOf(thing, known, now.begins, welcome)
     const isPage = /^page-\d+$/.test(about)
-    const page = isPage ? pages?.find(({ id }) => about === `page-${String(id)}`) : undefined
+    const doc = isPage ? about.slice(5) : said.at?.choices?.['doc']
+    const page = doc && pages?.find(({ id }) => String(id) === doc)
     const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
     const isRule = /^rule-\d+$/.test(about)
     const rule = isRule ? rules?.rules.find(({ id }) => about === `rule-${String(id)}`) : undefined
-    const isAutomationGone = isSchedule(about) && trash?.items.some(({ kind, id }) => kind === 'automation' && id === thing.drafts[0]?.name) === true
+    const isAutomationGone = about.startsWith('rules-') && trash?.items.some(({ kind, id }) => kind === 'automation' && id === thing.drafts[0]?.name) === true
     const isGone = missing || isAutomationGone || (isRule && rules && !rule) || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
     // A specific rule only shows under a recipient it already has.
     const first = rule?.is_for[0]
     const destination = first && first !== 'everybody' && said.at ? { ...said.at, choices: { for: keyOf(first) } } : said.at
     const isNew = idOfNew(about) !== undefined
-    const to = isStill || isGone ? undefined : page && isBuilt('/docs') ? pageHref(page) : destinationOf(destination, isBuilt)
+    const note = destination?.choices?.['note']
+    const to = isStill || isGone ? undefined : page && isBuilt('/docs')
+      ? pageHref(page) + (note ? `&note=${encodeURIComponent(note)}` : '')
+      : destinationOf(destination, isBuilt)
     return {
-      id, title: page ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
+      id, title: isPage && page && !note ? `Draft for “${page.name}”` : said.title, words: said.words, savedAt: at,
       refused: now.refused[id],
       isUnclear: id in now.unclear,
       gone: isGone ? (isPage ? 'This page is in Trash or was removed. Your draft is still here.' : isAutomationGone ? 'Your draft is still here. Restore the automation from Trash to keep editing.' : isRule ? 'This rule is in Trash or was removed. Your draft is still here.' : about.startsWith('chat-') ? 'This chat is in Trash or was removed. Your draft is still here.' : isIssue(about) ? `${about} is in Trash or was removed. Your draft is still here.` : 'The original item is gone. Your draft is still here.') : undefined,
@@ -77,7 +83,7 @@ export function LiveDrafts() {
       onCopy={(id) => {
         const thing = things.find((one) => one.id === id)
         if (!thing) return
-        const { title, words } = saidOf(thing, { ...(store.basics() ?? basics), ...names }, now.begins, welcome)
+        const { title, words } = saidOf(thing, { ...(store.basics() ?? basics), ...names }, now.begins, welcome, true)
         copyLater(title, Promise.resolve(words))
       }}
       {...throwing(its, all)}
@@ -89,6 +95,7 @@ function destinationOf(at: Said['at'], isBuilt: (address: string, page?: string)
   if (!at) return undefined
   const page = typeof at.parts?.['page'] === 'string' ? at.parts['page'] : undefined
   if (!isBuilt(at.screen, page)) return undefined
+  if (at.screen === '/chats' && at.choices?.['chat']) return chatHref(Number(at.choices['chat']))
   const path = addressOf(at.screen, at.parts)
   const query = at.choices ? new URLSearchParams(at.choices).toString() : ''
   return query === '' ? path : `${path}?${query}`

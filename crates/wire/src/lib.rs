@@ -19,6 +19,7 @@ mod house_rules;
 mod inbox;
 mod looks;
 mod notes;
+mod offers;
 mod own_models;
 mod pages;
 mod paid;
@@ -49,6 +50,7 @@ mod time;
 pub use template::*;
 mod triage;
 pub use triage::*;
+mod tools_seen;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
@@ -58,6 +60,9 @@ mod views;
 mod walk;
 mod window;
 mod words;
+pub use tools_seen::*;
+mod skills;
+pub use skills::WhenGiven;
 mod yours;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
@@ -73,11 +78,15 @@ pub use call::{
 };
 pub use canvas::*;
 pub use chats::{
-    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,
-    ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
-    NewChatFile, SaidBy, SaidState, Tuning,
+    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatPurpose,
+    ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView,
+    NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
-pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, NotePlace};
+pub use code::{
+    Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
+    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion,
+    NotePlace,
+};
 pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,
@@ -99,6 +108,7 @@ pub use looks::{
     SavedLook, Sides,
 };
 pub use notes::*;
+pub use offers::*;
 pub use own_models::{
     CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
@@ -106,14 +116,14 @@ pub use own_models::{
 };
 pub use pages::*;
 pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
-pub use path::{plain, repository_at};
+pub use path::{branch_at, plain, repository_at};
 pub use practice::*;
 pub use process::{ChildProcess, Process};
 pub use programs::{AiProgram, ChatEngine, Facts, HookFormat, LOCAL_BIN, OTHER_BINS};
 pub use pulls::*;
 pub use quote::{
-    FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called, quoted,
-    quoted_by, quoted_choice, quoted_code, quoted_from,
+    FROM_A_FILE, OUTSIDE, breaks_line, by_an_agent, lines_by_agents, lines_called,
+    normalized_lines, quoted, quoted_by, quoted_choice, quoted_code, quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rooms::*;

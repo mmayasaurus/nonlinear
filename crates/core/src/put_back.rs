@@ -99,6 +99,17 @@ fn read_pending(conn: &Connection) -> rusqlite::Result<Option<Pending>> {
     Ok(raw.as_deref().map(Pending::from_setting))
 }
 
+fn close_offers(conn: &Connection, chat_through: Option<i64>) -> rusqlite::Result<()> {
+    // No old decision can be reopened by undo. A superseded offer keeps
+    // its issue event, but one from another day has no such baseline.
+    conn.execute(
+        "UPDATE chat_offers SET state='over', choice_event=NULL, issue_event=NULL
+         WHERE state IN ('open','left') AND (?1 IS NULL OR answer<=?1)",
+        [chat_through],
+    )?;
+    Ok(())
+}
+
 // ---- Opened for the first time ----
 
 /// Notes in a database that is being opened that it was put back, if it was, and that no key
@@ -162,6 +173,8 @@ pub(crate) fn note(
         "UPDATE chats SET their_id = NULL WHERE their_id IS NOT NULL",
         [],
     )?;
+    // The window can already answer offers while the rest of the restore is retried.
+    close_offers(&tx, None)?;
     // A pending second copy from the backup's day is not under way after this restore.
     Lacking::clear_pending(&tx)?;
     ReadParts::forget(&tx)?;
@@ -499,6 +512,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         settled.untold = carried.untold;
     }
     chat_says::end_coming_through(&step_tx, chat_through)?;
+    close_offers(step_tx.conn, chat_through)?;
     if clear_global {
         step_tx
             .conn

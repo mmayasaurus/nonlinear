@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { dayAt, later } from '../../parts/days.ts'
-import { wayBack, waysBack } from './way-back.ts'
+import { saysNoWayBack, wayBack, waysBack } from './way-back.ts'
 
 // ⌘Z takes back the last change of this window, so it has to know each one. One that it isn't told
 // of would be passed over, and it would take back the change before. This reads the screens and
@@ -19,7 +19,7 @@ const helpers = ['shell/noted.ts', 'shell/undoing.tsx', 'issue/means-changes.ts'
 /** Lines that tell nobody of a change, in the source of one file. What follows the name of a field
     is what the call is about: "place" in there is a place, and not the call of that name. */
 function silentIn(source: string): string[] {
-  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ )?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
+  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ (?:chats: \{ )?)?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
   // A form that gives `sent` to `useSend` tells of all that it sends.
   const doesItsForm = /\buseSend\(undoing\.sent\)/.test(source)
   const lines = source.split('\n')
@@ -46,6 +46,7 @@ test('no screen changes something without telling ⌘Z', () => {
   expect(files.length).toBeGreaterThan(100)
   const silent = files.flatMap((path) => silentIn(readFileSync(join(screens, path), 'utf8')).map((line) => `${path}: ${line}`))
   expect(silent).toEqual([])
+  expect(silentIn('sending.send({ window: { chats: { leave_offer: { id, seal } } } })')).toHaveLength(1)
 })
 
 test('⌘Z is told what was saved by whatever stays with the change, and not by its first answer', () => {
@@ -62,11 +63,20 @@ test('⌘Z is told what was saved by whatever stays with the change, and not by 
 const inTheCore: Partial<Record<string, string>> = {
   submit: 'create_issue', triage_rule: 'set_triage_rule', create: 'create_issue', file_issue: 'create_issue', note_to_issue: 'create_issue', pick_to_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',
   change_hooks: 'note_hooks',
+  'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again',
   'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
   edit_folder: 'write_docs_text',
 }
+
+test('⌘Z stops at a proposal that ended a claim before reaching an earlier edit', () => {
+  const op = { window: { chats: { take_offer: { id: 2, seal: 'seen', taken: [] } } } }
+  expect(wayBack(op)).toBe('after answer')
+  expect(wayBack(op, [])).toBe('none')
+  expect(saysNoWayBack(op, undefined)).toContain('Give the issue to somebody instead.')
+  expect(wayBack(op, [3])).toBe('goes back')
+})
 
 test('⌘Z knows of each call whether the core takes it back, and says no more than the core does', () => {
   // A name of the core, and why it can't be taken back: the words themselves, or what they are called.

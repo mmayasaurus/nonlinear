@@ -125,11 +125,11 @@ function turnedOf<T extends string | number>(before: readonly T[], turned: Turne
 }
 
 /** One edit for each issue that changes. It says what was seen there. */
-const several = <T extends string | number>(field: 'labels' | 'owners', of: (row: IssueRow) => readonly T[], next: (before: readonly T[], turned: Turned, known: Known) => readonly T[]) =>
+const several = <T extends string | number>(field: 'labels' | 'owners', of: (row: IssueRow) => readonly T[], next: (before: readonly T[], turned: Turned, known: Known, team: string) => readonly T[]) =>
   (rows: readonly IssueRow[], turned: Turned, known: Known) =>
     rows.flatMap((row) => {
       const before = of(row)
-      const { add, remove } = onAndOff(before, next(before, turned, known))
+      const { add, remove } = onAndOff(before, next(before, turned, known, row.team))
       return add.length + remove.length === 0 ? [] : [change(row, field, { add: [...before], remove: [] }, { add, remove })]
     })
 
@@ -167,7 +167,7 @@ const builtIn: readonly Column[] = [
       as: 'some',
       choices: (rows, known) => labelChoices({ ...known, labels: known.labels.filter(({ team }) => team === null || rows.every((row) => row.team === team)) }),
       value: ({ labels }) => labels.map(String),
-      edits: several('labels', ({ labels }) => labels, (before, turned, known) => pickedLabels(known.labels, turnedOf(before, turned, Number), before)),
+      edits: several('labels', ({ labels }) => labels, (before, turned, known, team) => pickedLabels(known.labels, turnedOf(before, turned, Number), before, team)),
     },
   },
   {

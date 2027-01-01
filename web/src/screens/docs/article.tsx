@@ -24,6 +24,8 @@ import { PlainText } from '../../parts/page/plain-text.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { copyLater } from '../copying.ts'
+import { pageHref } from '../find/leads.ts'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import type { Writing } from '../panes/store.ts'
 import { useSending } from '../panes/sending.tsx'
@@ -39,7 +41,7 @@ import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, Page
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
 import { patterns } from './patterns.ts'
-import { Share } from './share.tsx'
+import { accessInWords, accessOf, Share } from './share.tsx'
 import { piecesInWords, placesInWords, stateOf, unseen, whoIs, whosePage, type State } from './words.ts'
 
 /** What a note in a folder has that a page hasn't: it is a file. */
@@ -71,6 +73,7 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   /** Shows the list again, where there is no room for it beside the page. */
   onList?: () => void
   onInside?: () => void
+  onPrivateInside?: (() => void) | undefined
   /** The pages that it can be put inside, from top to bottom, and which of them lie in it. */
   places?: { list: readonly PageLine[]; inside: readonly number[]; onPut: (parent: number | null) => Promise<void> } | undefined
   /** Where a page of this name is, for `[[How claims work]]`. */
@@ -212,6 +215,12 @@ export function Article(props: ArticleProps) {
     issues: text.issues,
   } : undefined
   const mayWrite = enter !== undefined && offToWrite(textOff) === undefined
+  const onward = () => {
+    const field = around.current?.querySelector<HTMLElement>('.page-editor:not([hidden]) .page-write, .page-plain textarea')
+    // Enter can come before the page editor has loaded. The plain field can take the next letter now.
+    if (!field && writes && !isMarked) setAsText(begins)
+    return field
+  }
   // By the text that is saved, or each key would go through all of a long one.
   const isLong = useMemo(() => isAsText && mayWrite && !canWriteHere(page.text), [isAsText, mayWrite, page.text])
   // The buttons go with the first word, and the text gets the focus. Not before it shows all of the
@@ -256,7 +265,7 @@ export function Article(props: ArticleProps) {
                 <IconButton icon="list" iconSize={19} label="Show the list of pages" onPress={onList} />
               </span>
             )}
-            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onward={() => box.current?.querySelector<HTMLElement>('.page-write')} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={textOff} />
+            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onward={onward} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={textOff} />
             <div className="docs-page-facts">
               <span className="docs-fact">
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}
@@ -269,7 +278,10 @@ export function Article(props: ArticleProps) {
               <span className="docs-page-acts">
                 {/* A page that nobody else sees has this button below, beside what it says about that. */}
                 {!page.private && (
-                  <Button look="quiet" size="snug" icon="person" onPress={() => { setSharing(true) }}>Share…</Button>
+                  <span className="docs-fact">
+                    {!note && <span className="docs-access">Agents {accessInWords(accessOf(page)).toLowerCase()}</span>}
+                    <Button look="quiet" size="snug" icon="person" onPress={() => { setSharing(true) }}>Share…</Button>
+                  </span>
                 )}
                 <span className="docs-about-button">
                   <Button
@@ -524,7 +536,7 @@ function PutInside({ words, icon, off, onPut }: { words: string; icon: 'docs' | 
   return <MenuItem icon={icon} off={off} text={words} onAction={() => { onPut().catch(() => undefined) }}><Words>{words}</Words></MenuItem>
 }
 
-interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'onTrash' | 'onExport' | 'onDuplicate' | 'onInside' | 'returnTo' | 'note' | 'off'> {
+interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'onTrash' | 'onExport' | 'onDuplicate' | 'onInside' | 'onPrivateInside' | 'onVersions' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
   /** "Show as text" was pressed, and the menu closes. */
   onBegin: () => void
@@ -534,7 +546,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'o
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, places, onDuplicate, onInside, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, onVersions, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -567,7 +579,10 @@ function More({ page, inside, places, onDuplicate, onInside, onExport, onTrash, 
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
+        {!note && <MenuItem icon="link" onAction={() => { copyLater('the page link', Promise.resolve(pageHref(page))) }}>Copy link</MenuItem>}
+        {!note && <MenuItem icon="undo" onAction={onVersions}>Versions</MenuItem>}
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
+        {onPrivateInside && <MenuItem icon="person" off={off} onAction={onPrivateInside}>Add a private subpage</MenuItem>}
         {onDuplicate && <MenuItem icon="docs" off={off} onAction={() => { onDuplicate(page.id) }}>Duplicate</MenuItem>}
         {places && (
           <SubMenu label="Put inside…" icon="docs" width={290} off={off} search="Find a page" nothing="No matching pages." foot={<>Or move in the list with <Keys press={['⌥↑']} /> <Keys press={['⌥↓']} />.</>}>

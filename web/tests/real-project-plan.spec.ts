@@ -25,10 +25,17 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   await nonlinear.call({ edit: [{ what: { issue: dye }, changes: [{ field: 'milestone', from: null, to: one?.id ?? null }] }] })
 
   // The count follows, and leads to the one issue of the two that is in it.
+  const issuesTab = page.getByRole('link', { name: 'Issues', exact: true })
+  await issuesTab.press('Enter')
+  await page.getByRole('button', { name: 'Fold To do' }).press('Enter')
+  await page.getByRole('link', { name: 'Plan' }).press('Enter')
   await milestones.getByRole('button', { name: '0 of 1 done in First pair: show the issues' }).click()
   await expect(page).toHaveURL(new RegExp(`/project/${String(project)}/issues`))
   await expect(page.getByText('Dye the wool')).toBeVisible()
   await expect(page.getByText('Knit the socks')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Plan' }).press('Enter')
+  await issuesTab.press('Enter')
+  await expect(page.getByRole('button', { name: 'Open To do' })).toBeVisible()
 
   // An agent’s draft comes up by itself, and is published where it stands.
   await page.getByRole('link', { name: 'Plan' }).click()
@@ -51,4 +58,41 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   await expect(issues).toHaveCount(0)
   await expect(read).toBeVisible()
   await expect(added).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(read).toHaveCount(0)
+
+  // Words that were never saved go with the draft, and one Undo brings back both.
+  await agent.call({ draft_update: { project: 'Wool', over: null, health: 'on_track', text: 'The dye is here.' } })
+  const words = page.getByRole('textbox', { name: 'Update text' })
+  await expect(words).toHaveValue('The dye is here.')
+  await words.fill('The dye is here, and it is blue.')
+  // Right after an agent's change the page takes no press.
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Discard draft' }).press('Enter')
+  await expect(words).toHaveValue('')
+  await page.locator('.toast').filter({ hasText: 'Discarded the project update draft.' }).getByRole('button', { name: 'Undo' }).click()
+  await expect(words).toHaveValue('The dye is here, and it is blue.')
+})
+
+test('a project can wait for a project on another team', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
+  const add = (team: string, name: string, starts_on: string, due_on: string) => nonlinear.call({ owner: { add_project: {
+    team, name, goal: '', color: null, state: 'planned', priority: 0, lead: null, starts_on, due_on,
+  } } })
+  const here = await add('TST', 'First project', '2027-01-10', '2027-01-20')
+  const there = await add('TST2', 'Second project', '2027-01-01', '2027-01-12')
+  const after = await add('TST', 'Third project', '2027-01-21', '2027-01-28')
+  await nonlinear.call({ edit: [{ what: { project: after }, changes: [{ field: 'waits_for', from: { add: [], remove: [] }, to: { add: [here], remove: [] } }] }] })
+  const page = await openWindow({ path: `/project/${String(here)}` })
+  await page.getByRole('button', { name: /Depends on$/ }).press('Enter')
+  const choice = page.getByRole('option', { name: /Second project/ })
+  await expect(choice).toContainText('TST2')
+  await choice.click()
+  await expect.poll(async () => (await nonlinear.call({ project_plan: { project: String(here) } })).planned.waits_for).toEqual([there])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Delay together by 2 days' }).press('Enter')
+  await expect.poll(async () => {
+    const { projects } = await nonlinear.call({ window: 'basics' })
+    return [here, there, after].map((id) => projects.find((one) => one.id === id)?.starts_on)
+  }).toEqual(['2027-01-12', '2027-01-01', '2027-01-23'])
 })

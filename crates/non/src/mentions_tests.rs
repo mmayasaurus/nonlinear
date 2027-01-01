@@ -112,6 +112,8 @@ fn filled(words: &[String]) -> Vec<OsString> {
                     | "--file"
                     | "--limit"
                     | "--line"
+                    | "--live-list"
+                    | "--live-offset"
                     | "--version"
                     | "--page"
                     | "--before"
@@ -178,6 +180,10 @@ fn every_command_that_is_mentioned_exists() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
     // Whether it looks in the right places at all.
     for (file, words) in [
+        (
+            "non/help.txt",
+            "page TITLE --live --live-list 2 --live-offset 50",
+        ),
         ("core/brief.rs", "brief {id} --part {}"),
         ("core/crew.rs", "sign-on --take-over"),
         ("core/crew.rs", "run --agent NAME -- COMMAND"),

@@ -59,9 +59,9 @@ export function restoreFocus(saved: FocusBack | undefined, dialog: boolean, fall
   return next
 }
 
-export function useGuide(shown: Leads) {
+export function useGuide(shown: Leads, choices = '', local = true) {
   const dialog = shown.to === 'screen' && shown.screen.over === true
-  const from = shown.to === 'screen' ? articleFor(shown.screen.address, shown.at.page, articles) : undefined
+  const from = shown.to === 'screen' ? articleFor(shown.screen.address, shown.at.page, articles, choices, local) : undefined
   const [isOpen, setOpen] = useState(false)
   const [turn, setTurn] = useState(0)
   // Chosen in a small window that is gone afterwards, the guide has to hold the focus itself.

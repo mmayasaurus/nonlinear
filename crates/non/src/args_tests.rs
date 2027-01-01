@@ -183,6 +183,24 @@ fn clear_is_an_option_only_where_nothing_else_is() {
 
 #[test]
 fn the_other_commands_take_options_anywhere() {
+    let page = reads(&[
+        "page",
+        "--live-list",
+        "2",
+        "Notes",
+        "--live",
+        "--live-offset",
+        "25",
+    ]);
+    assert!(matches!(
+        page.cli.command,
+        Command::Page {
+            live_list: Some(2),
+            live_offset: Some(25),
+            ..
+        }
+    ));
+    wrong(&["page", "Notes", "--live-list", "2"]);
     for words in [
         &[
             "claim", "TST-1", "--json", "TST-2", "--anyway", "--agent", "agent-a",
@@ -578,6 +596,10 @@ fn an_option_is_never_guessed_in_the_middle_of_a_text() {
             reads(&[start, words].concat());
         }
     }
+    let update = ["update", "3", "--health", "on-track"];
+    reads(&[&update[..], &["Fix", "the", "flag"]].concat());
+    let why = wrong(&[&update[..], &["Fix", "--agent=agent-b", "first"]].concat());
+    assert!(why.ends_with(IN_QUOTES), "{why}");
     // JSON is asked for all the same, so that is how it is refused.
     assert!(wants_json(&given(&[
         "create", "Fix", "the", "--json", "flag"

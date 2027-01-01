@@ -7,7 +7,7 @@
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -59,7 +59,7 @@ pub(crate) struct Own {
     pub(crate) runs: Runs,
     pub(crate) setting: Mutex<()>,
     /// A pick is good only in this server. Its name and settings stay out of receipts.
-    pub(crate) replies: Mutex<BTreeMap<uuid::Uuid, Value>>,
+    pub(crate) replies: Mutex<VecDeque<(uuid::Uuid, Value)>>,
     line: Arc<Line>,
     /// Which form a model answered in, or nothing if it has none of the three. A model that
     /// isn't here hasn't been asked yet.
@@ -92,6 +92,30 @@ impl Own {
     /// Whoever had none of the forms is asked again. An update can have brought one.
     pub(crate) fn look_again(&self) {
         lock(&self.forms).retain(|_, form| form.is_some());
+    }
+
+    /// Context limits are in tokens. Use at most one character per token when
+    /// budgeting project data, since the model's tokenizer isn't available here.
+    pub(crate) fn context_limit(&self, store: &Store, id: i64) -> Option<usize> {
+        let model = store.mac_model(id).ok()?;
+        let engine = self.engine(&model.engine)?;
+        if let nonlinear_core::ModelAt::Named(name) = &model.model {
+            let listed = engine.models(&model.engine).ok()?;
+            let tokens = listed.iter().find(|one| &one.name == name)?.keeps_in_mind?;
+            return usize::try_from(tokens).ok().filter(|n| *n > 0);
+        }
+        let (model, _, _) = as_it_runs(model, self.runs.of(id).as_deref());
+        let options = super::splash_options::look(&model.start).ok()?;
+        let value = options.after("--max-context")?;
+        let (digits, scale) = if let Some(n) = value.strip_suffix(['k', 'K']) {
+            (n, 1024.)
+        } else if let Some(n) = value.strip_suffix(['m', 'M']) {
+            (n, 1024. * 1024.)
+        } else {
+            (value, 1.)
+        };
+        let tokens = (digits.parse::<f64>().ok()? * scale) as usize;
+        (tokens > 0).then_some(tokens)
     }
 
     /// What can be set for a message.
@@ -143,6 +167,7 @@ impl Own {
                     return None;
                 }
                 Some(ModelView {
+                    can_work: None,
                     id: 0,
                     place: ChatPlace::Mac { model: model.id },
                     can: self.settings(&**engine, &model),
@@ -708,19 +733,8 @@ fn so_far(
     before: i64,
     shorter: &mut Vec<(usize, Turn)>,
 ) -> Result<Vec<Turn>, Ended> {
-    let mut before = Some(before);
-    let mut pages = Vec::new();
-    loop {
-        let page = store.chat(chat, before)?;
-        before = page.said.first().map(|said| said.id);
-        let is_last = !page.more || before.is_none();
-        pages.push(page.said);
-        if is_last {
-            break;
-        }
-    }
     let mut turns = Vec::new();
-    for said in pages.into_iter().rev().flatten() {
+    for said in store.chat_turns_before(chat, before)? {
         let is_owner = match said.by {
             SaidBy::Owner if said.state == SaidState::Whole => true,
             SaidBy::Model if said.state != SaidState::Coming => false,

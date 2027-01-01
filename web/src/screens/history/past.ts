@@ -121,6 +121,7 @@ const others: Record<string, string> = {
   due_on: 'due date', parent: 'parent issue', waits_for: 'dependencies', proof_level: 'proof it needs', touches: 'affected files',
   done_means: 'requirements under “Done means”', order: 'place in the column', position: 'place', starts_on: 'start date',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
+  orchestrator_face: 'orchestrator’s face', orchestrator_model: 'orchestrator’s model', orchestrator_tuning: 'orchestrator’s model settings',
   body: 'words', agreement: 'text “How to work here”',
 }
 
@@ -150,6 +151,7 @@ const deeds: Record<string, string> = {
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
   'milestone.save': 'saved a milestone',
+  'update.discard': 'discarded a project update draft',
   'update.draft': 'drafted a project update',
   'update.publish': 'published a project update',
   'automation.run': 'ran an automation',
@@ -192,6 +194,8 @@ const deeds: Record<string, string> = {
   'docs_folder.trash': 'removed a folder from Docs',
   'docs_folder.put_back': 'restored a folder in Docs',
   'page.new': 'created a page',
+  'code.save': 'saved a file in the Code tab',
+  'code.heard': 'told an agent about a saved file',
   'page.version': 'saved a page version',
   'page.change': 'changed a page',
   'page.move': 'moved a page',
@@ -245,6 +249,7 @@ const deeds: Record<string, string> = {
   'backup.not_copied': 'couldn’t copy a backup to the second folder',
   'backup.second_folder': 'chose the second backup folder',
   'owner.favorites': 'changed favorites',
+  'owner.tools': 'changed how tools are grouped',
   'issue.snooze_time': 'changed when the issue comes back',
   'issue.woke': 'brought back a snoozed issue',
   'issue.reaction': 'changed reactions',
@@ -259,6 +264,8 @@ const deeds: Record<string, string> = {
   'note.place': 'confirmed where a note belongs',
   'note.seen': 'received a note or reply',
   'chat.new': 'began a chat',
+  'chat.took_offer': 'accepted a proposal in a chat',
+  'chat.offer_choice': 'changed a decision about a proposal in a chat',
   'room.say': 'sent a message in Rooms',
   'room.read': 'read messages in Rooms',
   'room.told': 'delivered a message notification',
@@ -297,6 +304,7 @@ const deeds: Record<string, string> = {
 const settingNames: Record<string, string> = {
   'look.theme': 'the theme', 'look.mode': 'whether the window is light or dark', 'look.font': 'the font',
   'look.rows': 'row height', 'shell.sidebar': 'the width of the sidebar', 'shell.team': 'which team the sidebar shows',
+  'shell.sidebar.hidden': 'whether the main sidebar is hidden',
   'shell.projects.folded': 'whether Projects is folded', 'shell.shift.folded': 'whether On shift now is folded',
 }
 const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')
@@ -366,7 +374,7 @@ export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'befo
 /** Texts of several sentences. They stand below their line, and not in it. */
 export function isLong({ what, after, imported }: PastLine): boolean {
   const deed = what.split('.')[1] ?? (imported ? what : '')
-  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
+  return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120 || /[\r\n]/.test(after))
 }
 
 const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
@@ -381,7 +389,8 @@ const folder = 'You can’t undo a folder decision. Change your answer for that 
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
-  [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
+  [/^pref\.|^backup\.second_folder$/, settings],
+  [/^folders\.ask$/, 'Change this setting in Crew and accounts > Crew > Agent names in folders.'],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
   [/^import\./, fromImport],

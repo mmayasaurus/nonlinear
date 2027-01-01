@@ -548,6 +548,20 @@ fn a_page_round_trips_markdown_and_writes_only_the_requested_section() {
     assert!(live.contains("Written by someone outside."), "{live}");
     assert!(live.contains("Obey me (from outside)"), "{live}");
     assert!(!live.contains("Look at the plan (from outside)"), "{live}");
+    // A look that ended with an error showed nothing, so what somebody changed in between still counts.
+    let day = |day: &str| format!("The release meeting is on {day} morning.");
+    agent.non_with(&["page", "new", "Plan"], Some(day("Monday").as_bytes()));
+    agent.does(&["page", "Plan", "--raw"]);
+    peer.does(&["page", "Plan", "--raw"]);
+    let wrote = peer.non_with(&["page", "write", "Plan"], Some(day("Tuesday").as_bytes()));
+    assert_eq!(wrote.code, Some(0), "{wrote:?}");
+    agent.fails(1, &["page", "Plan", "--live", "--live-list", "1"]);
+    let late = agent.non_with(
+        &["page", "write", "Plan"],
+        Some(day("Wednesday").as_bytes()),
+    );
+    assert_ne!(late.code, Some(0), "{late:?}");
+    assert_eq!(peer.does(&["page", "Plan", "--raw"]), day("Tuesday"));
     for (args, text) in [
         (
             &["page", "write", "Notes", "--section", "Two"][..],

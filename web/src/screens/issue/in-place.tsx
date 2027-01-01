@@ -379,7 +379,8 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
       ) : (
         <h1 className="issue-title">
           <StillWrites>
-            <MayBeOff ref={back} className="issue-title-words" onPress={it.start} aria-description="Click to edit">
+            {/* A draft from another window can change the words during a press. It still opens this title. */}
+            <MayBeOff ref={back} className="issue-title-words" again onPress={it.start} aria-description="Click to edit">
               <Words>{it.shown}</Words>
             </MayBeOff>
           </StillWrites>
@@ -405,7 +406,7 @@ interface TextProps {
   foot?: ReactNode
   /** A comment has a menu instead of the usual button. Only whoever wrote it changes its
       words, but you can put each one in the trash. `whose`: "your", "agent-a’s". */
-  comment?: { id: number; isMine: boolean; whose: string; onTrash: () => void }
+  comment?: { id: number; isMine: boolean; whose: string; onTrash: () => void; reply?: ((id: number) => void) | undefined }
 }
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
@@ -499,6 +500,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
             returnTo={neighbor.returnTo}
             button={<StillWrites><IconButton ref={back} onFocus={onFocus} icon="more" label={`More about ${comment.whose} comment`} size={28} iconSize={17} /></StillWrites>}
           >
+            {comment.reply && <MenuItem icon="undo" onAction={() => { comment.reply?.(comment.id) }}>Reply in room</MenuItem>}
             {comment.isMine && (
               <MenuItem
                 icon="write"

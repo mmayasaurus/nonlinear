@@ -1491,6 +1491,27 @@ fn so_far(b: &Bench, chat: i64, most: usize) -> String {
 }
 
 #[test]
+fn a_queued_question_hears_the_answer_to_the_one_before_it() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let first = say(&b, chat, "One?");
+    let second = say(&b, chat, "Two?");
+    let reply = take(&b, first);
+    add(&b.store, &[(reply, "First answer.")]);
+    assert!(b.store.chat_said(reply, SaidState::Whole).unwrap());
+    take(&b, second);
+
+    let turns = b.store.chat_turns_before(chat, second).unwrap();
+    assert_eq!(
+        turns.iter().map(|s| s.id).collect::<Vec<_>>(),
+        [first, reply]
+    );
+    let copy = b.store.chat_before(chat, second, 1000).unwrap();
+    assert!(copy.ends_with("The model:\n  First answer."));
+    assert!(so_far(&b, chat, 1000).ends_with("First answer.\n\nThe owner:\n  Two?"));
+}
+
+#[test]
 fn so_far_says_when_an_answer_failed_without_giving_the_reason() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -1730,6 +1751,40 @@ fn in_what_was_said_so_far_no_answer_can_pass_for_the_owners_words() {
             .filter(|line| line.starts_with("The "));
         assert!(labels.count() <= 2, "{most}: {text}");
     }
+}
+
+#[test]
+fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one").id;
+    let work = |id| b.store.chat_to_run_in(id, Some(7)).unwrap().context;
+    let talk = |id| b.store.chat_to_run(id).unwrap().context;
+    let set = |key: &str, value: Value| {
+        b.store
+            .set_pref(&owner_ctx(), &format!("chat-context.{key}"), value)
+            .unwrap()
+    };
+    assert!(work(chat).memory && work(chat).rules);
+    assert!(!talk(chat).memory && !talk(chat).rules);
+    set("work.memory.all", json!("off"));
+    assert!(!work(chat).memory && work(chat).rules);
+    set("work.memory.project.7", json!("read"));
+    assert!(work(chat).read_only);
+    set(&format!("agent.{chat}"), json!(agent));
+    set(&format!("work.memory.agent.{agent}"), json!("app"));
+    assert!(work(chat).memory && !work(chat).read_only);
+    set(&format!("work.memory.chat.{chat}"), json!("off"));
+    set(&format!("talk.memory.chat.{chat}"), json!("read"));
+    assert!(!work(chat).memory && talk(chat).read_only && !talk(chat).rules);
+    set(&format!("work.memory.chat.{chat}"), json!("app"));
+    set("work.memory.project.7", json!("off"));
+    let next = new_chat(&b);
+    assert!(!work(next).memory && !talk(next).memory);
+    set("work.memory.project.7", json!("app"));
+    set(&format!("work.memory.agent.{agent}"), json!("off"));
+    set(&format!("agent.{next}"), json!(agent));
+    assert!(!work(next).memory && work(chat).memory);
 }
 
 #[test]
@@ -2564,8 +2619,16 @@ fn in_the_trash_and_back_with_its_files() {
     );
     assert_eq!((first.holds.messages, first.holds.files), (2, 1));
     assert_eq!((first.held.len(), first.copy_with), (0, vec![]));
-    b.store.chat_their_id(chat, Some("their-1")).unwrap();
+    // Forgetting an ID alone says nothing about copies. Starting a turn does,
+    // even when this chat must never resume the program’s conversation.
+    b.store.chat_their_id(chat, None).unwrap();
+    assert!(ask(&b).copy_with.is_empty());
+    b.store
+        .chat_started(chat, None, Some((coming, "model-a", AiProgram::Codex)))
+        .unwrap();
+    assert!(b.store.chat_to_run(chat).unwrap().their_id.is_none());
     assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    b.store.chat_their_id(chat, Some("their-1")).unwrap();
     // Another model goes on with it, on this Mac and then with another program. The copy of
     // the first one stays where it is, so it is still said, and each is said once.
     common::seed(
@@ -2851,6 +2914,24 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     fs::write(folder.join("left-by-the-program"), "x").unwrap();
     let before = page(&b.store, chat);
 
+    let agent = b.agent("agent-a", "one");
+    common::led_by(&b, agent.id);
+    let plan = common::edits::lead_chat(&b);
+    let propose = || {
+        common::edits::suggest(
+            &b,
+            plan,
+            "Keep drafts.",
+            json!({"issues":[{"title":"Drafts","sentence":"Keep drafts."}]}),
+        )
+    };
+    let first = propose();
+    let offered = b.store.offers(&owner_ctx(), plan).unwrap();
+    b.store
+        .leave_offer(&owner_ctx(), first, &offered[0].seal)
+        .unwrap();
+    propose();
+
     let snapshot = b.store.back_up().unwrap();
     let all_backups = snapshot.dir.parent().unwrap();
     assert!(!snapshot.dir.join("chats").exists());
@@ -2860,6 +2941,18 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     let restored = restore_into(&snapshot.dir, &home).unwrap();
     assert_eq!(restored.missing, [""; 0]);
     let store = open(&home);
+    assert!(
+        store
+            .offers(&owner_ctx(), plan)
+            .unwrap()
+            .iter()
+            .all(|one| matches!(one.offer.state, nonlinear_wire::OfferState::Over(_)))
+    );
+    store.after_going_back().unwrap();
+    let offers = store.offers(&owner_ctx(), plan).unwrap();
+    assert!(offers.len() == 2 && offers.iter().all(|one|
+        matches!(&one.offer.state, nonlinear_wire::OfferState::Over(why) if why.contains("backup"))
+    ));
     assert_eq!(page(&store, chat), before);
     assert_eq!(
         fs::read(store.blob_path(&sha).unwrap()).unwrap(),
@@ -2908,12 +3001,24 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_files.said_id",
             "chat_files.sha",
             "chat_files.size",
+            "chat_offers.answer",
+            "chat_offers.chat_id",
+            "chat_offers.choice_event",
+            "chat_offers.issue_event",
+            "chat_offers.issue_id",
+            "chat_offers.offered_at",
+            "chat_offers.proposal",
+            "chat_offers.state",
+            "chat_offers.taken",
             "chat_said.answers",
             "chat_said.at",
             "chat_said.chat_id",
             "chat_said.failed",
             "chat_said.id",
             "chat_said.model",
+            "chat_said.plan_notes",
+            "chat_said.plan_question",
+            "chat_said.plan_reply",
             "chat_said.said_by",
             "chat_said.state",
             "chat_said.words",
@@ -2923,6 +3028,8 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chats.emptied_at",
             "chats.id",
             "chats.instructions",
+            "chats.lead_crew",
+            "chats.lead_project",
             "chats.mac_model",
             "chats.model",
             "chats.name",

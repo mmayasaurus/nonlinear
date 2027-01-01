@@ -236,7 +236,8 @@ const looking = 'Looking for the programs…'
 
 /** Some programs never confirm a plan. Try those only after a known plan. */
 export function firstToTry(accounts: readonly AccountView[]) {
-  return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
+  const usable = accounts.filter((one) => !one.folder_problem)
+  return firstAccount(usable) ?? usable.find((one) => stateOf(one).is === 'unknown')
 }
 
 export function StartAccounts({ accounts, found = [], onChoose, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, isKeyWaiting = false, onUseKey, ...rest }: StartAccountsProps) {
@@ -335,9 +336,8 @@ export function StartAgent({ name, onName, face: kept, onFace, picked, onPicked,
   const accounts = (known ?? []).filter(isListed)
   const first = firstToTry(accounts)
   const works = first !== undefined || accounts.some((one) => stateOf(one).is === 'paid')
-  // A choice can go away. Never pick a key that costs money on somebody's behalf.
+  // As in Crew, a paid key or an account that can't start needs an explicit choice.
   const found = accounts.find((one) => one.label === picked) ?? first
-    ?? (works ? undefined : accounts.find((one) => stateOf(one).is !== 'missing'))
   const account = found?.label ?? null
   const hint = found && found.program !== 'other' && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
     ? found.signed_in.unknown

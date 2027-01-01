@@ -128,9 +128,7 @@ export function LiveAddKeyDialog({
     [store, onAdded, onClose],
   )
 
-  const handleSave = (settings: KeySettings) => {
-    // The fields stay open meanwhile. Whatever is changed in them until then stays a draft.
-    const sent = drafts[draft]?.text
+  const handleSave = (settings: KeySettings, fields: string) => {
     setSaving(true)
     setRefused(undefined)
     store
@@ -138,7 +136,7 @@ export function LiveAddKeyDialog({
       .then(
         async (rowId) => {
           setSaving(false)
-          if (sent !== undefined) putAway(draft, sent)
+          putAway(draft, fields)
           const needsKey = settings.service === null || settings.service.needs_key
           if (!needsKey) {
             store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
@@ -216,7 +214,8 @@ export function LiveKeyModelsDialog({
   const store = useStore()
   const off = useNotNow()
   const { answer: keys } = useCompanyKeys()
-  const removed = keys?.keys.some((one) => one.id === row.id && one.state === 'removed')
+  const current = keys?.keys.find((one) => one.id === row.id) ?? row
+  const removed = current.state === 'removed'
   useEffect(() => {
     if (removed) onClose()
   }, [removed, onClose])
@@ -240,6 +239,8 @@ export function LiveKeyModelsDialog({
             setFresh({ id: keyId, data: result })
             setRefreshing(false)
             store.askAgain(cachedOp).catch(() => undefined)
+            // The picker matches each price to the date on the key's list.
+            store.askAgain(COMPANY_KEYS_OP).catch(() => undefined)
           },
           (why: unknown) => {
             if (signal.cancelled) return
@@ -262,7 +263,8 @@ export function LiveKeyModelsDialog({
     }
   }, [row.id, listsModels, removed, refresh])
 
-  const baseData = fresh?.id === row.id ? fresh.data : cached
+  // A refresh in another window can supersede the one we asked for here.
+  const baseData = fresh?.id === row.id && (fresh.data.as_of ?? 0) >= (cached?.as_of ?? 0) ? fresh.data : cached
   const problem = refreshError ?? baseData?.problem ?? cachedProblem ?? null
   const mergedData: KeyModels | undefined = baseData
     ? { ...baseData, problem }
@@ -286,7 +288,7 @@ export function LiveKeyModelsDialog({
 
   return (
     <KeyModelsDialog
-      row={row}
+      row={current}
       company={company}
       data={mergedData}
       isLoading={mergedData === undefined}

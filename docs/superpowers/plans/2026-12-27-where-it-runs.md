@@ -625,6 +625,8 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ### Task 21: When a project gets another home, or its home is gone
 
+For a project use the offer in 9f/13d. Check both presses and the current deadline at the move. A cancellation from either side or expiry before acceptance leaves the original where it was.
+
 **The pages and rules are 9f's** (its Tasks 10e and 13d). Here is the road under them. **Files:** Create: `new_home.sql`. Modify: `crates/server/src/moving.rs`, `crates/server/src/homes/ask.rs`. Test: `crates/server/tests/new_home.rs`. **Interfaces, produces:** `MovedWhat::OneProject { new_home, open_key, sign_key, agreed: Signature }`, signed by the old home **and** by the new one; `GoneHome { home: i64, silent_since: Ms }`; table `new_homes(id, project_id, to_key, began_at, done_at, broken_off_at)`, with an index that allows one open row for each project, so a project is never on its way to two homes.
 
 **For good.** The new home makes a log and doors for everybody who had a share, at *its* carrier, and hands the message to the old one, which passes it on over the old log. So nobody pairs again. But the new home is another person, who can read what they write from then on: each one sees "This project lives with Person B now" and joins with one press. **A home that never comes back** can sign nothing, and its carrier may be gone, too. Then only what is here counts: whoever was allowed to keep a copy may make it their own, and one of them invites the others anew. Nobody becomes the home of the others by themselves.

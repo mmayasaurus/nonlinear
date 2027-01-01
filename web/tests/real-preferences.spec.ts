@@ -154,7 +154,7 @@ test.describe('Preferences', () => {
     const list = page.getByRole('navigation', { name: 'Settings' })
     await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences', 'Crew and accounts', /^On shift now/])
     await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Backups'])
-    await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'Rules', 'AI accounts', 'Hooks'])
+    await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'Rules', 'AI accounts', 'Hooks', 'Tools and skills'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
     await find.fill('xyznothinghere')
     await expect(list.getByRole('status')).toHaveText('Nothing found')
@@ -1408,6 +1408,21 @@ test.describe('the trash', () => {
     await page.locator('.toast').filter({ hasText: `Restored ${one}, Dye the wool.` }).getByRole('button', { name: 'Undo' }).click()
     await expect(lines(page)).toHaveCount(2)
     await expect.poll(() => trashed(nonlinear)).toHaveLength(2)
+
+    await lines(page).first().getByRole('checkbox').press('Space')
+    const search = page.getByRole('textbox', { name: 'Search Trash' })
+    await search.fill('no matches')
+    await expect(lines(page)).toHaveCount(0)
+    await search.fill('THE')
+    await page.getByRole('button', { name: /All kinds/ }).click()
+    await page.getByRole('option', { name: 'Issue', exact: true }).click()
+    await expect(lines(page)).toHaveCount(2)
+    await expect(lines(page).getByRole('checkbox', { checked: true })).toHaveCount(0)
+    for (const line of await lines(page).all()) await line.getByRole('checkbox').press('Space')
+    await page.getByRole('button', { name: 'Restore 2 items' }).press('Enter')
+    await expect(page.getByText('Trash is empty')).toBeVisible()
+    await page.locator('.toast').filter({ hasText: 'Restored 2 items.' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(lines(page)).toHaveCount(2)
   })
 
   test('a no that comes when somebody is back in the trash is said there, and can be let go', async ({ nonlinear, openWindow }) => {
@@ -1422,6 +1437,8 @@ test.describe('the trash', () => {
     await expect(heading(page, 'General')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(heading(page, 'Trash')).toBeVisible()
+    // As long as the list isn't there, the window says it.
+    await expect(lines(page)).toHaveCount(2)
     first.go({ no: 'It is too late for that.' })
     const no = page.locator('.thrown-error').getByRole('alert')
     await expect(no).toContainText('It is too late for that.')
@@ -2011,7 +2028,7 @@ test.describe('the trash', () => {
         await expectBigEnough(page, '[role=dialog]')
         await picture(page, testInfo.outputPath('trash-empty.png'))
         await ask(page).getByRole('checkbox', { name: /^TST-1,/ }).press('Space')
-        await expect(ask(page).getByRole('status')).toContainText('goes only together with it.')
+        await expect(ask(page).getByRole('status', { name: 'Items that go together' })).toContainText('goes only together with it.')
         await expectNoBarriers(page)
         await expectNothingCutOff(page)
         await picture(page, testInfo.outputPath('trash-along.png'))
@@ -2191,6 +2208,7 @@ test.describe('the first start', () => {
 
   test('left for later, it doesn’t lead in a circle, also without a team', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', 'if [ "$1" = --version ]; then echo 2.1.0; else exit 2; fi')
     await nonlinear.call({ owner: { call_owner: { name: 'Skipper' } } })
     const page = await openWindow()
     await expect(field(page, you)).toHaveValue('Skipper')
@@ -2205,6 +2223,21 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+    const general = await openWindow({ path: '/preferences' })
+    const left = general.getByRole('region', { name: 'Left for later' })
+    await expect(left.getByRole('link', { name: 'Set up your first team' })).toHaveAttribute('href', '/teams/new')
+    await expect(left.getByText('Your AI accounts')).toBeVisible()
+    await pref(nonlinear, 'welcome.later.accounts').toBe(true)
+    await pref(nonlinear, 'welcome.later.agent').toBe(true)
+    // The test copy already has a crew.
+    await expect(left.getByText('Your first agent')).toHaveCount(0)
+    await left.getByRole('button', { name: 'Dismiss second backup folder' }).click()
+    await pref(nonlinear, 'welcome.later.backup').toBe(false)
+    await nonlinear.call({ owner: { put_back: [{ kind: 'team', id: 'TST' }] } })
+    await expect(left.getByText('Your first team')).toHaveCount(0)
+    const again = await openWindow({ path: '/preferences' })
+    await expect(heading(again, 'General')).toBeVisible()
+    await expect(again.getByRole('region', { name: 'Left for later' }).getByText('Second backup folder')).toHaveCount(0)
   })
 
   test('what was left for later says so, and has no green tick', async ({ nonlinear, openWindow }) => {
@@ -2282,6 +2315,8 @@ test.describe('the first start', () => {
     await expect.poll(async () => (await basics(nonlinear)).crew.some(({ name }) => name === 'agent-c')).toBe(true)
     await page.reload()
     await expect(field(page, agent)).toHaveValue('agent-c')
+    // Its account is looked up first, and a button that is off can't take the focus.
+    await expect(page.getByRole('button', { name: 'Add agent-c' })).toBeEnabled()
     await page.getByRole('button', { name: 'Add agent-c' }).press('Enter')
     await expect.poll(() => path(page)).not.toBe('/welcome')
     await pref(nonlinear, 'welcome.step').toBe('over')

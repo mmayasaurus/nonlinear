@@ -332,6 +332,72 @@ fn an_issue_is_in_a_milestone_of_its_own_project_only() {
 }
 
 #[test]
+fn discarding_a_saved_update_keeps_its_history_and_frees_its_place() {
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("One"))
+        .unwrap();
+    let write = || {
+        b.store
+            .draft_update(&agent.ctx(), "One", None, ProjectHealth::OnTrack, "First")
+    };
+    let first = write().unwrap();
+    let saved = b
+        .store
+        .draft_update(
+            &owner_ctx(),
+            "One",
+            Some(first),
+            ProjectHealth::OnTrack,
+            "Second",
+        )
+        .unwrap();
+    assert!(write().is_err());
+    assert!(
+        b.store
+            .discard_update(&agent.ctx(), project, saved)
+            .is_err()
+    );
+    assert!(
+        b.store
+            .discard_update(&owner_ctx(), project, first)
+            .is_err()
+    );
+    let discard = || {
+        b.store
+            .discard_update(&owner_ctx(), project, saved)
+            .unwrap()
+    };
+    let notice = || {
+        b.store
+            .inbox(InboxFilter::Happened, None, 1)
+            .unwrap()
+            .lines
+            .remove(0)
+    };
+    let event = discard();
+    assert!(notice().done_at.is_some());
+    let draft = || b.store.project_plan(&owner_ctx(), "One").unwrap().draft;
+    assert!(draft().is_none());
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert!(notice().done_at.is_none());
+    assert_eq!(draft().unwrap().text, "Second");
+    seed(
+        &b,
+        "seed",
+        "UPDATE inbox SET done_at = 1 WHERE kind = 'update_drafted'",
+    );
+    b.store.undo(&owner_ctx(), discard(), None).unwrap();
+    assert_eq!(notice().done_at, Some(1));
+    let event = discard();
+    write().unwrap();
+    assert!(b.store.undo(&owner_ctx(), event, None).is_err());
+    assert_eq!(draft().unwrap().text, "First");
+}
+
+#[test]
 fn an_agent_drafts_an_update_and_the_owner_publishes_it() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "ELSE", "Elsewhere").unwrap();
@@ -482,6 +548,23 @@ fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
     .unwrap();
     let a = agent_in(&b, "agent-a", &["TST"]);
     let plan = || b.store.project_plan(&a.ctx(), "Shared");
+    let give = |id| {
+        change_it(
+            &b,
+            What::Project(id),
+            Field::Orchestrator,
+            json!(null),
+            json!(a.id),
+        )
+    };
+    assert!(give(theirs).is_err());
+    give(shared).unwrap();
+    let priority = |id: &str| {
+        let edit = common::edits::edit(What::Issue(id.into()), Field::Priority, json!(0), json!(1));
+        b.store.edit(&a.ctx(), &[edit])
+    };
+    priority(&ours).unwrap();
+    assert!(priority(&hidden).is_err());
     let seen = plan().unwrap();
     assert_eq!(
         (&seen.since.added, seen.since.unseen),
@@ -513,6 +596,7 @@ fn an_agent_learns_nothing_of_teams_that_it_may_not_see() {
 
     // What lies in the trash counts nowhere, and gives nobody a way in.
     trash(&b, TrashKind::Team, "TST");
+    assert!(b.store.orchestrator(shared).unwrap().is_none());
     assert!(matches!(plan(), Err(CoreError::NotFound(_))));
     let all = b.store.project_plan(&owner_ctx(), "Shared").unwrap();
     assert_eq!((all.planned.all, all.since.added.len()), (1, 1));
@@ -709,7 +793,16 @@ fn a_notice_of_a_restored_project_stays_unread_until_somebody_saw_it() {
     b.store
         .draft_update(&a.ctx(), "Shop", None, fine, "It goes on.")
         .unwrap();
+    let number = id.to_string();
+    b.store
+        .add_project(&owner_ctx(), new_project(&number))
+        .unwrap();
     trash(&b, TrashKind::Project, id);
+    // A late save by number must not become a draft on the namesake.
+    let late = b
+        .store
+        .draft_update(&owner_ctx(), &number, None, fine, "Still going.");
+    assert!(matches!(late, Err(CoreError::NotFound(_))));
     let page = b.store.inbox(InboxFilter::Happened, None, 9).unwrap();
     put_back(&b, TrashKind::Project, id);
     let all = |page_at| nonlinear_wire::ReadLines::All { page_at };

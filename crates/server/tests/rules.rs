@@ -575,7 +575,9 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 33] = [
+    const MAY: [(&str, &str); 34] = [
+        // An editor draft and its recovery copy aren't changes to the file.
+        ("code/saves.rs", "code_draft released_code_copy"),
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),

@@ -1,5 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Drafting } from '../parts/drafts.ts'
+import * as notifications from '../parts/toast.tsx'
+import { CODE_QUOTES_DRAFT, readQuotesDraft } from '../parts/side-tabs/code-quote.ts'
+import { Drafts } from '../screens/code/drafts.ts'
 import { noteOnFile } from '../screens/code/use-notes.tsx'
 import { writeRuleWords, WORDS } from '../screens/house-rules/composer.tsx'
 import { ruleScope, WHOM } from '../screens/house-rules/who.tsx'
@@ -418,6 +421,43 @@ test('of two edits to one field the last one counts, also if the first is slow o
     expect(store.row('TST-1')?.title).toBe('Second')
     expect(seen).toEqual(['The issue TST-1', 'First', 'Second'])
   }
+})
+
+test('keeping the other orchestrator leaves its settings alone and saves the other edits', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const goal = { field: 'goal', from: '', to: 'Check the list' } as const
+  const other: Edit = { what: { project: 8 }, changes: [{ field: 'shown_name', from: null, to: 'New' }] }
+  const saved = outcome(store.edit([{ what: { project: 7 }, changes: [
+    { field: 'orchestrator', from: null, to: 'agent-a' },
+    { field: 'shown_name', from: null, to: 'New' },
+    { field: 'orchestrator_face', from: null, to: 'blue' },
+    { field: 'orchestrator_model', from: null, to: 'one' },
+    { field: 'orchestrator_tuning', from: {}, to: { effort: 'high' } },
+    goal,
+  ] }, other]))
+  held(server).refuse(409, 'Changed.', { field: 'orchestrator', changed: { project: 7 }, now: 'agent-b' })
+  await saved
+  store.unsaved()[0]?.answer('theirs', 'agent-b')
+  expect(held(server).call.op).toEqual({ edit: [{ what: { project: 7 }, changes: [goal] }, other] })
+})
+
+test('keeping the other status also cancels the duplicate link that would close the issue', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit_issue')
+  const id = 'TST-1'
+  const closing = outcome(store.call({ edit_issue: {
+    id, changes: [{ field: 'status', from: 1, to: 4 }], duplicate: ['TST-2'], blocked_by: [], not_blocked_by: [],
+  } }))
+  held(server).refuse(409, 'Changed.', { field: 'status', what: id, now: 2 })
+  await closing
+  const [conflict] = store.unsaved()
+  expect(conflict?.state).toBe('changed')
+  conflict?.answer('theirs', 2)
+  expect(server.held).toHaveLength(0)
+  expect(store.unsaved()).toHaveLength(0)
 })
 
 test('a later title leaves refused links in the list', async () => {
@@ -2897,6 +2937,44 @@ test('whoever closes the window is asked first: the line goes on in its order, a
   expect(server.rows.get('TST-1')?.title).toBe('Second')
 })
 
+test('a file save outlives the Code tab and a late refusal keeps the window and the draft open', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('code_draft')
+  server.byHand.add('code_save')
+  const book = Drafts.forIssue(store, 'TST-1')
+  const draft = {
+    key: 'one', revision: 'first', folder: 'work', path: 'file', place: 0, interrupted: false,
+    edit: { stamp: 'branch', from: 'before', to: 'mine' },
+  }
+  const opened = book.open(draft.key, null)
+  book.write(opened, draft)
+  book.flushAll()
+  await until('the draft', () => server.held.length > 0)
+  held(server).answer(null)
+  await until('only the file remains to be saved', () => !store.hasUnsaved())
+
+  const notice = vi.spyOn(notifications, 'toast').mockReturnValue(() => undefined)
+  try {
+    let here = true
+    const reply = book.save(opened, draft.folder, draft.path, draft.edit, () => here)
+    here = false
+    expect(store.leave()).toBe('saving')
+    expect(book.list()).toEqual([draft])
+    await until('the file', () => server.held.length > 0)
+    held(server).refuse(400, 'The disk is full.')
+    await expect(reply).rejects.toThrow('The disk is full.')
+    expect(store.leave('ask')).toBe('needs_you')
+    expect(book.list()).toEqual([draft])
+    expect(notice.mock.calls[0]?.[0]).toMatchObject({
+      note: 'The disk is full.', stays: true, action: { name: 'Copy draft' },
+    })
+    expect(store.leave()).toBe('done')
+  } finally {
+    notice.mockRestore()
+  }
+})
+
 test('what waits beside the line counts like the rest: the window stays for it, and hears of a no', async () => {
   const store = await open(new Listed([row('TST-1')]))
   const waits = { op: { edit: edit('TST-1', 'priority', 0, 2) }, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: () => undefined, drop: () => () => undefined } as const
@@ -3677,6 +3755,23 @@ test('two windows begin the same draft while Nonlinear is away: both texts are i
   b.write('TST-1', 'comment', `${both}, and more`)
   await until('the longer text', () => draftOn(server, 'draft.TST-1.comment') === `${both}, and more`)
   expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
+})
+
+test('two windows adding code to one message keep both quotes and the one they started with', async () => {
+  const server = one()
+  const a = await open(server)
+  const b = await open(server, { typing: 60_000 })
+  const quote = (key: string) => ({ key, path: 'file', from: 1, to: 1, code: key })
+  const [first, second, third] = ['first', 'second', 'third'].map(quote)
+  a.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first]))
+  await until('the shared quote', () => readQuotesDraft(b.drafts('chat-1')).length === 1)
+  b.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first, third]))
+  a.write('chat-1', CODE_QUOTES_DRAFT, JSON.stringify([first, second]))
+  await until('the first window to save', () => !a.hasUnsaved())
+  b.saveDrafts()
+  await until('both windows to save', () => !b.hasUnsaved())
+  const reopened = await open(server)
+  expect(readQuotesDraft(reopened.drafts('chat-1'))).toEqual([first, second, third])
 })
 
 test('of two choices for one thing the newer one stays, whichever window comes first, and they are never joined', async () => {
@@ -7331,6 +7426,14 @@ test('valueNow ignores names inherited from Object.prototype', async () => {
   expect(store.valueNow({ issue: 'TST-1' }, 'cycle')).toBeNull()
   expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
   expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
+})
+
+test('removing a label shows at once even when another team uses the same name', () => {
+  const label = { id: 1, team: 'OTH', name: 'Small', color: null, group: 'Size', pick_one: true }
+  const known = { ...fewBasics, labels: [label, { ...label, id: 2, team: 'TST' }] }
+  const view = { id: 'TST-1', team: 'TST', labels: ['Size › Small'], comments: [] } as unknown as IssueView
+  const remove = edit('TST-1', 'labels', { add: [2], remove: [] }, { add: [], remove: [2] })
+  expect(viewWith(view, { edit: remove }, known, 0).labels).toEqual([])
 })
 
 test('rowWith, basicsWith, and viewWith ignore names inherited from Object.prototype', () => {

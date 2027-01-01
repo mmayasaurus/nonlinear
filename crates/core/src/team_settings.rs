@@ -100,9 +100,10 @@ pub(crate) fn goes_along(setting: Field) -> bool {
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
         | NotStuck | Goal | Color | Lead | StartsOn | Health | Agreement | Orchestrator
-        | ShownName | State | Hidden | Position | Group | PickOne | Portrait | Family
-        | Strengths | Account | Teams | Text | CheckedBy | CheckAgainOn | Own | Body | Picked
-        | Links | Look | Milestone | WaitsFor => false,
+        | ShownName | OrchestratorFace | OrchestratorModel | OrchestratorTuning | State
+        | Hidden | Position | Group | PickOne | Portrait | Family | Strengths | Account | Teams
+        | Text | CheckedBy | CheckAgainOn | Own | Body | Picked | Links | Look | Milestone
+        | WaitsFor => false,
     }
 }
 

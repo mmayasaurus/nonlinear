@@ -140,7 +140,7 @@ The first choice is in bold. Money and rights are in sight, on or off; the rest 
 |---|---|---|---|
 | May Nonlinear begin work by itself? | **No, I start it** / What an automation of mine says (9b, Task 19) / Whatever is ready and unclaimed | "It uses your plans while you aren't looking." | A project's settings, "Agents here", in sight. Tasks 11 and 14. The third is a yes without an end, with this table's numbers and the accounts that it names, and "Stop" ends it |
 | My yes in the chat counts | **No** / Yes | "Whoever can type in this window can then start agents." | The same place. Task 11 |
-| What agents may do without asking | **Ask me before anything** / Ask me for the risky things / Go ahead | "It can then remove files and send things out, and nobody is asked first." | Made in 12b, Task 15. A goal's yes can say something else for this goal |
+| What agents can do without asking | **Ask me before anything** / Ask me for the risky things / Go ahead | "It can then remove files and send things out, and nobody is asked first." | Made in 12b, Task 15. A goal's yes can say something else for this goal |
 | Workers may start helpers of their own | **Off** / On, with a number that can also be **No limit** | "Nobody sees beforehand how many there are, and each one uses your plan." | **Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** moved to one place under `Crew and accounts > Who does what`. Project settings and `Plan > Permissions` (`LeadMay`) only link there. Task 13 reads it |
 | Workers use your sign-in at GitHub | **No, Nonlinear does it for them** / Yes | "A worker can then merge, and write there in your name." | The same place, in sight. Task 13 |
 | Files that start programs by themselves | **Ask me before the merge** / Merge them too | "The next agent runs what is in them." | Team, GitHub, "Merging", in sight. Task 19 |
@@ -379,6 +379,8 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core, web: the orchestrator offers, the owner presses"`
 
 ### Task 5: Web: the Plan page with its chat
+
+For the orchestrator form, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 hands the numbers of a list to this chat ("Ask about these 14").*
 
@@ -656,6 +658,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 17.
 
+Show a second opinion with the same individual answer as in stage 9a, Task 14b, keeping its evidence or “Nothing found” and the single independent reader.
+
 **Interfaces — Produces:** `checks(issue_id, commit, crew_id, pass, text, comments_read_until, at)`: a verdict belongs to a commit; `pick_checker(piece) -> Checker` with `enum Checker { Crew(i64), SameFamily(i64), Owner, Nobody(String) }`; `Op::Opinion { text: String, shows: Shown }` with `enum Shown { FailingTest(String), Line { path, line }, Case(String), NothingFound }`; `Store::opinion(piece) -> Option<OpinionView>`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -672,6 +676,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core, server: somebody else checks each piece, and another family is asked when it fails"`
 
 ### Task 19: Merging
+
+After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it. “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given. Test two waiting requests, a second failure, a changed head and a refusal.
 
 **Files:** Create: `crates/server/src/goals/merges.rs`. Modify: stage 3's `gh` list, `ready.rs`. Test: `crates/server/tests/merges.rs`, with the stand-in `gh`
 
@@ -724,6 +730,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: let the owner's own models work, check and lead in a goal, if the owner turned it on"`
 
 ### Task 22: Web: the Plan page with goals
+
+After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it. “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given. Test two waiting requests, a second failure, a changed head and a refusal.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 8 adds "Answer this" for a marked passage of a goal's plan.*
 

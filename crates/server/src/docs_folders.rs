@@ -105,9 +105,9 @@ pub(crate) fn edit_file(
     ctx: &Ctx,
     id: i64,
     revision: i64,
-    edit: nonlinear_wire::DocsEdit,
+    edit: &nonlinear_wire::DocsEdit,
     desk: std::sync::Arc<dyn crate::desk::Desk>,
-) -> Result<Value, Refusal> {
+) -> Result<Result<Value, crate::code::save::Target>, Refusal> {
     if app.is_only_looked_at() || app.is_practice() {
         return Err(missing());
     }
@@ -123,7 +123,7 @@ pub(crate) fn edit_file(
         }
         Ok(())
     };
-    match &edit {
+    match edit {
         DocsEdit::Rename { path, to, .. } => {
             editable(path)?;
             editable(to)?;
@@ -134,13 +134,30 @@ pub(crate) fn edit_file(
         | DocsEdit::Trash { path, .. } => editable(path)?,
         DocsEdit::Restore { .. } | DocsEdit::RestoreOver { .. } => {}
     }
-    Ok(json!(app.store.write_docs_text(
+    let mut question = None;
+    let saved = app.store.write_docs_text_if(
         ctx,
         id,
         revision,
-        &edit,
-        move |item| { desk.to_the_trash(item).map_err(std::io::Error::other) }
-    )?))
+        edit,
+        |path, parent| {
+            if !crate::code::save::asks(&path.to_string_lossy()) {
+                return true;
+            }
+            let target = (path.to_owned(), parent);
+            match crate::code::save::approved(app, &target) {
+                Ok(true) => return true,
+                Ok(false) => question = Some(Ok(target)),
+                Err(why) => question = Some(Err(why)),
+            }
+            false
+        },
+        move |item| desk.to_the_trash(item).map_err(std::io::Error::other),
+    )?;
+    match saved {
+        Some(id) => Ok(Ok(json!(id))),
+        None => Ok(Err(question.ok_or_else(missing)??)),
+    }
 }
 
 pub(crate) fn for_window(app: &App, ctx: &Ctx, op: WindowOp) -> Result<Value, Refusal> {
@@ -274,6 +291,12 @@ pub(crate) fn edit_shared(
         return Err(missing());
     }
     if !app.store.has_answered(ctx)? {
+        // A grant for the owner's own saves never authorizes an agent's startup file.
+        if crate::code::save::asks(&format!("{}/{path}", folder.path)) {
+            return Err(Refusal::forbidden(
+                "This file can change what runs on this Mac. Ask the owner to edit it in Docs.",
+            ));
+        }
         let seen = for_agent(app, ctx, name, path.clone(), 0)?;
         if seen["file"]["stamp"].as_str() != Some(&from) {
             return Err(Refusal::invalid(
@@ -534,6 +557,7 @@ impl Look {
                     e.path.clone(),
                 )
             });
+            let total = self.window.then_some(all.len());
             let mut page = Vec::new();
             let mut next = None;
             // The cursor counts sorted candidates, including any skipped private files.
@@ -549,6 +573,7 @@ impl Look {
             }
             return Ok(DocsRead::Listing {
                 entries: page,
+                total,
                 next,
                 stamp,
             });

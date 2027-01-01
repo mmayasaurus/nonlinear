@@ -135,7 +135,7 @@ function toTabInput(tab: SideTab): SideTabInput {
     case 'changes':
       return { kind: 'changes', issue: tab.issue, pinned: tab.pinned }
     case 'diff':
-      return { kind: 'diff', issue: tab.issue, folder: tab.folder, path: tab.path, was: tab.was, lines: tab.lines }
+      return { kind: 'diff', issue: tab.issue, folder: tab.folder, path: tab.path, was: tab.was, lines: tab.lines, against: tab.against }
     case 'file':
       return { kind: 'file', issue: tab.issue, fileId: tab.fileId, name: tab.name, version: tab.version }
     case 'tasks':

@@ -37,6 +37,7 @@ import { Refused } from '../said/refused.tsx'
 import { typeName } from '../said/said.ts'
 import { cycleChoices } from '../issues/choices.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
+import { AreaAsk } from '../issues/area.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import type { Added, Landed } from './filing.ts'
@@ -62,6 +63,7 @@ export interface ListViewState {
 export interface NewIssueProps {
   beginWithTemplate?: boolean
   previewingTemplate?: boolean
+  onBlank?: () => void
   templates?: readonly import('../../wire/IssueTemplate.ts').IssueTemplate[] | undefined
   onTemplate?: ((one: import('../../wire/IssueTemplate.ts').IssueTemplate) => void) | undefined
   isOpen: boolean
@@ -147,7 +149,7 @@ export interface NewIssueProps {
   coming?: ReactNode
   /** The lines of the menu "More". Without them it isn't there. */
   own?: ReactNode
-  more?: ReactNode
+  more?: ReactNode | ((newArea: () => void) => ReactNode)
   /** Why nothing can be filed or attached now. Writing goes on. */
   off?: string | undefined
 }
@@ -243,7 +245,7 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, addTeamHref, otherDrafts, alike, onOpenIssue, filed,
+  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, onBlank, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, addTeamHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, own, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   // A draft can outlive its cycle. Let the owner choose where to file it.
@@ -251,7 +253,7 @@ function Writing({
   const cycles = team?.cycles ? cycleChoices(team) : []
   const expired = given.cycle && !cycles.some(({ id }) => id === given.cycle)
   const fileOff = off ?? (expired ? 'This cycle is no longer available. Choose another cycle or No cycle.' : undefined)
-  const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
+  const draft = { ...given, labels: pickedLabels(basics.labels, given.labels, [], given.team) }
   const needsTeam = basics.teams.length === 0 && addTeamHref !== undefined
   const [asksTeam, setAsksTeam] = useState(false)
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -592,10 +594,18 @@ function Writing({
         />}
         {!isList && templates && templates.length > 0 && onTemplate && (
           <Picker label="Use a template" none="Use a template" caret off={rests}
+            search="Find a template"
             isOpen={choosing} onOpenChange={setChoosing}
-            choices={templates.map(({ id, name, team }) => ({ id, name, right: team ?? 'All teams' }))}
+            choices={[
+              ...(previewingTemplate && onBlank ? [{ id: 0, name: 'Start blank' }] : []),
+              ...templates.map(({ id, name, team }) => ({ id, name, right: team ?? 'All teams' })),
+            ]}
             value={templates.find((one) => one.id === draft.template)?.id ?? null}
             onChange={(id) => {
+              if (id === 0 && previewingTemplate) {
+                onBlank?.()
+                return
+              }
               const one = templates.find((one) => one.id === id)
               if (one) onTemplate(one)
             }} />
@@ -1160,6 +1170,8 @@ interface PicksProps extends Pick<NewIssueProps, 'draft' | 'basics' | 'more'> {
 function Picks({ draft, set, basics, more, cycles }: PicksProps) {
   const { team, startsOn, dueOn } = draft
   const moreButton = useRef<HTMLButtonElement>(null)
+  const [addingArea, setAddingArea] = useState(false)
+  const newArea = useState('')
   const statuses = basics.teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   const milestones = basics.projects.find(({ id }) => id === draft.project)?.milestones ?? []
   // What the server takes by itself.
@@ -1171,6 +1183,7 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
         onChange={(id) => { set({ cycle: id || null }) }} />}
       <Picker
         label="Project"
+        search="Find a project"
         none="Project"
         icon="folder"
         choices={[{ id: NO_PROJECT, name: 'No project' }, ...projectChoices(basics.projects, team)]}
@@ -1219,7 +1232,7 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
         choices={labelChoices(basics.labels, team)}
         value={draft.labels}
         onChange={(labels) => {
-          set({ labels: pickedLabels(basics.labels, labels, draft.labels) })
+          set({ labels: pickedLabels(basics.labels, labels, draft.labels, team) })
         }}
       />
       <Picker
@@ -1269,9 +1282,11 @@ function Picks({ draft, set, basics, more, cycles }: PicksProps) {
       )}
       {more && (
         <Menu label="More about it" side="bottom start" button={<Button ref={moreButton} size="snug" icon="more" look="quiet">More</Button>}>
-          {more}
+          {typeof more === 'function' ? more(() => { setAddingArea(true) }) : more}
         </Menu>
       )}
+      {addingArea && <AreaAsk anchor={moreButton} returnTo={() => moreButton.current} kept={newArea}
+        onChoose={(area) => { set({ area }) }} onClose={() => { setAddingArea(false) }} />}
     </div>
   )
 }

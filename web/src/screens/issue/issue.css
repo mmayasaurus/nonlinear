@@ -462,7 +462,6 @@
   }
   .issue-line-field {
     width: 100%;
-    max-width: 530px;
     margin: -5px 0 3px -12px;
     font-weight: 600;
   }
@@ -480,6 +479,13 @@
 
     > .icon-button {
       color: var(--mut);
+    }
+  }
+  .issue-web-link {
+    flex-wrap: wrap;
+
+    > .issue-saving {
+      flex-basis: 100%;
     }
   }
   /* As with the text: found by the keys and the pointer, and quiet otherwise. */

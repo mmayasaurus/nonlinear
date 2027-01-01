@@ -21,7 +21,7 @@ import { counted } from '../said/said.ts'
 import { No } from './no.tsx'
 import { OwnTime, readOwnTime, type OwnTimeValue } from './own-time.tsx'
 import { useRestsForNewWords } from './rests.ts'
-import { goesBack, movedOn, whatStays, type Value } from './taken-back.ts'
+import { editsByEvent, goesBack, movedOn, stillChosen, whatStays, type Value } from './taken-back.ts'
 import { sinceChoices, sinceSaid } from './times.ts'
 import './there.css'
 
@@ -58,18 +58,12 @@ export function TakeBack({ crew, since, onSince, all, trouble, onAgain, onOlder,
   const [last, setLast] = useState(all)
   if (last !== all) {
     setLast(all)
-    setAlso(new Set(all?.moved_on.map(({ event }) => event).filter((event) => also.has(event))))
+    setAlso(stillChosen(also, last?.moved_on ?? [], all?.moved_on ?? []))
   }
   const inside = useRef<HTMLDivElement>(null)
   const { name } = crew
   const back = all?.back ?? []
-  // Undo takes a whole call back. Its fields and shapes share one choice.
-  const choices = new Map<number, UndoAll['moved_on']>()
-  for (const one of all?.moved_on ?? []) {
-    const group = choices.get(one.event)
-    if (group) group.push(one)
-    else choices.set(one.event, [one])
-  }
+  const choices = editsByEvent(all?.moved_on ?? [])
   const events = [...back.map(({ event }) => event), ...[...choices.keys()].filter((event) => also.has(event))]
   // The yes is about what is shown. Agents go on working, and the list changes with that.
   const { begins, isStill } = useRestsForNewWords(JSON.stringify([since, all, events]))

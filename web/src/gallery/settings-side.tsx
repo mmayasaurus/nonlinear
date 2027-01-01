@@ -6,6 +6,7 @@ import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups } from '../screens/backups/backups.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
+import { SampleCrewContext } from './crew-context.tsx'
 import { CrewPage } from '../screens/crew/crew-page.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
 import { crewSearch } from '../screens/crew/settings-search.ts'
@@ -22,6 +23,7 @@ import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
 import { accounts, hookPlaces, members, retired, saidOf } from './crew-samples.ts'
 import { FoldersInSettings } from './screens-waiting.tsx'
+import { ToolsInSettings } from './tools.tsx'
 import '../screens/shell/shell.css'
 
 // Visual gallery for `SettingsSide` (stage 1 `today` and future split `prefs` / `crew` layouts,
@@ -46,6 +48,7 @@ const todayGroups: readonly SettingsGroup[] = [
       { id: 'accounts', name: 'AI accounts', href: '/crew/accounts', ...crewSearch.accounts },
       { id: 'hooks', name: 'Hooks', href: '/crew/hooks', ...crewSearch.hooks },
       { id: 'folders', name: 'Agent names in folders', href: '/crew/folders', behind: { name: 'Crew', href: '/crew' }, ...crewSearch.folders },
+      { id: 'tools', name: 'Tools and skills', href: '/crew/tools', ...crewSearch.tools },
     ],
   },
 ]
@@ -119,7 +122,7 @@ const splitCrewGroups: readonly SettingsGroup[] = [
   {
     title: 'Tools',
     pages: [
-      { id: 'tools', name: 'Tools and skills', href: '/crew/tools' },
+      { id: 'tools', name: 'Tools and skills', href: '/crew/tools', ...crewSearch.tools },
       { id: 'worktrees', name: 'Worktrees', href: '/crew/worktrees' },
     ],
   },
@@ -282,6 +285,7 @@ export function SettingsSideGallery() {
       const chosen = members.find((one) => String(one.crew.id) === agent)
       return (
         <CrewPage
+          contextSettings={<SampleCrewContext />}
           members={members}
           retired={retired}
           accounts={accounts}
@@ -329,6 +333,7 @@ export function SettingsSideGallery() {
         />
       )
     }
+    if (where === '/crew/tools') return <ToolsInSettings more={Number(asked.get('more') ?? 0)} />
     const found = groups.flatMap((group) => group.pages).find((page) => page.href === where)
     const heading = found?.name ?? 'Settings'
     return (

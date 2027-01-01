@@ -122,7 +122,10 @@ impl Mac {
             return Err("The app changed. Choose it again.".into());
         }
         if let Some((relative, file)) = item {
-            let same = folder.file(relative).and_then(|f| f.metadata()).ok();
+            let same = folder
+                .file_for_app(relative)
+                .and_then(|f| f.metadata())
+                .ok();
             use std::os::unix::fs::MetadataExt;
             if !same
                 .zip(file.metadata().ok())
@@ -222,6 +225,32 @@ exit 1
 }
 
 impl Desk for Mac {
+    // Stage 12b stays out of the everyday app until the real-program trial,
+    // independent review and file recovery checks.
+    fn has_work_pane(&self) -> bool {
+        #[cfg(feature = "trial")]
+        return crate::trial::tries_chat() && !self.everyday;
+        #[cfg(not(feature = "trial"))]
+        false
+    }
+
+    fn show_pane(
+        &self,
+        pane: &nonlinear_server::WorkPane,
+    ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
+        if !self.has_work_pane() {
+            return Err("Project access is off. Open this chat in the trial app.");
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let pane = pane.clone();
+        crate::mac::later(move || {
+            let _ = send.send(crate::mac::work_pane(&pane));
+        });
+        receive
+            .recv()
+            .map_err(|_| "The question couldn’t open. Try again.")?
+    }
+
     fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped> {
         let (send, receive) = std::sync::mpsc::channel();
         let words = for_what.clone();

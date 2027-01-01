@@ -9,7 +9,7 @@ import type { DocsPlace } from '../../wire/DocsPlace.ts'
 import { plainName } from '../files/kinds.ts'
 import { folderHref } from '../find/leads.ts'
 import { Refused } from '../said/refused.tsx'
-import { useGo } from '../shell/router.tsx'
+import { useGo, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { folderOf } from './words.ts'
 
@@ -26,7 +26,15 @@ const last = (path: string) => path.split('/').at(-1) ?? ''
 
 export function FileActions(props: Props) {
   // Compare with what was shown when the question opened, even after a refresh.
-  const [asked, ask] = useState<{ action: Action; base: string }>()
+  const [draft, setDraft] = useWords('draft')
+  const [asked, ask] = useState<{ action: Action; base: string } | undefined>(() => {
+    const action = props.file === undefined ? 'create' : 'rename'
+    return draft === action ? { action, base: props.file ?? '' } : undefined
+  })
+  const close = () => {
+    if (draft) setDraft('')
+    ask(undefined)
+  }
   const open = (action: Action) => { ask({ action, base: props.file ?? '' }) }
   return <>
     {props.file === undefined ? (
@@ -37,7 +45,7 @@ export function FileActions(props: Props) {
         <MenuItem icon="trash" off={props.off} onAction={() => { open('trash') }}>Move to Trash…</MenuItem>
       </Menu>
     )}
-    {asked && <Ask {...props} {...asked} close={() => { ask(undefined) }} />}
+    {asked && <Ask {...props} {...asked} close={close} />}
   </>
 }
 

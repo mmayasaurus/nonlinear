@@ -415,6 +415,7 @@ fn can_undo_ending(conn: &Connection, step: i64, issue: i64) -> Result<bool, Cor
     Ok(conn
         .query_row(
             "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo', 'undo_since')
+                    OR (op='take_offer' AND kind='issue.status')
                     OR EXISTS (SELECT 1 FROM events WHERE issue_id=?2 AND step=?1
                                AND op='automation_run' AND kind IN ('issue.status','issue.team'))
              FROM events WHERE id = ?1",
@@ -944,6 +945,7 @@ impl Store {
                     outside |= crate::imported::from_outside(conn, "project", project)?;
                 }
                 notices.push(WorthNotice {
+                    ask: line.ask,
                     line: line.id,
                     at: line.at,
                     kind: line.kind,

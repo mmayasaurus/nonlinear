@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { Autocomplete } from 'react-aria-components/Autocomplete'
 import { Header } from 'react-aria-components/Header'
 import { ListBox, ListBoxItem, ListBoxSection } from 'react-aria-components/ListBox'
@@ -6,6 +6,9 @@ import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { ProjectMark } from '../../icons/marks.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { useBasics } from '../../store/hooks.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -24,17 +27,19 @@ import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import { keyPickerSection, type KeyModelPrices } from '../keys/chat-keys.ts'
+import { modelPage, PriceHeading, PriceNote, useModelMenu } from '../keys/model-price.tsx'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
 import { byMoney, Money } from './tune.tsx'
 import { Where } from './where.tsx'
 import { changed } from './wish.ts'
-import { inPicker, inSmallWindow, LITTLE, modelOf, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
+import { inPicker, inSmallWindow, JUST_TALKS, LITTLE, modelOf, noWork, placeIcon, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, WITHOUT_TOOLS, WORK_NOTICE, type ChatAccount, type ModelGroup, type NoTalk, type OffAccount } from './words.ts'
 import './pick.css'
 import './settings.css'
 
 interface PickProps {
   isLoading?: boolean | undefined
+  modelProblem?: string | undefined
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
   companyKeys?: CompanyKeys | undefined
@@ -55,37 +60,63 @@ interface PickProps {
 }
 
 interface NewChatProps extends PickProps {
-  /** `change`: only what was set here, or `null` for nothing. `isTab`: by Shift and Enter. */
-  onStart: (model: ModelView, change: Tuning | null, isTab: boolean) => void
+  /** `change`: only what was set here, or `null` for nothing. */
+  onStart: (model: ModelView, change: Tuning | null, isTab: boolean, project?: number) => void
   /** Chats can stand beside each other here, so it says how one becomes a tab. */
   hasTabs?: boolean
+}
+
+export function WorkProject({ value, onChange }: { value: number | null; onChange: (project: number | null) => void }) {
+  const { projects } = useBasics()
+  useLayoutEffect(() => {
+    if (value !== null && !projects.some(({ id }) => id === value)) onChange(null)
+  }, [projects, value, onChange])
+  return (
+    <Picker
+      label="Project"
+      showLabel
+      look="field"
+      none="Choose a project"
+      choices={projects.map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))}
+      value={value}
+      onChange={onChange}
+    />
+  )
 }
 
 /** A new chat: which model, and what for. */
 export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
   /** Only what is changed here, for each model by its number. All else is as usual. */
   const [set, setSet] = useState<Readonly<Record<number, Tuning>>>({})
+  const [work, setWork] = useState<number | null>(null)
+  const [project, setProject] = useState<number | null>(null)
+  const works = (model: ModelView | undefined) => model?.can_work === true && model.id === work
   const changeOf = (model: ModelView) => set[model.id] ?? null
   return (
     <Pick
       {...pick}
       label="New chat"
-      verb={({ name }) => `Start ${name}`}
+      hideNote={works}
+      verb={(model) => works(model) ? 'Choose folder…' : `Start ${model.name}`}
+      whyNot={(model) => works(model) && project === null ? 'Choose a project first' : undefined}
       onPick={(model, isTab) => {
-        onStart(model, changeOf(model), isTab && hasTabs)
+        onStart(model, changeOf(model), isTab, works(model) ? project ?? undefined : undefined)
       }}
-      keys={hasTabs}
-      above={
-        <Choices
-          label="What for?"
-          value="talk"
-          onChange={() => undefined}
-          choices={[
-            { id: 'talk', name: 'Just talk', note: 'It answers. It can’t open files or run anything.' },
-            { id: 'work', name: 'Work in a project', note: 'Comes later', isDisabled: true },
-          ]}
-        />
-      }
+      keys={(model) => hasTabs && !works(model)}
+      above={(model) => (
+        <>
+          <Choices
+            label="What for?"
+            value={works(model) ? 'work' : 'talk'}
+            onChange={(id) => { setWork(id === 'work' && model ? model.id : null) }}
+            choices={[
+              { id: 'talk', name: 'Just talk', note: model && 'account' in model.place ? WITHOUT_TOOLS : JUST_TALKS },
+              { id: 'work', name: 'Work in a project', note: model?.can_work ? WORK_NOTICE : noWork(pick.models), isDisabled: !model?.can_work },
+            ]}
+          />
+          {works(model) && <WorkProject value={project} onChange={setProject} />}
+        </>
+      )}
       settings={(model, about) => {
         const { free, money } = byMoney(model, about)
         const { small } = inSmallWindow(free)
@@ -95,7 +126,7 @@ export function NewChat({ onStart, hasTabs = false, ...pick }: NewChatProps) {
         const paid = money.filter((one) => valueOf(plainSetting(one), model.usual) === true)
         return (
           <>
-          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="It can be turned on in the chat. The Mac asks there" />}
+          {paid.length > 0 && <Money settings={paid} isSure={saysMoney(model, about)} tuning={tuning} onMoney={change} noYes="You can’t turn this back on while starting a chat." />}
           {small.length > 0 && <Popup
             label={`How ${model.name} is set`}
             side="top end"
@@ -189,12 +220,13 @@ interface AnyPickProps extends PickProps {
   whyNot?: (model: ModelView) => string | undefined
   /** What its line says instead of the server's own note. */
   noteOf?: (model: ModelView) => string | undefined
-  keys?: boolean
-  above: ReactNode
+  hideNote?: (model: ModelView) => boolean
+  keys?: (model: ModelView | undefined) => boolean
+  above: ReactNode | ((model: ModelView | undefined) => ReactNode)
   settings?: (model: ModelView, more: MoreOfModel | undefined) => ReactNode
 }
 
-const whyWords: Record<NoTalk, { state: string; does?: string }> = {
+export const whyWords: Record<NoTalk, { state: string; does?: string }> = {
   sign_in: { state: 'Not signed in', does: 'Sign in…' },
   paid_key: { state: 'Uses a paid key. Sign in with your plan to use this account.', does: 'Sign in…' },
   own_key: { state: 'This plan key only works in the program. Add an API key for chats.' },
@@ -216,10 +248,10 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, hideNote, keys, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
-  const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading)
+  const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading || !!modelProblem)
   const keySection = keyPickerSection(models, companyKeys, keyPrices, typed)
   const hasKeyItems = keySection.models.length > 0 || keySection.browse.length > 0
   const available = onAddKey ? companyKeys?.companies.filter((company) =>
@@ -249,10 +281,12 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
   const marked = went !== null && lines.includes(went) ? went : first
   const model = models.find((one) => keyOf(one) === marked)
   const keyModelInfo = keySection.models.find(({ model: one }) => keyOf(one) === marked)
+  const menu = useModelMenu()
   const browseItem = keySection.browse.find(({ id }) => id === marked)
   const offAccount = offs.find(({ id }) => id === marked)
   const offKey = keySection.off.find(({ id }) => id === marked)
   const add = available.find(({ id }) => `add ${id}` === marked)
+  const canTab = keys?.(model) ?? false
   const offNow = off ?? (model && whyNot?.(model))
   const virtual = useVirtualLines(typed, lines, true)
 
@@ -262,7 +296,7 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
   }
   const act = (isTab: boolean) => {
     if (offNow !== undefined || isPending) return
-    if (model) onPick(model, isTab)
+    if (model) onPick(model, isTab && canTab)
     else if (browseItem) onBrowseKeyModels?.(browseItem.row)
     else if (offAccount) signIn(offAccount)
     else if (offKey) onManageKeys?.()
@@ -290,7 +324,8 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
         act(shiftKey)
       }}
     >
-      <div className="pick-two">
+      {menu.menu}
+      <div className="pick-two" {...menu.events}>
       <Autocomplete
         inputValue={typed}
         onInputChange={(now) => {
@@ -316,9 +351,10 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
           <Keys press={['Esc']} />
         </SearchField>
           <div className="pick-left">
+            {keySection.models.length > 0 && <PriceHeading />}
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
-                {isLoading ? 'Looking for your models…' : models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
+                {modelProblem ? <Words>{modelProblem}</Words> : isLoading ? 'Looking for your models…' : models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
                   ? 'There is no model yet. Sign in to an AI account or add an API key under AI accounts.'
                   : <>No model is found for “<Words>{typed}</Words>”.</>}
               </p>
@@ -353,13 +389,14 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
                   <ListBoxSection key="api-keys" id="api-keys">
                     <Header className="chat-pick-group">
                       <strong>API keys</strong>
-                      <span data-little="true">Costs real money</span>
+                      <span data-little="true">May cost money</span>
                     </Header>
-                    {keySection.models.map(({ model: one, keyName, priceText }) => (
+                    {keySection.models.map(({ model: one, keyName, price, listed, keyRow }) => (
                       <Line
                         key={one.id}
                         model={one}
-                        notes={[one.id === before?.id && lastIs, keyName, noteOf ? noteOf(one) : priceText]}
+                        page={modelPage(keyRow?.settings.company, listed ? one.name : undefined)}
+                        notes={[one.id === before?.id && lastIs, keyName, noteOf?.(one), price.exact ?? price.main]}
                         runs={undefined}
                       />
                     ))}
@@ -438,25 +475,33 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
               </ListBox>
               </Reached>
             )}
+            {keyModelInfo && (
+              <PriceNote
+                words={keyModelInfo.price.main}
+                asOf={keyModelInfo.listed ? keyModelInfo.keyRow?.models_at : undefined}
+                company={keyModelInfo.keyRow?.settings.company}
+                listed={keyModelInfo.listed ? keyModelInfo.model.name : undefined}
+              />
+            )}
           </div>
       </Autocomplete>
           {/* Outside of the search, or its lists would take themselves for the one below the line. */}
           <div className="pick-right">
-            {above}
+            {typeof above === 'function' ? above(model) : above}
             {model ? (
               <>
                 <div className="pick-where">
                   <Icon {...placeIcon(model.place, more[model.id]?.runs)} size={16} />
                   <div>
-                    <Where place={model.place} runs={more[model.id]?.runs} />
+                    {!keyModelInfo && ('account' in model.place ? 'Included in your plan' : <Where place={model.place} runs={more[model.id]?.runs} />)}
                     {keyModelInfo && (
                       <p>
                         <Words>{keyModelInfo.keyName}</Words>
                         {keyModelInfo.companyName !== '' && <> · <Words>{keyModelInfo.companyName}</Words></>}
-                        {' · '}<Words>{keyModelInfo.priceText}</Words>
+                        {!keyModelInfo.price.isFree && <span className="costs-money"> · Costs real money.</span>}
                       </p>
                     )}
-                    {!keyModelInfo && model.note !== null && <p><Words>{model.note}</Words></p>}
+                    {!keyModelInfo && !hideNote?.(model) && model.note !== null && <p><Words>{model.note}</Words></p>}
                   </div>
                 </div>
                 <span className="pick-room" />
@@ -488,9 +533,12 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
             >
               <Words>{model ? verb(model) : browseItem ? 'Choose a model…' : add ? 'Add a key…' : 'Choose a model'}</Words>
             </Button>
-            {keys && (
+            {canTab && model && (
               <p className="pick-keys">
-                <Keys press={['⏎']} /> beside the others, <Keys press={['⇧', '⏎']} /> as a tab
+                <Keys press={['⏎']} /> side by side
+                <Button look="text" size="small" label="Start chat in a tab" off={offNow} isPending={isPending} onPress={() => { act(true) }}>
+                  <Keys press={['⇧', '⏎']} silent /> in a tab
+                </Button>
               </p>
             )}
           </div>
@@ -499,10 +547,10 @@ function Inside({ onAddKey, models, accounts, isLoading, companyKeys, keyPrices,
   )
 }
 
-function Line({ model, notes, runs }: { model: ModelView; notes: readonly (string | false | undefined)[]; runs: RunsAt | undefined }) {
+function Line({ model, notes, runs, page }: { model: ModelView; page?: string | undefined; notes: readonly (string | false | undefined)[]; runs: RunsAt | undefined }) {
   const note = notes.filter(Boolean).join(' · ')
   return (
-    <ListBoxItem id={keyOf(model)} className="chat-pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
+    <ListBoxItem id={keyOf(model)} data-model-page={page} className="chat-pick-line" textValue={`${model.name}${note === '' ? '' : `, ${note}`}`}>
       <Icon {...placeIcon(model.place, runs)} size={17} />
       <span className="pick-name"><Words>{model.name}</Words></span>
       {note !== '' && <span className="pick-note"><Words>{note}</Words></span>}

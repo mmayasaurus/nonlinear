@@ -110,7 +110,7 @@ function Page({ id, n, html, look, isDark: dark, turn, getScreen, onShown }: { i
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onNotes, off, readOnly }: {
+export function ScreenLabels({ places, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, onSelect, onVersions, onOpinions, onBack, onDark, onPick, onClear, onNotes, off, readOnly }: {
   places: readonly Place[]
   notes: readonly CanvasNote[]
   onScreen: (area: Area) => Area
@@ -129,6 +129,7 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
   onBack: (thing: CanvasThing, version: number) => void
   onDark: (id: string, isDark: boolean) => void
   onPick: (thing: CanvasThing) => void
+  onClear: () => void
   onNotes: () => void
   off: string | undefined
   readOnly: string | undefined
@@ -165,11 +166,13 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
             <Menu label={`More about ${name}`} width={250} button={<IconButton icon="more" label={`More about ${name}`} size={28} />}>
               <MenuItem icon="mock" off={readOnly ?? off} onAction={() => { onVersions(thing) }}>Ask for versions…</MenuItem>
               <MenuItem icon="crew" off={readOnly ?? off} onAction={() => { onOpinions(thing) }}>Ask for opinions…</MenuItem>
-              {!isPicked && <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>Pick this design…</MenuItem>}
+              {isPicked
+                ? <MenuItem icon="undo" off={readOnly ?? off} onAction={onClear}>Clear design choice</MenuItem>
+                : <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>Pick this design…</MenuItem>}
               <MenuRule />
               {!hasRoom && <MenuItem icon={dark ? 'sun' : 'moon'} off={readOnly} onAction={onOther}>{other}</MenuItem>}
-              <SubMenu label="Restore version" icon="undo" off={readOnly ?? off ?? (older.length === 0 ? 'This is the only version' : undefined)}>
-                {older.slice(0, 20).map(({ version, by: maker }) => <MenuItem key={version} right={<span className="canvas-size"><Words>{maker === 'owner' ? 'You' : maker}</Words></span>} onAction={() => { onBack(thing, version) }}>{`Version ${String(version)}`}</MenuItem>)}
+              <SubMenu label="Restore version" icon="undo" search={older.length > 20 ? 'Find a version' : undefined} nothing="No matching versions." off={readOnly ?? off ?? (older.length === 0 ? 'This is the only version' : undefined)}>
+                {older.map(({ version, by: maker }) => <MenuItem key={version} id={version} right={<span className="canvas-size"><Words>{maker === 'owner' ? 'You' : maker}</Words></span>} onAction={() => { onBack(thing, version) }}>{`Version ${String(version)}`}</MenuItem>)}
               </SubMenu>
             </Menu>
           )}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Lost } from '../../store/carrier.ts'
+import { Lost, Refused } from '../../store/carrier.ts'
 import { useNotNow, useStore } from '../../store/hooks.tsx'
 import type { VersionView } from '../../wire/VersionView.ts'
 import type { FileContent } from '../usage-and-files.ts'
@@ -7,6 +7,10 @@ import { fileKind, MOST_TO_PLAY, MOST_TO_READ, textParts } from './kinds.ts'
 
 // What is in a file, as much of it as the page shows. It is fetched with the window's key and
 // shown from memory. So no address of it ever opens by itself, and nothing in it runs.
+
+export function isDamaged(why: unknown): why is Refused {
+  return why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'damaged' in why.detail && why.detail.damaged === true
+}
 
 /** What is fetched of a file. `nothing`: it can't be shown here, or is too big to play. */
 export function howMuch(name: string, size: number): 'all' | 'beginning' | 'nothing' {
@@ -56,7 +60,7 @@ export function useContent(name: string, { sha, size }: Pick<VersionView, 'sha' 
       if (!until.signal.aborted) setContent(now)
     }
     fetched().catch((why: unknown) => {
-      if (!until.signal.aborted) setContent({ state: 'refused', why: why instanceof Error ? why.message : String(why), ...(why instanceof Lost && { isLost: true }) })
+      if (!until.signal.aborted) setContent({ state: 'refused', why: why instanceof Error ? why.message : String(why), ...(why instanceof Lost && { isLost: true }), ...(isDamaged(why) && { damaged: true }) })
     })
     return () => { until.abort() }
   }, [store, sha, size, much, tries])

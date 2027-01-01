@@ -59,10 +59,10 @@ def strip_(p, lead, text, *acts, c="--soft"):
     """One quiet line above the text: what just happened, and what can be done."""
     b = "".join(f'<button style="border: 0; padding: 0; background: none; font-size: inherit; font-weight: 600; white-space: nowrap; {"color: var(--acc)" if i == 0 else MUT}">{t}</button>' for i, t in enumerate(acts))
     return f'<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 16px; padding: 8px 13px 9px; border-radius: 9px; background: var({c}); --ko: var({c}); font-size: 14px; line-height: 1.45">{lead}<span style="flex: 1 1 200px; min-width: 0">{text}</span><span style="display: flex; gap: 16px">{b}</span></div>'
-def article(p, parts, top_="", small=False, who=True):
+def article(p, parts, top_="", small=False, who=True, edit=""):
     """The page itself. `parts`: what stands below its name."""
     there = f'<span style="display: inline-flex; align-items: center; gap: 9px">{faces(p, ["Fred", *HERE, "Shetland"], 24)}<button aria-haspopup="menu" style="border: 0; padding: 0; background: none; font-size: inherit; font-weight: 600; color: var(--acc)">Follow…</button></span>' if who else ""
-    head = f'<div style="margin: 9px 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 18px; font-size: 14px"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av("Fred", 22)}Your page</span><span style="flex: 1"></span>{there}</div>'
+    head = f'<div style="margin: 9px 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 18px; font-size: 14px"><span style="display: inline-flex; align-items: center; gap: 7px">{p.av("Fred", 22)}Your page</span>{edit or page_edit()}<span style="flex: 1"></span>{there}</div>'
     return f'<article style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; padding: {"18px 28px 0" if small else "24px 48px 0"}; overflow: hidden"><div style="max-width: 690px; margin: 0 auto; font-size: 16px; line-height: 1.6"><h2 style="margin: 0; font-size: {27 if small else 32}px; line-height: 1.15; font-weight: 700">{TITLE}</h2>{head}{top_}{"".join(parts)}</div></article>'
 P_ = lambda t, extra="": f'<p style="margin: 0 0 14px; {extra}">{t}</p>'
 H3_ = lambda t: f'<h3 style="margin: 20px 0 6px; font-size: 20px; line-height: 1.3; font-weight: 700">{t}</h3>'
@@ -92,14 +92,14 @@ def docs(title, p, art, side="", small=False, mode="Light"):
 def PageTogether(small=False, mode="Light"):
     p = Page()
     top_, parts = live(p)
-    return docs("A page with several people in it", p, article(p, parts, top_, small), beside(p, NOW, VERSIONS), small, mode)
+    return docs("A page with several people in it", p, article(p, parts, top_, small, edit=page_edit("Shetland", 40, "1 min ago")), beside(p, NOW, VERSIONS), small, mode)
 def PhonePage(dark=False):
     """The same page on the phone: who is there, where they write, and what the agent changed."""
     p = Page()
     top_, parts = live(p)
     there = f'<span style="display: flex; align-items: center; gap: 4px; padding-right: 8px">{faces(p, [*HERE, "Shetland"], 28)}</span>'
-    body = f'<h1 style="margin: 4px 0 12px; font-size: 27px; line-height: 1.15; font-weight: 700">{TITLE}</h1>{top_.replace("font-size: 14px", "font-size: 15px")}<div style="font-size: 17px; line-height: 1.6">{"".join(parts)}</div>'
-    return phone.screen("A page with several people in it", p, phone.back(p, "Docs", there, "PhoneList") + phone.goes_on(body), dark)
+    body = f'<h1 style="margin: 4px 0 12px; font-size: 27px; line-height: 1.15; font-weight: 700">{TITLE}</h1><div style="font-size: 14px; margin-bottom: 10px">{page_edit("Shetland", 46, "1 min ago")}</div>{top_.replace("font-size: 14px", "font-size: 15px")}<div style="font-size: 17px; line-height: 1.6">{"".join(parts)}</div>'
+    return phone.screen("A page with several people in it", p, phone.back(p, "Issues", there, "PhoneListNow") + phone.goes_on(body), dark)
 
 # ------------------------------------------------ The line is gone, and back again
 def PageAlone(back=False):
@@ -113,14 +113,14 @@ def PageAlone(back=False):
                  H3_("When a claim ends"), P_(f"{chosen('Fred', mine + '.')}{CARET}")]
         rows = [("Fred", "Connected again"), ("Nora", "Writing near the top"), ("Tomas", "Reading")]
         versions = [("You and Nora, joined", "Now"), ("You, while you weren’t connected", "2:51 PM"), ("Nora and Shetland", "Today, 2:40 PM")]
-        return docs("Connected again, and joined", p, article(p, parts, top_), beside(p, rows, versions))
+        return docs("Connected again, and joined", p, article(p, parts, top_, edit=page_edit("you", 52, "just now")), beside(p, rows, versions))
     top_ = strip_(p, p.ic("away", 20, MUT), "<strong>You aren’t connected right now.</strong> What you write is kept, and is joined with the others’ when you are back.", "Try again", c="--well")
     parts = [P_("A claim means one agent is on an issue and nobody else should touch it. The first agent to ask gets it. Anyone after that is told who has it."),
              callout(p).replace("margin: 0 0 6px", "margin: 0 0 22px"), P_("If two agents want the same thing, they settle it in the room. Distaff decides if they can’t.", "margin-bottom: 4px"),
              H3_("When a claim ends"), P_(f"{mine}{CARET}")]
     rows = [("Fred", "Not connected. 2 changes are kept"), ("Nora", "Was here 2 minutes ago"), ("Tomas", "Was here 2 minutes ago")]
     versions = [("You, not sent yet", "Now"), ("You, Nora and Tomas", "Today, 2:49 PM"), ("Nora and Shetland", "Today, 2:40 PM")]
-    art = article(p, parts, top_, who=False).replace("Your page</span><span style=\"flex: 1\"></span>", f'Your page</span><span style="flex: 1"></span><span style="{MUT}">Nobody else can be seen right now</span>')
+    art = article(p, parts, top_, who=False, edit=page_edit("you", 51, "just now")).replace('<span style="flex: 1"></span>', f'<span style="flex: 1"></span><span style="{MUT}">Nobody else can be seen right now</span>')
     return docs("The line is gone", p, art, beside(p, rows, versions).replace(">Here now<", ">Here a moment ago<"))
 
 # ------------------------------------------------ Since you were last here
@@ -173,13 +173,13 @@ def CanvasTogether():
 # One table for every drawing. way: the easy choice. projects: whole projects, with all that is in them. Then single things that were picked.
 WAYS = ["Only what I pick", "Whole projects", "My whole board"]
 IN = {"Claims and status": dict(pages=9, canvases=1), "Phone app": dict(pages=5, canvases=2)}  # what a whole project holds
-RIGHT = {"look": ("Can look", "see"), "comment": ("Can comment", "see and comment on"), "change": ("Can change", "see and change")}
+RIGHT = {"look": ("Can read", "see"), "comment": ("Can suggest", "read and suggest changes to"), "change": ("Can write", "see and change")}
 GETS = {"Nora": dict(way=1, projects=["Claims and status", "Phone app"], right="change", seen="Here now", after=True),
         "Tomas": dict(way=1, projects=["Claims and status"], right="comment", seen="Here now"),
         "Ines": dict(way=0, pages=2, canvases=1, right="change", seen="Yesterday"),
         "Ravi": dict(way=0, pages=1, right="look", seen="December 22"),
         "Emeka": dict(way=1, projects=["Claims and status"], right="look", seen="Today, 9:14 AM"),
-        "Yuki": dict(way=0, talks=1, right="comment", seen="Monday", room=True),
+        "Yuki": dict(way=0, talks=1, right="look", seen="Monday", room=True),
         "Luca": dict(way=0, files=4, right="look", seen="December 19"),
         "Hana": dict(way=0, pages=1, right="look", seen="", invited="December 26")}
 assert list(GETS) == PEOPLE[1:]
@@ -224,8 +224,8 @@ def People(mode="Light"):
 
 # what the table by kind holds for Nora: kind, how much, with which right
 MUCH = ["Nothing", "What I pick", "All in these projects", "Everything, also what is new"]
-KINDS = [("Projects and issues", MUCH[2], "Can change"), ("Pages and documents", MUCH[2], "Can change"), ("Files", MUCH[2], "Can change"), ("Canvases", MUCH[2], "Can change"),
-         ("Conversations", MUCH[1], "Can look"), ("Rooms", "The rooms of these projects", "Can write"), ("When I’m here", "Shown", "")]
+KINDS = [("Projects and issues", MUCH[2], "Can write"), ("Pages and documents", MUCH[2], "Can write"), ("Files", MUCH[2], "Can write"), ("Canvases", MUCH[2], "Can write"),
+         ("Conversations", MUCH[1], "Can read"), ("Rooms", "The rooms of these projects", "Can write"), ("When I’m here", "Shown", "")]
 assert KINDS[4][1] == MUCH[1], "Conversations are what the owner picks, in every easy choice."
 def Person(more=False):
     """What the owner shares with one person: one choice of three, what it means right now, and the table by kind behind its own line."""
@@ -291,10 +291,10 @@ def ProjectPeople():
     return page("Who has what in a project", p, sidebar(p, "board") + main(head + body))
 
 # ------------------------------------------------ People in a room
-# In a room everybody can talk to every agent there, whoever's agent it is: they ask it something and get its answer,
+# Everybody who can speak in a room can talk to every agent there, whoever's agent it is: they ask it something and get its answer,
 # and they can answer a question that it asked in the room. Giving it work is a step of its own, and off at first.
 THEIRS = ("Tweed", "Violet skein", "Nora")  # an agent that somebody else brings: its name, its face, whose it is
-TALK = ["Everybody in this room", "Only me"]  # who can talk to an agent of the owner's in a room. The first is how it is at first
+TALK = ["Anyone who can speak here", "Only me"]  # who can talk to an agent of the owner's in a room. The first is how it is at first
 WORK = "Also give it work"
 OUTSIDE = ["Nothing", "Answer questions", "Also work"]  # what a person may ask the owner's agents outside of rooms
 ELSEWHERE = "It could tell what it knows from elsewhere."  # at an agent that runs in another app
@@ -314,11 +314,11 @@ def inroom(p):
     def one(n, sub):
         return f'<li style="display: flex; align-items: center; gap: 10px">{face(p, n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.3"><span style="{B}">{"You" if n == "Fred" else n}</span><br><span style="{SMALL}; {MUT}">{sub}</span></span></li>'
     def mine(n, does, c, elsewhere):
-        change = f'<a href="RoomRights.dc.html" aria-label="Who can talk to {n} here: everybody in this room. Change" style="{SMALL}; font-weight: 600; color: var(--acc)">Change</a>' if n == "Jacob" else f'<button aria-haspopup="dialog" aria-label="Who can talk to {n} here: everybody in this room. Change" style="border: 0; padding: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">Change</button>'
+        change = f'<a href="RoomRights.dc.html" aria-label="Who can talk to {n} here: anyone who can speak here. Change" style="{SMALL}; font-weight: 600; color: var(--acc)">Change</a>' if n == "Jacob" else f'<button aria-haspopup="dialog" aria-label="Who can talk to {n} here: anyone who can speak here. Change" style="border: 0; padding: 0; background: none; {SMALL}; font-weight: 600; color: var(--acc)">Change</button>'
         more = f'<span style="display: block; {SMALL}; {MUT}">{ELSEWHERE}</span>' if elsewhere else ""
-        return f'<li style="display: flex; gap: 10px">{p.av(n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{n}</span> <span style="{SMALL}; {MUT}">{AV[n][0]}</span><span style="display: block; {SMALL}"><span style="{MUT}">Yours.</span> <span style="color: var({c}); {"" if c == "--mut" else B}">{does}</span></span><span style="display: flex; align-items: baseline; gap: 8px; {SMALL}"><span style="flex: 1; min-width: 0">Everybody can talk to it</span>{change}</span>{more}</span></li>'
+        return f'<li style="display: flex; gap: 10px">{p.av(n, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{n}</span> <span style="{SMALL}; {MUT}">{AV[n][0]}</span><span style="display: block; {SMALL}"><span style="{MUT}">Yours.</span> <span style="color: var({c}); {"" if c == "--mut" else B}">{does}</span></span><span style="display: flex; align-items: baseline; gap: 8px; {SMALL}"><span style="flex: 1; min-width: 0">Anyone who can speak here can talk to it</span>{change}</span>{more}</span></li>'
     people = one("Fred", "It is your room") + one("Nora", "Here now") + one("Tomas", "Here now")
-    other = f'<li style="display: flex; gap: 10px">{theirs(p, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{THEIRS[0]}</span><span style="display: block; {SMALL}; {MUT}">{THEIRS[2]}’s. Matching labels</span><span style="display: block; {SMALL}">Everybody can talk to it</span></span></li>'
+    other = f'<li style="display: flex; gap: 10px">{theirs(p, 30)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="{B}">{THEIRS[0]}</span><span style="display: block; {SMALL}; {MUT}">{THEIRS[2]}’s. Matching labels</span><span style="display: block; {SMALL}">Anyone who can speak here can talk to it</span></span></li>'
     h = lambda t: f'<h2 style="margin: 0 0 10px; font-size: 14px; font-weight: 700">{t}</h2>'
     lst = lambda rows, gap=11: f'<ul style="{UL}; display: flex; flex-direction: column; gap: {gap}px">{rows}</ul>'
     add = f'<a href="RoomAdd.dc.html" style="{SEC}; align-self: flex-start">{p.ic("plus", 16)}Add somebody</a>'
@@ -352,14 +352,15 @@ def whotalks(p, n, work=False, some=(), short=False):
 def RoomAdd(agent=False):
     """People and agents in one list, people first. What a person can read is asked each time. `agent`: one's own agent is brought in, and who can talk to it stands right there."""
     p = Page()
+    from agent_choices import choice
     new = "Shetland" if agent else "Ines"
     def one(i, f, n, sub, on=False):
         return f'<li style="{"border-top: 1px solid var(--line)" if i else ""}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><label style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px 0 13px">{realtick(p, on, size=18)}{f}<span style="flex: 1; min-width: 0; {B}">{n}</span><span style="{SMALL}; {MUT}">{sub}</span></label></li>'
     h = lambda t: f'<li style="padding: 7px 14px 6px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {B}">{t}</li>'
     if agent:
         rows = h("Agents").replace("border-top: 1px solid var(--line); ", "") + one(0, p.av("Shetland", 26), "Shetland", "Yours", True)
-        typed = find("Find a person or an agent", 300).replace(f"{MUT}\">Find a person or an agent", "\">She")
-        below = f'<div style="display: flex; flex-direction: column; gap: 10px"><p style="margin: 0; line-height: 1.5; text-wrap: pretty"><strong>Everybody in this room can talk to it and answer its questions.</strong> That uses your plan.</p>{whotalks(p, new, short=True)}</div>'
+        typed = choice(p, "Shetland")
+        below = f'<div style="display: flex; flex-direction: column; gap: 10px"><p style="margin: 0; line-height: 1.5; text-wrap: pretty"><strong>Anyone who can speak in this room can talk to it and answer its questions.</strong> That uses your plan.</p>{whotalks(p, new, short=True)}</div>'
     else:
         rows = h("People").replace("border-top: 1px solid var(--line); ", "") + one(0, face(p, new, 26), new, summary(new).capitalize() + " so far", True) + one(1, face(p, "Ravi", 26), "Ravi", "1 page so far") + one(2, face(p, "Emeka", 26), "Emeka", "Gets all of this project")
         rows += f'<li style="border-top: 1px solid var(--line)"><button style="{QUIET}; gap: 7px; margin: 5px 6px; color: var(--ink)">{p.ic("plus", 16)}Invite somebody</button></li>'

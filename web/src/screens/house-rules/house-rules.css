@@ -83,6 +83,9 @@
     }
     small {
       flex: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
       max-width: 100%;
       overflow-wrap: anywhere;
       padding: 5px 10px;
@@ -90,6 +93,7 @@
       border-radius: 7px;
       background: var(--well);
       font-size: 13px;
+      cursor: pointer;
 
       b {
         color: var(--ink);
@@ -104,7 +108,7 @@
     background: var(--card);
     --ko: var(--card);
 
-    > .refused {
+    > .refused:not([data-empty]) {
       margin: 0 15px 10px;
     }
   }
@@ -120,6 +124,11 @@
   }
   .house-custom .house-words {
     padding: 0 0 12px;
+
+    /* The shared field grows with its contents, even when it has seven rows. */
+    textarea {
+      min-height: min(30vh, 176px);
+    }
   }
   .house-for {
     display: flex;
@@ -212,13 +221,9 @@
     min-height: 40px;
     padding: 0 12px 0 6px;
 
-    > .refused {
+    > .refused:not([data-empty]) {
       flex-basis: 100%;
-      padding: 0 10px;
-
-      &:not(:empty) {
-        padding-bottom: 8px;
-      }
+      padding: 0 10px 8px;
     }
 
     /* Nothing stands beside it. */

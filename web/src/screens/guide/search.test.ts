@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
 import { articles, type Article } from '../../guide/articles.ts'
+import { screens } from '../all.ts'
+import { isBuilt } from '../shell/screen.ts'
 import { articleFor, findArticles } from './search.ts'
 import { howItStands } from './use-guide.ts'
 
@@ -7,11 +9,27 @@ const sample = articles.find((article) => article.id === 'trash')
 if (!sample) throw new Error('There is no article for the trash.')
 const cycles: Article = { ...sample, id: 'cycles', title: 'Cycles', screens: ['/team/:team/settings/cycles'], words: ['period'] }
 
+test('every screen, page and dialog has a guide article', () => {
+  const missing = []
+  for (const { address, pages } of screens.filter(isBuilt)) {
+    for (const page of pages ? Object.keys(pages) : [undefined]) {
+      if (!articleFor(address, page, articles)) missing.push([address, page])
+    }
+  }
+  expect(missing).toEqual([])
+})
+
 test('an article names a particular page, even at an address with a team in it', () => {
   const at = '/team/:team/settings/:page?'
   expect(articleFor(at, 'cycles', [cycles])).toBe(cycles)
   expect(articleFor(at, 'general', [cycles])).toBeUndefined()
   expect(articleFor('/trash', undefined, articles)).toBe(sample)
+  expect(articleFor('/issue/:issue', undefined, articles, '?view=code')?.id).toBe('code-tab')
+  expect(articleFor('/issue/:issue', undefined, articles, '?view=code', false)?.id).toBe('issue')
+  expect(articleFor('/docs', undefined, articles, '?doc=1')?.id).toBe('pages')
+  expect(articleFor('/docs', undefined, articles, '?folder=1&path=notes')?.id).toBe('mac-folders')
+  expect(articleFor('/docs', undefined, articles, '?folder=1', false)?.id).toBe('docs')
+  expect(articleFor('/docs', undefined, articles, '?doc=home')?.id).toBe('docs')
 })
 
 test('search goes by the words people see and says why a name from another app matched', () => {

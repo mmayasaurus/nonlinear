@@ -458,6 +458,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("font_files", &[], "id"),
         ("chats", &[], "id"),
         ("chat_said", &[], "id"),
+        ("chat_offers", &["choice_event"], "answer"),
         ("chat_files", &[], "id"),
         ("tuning_usual", &[], "program, model"),
         ("mac_engines", &[], "id"),
@@ -521,4 +522,57 @@ pub fn nothing_changes<T: std::fmt::Debug>(
     assert_eq!(difference(&before, &all_there_is(b)), [""; 0]);
     assert_eq!(newest_event(b), at);
     error
+}
+
+/// An existing lead on the first project. Nothing starts a program.
+pub fn lead_chat(b: &Bench) -> i64 {
+    let lead = b.store.orchestrator(1).unwrap().unwrap();
+    let new = nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    b.store
+        .lead_chat(
+            &owner_ctx(),
+            1,
+            lead.crew,
+            1,
+            Some(&new),
+            &Default::default(),
+        )
+        .unwrap()
+}
+
+pub fn suggest(b: &Bench, chat: i64, words: &str, proposal: Value) -> i64 {
+    let said = b.store.chat_say(&owner_ctx(), chat, words, &[]).unwrap();
+    suggested(b, said, proposal)
+}
+
+pub fn suggest_notes(b: &Bench, chat: i64, words: &str, proposal: Value) -> i64 {
+    let said = b
+        .store
+        .chat_reply(
+            &owner_ctx(),
+            chat,
+            words,
+            &[],
+            &[],
+            Some(nonlinear_wire::ChatPurpose::Notes),
+        )
+        .unwrap()
+        .said;
+    suggested(b, said, proposal)
+}
+
+fn suggested(b: &Bench, said: i64, proposal: Value) -> i64 {
+    let answer = b.store.chat_take(said).unwrap().unwrap();
+    let words = format!("Here’s my suggestion.\n```nonlinear\n{proposal}\n```");
+    b.store.chat_add(&[(answer, words)]).unwrap();
+    b.store
+        .chat_said(answer, nonlinear_core::SaidState::Whole)
+        .unwrap();
+    answer
 }

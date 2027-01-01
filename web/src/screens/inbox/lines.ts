@@ -11,7 +11,7 @@ export type NewsLine = (InboxLine & { circle?: undefined }) | CircleLine
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. The
     core gives none of those either. `other`: a later version of Nonlinear wrote it, and nobody
     here can say what it is about. */
-const mayNeedALook: readonly NewsLine['kind'][] = ['automation', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'other', 'page_note']
+const mayNeedALook: readonly NewsLine['kind'][] = ['automation', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other', 'page_note']
 const wentWell: readonly NewsLine['kind'][] = ['finished', 'pull_merged']
 
 
@@ -46,7 +46,8 @@ export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLi
 }
 
 /** What has become of it since, if that takes the need away. */
-export function sayNow({ kind, by }: Pick<NewsLine, 'kind' | 'by'>, row: IssueRow | undefined): string | null {
+export function sayNow({ kind, by, done_at }: Pick<NewsLine, 'kind' | 'by' | 'done_at'>, row: IssueRow | undefined): string | null {
+  if (kind === 'update_drafted' && done_at !== null) return 'Draft discarded'
   if (!row || !mayNeedALook.includes(kind)) return null
   if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Finished since' : 'Closed since'
   // Two agents talk about an issue whoever has it.

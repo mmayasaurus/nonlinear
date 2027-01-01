@@ -148,7 +148,7 @@
       flex: 1 1 220px;
       margin: 0;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       margin-top: 8px;
     }
   }
@@ -223,9 +223,6 @@
       margin-right: 6px;
       font-family: inherit;
       font-weight: 600;
-    }
-    .refused:empty {
-      display: none;
     }
   }
   .update-head {
@@ -304,12 +301,6 @@
     .opens[data-hovered] strong {
       color: var(--ink);
     }
-  }
-
-  .update .update-later {
-    margin-top: 4px;
-    color: var(--mut);
-    line-height: 1.5;
   }
 
   /* In a small window it is one line. */

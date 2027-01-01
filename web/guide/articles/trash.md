@@ -3,6 +3,7 @@ title: Trash
 chapter: Issues and the board
 screens: [/trash]
 does: [bring-back]
+keys: [anywhere]
 related: [claims, backups, copies]
 words: [bin, deleted, remove, restore]
 files: [web/src/screens/trash/, crates/core/src/trash_list.rs, crates/core/src/emptying.rs]

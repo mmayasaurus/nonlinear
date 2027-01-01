@@ -156,7 +156,7 @@ export function FolderChanges({ place, hrefOf, readFile }: ChangeProps) {
   const list = useDocsParts<DocsChange>(String(id), count,
     (before, limit) => ({ window: { docs_changes: { id, ...(before !== null && { before }), limit, change: null } } }),
     { parts: ['pages', 'trash'] })
-  const load = useCallback(() => { request((now) => now + 100) }, [])
+  const load = useCallback(() => { request(list.lines.length + 100) }, [list.lines.length])
   const { answer, problem: previewProblem } = useAnswer(preview === null ? undefined : { window: { docs_changes: { id, change: preview } } }, { parts: ['pages', 'trash'] })
   const problem = preview === null ? list.problem : previewProblem
   const changes = list.total === undefined ? undefined : list.lines.map<OutsideChange>(({ id, path, at, restored, confirmed, action, by }) => ({

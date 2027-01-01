@@ -1,4 +1,20 @@
 import { toast } from '../parts/toast.tsx'
+import { addressOf } from './shell/screen.ts'
+
+/** These two need only the numbers. A pasted list has one issue per line. */
+export function issueCopies(ids: readonly string[]) {
+  const many = ids.length > 1
+  return [
+    {
+      id: `link of ${ids.join(' ')}`, words: many ? 'Copy links' : 'Copy link', icon: 'link' as const,
+      onDo: () => { copyLater(many ? 'issue links' : 'the issue link', Promise.resolve(ids.map((issue) => addressOf('/issue/:issue', { issue })).join('\n'))) },
+    },
+    {
+      id: `number of ${ids.join(' ')}`, words: many ? 'Copy issue IDs' : 'Copy issue ID', icon: 'number' as const,
+      onDo: () => { copyLater(many ? 'issue IDs' : 'the issue ID', Promise.resolve(ids.join('\n'))) },
+    },
+  ]
+}
 
 /** Copies a text that has to be asked for first. WebKit only lets a page write to the clipboard
     in the moment of a press. So the clipboard is given a promise of the words then, and not the

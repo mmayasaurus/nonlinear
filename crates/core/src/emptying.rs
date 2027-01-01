@@ -875,6 +875,28 @@ fn empty(
     }
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
+    for (kind, scope) in [
+        (TrashKind::Chat, "chat"),
+        (TrashKind::Project, "project"),
+        (TrashKind::Crew, "agent"),
+    ] {
+        for id in going.of(kind) {
+            for mode in ["work", "talk"] {
+                for field in ["memory", "rules"] {
+                    tx.conn.execute(
+                        "DELETE FROM prefs WHERE key=?1",
+                        [format!("chat-context.{mode}.{field}.{scope}.{id}")],
+                    )?;
+                }
+            }
+            if kind == TrashKind::Chat {
+                tx.conn.execute(
+                    "DELETE FROM prefs WHERE key=?1",
+                    [format!("chat-context.agent.{id}")],
+                )?;
+            }
+        }
+    }
     crate::prefs::remove_drafts(tx.conn, these, anyway, |kind, id| {
         going.0.get(&kind).is_some_and(|ids| ids.contains(&id))
     })?;
@@ -929,6 +951,7 @@ fn empty(
          AND NOT EXISTS(SELECT 1 FROM chat_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM canvas_files WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM font_files WHERE sha = file_senders.sha)
+         AND NOT EXISTS(SELECT 1 FROM code_versions WHERE sha = file_senders.sha)
          AND NOT EXISTS(SELECT 1 FROM sent_files WHERE sha = file_senders.sha AND at > ?1))",
         params![
             tx.now - crate::sent::UNATTACHED,
@@ -1014,6 +1037,14 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Link,
         "UPDATE links SET url='',title='',subtitle=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM code_drafts WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "DELETE FROM code_saves WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Issue,
@@ -1104,7 +1135,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Issue,
         "UPDATE asks SET question = '', choices = '[]', pick = NULL, reason = NULL,
              meanwhile = NULL, answer = iif(answer IS NULL, NULL, ''),
-             told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
+             tell_reporter = NULL, told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
          WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -1159,7 +1190,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Project,
-        "UPDATE project_roles SET shown_name = NULL
+        "UPDATE project_roles SET shown_name = NULL, face = NULL, model = NULL, tuning = '{}'
          WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -1872,6 +1903,8 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
              WHERE chat_id IN (SELECT value FROM json_each(?2)))
          UNION SELECT sha FROM canvas_files WHERE canvas_id IN (SELECT value FROM json_each(?3))
              OR note_id IN (SELECT value FROM json_each(?4))
+         UNION SELECT sha FROM code_versions JOIN code_saves USING(event)
+             WHERE issue_id IN (SELECT value FROM json_each(?6))
          UNION SELECT sha FROM font_files WHERE font_id IN (SELECT value FROM json_each(?5))",
     )?;
     let lists = [
@@ -1880,6 +1913,7 @@ fn its_files(conn: &Connection, going: &Going) -> Result<Vec<String>, CoreError>
         going.list(TrashKind::Canvas),
         going.list(TrashKind::Note),
         going.list(TrashKind::Font),
+        going.list(TrashKind::Issue),
     ];
     Ok(statement
         .query_map(lists, |r| r.get(0))?
@@ -2445,10 +2479,11 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 /// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
 /// them has something of this in it, so all go that have any words. A filing keeps only
 /// the issue ID, event and template numbers and whether it went into Triage.
+/// Taking an offer keeps only issue IDs and event numbers.
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')
-             AND op NOT IN ('create_issue', 'create_many')
+             AND op NOT IN ('create_issue', 'create_many', 'take_offer')
              AND EXISTS(SELECT 1 FROM json_tree(reply) WHERE type = 'text')",
         [GONE],
     )?;
