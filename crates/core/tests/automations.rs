@@ -483,10 +483,10 @@ fn a_run_in_the_future_counts_toward_neither_limit() {
         b.clock.advance(-3_600_000);
         set(&b, &second, Field::Title, json!("Two"), json!("Three")).unwrap();
         assert_eq!(row(&b, &second).comments, if hour == 1 { 2 } else { 1 });
-        assert!(b.store.automations("TST").unwrap()[0].on);
+        assert!(b.store.automations(Actor::Owner, "TST").unwrap()[0].on);
         b.clock.advance(-1);
         set(&b, &second, Field::Title, json!("Three"), json!("Four")).unwrap();
-        assert!(!b.store.automations("TST").unwrap()[0].on);
+        assert!(!b.store.automations(Actor::Owner, "TST").unwrap()[0].on);
     }
 }
 
