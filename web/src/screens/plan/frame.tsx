@@ -44,7 +44,14 @@ export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing,
     const one = frame.current
     if (!one || !isTalkOpen) return
     const watching = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width >= SIDE_BY_SIDE) widened()
+      if (entry && entry.contentRect.width >= SIDE_BY_SIDE) {
+        // The panel buttons change places. Close can become Open in Chats.
+        const buttons = document.querySelector('.lead-talk .lead-panes:focus-within')
+        if (buttons && one.contains(buttons)) {
+          one.querySelector<HTMLTextAreaElement>('.lead-talk .chat-write textarea')?.focus()
+        }
+        widened()
+      }
     })
     watching.observe(one)
     return () => { watching.disconnect() }

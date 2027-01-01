@@ -249,6 +249,8 @@ test('a refusal in asking to vote stays in the popup, and clears on a later try'
   await expect(ask).toBeVisible()
   await expect(button(page, 'Start vote')).not.toHaveAttribute('data-pending')
   await expect(ask.locator('.refused')).toHaveText('Not asked. The server said no.')
+  // The gallery's own message about what was sent lies over the line. The app has none there.
+  await page.locator('.toasts').evaluate((one) => { (one as HTMLElement).style.display = 'none' })
   await expectGoodInside(page)
 
   await enter(page, 'Start vote')

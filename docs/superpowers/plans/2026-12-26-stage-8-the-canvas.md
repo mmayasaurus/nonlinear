@@ -471,7 +471,7 @@ The core cleans HTML in `canvas/html.rs`. The window shows it in `/frame` and me
 - [ ] **Test** round trips, conflicting names, mixed sources, dark changes, rejected imports and undo. Check stray values with Task 8a, and more agents than viewpoints with the shared picker.
 - [ ] Support named light and dark colors, fonts, sizes and corners when reading each source above.
 - [x] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
-- [x] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each is asked to write notes on parts, and one line on the canvas sums it up.
+- [x] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each is asked to write notes on parts, and one line on the canvas sums it up. “Ask for opinions…” uses the window from stage 9a, Task 14b, with the screen and viewpoints already filled in.
 
 ### Task 16a: Start with a sentence and guide the alternatives (package 9)
 

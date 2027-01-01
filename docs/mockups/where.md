@@ -429,7 +429,12 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | Set the new chat reminder (80% at first). Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `ChatAroundSet` | Preferences, Chats, Around the text field | not built | Preferences | “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | not built | Preferences | “Refresh context automatically” keeps the same chat. Use a percent or tokens, immediately or after a chosen number of shortenings. Token use shares this setting. |
+| `ChatFreshSoon` | Refreshes context after this answer | not built | `/chats` | “Not now” skips this time. |
+| `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | not built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |
+| `ChatHandoff` | Edit the handoff beside the chat | not built | `/chats` | The owner’s exact words, the agent’s account and what Nonlinear added. Corrections go with the next message. |
+| `ChatFreshFailed` | Context wasn’t refreshed | not built | `/chats` | One line. The chat continues as before. |
 | `ChatTools`, `ChatToolsDark` | Tools, skills and plug-ins in this chat | not built | `/chats` | Six are on. Only Notion shows “Changed for this chat” and Reset. Sentry needs a new sign-in. |
 | `ChatToolsMore`, `ChatToolsMany` | A longer list, collapsed and expanded | not built | `/chats` | Scroll through all 18 tools by keyboard to reach “Show fewer”. The next message waits for the restart. |
 | `ChatGoAhead`, `ChatGoAheadDark` | Go ahead for an hour in this chat | not built | `/chats` | Only the owner can open the permissions panel. The remaining time stays visible. |
@@ -561,10 +566,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CodeAgents` | At-work view showing several agents' live diffs | `not built` | | Multi-agent side-by-side live workbench screen |
 | `CodeChat` | Agent chat and work strip beside issue code | `not built` | | Three-pane code + chat + work-strip layout |
 | `QuoteGone` | A sent code quote has changed | not built | Code | Original excerpt, issue and folder beside the current file. |
-| `CodeEdit` | Editing a file while an agent edits elsewhere | `not built` | | In-app code editor, Save `⌘S`, live join banner, and author line badges |
-| `CodeBoth` | Resolving overlapping edits by owner and agent | `not built` | | Take Merino’s, Take mine, Take both or ask for a proposal. Both versions are kept. |
-| `CodeGone` | Alert when agent's write removes owner's lines | `not built` | | Removed-lines banner ("Put them back" / "Leave them out") and Earlier versions |
-| `CodeFind` | Search overlay across files, code symbols, and issue | `begun` | code.tsx | Find a file searches changed file names. The code search palette is missing. |
+| `CodeEdit` | Editing a file while an agent edits elsewhere | `begun` | `/issue/:issue?view=code`, writing.tsx | CodeMirror, Save `⌘S`, drafts and a live join banner. No author badges yet. |
+| `CodeBoth` | Resolving overlapping edits by owner and agent | `begun` | Both.tsx | Choose theirs, yours or both side by side, then save. |
+| `CodeGone` | Alert when another write removes the owner's lines | `begun` | writing.tsx | Removed lines from the latest save, Put them back, Leave them out and Earlier versions. |
+| `CodeFind` | Search overlay across files, code symbols, and issue | `begun` | Find.tsx | File names and lines of text in the work folder. |
 | `CodeError` | Compiler error inline card with plain explanation | `not built` | | Diagnostic banner, inline fix card, and error counts |
 | `CodeTerminal` | Embedded terminal pane below issue code | `not built` | | Bottom command pane with terminal and "Send it to the issue…" |
 | `CodeApp` | Running app preview beside issue code | `not built` | | Right-hand live app view with Stop and "Point at something and write a note" |
@@ -675,6 +680,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
 | `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
 | `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
+| `OpinionsAsk`, `OpinionsIdea` | Ask for opinions on an issue or an idea from ⌘K | not built | Issue, Docs, Chats, Rooms, Canvas, command menu | Shared picker and reading choices. A new idea goes to Triage on sending. |
+| `OpinionsWait` | 2 of 3 are back | not built | Issue | The answers stay private until the round ends. |
+| `OpinionsBack`, `OpinionsBackDark`, `OpinionsBackSmall` | Read the summary and individual opinions | not built | Issue | The faces point to the answers. The dissenting opinion comes first. |
+| `OpinionsBuild` | Build it this way | not built | Issue | Preview the plan and two sub-issues before saving. |
 | `CycleNext`, `CycleNextSmall` | Next cycle planning, capacity bar, dates, begin button | built | next.tsx, planning.tsx | Live in Cycles |
 | `CycleDays` | Confirm changed dates | begun | cycles/screen.tsx | Preview the neighboring cycles. The following cycle keeps its end date. |
 | `CycleOver` | Finished cycle: moved-on, done, canceled, past list | built | over.tsx, planning.tsx | Live in Cycles |
@@ -784,17 +793,17 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ShareDetail` | Single share detail page with Stop sharing | not built | | |
 | `HeldBack` | Secret held back notice in Inbox and issue | not built | | |
 | `Tools`, `ToolsDark`, `ToolsSmall` | Tools and skills tab with connected tools | replaced | | Replaced by `ToolsUpdated` |
-| `ToolsMore` | Tools tab with folded More options open | not built | | |
+| `ToolsMore` | Tools tab with folded More options open | begun | `/crew/tools` (tools.tsx) | Past grouping answers, folder-only entries and unknown lists. Hub settings remain. |
 | `ToolOpen` | Opened tool detail with three permission groups | replaced | | Replaced by `ToolOpenTwoGroups` |
 | `ToolEverywhere` | Signing into one tool across all accounts | not built | | |
-| `ToolEverywhereEach` | Tool sign-in showing separate-account option open | not built | | |
+| `ToolEverywhereEach` | Tool sign-in showing separate-account option open | begun | `/crew/tools` (tools.tsx) | Per-account instructions only. No sign-in or installation action. |
 | `ToolKey` | Adding a tool with a manually pasted key | not built | | |
 | `ToolAdd` | Suggested tool preview before adding | replaced | | Replaced by `ToolAddChecked` |
-| `SkillsFirst` | First-look Skills screen importing from accounts | not built | | |
+| `SkillsFirst` | First-look Skills screen importing from accounts | begun | `/crew/tools` (tools.tsx) | Skills found in accounts, with origin and agents. Import is missing. |
 | `Skills` | Skills library list with per-skill controls | not built | | |
 | `SkillsMore` | Skills library with folded max-per-run option open | not built | | |
 | `IssueSkills` | Skills used and opened by an issue run | not built | | |
-| `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | not built | | |
+| `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | begun | `/crew/tools` (tools.tsx) | Local inventory and grouping questions. No live checks, borrowed sign-ins or hub. |
 | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` | Find more in Tools and skills | not built | | Suggestions and the Registry switch move here from `ToolsUpdated`. GitHub is already set up through `gh`. Oak Reports needs a key. |
 | `ToolStoreOpen` | Setting up a database tool | not built | | One sign-in for three AIs, with a choice of where to use it. |
 | `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | Paste the key in Nonlinear’s own panel. Import both skills into Codex. |

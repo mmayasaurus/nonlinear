@@ -3,11 +3,12 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use super::stand_in::a_disk_that_hangs;
-use super::{ask_disk, ask_disk_to, ask_patiently};
+use super::{ask_disk, ask_disk_for, ask_disk_to, ask_patiently};
 
 #[test]
 fn a_disk_that_never_answers_is_waited_for_once() {
-    let folder = Path::new("/nowhere/that-hangs");
+    let disk = Path::new("/nowhere/that-hangs");
+    let folder = &disk.join("folder");
     let hangs = a_disk_that_hangs(folder);
     let begun = Instant::now();
     assert_eq!(ask_disk(folder, || 1), None);
@@ -15,6 +16,9 @@ fn a_disk_that_never_answers_is_waited_for_once() {
     assert!(first >= Duration::from_secs(3), "{first:?}");
     // It still owes that answer. So nobody else waits, also for what is in the folder.
     let begun = Instant::now();
+    // The stand-in shortens deadlines inside the hanging folder. Ask about
+    // its parent so this question really does have ten seconds of its own.
+    assert_eq!(ask_disk_for(disk, Duration::from_secs(10), || 1), None);
     for _ in 0..50 {
         assert_eq!(ask_disk(&folder.join("inside"), || 1), None);
     }

@@ -233,6 +233,8 @@ pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Re
     let silent = desk.before_going_back().map_err(refused)?;
     // A previous attempt can have let go of the writer but still be resuming chats.
     app.store.before_pause()()?;
+    // A file exchange must finish recording its history before writes pause.
+    let _exchange = app.busy.with(crate::code::save::EXCHANGE)?;
     let mut ready = app
         .stop_chats()
         .and_then(|()| app.store.get_ready_to_go_back(backup))

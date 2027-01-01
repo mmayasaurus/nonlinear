@@ -411,7 +411,7 @@ test('projects show as lines, with words where they begin and end', async ({ pag
     const project = (id: number) => ({ id, team: 'TST', name: `Project ${String(id)}`, goal: '', color: 'rev', state: 'started', priority: 0, labels: [], lead: null, starts_on: '2026-12-07', due_on: '2026-12-12', health: null, agreement: '', orchestrator: null, shown_name: null })
     window.plan.give({ projects: [1, 2, 3, 4, 5].map(project) })
   })
-  await expect(lines.first().getByRole('listitem')).toHaveText(['Project 1, until December 12', '4 more projects'])
+  await expect(lines.first().getByRole('listitem')).toHaveText(['Project 1, until December 12', 'Show 4 more projects'])
   await expect(inMonth(page, 'TST-30')).toBeVisible()
 })
 

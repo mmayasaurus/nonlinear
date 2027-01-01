@@ -913,6 +913,7 @@ impl Store {
                     outside |= crate::imported::from_outside(conn, "project", project)?;
                 }
                 notices.push(WorthNotice {
+                    ask: line.ask,
                     line: line.id,
                     at: line.at,
                     kind: line.kind,

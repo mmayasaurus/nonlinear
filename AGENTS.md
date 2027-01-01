@@ -32,9 +32,8 @@ Read these before you change anything. The project owner is "the owner".
   disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
   a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
   cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
-  removes, and only of that. The server gives the owner a damaged file with `as_it_is`, but no
-  page has a button for that yet, so the words in `files.rs` don't offer it. Whoever adds the
-  buttons changes the words too. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  removes, and only of that. The file viewer’s “Save as it is…” asks the server
+  for the damaged file with `as_it_is`. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
@@ -71,8 +70,8 @@ Read these before you change anything. The project owner is "the owner".
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
-  go back to a backup while it runs: Preferences, Backups, "Look inside", then
-  "Go back to this backup…". What is read while Nonlinear runs names that way
+  go back to a backup while it runs: Preferences, Backups, "Preview backup", then
+  "Restore this backup…". What is read while Nonlinear runs names that way
   first and keeps the way by hand below it, because that is what is left if
   Nonlinear doesn't start: `DAMAGED`, `WRONG_WORD` and `IN_THE_APP` in `error.rs`,
   `damaged` in `backup_notices.rs`, and the text. If a label on those screens
@@ -97,11 +96,12 @@ Read these before you change anything. The project owner is "the owner".
   that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Five exceptions, because they would bury the real history:
+  an `events` row. Six exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
   and whose brief it was, and which full version of a page a shift last read
   so its next edit can be merged, readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
+  drafts in the Code editor (including an interrupted save and when the old file was closed),
   what the program notes for itself (which second copy is under way after
   going back, which process it is that `non run` started, how long each of the
   owner's own models took to start last time, when each of the 256 parts of the

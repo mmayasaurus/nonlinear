@@ -36,6 +36,7 @@ import { isOfTeam } from '../issues/of-team.ts'
 
 /** A shared draft uses "all" in place of the team number, even before its first save. */
 export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
+  resumeNew?: boolean
   scope?: ReactNode
   shared?: boolean
   team: TeamView
@@ -329,7 +330,7 @@ function NewTemplate(props: TemplatesProps) {
   const writing = useStepWriting(props, 'new')
   const name = writing.drafts[NAME]?.text ?? ''
   const called = name.trim()
-  const [isOpen, setOpen] = useState(false)
+  const [isOpen, setOpen] = useState(!!props.resumeNew)
   const isAsked = useIsNow(isOpen)
   const isSeen = useIsNow(isOpen && called !== '')
   const { send, stateOf } = useSendingTold()

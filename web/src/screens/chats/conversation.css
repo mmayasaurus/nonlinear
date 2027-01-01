@@ -1,0 +1,95 @@
+@layer screens {
+  .chat-find {
+    flex: none;
+    padding: 6px 12px;
+    color: var(--mut);
+    font-size: 13px;
+
+    .issue-search {
+      width: 100%;
+      height: 34px;
+      margin: 0;
+    }
+    [role='status'] {
+      padding-inline: 4px;
+      font-size: 12px;
+    }
+    p {
+      margin-top: 4px;
+      overflow-wrap: anywhere;
+    }
+  }
+  .chat-said [data-match] {
+    outline: 2px solid var(--acc);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  .chat-day {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    color: var(--mut);
+    font-size: 13px;
+
+    &::before,
+    &::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--line);
+    }
+  }
+  .said-meta,
+  .said-time {
+    color: var(--mut);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .said-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .chat-said:not(:focus) [data-said]:not(:hover, :focus-within) .said-time {
+      opacity: 0;
+    }
+  }
+  .chat-end {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    height: 0;
+    z-index: 1;
+
+    .button {
+      position: absolute;
+      bottom: 6px;
+    }
+  }
+  .chat-pastes {
+    max-height: 20vh;
+    overflow: auto;
+    margin-bottom: 8px;
+
+    li {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0 6px;
+      padding: 3px 8px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font-size: 13px;
+    }
+  }
+  .chat-pastes-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

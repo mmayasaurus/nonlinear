@@ -17,7 +17,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import {
-  AfterMessage, Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useFollowing, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
+  AfterMessage, Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useChatTools, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
   type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
@@ -106,7 +106,7 @@ function One(props: TalkProps | Panel) {
   const about = model && more[model.id]
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const last = said.at(-1)
-  const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const { box, ...tools } = useChatTools(props.chat, setOpens)
   // Whoever closes it did so here. Else the keys rest.
   const beside = place.is === 'beside' ? place : undefined
   const panel = useGoesAway<HTMLElement>(beside?.returnTo ?? toTheTop, beside?.wasClosed)
@@ -187,6 +187,7 @@ function One(props: TalkProps | Panel) {
         <span className="lead-panes">
           {place.is === 'plan' ? (
             <>
+              <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>{tools.menu}</Menu>
               <PageHeadTabs label={`Pages of ${lead.name}`} tabs={place.tabs ?? []} tab={place.tab} />
               <IconButton icon="comment" label="Open in Chats" size={28} onPress={onChats} />
             </>
@@ -194,6 +195,7 @@ function One(props: TalkProps | Panel) {
             <>
               <IconButton icon="whole" label="Open in Chats" size={28} onPress={onChats} />
               <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>
+                {tools.menu}
                 {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
                 <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Create issue from reply</MenuItem>
               </Menu>
@@ -203,6 +205,7 @@ function One(props: TalkProps | Panel) {
         </span>
       </header>
 
+      {tools.search}
       <div ref={box} className="chat-said" role="group" aria-label="Conversation" tabIndex={0}>
         <div>
           {page.more && (
@@ -212,11 +215,12 @@ function One(props: TalkProps | Panel) {
             </>
           )}
           <ol>
-            {said.flatMap((one) => {
+            {said.flatMap((one, i) => {
               const its = below[one.id]
               const card = { lead, face, off, returnTo: toLine }
               return [
-                <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === last} pictureOf={pictureOf} />,
+                tools.day(i, one.at),
+                <Said key={one.id} one={one} {...tools.message(one.id)} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === last} pictureOf={pictureOf} />,
                 afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={toLine} />,
                 ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
                 ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
@@ -259,10 +263,11 @@ function One(props: TalkProps | Panel) {
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
+      {tools.end}
       <AllOff value={off}>
         <AboutIssue issue={issue} onLetGo={letGo} kind={(issue === null ? undefined : here.issueOf(issue)?.status_kind) ?? 'todo'} field={field}>
           {(chip) => (
-            <Write
+            <Write said={said}
               to={lead.name}
               {...{ writing, files, saving }}
               does={{

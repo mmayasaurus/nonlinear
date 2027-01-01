@@ -54,6 +54,7 @@ vi.mock('../../store/hooks.tsx', () => ({
   useDrafts: vi.fn(),
   useRows: () => [],
   useAllDrafts: () => [],
+  useWhichData: () => 1,
   useStore: () => ({ subscribe: vi.fn() }),
   useSend: () => send,
   useUnsaved: () => unsaved,

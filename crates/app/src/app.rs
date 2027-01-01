@@ -1232,7 +1232,12 @@ impl Nonlinear {
             !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         };
         let leads_there = match id.filter(is_plain) {
-            None => ["/", WAITING_ON_YOU, INBOX, NEW_ISSUE, BUILT_IN_LOOK].contains(&address),
+            None => {
+                ["/", WAITING_ON_YOU, INBOX, NEW_ISSUE, BUILT_IN_LOOK].contains(&address)
+                    || address
+                        .strip_prefix("/waiting?open=ask-")
+                        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            }
             Some(id) => {
                 let store = match &self.life().now {
                     Now::Running(running) => Some(running.store.clone()),

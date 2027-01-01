@@ -2407,6 +2407,38 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
         .unwrap();
+    let draft = nonlinear_wire::CodeDraft {
+        key: uuid::Uuid::new_v4(),
+        revision: uuid::Uuid::new_v4(),
+        folder: "work".into(),
+        path: "lines".into(),
+        interrupted: false,
+        place: 0,
+        edit: nonlinear_wire::CodeEdit {
+            stamp: "branch".into(),
+            from: "before".into(),
+            to: "after".into(),
+        },
+    };
+    b.store
+        .code_draft(&owner_ctx(), &id, draft.key, None, Some(&draft), None)
+        .unwrap();
+    let save = nonlinear_core::code::CodeSave {
+        id: &id,
+        folder: &draft.folder,
+        root: "/work",
+        path: &draft.path,
+        stamp: &draft.edit.stamp,
+        kept: "",
+        before: &draft.edit.from,
+        after: &draft.edit.to,
+        recovery: uuid::Uuid::new_v4(),
+    };
+    let hashes = b
+        .store
+        .keep_code(&owner_ctx(), save.before, save.after)
+        .unwrap();
+    b.store.saved_code(&owner_ctx(), save, &hashes).unwrap();
     // And a chat, with a suggestion, a file and an answer that failed.
     let chat = common::edits::lead_chat(&b);
     let proposal = json!({"issues":[{"title":WORD,"sentence":WORD}]});

@@ -6,6 +6,7 @@ use super::{Card, clean};
 
 pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     MacNotice {
+        ask: (kind == InboxKind::Reported).then_some(line),
         line,
         at: 1_000 + line,
         kind,
@@ -29,7 +30,14 @@ fn a_notice_says_what_happened_and_the_issue() {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
         assert_eq!(card.above, None);
-        assert_eq!(card.address, "/issue/TST-4");
+        assert_eq!(
+            card.address,
+            if kind == InboxKind::Reported {
+                "/waiting?open=ask-4"
+            } else {
+                "/issue/TST-4"
+            }
+        );
         assert_eq!(
             (&*card.name, &*card.lines),
             ("one-4-4-4037027726", &[4][..])
@@ -81,6 +89,7 @@ fn what_isnt_known_is_left_out() {
 #[test]
 fn a_new_folder_is_never_named() {
     let bare = MacNotice {
+        ask: None,
         line: 4,
         at: 1_000,
         kind: InboxKind::NewFolder,
@@ -99,20 +108,10 @@ fn a_new_folder_is_never_named() {
         ..bare.clone()
     };
     assert_eq!(Card::of(&[named], "one", None), card);
-    // Together with others it is one of those that need the owner.
-    let two = [bare, notice(5, InboxKind::Finished)];
-    let card = Card::of(&two, "one", None);
-    assert_eq!(
-        (&*card.title, &*card.text, &*card.address),
-        (
-            "1 item needs your attention",
-            "Plus 1 more. Open Nonlinear for details.",
-            "/waiting"
-        )
+    assert_ne!(
+        super::destination(&bare),
+        super::destination(&notice(5, InboxKind::Finished))
     );
-    // Whatever issue comes along, it isn't about that.
-    let same = [notice(4, InboxKind::NewFolder), notice(4, InboxKind::Stuck)];
-    assert_eq!(Card::of(&same, "one", None).address, "/waiting");
 }
 
 #[test]
@@ -127,7 +126,7 @@ fn several_are_a_number_and_no_titles() {
     };
     use InboxKind::{Asked, Finished, PullMerged, Stuck};
     assert_eq!(
-        of(&[(4, Asked), (5, Stuck), (9, Stuck)]),
+        of(&[(4, Asked), (5, Asked), (9, Asked)]),
         four(
             "3 items need your attention",
             "Open Nonlinear for details.",
@@ -146,17 +145,12 @@ fn several_are_a_number_and_no_titles() {
             &[4, 5]
         )
     );
-    assert_eq!(
-        of(&[(4, Asked), (5, Finished)]),
-        four(
-            "1 item needs your attention",
-            "Plus 1 more. Open Nonlinear for details.",
-            "/waiting",
-            &[4, 5]
-        )
+    assert_ne!(
+        super::destination(&notice(4, Asked)),
+        super::destination(&notice(5, Finished))
     );
     // All about one issue: there it is.
-    let mut same = [notice(4, Asked), notice(5, Stuck)];
+    let mut same = [notice(4, Finished), notice(5, Stuck)];
     same[1].issue = same[0].issue.clone();
     assert_eq!(Card::of(&same, "one", None).address, "/issue/TST-4");
 }
@@ -204,12 +198,16 @@ fn without_an_issue_the_kind_says_where_a_notice_leads() {
     for kind in InboxKind::ALL {
         let mut one = notice(4, kind);
         one.issue = None;
+        one.ask = None;
         let leads = if waits.contains(&kind) {
             "/waiting"
         } else {
             "/inbox"
         };
         assert_eq!(Card::of(&[one], "one", None).address, leads, "{kind:?}");
+        if kind == InboxKind::Reported {
+            continue;
+        }
         let pair = [notice(4, kind), notice(5, kind)];
         assert_eq!(Card::of(&pair, "one", None).address, leads, "{kind:?}");
     }

@@ -335,7 +335,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
       onSave={(becomes: Becomes, then) => {
         send('become', JSON.stringify(becomes), () => {
           change((one) => one === making.said || saidKey(one.id) === saidKey(making.said.id), (one) => ({ became: [...one.became, 'fact' in becomes ? { fact: next() } : { decision: next() }] }))
-          then()
+          then(store.drafts(key))
         })
       }}
       onClose={() => { setMaking(null) }}

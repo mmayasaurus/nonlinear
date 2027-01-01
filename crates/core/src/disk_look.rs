@@ -57,7 +57,16 @@ pub fn ask_disk<T: Send + 'static>(
     about: &Path,
     question: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    ask(about, SHORT, question, drop)
+    ask_disk_for(about, SHORT, question)
+}
+
+/// For a disk query whose caller already has its own deadline.
+pub fn ask_disk_for<T: Send + 'static>(
+    about: &Path,
+    patience: Duration,
+    question: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    ask(about, patience, false, question, drop)
 }
 
 /// The same for a question that makes something. `too_late` gets an answer that nobody waits
@@ -67,7 +76,7 @@ pub(crate) fn ask_disk_to<T: Send + 'static>(
     question: impl FnOnce() -> T + Send + 'static,
     too_late: impl FnOnce(T) + Send + 'static,
 ) -> Option<T> {
-    ask(about, SHORT, question, too_late)
+    ask(about, SHORT, false, question, too_late)
 }
 
 /// The same with more patience, for a thread that nobody waits for.
@@ -75,12 +84,13 @@ pub(crate) fn ask_patiently<T: Send + 'static>(
     about: &Path,
     question: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
-    ask(about, LONG, question, drop)
+    ask(about, LONG, true, question, drop)
 }
 
 fn ask<T: Send + 'static>(
     about: &Path,
     patience: Duration,
+    may_wait: bool,
     question: impl FnOnce() -> T + Send + 'static,
     too_late: impl FnOnce(T) + Send + 'static,
 ) -> Option<T> {
@@ -94,7 +104,7 @@ fn ask<T: Send + 'static>(
     let (asked, number) = {
         let mut out = lock(&OUT);
         while owes_an_answer(&out, about) {
-            if patience <= SHORT || left().is_zero() {
+            if !may_wait || left().is_zero() {
                 return None;
             }
             let waited = ANSWERED.wait_timeout(out, left());

@@ -1,3 +1,7 @@
+import { Fragment, useState } from 'react'
+import { beginningOf } from '../../screens/canvas/said.ts'
+import { CodeLine } from '../../screens/code/changes.tsx'
+import type { OpenQuote } from './talk-sidebar.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton, MayBeOff } from '../button.tsx'
 import { Dialog } from '../dialog.tsx'
@@ -22,7 +26,7 @@ export function DraftQuoteTags({ quotes, onRemove, onOpen }: DraftQuoteTagsProps
         const tagText = quoteLabel(quote)
         return (
           <li key={quote.key} className="squote-pill">
-            {onOpen ? (
+            {onOpen && quote.issue && quote.folder ? (
               <MayBeOff className="squote-pill-open" onPress={() => { onOpen(quote) }}>
                 <Icon name="code" size={14} color="acc" />
                 <span><Words>{tagText}</Words></span>
@@ -49,12 +53,17 @@ export function DraftQuoteTags({ quotes, onRemove, onOpen }: DraftQuoteTagsProps
 
 export interface MessageQuoteTagsProps {
   quotes: readonly ParsedCodeQuote[]
-  onOpen?: ((quote: ParsedCodeQuote) => void) | undefined
+  onOpen?: OpenQuote | undefined
 }
 
 /** Clickable file/line tags shown above an owner's sent message words; pressing opens the file
     in the sidebar at those lines. */
 export function MessageQuoteTags({ quotes, onOpen }: MessageQuoteTagsProps) {
+  const [opened, open] = useState<{ quote: ParsedCodeQuote; now?: string | null; failed?: boolean }>()
+  const check = (quote: ParsedCodeQuote) => {
+    if (!quote.issue || !quote.folder) open({ quote })
+    else onOpen?.(quote, (result) => { open({ quote, ...result }) })
+  }
   if (quotes.length === 0) return null
   return (
     <div className="squote-sent" aria-label="Quoted lines">
@@ -72,14 +81,36 @@ export function MessageQuoteTags({ quotes, onOpen }: MessageQuoteTagsProps) {
           <MayBeOff
             key={`${quote.path}-${String(index)}`}
             className="squote-tag squote-tag-button"
-            onPress={() => { onOpen(quote) }}
+            onPress={() => { check(quote) }}
           >
             <Icon name="code" size={13} color="acc" />
             <span><Words>{tagText}</Words></span>
           </MayBeOff>
         )
       })}
+      {opened && <AsSent {...opened} close={() => { open(undefined) }} retry={() => { open(undefined); check(opened.quote) }} />}
     </div>
+  )
+}
+
+function Excerpt({ text }: { text: string }) {
+  const lines = beginningOf(text, 16000).split('\n').slice(0, 200)
+  return <pre>{lines.map((body, i) => <Fragment key={i}>{i > 0 && '\n'}<CodeLine body={body} color={false} /></Fragment>)}{lines.join('\n') !== text && '…'}</pre>
+}
+
+function AsSent({ quote, now, failed, close, retry }: { quote: ParsedCodeQuote; now?: string | null; failed?: boolean; close: () => void; retry: () => void }) {
+  return (
+    <Dialog isOpen width={now == null ? 540 : 900} title={quoteLabel(quote)} onClose={close}
+      actions={<><Button onPress={close}>Close</Button>{failed && <Button look="primary" onPress={retry}>Try again</Button>}</>}>
+      <p>{failed ? 'The file can’t be checked right now, so only the sent lines are shown.'
+        : now === undefined ? 'This quote has no work folder, so only the sent lines are shown.'
+        : now === null ? 'The file or work folder is unavailable, so only the sent lines are shown.'
+        : 'These lines have changed since you sent them.'}</p>
+      <div className="squote-compare">
+        <section><h3>As sent</h3><Excerpt text={quote.code} /></section>
+        {now != null && <section><h3>{quote.side === 'before' ? 'Before' : 'Now'}</h3><Excerpt text={now} /></section>}
+      </div>
+    </Dialog>
   )
 }
 

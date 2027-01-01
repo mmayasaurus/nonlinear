@@ -70,6 +70,8 @@ import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.t
 import './canvas.css'
 
 export interface CanvasProps {
+  resumeNote?: number
+  onResumed?: () => void
   canvas: CanvasRow
   /** What the server had when the canvas was opened. */
   first: CanvasView
@@ -651,6 +653,17 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     api.updateScene({ appState: { scrollX: box.width / 2 / view.zoom - area.x, scrollY: box.height / 2 / view.zoom - area.y } })
   }
 
+  const resume = useEffectEvent((id: number) => {
+    goToNote(id)
+    props.onResumed?.()
+  })
+  const found = notes.find(({ id }) => id === props.resumeNote)?.id
+  useEffect(() => {
+    if (!api || !found) return
+    const frame = requestAnimationFrame(() => { resume(found) })
+    return () => { cancelAnimationFrame(frame) }
+  }, [api, found])
+
   // ---- Talking, and beginning ----
 
   const lastTalk = notes.findLast(({ pin }) => isWhole(pin.canvas.spot.mark))
@@ -968,10 +981,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   /** The list below isn't made anew for it. */
   const clearPick = useRef(clearNow)
   const notePart = useRef(notePartNow)
+  const openFromList = useRef(goToNote)
   useLayoutEffect(() => {
     paste.current = pasteNow
     clearPick.current = clearNow
     notePart.current = notePartNow
+    openFromList.current = goToNote
     shows.current = { talk: isBeginning || (hasSide && side === 'talk'), note: place ? null : openNote }
   })
 
@@ -981,6 +996,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const shapeOf = (id: string) => (api.getSceneElements() as unknown as readonly Shape[]).find((one) => one.id === id)
     return (
       <Things
+        onOpenNote={(id) => { openFromList.current(id) }}
         things={things}
         notes={notes}
         people={people}

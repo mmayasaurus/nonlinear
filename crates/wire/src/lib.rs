@@ -51,6 +51,7 @@ mod time;
 pub use template::*;
 mod triage;
 pub use triage::*;
+mod tools_seen;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
@@ -60,6 +61,9 @@ mod views;
 mod walk;
 mod window;
 mod words;
+pub use tools_seen::*;
+mod skills;
+pub use skills::WhenGiven;
 mod yours;
 pub use yours::{
     FavoriteItem, FieldKind, Filled, OwnChoice, OwnField, React, Reaction, SavedView, SetFavorites,
@@ -80,7 +84,11 @@ pub use chats::{
     ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
-pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, NotePlace};
+pub use code::{
+    Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
+    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion,
+    NotePlace,
+};
 pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,

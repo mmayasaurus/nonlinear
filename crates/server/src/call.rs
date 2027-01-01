@@ -139,6 +139,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::ProjectPlan { .. } => ("project plan", Looks),
         Op::DraftUpdate { .. } => ("draft update", Works),
         Op::Owner(OwnerOp::SaveMilestone { .. }) => ("save milestone", Owner),
+        Op::Owner(OwnerOp::DiscardUpdate { .. }) => ("discard update", Owner),
         Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
@@ -421,6 +422,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
         Op::Window(WindowOp::KeepLately { .. }) => ("keep lately", Sets),
         Op::Window(WindowOp::Lately) => ("lately", Shows),
+        Op::Window(WindowOp::CodeOpen { .. }) => ("code open", Shows),
+        Op::Window(WindowOp::CodeSave { .. }) => ("code save", Sets),
+        Op::Window(WindowOp::CodeDrafts { .. }) => ("code drafts", Shows),
+        Op::Window(WindowOp::CodeDraft { .. }) => ("code draft", Sets),
+        Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
+        Op::Window(WindowOp::Tools) => ("tools", Shows),
+        Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
     }
 }
 
@@ -1401,7 +1409,11 @@ impl Asked<'_> {
                 section,
             } => value(store.page_section(ctx, page, version, section.as_deref())),
             Op::PageVersions { page } => value(store.page_versions(ctx, page)),
-            Op::IssuesBlock { text } => value(store.issues_block(ctx, &text)),
+            Op::IssuesBlock {
+                text,
+                offset,
+                extra,
+            } => value(store.issues_block_from(ctx, &text, offset, extra)),
             Op::NewPage(new) => value(store.new_page(ctx, &new)),
             Op::WritePage(w) => {
                 if w.start.is_some() && !matches!(self.caller, Caller::Window) {
@@ -1672,6 +1684,9 @@ impl Asked<'_> {
             }
             OwnerOp::SaveMilestone { from, to, before } => {
                 value(store.save_milestone(ctx, from.as_ref(), &to, before))
+            }
+            OwnerOp::DiscardUpdate { project, draft } => {
+                value(store.discard_update(ctx, project, draft))
             }
             OwnerOp::PublishUpdate {
                 project,

@@ -47,7 +47,7 @@ test('when a plan starts again is said as one says it', () => {
   vi.useFakeTimers({ now })
   const until = (day: string) => {
     const page: ChatPage = {
-      chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: { waits: { limit: { until: new Date(day).getTime() } } }, found: null },
+      chat: { id: 1, name: 'A chat', place: at('codex'), model: 'Model B', used_at: 0, state: { waits: { limit: { until: new Date(day).getTime() } } }, found: null, has_open_ask: false },
       tuning: {}, instructions: '', more: false, limit: null, said: [],
     }
     const does = { onGoOn: nothing, onAskAgain: nothing, onSignIn: nothing, onStop: nothing }
@@ -65,7 +65,7 @@ test('a chat with a model on this Mac says when it waits for its turn, and that 
   const strip = (waits: ChatWait) => {
     const place = { mac: { model: 1 } }
     const page: ChatPage = {
-      chat: { id: 1, name: 'A chat', place, model: 'Small One', used_at: 0, state: { waits }, found: null },
+      chat: { id: 1, name: 'A chat', place, model: 'Small One', used_at: 0, state: { waits }, found: null, has_open_ask: false },
       tuning: {}, instructions: '', more: false, limit: null, said: [],
     }
     const does = { onGoOn: nothing, onAskAgain: nothing, onSignIn: nothing, onStop: nothing, onModelSettings: nothing, onStartModel: nothing }
