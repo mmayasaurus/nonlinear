@@ -2595,6 +2595,25 @@ fn a_folder_save_needs_its_copy_and_never_repeats_an_unconfirmed_swap() {
     );
     assert_eq!(dir.path().read_dir().unwrap().count(), entries);
     assert_eq!(fs::read_to_string(&file).unwrap(), "before");
+
+    // The directory refuses the rename and even the lookup after it.
+    let rename = DocsEdit::Rename {
+        path: "draft.md".into(),
+        base: "before".into(),
+        to: "next.md".into(),
+    };
+    let permissions = mode(dir.path());
+    let parent = dir.path().to_owned();
+    *b.store.before_docs_exchange.lock().unwrap() = Some(Box::new(move |_| {
+        set_mode(&parent, 0o400);
+    }));
+    let refused = b
+        .store
+        .write_docs_text(&owner_ctx(), id, 0, &rename, |_| unreachable!());
+    set_mode(dir.path(), permissions);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "before");
+    assert!(!dir.path().join("next.md").exists());
+    assert!(matches!(refused, Err(CoreError::Invalid(_))), "{refused:?}");
 }
 
 #[test]

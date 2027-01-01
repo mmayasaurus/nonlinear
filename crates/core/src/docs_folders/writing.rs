@@ -1091,15 +1091,85 @@ impl Change {
                     && self.started.elapsed() < Duration::from_secs(3),
             )
         };
-        let move_file = |from: &str, into: &File, to: &str, flags| -> io::Result<()> {
+        let move_file = |from: &str,
+                         into: &File,
+                         to: &str,
+                         source: Identity,
+                         replace: Option<Identity>|
+         -> io::Result<()> {
+            let flags = if replace.is_some() {
+                RenameFlags::EXCHANGE
+            } else {
+                RenameFlags::NOREPLACE
+            };
             if claimed.swap(true, Ordering::SeqCst) {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            let moved = fs::renameat_with(&dir, from, into, to, flags);
-            if moved == Err(rustix::io::Errno::EXIST) {
+            let Err(error) = fs::renameat_with(&dir, from, into, to, flags) else {
+                return Ok(());
+            };
+            // Trust a definite refusal only on a known local disk. A network
+            // server can report even EEXIST on replay after a successful move.
+            use rustix::io::Errno;
+            let refused = matches!(
+                error,
+                Errno::ACCESS
+                    | Errno::PERM
+                    | Errno::ROFS
+                    | Errno::EXIST
+                    | Errno::NOENT
+                    | Errno::NOSPC
+                    | Errno::DQUOT
+                    | Errno::BUSY
+                    | Errno::NOTEMPTY
+                    | Errno::NOTDIR
+                    | Errno::ISDIR
+                    | Errno::INVAL
+                    | Errno::LOOP
+                    | Errno::NAMETOOLONG
+                    | Errno::XDEV
+                    | Errno::MLINK
+                    | Errno::NOTSUP
+                    | Errno::NOSYS
+                    | Errno::BADF
+                    | Errno::FAULT
+                    | Errno::TXTBSY
+            ) && fs::fstatfs(&dir).is_ok_and(|disk| {
+                #[cfg(target_os = "macos")]
+                {
+                    disk.f_flags & 0x1000 != 0 // MNT_LOCAL
+                }
+                #[cfg(target_os = "linux")]
+                // Only known local types, not every disk the watcher can try.
+                // ext, tmpfs, xfs, btrfs and overlayfs.
+                {
+                    matches!(
+                        u64::try_from(disk.f_type),
+                        Ok(0xef53 | 0x0102_1994 | 0x5846_5342 | 0x9123_683e | 0x794c_7630)
+                    )
+                }
+                #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+                {
+                    let _ = disk;
+                    false
+                }
+            });
+            // For I/O errors and remote disks, compare both entries against
+            // the open files. A failed lookup is not proof of an absent name.
+            if refused
+                || match (named(&dir, from), named(into, to)) {
+                    (Ok(a), Ok(b)) => {
+                        a == source && b != source && replace.is_none_or(|old| b == old)
+                    }
+                    (Ok(a), Err(e)) => {
+                        a == source && replace.is_none() && e.kind() == io::ErrorKind::NotFound
+                    }
+                    _ => false,
+                }
+            {
                 claimed.store(false, Ordering::SeqCst);
             }
-            Ok(moved?)
+            Err(error.into())
         };
         let old = if let Some(was) = self.identity {
             let old = root.file(&self.path)?;
@@ -1127,7 +1197,7 @@ impl Change {
                     if let Some(run) = self.before_exchange {
                         run(&writable.0);
                     }
-                    move_file(name, &dir, split(to).1, RenameFlags::NOREPLACE)?;
+                    move_file(name, &dir, split(to).1, was, None)?;
                     crate::wait_for_the_disk(&dir)?;
                     same(was == number(&root.file(to)?)? && read_text(&old)? == self.original)?;
                     return Ok(Some(was));
@@ -1153,7 +1223,7 @@ impl Change {
                     same(number(&room)? == made)?;
                     current()?;
                     check()?;
-                    move_file(name, &room, name, RenameFlags::NOREPLACE)?;
+                    move_file(name, &room, name, was, None)?;
                     let moved = || -> io::Result<()> {
                         crate::wait_for_the_disk(&room)?;
                         crate::wait_for_the_disk(&dir)?;
@@ -1172,7 +1242,13 @@ impl Change {
                         // The original is either back, still in the staging
                         // folder, or already in Trash. Never replace a new file.
                         if sibling(&room, name).is_ok_and(|id| id == was) {
-                            fs::renameat_with(&room, name, &dir, name, RenameFlags::NOREPLACE)?;
+                            if let Err(error) =
+                                fs::renameat_with(&room, name, &dir, name, RenameFlags::NOREPLACE)
+                                && !named(&room, name)
+                                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                            {
+                                return Err(error.into());
+                            }
                             crate::wait_for_the_disk(&dir)?;
                             current()?;
                             claimed.store(false, Ordering::SeqCst);
@@ -1221,13 +1297,13 @@ impl Change {
             }
             // Retain the displaced inode. A program may still be writing
             // through an open descriptor when the exchange finishes.
-            move_file(staged, &dir, name, RenameFlags::EXCHANGE)?;
+            move_file(staged, &dir, name, now, Some(*was))?;
             cleanup.entry = None;
             same(*was == sibling(&dir, staged)? && read_text(file)? == self.original)?;
         } else {
             available(&root, &self.path)?;
             check()?;
-            move_file(staged, &dir, name, RenameFlags::NOREPLACE)?;
+            move_file(staged, &dir, name, now, None)?;
             cleanup.entry = None;
         }
         crate::wait_for_the_disk(&dir)?;
