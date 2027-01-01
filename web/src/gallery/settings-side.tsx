@@ -6,7 +6,7 @@ import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups } from '../screens/backups/backups.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
-import { SampleCrewContext } from './crew-context.tsx'
+import { SampleCrewContext, useSampleChatPreferences } from './crew-context.tsx'
 import { CrewPage } from '../screens/crew/crew-page.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
 import { crewSearch } from '../screens/crew/settings-search.ts'
@@ -38,6 +38,7 @@ const todayGroups: readonly SettingsGroup[] = [
     pages: [
       { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
       { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
+      { id: 'chats', name: 'Chats', href: '/preferences/chats', ...preferencesSearch.chats },
       { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
       { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
     ],
@@ -175,6 +176,7 @@ export function SettingsSideGallery() {
   const [where, setWhere] = useState<string>(initialView === 'crew' ? '/crew' : '/preferences')
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
+  const chatPreferences = useSampleChatPreferences()
   const [atLogin, setAtLogin] = useState(false)
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   const [rowHeight, setRowHeight] = useState<RowHeight>('roomy')
@@ -262,6 +264,7 @@ export function SettingsSideGallery() {
         />
       )
     }
+    if (where === '/preferences/chats') return chatPreferences
     if (where === '/preferences/backups') {
       return (
         <Backups

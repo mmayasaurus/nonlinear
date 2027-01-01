@@ -98,7 +98,7 @@ function Panel({ note, handoff: h, preview, editable, close, follow, writing, pa
     const at = page.said.find((s) => s.id === source)?.at
     return <p key={i}><Words>{text}</Words>{' '}
       <Button size="tiny" look="text" onPress={(event) => { const pane = event.target.closest('aside'); if (pane && getComputedStyle(pane).position === 'absolute') close(); follow(source) }}>
-        {at === undefined ? 'Show message' : <When at={at} form="time" />}
+        {at === undefined ? 'Show message' : <><span className="unseen">Show message at </span><When at={at} form="time" /></>}
       </Button>
     </p>
   }

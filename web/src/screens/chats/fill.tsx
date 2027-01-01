@@ -40,34 +40,35 @@ export function added(turn: TurnUse) {
 
 export function ContextUsed({ page, off, onRefresh }: { page: ChatPage; off?: string | undefined; onRefresh?: (() => void) | undefined }) {
   const { used, of, parts: rows = [], shortened } = page.fill ?? {}
+  if (used == null) return null
   const turn = page.said.findLast((one) => one.by === 'model' && one.state !== 'coming')?.turn_use
-  const percent = used != null && of ? Math.floor(used * 100 / of) : null
-  const label = percent !== null ? `${number(percent)}% context used` :
-    used != null ? `${many(used, 'token')} used` : 'Context used · Not known'
-  const other = (used ?? 0) - rows.reduce((sum, [, count]) => sum + count, 0)
+  const percent = of ? Math.floor(used * 100 / of) : null
+  const label = percent !== null ? `${number(percent)}% context used` : `${many(used, 'token')} used`
+  const other = used - rows.reduce((sum, [, count]) => sum + count, 0)
   return (
     <div className="chat-fill">
       <Popup label="Context used" side="top end" button={<Button look="quiet" size="snug">{label}</Button>}>
-        <div className="fill-details">
-          <strong>{used == null ? 'Context used · Not known' : of ? `${number(used)} of ${many(of, 'token')}` : label}</strong>
-          {used != null && 'account' in page.chat.place && page.chat.place.account.program === 'claude' && <p>Claude Code estimates what’s in context.</p>}
-          {onRefresh && <Button look="quiet" size="snug" off={off} onPress={onRefresh}>Refresh context now</Button>}
+        {(close) => <div className="fill-details">
+          <strong>{of ? `${number(used)} of ${many(of, 'token')}` : label}</strong>
+          {'account' in page.chat.place && page.chat.place.account.program === 'claude' && <p>Claude Code estimates what’s in context.</p>}
+          {onRefresh && <Button look="quiet" size="snug" off={off} onPress={() => { close(); onRefresh() }}>Refresh context now</Button>}
           {percent !== null && percent >= 80 && <p>Nearly full. It will soon forget the beginning.</p>}
           {rows.map(([part, n]) => <p key={part}>{parts[part]} · {number(n)}</p>)}
-          {other > 0 && <p>Not known · {number(other)}</p>}
+          {rows.length > 0 && other > 0 && <p>Not broken down · {number(other)}</p>}
           {!!shortened && <p>Shortened {many(shortened, 'time')}</p>}
           {turn && <>
             <strong>Last answer</strong>
             <p>{added(turn)}</p>
-            {!turn.tokens && <p>Total · Not known</p>}
+            {!turn.tokens && <p>Total · Not known yet</p>}
             {turn.tokens && <>
               <p>Total · {many(turn.tokens.total, 'token')}</p>
               {turn.tokens.output !== null && <p>Thinking and answer · {number(turn.tokens.output)}</p>}
               {!!turn.tokens.reread && <p>Read again · {number(turn.tokens.reread)}</p>}
-              <p>Not known · {number(turn.tokens.total - (turn.tokens.output ?? 0) - (turn.tokens.reread ?? 0))}</p>
+              {(turn.tokens.output !== null || turn.tokens.reread !== null) &&
+                <p>Other · {number(turn.tokens.total - (turn.tokens.output ?? 0) - (turn.tokens.reread ?? 0))}</p>}
             </>}
           </>}
-        </div>
+        </div>}
       </Popup>
     </div>
   )
@@ -207,9 +208,9 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
       </div>}
       {current !== 'off' && !invalid && (percent ? n < 20 : of && n < of / 5) && <p>This will happen often.</p>}
       {!!auto?.after && !unavailable && program && reportsShortening === false && <p>“After it was shortened” isn’t available with <Words>{program}</Words>. Choose “When it gets there”.</p>}
-      {current !== 'off' && unavailable && (fill === undefined
-        ? <p>Not available with <Words>{program}</Words> until it reports context use.</p>
-        : <p>Not available with <Words>{program}</Words>. {fill.used == null ? 'Context used is not known.' : 'Choose tokens instead.'}</p>)}
+      {current !== 'off' && unavailable && (fill?.used == null
+        ? <p>Context used · Not known yet. <Words>{program}</Words> hasn’t reported it.</p>
+        : <p><Words>{program}</Words> hasn’t reported the context size. Choose tokens instead.</p>)}
       {current !== 'off' && program && !!fill?.cutoff && <p><Words>{program}</Words> shortens at about {many(fill.cutoff, 'token')}.</p>}
       </div>
       <Refused what="Not changed.">{refused}</Refused>

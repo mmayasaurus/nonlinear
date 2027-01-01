@@ -19,11 +19,15 @@ pub(crate) fn pending(conn: &Connection, chat: i64) -> Result<Option<Refresh>, C
 }
 
 pub(crate) fn boundary(conn: &Connection, chat: i64) -> Result<Option<i64>, CoreError> {
-    Ok(
-        conn.query_row("SELECT boundary FROM chats WHERE id=?1", [chat], |r| {
-            r.get(0)
-        })?,
+    // The chat can move to Trash between starting the writer and reading
+    // its input. A missing chat must not mean "read from the beginning".
+    conn.query_row(
+        "SELECT boundary FROM chats WHERE id=?1 AND trashed_at IS NULL AND emptied_at IS NULL",
+        [chat],
+        |r| r.get(0),
     )
+    .optional()?
+    .ok_or_else(changed)
 }
 
 pub(crate) fn save(tx: &Tx, chat: i64, job: &Refresh) -> Result<(), CoreError> {
@@ -173,7 +177,7 @@ pub(crate) fn previous(conn: &Connection, chat: i64) -> Result<Option<Option<Str
         .query_row(
             "SELECT json_extract(previous,'$.session') FROM chats c
          JOIN chat_said s ON c.boundary=s.id AND c.id=s.chat_id
-         WHERE c.id=?1 AND previous IS NOT NULL",
+         WHERE c.id=?1 AND c.trashed_at IS NULL AND c.emptied_at IS NULL AND previous IS NOT NULL",
             [chat],
             |r| r.get(0),
         )

@@ -298,7 +298,13 @@ impl App {
                 crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
                 interrupted_through = store.read(|conn| {
-                    let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
+                    // A refresh can be waiting for review after the last answer ended.
+                    // Save its number now, leaving later work alone when the warning clears.
+                    let sql = "SELECT coalesce(max(id), 0) FROM (
+                        SELECT max(id) AS id FROM chat_said WHERE state = 'coming'
+                        UNION ALL
+                        SELECT json_extract(refresh, '$.note') FROM chats WHERE refresh IS NOT NULL
+                    )";
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }

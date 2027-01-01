@@ -14,7 +14,7 @@ import { toast } from '../../../parts/toast.tsx'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
-import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
+import { SampleCrewContext, useSampleChatPreferences } from '../../../gallery/crew-context.tsx'
 import { CrewPage } from '../../crew/crew-page.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
@@ -23,10 +23,6 @@ import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
 import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
-import { ChatPreferences } from '../../preferences/chat-preferences.tsx'
-import { Reminder } from '../../chats/fill.tsx'
-import { useMadeUpDrafts } from '../../../gallery/lead-server.ts'
-import type { JsonValue } from '../../../wire/serde_json/JsonValue.ts'
 import { PreferencesHead } from '../../preferences/head.tsx'
 import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
 import { usualWhole } from '../../appearance/wear.ts'
@@ -97,8 +93,7 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const [reminder, setReminder] = useState<JsonValue>(null)
-  const writing = useMadeUpDrafts()
+  const chatPreferences = useSampleChatPreferences()
   const pageId = page === 'chats' || page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
@@ -117,7 +112,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
-  if (page === 'chats') return <ChatPreferences><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} /></ChatPreferences>
+  if (page === 'chats') return chatPreferences
   if (page === 'finding') return <LiveFinding />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
   if (page === 'look') {

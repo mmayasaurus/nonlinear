@@ -225,6 +225,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     let good = page_of(&s, &page, chat).await;
     assert_eq!(good["said"][1]["words"], "hello", "{good}");
     let before = s.store.chat_to_run(chat).unwrap().their_id.unwrap();
+    let note = preview_context(&s, &page, chat).await;
     s.app.stop_chats().unwrap();
     let Server {
         router,
@@ -246,11 +247,16 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         settings.places = Some(places);
     });
     let page = Agent { key, ..s.owner() };
+    let interrupted = s.store.chat(chat, None).unwrap();
+    assert!(interrupted.refresh.is_none() && interrupted.boundary.is_none());
+    assert_eq!(interrupted.said.len(), 3);
+    assert_eq!(interrupted.said[2].id, note);
+    assert!(interrupted.said[2].words.contains("continues as before"));
     s.call(&page, say(chat, "continue")).await.ok();
     ended(&s, chat).await;
     assert_eq!(s.store.chat_to_run(chat).unwrap().their_id, Some(before));
     assert_eq!(
-        page_of(&s, &page, chat).await["said"][3]["words"],
+        page_of(&s, &page, chat).await["said"][4]["words"],
         "resumed"
     );
     let accounts = || s.call(&page, json!({"window":"accounts"}));
@@ -262,7 +268,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     assert_eq!(models().await.ok(), json!([]));
     s.call(&page, say(chat, "stay here")).await.ok();
     let waiting = waiting(&s, &page, chat, json!("sign_in")).await;
-    assert_eq!(waiting["said"][4]["state"], "waits");
+    assert_eq!(waiting["said"][5]["state"], "waits");
     assert!(!home.path().join("sent").exists());
     fs::rename(home.path().join("key"), home.path().join("off")).unwrap();
     accounts().await.ok();
@@ -1146,7 +1152,7 @@ async fn the_model_that_answers_isnt_the_one_that_was_picked() {
     }
 }
 
-async fn refresh_context(s: &Server, page: &Agent, chat: i64) {
+async fn preview_context(s: &Server, page: &Agent, chat: i64) -> i64 {
     let last = s.store.chat(chat, None).unwrap().said.last().unwrap().id;
     s.call(
         page,
@@ -1161,10 +1167,15 @@ async fn refresh_context(s: &Server, page: &Agent, chat: i64) {
             .is_none_or(|r| r.stage == nonlinear_wire::RefreshStage::Review)
     })
     .await;
-    let note = current()
+    current()
         .refresh
         .unwrap_or_else(|| panic!("{:?}", current().said.last()))
-        .note;
+        .note
+}
+
+async fn refresh_context(s: &Server, page: &Agent, chat: i64) {
+    let note = preview_context(s, page, chat).await;
+    let current = || s.store.chat(chat, None).unwrap();
     s.call(
         page,
         chats(json!({"refresh":{"chat":chat,"last":note,"action":{"accept":"Keep both files."}}})),
