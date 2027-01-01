@@ -936,7 +936,7 @@ pub(crate) fn remove_drafts(
     }
     let mut updates = conn.prepare(
         "SELECT project_id, id, upto FROM updates
-         WHERE state='draft' AND drafted_by='owner' AND trashed_at IS NULL ORDER BY id",
+         WHERE state='draft' AND trashed_at IS NULL ORDER BY id",
     )?;
     let mut rows = updates.query([])?;
     while let Some(row) = rows.next()? {
@@ -952,10 +952,7 @@ pub(crate) fn remove_drafts(
             count += 1;
             if count <= 10 {
                 let item = crate::trash::Binned::numbered(conn, TrashKind::Project, project)?;
-                words.push(format!(
-                    "You had begun to write an update for {}.",
-                    item.name
-                ));
+                words.push(format!("There's an unpublished update for {}.", item.name));
             }
         }
     }
@@ -966,7 +963,7 @@ pub(crate) fn remove_drafts(
                 words.push(format!("… and {} more.", count - 10));
             }
             let message = format!(
-                "Nothing was removed. These drafts may be the only copies of your words.\n{}\nRemove them for good too?",
+                "Nothing was removed. These drafts may be the only copies.\n{}\nRemove them for good too?",
                 words.join("\n")
             );
             return Err(CoreError::Unsent { message, shown });

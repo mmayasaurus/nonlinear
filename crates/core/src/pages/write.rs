@@ -224,14 +224,13 @@ impl Store {
                 number = Some(v);
                 // An owner's alternative is the previous page, which already has its files.
                 // For an agent, remember permission now, before anyone settles the question.
-                let allowed = if !owner && !places.is_empty() {
-                    super::files::may_bring(tx, base, &sent)?
-                } else {
-                    Vec::new()
-                };
                 for (place, other) in places.into_iter().zip(authors) {
-                    let files: Vec<_> = super::files::numbers(place.text.as_deref().unwrap_or_default())
-                        .filter(|id| allowed.contains(id)).collect();
+                    // Even a number in the starting text may never have belonged to this page.
+                    let files = if owner {
+                        Vec::new()
+                    } else {
+                        super::files::may_bring(tx, "", place.text.as_deref().unwrap_or_default())?
+                    };
                     let mut place = serde_json::to_value(place)?;
                     place["files"] = json!(files);
                     tx.conn

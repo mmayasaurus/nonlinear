@@ -821,8 +821,16 @@ impl Replaced {
     }
 }
 
+/// A renamed team leaves its prefix free, but not its numbers.
+pub(crate) fn keep_number(tx: &Tx, prefix: &str, next: i64) -> Result<(), CoreError> {
+    let mut missing = next_of_the_missing(tx.conn)?;
+    let kept = missing.entry(prefix.to_owned()).or_default();
+    *kept = next.max(*kept);
+    keep_next(tx, &missing)
+}
+
 /// A new team starts above both the old IDs that still lead to issues and the
-/// numbers kept for this prefix when going back to a backup.
+/// numbers kept for this prefix after a rename or a restore.
 pub(crate) fn first_number(tx: &Tx, prefix: &str) -> Result<i64, CoreError> {
     let mut missing = next_of_the_missing(tx.conn)?;
     let next = missing.remove(prefix);

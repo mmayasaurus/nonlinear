@@ -449,6 +449,14 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
         s.attach_to_page(&agent.ctx(), mine, "a.png", &sha, None, None)
             .is_err()
     );
+    // This other page also names the cup before the agent can read it.
+    let page = s
+        .new_page(&owner_ctx(), &new("Destination", false))
+        .unwrap();
+    s.page(&agent.ctx(), page, None).unwrap();
+    let base = format!("First paragraph with [cup](/file/{}).", cup.id);
+    write(&agent.ctx(), page, "", &base);
+
     // The owner moves the passage over.
     write(&owner_ctx(), ours, &format!("{shown}\nMore.\n"), "More.\n");
     write(&owner_ctx(), ours, "More.\n", &format!("More.\n\n{shown}"));
@@ -460,15 +468,10 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     let diagram = s
         .attach_to_page(&owner_ctx(), source, "diagram.png", &image, None, None)
         .unwrap();
-    let page = s
-        .new_page(&owner_ctx(), &new("Destination", false))
-        .unwrap();
-    write(&owner_ctx(), page, "", "First paragraph.");
-    s.page(&agent.ctx(), page, None).unwrap();
-    write(&owner_ctx(), page, "First paragraph.", "My paragraph.");
+    write(&owner_ctx(), page, &base, "My paragraph.");
     let alternative = format!(
-        "Their paragraph with [diagram](/file/{}) and [guess](/file/{}).",
-        diagram.id, pot.id
+        "Their paragraph with [cup](/file/{}), [diagram](/file/{}) and [guess](/file/{}).",
+        cup.id, diagram.id, pot.id
     );
     s.write_page(
         &agent.ctx(),
@@ -484,6 +487,8 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     let now = s.page(&owner_ctx(), page, None).unwrap();
     assert!(now.files.is_empty());
     trash(&b, TrashKind::Page, source);
+    empty(&b, &[(TrashKind::Page, &source)]);
+    assert!(s.page_file(&agent.ctx(), diagram.id).is_err());
     write(
         &owner_ctx(),
         page,
@@ -505,14 +510,13 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     assert!(settled.text.contains(&alternative));
     assert_eq!(
         settled.files.iter().map(|f| f.id).collect::<Vec<_>>(),
-        [diagram.id]
+        [cup.id, diagram.id]
     );
     let export = s.pages_for_export(&owner_ctx(), Some(page)).unwrap();
     assert_eq!(
         export[0].files.iter().map(|f| f.id).collect::<Vec<_>>(),
-        [diagram.id]
+        [cup.id, diagram.id]
     );
-    empty(&b, &[(TrashKind::Page, &source)]);
     assert!(s.page_file(&agent.ctx(), diagram.id).is_ok());
     assert!(s.page_file(&agent.ctx(), pot.id).is_err());
 

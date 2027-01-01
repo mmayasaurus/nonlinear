@@ -748,6 +748,10 @@ fn what_isnt_as_it_was_prepared_changes_nothing() {
         let whole = all_in(&p.data);
         let refused = go_back(ready, Home::open(&p.data).unwrap()).unwrap_err();
         assert!(refused.to_string().contains("Nothing changed"), "{refused}");
+        assert!(
+            refused.to_string().contains("copy of the backup changed"),
+            "{refused}"
+        );
         assert_eq!(all_in(&p.data), whole);
     }
 }
@@ -2565,6 +2569,39 @@ fn a_data_folder_that_isnt_the_one_that_is_held_is_never_changed() {
     );
     assert_eq!(all_in(&original), before);
     assert_eq!(all_in(&p.data), replacement);
+
+    // The name can change while the server is stopped, even after checking its lock.
+    for when in [Step::Checked, Step::Exchanging] {
+        let p = place();
+        let snapshot = worked(&p.store, p.top.path());
+        let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+        let waiting = the_copy_that_waits(p.top.path());
+        drop(p.store);
+        let home = Home::open(&p.data).unwrap();
+        let original = p.top.path().join("original");
+        let before = all_in(&p.data);
+        let other = place();
+        drop(other.store);
+        let replacement = all_in(&other.data);
+        let refused = go_back_with(ready, home, |step| {
+            if step == when {
+                fs::rename(&p.data, &original).unwrap();
+                fs::rename(&other.data, &p.data).unwrap();
+            }
+        })
+        .unwrap_err()
+        .to_string();
+        assert_eq!(all_in(&original), before);
+        if when == Step::Checked {
+            assert!(refused.contains("Nothing changed"), "{refused}");
+            assert_eq!(all_in(&p.data), replacement);
+        } else {
+            assert!(refused.contains(waiting.to_str().unwrap()), "{refused}");
+            assert!(!refused.contains("Nothing changed"), "{refused}");
+            assert_eq!(all_in(&waiting), replacement);
+            assert!(take_away_leftover(&waiting).is_err());
+        }
+    }
 }
 
 /// Once the data folder isn't the one that was opened, nothing is begun: no backup of now,

@@ -1489,6 +1489,9 @@ fn the_old_prefix_still_finds_its_issues() {
     let b = loaded();
     let other = b.issue("Another");
     b.store.comment(&owner_ctx(), &other, ID).unwrap();
+    let high = b.issue("Removed");
+    trash(&b, TrashKind::Issue, &high);
+    empty(&b, &[(TrashKind::Issue, &high)]);
     let mut d = batch();
     d.teams[0].prefix = "TST2".into();
     b.store.import(&owner_ctx(), d).unwrap();
@@ -1510,9 +1513,12 @@ fn the_old_prefix_still_finds_its_issues() {
         )
     };
     b.store.add_team(&owner_ctx(), "TST", "Other").unwrap();
+    let first = b.issue("After removal");
     let manual = check(&b);
-    let imported = loaded();
+    let imported = Bench::empty();
     let mut d = batch();
+    d.teams[0].highest = 37;
+    imported.store.import(&owner_ctx(), d.clone()).unwrap();
     d.teams[0].prefix = "TST2".into();
     imported.store.import(&owner_ctx(), d).unwrap();
     let mut d = Batch {
@@ -1526,6 +1532,10 @@ fn the_old_prefix_still_finds_its_issues() {
         highest: 0,
     });
     imported.store.import(&owner_ctx(), d).unwrap();
+    assert_eq!(
+        [first, imported.issue("After import")],
+        ["TST-10", "TST-38"]
+    );
     assert_eq!(
         [manual, check(&imported)],
         [("TST2-7".into(), true), ("TST2-7".into(), true)]

@@ -116,6 +116,10 @@ impl Store {
 
     /// `unsaved` goes into the draft before that is discarded, so Undo brings it back too. Either
     /// both happen or nothing does.
+    ///
+    /// This changes the Rust API. Callers of the former three-argument method pass `None`
+    /// last and set `unsaved: None` in `OwnerOp::DiscardUpdate`. Serialized requests can
+    /// still omit the field.
     pub fn discard_update(
         &self,
         ctx: &Ctx,

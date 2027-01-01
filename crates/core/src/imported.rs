@@ -972,10 +972,10 @@ impl Copying<'_> {
             let prefix = teams::clean_prefix(&t.prefix)?;
             let name = crate::crew::readable_name(&t.name)?;
             let renamed = if let Some(id) = old {
-                let old_prefix: String = self.tx.conn.query_row(
-                    "SELECT prefix FROM teams WHERE id=?1",
+                let (old_prefix, next_number): (String, i64) = self.tx.conn.query_row(
+                    "SELECT prefix, next_number FROM teams WHERE id=?1",
                     [id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
                 if old_prefix != prefix {
                     let mut statement = self.tx.conn.prepare(
@@ -994,6 +994,7 @@ impl Copying<'_> {
                             ));
                         }
                     }
+                    crate::put_back::keep_number(self.tx, &old_prefix, next_number)?;
                     Some((old_prefix, issues))
                 } else {
                     None

@@ -1564,12 +1564,21 @@ fn undoing_a_restoration_asks_about_new_project_updates() {
     let fine = nonlinear_wire::ProjectHealth::OnTrack;
     s.publish_update(&owner_ctx(), project, None, fine, "Published")
         .unwrap();
-    s.draft_update(&owner_ctx(), "Win", None, fine, "Draft")
+    let draft = s
+        .draft_update(&owner_ctx(), "Win", None, fine, "Draft")
         .unwrap();
     let (over, _) = asked(&b, back);
     let names = over[0].now.as_deref().unwrap();
     assert_eq!(names.matches("update").count(), 2, "{names}");
     assert!(names.contains("draft"), "{names}");
+
+    trash(&b, TrashKind::Project, project);
+    put_back(&b, TrashKind::Project, project);
+    let back = newest_event(&b);
+    s.draft_update(&owner_ctx(), "Win", Some(draft), fine, "Revised")
+        .unwrap();
+    let (over, _) = asked(&b, back);
+    assert!(over[0].now.as_deref().unwrap().contains("draft"));
 }
 
 /// Whoever puts a project into the trash by hand sees what goes along. Whoever takes back that
