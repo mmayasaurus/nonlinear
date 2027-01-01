@@ -1,10 +1,12 @@
 //! Files on their way in and out. Neither way holds a whole file in memory, or
 //! keeps the database waiting.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::header::{
@@ -17,7 +19,7 @@ use futures_util::stream;
 use http_body_util::BodyExt;
 use nonlinear_core::{CoreError, Ctx, Store};
 use nonlinear_wire::{PLACE_HEADER, Place, Saved};
-use tokio::sync::mpsc;
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore, SemaphorePermit, mpsc};
 use tokio::task;
 use tokio::time::timeout;
 
@@ -28,8 +30,70 @@ use crate::refusal::Refusal;
 
 /// How many pieces of a file wait in memory at most.
 const WAITING: usize = 4;
+/// How many files may be on their way in at once. Each one keeps a thread busy,
+/// and calls need threads too.
+const AT_ONCE: usize = 16;
+/// So many of these places are for windows alone.
+const FOR_WINDOWS: usize = 4;
+/// How many of them one agent can have.
+const EACH: usize = 4;
+/// How long a file waits for its place.
+const MOMENT: Duration = Duration::from_secs(2);
 /// How much of a file is read at once on its way out.
 const PIECE: usize = 64 * 1024;
+
+/// The places for files on their way in.
+pub(crate) struct Places {
+    all: Semaphore,
+    /// For everybody but the windows.
+    shared: Semaphore,
+    /// Only numbers of crew members whose key was good get here, as with `Turns`.
+    crew: Mutex<BTreeMap<i64, Arc<Semaphore>>>,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        Places {
+            all: Semaphore::new(AT_ONCE),
+            shared: Semaphore::new(AT_ONCE - FOR_WINDOWS),
+            crew: Mutex::default(),
+        }
+    }
+}
+
+/// A place is taken for as long as this is there.
+struct Taken<'a> {
+    _all: SemaphorePermit<'a>,
+    _shared: Option<SemaphorePermit<'a>>,
+    _own: Option<OwnedSemaphorePermit>,
+}
+
+impl Places {
+    /// Waits for a place. An agent's own comes first, so that nobody who waits for one of
+    /// those keeps a place from the others.
+    async fn wait_for(&self, caller: Caller) -> Result<Taken<'_>, AcquireError> {
+        let own = if let Caller::Crew(crew) = caller {
+            let own = {
+                let mut all = self.crew.lock().unwrap_or_else(PoisonError::into_inner);
+                let new = || Arc::new(Semaphore::new(EACH));
+                Arc::clone(all.entry(crew).or_insert_with(new))
+            };
+            Some(own.acquire_owned().await?)
+        } else {
+            None
+        };
+        let shared = if caller.is_a_window() {
+            None
+        } else {
+            Some(self.shared.acquire().await?)
+        };
+        Ok(Taken {
+            _all: self.all.acquire().await?,
+            _shared: shared,
+            _own: own,
+        })
+    }
+}
 
 /// Keeps a file that is sent, and answers with its hash and size.
 pub(crate) async fn save(
@@ -43,7 +107,7 @@ pub(crate) async fn save(
     if length(headers).is_some_and(|length| length > max) {
         return Err(too_large(max));
     }
-    let Ok(_one_of_a_few) = app.files.try_acquire() else {
+    let Ok(Ok(_one_of_a_few)) = timeout(MOMENT, app.files.wait_for(caller)).await else {
         return Err(Refusal::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "Too many files are being sent at once. Send this one again in a moment.",

@@ -699,12 +699,17 @@ fn create_from_a_list_warns_when_the_number_of_ids_is_wrong() {
     let team = Team::on(Arc::new(Server::start()));
     let a = team.agent("agent-a");
     for ids in [json!(["TST-1"]), json!(["TST-1", "TST-2", "TST-3"])] {
-        let _fake = common::fake::Fake::on(&team.server.home, move |_| Answer::ok(ids.clone()));
+        let sent = ids.clone();
+        let _fake = common::fake::Fake::on(&team.server.home, move |_| Answer::ok(sent.clone()));
         let made = a.non_with(&["create", "--from", "-"], Some(b"- First\n- Second"));
         assert_eq!(made.code, Some(0), "{made:?}");
         assert!(made.out.contains("wrong number of issue IDs"), "{made:?}");
         assert!(made.out.contains("non list"), "{made:?}");
         assert!(!made.out.contains("TST-1"), "{made:?}");
+        let words = ["--json", "create", "--from", "-"];
+        let made = a.non_with(&words, Some(b"- First\n- Second"));
+        let came: Value = serde_json::from_str(&made.out).unwrap();
+        assert_eq!(came["ok"], ids);
     }
 }
 
@@ -712,10 +717,28 @@ fn create_from_a_list_warns_when_the_number_of_ids_is_wrong() {
 fn create_from_a_list_says_what_it_took_as_a_heading() {
     let team = Team::new();
     let a = team.agent("agent-a");
+    let form = nonlinear_wire::IssueTemplate {
+        // The other tests here use the same server.
+        team: Some(team.real("TST")),
+        name: "Bug".into(),
+        shape: nonlinear_wire::IssueShape {
+            default_for: nonlinear_wire::DefaultFor::Agents,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let owner = nonlinear_core::testing::owner_ctx();
+    team.server
+        .store
+        .save_template(&owner, None, &form)
+        .unwrap();
     let list = b"Fix login\n- Fix logout\n- Fix signup";
     let made = a.non_with(&["create", "--from", "-"], Some(list));
     assert_eq!(made.code, Some(0), "{made:?}");
-    assert!(made.out.contains("Filed 2 issues."), "{made:?}");
+    assert!(
+        made.out.contains("Filed 2 issues.") && made.out.contains("Used template #"),
+        "{made:?}"
+    );
     assert!(
         made.out.contains("Taken as a heading:\n> Fix login"),
         "{made:?}"
