@@ -138,7 +138,7 @@ export function Board() {
             say(`Flagged ${open?.card ?? ''}`)
           }}
         >
-          Flag it
+          Flag issue
         </MenuItem>
         <SubMenu label="Give it to">
           <MenuItem

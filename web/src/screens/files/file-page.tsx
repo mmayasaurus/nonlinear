@@ -55,7 +55,7 @@ export function FilePage(props: FilePageProps) {
   const step = <Icon name="chevron" size={14} color="mut" />
   return (
     <div className="file-page">
-      <header className="file-top">
+      <header data-actions className="file-top">
         <nav aria-label="File location">
           {project && <span className="file-project"><Leads href={project.href} className="file-way"><Words>{project.name}</Words></Leads>{step}</span>}
           <Leads href={issue.href} className="file-way"><Words>{issue.id}</Words></Leads>
@@ -68,7 +68,7 @@ export function FilePage(props: FilePageProps) {
           <Button size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
         </WhileHere>}
         {use(Around)?.favorite}
-        {more !== undefined && <Menu label="More" button={<IconButton icon="more" iconSize={18} label="More" />}>{more}</Menu>}
+        {more !== undefined && <Menu label="More" width={260} button={<IconButton data-action-button icon="more" iconSize={18} label="More" />}>{more}</Menu>}
       </header>
       <div className="file-both">
         {/* Each version of each file begins anew: its size, how it is shown, and whether it can

@@ -113,6 +113,28 @@ export function Menu({
     isOff: reasonOf('button' in of ? of.button : undefined) !== undefined,
     returnTo,
   })
+  // Focus can still be returning from the previous dialog. Escape belongs to the top menu.
+  useLayoutEffect(() => {
+    if (!open.isOpen || !anchor) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      const layers = document.querySelectorAll(':is(.veil, .pop):not([data-exiting])')
+      const top = layers[layers.length - 1]
+      if (top?.getAttribute('data-pop') !== pop['data-pop']) return
+      // Inside, the menu and whoever opened it have their own use for it.
+      if (event.target instanceof Node && top.contains(event.target)) return
+      event.preventDefault()
+      event.stopPropagation()
+      open.onOpenChange(false)
+      // Escape here bypasses the menu's own key handler. Give focus back as soon
+      // as the overlay leaves, before the next frame can take it elsewhere.
+      if (returnTo) queueMicrotask(() => {
+        if (document.activeElement === document.body) pop.restoreFocus({ defaultTarget: null })?.focus({ preventScroll: true })
+      })
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => { window.removeEventListener('keydown', escape, true) }
+  }, [open, anchor, pop, returnTo])
   return (
     <MenuTrigger {...open}>
       {'button' in of ? (

@@ -103,7 +103,9 @@ test('“Waiting on you” asks for no more after many answers than after the fi
 
 /** Goes on with Tab until this has the focus, as somebody does who has no mouse. */
 async function tabTo(page: Page, to: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
-  const most = 50
+  // WebKit on Linux starts at the very top, also if the page itself had the focus: past the tabs and the
+  // whole sidebar that is about 47 presses. On a Mac it is about 18.
+  const most = 60
   await expect(to).toBeVisible()
   for (let i = 0; i < most; i++) {
     await page.keyboard.press(key)
@@ -207,7 +209,7 @@ test.describe('from start to end with the keyboard alone', () => {
   test('a change is taken back in the history, and a draft is gone on with', async ({ nonlinear, openWindow }) => {
     const { agent, id } = await asks(nonlinear)
     const page = await openWindow({ path: `/issue/${id}` })
-    await page.evaluate(() => { document.querySelector('main')?.focus() })
+    await page.getByRole('main').focus()
     await tabTo(page, field(page, 'Comment'))
     await page.keyboard.type('The vat is')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).length).toBe(1)
@@ -224,7 +226,7 @@ test.describe('from start to end with the keyboard alone', () => {
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(0)
 
     await rested(page)
-    await press(page, 'Meta+k')
+    await page.keyboard.press('Meta+k')
     await expect(page.getByRole('dialog', { name: 'Command menu' })).toBeVisible()
     await page.keyboard.type('Drafts')
     await expect(page.getByRole('menuitem', { name: /^Drafts/ }).first()).toBeVisible()

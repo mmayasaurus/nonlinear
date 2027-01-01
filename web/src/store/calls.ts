@@ -125,6 +125,7 @@ import type { Waiting } from '../wire/Waiting.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WebLink } from '../wire/WebLink.ts'
 import type { QuickReply } from '../wire/QuickReply.ts'
+import type { WindowTabs } from '../wire/WindowTabs.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 import type { ToolInventory } from '../wire/ToolInventory.ts'
@@ -428,6 +429,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   open_file: null
   show_in_finder: null
   quick: QuickReply
+  tabs: { window: number; layout: WindowTabs | null; broken: boolean }
+  keep_tabs: null
   new_window: null
   ask_linear_key: LinearKey | null
   linear_key: LinearKey | null
@@ -797,6 +800,8 @@ const windowKinds = {
   open_file: 'once',
   show_in_finder: 'once',
   quick: 'once',
+  tabs: 'looks',
+  keep_tabs: 'once',
   new_window: 'once',
   ask_linear_key: 'once',
   linear_key: 'looks',

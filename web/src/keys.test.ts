@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { areas, capsFor, capsOfLine, isKeyFor, isSendWith, keyGroups, LINGERS, readKey, sendKeyCaps, sendKeyHint, sendsHere, taken, type KeyPress, type SendKeyEvent, type Situation } from './keys.ts'
+import { tabDigit, areas, capsFor, capsOfLine, isKeyFor, isSendWith, keyGroups, LINGERS, readKey, sendKeyCaps, sendKeyHint, sendsHere, taken, type KeyPress, type SendKeyEvent, type Situation } from './keys.ts'
 
 const plain = { code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
 /** What a Mac web view actually sends for ⇧⌘?. */
@@ -25,6 +25,7 @@ test('each key does what the list says, in the place that it belongs to', () => 
   expect(readKey({ ...press('ç'), code: 'KeyC', altKey: true }, at('page')).does).toBe('new-template')
   expect(isKeyFor('sidebar', { ...press('⌘∫'), code: 'KeyB', altKey: true })).toBe(true)
   expect(does('/', at('page'))).toBe('search')
+  expect(['&', '1'].map((key, i) => tabDigit({ key, code: 'Digit1', shiftKey: i === 1 }))).toEqual(['1', '1'])
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')
   expect(readKey(macGuide, at('page')).does).toBe('guide')

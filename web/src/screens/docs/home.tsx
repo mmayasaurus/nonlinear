@@ -1,3 +1,6 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { LongList } from '../../parts/long-list.tsx'
+import { needsCheck } from './words.ts'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { pickedColors, ProjectMark } from '../../icons/marks.tsx'
@@ -14,7 +17,6 @@ import { Quiet, Screen } from '../panes/panes.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { DocsTable, type DocsTableProps } from './docs-table.tsx'
-import type { PageLine } from './made-of.ts'
 import { fromTop, inTree } from './tree.ts'
 import './docs.css'
 
@@ -42,8 +44,8 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
   const wikis = useMemo(() => {
     const order = fromTop(inTree(pages))
     return projects
-      .map((project) => ({ project, first: order.filter((page) => page.project === project.id).slice(0, ON_CARD) }))
-      .filter(({ first }) => first.length > 0)
+      .map((project) => ({ project, all: order.filter((page) => page.project === project.id) }))
+      .filter(({ all }) => all.length > 0)
   }, [pages, projects])
   const [project, pick] = useState(0)
   const gone = project !== 0 && !projects.some(({ id }) => id === project)
@@ -91,18 +93,21 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
           {wikis.length > 0 && (
             <section aria-labelledby="docs-wikis">
               <h2 id="docs-wikis">Project wikis</h2>
-              <ul className="docs-wikis">
-                {wikis.map(({ project: { id, name, goal, color }, first }) => (
-                  <li key={id} className="docs-wiki">
-                    <Leads href={projectHref(id)} className="docs-wiki-name">
-                      <ProjectMark color={pickedColors.find((one) => one === color) ?? 'mut'} size={22} />
-                      <Title>{name}</Title>
-                    </Leads>
-                    {goal !== '' && <span className="docs-wiki-goal"><Title>{goal}</Title></span>}
-                    {first.map((page) => <WikiPage key={page.id} page={page} href={hrefOf(page)} />)}
-                  </li>
-                ))}
-              </ul>
+              <LongList label="Project wikis" rows={wikis} first={8} keep={({ all }) => all.some((page) => needsCheck(page.checked))}>
+                {(shown) => <ul className="docs-wikis">
+                  {shown.map(({ project: { id, name, goal, color }, all }) => (
+                    <li key={id} data-key={id} data-actions className="docs-wiki">
+                      <Leads href={projectHref(id)} className="docs-wiki-name">
+                        <ProjectMark color={pickedColors.find((one) => one === color) ?? 'mut'} size={22} />
+                        <Title>{name}</Title>
+                      </Leads>
+                      <Actions href={projectHref(id)} name={name} />
+                      {goal !== '' && <span className="docs-wiki-goal"><Title>{goal}</Title></span>}
+                      <WikiPages pages={all} hrefOf={hrefOf} />
+                    </li>
+                  ))}
+                </ul>}
+              </LongList>
             </section>
           )}
           <DocsTable {...table} projects={projects} />
@@ -112,13 +117,22 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
   )
 }
 
-function WikiPage({ page, href }: { page: PageLine; href: string }) {
-  return (
-    <Leads href={href} className="docs-wiki-page">
-      <Icon name="file" size={17} />
-      <Title lines={1}>{page.name}</Title>
-    </Leads>
-  )
+function WikiPages({ pages, hrefOf }: Pick<DocsTableProps, 'pages' | 'hrefOf'>) {
+  const shown = pages.slice(0, ON_CARD)
+  return <>
+    <div className="wiki-links">
+      {shown.map((page) => (
+        <div key={page.id} data-actions className="wiki-link">
+          <Leads href={hrefOf(page)} className="docs-wiki-page">
+            <Icon name="file" size={17} />
+            <Title lines={1}>{page.name}</Title>
+          </Leads>
+          <Actions href={hrefOf(page)} name={page.name} />
+        </div>
+      ))}
+    </div>
+    {pages.length > ON_CARD && <span className="docs-wiki-goal">{pages.length} pages in this wiki</span>}
+  </>
 }
 
 export interface WikiHomeProps extends DocsTableProps, Pick<ProjectView, 'name' | 'goal'> {

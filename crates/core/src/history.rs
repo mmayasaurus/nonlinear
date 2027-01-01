@@ -871,7 +871,7 @@ fn words(
         "issue.team" => text("issue"),
         "owner.favorites" => side
             .as_array()
-            .map(|items| nonlinear_wire::counted(items.len(), "favorite")),
+            .map(|items| nonlinear_wire::counted(items.len(), "sidebar pin")),
         "bell.set" => match side["bell"].as_str() {
             Some("default") => Some("Use notification defaults".into()),
             Some("everything") => Some("All activity".into()),

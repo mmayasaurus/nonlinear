@@ -1,3 +1,5 @@
+import { CycleLines } from '../../parts/actions/lines.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { PriorityMark, StatusMark } from '../../icons/marks.tsx'
@@ -62,7 +64,7 @@ export interface CycleOverProps extends CycleHrefs {
 export function CycleOver(props: CycleOverProps | (CycleHrefs & Pick<CycleOverProps, 'running' | 'next'> & { cycle: null })) {
   const { cycle, running, next } = props
   return (
-    <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
+    <CycleFrame page="over" tabs={cycleTabs(cycle ? { ...props, finishedHref: props.cycleHref(cycle.id) } : props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
         : <Quiet><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></Quiet>}
@@ -206,12 +208,13 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
       <LongList key={cycle.id} label="Finished cycles" rows={past} keyOf={(one) => one.cycle.id} first={FIRST} chosen={(one) => one.cycle.id === cycle.id}>
         {(shown) => <ul className="cycle-past" ref={list}>
           {shown.map(({ cycle: one, all, done }) => (
-            <li key={one.id} data-key={one.id}>
+            <li key={one.id} data-actions data-key={one.id}>
               <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
                 <strong>Cycle {one.number}</strong><span className="unseen">: </span>
                 <Progress done={done} all={all} />
                 <span className="cycle-past-count">{number(done)} of {number(all)}<span className="unseen"> done</span></span>
               </Leads>
+              <Actions inside name={`Cycle ${String(one.number)}`} href={cycleHref(one.id)}><CycleLines /></Actions>
             </li>
           ))}
         </ul>}

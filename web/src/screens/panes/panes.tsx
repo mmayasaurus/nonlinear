@@ -44,6 +44,7 @@ export interface PaneItem {
   /** What VoiceOver says. */
   said: string
   content: ReactNode
+  actions?: ReactNode
 }
 
 export interface PaneGroup {
@@ -114,6 +115,7 @@ export function PaneLines({ label, groups, open, onOpen, onPress, around }: Omit
       className="pane-list-around"
       // On its way down, as the Enter below. A press that is held back never gets here.
       onClickCapture={({ target }) => {
+        if (target instanceof Element && target.closest('[data-takes-press]')) return
         const key = lineAt(target)
         if (key !== undefined) onPress?.(key)
       }}
@@ -150,8 +152,9 @@ export function PaneLines({ label, groups, open, onOpen, onPress, around }: Omit
                 </span>
               </ListBoxItem>
             ) : (
-              <ListBoxItem id={line.key} textValue={line.said} className="pane-item">
+              <ListBoxItem id={line.key} textValue={line.said} className="pane-item" data-actions={line.actions ? true : undefined}>
                 {line.content}
+                {line.actions}
               </ListBoxItem>
             )
           }

@@ -224,8 +224,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SetDraft { .. }
             | WindowOp::Drafts
             | WindowOp::DraftsNamed { .. }
-            | WindowOp::KeepLately { .. }
-            | WindowOp::Lately => what_the_window_shows,
+            | WindowOp::KeepTabs { .. }
+        | WindowOp::KeepLately { .. }
+            | WindowOp::Tabs { .. }
+        | WindowOp::Lately => what_the_window_shows,
             WindowOp::Crew
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts
@@ -304,7 +306,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::OpenFile { .. }
             | WindowOp::ShowInFinder { .. }
             | WindowOp::Quick(_)
-            | WindowOp::NewWindow { .. }
+        | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::NonLink
             | WindowOp::LinkNon

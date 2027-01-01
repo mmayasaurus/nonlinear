@@ -1,3 +1,4 @@
+import { NewHere } from '../../parts/actions/actions.tsx'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { StatusMark } from '../../icons/marks.tsx'
@@ -31,7 +32,7 @@ export function WeekHeads({ days, today, isNarrow, ...adding }: NewOnDay & { day
   )
 }
 
-interface WeekDayProps {
+interface WeekDayProps extends NewOnDay {
   one: OneDay
   today: string
   known: Known
@@ -49,14 +50,15 @@ interface WeekDayProps {
 
 /** One day of a week, with a card for each issue that is due on it. However many there are, only
     those in sight are drawn. */
-export function WeekDay({ one: { day, issues }, today, known, late, chosen, isStop, isNarrow, list, dragging, onDrop }: WeekDayProps) {
+export function WeekDay({ onNewDay, off, one: { day, issues }, today, known, late, chosen, isStop, isNarrow, list, dragging, onDrop }: WeekDayProps) {
   const dragAndDropHooks = useDragging(issues, dragging)
   const name = dayInWords(day, today, 'date')
   const said = [name, day === today && 'today', counted(issues.length), late > 0 && `${String(late)} late`].filter(Boolean).join(', ')
   const taking = useTaking(name, dragging.isHeld, onDrop)
   const isNoStop = !isStop || issues.length === 0
   return (
-    <div {...taking} className="calendar-day" data-day={day} data-now={day === today || undefined}>
+    <div {...taking} data-actions={onNewDay ? true : undefined} className="calendar-day" data-day={day} data-now={day === today || undefined}>
+      {onNewDay && <NewHere name={name} label="New issue due this day" add={() => { onNewDay(day) }} off={off} />}
       <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: isNarrow ? 118 : 112, gap: isNarrow ? 5 : 7 }} shouldObserveItemSize>
         <GridList
           {...list}
