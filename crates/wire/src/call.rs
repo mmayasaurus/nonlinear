@@ -427,7 +427,7 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
     },
-    /// File a list in one step. Answers the IDs in order. Each entry in `under` is
+    /// File a list in one step. Answers the IDs in order, and `Reply::filed` beside them. Each entry in `under` is
     /// null or the zero-based index of an earlier issue in the list.
     CreateMany {
         issues: Vec<NewIssue>,
@@ -985,6 +985,10 @@ pub struct Reply {
     // Only on next during a hold. Older clients still get the usual list in ok.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<crate::HeldForOwner>,
+    // Only beside the IDs of a list that the owner's template filled. Older clients still
+    // get the usual IDs in ok.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filed: Option<Vec<crate::Filed>>,
 }
 
 /// The newest event, including draft saves. In other data the same number can have
