@@ -201,7 +201,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9i/6 | begun | #203 | Scanning text for about 220 key forms, private keys and passwords is built in the core. The `not_a_key` table, stopping pushes in `non pr`, 6d checks and the repository page are missing. |
 | 9i/10 | begun | #183, #190 | The limit in the core, `non next` and the live Waiting on you page are built. Holding new pieces in the orchestrator driver, Protections (6d) and the setup default (13) are missing. |
 | 9i/15 | begun | #182 | Scanning a repository in the server (`fit.rs` and `WindowOp::Fit`) is built. Showing the points on a repository page with one-press issue creation and before a first goal is missing. |
-| 9i/22b | begun | #276 | “Can suggest” in “Share…”, suggestions beside a page with their reasons and replies, accept, edit, decline and undo by the join of every save, agents that the owner lets decide, `non suggestion`, one MCP tool, the Inbox and the answers in an agent’s next turn. The owner’s “Suggesting” mode, the tabs of the Inbox, other people, “From people” in Notices and Step 8 remain. The browser check needs a run. |
+| 9i/22b | begun | #277 | “Can suggest” in “Share…”, suggestions beside a page with their reasons and replies, accept, edit, decline and undo by the join of every save, agents that the owner lets decide, `non suggestion`, one MCP tool, the Inbox and the answers in an agent’s next turn. The owner’s “Suggesting” mode, the tabs of the Inbox, other people, “From people” in Notices and Step 8 remain. The browser check needs a run. |
 
 ## The workbench, chats, what came with the AI programs, and the setup
 
