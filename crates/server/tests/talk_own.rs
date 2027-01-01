@@ -318,6 +318,45 @@ fn an_engine_that_runs_already_answers_and_nothing_is_started() {
     assert_eq!(b2[1]["content"], ANSWER);
     assert_eq!(b2[2]["content"], "Then?");
     assert!(earlier() > first);
+    // Two searches in one answer. Only this answer should receive their quoted results.
+    let lookup = |term| {
+        events(
+            Form::Chat,
+            &[&json!({"look_up_earlier_messages":term}).to_string()],
+        )
+        .concat()
+    };
+    b.played.set(
+        "sequence",
+        &json!({"5":lookup("Hello"),"6":lookup("answer")}).to_string(),
+    );
+    b.say(chat, "Find both.");
+    until("the answer after two searches", || {
+        b.played.asked().len() >= 7 && b.last(chat) == whole()
+    });
+    let quotes = b.played.asked()[6]["body"]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        quotes.contains("Hello?") && quotes.contains(ANSWER),
+        "{quotes}"
+    );
+    assert_eq!(quotes.matches("Quoted history only").count(), 2);
+    assert!(
+        current()
+            .said
+            .iter()
+            .all(|s| !s.words.contains("Quoted history only"))
+    );
+    assert_eq!(b.hears(chat, "Next."), whole());
+    let sent = b.played.asked();
+    assert_eq!(sent.len(), 8);
+    assert!(!sent[7]["body"].to_string().contains("Quoted history only"));
     // It can't be started from here, and it says so.
     let start = json!({ "chats": { "mac_start": { "model": 1 } } });
     let refused = b.s.asks(&start).refused(400);

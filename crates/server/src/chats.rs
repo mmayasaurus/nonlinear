@@ -91,6 +91,8 @@ struct Running {
 }
 
 struct Answer {
+    // Only stateless continuations need the preceding quoted lookup results.
+    quotes: String,
     report: Option<nonlinear_core::fill::Report>,
     context: nonlinear_core::ChatContext,
     id: i64,
@@ -1590,13 +1592,17 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         files: if go_on { 0 } else { owner.files.len() as u32 },
         file_text: 0,
     };
+    let mut quotes = String::new();
     let mut words = if go_on {
-        app.talks
-            .book()
-            .lookup
-            .remove(&chat)
-            .filter(|(id, _)| *id == before)
-            .map_or_else(|| "Go on.".into(), |(_, text)| text)
+        match app.talks.book().lookup.remove(&chat) {
+            Some((id, text)) if id == before => {
+                if !matches!(run.place, ChatPlace::Account { .. }) {
+                    quotes.clone_from(&text);
+                }
+                text
+            }
+            _ => "Go on.".into(),
+        }
     } else {
         owner.words
     };
@@ -1674,6 +1680,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     // Once taken, send it exactly once. A pause now waits for this gate.
     book.waiting.retain(|&item| item != (chat, request));
     let mut reply = Answer::new(answer);
+    reply.quotes = quotes;
     reply.context = run.context;
     reply.report = Some(nonlinear_core::fill::Report {
         usage,
@@ -1713,13 +1720,19 @@ impl Answer {
             Heard::Fill(fill) => {
                 if !matches!(report.readings.last(), Some(Reading::Current(last)) if last == &fill)
                 {
-                    report.readings.push(Reading::Current(fill));
+                    report.current(fill);
                     app.live.name(Part::Chats);
                 }
             }
             Heard::Shortened { id, before } => {
-                report.readings.push(Reading::Shortened { id, before });
-                app.live.name(Part::Chats);
+                if !report
+                    .readings
+                    .iter()
+                    .any(|r| matches!(r, Reading::Shortened { id: seen, .. } if *seen == id))
+                {
+                    report.readings.push(Reading::Shortened { id, before });
+                    app.live.name(Part::Chats);
+                }
             }
             Heard::TurnTokens(tokens) => report.usage.tokens = Some(tokens),
             Heard::Included { earlier, file_text } => {
@@ -1737,6 +1750,7 @@ impl Answer {
     fn new(id: i64) -> Self {
         Self {
             id,
+            quotes: String::new(),
             report: None,
             context: Default::default(),
             piece: 0,
@@ -2181,9 +2195,13 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
         cancel(&mut book, chat);
     }
     let retire = end != SaidState::Whole || book.running.get(&chat).is_some_and(|run| run.retire);
-    let words = book.answers[&chat].words.trim_start();
+    let Some(reply) = book.answers.get_mut(&chat) else {
+        return false;
+    };
+    let words = reply.words.trim_start();
     let lookup =
-        !retire && words.starts_with('{') && words.contains("\"look_up_earlier_messages\"");
+        (!retire && words.starts_with('{') && words.contains("\"look_up_earlier_messages\""))
+            .then(|| std::mem::take(&mut reply.quotes));
     let run = if retire {
         book.take_program(chat)
     } else {
@@ -2204,11 +2222,16 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     }
     if finish(app, chat, end).is_err() {
         save_failed(app);
-    } else if lookup {
+    } else if let Some(mut quotes) = lookup {
         match app.store.chat_lookup(chat, id) {
             Ok(Some((answer, text))) => {
+                // chat_lookup allows five bounded results for this owner message.
+                if !quotes.is_empty() {
+                    quotes.push_str("\n\n");
+                }
+                quotes.push_str(&text);
                 let mut book = app.talks.book();
-                book.lookup.insert(chat, (answer, text));
+                book.lookup.insert(chat, (answer, quotes));
                 book.enqueue(
                     chat,
                     Request::Again {

@@ -3574,7 +3574,7 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
             .set_chat_context(&owner_ctx(), &key, &from, &to)
             .unwrap()
     };
-    let read = |used, total| {
+    let answer = |used, total, state: SaidState| {
         let id = take(&b, say(&b, chat, "Go on"));
         let report = Report {
             session: Some("same".into()),
@@ -3609,7 +3609,7 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
         };
         let finish = || {
             b.store
-                .chat_said_with_report(id, SaidState::Whole, "Yes".into(), None, Some(&report))
+                .chat_said_with_report(id, state.clone(), "Yes".into(), None, Some(&report))
                 .unwrap()
         };
         assert!(finish());
@@ -3629,6 +3629,7 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
             .filter(|one| one.by == SaidBy::Note)
             .count()
     };
+    let read = |used, total| answer(used, total, SaidState::Whole);
     assert_eq!(read(799, 100), 0);
     assert_eq!(read(800, 200), 1);
     assert_eq!(read(870, 300), 1);
@@ -3657,6 +3658,30 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
     assert!(!b.store.chat_so_far(chat, 2000).unwrap().contains("full"));
     b.store.undo(&owner_ctx(), change, None).unwrap();
     assert_eq!(read(999, 1000), 4);
+    let failed = || SaidState::Failed("The connection ended.".into());
+    set(
+        &key,
+        json!({"automatic":{"percent":80},"after":0,"preview":false}),
+    );
+    assert_eq!(answer(900, 1100, failed()), 4);
+    assert!(b.store.refresh_pending(chat).unwrap().is_none());
+    assert_eq!(read(910, 1200), 4);
+    let job = b.store.refresh_pending(chat).unwrap().unwrap();
+    assert_eq!(job.note, page(&b.store, chat).said.last().unwrap().id);
+    b.store
+        .refresh_action(
+            &owner_ctx(),
+            chat,
+            job.note,
+            &nonlinear_wire::RefreshAction::Skip,
+        )
+        .unwrap();
+    assert_eq!(read(920, 1300), 4);
+    assert!(b.store.refresh_pending(chat).unwrap().is_none());
+    set(&key, json!({"percent":80}));
+    assert_eq!(answer(930, 1400, failed()), 4);
+    assert_eq!(read(940, 1500), 5);
+    assert_eq!(read(950, 1600), 5);
     take(&b, say(&b, chat, "Go on"));
     assert_eq!(b.store.chats_were_cut_off().unwrap(), 1);
     assert_eq!(page(&b.store, chat).fill.unwrap().used, None);
@@ -3669,6 +3694,98 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
 fn handoff_for(source: i64) -> String {
     let line = json!({"source":source, "text":"Keep both."});
     json!({"aim":line,"requests":[line],"decisions":line,"done":line,"open":line,"failed":line,"next":line}).to_string()
+}
+
+#[test]
+fn a_handoff_can_cite_words_from_a_failed_reply() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let first = say(&b, chat, "Keep both.");
+    let reply = take(&b, first);
+    s.chat_said_with_last(
+        reply,
+        SaidState::Failed("Interrupted.".into()),
+        "One saved.".into(),
+        None,
+    )
+    .unwrap();
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        reply,
+        &nonlinear_wire::RefreshAction::Now,
+    )
+    .unwrap();
+    let note = s.refresh_pending(chat).unwrap().unwrap().note;
+    let input = s.refresh_transcript(chat, None, 0).unwrap();
+    let lines: Value = serde_json::from_str(&input.text).unwrap();
+    assert_eq!(lines[1]["state"], "failed");
+    assert_eq!(lines[1]["text"], "One saved.");
+    let mut answer: Value = serde_json::from_str(&handoff_for(first)).unwrap();
+    answer["done"] = json!({"source":reply,"text":"One saved."});
+    s.refresh_written(chat, note, &answer.to_string(), &[], &input)
+        .unwrap();
+}
+
+#[test]
+fn a_refresh_fits_recent_quotes_around_the_checked_handoff() {
+    use nonlinear_core::handoff::{HANDOFF_BYTES, seed};
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let (first, _) = asked(&b, chat, "Keep both.", &"old ".repeat(16_000));
+    let (_, last) = asked(&b, chat, "How?", &"🪴\"\n".repeat(14_000));
+    s.refresh_action(&owner_ctx(), chat, last, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let input = s.refresh_transcript(chat, Some(400_000), 0).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<Value>>(&input.text)
+            .unwrap()
+            .len(),
+        4
+    );
+    s.refresh_written(
+        chat,
+        job().note,
+        &handoff_for(first),
+        &["A fact".into()],
+        &input,
+    )
+    .unwrap();
+    let h = job().handoff.unwrap();
+    assert!(seed(&h).unwrap().len() <= HANDOFF_BYTES);
+    assert_eq!(h.requests[0].text, "Keep both.");
+    assert!(h.added.iter().any(|line| line.text == "A fact"));
+    let newest = &h
+        .added
+        .iter()
+        .find(|l| l.source == last && l.text.starts_with("model: "))
+        .unwrap()
+        .text;
+    assert!(newest.contains("🪴\"\n") && newest.contains("Look up"));
+
+    // The optional copies must not displace a summary even at the exact limit.
+    let note = job().note;
+    s.refresh_action(&owner_ctx(), chat, note, &RefreshAction::Skip)
+        .unwrap();
+    s.refresh_action(&owner_ctx(), chat, note, &RefreshAction::Now)
+        .unwrap();
+    let mut summary: nonlinear_wire::ChatHandoff =
+        serde_json::from_str(&handoff_for(first)).unwrap();
+    let room = HANDOFF_BYTES - seed(&summary).unwrap().len();
+    summary.aim.text.push_str(&"x".repeat(room));
+    s.refresh_written(
+        chat,
+        job().note,
+        &serde_json::to_string(&summary).unwrap(),
+        &[],
+        &input,
+    )
+    .unwrap();
+    assert_eq!(job().handoff.unwrap(), summary);
 }
 
 #[test]
@@ -3688,7 +3805,8 @@ fn a_refresh_bounds_the_writer_and_five_searches_for_one_question() {
     let input = s.refresh_transcript(chat, Some(1024), 100).unwrap();
     assert!(input.text.len() + 100 <= 768);
     let lines: Value = serde_json::from_str(&input.text).unwrap();
-    assert_eq!(lines[1]["source"], first);
+    assert_eq!(lines[0]["source"], first);
+    assert_eq!(lines[1]["text"], "Confirm.");
     assert_eq!(lines[2]["state"], "stopped");
     let write = |answer: &str| s.refresh_written(chat, note, answer, &[], &input);
     let answer = handoff_for(first);

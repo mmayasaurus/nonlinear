@@ -192,12 +192,66 @@ pub enum Reading {
     Shortened { id: String, before: Option<u32> },
 }
 
+impl Report {
+    // A program can send a reading for every update. Between shortenings keep
+    // the newest and the peak, plus the low that can rearm a skipped crossing.
+    // The window size can change or go missing, so do this for both units.
+    pub fn current(&mut self, fill: Fill) {
+        self.readings.push(Reading::Current(fill));
+        let start = self
+            .readings
+            .iter()
+            .rposition(|r| matches!(r, Reading::Shortened { .. }))
+            .map_or(0, |i| i + 1);
+        let end = self.readings.len();
+        if end - start <= 3 {
+            return;
+        }
+        let mut keep = vec![end - 1];
+        for percent in [false, true] {
+            let mut values = self
+                .readings
+                .iter()
+                .enumerate()
+                .skip(start)
+                .filter_map(|(i, r)| {
+                    let Reading::Current(f) = r else { return None };
+                    let used = u64::from(f.used?);
+                    let n = if percent {
+                        (used * 100).checked_div(f.of?.into())?
+                    } else {
+                        used
+                    };
+                    Some((i, n))
+                });
+            keep.extend(
+                [
+                    values.clone().min_by_key(|v| v.1),
+                    values.clone().max_by_key(|v| v.1),
+                    values.next_back(),
+                ]
+                .into_iter()
+                .flatten()
+                .map(|v| v.0),
+            );
+        }
+        for i in (start..end).rev() {
+            if !keep.contains(&i) {
+                self.readings.remove(i);
+            }
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Session {
     id: Option<String>,
     boundaries: Vec<String>,
     fill: Fill,
     above: Option<Choice>,
+    // A crossing in a broken reply remains due, even if the next turn is silent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deferred: Option<(u32, Option<u32>)>,
     thread_total: Option<TurnTokens>,
 }
 
@@ -264,7 +318,7 @@ pub(crate) fn finish(tx: &Tx, said: i64, report: &Report, whole: bool) -> Result
     state.thread_total = report.thread_total;
     let selected = choice(tx.conn, chat, usage.project)?;
     let mut waiting = None;
-    let notes = measure(&mut state, selected, said, report, &mut waiting);
+    let notes = measure(&mut state, selected, said, report, whole, &mut waiting);
     for words in notes {
         add_note(tx, chat, &words)?;
     }
@@ -304,6 +358,7 @@ impl crate::Store {
                 choice(c, chat, report.usage.project)?,
                 said,
                 report,
+                true,
                 &mut job,
             );
             Ok(job)
@@ -318,10 +373,14 @@ fn measure(
     selected: Choice,
     said: i64,
     report: &Report,
+    whole: bool,
     waiting: &mut Option<Refresh>,
 ) -> Vec<String> {
     let mut notes = Vec::new();
     let at = selected.level();
+    if state.above.map(Choice::trigger) != Some(selected.trigger()) || report.skip_refresh {
+        state.deferred = None;
+    }
     // A silent turn isn't evidence of either a crossing or a return below the level.
     state.fill.used = None;
     state.fill.parts.clear();
@@ -359,21 +418,35 @@ fn measure(
                         above = false
                     }
                     if above
-                        && state.above.map(Choice::trigger) != Some(selected.trigger())
+                        && (state.deferred.is_some()
+                            || state.above.map(Choice::trigger) != Some(selected.trigger()))
                         && let Some(used) = fill.used
+                        && !report.skip_refresh
                     {
-                        if auto.is_some() {
-                            *waiting = auto
+                        if whole {
+                            state.deferred = None;
+                            if auto.is_some() {
+                                *waiting = auto
+                            } else {
+                                notes.push(reminder(at, used, fill.of))
+                            }
                         } else {
-                            notes.push(reminder(at, used, fill.of))
+                            state.deferred = Some((used, fill.of));
                         }
                     }
                     if !above {
+                        state.deferred = None;
                         *waiting = None;
                     }
                     state.above = above.then_some(selected);
                 }
             }
+        }
+    }
+    if whole && let Some((used, of)) = state.deferred.take() {
+        *waiting = selected.waiting(said, state.fill.shortened);
+        if waiting.is_none() {
+            notes.push(reminder(at, used, of));
         }
     }
     notes
