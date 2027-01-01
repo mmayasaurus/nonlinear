@@ -80,8 +80,10 @@ function periodPrice({ would_have_cost: price, days }: Tokens) {
   return price?.without.length ? amount + ' (some prices unavailable)' : amount
 }
 
-export function Amounts({ tokens, spent }: { tokens: Tokens | null; spent: Tokens['spent'] }) {
+/** While the costs are on their way, their line keeps its room: what came late would push down what is read. */
+export function Amounts({ tokens, spent, isComing = false }: { tokens: Tokens | null; spent: Tokens['spent']; isComing?: boolean }) {
   return <div className="usage-amounts">
+    {isComing && <span className="usage-amounts-room" aria-hidden="true">Estimated API cost: <strong>$0.00</strong>. This is a comparison, not a bill. </span>}
     {tokens && <>Estimated API cost: <strong>{periodPrice(tokens)}</strong>. This is a comparison, not a bill. </>}
     {spent && <>API key spending: <strong>{spent.unknown && !spent.reported && !spent.estimated ? 'Unknown' : formatMoney(spent.reported + spent.estimated)}</strong>
       {spent.estimated > 0 && ` (includes ${formatMoney(spent.estimated)} in estimated charges)`}.{spent.unknown > 0 && ` The total excludes ${many(spent.unknown, 'reply', 'replies')} with unknown costs.`}</>}
