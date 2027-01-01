@@ -70,6 +70,17 @@ test('Find stays in the focused chat, finds folded words and gives focus back', 
   await expect(page.locator('.chat-find')).toContainText('1 of 7')
 })
 
+test('a place far down in a long answer comes into view', async ({ page }) => {
+  await open(page, 'chats/old')
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('gallery-comes', { detail: Array.from({ length: 120 }, (_, i) => `Part ${String(i)}${i === 90 ? ' is buried' : ''}.`).join('\n\n') }))
+  })
+  await field(page).press('Meta+f')
+  await page.getByRole('searchbox', { name: 'Find in this chat' }).fill('is buried')
+  await expect(page.locator('.chat-find')).toContainText('1 of 1')
+  await expect(page.getByText('Part 90 is buried.').last()).toBeInViewport()
+})
+
 test('a reader above the end can count new messages and return with End or the button', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   await open(page, 'chats/old')
