@@ -13,7 +13,7 @@ import { Field } from './field.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Markdown, PageLevels } from './markdown.tsx'
-import { Face, type People } from './notes/notes.tsx'
+import { Face, NoteBody, type People } from './notes/notes.tsx'
 import { whoIs } from './notes/said.ts'
 import { useThrowAway } from './thrown-away.ts'
 import { YouWereWriting } from './you-were-writing.tsx'
@@ -196,7 +196,7 @@ export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = 
           <div key={reply} className="suggested-said">
             <Who who={who} at={when} people={people} />
             {step !== null && <p>{steps[step]}</p>}
-            {body && <Markdown text={body} />}
+            {body && <NoteBody note={id} reply={reply} text={body} />}
           </div>
         ))}
         <Field label="Reply" hideLabel placeholder="Reply…" value={draft('answer') ?? ''} onChange={(words) => { write('answer', words) }} />

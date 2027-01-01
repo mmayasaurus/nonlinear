@@ -349,16 +349,19 @@ fn with<'t>(old: &str, changes: impl Iterator<Item = (&'t Range<usize>, &'t str)
 }
 
 /// Short words that were put in the place of others, such as a new name, and labels of footnotes
-/// that came: what makes two changes one.
+/// that came or went: what makes two changes one.
 fn ties(was: &str, now: &str) -> BTreeSet<String> {
     let (a, b): (Vec<&str>, Vec<&str>) = (words_of(was).collect(), words_of(now).collect());
-    let mut found: BTreeSet<String> = now
-        .split("[^")
-        .skip(1)
-        .filter_map(|rest| rest.split_once(']'))
-        .map(|(label, _)| format!("[^{label}]"))
-        .filter(|label| !was.contains(label.as_str()))
-        .collect();
+    let mut found = BTreeSet::new();
+    for (text, other) in [(now, was), (was, now)] {
+        found.extend(
+            text.split("[^")
+                .skip(1)
+                .filter_map(|rest| rest.split_once(']'))
+                .map(|(label, _)| format!("[^{label}]"))
+                .filter(|label| !other.contains(label.as_str())),
+        );
+    }
     if a.is_empty() || b.is_empty() || a.len().max(b.len()) > LONG {
         return found;
     }
@@ -1287,6 +1290,10 @@ mod tests {
                 assert_eq!(all[0].contains("[the Guide]"), all[0].contains("/one"));
             }
         }
+        // A footnote and its reference come and go together.
+        let footnote = plain.replace("Read it.", "Read it.[^why]") + "\n[^why]: It matters.\n";
+        assert_eq!(split(&plain, &footnote), [footnote.as_str()]);
+        assert_eq!(split(&footnote, &plain), [plain]);
         // Carried to another place: taken out here without being put in there would lose it.
         let sent = base.replace("Ask first.\n\n", "") + "\nAsk first.\n";
         assert_eq!(split(base, &sent), [sent]);

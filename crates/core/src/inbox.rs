@@ -156,14 +156,12 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     } else {
         tx.now - ONE_LINE
     };
-    if kind == InboxKind::PageSuggested && joins_suggestions(tx, event)? {
-        return Ok(());
-    }
-    let same: Option<i64> = tx
-        .conn
-        .query_row(
+    let same = if kind == InboxKind::PageSuggested {
+        suggestion_line(tx, event)?
+    } else {
+        tx.conn.query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','activity','in_view','page_suggested') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','activity','in_view') AND comment_id IS ?6
                AND bell_issue IS ?7 AND bell_project IS ?8 AND bell_view IS ?9
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
@@ -171,7 +169,8 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
             params![issue, ask, kind.name(), after, tx.now, comment, reason.issue, reason.project, reason.view],
             |r| r.get(0),
         )
-        .optional()?;
+        .optional()?
+    };
     if let Some(line) = same {
         tx.conn.execute(
             "UPDATE inbox SET at = ?1, event_id = ?2, events = json_insert(events, '$[#]', ?2),
@@ -200,17 +199,29 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     Ok(())
 }
 
-/// One line for each page and author, however long ago it began. It is new again with each suggestion.
-fn joins_suggestions(tx: &Tx, event: i64) -> Result<bool, CoreError> {
-    Ok(tx.conn.execute(
-        "UPDATE inbox SET at = ?1, read_at = NULL, event_id = ?2,
-             events = json_insert(events, '$[#]', ?2), count = count + 1
-         WHERE id = (SELECT l.id FROM inbox l JOIN events had ON had.id = l.event_id
-             JOIN events new ON new.id = ?2
-             WHERE l.whose = 'owner' AND l.kind = 'page_suggested' AND had.actor = new.actor
-               AND had.after ->> 'page' = new.after ->> 'page')",
-        params![tx.now, event],
-    )? > 0)
+/// One line for each page and author, however long ago it began. Once read, it gives way
+/// to a new line so the Mac hears of it even if it missed the read in between.
+fn suggestion_line(tx: &Tx, event: i64) -> Result<Option<i64>, CoreError> {
+    let line: Option<(i64, bool)> = tx
+        .conn
+        .query_row(
+            "SELECT l.id, l.read_at IS NOT NULL FROM inbox l JOIN events had ON had.id = l.event_id
+             JOIN events new ON new.id = ?1
+             WHERE l.whose = 'owner' AND l.kind = 'page_suggested' AND l.count > 0
+               AND had.actor = new.actor AND had.after ->> 'page' = new.after ->> 'page'",
+            [event],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    match line {
+        Some((id, true)) => {
+            tx.conn
+                .execute("UPDATE inbox SET count = 0 WHERE id = ?1", [id])?;
+            Ok(None)
+        }
+        Some((id, false)) => Ok(Some(id)),
+        None => Ok(None),
+    }
 }
 
 /// A question doesn't wait any more: it was answered, or an answer was passed on, or
@@ -887,7 +898,7 @@ impl Store {
         self.read(|conn| {
             let hidden = hidden_notices();
             let kinds = kinds_of(filter);
-            // A line about suggestions is new again with each one, and keeps its number.
+            // An unread line about suggestions moves up with each one, and keeps its number.
             let order = if filter == InboxFilter::Suggested {
                 "(?4 OR (l.at, l.id) < (SELECT at, id FROM inbox WHERE id = ?2)) ORDER BY l.at DESC, l.id DESC"
             } else {

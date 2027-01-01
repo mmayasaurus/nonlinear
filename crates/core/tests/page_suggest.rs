@@ -414,15 +414,25 @@ fn one_notice_per_page_and_author_and_the_first_answer_counts_for_all() {
     let (a, b) = (w.b.agent("agent-a", "one"), w.b.agent("agent-b", "two"));
     let s = &w.b.store;
     let inbox = || s.inbox(InboxFilter::Suggested, None, 50).unwrap();
+    s.set_pref(&owner_ctx(), "mac_notices.page_suggested", true.into())
+        .unwrap();
+    let notices = |after| s.worth_a_notice(after, 10).unwrap();
     let first = w.suggest(&a, "Ask who has it.", "Ask for a handoff.");
+    let heard = notices(0)[0].line;
     let all = ReadLines::All {
         page_at: inbox().at,
     };
     s.mark_read(&owner_ctx(), &all).unwrap();
     assert_eq!(inbox().numbers.unread, 0);
-    w.b.pass(60 * 60_000);
     let second = w.suggest(&a, "Last.", "The end.");
+    // The Mac may never have seen the line read in between.
+    assert_eq!(notices(heard).len(), 1);
     w.suggest(&b, "The notes stay.", "The notes stay there.");
+    let latest = notices(heard).last().unwrap().line;
+    // An unread line, even an hour later, needs no second notice.
+    w.b.pass(60 * 60_000);
+    w.suggest(&b, "The first one gets it.", "The first agent gets it.");
+    assert!(notices(latest).is_empty());
     let now = inbox();
     assert_eq!((now.lines.len(), now.numbers.unread), (2, 2));
     assert_eq!(now.numbers.waiting, 0);
@@ -431,7 +441,7 @@ fn one_notice_per_page_and_author_and_the_first_answer_counts_for_all() {
         let line = lines.iter().find(|line| line.by.as_deref() == Some(name));
         line.map(|line| line.page_suggested.clone().unwrap().waiting)
     };
-    assert_eq!((of("agent-a"), of("agent-b")), (Some(2), Some(1)));
+    assert_eq!((of("agent-a"), of("agent-b")), (Some(2), Some(2)));
     assert!(
         s.inbox(InboxFilter::Happened, None, 50)
             .unwrap()
