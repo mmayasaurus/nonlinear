@@ -433,9 +433,9 @@ fn pdf_with(app: &Path, file: std::fs::File, stop: &AtomicBool) -> Option<Option
 (deny default)
 (allow process-exec (literal (param "PROGRAM")))
 (allow file-read* (literal (param "PROGRAM")) (subpath "/System") (subpath "/usr/lib")
- (literal "/dev/null") (literal "/dev/urandom"))
+ (literal "/") (literal "/dev/null") (literal "/dev/urandom"))
 (allow file-map-executable (literal (param "PROGRAM")) (subpath "/System") (subpath "/usr/lib"))
-(allow sysctl-read)"#,
+(allow sysctl-read) (allow file-read-metadata)"#,
         )
         .arg(app)
         .arg("--read-pdf");
@@ -448,11 +448,11 @@ fn profile(port: u16) -> String {
 (deny default)
 (allow process-exec (literal (param "PROGRAM")))
 (allow file-read* (subpath (param "ROOT")) (subpath "/System/Library")
- (subpath "/usr/lib") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/fd/0"))
+ (subpath "/usr/lib") (literal "/") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/fd/0"))
 (allow file-map-executable (subpath (param "ROOT")) (subpath "/System/Library") (subpath "/usr/lib"))
 (allow file-write-data (literal "/dev/null"))
-(allow sysctl-read)
-(allow network-bind network-inbound (local ip "127.0.0.1:{port}"))"#
+(allow sysctl-read) (allow file-read-metadata)
+(allow network-bind network-inbound (local ip "localhost:{port}"))"#
     )
 }
 

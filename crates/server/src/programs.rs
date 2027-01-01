@@ -726,7 +726,8 @@ pub(crate) fn read_document(
 ) -> Option<Option<String>> {
     let said = ask_up_to(
         command,
-        Duration::from_secs(2),
+        // The first start after an update takes a second or two by itself, and a long PDF more.
+        Duration::from_secs(20),
         stop,
         Stdio::from(file),
         nonlinear_wire::MAX_TEXT,
