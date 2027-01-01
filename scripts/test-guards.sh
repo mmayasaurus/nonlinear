@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests check-private.sh, check-names.sh, check-addresses.sh, rust-part.sh, install-webkit.sh
-# and what-changed.sh in throwaway folders. It never reads the real word list.
+# browser-parts.py and what-changed.sh in throwaway folders. It never reads the real word list.
 set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
@@ -2057,6 +2057,47 @@ $(cat "$runner/calls")"
     fail "Repair packages even when dpkg succeeds and switch mirrors on each retry"
 fi
 
+# --- browser-parts.py
+# A complete file with a retry and two tests at the same place, a cut-off
+# file and a missing one. Nothing here needs Playwright installed.
+(
+  mkdir "$tmp/browser"
+  cd "$tmp/browser"
+  cp "$scripts/browser-parts.py" .
+  export PATH="$PWD:$PATH"
+  cat > npx <<'EOF'
+#!/bin/sh
+cat <<'LIST'
+  [webkit] › a.spec.ts:1:1 › light
+  [webkit] › a.spec.ts:1:1 › dark
+  [webkit] › b.spec.ts:1:1 › one
+  [webkit] › b.spec.ts:2:1 › two
+  [webkit] › c.spec.ts:1:1 › one
+Total: 5 tests in 3 files
+LIST
+EOF
+  chmod +x npx
+  echo '{"b.spec.ts": [8, 2], "c.spec.ts": [7, 1]}' > browser-seconds.json
+  python3 browser-parts.py --refresh <<'LOG'
+[webkit] › a.spec.ts:1:1 › light (30s)
+[webkit] › a.spec.ts:1:1 › light (retry #1) (2s)
+[webkit] › a.spec.ts:1:1 › dark (8s)
+[webkit] › b.spec.ts:1:1 › one (3s)
+LOG
+  python3 - <<'PY'
+import json, runpy
+with open('browser-seconds.json') as f:
+    times = json.load(f)
+assert times.get('a.spec.ts') == [10, 2], times
+assert times.get('b.spec.ts') == [8, 2] and times.get('c.spec.ts') == [7, 1], times
+parts = runpy.run_path('browser-parts.py')
+light, _, one, two, other = parts['listed']()
+# With dark left out, a costs five seconds. The eight-second b goes first.
+cut = parts['divide'](2, [light, one, two, other], set())
+assert cut[0]['rest'] == [one, two], cut
+PY
+)
+
 # --- what-changed.sh
 
 # Which jobs it leaves out for these files, in one line.
@@ -2069,18 +2110,25 @@ leaves_out() {
 leaves_out 'linux rust browser mac_rust app_style app windows texts ' docs/superpowers/plans/a.md docs/notes/b.md docs/linear-parity.md
 leaves_out 'rust browser mac_rust app_style app windows texts ' docs/mockups/kit.py docs/superpowers/plans/a.md web/src/parts/press.test.ts web/scripts/random/world.ts scripts/bring-plans.py
 leaves_out 'browser mac_rust app_style app windows texts ' AGENTS.md
-leaves_out 'rust mac_rust app_style app windows texts ' web/guide/articles/claims.md web/guide/WRITING.md
+leaves_out 'rust mac_rust app_style app windows texts extra_looks ' web/guide/articles/claims.md web/guide/WRITING.md
 leaves_out 'rust mac_rust app_style app windows texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
-leaves_out 'rust mac_rust app_style app texts ' web/src/parts/press.ts web/src/store/carrier.ts
-leaves_out 'rust mac_rust app_style app windows ' web/src/parts/markdown.tsx
+leaves_out 'rust mac_rust app_style app texts extra_looks ' web/src/parts/press.ts web/src/store/carrier.ts
+leaves_out 'rust mac_rust app_style app windows extra_looks ' web/src/parts/markdown.tsx
 leaves_out 'mac_rust app_style app ' web/src/theme/fonts.css
-leaves_out 'app_style app windows texts ' crates/core/src/claims.rs
-leaves_out 'app_style app texts ' crates/server/src/call.rs
+leaves_out 'app_style app windows texts gallery extra_looks ' crates/core/src/claims.rs docs/notes/b.md web/src/parts/press.test.ts
+leaves_out 'app_style app texts gallery extra_looks ' crates/server/src/call.rs
 leaves_out 'browser app_style app windows texts ' crates/server/tests/watch.rs
-leaves_out 'app_style app windows texts ' crates/server/tests/pages.rs
+leaves_out 'app_style app windows texts gallery extra_looks ' crates/server/tests/pages.rs
 leaves_out 'rust browser app texts ' crates/app/src/app.rs
 leaves_out 'rust browser texts ' crates/app/src/app.rs crates/app/tauri.conf.json
-leaves_out 'app_style texts ' crates/core/src/home.rs
+leaves_out 'app_style texts gallery extra_looks ' crates/core/src/home.rs
+leaves_out 'app_style app windows texts extra_looks ' crates/core/src/a.rs web/src/wire/Look.ts
+leaves_out 'app_style app windows texts ' crates/core/src/a.rs web/src/parts/press.css
+leaves_out 'mac_rust app_style app windows texts ' web/src/theme/palettes.ts
+leaves_out 'rust mac_rust app_style app windows texts ' web/src/screens/appearance/fonts.tsx
+leaves_out 'rust mac_rust app_style app windows ' web/tests/gallery.ts
+leaves_out 'rust mac_rust app_style ' web/fonts/letters.woff2
+leaves_out 'app_style app windows texts ' crates/core/src/a.rs web/tests/phone/test.spec.ts
 for file in Cargo.lock Cargo.toml rust-toolchain.toml web/package-lock.json web/index.html web/scripts/licenses.ts scripts/build-app.sh .github/workflows/ci.yml docs/addresses.txt new-thing docs/notes; do
   leaves_out '' "$file"
   leaves_out '' docs/notes/b.md "$file" web/src/a.ts

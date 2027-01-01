@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, pointAt, sayHeld, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, pointAt, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -56,7 +56,7 @@ for (const [name, size, look] of [
   test(`${name}: nothing is cut off, and everything can be hit`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(size)
-    for (const mode of ['light', 'dark']) {
+    for (const mode of inLooks(['light', 'dark'])) {
       await open(page, 'TriageRules', { mode, ...look })
       await button(page, /^More options/).click()
       await expectNothingCutOff(page)

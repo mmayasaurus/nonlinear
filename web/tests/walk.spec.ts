@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import type { Asking, WalkProps } from '../src/walk/props.ts'
 import type { CheckSaid } from '../src/wire/CheckSaid.ts'
-import { expectNoBarriers, palettes, paste, pointAt, press as clicks, sayHeld, twoPalettes } from './gallery.ts'
-import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { expectNoBarriers, palettes, paste, pointAt, press as clicks, sayHeld } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff, looks as windowLooks } from './well-made.ts'
 import { isOnlySlow } from './said.ts'
 
 // The guided way to whatever gets connected, with a made-up company and no server:
@@ -70,7 +70,7 @@ const pages = [
 ]
 
 // One light and one dark palette, and all of them with `THEMES=all`.
-const looks = process.env['THEMES'] === 'all' ? palettes : twoPalettes
+const looks = process.env['THEMES'] === 'all' ? palettes : windowLooks.map(({ theme, colorScheme }) => ({ theme, mode: colorScheme }))
 for (const { theme, mode } of looks) {
   const isDark = mode === 'dark'
   for (const [i, some] of pages.entries()) {
