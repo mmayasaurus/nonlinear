@@ -8,6 +8,8 @@
 #     no_linux=true     only plans and notes. Nothing is built or tested
 #     no_rust=true      the Rust tests, on Linux
 #     no_browser=true   the browser tests, on Linux
+#     no_gallery=true   pages with made-up data
+#     no_extra_looks=true  the same screens in other looks
 #     no_mac_rust=true  the Rust tests that go by the Mac
 #     no_app_style=true Clippy for the Mac app, which only a Mac can build
 #     no_app=true       the finished app: that it builds, its licenses, what it may never be built with
@@ -19,7 +21,7 @@
 set -euo pipefail
 
 all=(linux rust browser mac_rust app_style app windows texts)
-unset "${all[@]}"
+unset "${all[@]}" gallery extra_looks
 some=
 needs() { local job; for job in "$@"; do printf -v "$job" 1; done; }
 while IFS= read -r -d '' file; do
@@ -64,7 +66,17 @@ while IFS= read -r -d '' file; do
     crates/core/*|crates/non/*|crates/wire/*) needs linux rust browser mac_rust ;;
     crates/*) needs linux rust mac_rust ;;
 
-    *) needs "${all[@]}" ;;
+    *) needs "${all[@]}" gallery extra_looks ;;
+  esac
+
+  # A generated type is part of the page too. A change to the tests themselves
+  # tries every look, including when it changes a helper shared by many screens.
+  case "$file" in
+    web/src/*.test.ts|web/src/*.test.tsx) ;;
+    web/tests/*|web/playwright.config.ts|web/fonts/*|web/unicode/*) needs gallery extra_looks ;;
+    web/src/theme/*|web/src/*font*|web/src/*theme*|web/src/*style*|web/src/screens/appearance/*) needs gallery extra_looks ;;
+    web/src/*.ts|web/src/*.tsx|web/src/*.txt|web/guide/articles/*) needs gallery ;;
+    web/src/*) needs gallery extra_looks ;;
   esac
 done
 # No names at all: something went wrong before this, so everything runs.
@@ -72,3 +84,7 @@ done
 for job in "${all[@]}"; do
   [ -n "${!job:-}" ] || echo "no_$job=true"
 done
+if [ -n "${browser:-}" ]; then
+  [ -n "${gallery:-}" ] || echo no_gallery=true
+  [ -n "${extra_looks:-}" ] || echo no_extra_looks=true
+fi
