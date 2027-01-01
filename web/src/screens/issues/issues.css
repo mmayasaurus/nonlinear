@@ -735,6 +735,14 @@
       }
     }
   }
+  .search-previous,
+  .search-next {
+    display: flex;
+    transform: rotate(90deg);
+  }
+  .search-previous {
+    transform: rotate(-90deg);
+  }
   .issue-search-close {
     flex: none;
     display: grid;

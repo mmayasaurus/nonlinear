@@ -142,9 +142,6 @@
         font-weight: 400;
       }
     }
-    > .refused:empty {
-      display: none;
-    }
   }
   .template-title {
     font-family: var(--font-head);

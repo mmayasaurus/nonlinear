@@ -135,6 +135,13 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await expect(page.getByRole('link', { name: 'Chats', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
 
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/chats?chat=new')
+    window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+  })
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  await expect(page).not.toHaveURL(/chat=new/)
+  await page.keyboard.press('Escape')
   await standInOffer(page).click()
   await expect(field(page)).toBeVisible()
 
@@ -173,6 +180,7 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await expect(said(page).getByText('Tell me a short story')).toBeVisible()
   await expect(said(page).getByText('First piece')).toBeVisible()
   await expect(page.getByText('Stopped here')).toBeVisible()
+  await expect(said(page).getByText(/^Took /)).toHaveCount(0)
 
   // Continuing finishes the answer cleanly.
   await button(page, 'Continue').click()
@@ -327,13 +335,36 @@ test('the project, its issue and Chats share one private conversation and one re
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Still writing')
   await expect(button(page, `About ${issue}. Take it out`)).toBeVisible()
+  // Keep this linked chat outside the first page of the list.
+  await page.route('**/v1/call', async (route) => {
+    if (!route.request().postData()?.includes('"chats":{"list":')) return route.fallback()
+    const response = await route.fetch()
+    const reply = await response.json() as { ok: { chats: unknown[] } }
+    reply.ok.chats = []
+    return route.fulfill({ response, json: reply })
+  })
   await button(page, 'Open in Chats').click()
   await expect(page.locator(`.chat[data-chat="${String(id)}"]`)).toBeVisible()
   await expect(field(page)).toHaveValue('Still writing')
   await expect(page.getByText('You undid this change')).toBeVisible()
   await button(page, 'Send').click()
   await expect(said(page)).toContainText(`${issue} Still writing`)
+  const waiting = page.getByRole('tab', { name: /Asks you something/ })
+  await expect(waiting).toBeVisible()
+  const lead = (await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === project)?.orchestrator
+  const [event = 0] = await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'orchestrator', from: lead ?? null, to: null }] }] })
+  await expect(waiting).toHaveCount(0)
+  await nonlinear.call({ owner: { undo: { event } } })
+  await expect(waiting).toBeVisible()
+  await field(page).press('Meta+f')
+  const search = page.getByRole('searchbox', { name: 'Find in this chat' })
+  await search.fill('Which report?')
+  await expect(page.locator('.chat-find')).toContainText('1 of 1')
+  await search.fill('The first one')
+  await expect(page.locator('.chat-find')).toContainText('The first one')
+  await search.press('Escape')
   await button(page, 'Both').click()
+  await expect(waiting).toHaveCount(0)
   await expect(button(page, 'Mark as done')).toBeVisible()
   await button(page, 'Leave it').click()
   await expect(said(page)).toContainText('You left it as it is')

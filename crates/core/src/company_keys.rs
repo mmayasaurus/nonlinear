@@ -179,6 +179,9 @@ impl Store {
                 if old.settings.company != settings.company || target(&old.settings) != target(settings) {
                     return Err(CoreError::Invalid("Add a new key to change the service or address.".into()));
                 }
+                if old.settings.service != settings.service {
+                    tx.conn.execute("UPDATE company_keys SET models=NULL, as_of=NULL WHERE id=?1", [id])?;
+                }
                 tx.conn.execute("UPDATE company_keys SET settings=?1, changed_at=max(changed_at+1,?2) WHERE id=?3", params![text, tx.now, id])?;
                 id
             } else {

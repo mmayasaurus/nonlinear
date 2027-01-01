@@ -11,20 +11,21 @@ type FieldEl = ReactElement<{ inputRef: { current: Target } }>
 type BoxEl = ReactElement<{ children: FieldEl; onKeyDown: (event: object) => void }>
 
 function runWrite(
-  extra: { onSay?: ReturnType<typeof vi.fn>; files?: Parameters<typeof Write>[0]['files'] },
+  extra: { text?: string; write?: ReturnType<typeof vi.fn>; onSay?: ReturnType<typeof vi.fn>; files?: Parameters<typeof Write>[0]['files'] },
   sendWith: SendKey | undefined,
   run: (box: BoxEl['props'], target: Target) => void,
 ) {
   const props = {
-    writing: { drafts: { [WORDS]: { text: 'A word', from: '' } } },
+    writing: { drafts: { [WORDS]: { text: extra.text ?? 'A word', from: '' } }, write: extra.write },
+    said: [{ by: 'owner', words: 'Earlier' }],
     files: extra.files ?? [],
     saving: {},
     does: { onSay: extra.onSay ?? vi.fn() },
   } as unknown as Parameters<typeof Write>[0]
   const target: Target = { focus: vi.fn(), tagName: 'TEXTAREA' }
   function Chat() {
-    const area = Write(props) as ReactElement<{ children: [unknown, unknown, BoxEl] }>
-    const box = area.props.children[2].props
+    const area = Write(props) as ReactElement<{ children: [unknown, unknown, unknown, BoxEl] }>
+    const box = area.props.children[3].props
     box.children.props.inputRef.current = target
     run(box, target)
     return null
@@ -102,4 +103,18 @@ test('when onSay reports nothing was started, the guard opens immediately for th
     expect(onSay).toHaveBeenCalledTimes(2)
     expect(preventDefault).toHaveBeenCalledTimes(3)
   })
+})
+
+test('Up recalls a sent message only in an empty field and never replaces typed words', () => {
+  const write = vi.fn()
+  for (const text of ['Still writing', '']) {
+    runWrite({ text, write }, undefined, (box, target) => {
+      const preventDefault = vi.fn()
+      box.onKeyDown({ key: 'ArrowUp', target, preventDefault })
+      if (text) {
+        expect(write).not.toHaveBeenCalled()
+        expect(preventDefault).not.toHaveBeenCalled()
+      } else expect(write).toHaveBeenCalledExactlyOnceWith(WORDS, 'Earlier')
+    })
+  }
 })

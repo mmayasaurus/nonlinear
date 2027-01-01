@@ -159,6 +159,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   ask: 'passed over',
   ask_answered: 'passed over',
   done: 'passed over',
+  same_tool: 'goes back',
 }
 
 const noWay = (op: Op): NoWay | undefined => {

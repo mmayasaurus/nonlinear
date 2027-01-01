@@ -3939,6 +3939,7 @@ fn sets_something(op: &WindowOp) -> bool {
         )
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
+        | WindowOp::SameTool { .. }
         | WindowOp::CountTokens { .. }
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
@@ -4059,6 +4060,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ReadList { .. }
         | WindowOp::WhoWaits { .. }
         | WindowOp::Lately => false,
+        WindowOp::Tools => false,
     }
 }
 

@@ -19,7 +19,7 @@ PRESETS = ("Use less", "Balanced", "Best results")
 CHANGES = [
     ("Effort", "Model default", "One step lower"),
     ("Helpers", "As in its own app", "Off"),
-    ("Suggest a new chat", "80% context used", "70% context used"),
+    ("Remind me at", "80% full", "70% full"),
     ("Room messages", "With 2 earlier ones", "Only the message itself"),
     ("Tools described at the start", "Up to 20", "Up to 5"),
 ]
@@ -99,8 +99,8 @@ def settings(p, counts, custom, small):
             f'<div style="{SMALL}; {MUT}">{note} <a href="{page}.dc.html" style="{LINK}">Also in {link}</a></div>{reset}</div>'
             f'{control}</li>')
 
-    row("When to suggest a new chat", "Conversation so far", "If earlier, a summary can leave out details.", "ChatAroundSet", "Chats",
-        value(p, "Suggest a new chat at", "80% context used"))
+    row(chat.LONG_CHAT, "Conversation so far", "A handoff can leave out details.", "LongChatSet", "Chats",
+        value(p, chat.LONG_CHAT, "Remind me at 80% full"))
     row("Effort", "Thinking and answers", "If lower, the AI may miss details on harder tasks.", "ChatTune", "Tuning",
         value(p, "Effort", "Model default"))
     row("Tools described at the start", "Tools", "If fewer, the AI has to look up more tools first.", "ToolsUpdated", "Tools and skills",

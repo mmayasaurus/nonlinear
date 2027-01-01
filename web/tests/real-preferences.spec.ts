@@ -154,7 +154,7 @@ test.describe('Preferences', () => {
     const list = page.getByRole('navigation', { name: 'Settings' })
     await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences', 'Crew and accounts', /^On shift now/])
     await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Backups'])
-    await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'Rules', 'AI accounts', 'Hooks'])
+    await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'Rules', 'AI accounts', 'Hooks', 'Tools and skills'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
     await find.fill('xyznothinghere')
     await expect(list.getByRole('status')).toHaveText('Nothing found')

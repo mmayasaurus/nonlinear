@@ -593,6 +593,7 @@ fn chats_look_like_this() {
     same::<NewChatFile>(json!([{ "name": "chart.png", "sha": "ab" }]));
     let row = json!({
         "id": 12, "name": "Yarn names", "place": on_an_account, "model": "model-a", "used_at": 5,
+        "has_open_ask": false,
         "state": "quiet", "found": null,
     });
     same::<ChatList>(json!([{ "chats": [row], "in_trash": 1 }]));
