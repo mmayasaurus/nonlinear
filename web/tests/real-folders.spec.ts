@@ -209,6 +209,8 @@ test('a folder edit keeps a draft across navigation, joins an outside save and r
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(dialog).toContainText('already in use')
   await dialog.getByRole('textbox').fill('two.txt')
+  // The refusal goes, and the button moves up under the pointer that rests there.
+  await page.mouse.move(3, 3)
   await dialog.getByRole('button', { name: 'Create' }).click()
   const actions = page.getByRole('button', { name: 'File actions' })
   await actions.click()
