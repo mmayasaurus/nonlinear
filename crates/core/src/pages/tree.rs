@@ -1,6 +1,8 @@
 //! All paths to a page, including a particular version, use the same visibility check.
 use jiff::tz::TimeZone;
-use nonlinear_wire::{Checked, NewPage, PageAction, PageLine, PageVersion, PageView, name_key};
+use nonlinear_wire::{
+    Checked, NewPage, PageAction, PageHow, PageLine, PageVersion, PageView, name_key,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -37,6 +39,8 @@ pub(crate) const LIVE: &str = "WITH RECURSIVE visible(id,rights) AS (
     SELECT p.id,min(p.access,v.rights) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
   ), live_pages AS (SELECT p.*,v.rights FROM pages p JOIN visible v ON p.id=v.id)";
 
+// A join can leave an alternative beside the page without changing its text.
+// Keep the version for that question, but credit the last actual edit.
 fn lines(search: bool) -> String {
     let (body, join) = if search {
         (
@@ -52,7 +56,13 @@ fn lines(search: bool) -> String {
     format!(
         "SELECT p.id,p.project_id,p.parent_id,p.name,p.owner,p.rights,p.checked_by,
     p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at{body}
-    FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=p.current_version {join}
+    FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=(
+        SELECT h.version FROM page_versions h
+        WHERE h.page_id=p.id AND h.version<=p.current_version AND h.how<>'not_taken'
+          AND (h.how NOT IN ('joined','put_back') OR h.sha<>(
+              SELECT prior.sha FROM page_versions prior WHERE prior.page_id=p.id AND prior.version=h.previous))
+        ORDER BY h.version DESC LIMIT 1
+    ) {join}
     WHERE (p.project_id IS NULL OR p.project_id IN ({})) AND (?3 OR p.rights<>'none')",
         allowed_projects()
     )
@@ -350,7 +360,15 @@ impl Store {
                     version: r.get(0)?,
                     author: shown(c, r.get(1)?)?,
                     at: r.get(2)?,
-                    how: serde_json::from_value(Value::String(r.get(3)?))?,
+                    how: {
+                        // The original, unit variants are stored as bare words.
+                        let how: String = r.get(3)?;
+                        if how.starts_with('{') {
+                            serde_json::from_str(&how)?
+                        } else {
+                            serde_json::from_value(Value::String(how))?
+                        }
+                    },
                     places: r.get(4)?,
                     left_out: r.get(5)?,
                     checked_by: r.get::<_, Option<String>>(6)?.map(|a| shown(c, a)).transpose()?,
@@ -410,6 +428,21 @@ impl Store {
             }
             let p = find(tx.conn, ctx, page, tx.now, true)?;
             let c = tx.conn;
+            // Restoring a rename checks the name the window saw, not the text hash.
+            // In particular it must never restore the text from the time of the rename.
+            let rename;
+            let change = if let PageAction::PutBack { version, from } = change
+                && let Some(how) = c.query_row(
+                    "SELECT how FROM page_versions WHERE page_id=?1 AND version=?2 AND how LIKE '{%'",
+                    params![page, version], |r| r.get::<_, String>(0),
+                ).optional()?
+                && let PageHow::Renamed { from: name, .. } = serde_json::from_str(&how)?
+            {
+                rename = PageAction::Rename { from: from.clone(), name };
+                &rename
+            } else {
+                change
+            };
             match change {
                 PageAction::Rename { from, name } => {
                     if *from != p.name {
@@ -418,7 +451,21 @@ impl Store {
                             now: json!(p.name), asked: None,
                         });
                     }
-                    c.execute("UPDATE pages SET name=?2 WHERE id=?1", params![page, clean_title(name)?])?;
+                    let name = clean_title(name)?;
+                    if name == from {
+                        return Ok(());
+                    }
+                    // A rename keeps the exact same text, passage writers and check.
+                    // It gets a place in Versions even if two changes share a millisecond.
+                    let how = PageHow::Renamed { from: from.clone(), name: name.into() };
+                    c.execute(
+                        "INSERT INTO page_versions(page_id,version,sha,writers,author,at,session_id,how,previous,places,left_out)
+                         SELECT page_id,(SELECT max(version)+1 FROM page_versions WHERE page_id=?1),
+                                sha,writers,?2,?3,?4,?5,version,0,0 FROM page_versions
+                         WHERE page_id=?1 AND version=(SELECT current_version FROM pages WHERE id=?1)",
+                        params![page, ctx.actor.author()?, tx.now, ctx.session, serde_json::to_string(&how)?],
+                    )?;
+                    c.execute("UPDATE pages SET name=?2,current_version=(SELECT max(version) FROM page_versions WHERE page_id=?1) WHERE id=?1", params![page, name])?;
                     write::resolve_links(c, page, None)?;
                 }
                 PageAction::Access { private, only_owner_writes } => {

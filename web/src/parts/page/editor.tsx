@@ -185,6 +185,21 @@ export default function PageEditor(props: PageEditorProps) {
     if (!asking) showMore(false)
     redraw()
   })
+  const sourceBlocks = (editor: OpenedPage) => {
+    const { state } = editor.view
+    const source = markdownSourceKey.getState(state)?.current
+    return source?.source === text && source.doc.childCount === state.doc.childCount ? source.blocks : undefined
+  }
+  useImperativeHandle(page && props.blockAt, () => (offset: number) => {
+    if (!page) return
+    const index = sourceBlocks(page)?.findIndex((block) => block !== null && block.to > offset)
+    if (index === undefined || index < 0) return
+    const { view } = page
+    let pos = 0
+    for (let i = 0; i < index; i++) pos += view.state.doc.child(i).nodeSize
+    const dom = view.nodeDOM(pos)
+    return dom instanceof HTMLElement ? dom : undefined
+  })
   const leaveNote = () => {
     if (!props.onNote || !page) return false
     const { state } = page.view
@@ -192,8 +207,7 @@ export default function PageEditor(props: PageEditorProps) {
     if (!(selection instanceof TextSelection) || selection.empty) return false
     const quote = state.doc.textBetween(selection.from, selection.to, '\n').trim()
     if (!quote) return false
-    const source = markdownSourceKey.getState(state)?.current
-    const ranges = source?.source === text && source.doc.childCount === state.doc.childCount ? source.blocks : undefined
+    const ranges = sourceBlocks(page)
     const first = ranges?.[selection.$from.index(0)]
     const last = ranges?.[selection.$to.index(0)]
     props.onNote(quote, first && last ? { from: first.from, to: last.to } : undefined)

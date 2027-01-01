@@ -123,6 +123,10 @@ pub enum DocsRead {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         recovery: Option<DocsRecovery>,
+        // A note in the window: time, writer and the matching change, if known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        edited: Option<(Ms, Option<String>, Option<i64>)>,
     },
     /// Name, date for the listing and stamp for the open file.
     Times(Vec<(String, Ms, String)>),
