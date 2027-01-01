@@ -293,10 +293,31 @@ fn an_engine_that_runs_already_answers_and_nothing_is_started() {
     until("the boundary", || current().boundary == Some(note));
     b.answers(200, &events(Form::Chat, &[ANSWER]).concat());
     assert_eq!(b.hears(chat, "Go ahead."), whole());
+    let earlier = || {
+        current()
+            .said
+            .last()
+            .unwrap()
+            .turn_use
+            .as_ref()
+            .unwrap()
+            .earlier
+    };
+    let first = earlier();
+    assert!(first > 0);
+    assert_eq!(b.hears(chat, "Then?"), whole());
     let sent = b.played.asked();
-    assert_eq!(sent.len(), 3);
-    assert_eq!(sent[2]["body"]["messages"].as_array().unwrap().len(), 1);
-    assert!(sent[2]["body"].to_string().contains("Keep both."));
+    assert_eq!(sent.len(), 4);
+    let a = &sent[2]["body"]["messages"];
+    let b2 = &sent[3]["body"]["messages"];
+    assert_eq!(a.as_array().unwrap().len(), 1);
+    let combined = a[0]["content"].as_str().unwrap();
+    assert!(combined.contains("Keep both.") && combined.ends_with("\n\nGo ahead."));
+    assert_eq!(b2.as_array().unwrap().len(), 3);
+    assert_eq!(b2[0], a[0]);
+    assert_eq!(b2[1]["content"], ANSWER);
+    assert_eq!(b2[2]["content"], "Then?");
+    assert!(earlier() > first);
     // It can't be started from here, and it says so.
     let start = json!({ "chats": { "mac_start": { "model": 1 } } });
     let refused = b.s.asks(&start).refused(400);

@@ -58,6 +58,18 @@ struct Conversation {
     turn: Option<Arc<Turn>>,
 }
 
+pub(crate) fn context_limit(store: &nonlinear_core::Store, id: i64, name: &str) -> Option<u32> {
+    store
+        .key_models(id)
+        .ok()?
+        .models
+        .iter()
+        .find(|m| m.name == name)?
+        .reads?
+        .try_into()
+        .ok()
+}
+
 pub(crate) fn talk(id: i64, run: &ChatToRun) -> Result<Box<dyn Talk>, TalkError> {
     Ok(Box::new(Conversation {
         id,
@@ -292,14 +304,7 @@ impl Request {
         if let Some(app) = to.app.upgrade() {
             if sent && let Some(tokens) = count.tokens(form) {
                 let name = count.answered_as.as_ref().unwrap_or(name);
-                let of = app.store.key_models(id).ok().and_then(|list| {
-                    list.models
-                        .iter()
-                        .find(|m| &m.name == name)?
-                        .reads?
-                        .try_into()
-                        .ok()
-                });
+                let of = context_limit(&app.store, id, name);
                 super::fill::sent(to, tokens, of);
             }
             let bill = sent.then(|| count.cost(id, form, row, name, &rates, input_guess));

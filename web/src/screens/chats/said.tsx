@@ -20,6 +20,7 @@ import { added } from './fill.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
+  onRestore?: (() => void) | undefined
   onHandoff?: (id: number) => void
   one: ChatSaid
   free?: boolean
@@ -36,12 +37,12 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, onHandoff, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
   const bill = state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />
-  if (one.handoff && onHandoff) return <li {...here}><Boundary at={one.at} open={() => { onHandoff(one.id) }} />{bill}</li>
+  if (one.handoff && onHandoff) return <li {...here}><Boundary restore={onRestore} at={one.at} open={() => { onHandoff(one.id) }} />{bill}</li>
   if (by === 'note') {
     return (
       <li {...here} className="said-note">
@@ -69,13 +70,13 @@ export const Said = memo(function Said({ one, onHandoff, free, outside = false, 
       </li>
     )
   }
-  if (state === 'whole' && words.trimStart().startsWith('{"look_up_earlier_messages"')) {
+  if (state === 'whole' && words.trimStart().startsWith('{') && words.includes('"look_up_earlier_messages"')) {
     let term
     try {
       const lookup = JSON.parse(words) as { look_up_earlier_messages?: unknown }
       if (Object.keys(lookup).length === 1) term = lookup.look_up_earlier_messages
     } catch { /* Show the answer as it came. */ }
-    if (typeof term === 'string') return <li {...here} className="said-note">Look up earlier messages · <Words>{term}</Words> {time}{bill}</li>
+    if (typeof term === 'string') return <li {...here} className="said-note">Requested a search of earlier messages · <Words>{term}</Words> {time}{bill}</li>
   }
   const name = one.model ?? model
   return (

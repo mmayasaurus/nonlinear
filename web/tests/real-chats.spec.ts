@@ -250,7 +250,7 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
 test('two windows share a long chat reminder and keep one line per crossing', async ({ nonlinear, openWindow }) => {
   await installStandInModel(nonlinear)
   const prefs = await openWindow({ causes: BROKEN_OFF, path: '/preferences/chats' })
-  const at = prefs.getByRole('textbox', { name: 'At', exact: true })
+  const at = prefs.getByRole('textbox', { name: 'Context used', exact: true })
   await expect(at).toHaveValue('80')
   await button(prefs, /Measure by/).click()
   await prefs.getByRole('option', { name: 'tokens' }).click()
@@ -627,7 +627,7 @@ test('automatic refresh previews one handoff in two windows and continues in pla
   await expect(otherPanel).toBeVisible()
   await otherPanel.getByRole('button', { name: /^Show message/ }).first().click()
   await expect(said(other).locator('.said-owner')).toBeFocused()
-  await panel.getByRole('button', { name: 'Edit' }).click()
+  await panel.getByRole('button', { name: 'Add a correction' }).click()
   await panel.getByLabel('Your correction').fill('Keep both files.')
   await panel.getByRole('button', { name: 'Refresh context now' }).click()
   for (const view of [page, other]) {

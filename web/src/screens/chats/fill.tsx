@@ -3,6 +3,7 @@ import { whileAway } from '../../parts/away.ts'
 import { Choices } from '../../parts/choices.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { MoreOptions } from '../team/step.tsx'
+import { Goes } from './keeps-focus.tsx'
 import { StaysHere } from './handoff.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
@@ -51,18 +52,18 @@ export function ContextUsed({ page, off, onRefresh }: { page: ChatPage; off?: st
         {(close) => <div className="fill-details">
           <strong>{of ? `${number(used)} of ${many(of, 'token')}` : label}</strong>
           {'account' in page.chat.place && page.chat.place.account.program === 'claude' && <p>Claude Code estimates what’s in context.</p>}
-          {onRefresh && <Button look="quiet" size="snug" off={off} onPress={() => { close(); onRefresh() }}>Refresh context now</Button>}
-          {percent !== null && percent >= 80 && <p>Nearly full. It will soon forget the beginning.</p>}
+          {onRefresh && <Button look="quiet" size="snug" off={off} onPress={() => { close(); onRefresh() }}>Refresh context…</Button>}
+          {percent !== null && percent >= 80 && <p>Context is nearly full. The agent may lose track of earlier messages.</p>}
           {rows.map(([part, n]) => <p key={part}>{parts[part]} · {number(n)}</p>)}
-          {rows.length > 0 && other > 0 && <p>Not broken down · {number(other)}</p>}
+          {rows.length > 0 && other > 0 && <p>Other · {number(other)}</p>}
           {!!shortened && <p>Shortened {many(shortened, 'time')}</p>}
           {turn && <>
-            <strong>Last answer</strong>
+            <strong>Last reply</strong>
             <p>{added(turn)}</p>
-            {!turn.tokens && <p>Total · Not known yet</p>}
+            {!turn.tokens && <p>Total · Unavailable</p>}
             {turn.tokens && <>
               <p>Total · {many(turn.tokens.total, 'token')}</p>
-              {turn.tokens.output !== null && <p>Thinking and answer · {number(turn.tokens.output)}</p>}
+              {turn.tokens.output !== null && <p>Thinking and reply · {number(turn.tokens.output)}</p>}
               {!!turn.tokens.reread && <p>Read again · {number(turn.tokens.reread)}</p>}
               {(turn.tokens.output !== null || turn.tokens.reread !== null) &&
                 <p>Other · {number(turn.tokens.total - (turn.tokens.output ?? 0) - (turn.tokens.reread ?? 0))}</p>}
@@ -123,7 +124,9 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   const n = 'value' in typed ? typed.value : 0
   const percent = unit === 'percent'
   const invalid = !Number.isSafeInteger(n) || n <= 0 || (percent && n > 100)
-  const changed = draft && draft.from !== JSON.stringify(raw)
+  // A continued edit has the object we sent. The server can return its keys in another order.
+  const differs = (from: string) => from !== JSON.stringify(raw) && from !== JSON.stringify(explicit)
+  const changed = draft && differs(draft.from)
   const of = fill?.of
   const equivalent = of && !invalid ? (percent ? many(Math.ceil(n * of / 100), 'token') : `${number(Math.round(n * 100 / of))}% full`) : null
   const choices = [{ id: 'remind', name: 'Remind me' }, { id: 'auto', name: 'Refresh context automatically' }, { id: 'off', name: 'Do nothing' }] as const
@@ -134,13 +137,17 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   const count = readNumber(amount)
   const after = 'value' in count ? count.value : 0
   const wrong = !Number.isSafeInteger(after) || after <= 0 || after > 4294967295
-  const stale = pending && pending.from !== JSON.stringify(raw)
+  const stale = pending && differs(pending.from)
   const unavailable = program && (fill?.used == null || (percent && !of))
   const apply = () => {
     const level = { [unit]: n }
     const to = auto ? { ...auto, automatic: level } : level
     if (draft && !invalid && !changed && !off) save(to, raw, () => { writing.putAway(name, text, JSON.stringify(to)) })
   }
+  const options = useRef<HTMLDivElement>(null)
+  const levelField = useRef<HTMLInputElement>(null)
+  const timesField = useRef<HTMLInputElement>(null)
+  const mode = () => options.current?.querySelector<HTMLElement>('.long-choice [aria-checked="true"]') ?? options.current?.querySelector<HTMLElement>('.long-choice button')
   const opened = useRef(raw)
   const onOpenChange = (open: boolean) => { if (open) opened.current = raw }
   const pick = (id: string) => {
@@ -151,7 +158,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   return (
     <section className="long-chat" data-setting="long-chat">
       <h3>{longLabel}</h3>
-      <div className="long-options">
+      <div ref={options} className="long-options">
       <div className="long-choice">
         {parent
           ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default from ${parent.source}` }, ...choices]}
@@ -160,11 +167,11 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
         {inherited && <span>{current === 'off' ? 'Do nothing' : `${auto ? 'Refresh context automatically' : 'Remind me'} at ${savedUnit === 'percent' ? `${number(saved)}% full` : many(saved, 'token')}`}
           {current !== 'off' && equivalent && !draft && ` (${equivalent})`}</span>}
       </div>
-      {auto && <><p><StaysHere /></p><p>Writing a handoff uses one more answer. After that, each message is smaller.</p></>}
+      {auto && <><p className="long-stays"><StaysHere /></p><p>Writing a handoff takes an extra reply or two. After that, messages usually use fewer tokens.</p></>}
       {((!inherited && current !== 'off') || draft) && (
         <div className="long-at">
           <strong>At</strong>
-          <Field label="At" hideLabel look="medium" width={104} inputMode="numeric" value={text} off={whileAway(off)}
+          <Field label="Context used" inputRef={levelField} hideLabel look="medium" width={percent ? 58 : 104} inputMode="numeric" value={text} off={whileAway(off)}
             onChange={(next) => { writing.write(name, next, JSON.stringify(raw)) }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); apply() }
@@ -174,44 +181,48 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
             const value = of ? (percent ? Math.ceil(saved * of / 100) : Math.round(saved * 100 / of)) : undefined
             writing.write(draftName(next), value === undefined ? '' : number(value), JSON.stringify(opened.current))
           }} />
-          {draft && <>
+          {draft && <Goes returnTo={() => levelField.current ?? mode()}>
             <Button size="snug" off={off ?? (invalid || changed ? 'Check the number first.' : undefined)} onPress={apply}>Save</Button>
             <Button size="snug" look="quiet" onPress={() => { writing.throwAway(name) }}>Cancel</Button>
-          </>}
+          </Goes>}
           {equivalent && <span>{equivalent}</span>}
           {invalid && <p role="alert">{percent ? 'Enter a whole number from 1 to 100.' : 'Enter a positive whole number of tokens.'}</p>}
           {changed && <p role="alert">The setting changed while you were typing. Cancel to see the current setting.</p>}
         </div>
       )}
-      {auto && !inherited && <div className="long-when">
-        <Choices look="lines" hideLabel label="When to refresh" off={finish} value={auto.after ? 'after' : 'now'}
+      {((auto && !inherited) || pending) && <div className="long-when">
+        {auto && !inherited && <Choices look="lines" hideLabel label="When to refresh" off={finish} value={auto.after ? 'after' : 'now'}
           onChange={(id) => { save({ ...auto, after: id === 'after' ? 2 : 0 }, raw) }}
           choices={[
-            { id: 'now', name: 'When it gets there' },
-            { id: 'after', name: 'After it was shortened', end: <div className="long-count">
-              <Field label="Number of shortenings" hideLabel inputMode="numeric" look="medium" width={68} off={whileAway(off)}
+            { id: 'now', name: 'As soon as it’s that full' },
+            { id: 'after', name: 'Only after the program shortened it', end: <div className="long-count">
+              <Field label="Times the context must be shortened" inputRef={timesField} hideLabel inputMode="numeric" look="medium" width={48} off={whileAway(off)}
                 value={amount} onChange={(next) => { writing.write(times, next, JSON.stringify(raw)) }} />
               times
             </div> },
-          ]} />
-        {pending && <div className="long-at">
-          <Button size="snug" off={off ?? (wrong || stale ? 'Check the number first.' : undefined)}
-            onPress={() => { save({ ...auto, after }, raw, () => { writing.putAway(times, amount) }) }}>Save</Button>
+          ]} />}
+        {pending && <Goes returnTo={() => timesField.current ?? mode()}><div className="long-at">
+          {(!auto || inherited) && <span>Times the context must be shortened · <Words>{amount}</Words></span>}
+          {auto && !inherited && <Button size="snug" off={off ?? (wrong || stale ? 'Check the number first.' : undefined)}
+            onPress={() => {
+              const to = { ...auto, after }
+              save(to, raw, () => { writing.putAway(times, amount, JSON.stringify(to)) })
+            }}>Save</Button>}
           <Button size="snug" look="quiet" onPress={() => { writing.throwAway(times) }}>Cancel</Button>
           {wrong && <p role="alert">Enter a positive whole number.</p>}
           {stale && <p role="alert">The setting changed in another window. Cancel to see it.</p>}
-        </div>}
-        <MoreOptions count={1} about="">
+        </div></Goes>}
+        {auto && !inherited && <MoreOptions count={1} about="">
           <Switch label="Show me the handoff first" isSelected={auto.preview} off={finish}
             onChange={(preview) => { save({ ...auto, preview }, raw) }} />
-        </MoreOptions>
+        </MoreOptions>}
       </div>}
-      {current !== 'off' && !invalid && (percent ? n < 20 : of && n < of / 5) && <p>This will happen often.</p>}
-      {!!auto?.after && !unavailable && program && reportsShortening === false && <p>“After it was shortened” isn’t available with <Words>{program}</Words>. Choose “When it gets there”.</p>}
+      {current !== 'off' && !invalid && (percent ? n < 20 : of && n < of / 5) && <p>This low setting may trigger frequent reminders or refreshes.</p>}
+      {!!auto?.after && !unavailable && program && reportsShortening === false && <p><Words>{program}</Words> doesn’t report when it shortens the context. Choose “As soon as it’s that full.”</p>}
       {current !== 'off' && unavailable && (fill?.used == null
-        ? <p>Context used · Not known yet. <Words>{program}</Words> hasn’t reported it.</p>
+        ? <p><Words>{program}</Words> hasn’t reported how much context is in use yet.</p>
         : <p><Words>{program}</Words> hasn’t reported the context size. Choose tokens instead.</p>)}
-      {current !== 'off' && program && !!fill?.cutoff && <p><Words>{program}</Words> shortens at about {many(fill.cutoff, 'token')}.</p>}
+      {current !== 'off' && program && !!fill?.cutoff && <p><Words>{program}</Words> shortens the context at about {many(fill.cutoff, 'token')}.</p>}
       </div>
       <Refused what="Not changed.">{refused}</Refused>
     </section>

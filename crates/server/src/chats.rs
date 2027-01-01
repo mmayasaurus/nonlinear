@@ -359,7 +359,7 @@ impl App {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         book.states.clear();
-        book.refresh_at.clear();
+        // Keep the timer for a cancelled restore. A restored store clears pending jobs.
         drop(book);
         self.talks.news.send_replace(());
         result.and(self.store.chat_save().map(|_| ()))
@@ -372,7 +372,9 @@ impl App {
             self.store.allow_removals();
             book.paused = false;
             // A first message can have been saved just as the pause began.
-            if !book.waiting.is_empty() && book.clock(self).is_err() {
+            if (!book.waiting.is_empty() || !book.refresh_at.is_empty())
+                && book.clock(self).is_err()
+            {
                 drop(book);
                 self.settings
                     .log
@@ -440,14 +442,19 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             drop(book);
             if page.refresh.is_none()
                 && let Some((said, report)) = live
+                && page.chat.place == report.usage.place
+                && page.chat.model == report.usage.requested
             {
                 page.refresh = app.store.refresh_soon(*chat, said, &report)?;
             }
             if let Some(work) = work {
                 work.fill(app, &mut page);
                 if let Some(note) = page.boundary {
-                    let context = store.chat_to_run_in(*chat, Some(work.project()))?.context;
-                    page.can_go_back = work.earlier(note, work.limited(context)).map(|_| true);
+                    page.can_go_back = store
+                        .chat_to_run_in(*chat, Some(work.project()))
+                        .ok()
+                        .and_then(|run| work.earlier(note, work.limited(run.context)))
+                        .map(|_| true);
                 }
             }
             return Ok(json!(page));
@@ -1566,7 +1573,13 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     let mut usage = nonlinear_wire::TurnUse {
         place: run.place,
         agent: run.agent,
-        project: app.talks.book().work.get(&chat).map(|w| w.project()),
+        project: app
+            .talks
+            .book()
+            .work
+            .get(&chat)
+            .map(|w| w.project())
+            .or(run.project_chat),
         requested: run.model.clone(),
         tokens: None,
         instructions: run.instructions.chars().count() as u32,
@@ -1605,7 +1618,9 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
             store.chat_note(chat, COPY).map_err(|_| problem())?;
         }
     }
-    if (!matches!(run.place, ChatPlace::Account { .. }) || (!spoke && run.their_id.is_none()))
+    if matches!(run.place, ChatPlace::Account { .. })
+        && !spoke
+        && run.their_id.is_none()
         && let Some(seed) = store.chat_seed(chat).map_err(|_| problem())?
     {
         usage.earlier = usage.earlier.saturating_add(seed.chars().count() as u32);
@@ -1621,7 +1636,6 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         let context = store
             .plan_context(chat, owner.id, limit)
             .map_err(|_| problem())?;
-        usage.project = run.project_chat;
         usage.project_text = context.chars().count() as u32;
         words = format!("{context}\n\n{words}");
     }
@@ -2165,11 +2179,9 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
         cancel(&mut book, chat);
     }
     let retire = end != SaidState::Whole || book.running.get(&chat).is_some_and(|run| run.retire);
-    let lookup = !retire
-        && book.answers[&chat]
-            .words
-            .trim_start()
-            .starts_with("{\"look_up_earlier_messages\"");
+    let words = book.answers[&chat].words.trim_start();
+    let lookup =
+        !retire && words.starts_with('{') && words.contains("\"look_up_earlier_messages\"");
     let run = if retire {
         book.take_program(chat)
     } else {

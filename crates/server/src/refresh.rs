@@ -20,7 +20,7 @@ pub(super) fn act(
 ) -> Result<(), Refusal> {
     if !repeat && *action != RefreshAction::Skip && !idle(app, chat)? {
         return Err(Refusal::invalid(
-            "Wait for the answer, commands and questions to finish, then try again.",
+            "Wait for the reply and any commands to finish. Answer any pending questions, then try again.",
         ));
     }
     let mut working = None;
@@ -34,7 +34,7 @@ pub(super) fn act(
         if matches!(run.place, ChatPlace::Account { .. }) {
             let gone = || {
                 Refusal::invalid(
-                    "The program couldn’t open the old conversation. Keep going here or check your account.",
+                    "Couldn’t restore the previous context. Continue here or check your AI account.",
                 )
             };
             let id = if let Some(work) = work.as_ref() {
@@ -94,6 +94,9 @@ pub(super) fn act(
 pub(super) fn tick(app: &Arc<App>) {
     let due = {
         let mut book = app.talks.book();
+        if book.paused {
+            return;
+        }
         let now = Instant::now();
         let Some((&chat, next)) = book.refresh_at.iter_mut().find(|(_, at)| **at <= now) else {
             return;
@@ -244,6 +247,21 @@ struct Attempt<'a> {
     automatic: bool,
 }
 
+// Protocol turns have their own instructions. Account rules may be unavoidable
+// even without tools, but the helper never gets a work chat’s memory grant.
+fn handoff_run(mut run: ChatToRun, approved: Option<nonlinear_core::ChatContext>) -> ChatToRun {
+    run.their_id = None;
+    run.instructions.clear();
+    if let Some(context) = approved {
+        run.context = nonlinear_core::ChatContext {
+            memory: false,
+            read_only: false,
+            ..context
+        };
+    }
+    run
+}
+
 impl Attempt<'_> {
     fn check(&self) -> Result<(), ()> {
         let app = self.app;
@@ -292,12 +310,12 @@ impl Attempt<'_> {
     fn ask(&self, words: String, receiving: bool) -> Result<(String, Option<String>), ()> {
         self.check()?;
         let app = self.app;
-        let mut run = self.run.clone();
-        run.their_id = None;
-        // Never transfer a folder grant into the program doing the writing.
-        if self.work.is_some() {
-            run.context = Default::default()
-        }
+        let run = handoff_run(
+            self.run.clone(),
+            self.work
+                .as_ref()
+                .map(|work| work.limited(self.run.context)),
+        );
         let _folder =
             matches!(run.place, ChatPlace::Account { .. }).then(|| app.asked.using_folder());
         let mut program = match run.place {
@@ -376,7 +394,12 @@ impl Attempt<'_> {
             heard = Instant::now();
             match event {
                 Heard::Started { their_id, .. } => id = Some(their_id),
-                Heard::Words(part) => text.push_str(&part),
+                Heard::Words(part) => {
+                    if part.len() > nonlinear_core::handoff::HANDOFF_BYTES - text.len() {
+                        return Err(());
+                    }
+                    text.push_str(&part);
+                }
                 Heard::TurnEnded if !text.trim().is_empty() => return Ok((text, id)),
                 Heard::Thinks
                 | Heard::Now(_)
@@ -420,8 +443,20 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
             .chat_seed(chat)
             .map_err(|_| ())?
             .unwrap_or_default();
-        let transcript = app.store.refresh_transcript(chat).map_err(|_| ())?;
-        let (answer, _) = attempt.ask(format!("{WRITE}\n{prior}\n{transcript}"), false)?;
+        let limit = match attempt.run.place {
+            ChatPlace::Mac { model } => app.own.context_limit(&app.store, model),
+            ChatPlace::Key { id } => {
+                crate::talk::keyed::context_limit(&app.store, id, &attempt.run.model)
+                    .map(|tokens| tokens as usize)
+            }
+            _ => None,
+        };
+        let prefix = format!("{WRITE}\n{prior}\n");
+        let transcript = app
+            .store
+            .refresh_transcript(chat, limit, prefix.len())
+            .map_err(|_| ())?;
+        let (answer, _) = attempt.ask(format!("{prefix}{}", transcript.text), false)?;
         attempt.check()?;
         let (mut facts, context) = match &attempt.work {
             Some(work) => (
@@ -444,7 +479,7 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
             }
         ));
         app.store
-            .refresh_written(chat, job.note, &answer, &facts)
+            .refresh_written(chat, job.note, &answer, &facts, &transcript)
             .map_err(|_| ())?;
         app.live.name(Part::Chats);
         if job.preview {
@@ -528,13 +563,38 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
         }
         return Err(());
     }
-    retire(app, chat);
+    switch_program(app, chat, attempt.work, job.note, live);
+    app.live.name(Part::Chats);
+    Ok(())
+}
+
+// The caller holds the chat gate. The clock can already have taken the
+// old program, so also wait for a stop begun elsewhere. Never hold the
+// book while ending a program: its reader may need the book to finish.
+fn switch_program(
+    app: &App,
+    chat: i64,
+    work: Option<Arc<runner::Work>>,
+    note: i64,
+    live: Option<(Running, String)>,
+) {
+    let old = app.talks.book().take_program(chat);
+    if let Some(old) = old {
+        end_program(app, old);
+    }
     if let Some((run, id)) = live {
-        if let Some(work) = attempt.work {
-            work.crossed(job.note);
+        let mut book = app.talks.book();
+        while book.stopping.contains_key(&chat) {
+            book = app
+                .talks
+                .ended
+                .wait(book)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        if let Some(work) = work {
+            work.crossed(note);
             work.remember(run.context, id);
         }
-        let mut book = app.talks.book();
         if book.paused {
             drop(book);
             run.end(app);
@@ -542,8 +602,69 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
             book.running.insert(chat, run);
         }
     }
-    app.live.name(Part::Chats);
-    Ok(())
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_slow_stop_cannot_hide_the_replacement_from_shutdown() {
+    struct Slow(mpsc::Sender<()>, mpsc::Receiver<()>);
+    impl Talk for Slow {
+        fn say(&mut self, _: &Said) -> Result<(), TalkError> {
+            unreachable!()
+        }
+        fn stop_turn(&mut self) -> Result<(), TalkError> {
+            unreachable!()
+        }
+        fn end(self: Box<Self>) {
+            self.0.send(()).unwrap();
+            self.1.recv_timeout(WAIT).unwrap();
+        }
+    }
+    let b = nonlinear_core::testing::Bench::new();
+    let (app, fake, chat) = prepared_chat(b.store);
+    let (started, stopping) = mpsc::channel();
+    let (finish, allow) = mpsc::channel();
+    let next = app.talks.book().running.remove(&chat).unwrap();
+    let old = Running {
+        program: Box::new(Slow(started, allow)),
+        ..next
+    };
+    app.talks.book().running.insert(chat, old);
+    let copy = app.clone();
+    let switch = thread::spawn(move || {
+        let gate = copy.talks.gate(chat);
+        let _one = lock(&gate);
+        switch_program(&copy, chat, None, 1, Some((next, "replacement".into())));
+    });
+    stopping.recv_timeout(WAIT).unwrap();
+    assert!(!app.talks.book().running.contains_key(&chat));
+    finish.send(()).unwrap();
+    switch.join().unwrap();
+    app.stop_chats().unwrap();
+    assert!(!app.talks.book().running.contains_key(&chat));
+    assert!(fake.ended().contains(&chat));
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn handoff_turns_keep_only_approved_rules_and_no_chat_instructions() {
+    let b = nonlinear_core::testing::Bench::new();
+    let (app, _, chat) = prepared_chat(b.store);
+    let mut run = app.store.chat_to_run(chat).unwrap();
+    run.instructions = "No JSON".into();
+    run.context.rules = true;
+    run.context.memory = true;
+    run.context.read_only = true;
+    let helper = handoff_run(run.clone(), Some(run.context));
+    assert!(helper.instructions.is_empty() && helper.context.rules);
+    assert!(!helper.context.memory && !helper.context.read_only);
+    assert!(
+        !handoff_run(run.clone(), Some(Default::default()))
+            .context
+            .rules
+    );
+    assert!(handoff_run(run, None).instructions.is_empty());
+    app.stop_chats().unwrap();
 }
 
 #[cfg(test)]

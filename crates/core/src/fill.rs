@@ -85,14 +85,19 @@ fn choice(conn: &Connection, chat: i64, project: Option<i64>) -> Result<Choice, 
     )
 }
 
-pub(crate) fn still_due(
+pub(crate) fn due_preview(
     conn: &Connection,
     chat: i64,
     project: Option<i64>,
-) -> Result<bool, CoreError> {
+) -> Result<Option<bool>, CoreError> {
     let selected = choice(conn, chat, project)?;
-    Ok(matches!(selected, Choice::Automatic { .. })
-        && session(conn, chat)?.and_then(|s| s.above) == Some(selected))
+    let Choice::Automatic { preview, .. } = selected else {
+        return Ok(None);
+    };
+    let crossed = session(conn, chat)?
+        .and_then(|s| s.above)
+        .map(Choice::trigger);
+    Ok((crossed == Some(selected.trigger())).then_some(preview))
 }
 
 fn reminder(at: At, used: u32, of: Option<u32>) -> String {
@@ -110,11 +115,11 @@ pub(crate) fn fallback(conn: &Connection, chat: i64) -> Result<String, CoreError
         && let (Some(selected), Some(used)) = (state.above, state.fill.used)
     {
         return Ok(format!(
-            "{} Automatic refresh isn’t available. Keep going here or check your model.",
+            "{} Context couldn’t refresh automatically. Continue here or check that your model is available and you’re signed in.",
             reminder(selected.level(), used, state.fill.of)
         ));
     }
-    Ok("This chat is getting long. Check your model to refresh context.".into())
+    Ok("This conversation is getting long. To refresh context, check that your model is available and you’re signed in.".into())
 }
 
 fn tokens(n: u64) -> String {
@@ -141,7 +146,7 @@ pub(crate) fn describe(value: &Value, all: bool) -> String {
         };
         let mut words = format!("Refresh context automatically at {level}");
         if after > 0 {
-            words.push_str(&format!(" after {after} shortenings"));
+            words.push_str(&format!(" · Times the context must be shortened: {after}"));
         }
         if preview {
             words.push_str(" · Show me the handoff first");

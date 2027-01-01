@@ -34,8 +34,44 @@
 
   .long-when {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     margin-top: 12px;
     gap: 12px;
+
+    .choices-all {
+      border: 0;
+      border-radius: 0;
+    }
+
+    .choice-field {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
+
+    .choice-line {
+      min-width: 0;
+      padding-inline: 0;
+      border-top: 0;
+      background: transparent;
+      --ko: inherit;
+    }
+
+    .choice-line-name { font-weight: 500; }
+
+    .choice-end {
+      position: static;
+      width: auto;
+    }
+
+    .switch-field, .switch { width: 100%; }
+    .switch {
+      padding-inline: 24px 0;
+      justify-content: space-between;
+      white-space: normal;
+    }
+    .switch-track { order: 1; }
   }
 
   .long-count,
@@ -70,10 +106,16 @@
       border-radius: 10px;
     }
 
-    .long-when, .more-options {
-      padding-top: 12px;
+    .long-stays { color: var(--ink); }
+
+    .long-options > .long-at, .long-when, .more-options, .more-options-inside {
       border-top: 1px solid var(--line);
+      margin-inline: -14px;
+      padding: 10px 14px 0;
     }
+
+    .long-options > .long-at { margin-top: 12px; }
+    .more-options-inside { margin-top: 8px; }
   }
 
   .long-choice .segments {

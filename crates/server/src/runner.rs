@@ -523,7 +523,7 @@ impl Work {
         let mut facts = vec![
             format!("Work folder · {}", view.folder),
             format!(
-                "Project access · {}. Ends when you end access or quit.",
+                "Project access · {}. Access ends when you choose Just talk or quit Nonlinear.",
                 view.mode
             ),
         ];

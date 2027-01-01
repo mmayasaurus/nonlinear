@@ -1798,7 +1798,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let handoff = json!({"aim":line,"requests":[line],"decisions":line,"done":line,
         "open":line,"failed":line,"next":line});
     b.store
-        .refresh_written(1, note, &handoff.to_string(), &[])
+        .refresh_written(
+            1,
+            note,
+            &handoff.to_string(),
+            &[],
+            &b.store.refresh_transcript(1, None, 0).unwrap(),
+        )
         .unwrap();
     says(
         &|| refresh(note, RefreshAction::Accept(String::new())),

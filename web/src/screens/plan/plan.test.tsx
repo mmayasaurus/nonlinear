@@ -7,6 +7,7 @@ import type { ChatDoes } from '../chats/props.ts'
 import { accounts, models, more } from '../../gallery/chats-samples.ts'
 import { goal, leadSamples, live, mainFails, mainPieces, notes as sampleNotes, plan as samplePlan, question as sampleQuestion, running, shown as sampleShown } from '../../gallery/lead-samples.ts'
 import { known } from '../../gallery/made-up.ts'
+import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { AskAbout } from './beside.tsx'
 import { PlanFrame, Tell } from './frame.tsx'
@@ -572,4 +573,32 @@ test('MainFails binds mend to the mender ID and treats a changed mender as lost'
   confirm()
   expect(writing.drafts[mainDraft(otherMender, 'way')]).toBeUndefined()
   expect(writing.drafts[mainDraft(otherMender, 'to')]).toBeUndefined()
+})
+
+test('the project conversation shows the reading, review and linked handoff in place', () => {
+  const onRefresh = vi.fn()
+  const show = (page: ChatPage) => renderToStaticMarkup(
+    <Talk lead={lead} face={null} project="TST"
+      chat={{ page, models, accounts, more, writing: makeDrafts(), does: { ...dummyDoes, onRefresh }, off: undefined }}
+      below={{}} foot="Footer" onChats={nothing} place={{ is: 'beside', onClose: nothing, returnTo: () => null }}
+      issueOf={() => undefined} hrefOf={(id) => '#' + id} known={known} />,
+  )
+  const page = leadSamples.board.page
+  const line = { source: 1, text: 'Keep both.' }
+  const handoff = { aim: line, requests: [line], decisions: line, done: line, open: line, failed: line, next: line, corrections: [], added: [] }
+  const note: ChatPage['said'][number] = { id: 102, by: 'note', words: 'Internal note', state: 'whole', at: 1, model: null, files: [] }
+  const said = [...page.said, note]
+  const preview = show({ ...page, said, fill: { used: 80, of: 100, cutoff: null, shortened: 0, parts: [] },
+    refresh: { note: note.id, stage: 'review', automatic: true, preview: true, handoff } })
+  expect(preview).toContain('80% context used')
+  expect(preview).toContain('Review handoff')
+  expect(preview).toContain('Refresh context now')
+  expect(preview).toContain('Show message')
+  expect(preview).not.toContain(note.words)
+  pressed['Refresh context now']?.()
+  expect(onRefresh).toHaveBeenCalledWith(note.id, { accept: '' }, expect.any(Function))
+  const after = show({ ...page, said: [...page.said, { ...note, handoff }], boundary: note.id, can_go_back: true })
+  expect(after).toContain('You stay in the same chat.')
+  expect(after).toContain('Restore previous context')
+  expect(after).not.toContain(note.words)
 })

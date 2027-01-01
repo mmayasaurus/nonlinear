@@ -984,6 +984,16 @@ fn so_far(
     shorter: &mut Vec<(usize, Turn)>,
 ) -> Result<Vec<Turn>, Ended> {
     let mut turns = Vec::new();
+    // The writer (before == 0) already has its own bounded history.
+    if before != 0
+        && let Some(words) = store.chat_seed(chat)?
+    {
+        turns.push(Turn {
+            is_owner: true,
+            words,
+            pictures: Vec::new(),
+        });
+    }
     for said in store.chat_turns_before(chat, before)? {
         let is_owner = match said.by {
             SaidBy::Owner if said.state == SaidState::Whole => true,

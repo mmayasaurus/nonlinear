@@ -2591,7 +2591,7 @@ fn every_column_with_a_text_is_thought_of() {
     trash(&b, TrashKind::Chat, chat);
     assert!(b.store.refresh_pending(chat).unwrap().is_none());
     assert!(b.store.chat_seed(chat).is_err());
-    assert!(b.store.refresh_transcript(chat).is_err());
+    assert!(b.store.refresh_transcript(chat, None, 0).is_err());
     empty(&b, &[(TrashKind::Chat, &chat)]);
     trash(&b, TrashKind::Look, look);
     trash(&b, TrashKind::Font, font);

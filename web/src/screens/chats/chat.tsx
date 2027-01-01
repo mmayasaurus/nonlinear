@@ -81,7 +81,6 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
   // A saved turn has no record of where its model ran. Only label replies we saw finish here.
   const free = 'mac' in chat.place && whereItRuns(chat.place, about?.runs).costs === FREE
   const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff, projectName }, setOpens, free)
-  const handoff = useHandoff({ page, does, saving, writing, off: modelOff, box, reveal: tools.reveal })
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -95,6 +94,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
   const quotes = opens === 'sees' ? readQuotesDraft(writing) : []
   const along = composeWithQuotes(quotes, words)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
+  const handoff = useHandoff({ page, does, saving, writing, off: modelOff, box, reveal: tools.reveal, returnTo: field })
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
   const chosen = other.open
@@ -230,7 +230,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>}
             {tools.menu}
-            {!copy && does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context now</MenuItem>}
+            {!copy && does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context…</MenuItem>}
             {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             {!copy && <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>}
             {!copy && !('mac' in chat.place) && <MenuItem
@@ -262,7 +262,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               tools.day(i, one.at),
               <Said
                 key={one.id}
-                one={one} {...tools.message(one.id)} onHandoff={handoff.open}
+                one={one} {...tools.message(one.id)} onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined}
                 outside={copy}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}

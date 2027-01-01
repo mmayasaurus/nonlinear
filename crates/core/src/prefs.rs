@@ -143,6 +143,21 @@ impl Store {
                             .into(),
                     ));
                 }
+                // A correction can settle while the last draft save is in flight.
+                if let Some(chat) = key.strip_prefix("draft.chat-")
+                    .and_then(|s| s.strip_suffix(".handoff correction"))
+                    .and_then(|id| id.parse::<i64>().ok())
+                    && let Some(draft) = as_draft(&value)
+                    && tx.conn.prepare_cached(
+                        "SELECT 1 FROM chat_said s, json_each(s.handoff,'$.corrections') edit
+                         WHERE s.chat_id=?1 AND s.id=?2 AND edit.value=?3"
+                    )?.exists((chat,draft.from,draft.text))?
+                {
+                    if let Some(before) = believed {
+                        put_away_if(tx, key, before)?;
+                    }
+                    return Ok(());
+                }
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
                 let text_now = now.as_ref().and_then(as_draft).map(|draft| draft.text);
@@ -304,6 +319,19 @@ pub(crate) fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreEr
     let sql = "SELECT value FROM prefs WHERE key = ?1";
     let text: Option<String> = conn.query_row(sql, [key], |r| r.get(0)).optional()?;
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
+}
+
+/// Only consume what was submitted. Another window may have typed on.
+pub(crate) fn put_away_if(tx: &Tx, key: &str, sent: &str) -> Result<(), CoreError> {
+    if pref(tx.conn, key)?
+        .as_ref()
+        .and_then(as_draft)
+        .is_some_and(|d| d.text == sent)
+    {
+        save_pref(tx.conn, tx.now, key, "null")?;
+        tx.event("draft.set", None, Value::Null, json!({ "pref": key }))?;
+    }
+    Ok(())
 }
 
 /// A draft as it is kept. Nonlinear only writes JSON there. What isn't is shown as it is,

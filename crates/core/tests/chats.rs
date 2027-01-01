@@ -3665,3 +3665,118 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
         .unwrap();
     assert!(page(&b.store, chat).fill.is_none());
 }
+
+fn handoff_for(source: i64) -> String {
+    let line = json!({"source":source, "text":"Keep both."});
+    json!({"aim":line,"requests":[line],"decisions":line,"done":line,"open":line,"failed":line,"next":line}).to_string()
+}
+
+#[test]
+fn a_refresh_bounds_the_writer_and_five_searches_for_one_question() {
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let (first, _) = asked(&b, chat, "Keep both.", &"large answer ".repeat(3000));
+    let reply = take(&b, say(&b, chat, "Confirm."));
+    s.chat_said_with_last(reply, SaidState::Stopped, "Partial reply".into(), None)
+        .unwrap();
+    s.refresh_action(&owner_ctx(), chat, reply, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let note = job().note;
+    let input = s.refresh_transcript(chat, Some(1024), 100).unwrap();
+    assert!(input.text.len() + 100 <= 768);
+    let lines: Value = serde_json::from_str(&input.text).unwrap();
+    assert_eq!(lines[1]["source"], first);
+    assert_eq!(lines[2]["state"], "stopped");
+    let write = |answer: &str| s.refresh_written(chat, note, answer, &[], &input);
+    let answer = handoff_for(first);
+    assert!(
+        write(&(answer.clone() + &" ".repeat(nonlinear_core::handoff::HANDOFF_BYTES))).is_err()
+    );
+    write(&answer).unwrap();
+    assert!(
+        job()
+            .handoff
+            .unwrap()
+            .added
+            .iter()
+            .any(|l| l.text.contains("left out") && l.text.ends_with('1'))
+    );
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Accept(String::new()),
+    )
+    .unwrap();
+    s.refresh_accept(chat, &job(), Some("new"), None).unwrap();
+    let lookup = |term: &str| format!(r#"{{ "look_up_earlier_messages": "{term}" }}"#);
+    let (_, mut reply) = asked(&b, chat, "What was said?", &lookup("large"));
+    for (index, term) in ["answer", "larg", "ans", "an", "a"].iter().enumerate() {
+        let (next, result) = s.chat_lookup(chat, reply).unwrap().unwrap();
+        assert!(result.len() < 17 * 1024 && result.contains(r#""more":true"#));
+        assert_eq!(result.contains("Go on with what you have"), index == 4);
+        s.chat_said_with_last(next, SaidState::Whole, lookup(term), None)
+            .unwrap();
+        reply = next;
+    }
+    assert!(s.chat_lookup(chat, reply).unwrap().is_none());
+}
+
+#[test]
+fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let (first, reply) = asked(&b, chat, "Keep both.", "Done.");
+    s.refresh_action(&owner_ctx(), chat, reply, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let note = job().note;
+    s.refresh_written(
+        chat,
+        note,
+        &handoff_for(first),
+        &[],
+        &s.refresh_transcript(chat, None, 0).unwrap(),
+    )
+    .unwrap();
+    let key = format!("draft.chat-{chat}.handoff correction");
+    let draft = |text: &str| {
+        s.set_draft(
+            &owner_ctx(),
+            &key,
+            None,
+            json!({"text":text, "from":note.to_string()}),
+            None,
+        )
+        .unwrap()
+    };
+    draft("One");
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Accept("One".into()),
+    )
+    .unwrap();
+    s.refresh_accept(chat, &job(), Some("new"), None).unwrap();
+    assert!(s.pref(&key).unwrap().is_none());
+    draft("One");
+    assert!(s.pref(&key).unwrap().is_none());
+    draft("Three");
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Correct {
+            revision: 1,
+            words: "Two".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(s.pref(&key).unwrap().unwrap()["text"], "Three");
+}

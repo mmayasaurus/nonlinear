@@ -59,5 +59,19 @@
     font-size: 13px;
   }
   .chat-boundary { text-align: center; }
-  .chat-refresh { display: flex; gap: 8px; align-items: center; }
+  .chat-boundary .chat-day { gap: 5px; }
+
+  .chat-refresh {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 14px;
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      max-height: 5em;
+      overflow: auto;
+    }
+  }
 }
