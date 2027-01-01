@@ -143,6 +143,67 @@ fn only_the_request_that_said_so_takes_its_time() {
     assert!(!link.facts().takes_its_time);
 }
 
+#[tokio::test]
+async fn a_permission_pane_can_wait_but_cannot_save_after_the_window_leaves() {
+    use crate::{StandIn, Window, WorkAnswer, WorkChoice, call};
+    use nonlinear_core::testing::owner_ctx;
+    use serde_json::{Value, json};
+
+    let b = Bench::new();
+    let key = "chat-context.work.permission.all";
+    let set = |from, to| {
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &to)
+            .unwrap()
+    };
+    set(Value::Null, json!("go"));
+    let event = set(json!("go"), json!("ask"))[0];
+    let (show, mut shown) = unbounded_channel();
+    let desk = StandIn::with_work_pane(move |_| {
+        let (yes, wait) = std::sync::mpsc::channel();
+        show.send(yes).unwrap();
+        wait.recv_timeout(Duration::from_secs(10)).unwrap();
+        Some(WorkAnswer {
+            choice: WorkChoice::Confirm,
+            reason: String::new(),
+        })
+    });
+    let settings = Settings {
+        window: Some(Window::new(Arc::new(desk), nonlinear_wire::CopyKind::Test).unwrap()),
+        ..Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    for op in [
+        json!({"window":{"set_chat_context":{"key":key, "from":"ask", "to":"go"}}}),
+        json!({"owner":{"undo":{"event":event,"anyway":null}}}),
+    ] {
+        let link = Link::default();
+        let working = link.working();
+        let call = call::Arrived::read(json!({
+            "request_id": uuid::Uuid::new_v4(), "place":{"program":"test","folder":"/"}, "op":op,
+        }).to_string().as_bytes()).unwrap();
+        let mut spot = None;
+        let places = app.at_once.available_permits();
+        let (result, ()) = tokio::join!(
+            call::answer(&app, Caller::Window, call, Some(&link), &mut spot),
+            async {
+                let yes = timeout(Duration::from_secs(10), shown.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let patient = link.facts().takes_its_time;
+                let free = app.at_once.available_permits();
+                drop(working);
+                yes.send(()).unwrap();
+                assert!(patient);
+                assert_eq!(free, places);
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(app.store.pref(key).unwrap(), Some(json!("ask")));
+    }
+}
+
 /// How many bytes come in at once.
 async fn read(from: &mut Watched) -> io::Result<usize> {
     let mut bytes = [0; 10];

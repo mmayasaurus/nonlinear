@@ -233,7 +233,7 @@ pub(crate) fn confirm_permissions(app: &App, question: String, apply: bool) -> R
         .map(|w| w.desk.as_ref())
         .filter(|desk| desk.has_work_pane() && !app.is_practice() && !app.is_only_looked_at())
         .ok_or_else(|| {
-            Refusal::forbidden("Project permissions come later. Open a trial copy to try them.")
+            Refusal::forbidden("Project permissions are available only in the trial app. Open a trial copy to use them.")
         })?;
     let pane = WorkPane {
         title: if apply {
@@ -242,12 +242,14 @@ pub(crate) fn confirm_permissions(app: &App, question: String, apply: bool) -> R
             "Change permissions?"
         },
         text: format!(
-            "{question}\n\nGo ahead lets agents delete files and send data without asking. Sign-ins, closing accounts and Mac folder access still ask."
+            "{question}\n\nGo ahead lets agents delete files and send data outside this Mac without asking. You’ll still be asked before signing in, closing accounts or granting access to folders on your Mac."
         ),
         choices: vec![WorkChoice::Confirm],
     };
     pane.show(desk)?.ok_or_else(|| {
-        Refusal::invalid("Permissions stayed the same. Choose again to change them.")
+        let mut why = Refusal::invalid("Permissions stayed the same. Choose again to change them.");
+        why.detail = Value::from("permissions_cancelled");
+        why
     })?;
     Ok(())
 }
@@ -1115,7 +1117,7 @@ impl Work {
         let pane = WorkPane {
             title: "What may run without asking?",
             text: format!(
-                "{}\n\n{} · Saved until you change it\n\nAsk me for the risky things lets the program read and change existing files in this folder. Commands still ask unless you’ve allowed them.\n\nGo ahead can remove files and send things out without asking. Other chats can inherit this choice.",
+                "{}\n\n{} · Saved until you change it\n\nWith “Ask me for the risky things,” the program can read and edit existing files in this folder. It asks before running commands you haven’t already allowed.\n\nWith “Go ahead,” the program can delete files and send data outside this Mac without asking. Other chats can use this setting too.",
                 self.description(),
                 scope.label().trim_end_matches('…')
             ),

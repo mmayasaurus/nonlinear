@@ -1083,6 +1083,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'
+  if (name === 'set_chat_context' || name === 'undo') return 'maybe'
   if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open

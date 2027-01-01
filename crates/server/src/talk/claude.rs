@@ -694,7 +694,7 @@ fn receive(
                     return Err(TalkError::Failed);
                 }
                 let answer = if restart {
-                    Err("Go ahead ended. Wait for the running step to finish.".into())
+                    Err("Go ahead ended. Wait for the current step to finish.".into())
                 } else {
                     work.permit(to, name, input, &check, ended)?
                 };

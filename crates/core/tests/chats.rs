@@ -1931,6 +1931,70 @@ fn a_chat_with_its_own_answer_keeps_it_when_all_go_ahead() {
 }
 
 #[test]
+fn the_strictest_team_of_the_project_or_agent_counts() {
+    use nonlinear_core::permissions::PREFIX;
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let agent = b.agent("agent-a", "one").id;
+    let chat = new_chat(&b);
+    let main = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    let partner = b.store.add_team(&owner_ctx(), "TST3", "Third").unwrap();
+    common::seed(
+        &b,
+        "team.edit",
+        &format!(
+            "INSERT INTO crew_teams VALUES({agent},{other});
+        INSERT INTO project_teams(project_id,team_id) VALUES({project},{partner})"
+        ),
+    );
+    let set = |key: &str, value: Value| {
+        let before = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &before, &value)
+            .unwrap();
+    };
+    let team = |id, value: &str| set(&format!("{PREFIX}team.{id}"), json!(value));
+    let source = |expected| {
+        let decision = b.store.chat_permission(chat, project).unwrap();
+        assert_eq!(decision.mode, expected);
+        decision.source
+    };
+    use nonlinear_core::permissions::Permission::{Ask, Risky};
+    set(&format!("{PREFIX}all"), json!("go"));
+    set(&format!("chat-context.agent.{chat}"), json!(agent));
+    team(main, "risky");
+    team(other, "go");
+    assert_eq!(
+        source(Risky),
+        b.store
+            .basics(nonlinear_core::CopyKind::Test)
+            .unwrap()
+            .teams
+            .iter()
+            .find(|t| t.id == main)
+            .unwrap()
+            .name
+    );
+    team(partner, "ask");
+    assert_eq!(source(Ask), "Third");
+    team(partner, "go");
+    team(other, "ask");
+    assert_eq!(source(Ask), "Second");
+    set(&format!("chat-context.agent.{chat}"), json!(0));
+    team(partner, "ask");
+    assert_eq!(source(Ask), "Third");
+}
+
+#[test]
 fn expiry_never_uncovers_another_go_ahead() {
     use nonlinear_core::permissions::{PREFIX, Permission};
     let b = Bench::quick();
@@ -1958,6 +2022,27 @@ fn expiry_never_uncovers_another_go_ahead() {
     let ai = "ai.ChatGPT";
     let project = format!("project.{project}");
     let team = format!("team.{team}");
+    // A small wall-clock correction cannot buy time, including time asleep.
+    let start = b.store.now();
+    choice("all", json!(start + 10_000));
+    b.clock.sleep(8_000);
+    b.clock.advance(-4_000);
+    assert_eq!(read().mode, Permission::Go);
+    b.clock.advance(2_000);
+    assert!(read().expired);
+    b.store.housekeeping().unwrap();
+    assert_eq!(
+        b.store.pref(&format!("{PREFIX}all")).unwrap(),
+        Some(json!("expired"))
+    );
+    choice("all", json!(b.store.now() + 60_000));
+    choice(&project, json!(b.store.now() + 30_000));
+    b.clock.advance(20_000);
+    b.clock.advance(-6_000);
+    assert!(read().expired);
+    b.store.housekeeping().unwrap();
+    choice(&project, Value::Null);
+    assert!(read().expired);
     let scopes = [
         "all",
         ai,

@@ -1,4 +1,5 @@
 import { useRef, type ComponentType, type ReactNode } from 'react'
+import { useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -32,13 +33,13 @@ const claude = 'Claude Code keeps a separate memory for each repository.'
 
 export function useChange(key: string, value: JsonValue, message = 'Chat settings changed.') {
   const undoing = useUndoing()
-  const { send, isSaving, refused } = useSend(undoing.sent)
+  const { send, isSaving, refused, forget } = useSend(undoing.sent)
   const off = useNotNow()
   // A second window can change the choice while this list is open.
   const opened = useRef(value)
   return {
     off: off ?? (isSaving ? 'Saving…' : undefined),
-    refused,
+    refused, isSaving, forget,
     onOpenChange: (open: boolean) => { if (open) opened.current = value },
     change: (to: JsonValue, from = opened.current, done?: () => void) => {
       send({ window: { set_chat_context: { key, from, to } } }, (events) => {
@@ -77,9 +78,30 @@ function chooseAI(here: JsonValue, ai: JsonValue, rule: JsonValue, now: number) 
 
 export function useAIs() {
   const { answer, problem } = useAnswer({ window: { chats: 'permissions' } }, { parts: ['chats', 'crew'] })
-  const ais = answer?.ais ?? []
-  const off = problem ?? (answer?.can_work ? undefined : answer ? 'Comes later' : 'Loading…')
-  return { ais, off }
+  // Keep saved choices reachable even after an account disappears.
+  const prefs = usePreferences()
+  const { projects } = useBasics()
+  const families = new Set(answer?.ais)
+  const rule = prefs.get(conflictKey)
+  let showByAI = families.size > 1 || rule === 'ai' || rule === 'project'
+  for (const [key, value] of prefs) {
+    if (!key.startsWith('chat-context.') || !explicit(value)) continue
+    const ai = key.split('.ai.')[1]
+    if (ai) {
+      const project = key.split('.project.')[1]
+      if (project && !projects.some(({ id }) => id === Number(project.split('.')[0]))) continue
+      families.add(ai)
+      showByAI = true
+    }
+  }
+  const ais = showByAI ? [...families].sort() : []
+  const off = problem ?? (answer?.can_work ? undefined : answer ? 'Available only in the trial app' : 'Loading…')
+  return { ais, showByAI, off }
+}
+
+// Repaint when a deadline passes, without redrawing every row each second.
+export function usePermissionDeadlines(deadlines: number[]) {
+  useClock((now) => deadlines.reduce((count, end) => count + Number(end <= now), 0), deadlines.length > 0)
 }
 
 export function useLayers({ project, agent, chat, team, ai }: Level, base: string, allName: string) {
@@ -87,22 +109,26 @@ export function useLayers({ project, agent, chat, team, ai }: Level, base: strin
   const { projects, teams, crew } = useBasics()
   const permissions = base === 'chat-context.work.permission.'
   const now = clockNow()
+  const deadlines: number[] = []
   function layer(scope: string, source: string) {
     const key = base + scope
-    return { key, raw: prefs.get(key) ?? null, source }
+    const raw = prefs.get(key) ?? null
+    if (permissions && typeof raw === 'number') deadlines.push(raw)
+    return { key, raw, source }
   }
   const all = layer('all', allName)
   const byAI = ai && layer('ai.' + ai, ai)
   const layers = [all]
+  const member = crew.find((one) => one.id === agent)
+  const place = projects.find((one) => one.id === project)
   if (team !== undefined) layers.push(layer(`team.${String(team)}`, 'this team'))
   if (permissions && team === undefined && (agent !== undefined || project !== undefined || chat !== undefined)) {
-    const member = crew.find((one) => one.id === agent)
-    const projectTeam = projects.find((one) => one.id === project)?.team
-    const choices = teams.filter((one) => member ? !isLimited(member) || member.teams.includes(one.prefix) : one.prefix === projectTeam)
-      .map((one) => layer(`team.${String(one.id)}`, one.name))
+    const choices = teams.filter(({ prefix }) => prefix === place?.team || place?.partner_teams?.includes(prefix)
+      || (member && (!isLimited(member) || member.teams.includes(prefix))))
+      .map((one) => ({ ...layer(`team.${String(one.id)}`, one.name), id: one.id }))
       .filter(({ raw }) => explicit(raw))
-      .sort((a, b) => rank(a.raw, now) - rank(b.raw, now))
-    if (member && isLimited(member) && member.teams.length === 0) {
+      .sort((a, b) => rank(a.raw, now) - rank(b.raw, now) || a.id - b.id)
+    if (member && (isLimited(member) ? !member.teams.length : !teams.length)) {
       layers.push({ key: '', raw: 'ask', source: 'no available team' })
     } else if (choices[0]) layers.push(choices[0])
   }
@@ -114,14 +140,19 @@ export function useLayers({ project, agent, chat, team, ai }: Level, base: strin
   }
   if (agent !== undefined) layers.push(layer(`agent.${String(agent)}`, 'this agent'))
   if (chat !== undefined) layers.push(layer(`chat.${String(chat)}`, 'this chat'))
+  usePermissionDeadlines(deadlines)
   const own = layers.pop() ?? all
+  if (permissions && chat !== undefined) {
+    const blocked = project !== undefined && !place ? 'project unavailable' : agent !== undefined && !member ? 'retired agent' : undefined
+    if (blocked) return { ...own, blocked, parent: { key: '', raw: 'ask', source: blocked } }
+  }
   const parent = layers.reverse().find(({ raw }) => explicit(raw)) ?? all
-  return { ...own, parent: own === all ? undefined : parent }
+  return { ...own, blocked: undefined, parent: own === all ? undefined : parent }
 }
 
 function MemoryByAI() {
   const { ais } = useAIs()
-  if (ais.length <= 1) return null
+  if (!ais.length) return null
   return <details><summary>By AI</summary>{ais.map((ai) => <details key={ai}><summary>{ai}</summary><ContextDefaults ai={ai} /></details>)}</details>
 }
 
@@ -262,7 +293,7 @@ export function ChatContext({ row }: { row: ChatRow }) {
       {program === 'claude' && <p>{claude}</p>}
       {program === 'codex' && <><SharedMemory /><p>Memories stay off until you turn them on in Codex.</p></>}
       <p>Changes take effect with your next message. Anything already in the chat stays there.</p>
-      {row.work && <p>To allow more, open Project access… and choose Memory and rule files.</p>}
+      {row.work && <p>To grant more access, choose Project access…, then Memory and rule files… on your Mac.</p>}
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>
     </section>

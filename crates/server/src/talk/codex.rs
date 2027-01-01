@@ -828,7 +828,7 @@ impl Workspace<'_> {
         // Never answer a grouped network request or grant access to a directory,
         // change a rule, or accept for the session in place of a single step.
         let refusal = if restart {
-            Some("Go ahead ended. Wait for the running step to finish.")
+            Some("Go ahead ended. Wait for the current step to finish.")
         } else if !p["networkApprovalContext"].is_null() {
             Some("Codex asked for network access. Nonlinear doesn’t allow it.")
         } else if !p["grantRoot"].is_null() {

@@ -784,6 +784,31 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Wait for the owner before taking a place among calls using the store.
+    let confirmed = if let Ok(Op::Owner(OwnerOp::Undo { event, .. })) = &call.op {
+        allowed(caller, call.needs)?;
+        window::takes_its_time(link);
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let event = *event;
+        let app = Arc::clone(app);
+        blocking(move || {
+            app.in_place()?;
+            if !app.store.has_answered(&ctx)?
+                && let Some(question) = app.store.permission_undo_question(event)?
+            {
+                crate::chats::runner::confirm_permissions(&app, question, false)?;
+                return Ok::<_, Refusal>(true);
+            }
+            Ok(false)
+        })
+        .await??
+    } else {
+        false
+    };
     // Neither must one that waits for a window.
     let seen = match &call.op {
         Ok(op) if allowed(caller, call.needs).is_ok() => {
@@ -840,7 +865,11 @@ pub(crate) async fn answer(
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
+    let link = link.cloned();
     blocking(move || {
+        if confirmed {
+            window::still_waiting(&app, link.as_ref())?;
+        }
         let answer = work_on(&app, caller, call, visitor, seen);
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
@@ -2038,11 +2067,6 @@ impl Asked<'_> {
                 value(Ok(done))
             }
             OwnerOp::Undo { event, anyway } => {
-                if !store.has_answered(ctx)?
-                    && let Some(question) = store.permission_undo_question(event)?
-                {
-                    crate::chats::runner::confirm_permissions(self.app, question, false)?;
-                }
                 let undone = keys.undo(store, ctx, event, anyway.as_deref())?;
                 self.app.talks.after_undo(self.app);
                 value(Ok(undone))

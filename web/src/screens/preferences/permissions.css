@@ -1,5 +1,5 @@
 @layer screens {
-  .permission-example { padding: 10px 12px; border-radius: 8px; background: var(--card); }
+  .permission-example { padding: 10px 12px; border-radius: 8px; --ko: var(--card); background: var(--card); }
   .permissions [data-setting='by-ai'] { display: grid; gap: 12px; }
 
   .permission-time { display: flex; gap: 8px; align-items: start; }
@@ -31,6 +31,7 @@
 
     > div {
       border: 1px solid var(--line);
+      --ko: var(--card);
       background: var(--card);
       border-radius: 10px;
     }

@@ -848,6 +848,7 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
          that backup. All claims have ended. Each agent must sign on again before resuming work. \
          Memory and rule files are off in chats. Ask before saving memories is set to Always. \
          To change these settings, open Memory and rules in Crew. \
+         Project permissions are reset to “Ask me before anything”. \
          If an attached file is missing after that, look into the folder \"backups\": the folder \
          \"files\" in there has the attached files.",
     );

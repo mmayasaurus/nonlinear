@@ -168,6 +168,7 @@ pub struct Store {
     pub(crate) home: Home,
     pub(crate) pull_looks: Mutex<crate::ready::Looks>,
     pub(crate) github_time: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
+    pub(crate) permission_clock: Mutex<crate::permissions::GrantClock>,
     clock: Arc<dyn Clock>,
     limits: Limits,
 }
@@ -219,6 +220,7 @@ pub struct Tx<'a> {
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
+    pub(crate) permission_now: Ms,
     pub limits: Limits,
     /// None for the housekeeping, which nobody asked for.
     pub(crate) call: Option<Call<'a>>,
@@ -274,6 +276,7 @@ impl<'a> Tx<'a> {
             conn,
             ctx,
             now,
+            permission_now: now,
             limits,
             call: None,
             shifts,
@@ -372,7 +375,12 @@ impl Store {
         }
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
+        let permission_clock = Mutex::new(crate::permissions::GrantClock::new(
+            clock.as_ref(),
+            claims::last_tick(&writer)?,
+        ));
         Ok(Store {
+            permission_clock,
             readers,
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
@@ -963,10 +971,13 @@ impl Store {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let shifts = RefCell::default();
-            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let mut tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let cutoff = self.permission_now();
+            tx.permission_now = cutoff;
             housekeeping(&tx)?;
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
+            self.expiry_saved(cutoff);
             Ok((value, news))
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
@@ -1101,13 +1112,18 @@ impl Store {
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         let shifts = RefCell::default();
-        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
+        let cutoff = self.permission_now();
+        let mut system = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts);
+        system.permission_now = cutoff;
+        housekeeping(&system)?;
         // Asking is a sign of life, whatever the answer turns out to be.
         claims::asked(&Tx::new(&outer, ctx, now, self.limits, &shifts))?;
 
         let kept = shifts.borrow().len();
         let mut inner = outer.savepoint()?;
-        match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
+        let mut request = Tx::new(&inner, ctx, now, self.limits, &shifts);
+        request.permission_now = cutoff;
+        match change(&request, asked, f) {
             Ok(value) => {
                 // This also covers indirect revocation through Trash or team membership.
                 for grant in self
@@ -1129,6 +1145,7 @@ impl Store {
                     crate::bells::after_change(&wake, since)?;
                 }
                 *news = self.commit(outer, shifts.into_inner())?;
+                self.expiry_saved(cutoff);
                 Ok(value)
             }
             // Until the notice is saved, even the housekeeping would fill
@@ -1141,7 +1158,10 @@ impl Store {
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
                 {
                     shifts.borrow_mut().truncate(kept);
-                    *news = self.commit(outer, shifts.into_inner()).unwrap_or_default();
+                    if let Ok(saved) = self.commit(outer, shifts.into_inner()) {
+                        *news = saved;
+                        self.expiry_saved(cutoff);
+                    }
                 }
                 Err(error)
             }

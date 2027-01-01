@@ -635,7 +635,7 @@ pub(crate) fn end_quiet_after(tx: &Tx, after: i64) -> Result<(), CoreError> {
 }
 
 /// When the housekeeping last ran.
-fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
+pub(crate) fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
     kept_time(conn, LAST_TICK)
 }
 

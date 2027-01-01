@@ -1924,10 +1924,14 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                     a.append(&mut words);
                     return true;
                 }
-                Heard::TurnEnded | Heard::Stopped(_) | Heard::PermissionsEnded => {
+                Heard::TurnEnded | Heard::Stopped(_) => {
                     let _ = ack.try_send(true);
                 }
-                Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) | Heard::SignedOut => {
+                Heard::PermissionsEnded
+                | Heard::Ended(_)
+                | Heard::Problem(_)
+                | Heard::Tool(_)
+                | Heard::SignedOut => {
                     let _ = ack.try_send(false);
                 }
                 _ => return true,

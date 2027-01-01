@@ -24,6 +24,7 @@ import { KeysSection } from '../../keys/keys-section.tsx'
 import { DocsPreferences } from '../../preferences/docs.tsx'
 import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
+import { Permissions } from '../../preferences/permissions.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
 import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
 import { usualWhole } from '../../appearance/wear.ts'
@@ -94,7 +95,7 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
+  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' || page === 'permissions' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -112,6 +113,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
+  if (page === 'permissions') return <Permissions />
   if (page === 'finding') return <LiveFinding />
   if (page === 'docs') return <DocsPreferences saving="saved" />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />

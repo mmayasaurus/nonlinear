@@ -650,7 +650,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
-                  current={shownPath}
+                  current={shownPath === '/preferences/permissions' && new URLSearchParams(below.choices).get('group') === 'ai'
+                    ? shownPath + '?group=ai' : shownPath}
                   onBack={leaveSettings}
                   onChoose={chooseSetting}
                   width={chosen ?? usual}
@@ -919,11 +920,11 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
-  const { ais } = useAIs()
+  const { showByAI } = useAIs()
   const groups = useMemo(() => buildSettingsGroups(offered).map((group) => ({
-    ...group, pages: group.pages.flatMap((page) => page.id === 'permissions' && ais.length > 1
+    ...group, pages: group.pages.flatMap((page) => page.id === 'permissions' && showByAI
       ? [page, { id: 'by-ai', name: 'By AI', href: page.href + '?group=ai' }] : [page]),
-  })), [offered, ais.length])
+  })), [offered, showByAI])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (

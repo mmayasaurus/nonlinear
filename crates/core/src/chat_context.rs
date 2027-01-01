@@ -107,21 +107,27 @@ impl Levels {
             None
         };
         if work && local.is_none() {
-            let teams = if let Some(agent) = self.agent {
-                let teams = crate::teams::available(conn, Some(agent))?;
+            let mut teams = std::collections::BTreeSet::new();
+            if let Some(agent) = self.agent {
+                teams.extend(
+                    crate::teams::available(conn, Some(agent))?
+                        .into_iter()
+                        .map(|(id, _)| id),
+                );
                 if teams.is_empty() {
                     return Ok((format!("agent.{agent}"), json!("ask")));
                 }
-                teams.into_iter().map(|(id, _)| id).collect()
-            } else if let Some(project) = self.project {
-                vec![conn.query_row(
-                    "SELECT team_id FROM projects WHERE id=?1",
-                    [project],
-                    |r| r.get::<_, i64>(0),
-                )?]
-            } else {
-                Vec::new()
-            };
+            }
+            if let Some(project) = self.project {
+                let mut statement = conn.prepare_cached(
+                    "SELECT id FROM teams WHERE trashed_at IS NULL AND id IN (
+                        SELECT team_id FROM projects WHERE id=?1
+                        UNION SELECT team_id FROM project_teams WHERE project_id=?1)",
+                )?;
+                for team in statement.query_map([project], |r| r.get::<_, i64>(0))? {
+                    teams.insert(team?);
+                }
+            }
             for team in teams {
                 if let Some(choice) = at(format!("team.{team}"))?
                     && local
@@ -316,12 +322,22 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
 }
 
 fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> {
+    if key.starts_with(permissions::PREFIX) {
+        permissions::check_time(to)?;
+        if to == "risky" && from.as_i64().is_some_and(|end| end <= tx.permission_now) {
+            return Err(CoreError::Invalid(
+                "Go ahead ended. Review the current permissions and choose again.".into(),
+            ));
+        }
+    }
     if !valid(tx.conn, key, to)? {
         return Err(CoreError::Invalid(
             "This setting is no longer available. Reopen the settings and choose again.".into(),
         ));
     }
-    if key.starts_with(permissions::PREFIX) && to.as_i64().is_some_and(|until| until <= tx.now) {
+    if key.starts_with(permissions::PREFIX)
+        && to.as_i64().is_some_and(|until| until <= tx.permission_now)
+    {
         return Err(CoreError::Invalid(
             "That time has passed. Choose a later time.".into(),
         ));
@@ -335,7 +351,9 @@ fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> 
         && to != "risky"
         && key.starts_with(permissions::PREFIX)
         && now == "expired"
-        && from.as_i64().is_some_and(|until| until <= tx.now);
+        && from
+            .as_i64()
+            .is_some_and(|until| until <= tx.permission_now);
     if &now != from && !elapsed {
         return Err(CoreError::Invalid(format!(
             "Another window changed this setting to “{}”. You chose “{}”. Review both and choose again.",
@@ -423,7 +441,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let before = &event.before["value"];
     let expired = json!("expired");
     let restore = if key.starts_with(permissions::PREFIX)
-        && before.as_i64().is_some_and(|end| end <= tx.now)
+        && before.as_i64().is_some_and(|end| end <= tx.permission_now)
     {
         &expired
     } else {

@@ -131,6 +131,19 @@ pub(crate) fn revoke(tx: &Tx, scope: &str, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
+pub(super) fn check_time(value: &Value) -> Result<(), CoreError> {
+    if value.as_number().is_some_and(|n| {
+        n.as_i64()
+            .is_none_or(|end| end > jiff::Timestamp::MAX.as_millisecond())
+    }) {
+        return Err(CoreError::Invalid(
+            "That’s too far ahead. Choose a time on or before 30 December 9999 at 22:00 UTC."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn valid(value: &Value) -> bool {
     matches!(value.as_str(), Some("ask" | "risky" | "go" | "expired"))
         || value
@@ -168,10 +181,7 @@ pub(super) fn apply(tx: &Tx, from: &Value, to: &Value) -> Result<Vec<i64>, CoreE
     }
     let mut events = Vec::new();
     for (key, value) in saved.as_object().into_iter().flatten() {
-        if key != ALL
-            && super::valid(tx.conn, key, &Value::Null)?
-            && set(tx, key, value, &Value::Null)?
-        {
+        if key != ALL && set(tx, key, value, &Value::Null)? {
             events.push(newest_event(tx.conn)?);
         }
     }
@@ -184,12 +194,22 @@ fn settings(conn: &Connection) -> Result<Value, CoreError> {
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let key: String = row.get(0)?;
-        saved[key] = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        if super::valid(conn, &key, &Value::Null)? {
+            saved[key] = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        }
+    }
+    if saved
+        .as_object()
+        .is_none_or(|entries| entries.keys().all(|key| key == ALL))
+    {
+        return Err(CoreError::Invalid(
+            "There are no exceptions to replace.".into(),
+        ));
     }
     Ok(saved)
 }
 
-fn name(conn: &Connection, scope: &str) -> Result<String, CoreError> {
+fn name(conn: &Connection, scope: &str, pane: bool) -> Result<String, CoreError> {
     let Some((kind, id)) = scope.split_once('.') else {
         return Ok("All chats".into());
     };
@@ -205,6 +225,9 @@ fn name(conn: &Connection, scope: &str) -> Result<String, CoreError> {
         _ => return Ok(scope.into()),
     };
     let title: String = conn.query_row(sql, [id], |r| r.get(0))?;
+    if !pane {
+        return Ok(title);
+    }
     let title: String = title.chars().flat_map(|c| c.escape_debug()).collect();
     Ok(if ai.is_empty() {
         format!("{kind} {id} · {title}")
@@ -220,6 +243,9 @@ fn question(
     to: &Value,
     now: Ms,
 ) -> Result<Option<String>, CoreError> {
+    if key.starts_with(PREFIX) {
+        check_time(to)?;
+    }
     if (key.starts_with(PREFIX) || key == MATCH) && key != APPLY && !super::valid(conn, key, to)? {
         return Err(CoreError::Invalid(
             "This setting isn’t available. Open Permissions and choose again.".into(),
@@ -227,13 +253,13 @@ fn question(
     }
     if key == MATCH {
         return Ok((from != to && (to == "ai" || to == "project")).then(|| format!(
-            "{}\nThis can give agents more access when a project or team and an AI disagree. It also applies to memory and rule files.", match_label(to)
+            "{}\nAgents may get more access when the AI’s permissions differ from the project’s or team’s. This choice also applies to memory and rule files.", match_label(to)
         )));
     }
     if key.starts_with("chat-context.agent.") && from != to && conn.prepare_cached(
         "SELECT 1 FROM prefs WHERE key GLOB 'chat-context.work.permission.*' AND value NOT IN ('\"ask\"','\"above\"')"
     )?.exists([])? {
-        return Ok(Some(format!("Changing the agent for chat {} can give it more access. Check the agent’s permissions first.", key.trim_start_matches("chat-context.agent."))));
+        return Ok(Some(format!("Switching agents in chat {} may give the new agent more access. Check its permissions first.", key.trim_start_matches("chat-context.agent."))));
     }
     let Some(scope) = key.strip_prefix(PREFIX) else {
         return Ok(None);
@@ -247,16 +273,16 @@ fn question(
         }
         let mut lines = Vec::new();
         for (k, value) in saved.as_object().into_iter().flatten() {
-            if k != ALL && super::valid(conn, k, &Value::Null)? {
+            if k != ALL {
                 lines.push(format!(
                     "{} · {}",
-                    name(conn, &k[PREFIX.len()..])?,
+                    name(conn, &k[PREFIX.len()..], true)?,
                     describe(k, value)
                 ));
             }
         }
         return Ok(Some(format!(
-            "Apply “{}” to all chats, including new chats and projects?\n\nSettings to replace ({})\n{}",
+            "Apply “{}” to all chats and projects, including new ones?\n\nSettings this will replace ({})\n{}",
             describe(ALL, to),
             lines.len(),
             lines.join("\n")
@@ -265,7 +291,7 @@ fn question(
     if from == to
         || to == "ask"
         || to == "expired"
-        || to.as_i64().is_some_and(|until| until <= now)
+        || (now != Ms::MAX && to.as_i64().is_some_and(|until| until <= now))
         || (key == ALL && to.is_null())
         || from == "go"
         || (from.as_i64().is_some_and(|at| at > now)
@@ -275,20 +301,71 @@ fn question(
     }
     Ok(Some(format!(
         "{}\n{} → {}",
-        name(conn, scope)?,
+        name(conn, scope, true)?,
         describe(key, from),
         describe(key, to)
     )))
 }
 
+// The wall clock can jump forward (including while closed), but moving it
+// back must never add time. Count sleep too. A large jump back stays latched
+// until the transaction ending every timed grant has actually committed.
+pub(crate) struct GrantClock {
+    latest: Ms,
+    elapsed: Ms,
+    rolled_back: bool,
+}
+
+impl GrantClock {
+    pub(crate) fn new(clock: &dyn crate::Clock, last: Option<Ms>) -> Self {
+        let now = clock.now();
+        Self {
+            latest: last.unwrap_or(now).max(now),
+            elapsed: clock.elapsed().1,
+            rolled_back: last
+                .is_some_and(|tick| tick.saturating_sub(now) > crate::clock::SMALL_CORRECTION),
+        }
+    }
+}
+
 impl Store {
+    pub(crate) fn permission_now(&self) -> Ms {
+        let mut clock = self
+            .permission_clock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let elapsed = self.elapsed().1;
+        let now = self.now();
+        let passed = elapsed.saturating_sub(clock.elapsed).max(0);
+        clock.latest = clock.latest.saturating_add(passed).max(now);
+        clock.elapsed = elapsed;
+        if clock.latest.saturating_sub(now) > crate::clock::SMALL_CORRECTION {
+            clock.rolled_back = true;
+        }
+        if clock.rolled_back {
+            Ms::MAX
+        } else {
+            clock.latest
+        }
+    }
+
+    pub(crate) fn expiry_saved(&self, cutoff: Ms) {
+        if cutoff == Ms::MAX {
+            *self
+                .permission_clock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                GrantClock::new(self.clock().as_ref(), None);
+        }
+    }
+
     pub fn permission_question(
         &self,
         key: &str,
         from: &Value,
         to: &Value,
     ) -> Result<Option<String>, CoreError> {
-        self.read(|conn| question(conn, key, from, to, self.now()))
+        self.read(|conn| question(conn, key, from, to, self.permission_now()))
     }
 
     // An Undo that would restore more access needs the same protected question.
@@ -305,7 +382,7 @@ impl Store {
                             key,
                             &event.after["value"],
                             &event.before["value"],
-                            self.now(),
+                            self.permission_now(),
                         )? {
                             lines.push(line);
                         }
@@ -321,11 +398,17 @@ impl Store {
             let row = crate::chats::writable(conn, chat)?.row;
             let Some(levels) = Levels::read(conn, &row, Some(project))? else {
                 return Ok(Decision {
-                    source: "Unavailable".into(),
+                    source: if super::active(conn, "project", project)? {
+                        "Retired agent"
+                    } else {
+                        "Project unavailable"
+                    }
+                    .into(),
                     ..Decision::default()
                 });
             };
-            let (scope, value) = levels.resolve(conn, "work", "permission", self.now())?;
+            let (scope, value) =
+                levels.resolve(conn, "work", "permission", self.permission_now())?;
             Ok(Decision {
                 mode: Permission::of(&value),
                 until: value.as_i64(),
@@ -337,7 +420,7 @@ impl Store {
                         |(_, ai)| format!("{ai} in this project"),
                     ),
                     Some(("ai", ai)) => format!("set for {ai}"),
-                    _ => name(conn, &scope)?,
+                    _ => name(conn, &scope, false)?,
                 },
             })
         })
@@ -352,7 +435,7 @@ pub(crate) fn expire(tx: &Tx) -> Result<(), CoreError> {
          AND value GLOB '[0-9]*' AND CAST(value AS INTEGER)<=?1",
     )?;
     let due = q
-        .query_map([tx.now], |r| {
+        .query_map([tx.permission_now], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
