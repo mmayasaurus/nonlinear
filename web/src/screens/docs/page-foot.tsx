@@ -138,6 +138,8 @@ export function EditingBar({ edit: { session, root, shown, foot, blockAt }, chil
   }, [foot, root])
   return (
     <section aria-label="Editing" className="page-foot" ref={foot} style={{ height }} onPointerDownCapture={hold}
+      // Or the browser gives the focus to the page around it, and that ends the editing.
+      onMouseDown={(event) => { event.preventDefault() }}
       onContextMenu={(event) => { event.preventDefault(); open(true) }}
       onKeyDown={(event) => {
         if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -153,8 +155,9 @@ export function EditingBar({ edit: { session, root, shown, foot, blockAt }, chil
         <div className="foot-saved">{children}</div>
       </div>
       {menu && (
-        <Menu label="Editing" anchor={around} side="top start" isOpen onOpenChange={open}>
-          <MenuSection several label="Editing" value={on ? ['words'] : []} onChange={(keys: string[]) => { set(keys.includes('words')) }}>
+        <Menu label="Editing" anchor={around} side="top start" isOpen onOpenChange={open}
+          returnTo={() => root.current?.querySelector<HTMLElement>('[contenteditable=true], textarea')}>
+          <MenuSection several label="Editing" value={on ? ['words'] : []} onChange={(keys: string[]) => { set(keys.includes('words')); open(false) }}>
             <MenuItem id="words">{WORD_COUNT}</MenuItem>
           </MenuSection>
         </Menu>

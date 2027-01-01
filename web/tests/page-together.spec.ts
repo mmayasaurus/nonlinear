@@ -389,6 +389,7 @@ test('the last line stays above the editing bar at phone width', async ({ nonlin
   await bar.getByRole('button', { name: '93 words' }).click()
   await expect(page.getByRole('dialog', { name: 'Word count' })).toContainText('tokens')
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await bar.click({ button: 'right' })
   const setting = 'Word count while editing'
   await page.getByText(setting, { exact: true }).click()
