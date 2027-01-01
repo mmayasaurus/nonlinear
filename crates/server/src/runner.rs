@@ -518,7 +518,7 @@ impl Work {
                 } else {
                     WorkChoice::Deny
                 },
-                reason: "The owner stopped everything.".into(),
+                reason: "Everything is stopped.".into(),
             });
         }
     }
@@ -1239,7 +1239,7 @@ impl Work {
                 return Err(TalkError::Failed);
             }
             if app.store.work_stopped() {
-                return Ok(Err("The owner stopped everything.".into()));
+                return Ok(Err("Everything is stopped.".into()));
             }
             if self.allowed(&book.rights, command, ordinary) {
                 return Ok(Ok(()));
@@ -1276,7 +1276,7 @@ impl Work {
             return Err(TalkError::Failed);
         }
         if app.store.work_stopped() {
-            return Ok(Err("The owner stopped everything.".into()));
+            return Ok(Err("Everything is stopped.".into()));
         }
         match decision.choice {
             Deny | Decline => {

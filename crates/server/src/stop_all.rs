@@ -114,13 +114,13 @@ impl App {
         self.live.name(Part::Crew);
         if file.is_err() {
             return Err(Refusal::invalid(if saved.is_ok() {
-                "Work stopped. Nonlinear couldn’t save the extra stop file. Check the data folder and available space."
+                "Everything is stopped. Nonlinear saved the setting in the database but couldn’t save the extra stop file. Check the data folder and available disk space."
             } else {
-                "Work stopped here, but Nonlinear couldn’t save the stop. Free disk space and stop everything again before quitting."
+                "Everything is stopped. Nonlinear couldn’t save this setting. Free up disk space and choose Try again before quitting."
             }));
         }
         if saved.is_err() {
-            self.settings.log.line("Work stopped. The database is busy or full. Nonlinear will try to save the stop again.");
+            self.settings.log.line("Everything is stopped. The database is busy or full. Nonlinear will try again to save this setting.");
         }
         Ok(())
     }
@@ -132,7 +132,7 @@ impl App {
             let book = self.talks.book();
             if !book.answers.is_empty() || !book.starting.is_empty() || !book.stopping.is_empty() {
                 return Err(Refusal::invalid(
-                    "Some chats are still stopping. Wait for them to finish and try again.",
+                    "Some chats are still stopping. Try again once they’ve stopped.",
                 ));
             }
         }

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::{CoreError, Ctx, Ms, Store, Tx, claims, store::newest_event};
 
 const STOP: &str =
-    "The owner stopped everything. Stop now. Keep your issue and say in one line where you are.";
+    "Everything is stopped. Stop now. Keep your claims and summarize your progress in one line.";
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 struct Press {
@@ -40,13 +40,14 @@ struct Shift {
     crew: i64,
     issues: Vec<String>,
     place: String,
-    sent: bool,
     heard_at: Option<Ms>,
 }
 
 pub(crate) struct Gate {
     pub(crate) closed: AtomicBool,
     pending: Mutex<Option<Arc<Press>>>,
+    // Serialize retries with resume. The database can be saved before the file.
+    file_saved: Mutex<bool>,
 }
 
 // Leave a file in place even between stops. Truncating it needs no new data
@@ -82,6 +83,29 @@ fn read_marker(dir: &Path) -> io::Result<Option<Press>> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(Some(serde_json::from_slice(&bytes).unwrap_or_default()))
+}
+
+fn allow_work(dir: &Path) -> io::Result<()> {
+    let mut file = marker(dir, false)?;
+    file.set_len(0)?;
+    file.write_all(OPEN)?;
+    file.sync_all()
+}
+
+// A stop belongs to the data it was pressed on. At a manual restore this
+// runs before Gate::open, even if the next housekeeping precedes settlement.
+pub(crate) fn leave_behind(conn: &Connection, dir: Option<&Path>) -> Result<(), CoreError> {
+    if let Some(dir) = dir {
+        let reset = || -> io::Result<()> {
+            if read_marker(dir)?.is_some() {
+                allow_work(dir)?;
+            }
+            Ok(())
+        };
+        reset().map_err(|error| CoreError::Internal(crate::error::disk_words(dir, &error)))?;
+    }
+    conn.execute("DELETE FROM settings WHERE key='work.stopped'", [])?;
+    Ok(())
 }
 
 fn saved(conn: &Connection) -> Result<Option<Saved>, CoreError> {
@@ -123,6 +147,7 @@ impl Gate {
         Ok(Self {
             closed: AtomicBool::new(in_db || pending.is_some()),
             pending: Mutex::new(pending.map(Arc::new)),
+            file_saved: Mutex::new(false),
         })
     }
 }
@@ -142,7 +167,6 @@ fn shifts(conn: &Connection, now: Ms) -> Result<Vec<Shift>, CoreError> {
             crew: row.get(1)?,
             place: row.get(2)?,
             issues,
-            sent: false,
             heard_at: None,
         });
     }
@@ -189,18 +213,35 @@ impl Store {
         Ok(())
     }
 
+    pub fn stop_file_saved(&self) -> bool {
+        *self
+            .work_gate
+            .file_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn save_stop_file(&self) -> io::Result<()> {
-        let press = self.work_gate.pending().clone();
-        self.prepare_stop_file()?;
-        let Some(press) = press else {
+        let mut saved = self
+            .work_gate
+            .file_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if !self.work_stopped() || *saved {
             return Ok(());
-        };
+        }
+        self.prepare_stop_file()?;
         let mut file = marker(self.dir(), false)?;
-        // Even if the disk cannot fit the description, an empty file already
-        // holds the stop. Never replace a description during a second press.
-        if file.metadata()?.len() == 0 {
-            file.write_all(&serde_json::to_vec(&*press)?)?;
-            file.sync_all()?;
+        file.sync_all()?;
+        crate::store::sync_folder(self.dir())?;
+        *saved = true;
+        // The synced empty marker is sufficient even when the disk can't fit
+        // a description. An incomplete description also means stopped.
+        if let Some(press) = self.work_gate.pending().clone()
+            && file.metadata().is_ok_and(|info| info.len() == 0)
+            && file.write_all(&serde_json::to_vec(&*press)?).is_ok()
+        {
+            let _ = file.sync_all();
         }
         Ok(())
     }
@@ -217,7 +258,7 @@ impl Store {
         };
         let same = |current: &Arc<Press>| Arc::ptr_eq(current, &press);
         // Take the list before waiting for the writer, including when another
-        // program has locked the database. No more shifts join this stop.
+        // program has locked the database. Late callers join in stop_notice.
         let at_press =
             self.read(|conn| shifts(conn, claims::awake_until(conn, press.at, self.limits())?));
         self.write(ctx, "stop_all", &(), |tx| {
@@ -244,24 +285,25 @@ impl Store {
 
     pub fn resume_all(&self, ctx: &Ctx, event: i64) -> Result<(), CoreError> {
         crate::pause::owner(ctx)?;
+        let mut file_saved = self
+            .work_gate
+            .file_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let mut resumed = false;
         self.write(ctx, "resume_all", &event, |tx| {
             if saved(tx.conn)?.is_none_or(|state| state.event != event) {
                 return Err(CoreError::Invalid(
-                    "Work changed. Check Crew and try again.".into(),
+                    "The stop status changed. Check Crew before trying again.".into(),
                 ));
             }
             // Until this transaction commits, the database still says stop.
-            let open = || -> io::Result<()> {
-                self.prepare_stop_file()?;
-                let mut file = marker(self.dir(), false)?;
-                file.set_len(0)?;
-                file.write_all(OPEN)?;
-                file.sync_all()
-            };
-            open().map_err(|error| {
-                CoreError::Internal(crate::error::disk_words(self.dir(), &error))
-            })?;
+            *file_saved = false;
+            self.prepare_stop_file()
+                .and_then(|()| allow_work(self.dir()))
+                .map_err(|error| {
+                    CoreError::Internal(crate::error::disk_words(self.dir(), &error))
+                })?;
             tx.conn
                 .execute("DELETE FROM settings WHERE key='work.stopped'", [])?;
             resumed = true;
@@ -274,6 +316,7 @@ impl Store {
     }
 
     pub fn work_stop(&self, active: &[i64]) -> Result<WorkStop, CoreError> {
+        let file_saved = self.stop_file_saved();
         self.read(|conn| {
             let (event, at, ids, shifts) = match saved(conn)? {
                 Some(state) => (
@@ -330,6 +373,7 @@ impl Store {
                 }
             }
             Ok(WorkStop {
+                file_saved,
                 event,
                 at,
                 chats,
@@ -354,32 +398,59 @@ impl Store {
             let Some(mut state) = saved(tx.conn)? else {
                 return Ok(None);
             };
-            let Some(session) =
-                crate::crew::session_for_command(tx.conn, crew, spot, (tx.now, tx.limits))?
-            else {
-                return Ok(None);
+            let session =
+                match crate::crew::session_for_command(tx.conn, crew, spot, (tx.now, tx.limits)) {
+                    // Another program in the same folder must get its own notice.
+                    Err(CoreError::StandDown {
+                        code: crate::StandDownCode::NameInUse,
+                        ..
+                    }) => None,
+                    other => other?,
+                };
+            // A refused start has no session. Identify its later receipt without
+            // opening a shift or letting it acknowledge another run's notice.
+            let key = match &session {
+                Some(one) => one.id.clone(),
+                None => match &spot.run {
+                    Some(run) => format!("run:{run}"),
+                    None => format!("place:{}", spot.path().display()),
+                },
             };
-            let Some(shift) = state
+            let shift = state
                 .shifts
                 .iter_mut()
-                .find(|s| s.crew == crew && s.session == session.id)
-            else {
-                return Ok(None);
-            };
+                .find(|s| s.crew == crew && s.session == key);
             if let Some(event) = receipt {
-                if event == state.event && shift.sent && shift.heard_at.is_none() {
+                if event == state.event
+                    && let Some(shift) = shift
+                    && shift.heard_at.is_none()
+                {
                     shift.heard_at = Some(tx.now);
                     keep(tx, &state)?;
                 }
                 return Ok(None);
             }
-            if shift.sent {
-                return Ok(None);
+            if let Some(shift) = shift {
+                if shift.heard_at.is_some() {
+                    return Ok(None);
+                }
+            } else {
+                let issues = crate::crew::held_ids(tx.conn, &key)?;
+                let place = if spot.program == "non" || spot.program_run.is_some() {
+                    "Terminal".into()
+                } else {
+                    spot.program.clone()
+                };
+                state.shifts.push(Shift {
+                    crew,
+                    session: key,
+                    issues,
+                    place,
+                    heard_at: None,
+                });
+                keep(tx, &state)?;
             }
-            // Reserve once under the writer. Only the printing client's receipt
-            // counts as heard. A simultaneous hook cannot repeat the instruction.
-            shift.sent = true;
-            keep(tx, &state)?;
+            // A lost answer isn't a receipt. Repeat until the printing client confirms.
             Ok(Some(Notice {
                 stop: Some(state.event),
                 line: STOP.into(),
@@ -398,8 +469,7 @@ impl Tx<'_> {
 pub(crate) fn held() -> CoreError {
     CoreError::StandDown {
         code: crate::StandDownCode::Paused,
-        message: "STAND DOWN. The owner stopped everything. Wait for the owner to resume work."
-            .into(),
+        message: "Everything is stopped. Wait for the owner to resume work.".into(),
         detail: json!({"what":"all","until":null}),
     }
 }

@@ -83,10 +83,10 @@ export function WhoIsThere(props: PageProps) {
       action={
         <>
           {!stopped && props.onPause && (
-            <>
+            <Goes to={list} className="account-does">
               <Button icon="pause" off={off} onPress={() => { props.onPause?.() }}>Pause new work…</Button>
               {props.onStop && <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything…</Button>}
-            </>
+            </Goes>
           )}
           <AddAgent writing={writing} onAdd={onAdd} off={off} />
         </>
@@ -261,7 +261,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
         <span className="there-more">
           {selection.menu(crew, !!stopped)}
         </span>
-        {group === 'ended' && (
+        {group === 'ended' && props.onStartAgain && (
           <Goes to={place} className="there-again">
             {starting?.refused !== undefined && !starting.isSaving && <small role="alert" className="crew-no"><Words>{starting.refused}</Words></small>}
             <Button look="text" off={off} isPending={starting?.isSaving ?? false} label={`Start again: ${crew.name}`} onPress={() => { props.onStartAgain?.(crew) }}>Start again</Button>

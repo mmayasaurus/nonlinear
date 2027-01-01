@@ -22,7 +22,7 @@ export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: {
   useClosesWithItsData(true, onClose)
   const stopped = useStopped()
   return <PauseNew {...{ teams, projects, crew, start, onClose, returnTo }} accounts={answer?.accounts ?? []} isFixed={fixed}
-    saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow() ?? (stopped ? 'Everything is stopped. Resume work in Crew first.' : undefined)}
+    saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow() ?? (stopped ? 'Everything is stopped. Choose Resume work in Crew first.' : undefined)}
     onPause={(what, until) => {
       saving.send({ owner: { pause: { what, until } } }, (events) => {
         undoing.changed('Paused new claims.', events ?? [], [])

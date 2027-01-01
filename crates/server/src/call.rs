@@ -1173,6 +1173,9 @@ impl Asked<'_> {
             ) => Ok(None),
             // Check that another run isn't answering for this one. The command or hook
             // that printed the notice already counted. Its receipt says nothing more.
+            // A refused start can acknowledge its own stop without a shift.
+            // stop_notice matches both the place and the stop under the writer.
+            (Ok(Op::Told { notice }), _) if notice.stop.is_some() => Ok(None),
             (Ok(Op::Told { .. }), Some(who)) => Ok(store.session_to_look(who.crew, &who.spot)?),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
@@ -1193,6 +1196,7 @@ impl Asked<'_> {
         // Repeating a request that was answered does nothing, so it needs none.
         if self.ctx.session.is_none()
             && !matches!(op, Op::Claim { .. })
+            && !(store.work_stopped() && matches!(op, Op::Comment { .. } | Op::Handoff { .. }))
             && !store.has_answered(&self.ctx)?
         {
             let on = self.signing_on(false, false, false);
@@ -1830,8 +1834,10 @@ impl Asked<'_> {
                 }
                 // The hook ignores other runs. At a stop it only speaks if it asks
                 // for a handoff: a notice alone mustn't keep the program running.
-                self.is_read &=
-                    reply.known && (report != Report::Stopping || !reply.issues.is_empty());
+                self.is_read &= (reply.known
+                    && (report != Report::Stopping || !reply.issues.is_empty()))
+                    || (store.work_stopped()
+                        && matches!(report, Report::Started(_) | Report::Working));
                 value(Ok(reply))
             }
             Op::Told { notice } => {

@@ -184,9 +184,9 @@ export function whatStopped({ member, now }: There, one: StoppedView['agents'][n
     return says(`${now?.checks === one.was ? 'Was checking' : 'Was at'} ${one.was}`)
   }
   if (one?.how === 'asked') {
-    const was = one.was ? `Was at ${one.was}. ` : ''
-    if (one.heard_at !== null) return says(`${was}Heard it ${atTime(one.heard_at, at)}`, '')
-    return says(`${was}Hasn’t heard it yet. Close it in ${one.where ?? 'the other program'} if it can’t wait.`, '', 'prog')
+    const was = one.was ? `Was working on ${one.was}. ` : ''
+    if (one.heard_at !== null) return says(`${was}Told to stop ${atTime(one.heard_at, at)}.`, '')
+    return says(`${was}Not confirmed yet. To stop it now, close it in ${one.where ?? 'the other program'}.`, '', 'prog')
   }
   const shift = now?.shift
   if (typeof shift === 'object' && 'resting' in shift) {

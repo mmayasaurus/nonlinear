@@ -618,7 +618,7 @@ test.describe('stopping everything', () => {
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'now' })])
     await expect(page.locator('.stopped-bar').getByRole('status')).toContainText('You stopped everything at 2:55 PM.')
     await expect(heads(page)).toHaveText(['Stopped, 3', 'Asked to stop, 3', 'Weren’t working, 3'])
-    await expect(line(page, 2)).toContainText(/Hasn’t heard it yet.*Close it in the Claude app/)
+    await expect(line(page, 2)).toContainText(/Not confirmed yet.*close it in the Claude app/)
     // What opened the window is gone, so the page has the focus.
     await expect(button(page, 'Stop everything…')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
@@ -627,7 +627,7 @@ test.describe('stopping everything', () => {
   test('the other way lets each finish its step', async ({ page }) => {
     await open(page)
     await button(page, 'Stop everything…').click()
-    await enter(page, 'Let them finish their step first')
+    await enter(page, 'Stop after the current step')
     await expect(sent(page)).toHaveText([JSON.stringify({ stop: 'after_step' })])
   })
 

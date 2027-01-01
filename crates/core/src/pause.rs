@@ -175,7 +175,7 @@ fn current(tx: &Tx, scope: &str) -> Result<State, CoreError> {
 fn set(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
     if tx.work_stopped() {
         return Err(CoreError::Invalid(
-            "Everything is stopped. Resume work in Crew before changing a pause.".into(),
+            "Everything is stopped. Choose Resume work in Crew before changing a pause.".into(),
         ));
     }
     save(tx, what, after)

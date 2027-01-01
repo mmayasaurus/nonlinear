@@ -909,14 +909,14 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
     if (!stop) return agents
     // Who hasn't heard it yet still works, and says so.
     const heard = new Set(stop.asked.filter(({ heard_at }) => heard_at !== null).map((one) => one.crew))
-    return agents.map((agent) => (heard.has(agent.id) && agent.color !== 'ask' ? { ...agent, state: 'Stopped', color: 'mut' as const, loud: false } : agent))
+    return agents.map((agent) => (heard.has(agent.id) ? { ...agent, state: 'Told to stop', color: 'mut' as const, loud: false } : agent))
   }, [crew, crewHref, stop])
 }
 
 function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { compact: boolean; isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
   const stopped = useStopped()
-  if (compact) return stopped ? <StoppedLink /> : <OnShiftLine agents={agents} />
+  if (compact) return <>{stopped && <StoppedLink returnTo={returnTo} />}<OnShiftLine agents={agents} /></>
   return (
     <section className={agents.length || stopped ? 'side-group' : undefined} hidden={agents.length === 0 && !stopped}>
       <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} stopped={stopped} />

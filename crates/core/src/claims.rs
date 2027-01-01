@@ -1451,6 +1451,11 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
 /// claim's number.
 fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreError> {
     if tx.work_stopped() {
+        if tx.ctx.actor == Actor::Owner {
+            return Err(CoreError::Invalid(
+                "Everything is stopped. Resume work in Crew before you assign this.".into(),
+            ));
+        }
         return Err(crate::stop_all::held());
     }
     let expires = tx.now + limit_of(tx, session)?;

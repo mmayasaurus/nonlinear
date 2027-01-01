@@ -22,6 +22,7 @@ export interface StopAllProps {
   ends: readonly Agent[]
   /** The owner opened these elsewhere, so they can only be asked. */
   asks: readonly (Agent & { where: string | null })[]
+  stoppingNow?: boolean
   saving: Sending
   /** `now`, or when each has finished its step. */
   onStop: (when: 'now' | 'after_step') => void
@@ -43,7 +44,7 @@ function whereSaid(asks: StopAllProps['asks']): string {
 }
 
 /** The question before everything is stopped, with what becomes of whom. */
-export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onClose, returnTo, off }: StopAllProps) {
+export function StopAll({ ends, asks, stoppingNow = false, saving: { isSaving, refused }, onStop, onClose, returnTo, off }: StopAllProps) {
   // Whoever says yes has read who is stopped. If that changes, the same button means something else.
   const { begins, isStill } = useRestsForNewWords(JSON.stringify([ends, asks]))
   const close = () => {
@@ -68,7 +69,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
       }
       actions={
         <>
-          <Button {...answer('after_step')}>Let them finish their step first</Button>
+          {!stoppingNow && <Button {...answer('after_step')}>Stop after the current step</Button>}
           <Button look="danger" {...answer('now')}>Stop everything now</Button>
         </>
       }
@@ -107,7 +108,7 @@ export function StopAll({ ends, asks, saving: { isSaving, refused }, onStop, onC
           <span><Icon name="check" size={19} color="done" /></span>
           <div>
             <strong>Nothing is lost</strong>
-            <p>Agents keep their claims. Your chats, files and answers stay where they are.</p>
+            <p>Agents keep their claims. Your chats, files and answers stay in place.</p>
           </div>
         </li>
       </ul>
@@ -138,7 +139,8 @@ export function StoppedBar({ stopped, onLetGoOn, onSeeOpen, off }: StoppedBarPro
             <StopMark size={14} />
             <p>
               <strong>{`You stopped everything ${said}.`}</strong><br />
-              Agents can’t start or claim issues until you resume work, even after your Mac restarts.
+              {stopped.unsaved ? 'Agents can’t start or claim issues. Keep Nonlinear open until the stop is saved.'
+                : 'Agents can’t start or claim issues until you resume work, even after your Mac restarts.'}
             </p>
           </>
         )}

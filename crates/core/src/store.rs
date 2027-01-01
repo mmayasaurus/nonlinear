@@ -921,6 +921,8 @@ impl Store {
     /// The server saves its sign of life without waiting for scheduled issues.
     pub fn housekeeping(&self) -> Result<(), CoreError> {
         if self.work_stopped() {
+            // Neither copy has to wait for the other to become writable.
+            let _ = self.save_stop_file();
             self.save_stop(&Ctx {
                 actor: Actor::Owner,
                 ..SYSTEM

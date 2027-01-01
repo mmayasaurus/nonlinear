@@ -622,30 +622,13 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => {
             let (chosen, waiting) = store.chat_resume(ctx, chat)?;
             if !repeat {
-                let mut book = talks.book();
-                if store.work_stopped() {
-                    if let Some(id) = chosen {
-                        book.answers.insert(chat, Answer::new(id));
-                        drop(book);
-                        finish(app, chat, SaidState::Stopped)?;
-                    }
-                    return Ok(json!(chosen));
-                }
-                if !waiting.is_empty() {
-                    for id in waiting {
-                        book.enqueue(chat, Request::Message(id));
-                    }
-                } else if let Some(answer) = chosen {
-                    book.enqueue(
-                        chat,
-                        Request::Again {
-                            answer,
-                            go_on: matches!(op, ChatOp::GoOn { .. }),
-                        },
-                    );
-                } else if matches!(book.state(chat), ChatState::Waits(_)) {
-                    book.enqueue(chat, Request::Begin);
-                }
+                queue_resume(
+                    app,
+                    chat,
+                    chosen,
+                    waiting,
+                    matches!(op, ChatOp::GoOn { .. }),
+                )?;
             }
             json!(chosen)
         }
@@ -1189,6 +1172,37 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
         }
     }
     finish(app, chat, SaidState::Stopped)
+}
+
+fn queue_resume(
+    app: &App,
+    chat: i64,
+    chosen: Option<i64>,
+    waiting: Vec<i64>,
+    go_on: bool,
+) -> Result<(), CoreError> {
+    let mut book = app.talks.book();
+    if app.store.work_stopped() {
+        drop(book);
+        // A queued owner message is not a new answer. The answer
+        // already in the book may still be finishing its step.
+        if waiting.is_empty()
+            && let Some(id) = chosen
+        {
+            app.store.chat_said(id, SaidState::Stopped)?;
+        }
+        return Ok(());
+    }
+    if !waiting.is_empty() {
+        for id in waiting {
+            book.enqueue(chat, Request::Message(id));
+        }
+    } else if let Some(answer) = chosen {
+        book.enqueue(chat, Request::Again { answer, go_on });
+    } else if matches!(book.state(chat), ChatState::Waits(_)) {
+        book.enqueue(chat, Request::Begin);
+    }
+    Ok(())
 }
 
 fn dispatch(app: &Arc<App>, only: Option<i64>) {
@@ -3074,6 +3088,32 @@ mod going_back {
         app.stop_chats().unwrap();
         assert_eq!(fake.sent().len(), 1);
         assert_eq!(fake.sent()[0].words, "one");
+    }
+
+    #[test]
+    fn stop_all_between_resume_and_queue_keeps_the_answer_finishing() {
+        let b = Bench::new();
+        let (app, fake, chat) = chat_without_a_program(b.store);
+        fake.prepare(vec![]);
+        let say = |words| app.store.chat_say(&owner_ctx(), chat, words, &[]).unwrap();
+        let first = say("one");
+        app.talks.book().enqueue(chat, Request::Message(first));
+        dispatch(&app, Some(chat));
+        until(|| !fake.sent().is_empty());
+        let next = say("two");
+        let (chosen, waiting) = app.store.chat_resume(&owner_ctx(), chat).unwrap();
+        assert_eq!(chosen, Some(next));
+        app.stop_all(&owner_ctx(), true).unwrap();
+        queue_resume(&app, chat, chosen, waiting, true).unwrap();
+        fake.reply(chat, Heard::Words("last".into()));
+        fake.reply(chat, Heard::TurnEnded);
+        until(|| !fake.ended().is_empty());
+        let said = app.store.chat(chat, None).unwrap().said;
+        assert_eq!(said[1].state, SaidState::Whole);
+        assert_eq!(said[1].words, "last");
+        assert_eq!(said[2].state, SaidState::Waits);
+        assert_eq!(fake.sent().len(), 1);
+        app.stop_chats().unwrap();
     }
 
     fn pause_during_send(with_history: bool) {

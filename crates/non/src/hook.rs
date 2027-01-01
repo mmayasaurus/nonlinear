@@ -288,15 +288,22 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
     // often than this whose they are.
     let tasks = event.tasks(program);
-    // A stop must reach the next step, even one a moment after the last hook.
-    // Only the server knows whether this shift still has something to hear.
-    let due = report != Report::Working
-        || once(heard).is_due(EVERY)
-        || (heard
-            && home
-                .join(nonlinear_wire::STOP_FILE)
-                .symlink_metadata()
-                .is_ok_and(|file| file.len() != nonlinear_wire::WORK_ALLOWED.len() as u64));
+    // Wake once per run and stop, even just after a normal check. Do this
+    // before looking up the run: most hooks don't belong to Nonlinear.
+    let stop = if heard && matches!(report, Report::Working | Report::Started(_)) {
+        home.join(nonlinear_wire::STOP_FILE)
+            .symlink_metadata()
+            .ok()
+            .filter(|file| file.len() != nonlinear_wire::WORK_ALLOWED.len() as u64)
+            .and_then(|file| file.modified().ok())
+    } else {
+        None
+    };
+    let due = if report == Report::Working || stop.is_some() {
+        once(heard).is_due_since(EVERY, stop) || report != Report::Working
+    } else {
+        true
+    };
     // A sign of life can wait. A new helper, its end or a whole list cannot.
     if !due && tasks.is_none() {
         return None;
@@ -404,6 +411,14 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
                 crate::words::with_option(&mut text, "--agent", Some(&name));
             }
             (Some(text), None)
+        }
+        Ok(reply)
+            if heard
+                && report != Report::Stopping
+                && reply.notice.as_ref().is_some_and(|n| n.stop.is_some()) =>
+        {
+            // A stopped start has no shift to introduce. Only the stop is for it.
+            (None, reply.notice)
         }
         Ok(reply) => {
             let Reported { known, issues } = shaped(&reply.ok)?;

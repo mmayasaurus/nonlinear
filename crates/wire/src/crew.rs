@@ -333,6 +333,7 @@ pub struct PauseView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WorkStop {
+    pub file_saved: bool,
     pub event: Option<i64>,
     pub at: Option<Ms>,
     pub chats: Vec<StoppedChat>,

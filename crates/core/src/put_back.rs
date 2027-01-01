@@ -168,6 +168,7 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    crate::stop_all::leave_behind(&tx, Some(dir))?;
     end_approvals(&tx)?;
     finding_off(&tx, now, reset)?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
@@ -576,6 +577,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     chat_says::end_coming_through(&step_tx, chat_through)?;
     close_offers(step_tx.conn, chat_through)?;
     if clear_global {
+        crate::stop_all::leave_behind(step_tx.conn, None)?;
         end_approvals(step_tx.conn)?;
         pause_chats(step_tx.conn)?;
         step_tx

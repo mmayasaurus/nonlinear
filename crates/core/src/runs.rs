@@ -388,7 +388,7 @@ impl Store {
             take_over: false,
         };
         let session = self.write(ctx, "run_started", &(&on, &at.program_run, start), |tx| {
-            if another_agent(tx.conn, crew, at)? {
+            if tx.work_stopped() || another_agent(tx.conn, crew, at)? {
                 return Ok(None);
             }
             let sessions = live_sessions(tx.conn, crew)?;
@@ -570,6 +570,9 @@ impl Store {
         }
         self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
             // Looked up again: it may have let go of one just now.
+            if tx.work_stopped() {
+                return Ok(Reported::default());
+            }
             let claims = to_ask(tx.conn, tx.now)?;
             let known = match claims.is_empty() {
                 true => at_work(tx.conn, crew, at, (tx.now, tx.limits))?.is_some(),
@@ -938,6 +941,9 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     let Some((session, shows)) = at_work(tx.conn, crew, at, (tx.now, tx.limits))? else {
         return Ok(None);
     };
+    if tx.work_stopped() && !matches!(shows, Shows::Known) {
+        return Ok(None);
+    }
     match shows {
         Shows::Known => {}
         Shows::Program => {

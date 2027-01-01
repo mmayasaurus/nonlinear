@@ -624,6 +624,7 @@ struct Answer {
 pub(super) enum Ended {
     /// Somebody pressed Stop, or nobody listens any more.
     Stopped,
+    WorkStopped,
     Longest,
     /// It broke off, and nobody can say more.
     BrokeOff,
@@ -656,6 +657,7 @@ impl Answer {
         runtime.shutdown_background();
         self.said.answer.send(match ended {
             Ok(()) | Err(Ended::Stopped) => Heard::TurnEnded,
+            Err(Ended::WorkStopped) => super::STOPPED,
             Err(Ended::Longest) => Heard::Stopped(LONGEST),
             Err(Ended::BrokeOff) => Heard::Ended(None),
             Err(Ended::Says(says)) => Heard::Problem(says),
@@ -707,7 +709,7 @@ impl Answer {
             let still_chosen = || -> Result<(), Ended> {
                 let app = self.app()?;
                 if app.store.work_stopped() {
-                    return Err(Ended::Stopped);
+                    return Err(Ended::WorkStopped);
                 }
                 let current = app.store.mac_model(self.model)?;
                 if current.is_away {

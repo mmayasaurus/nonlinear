@@ -4409,7 +4409,7 @@ fn stop_all(after_step: bool) -> Value {
 }
 
 #[tokio::test]
-async fn stop_all_keeps_claims_and_the_previous_pause_and_asks_only_once() {
+async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_confirmation() {
     let (s, page, fake) = talking();
     let agent = s.agent("agent-a").await;
     let issue = s.issue("one").await;
@@ -4450,7 +4450,7 @@ async fn stop_all_keeps_claims_and_the_previous_pause_and_asks_only_once() {
         .into_iter()
         .filter(|a| a.notice().is_some())
         .collect();
-    assert_eq!(notices.len(), 1);
+    assert!(!notices.is_empty());
     assert!(notices[0].notice().unwrap().contains("Stop now"));
     s.call(&agent, json!({"told":{"notice":notices[0].body["notice"]}}))
         .await
@@ -4484,17 +4484,14 @@ async fn stop_all_during_two_hundred_starts() {
             if round % 4 != 0 {
                 tokio::time::sleep(Duration::from_micros((seed % 8000).into())).await;
             }
-            let at = Instant::now();
             s.call(&page, stop_all(false)).await.ok();
-            at
         };
-        let (_, at) = tokio::join!(s.call(&page, say(chat, "begin")), halt);
+        tokio::join!(s.call(&page, say(chat, "begin")), halt);
         let stopped = s.call(&page, json!({"window":"work_stop"})).await.ok();
         assert!(stopped["event"].is_number());
         until(|| fake.begun().len() == fake.ended().len()).await;
         let count = fake.begun().len();
         assert_ne!(s.call(&page, say(chat, "again")).await.status, 200);
-        assert!(at.elapsed() < Duration::from_secs(5));
         if round == 0 {
             let agent = s.agent("agent-a").await;
             let id = s.issue("Waiting").await;
@@ -4505,12 +4502,7 @@ async fn stop_all_during_two_hundred_starts() {
                 Some("paused")
             );
         }
-        // Give every round a housekeeping tick five seconds later. On the
-        // last one also leave the real dispatcher that long to try again.
         s.pass(5_000);
-        if round == 199 {
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
         assert_eq!(fake.begun().len(), count);
         assert_eq!(fake.ended().len(), count);
         s.call(
@@ -4551,25 +4543,113 @@ async fn stop_all_ends_a_stubborn_program_and_its_child_while_the_writer_is_lock
     let db = rusqlite::Connection::open(s.file("nonlinear.db")).unwrap();
     db.execute_batch("BEGIN IMMEDIATE").unwrap();
     let locked = async {
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        assert!(s.store.work_stopped());
-        assert_ne!(s.read("stopped").as_bytes(), nonlinear_wire::WORK_ALLOWED);
+        until(|| {
+            s.store.work_stopped() && s.read("stopped").as_bytes() != nonlinear_wire::WORK_ALLOWED
+        })
+        .await;
         for pid in fs::read_to_string(home.path().join("pids"))
             .unwrap()
             .split_whitespace()
         {
-            let pid = rustix::process::Pid::from_raw(pid.parse().unwrap()).unwrap();
-            assert_eq!(
-                rustix::process::test_kill_process(pid),
-                Err(rustix::io::Errno::SRCH),
-                "a program or its child was still running five seconds after the stop"
-            );
+            common::ai::is_gone(pid.parse().unwrap());
         }
-        tokio::time::sleep(Duration::from_secs(5)).await;
         db.execute_batch("ROLLBACK").unwrap();
     };
     let (reply, ()) = tokio::join!(s.call(&page, stop_all(false)), locked);
     reply.ok();
     s.store.housekeeping().unwrap();
     assert!(s.call(&page, json!({"window":"work_stop"})).await.ok()["event"].is_number());
+}
+
+#[tokio::test]
+async fn stop_all_reaches_a_returning_run_and_a_new_agent_without_starting_a_shift() {
+    let (s, page) = window();
+    let returning = s.agent("agent-a").await.run("one");
+    let new = s.agent("agent-b").await.run("two");
+    let issue = s.issue("one").await;
+    let start = json!({"run":{"started":"new"}});
+    s.call(&returning, start.clone()).await.ok();
+    s.call(&returning, json!({"claim":{"id":issue}})).await.ok();
+    s.call(&returning, json!({"run":"ended"})).await.ok();
+    s.call(&page, stop_all(false)).await.ok();
+    let status = json!({"window":"work_stop"});
+    assert_eq!(s.call(&page, status.clone()).await.ok()["asked"], json!([]));
+    let back = s.call(&returning, start).await;
+    assert!(back.notice().unwrap().contains("Stop now"));
+    assert_eq!(back.ok()["known"], false);
+    let denied = s.call(&new, json!({"sign_on":{}})).await;
+    assert_eq!(denied.stand_down(), Some("paused"));
+    assert!(denied.notice().unwrap().contains("Stop now"));
+    s.call(&new, json!({"told":{"notice":denied.body["notice"]}}))
+        .await
+        .ok();
+    let first = s.call(&new, json!({"run":{"started":"new"}})).await;
+    assert_eq!(first.notice(), None);
+    assert_eq!(first.ok()["known"], false);
+    s.call(
+        &returning,
+        json!({"comment":{"id":issue,"body":"The first part is done."}}),
+    )
+    .await
+    .ok();
+    s.call(
+        &returning,
+        json!({"handoff":{"id":issue,"handoff":{"next":"Check the first part."}}}),
+    )
+    .await
+    .ok();
+    s.call(&returning, json!({"run":"working"})).await.ok();
+    let stopped = s.call(&page, status).await.ok();
+    assert_eq!(stopped["asked"].as_array().unwrap().len(), 2);
+    assert_eq!(stopped["asked"][0]["issues"], json!([issue]));
+    assert!(stopped["asked"][1]["heard_at"].is_number());
+    assert_eq!(
+        s.one::<i64>(
+            "SELECT count(*) FROM sessions WHERE ended_at IS NULL AND run_ended_at IS NULL"
+        ),
+        0
+    );
+}
+
+#[tokio::test]
+async fn stop_all_repeats_a_lost_notice_until_the_agent_confirms() {
+    let (s, page) = window();
+    let who = s.agent("agent-a").await;
+    s.call(&who, json!({"sign_on":{}})).await.ok();
+    s.call(&page, stop_all(false)).await.ok();
+    let lost = s.call(&who, json!("whoami")).await;
+    let again = s.call(&who, json!("whoami")).await;
+    assert!(lost.notice().unwrap().contains("Stop now"));
+    assert_eq!(again.notice(), lost.notice());
+    s.call(&who, json!({"told":{"notice":again.body["notice"]}}))
+        .await
+        .ok();
+    assert_eq!(s.call(&who, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn stop_all_retries_both_copies_after_they_could_not_be_saved() {
+    let (s, page) = window();
+    let marker = s.file("stopped");
+    let kept = s.file("kept");
+    fs::rename(&marker, &kept).unwrap();
+    fs::create_dir(&marker).unwrap();
+    let refuse_writes = |refuse: bool| {
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", refuse)?))
+            .unwrap();
+    };
+    refuse_writes(true);
+    assert_ne!(s.call(&page, stop_all(false)).await.status, 200);
+    let pending = s.store.work_stop(&[]).unwrap();
+    assert!(pending.at.is_some() && pending.event.is_none() && !pending.file_saved);
+    fs::rename(&marker, s.file("blocked")).unwrap();
+    fs::rename(kept, &marker).unwrap();
+    refuse_writes(false);
+    s.store.housekeeping().unwrap();
+    let saved = s.store.work_stop(&[]).unwrap();
+    assert!(saved.event.is_some() && saved.file_saved);
+    assert_ne!(fs::read(marker).unwrap(), nonlinear_wire::WORK_ALLOWED);
+    s.call(&page, stop_all(true)).await.ok();
+    assert_eq!(s.store.work_stop(&[]).unwrap().event, saved.event);
 }

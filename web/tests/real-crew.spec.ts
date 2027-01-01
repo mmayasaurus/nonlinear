@@ -226,7 +226,7 @@ test.describe('the crew', () => {
     await expect(dialog(page)).toContainText('Nothing new starts')
     await rested(page)
     await button(page, 'Stop everything now').click()
-    await expect(row(page, 'agent-a')).toContainText('Hasn’t heard it yet')
+    await expect(row(page, 'agent-a')).toContainText('Not confirmed yet')
     await expect(row(page, 'agent-a')).toContainText(id)
     await page.reload()
     await expect(page.getByText('Everything is stopped', { exact: true })).toBeVisible()

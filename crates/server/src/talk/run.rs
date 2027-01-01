@@ -172,7 +172,7 @@ impl Runs {
         let mut all = self.all();
         if app.store.work_stopped() {
             return Err(
-                "Everything is stopped. Resume work in Crew before starting a model.".into(),
+                "Everything is stopped. Choose Resume work in Crew before starting a model.".into(),
             );
         }
         if self.is_over.load(Ordering::SeqCst) {

@@ -1329,3 +1329,38 @@ fn is_the_same(old: &Look, new: &Look) {
         }
     }
 }
+
+#[test]
+fn a_backup_does_not_bring_its_stop_or_take_one_from_the_replaced_database() {
+    let old = Place::new();
+    let store = open(&old);
+    store.block_work(&owner_ctx(), vec![1]).unwrap();
+    store.save_stop_file().unwrap();
+    store.save_stop(&owner_ctx()).unwrap();
+    let backup = store.back_up().unwrap();
+    let new = Place::new();
+    fs::create_dir(&new.data).unwrap();
+    fs::copy(backup.dir.join(DATABASE), new.data.join(DATABASE)).unwrap();
+    fs::write(new.data.join("stopped"), br#"{"at":1,"chats":[2]}"#).unwrap();
+    let restored = open(&new);
+    restored.housekeeping().unwrap();
+    assert!(!restored.work_stopped());
+    restored.after_going_back().unwrap();
+    assert!(restored.work_stop(&[]).unwrap().at.is_none());
+    assert_eq!(
+        fs::read(new.data.join("stopped")).unwrap(),
+        nonlinear_wire::WORK_ALLOWED
+    );
+    assert!(store.work_stopped());
+
+    // The app swaps whole data folders. The old marker stays with its database.
+    let store = Arc::new(store);
+    let ready = store.get_ready_to_go_back(&backup.dir).unwrap();
+    drop(store);
+    let went = nonlinear_core::go_back(ready, Home::open(&old.data).unwrap()).unwrap();
+    assert!(went.kept_as.join(nonlinear_wire::STOP_FILE).is_file());
+    let in_app = open(&old);
+    assert!(!in_app.work_stopped());
+    in_app.after_going_back().unwrap();
+    assert!(in_app.work_stop(&[]).unwrap().at.is_none());
+}

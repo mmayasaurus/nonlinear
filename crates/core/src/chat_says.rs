@@ -148,7 +148,7 @@ fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError>
 fn can_send(tx: &Tx) -> Result<(), CoreError> {
     if tx.work_stopped() {
         return Err(CoreError::Invalid(
-            "Everything is stopped. Resume work in Crew before sending a message.".into(),
+            "Everything is stopped. Choose Resume work in Crew before sending a message.".into(),
         ));
     }
     Ok(())
