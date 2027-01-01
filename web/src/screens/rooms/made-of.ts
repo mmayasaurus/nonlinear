@@ -1,3 +1,5 @@
+import type { CrewTalk } from '../../wire/CrewTalk.ts'
+import type { CrewTalkView } from '../../wire/CrewTalkView.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { UndoAll as Preview } from '../../wire/UndoAll.ts'
@@ -136,33 +138,14 @@ export interface AgentNow {
 export type { PauseWhat } from '../../wire/PauseWhat.ts'
 export type { PauseView } from '../../wire/PauseView.ts'
 
-export type Talk = 'off' | 'little' | 'more' | 'free'
-/** `null`: there is no limit. The last two are not among the plan's `TalkNumbers`, only in its table. */
-export interface TalkNumbers {
-  an_hour: number | null
-  rounds: number | null
-  names: number | null
-  letters: number | null
-  /** In percent. */
-  nearly: number | null
-  /** In minutes. Once. */
-  remind_after: number | null
-  /** In hours. */
-  out_after: number | null
-}
-export interface TalkView {
-  talk: Talk
-  numbers: TalkNumbers
-  /** Agents may write to everybody at once. */
-  everybody: boolean
-  /** Today, for each agent. */
-  heard: { crew: number; told: number; read: number }[]
-}
+export type { Talk } from '../../wire/Talk.ts'
+export type { TalkNumbers } from '../../wire/TalkNumbers.ts'
+export type TalkView = CrewTalk & Pick<CrewTalkView, 'heard'>
 
 /** An allowance that is nearly used up, and who has something there. */
 export interface NearlyUsed {
-  /** What the account is called. */
   account: string
+  allowance: string
   /** In percent. */
   used: number
   /** When it is used up if it goes on like this. */
@@ -171,7 +154,7 @@ export interface NearlyUsed {
   /** Who has an issue there. */
   has: { crew: number; issue: string; title: string }
   /** Who could take it over: is free, may work there, and has room. */
-  could: { crew: number; account: string; used: number } | null
+  could: { crew: number; allowance: string; used: number } | null
 }
 
 /** The part of the preview shown in the dialog. */

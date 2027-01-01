@@ -14,7 +14,8 @@ import { AgentForm, type AgentFormProps, type ChangedMeanwhile } from '../screen
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
 import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
 import { SampleCrewContext } from './crew-context.tsx'
-import { agentLine, CrewPage, lineOrNext } from '../screens/crew/crew-page.tsx'
+import { agentLine, lineOrNext } from '../screens/crew/crew-page.tsx'
+import { WhoIsThere } from '../screens/crew/who-is-there.tsx'
 import { HooksChange } from '../screens/crew/hooks-change.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
 import type { CrewLinks, HookAnswer } from '../screens/crew/types.ts'
@@ -376,7 +377,7 @@ function Window({ place }: { place: string }) {
   }
   return (
     <Frame>
-        <CrewPage
+        <WhoIsThere
           contextSettings={<SampleCrewContext />}
           {...crew}
           onMove={(agents, target, done) => {
