@@ -22,6 +22,11 @@
     display: flex;
     flex-direction: column;
   }
+  /* Both hold words that only VoiceOver reads. Without this those hang out of the page's own scroller. */
+  .long-scroll,
+  .long-count {
+    position: relative;
+  }
   .long-scroll {
     min-height: 0;
     max-height: min(36vh, 360px);

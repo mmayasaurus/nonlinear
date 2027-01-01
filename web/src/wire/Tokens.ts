@@ -3,10 +3,12 @@ import type { AgentTokens } from "./AgentTokens.ts";
 import type { Counts } from "./Counts.ts";
 import type { FilesRead } from "./FilesRead.ts";
 import type { IssueTokens } from "./IssueTokens.ts";
+import type { KeySpend } from "./KeySpend.ts";
 import type { ModelTokens } from "./ModelTokens.ts";
 import type { NoIssueTokens } from "./NoIssueTokens.ts";
 import type { OtherTokens } from "./OtherTokens.ts";
 import type { ProgramTokens } from "./ProgramTokens.ts";
+import type { ProjectTokens } from "./ProjectTokens.ts";
 import type { TokenDay } from "./TokenDay.ts";
 import type { WouldCost } from "./WouldCost.ts";
 
@@ -55,8 +57,15 @@ issues: Array<IssueTokens>,
  */
 other_issues: OtherTokens | null, no_issue: NoIssueTokens | null, 
 /**
- * What all of it would have cost at the prices for paid keys. `null` if there is no price
- * for any of it.
+ * The same number of calendar days immediately before these.
+ */
+previous: Array<TokenDay>, spent: KeySpend, 
+/**
+ * Company, page, effective day and (for a public list) model.
+ */
+sources: Array<[string, string, string, string | null]>, 
+/**
+ * None if nothing was counted.
  */
 would_have_cost: WouldCost | null, 
 /**
@@ -67,4 +76,4 @@ is_reading: boolean,
  * How far that is. `null` if nothing old is being read, or if nobody has looked yet how
  * many files there are.
  */
-files: FilesRead | null, };
+files: FilesRead | null, projects: Array<ProjectTokens>, earlier_prices: Array<string>, };

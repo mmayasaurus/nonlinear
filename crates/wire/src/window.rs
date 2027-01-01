@@ -691,6 +691,14 @@ pub enum WindowOp {
     /// another day begins, `Changes` names the part `usage`.
     Tokens {
         days: Option<u32>,
+        /// Local midnight at the start and just after the end, for calendar periods.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        range: Option<[i64; 2]>,
+        // Whether to rank by API cost, and how many issues to show.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        issues: Option<(bool, u32)>,
     },
     /// Answers a list of `SessionFolder`: what would be read if tokens were counted. None in a
     /// copy that doesn't look at the AI programs on this Mac.

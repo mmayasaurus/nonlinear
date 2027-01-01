@@ -354,7 +354,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         // ---- Usage and stats ----
         WindowOp::Limits,
-        WindowOp::Tokens { days: Some(7) },
+        WindowOp::Tokens {
+            days: Some(7),
+            range: None,
+            issues: None,
+        },
         WindowOp::SessionFolders,
         WindowOp::CountTokens { on: true },
         WindowOp::WorkStats { days: Some(7) },

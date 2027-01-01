@@ -498,3 +498,90 @@ fn what_was_chosen_one_by_one_becomes_one_look() {
     assert_eq!(look_after(&odd), look("fleece", "mac", "roomy", json!({})));
     assert_eq!(look_after(&[("list.height", json!("usual"))]), None);
 }
+
+#[test]
+fn the_new_prompt_boundary_separates_answers_already_counted_together() {
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, &MIGRATIONS[..32]));
+    change(&dir, "INSERT INTO token_folders(id,program,account,key,is_away) VALUES(1,'codex','','f',0);
+      INSERT INTO token_days VALUES(1,'codex','run','2026-12-31','',1,'grok-4.7',0,0,'over-128k',399999,0,0,0,0);
+      INSERT INTO token_days VALUES(2,'codex','old','2026-11-01','',1,'grok-4.7',0,0,'over-128k',200000,0,0,0,0);
+      INSERT INTO token_days VALUES(3,'codex','pair','2025-11-01','',1,'grok-4.7',0,0,'over-128k',400000,0,0,0,0);
+      INSERT INTO token_days VALUES(4,'codex','mixed','2025-11-01','',1,'grok-4.7',0,0,'over-128k',550000,0,0,0,0);
+      INSERT INTO token_days VALUES(5,'codex','other','2025-11-01','',1,'gpt-5.5',0,0,'over-128k',400000,0,0,0,0);
+      INSERT INTO token_days VALUES(6,'codex','short','2025-11-01','',1,'model-a',0,0,'',64000,0,0,0,0);
+      INSERT INTO token_answers VALUES(1,1,1,1,200000,0,0,0,0),(2,1,1,1,199999,0,0,0,0),(3,1,1,4,150000,0,0,0,0);");
+    let store = open(&dir, MIGRATIONS);
+    let base = nonlinear_wire::ModelPrice {
+        input: 1_000_000,
+        output: 0,
+    };
+    store
+        .keep_public_prices(
+            "2025-11-01",
+            &[crate::prices::PublicRate {
+                model: "model-a".into(),
+                rate: base,
+                cached: None,
+                long: vec![(
+                    32_000,
+                    nonlinear_wire::ModelPrice {
+                        input: 2_000_000,
+                        ..base
+                    },
+                    None,
+                )],
+            }],
+        )
+        .unwrap();
+    let at = "2025-11-01T12:00:00Z"
+        .parse::<jiff::Timestamp>()
+        .unwrap()
+        .as_millisecond();
+    let usage = store
+        .tokens_in(&jiff::tz::TimeZone::UTC, at, at + 1)
+        .unwrap();
+    let counts = |name| {
+        usage
+            .models
+            .iter()
+            .find(|m| m.name.as_deref() == Some(name))
+            .unwrap()
+            .counts
+    };
+    assert_eq!(counts("grok-4.7").read, 950_000);
+    assert_eq!(
+        counts("grok-4.7").would_have_cost,
+        Some(crate::TokenPrice {
+            micros: 300_000,
+            partial: true
+        })
+    );
+    assert_eq!(
+        counts("gpt-5.5").would_have_cost,
+        Some(crate::TokenPrice {
+            micros: 2_000_000,
+            partial: false
+        })
+    );
+    assert_eq!(counts("model-a").would_have_cost, None);
+    drop(store);
+    let db = Connection::open(dir.path().join(DATABASE)).unwrap();
+    let rate = |id: i64| {
+        db.query_row(
+            "SELECT rate FROM token_days JOIN token_answers a ON counted_in=token_days.id WHERE a.id=?1",
+            [id],
+            |r| r.get::<_,String>(0),
+        ).unwrap()
+    };
+    assert_eq!(rate(1), "at-200k");
+    assert_eq!(rate(2), "over-128k");
+    let archived: String = db
+        .query_row(
+            "SELECT rate FROM token_days WHERE run='old' AND input=200000",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(archived, "at-200k");
+}
