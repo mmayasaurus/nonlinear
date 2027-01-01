@@ -43,6 +43,7 @@ pub(crate) enum Way {
     Bell,
     View,
     Favorites,
+    SameTool,
     Snooze,
     SaveField,
     Fill,
@@ -61,6 +62,7 @@ pub(crate) enum Way {
     Template,
     HouseRule,
     Milestone,
+    DiscardUpdate,
     Triage,
     // Removing a reason must also undo the decision that came with it.
     Reason,
@@ -132,6 +134,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("view_bell", Ok(())),
     ("save_view", Ok(())),
     ("set_favorites", Ok(())),
+    ("same_tool", Ok(())),
     ("snooze", Ok(())),
     ("save_field", Ok(())),
     ("judge", Ok(())),
@@ -150,6 +153,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
+    ("discard_update", Ok(())),
     (
         "draft_update",
         Err("You can’t undo a draft update. Edit the draft instead."),
@@ -367,6 +371,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     (
+        "code_save",
+        Err("Open Earlier versions in the Code tab to put this file back."),
+    ),
+    (
         "set_draft",
         Err("A draft can't be undone. Edit the draft instead."),
     ),
@@ -443,6 +451,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "bell.set" => Way::Bell,
         "view.save" => Way::View,
         "owner.favorites" => Way::Favorites,
+        "owner.tools" => Way::SameTool,
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
         "own_field.save" => Way::SaveField,
         "issue.own" => Way::Fill,
@@ -460,6 +469,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
+        "update.discard" => Way::DiscardUpdate,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,

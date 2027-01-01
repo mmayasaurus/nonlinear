@@ -67,7 +67,7 @@ const model = (id: number, name: string, program: 'claude' | 'codex'): ModelView
 })
 const row = (id: number): ChatRow => ({
   id, name: `Chat ${String(id)}`, place: { account: { program: 'claude', account: null } },
-  model: 'Model A', used_at: id, state: 'quiet', found: null,
+  model: 'Model A', used_at: id, state: 'quiet', found: null, has_open_ask: false,
 })
 
 function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 }, otherWindowFirst = false } = {}) {

@@ -5,7 +5,7 @@ import { nextTab, split, type TabHere, type TabSays } from './tabs.tsx'
 function tab(id: number, more: { isShown?: boolean; says?: TabSays } = {}): TabHere {
   const chat: ChatRow = {
     id, name: `Chat ${String(id)}`, place: { account: { program: 'claude', account: null } },
-    model: 'Model A', used_at: 0, state: 'quiet', found: null,
+    model: 'Model A', used_at: 0, state: 'quiet', found: null, has_open_ask: false,
   }
   return { chat, isShown: more.isShown ?? false, hasWindow: false, says: more.says }
 }

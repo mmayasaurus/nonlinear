@@ -40,7 +40,7 @@ export interface PracticeProps extends Snapshot {
   pending: boolean
   error?: { message: string; theirs?: string } | undefined
   report?: AnswerTo<{ window: 'practice_report' }> | undefined
-  missingUrls?: Readonly<Record<string, string>> | undefined
+  missingUrl?: ((id: string) => Promise<string | null>) | undefined
   send: (action: Action, then?: (cancelled: boolean) => void) => void
   teams: (then: (teams: PracticeTeam[]) => void) => void
 }

@@ -1,0 +1,66 @@
+@layer screens {
+  .code-find {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .code-hit {
+    font-family: var(--font-code);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .code-writing, .code-both {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .code-dirty, .code-notice {
+    color: var(--acc);
+    font-size: 13px;
+  }
+  .code-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    background: var(--soft);
+    --ko: var(--soft);
+  }
+  .code-both {
+    container-type: inline-size;
+    padding: 14px;
+    font-size: 13px;
+    section {
+      margin-block: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+  }
+  .code-each {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    > div { padding: 12px; }
+    > div + div { border-left: 1px solid var(--line); }
+    .code-conflict-text {
+      max-height: 40vh;
+      overflow: auto;
+      font-family: var(--font-code);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin-top: 8px;
+    }
+  }
+  @container (width <= 560px) {
+    .code-each {
+      grid-template-columns: minmax(0, 1fr);
+      > div + div { border-left: 0; border-top: 1px solid var(--line); }
+    }
+  }
+  .code-copy-path {
+    flex-basis: 100%;
+    min-width: 0;
+    max-height: 6em;
+    overflow: auto;
+  }
+}

@@ -531,6 +531,7 @@ function By({ line, hrefOf }: { line: BrainLine; hrefOf: BrainProps['hrefOf'] })
       {line.kind === 'learned' ? (source !== null && <>, from <Linked href={hrefOf(source)}>{source}</Linked></>) : <>, <When at={at} form="on" /></>}
       {asked && <>, <Linked href={asked.href}>{`asked by ${asked.by}`}</Linked></>}
       {'. '}
+      {line.reported && 'You haven’t confirmed this answer yet. '}
       {usedAt === null ? 'Not used yet' : usedBy === null ? <>Used <Ago at={usedAt} short /></> : <>Used by <Words>{usedBy}</Words>, <Ago at={usedAt} short /></>}
     </>
   )

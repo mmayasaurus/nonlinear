@@ -529,7 +529,8 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE l.issue_id IS NULL AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
-/// the trash.
+/// the trash. Read in line order so the event index doesn't make SQLite sort the whole
+/// Inbox for the first page.
 const LINES: &str = "
     SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
         l.done_at, e.actor,
@@ -554,7 +555,7 @@ const LINES: &str = "
                      LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
                      WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL) || '”'
         END, e.kind, iif(l.kind='in_view', l.bell_view, NULL)
-    FROM inbox l
+    FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
     LEFT JOIN events e ON e.id = l.event_id
@@ -1010,6 +1011,7 @@ impl Store {
                     outside |= crate::imported::from_outside(conn, "project", project)?;
                 }
                 notices.push(WorthNotice {
+                    ask: line.ask,
                     line: line.id,
                     at: line.at,
                     kind: line.kind,

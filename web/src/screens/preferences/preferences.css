@@ -105,8 +105,6 @@
     min-width: 0;
   }
   .prefs-switches-two {
-    max-height: 45vh;
-    overflow-y: auto;
     grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     column-gap: 8px;
 

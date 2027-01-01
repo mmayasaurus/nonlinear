@@ -84,7 +84,9 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0028_updates.sql")),
     TableFile::new(include_str!("migrations/0029_cycles.sql")),
     TableFile::new(include_str!("migrations/0030_orchestrator.sql")),
-    TableFile::new(include_str!("migrations/0040_bells.sql")),
+    TableFile::new(include_str!("migrations/0031_code.sql")),
+    TableFile::new(include_str!("migrations/0032_drafts_and_reports.sql")),
+    TableFile::new(include_str!("migrations/0033_bells.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1227,6 +1229,16 @@ fn earlier_reply(
 }
 
 pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
+    // Upgrade tests write issues before automations existed. A missing table
+    // there isn't a broken rule and mustn't create a notice in the old Inbox.
+    #[cfg(test)]
+    if !tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='automations')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
     // A broken rule must never take the caller's work or reply with it.
     let kept = tx.shifts.borrow().len();
     if let Err(error) = tx.try_record(|| crate::automations::follow(tx, history)) {

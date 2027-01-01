@@ -1054,3 +1054,23 @@ pub(crate) fn with_label(accounts: Vec<Account>, label: &str) -> Option<Account>
     let key = name_key(label);
     accounts.into_iter().find(|one| name_key(&one.label) == key)
 }
+
+impl Store {
+    /// Read assignments with the list. A rename between two reads could otherwise
+    /// attribute an account's tools to a different crew member.
+    pub fn tool_accounts(&self) -> Result<Vec<(Account, Vec<String>)>, CoreError> {
+        self.read(|conn| {
+            all(conn)?
+                .into_iter()
+                .map(|account| {
+                    let names = who_runs_on(conn, &account.label)?
+                        .into_iter()
+                        .filter(|member| !member.is_retired)
+                        .map(|member| member.name)
+                        .collect();
+                    Ok((account, names))
+                })
+                .collect()
+        })
+    }
+}

@@ -140,6 +140,16 @@
       flex: 1 1 260px;
     }
   }
+  .folder-column > .folder-card,
+  .long-scroll .folder-card {
+    overflow: clip;
+
+    thead {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+  }
   .folder-card {
     border: 1px solid var(--line);
     border-radius: 10px;

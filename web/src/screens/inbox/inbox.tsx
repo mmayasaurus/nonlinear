@@ -337,7 +337,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
       }
       who={<h2><Words>{says}</Words></h2>}
       about={view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
-        : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
+        : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
@@ -360,7 +360,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
         </div>
       )}
       {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
-      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}`}>Open project</Button></div>}
+      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}?way=updates`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts, messageHref }} />}
       {issue !== null && <div className="opened-acts">

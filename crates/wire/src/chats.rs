@@ -80,6 +80,8 @@ pub struct ChatRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub lead_crew: Option<i64>,
+    #[serde(default)]
+    pub has_open_ask: bool,
 }
 
 /// The chats that were asked for, whichever was used last first.

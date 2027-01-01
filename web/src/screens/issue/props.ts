@@ -257,6 +257,8 @@ export interface IssuePageProps {
   /** Where the room of such a talk is. */
   talkHref?: (talk: PairView) => string
   /** Below a comment: its player, or how far it got for whoever is named in it. */
+  underReport?: (ask: IssueView['asks'][number]) => ReactNode
+  question?: string | undefined
   underComment?: (comment: CommentView) => ReactNode
   /** The canvases of the issue. */
   canvases?: ReactNode

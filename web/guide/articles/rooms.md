@@ -15,7 +15,7 @@ Rooms include messages for everyone, discussions about projects and issues, dire
 ## Good to know
 
 - Press `button:Show sidebar` (or `key:sidebar`) in the header to show or hide the tabbed sidebar beside any room. Drag the divider or use the arrow keys to resize it.
-- **Overview** replaces the right-hand panel and shows who is in the room or what an agent is working on. Press the plus button to open **Changes** or an attached file as a tab.
+- **Overview** replaces the right-hand panel and shows who is in the room or what an agent is working on. Press the plus button to open **Changes**. In an issue room, you can also open the issue’s attached files there. In any room, Option-click a file link to open it in a tab.
 - In a direct message or an issue room, press the plus button and choose **Background tasks**. A direct message shows that agent’s tasks. An issue room follows the current work or review claim.
 - The sidebar button counts tasks that are running or waiting for your approval. Open a task to read its latest output. Some programs report only helpers, and some commands have no saved output.
 - Use `button:Stop` when available. Wait for the task’s status to change. Otherwise, `button:Ask the agent to stop it` adds a request to your draft. Review it and press `button:Send`.

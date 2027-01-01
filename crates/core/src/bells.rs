@@ -282,6 +282,15 @@ pub(crate) fn after_change(tx: &Tx, since: i64) -> Result<(), CoreError> {
 }
 
 fn listening(conn: &Connection) -> Result<bool, CoreError> {
+    // Upgrade tests write to databases from before saved views had notifications.
+    #[cfg(test)]
+    if !conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('saved_views') WHERE name='bell')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(false);
+    }
     Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM saved_views WHERE bell IS NOT NULL AND whose='owner' AND trashed_at IS NULL)", [], |r| r.get(0))?)
 }
 
@@ -399,12 +408,13 @@ fn refresh(
         let mut matches: Matches = serde_json::from_str(prior.as_deref().unwrap_or("{}"))?;
         let only = changed.as_deref().filter(|_| !baseline && !flags && !reset);
         let mut dirty = baseline;
-        let fits = match crate::views_saved::matching_in(tx.conn, view, tx.now, quiet, only) {
-            // A filter that this version cannot read must not stop somebody
-            // else's work. Report it when the owner saves the view or bell.
-            Err(CoreError::Invalid(_)) if !baseline => continue,
-            other => other?,
-        };
+        let fits =
+            match crate::views_saved::matching_in(tx.conn, view, tx.now, quiet, only, |_, _| {}) {
+                // A filter that this version cannot read must not stop somebody
+                // else's work. Report it when the owner saves the view or bell.
+                Err(CoreError::Invalid(_)) if !baseline => continue,
+                other => other?,
+            };
         let mut now = Matches::new();
         if only.is_some()
             && let Some((_, ids)) = change

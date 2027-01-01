@@ -70,6 +70,13 @@ function OneIssue(props: IssuePageProps) {
   const aside = useRef<HTMLElement>(null)
   const more = useRef<HTMLSpanElement>(null)
   const commentField = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (props.question && /^\d+$/.test(props.question)) {
+      const line = all.current?.querySelector<HTMLElement>(`[data-key="ask ${props.question}"]`)
+      line?.scrollIntoView({ block: 'center' })
+      line?.focus({ preventScroll: true })
+    }
+  }, [props.question, all])
   const pendingCaret = useRef<{ text: string; caret: number } | null>(null)
   const commentDraft = writing.drafts.comment?.text ?? ''
   const [isTrashAsked, setTrashAsked] = useState(false)
@@ -280,6 +287,7 @@ function OneIssue(props: IssuePageProps) {
                       writing={writing}
                       commentField={commentField}
                       talkHref={props.talkHref}
+                      {...(props.underReport && { underReport: props.underReport })}
                       underComment={props.underComment}
                       onOlder={props.onOlder}
                       onShowTexts={props.onShowTexts}

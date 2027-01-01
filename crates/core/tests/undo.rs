@@ -369,6 +369,22 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
+    let draft = b
+        .store
+        .draft_update(
+            &owner_ctx(),
+            "1",
+            None,
+            nonlinear_wire::ProjectHealth::OnTrack,
+            "First",
+        )
+        .unwrap();
+    says(
+        &|| {
+            b.store.discard_update(&owner_ctx(), 1, draft).unwrap();
+        },
+        &[],
+    );
     let mut milestone = nonlinear_wire::MilestoneForm {
         project: 1,
         name: "Doors open".into(),
@@ -469,7 +485,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     initiative.save cycle.dates issue.cycle team.cycles
-    automation.save issue.own issue.snooze_time owner.favorites bell.set view.save own_field.save
+    automation.save issue.own issue.snooze_time owner.favorites owner.tools bell.set view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
@@ -477,7 +493,7 @@ const GO_BACK: &str = "canvas.change canvas.link canvas.pick canvas.title accoun
     label.pick_one label.unjoin owner.name owner.pause chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
-    project.starts_on project.state project.waits_for milestone.save status.hidden status.position status.rename
+    project.starts_on project.state project.waits_for update.discard milestone.save status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
@@ -503,7 +519,8 @@ const STAY: &str = "canvas.new canvas.issue note.add note.answer note.issue note
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune chat.took_offer tuning.usual
-    mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
+    mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open
+    code.save code.heard";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]

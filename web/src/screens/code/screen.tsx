@@ -1,18 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useDrafts, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useIssue, useLast, usePref, useSameIssue, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
+import type { CodeDraft } from '../../wire/CodeDraft.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
-import { useKept } from '../shell/around.ts'
+import { Picker } from '../../parts/picker.tsx'
+import { AsNamed } from '../said/folder-name.tsx'
+import { asOneLine } from '../said/folders.ts'
+import { copyLater } from '../copying.ts'
+import { Editor, OpenIn, RecoveryActions, type Writing } from './writing.tsx'
+import { Find } from './Find.tsx'
+import { interrupted, useCodeDrafts } from './drafts.ts'
+import { useKept, useScreenKeys } from '../shell/around.ts'
 import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
-import { UnplacedNote, useCodeNotes, type CodeNotes } from './use-notes.tsx'
+import { useCodeNotes, type CodeNotes } from './use-notes.tsx'
 
 // The Code tab of an issue, with what the store has.
 
@@ -32,12 +40,44 @@ function CodeOf({ id }: { id: string }) {
   const [chosen, choose] = useKept<string | undefined>('code-folder', undefined)
   const [against, compare] = useKept<Against>('code-against', 'start')
   const folder = answer?.find(({ n }) => n === chosen) ?? answer?.[0]
-  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
-  if (!folder) return <><div className="pane-lost"><UnplacedNote id={id} drop={drop} /></div><NoFolder issue={id} /></>
+  if (!answer || (!folders && problem !== undefined)) return problem === undefined ? null : <WithoutFolder {...{ id, drop, problem }} />
+  if (!folder) return <WithoutFolder {...{ id, drop }} />
   return (
     <Work {...{ id, folder, against, drop }}
       folders={answer} onFolder={choose} onAgainst={compare} />
   )
+}
+
+function DraftPicker({ drafts, label, choose }: { drafts: readonly CodeDraft[]; label: string; choose: (draft: CodeDraft) => void }) {
+  if (!drafts.length) return null
+  return <Picker label="Code drafts" search={drafts.length > 12 ? 'Find a draft' : undefined} none={`${label} (${String(drafts.length)})`} caret value={null}
+    choices={drafts.map((draft) => ({ id: draft.key, name: asOneLine(draft.path), ...(draft.interrupted && { note: interrupted }) }))}
+    onChange={(key) => {
+      const draft = drafts.find((item) => item.key === key)
+      if (draft) choose(draft)
+    }} />
+}
+
+function WithoutFolder({ id, drop, problem }: Pick<WorkProps, 'id' | 'drop'> & { problem?: string }) {
+  // A reply still belongs to its note after the last work folder closes.
+  const notes = useCodeNotes({ id, issue: undefined, folder: undefined, folders: [], look: undefined, path: undefined, drop, goTo: () => undefined })
+  const { drafts, book, discard } = useCodeDrafts(id)
+  const [selected, choose] = useState<string>()
+  const draft = drafts.find((item) => item.key === selected)
+  return <>
+    {problem
+      ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
+      : <><div className="pane-lost">{notes.lost}</div>{notes.loose}<NoFolder issue={id} /></>}
+    {book.problem && <p role="alert">{book.problem}</p>}
+    <DraftPicker drafts={drafts} label="Copy draft" choose={(item) => {
+      choose(item.interrupted ? item.key : undefined)
+      if (!item.interrupted) copyLater('the draft', Promise.resolve(item.edit.to))
+    }} />
+    {draft && <div className="code-tools">
+      <span className="code-title"><AsNamed>{draft.path}</AsNamed></span>
+      <RecoveryActions {...{ draft, book, discard }} close={() => { choose(undefined) }} />
+    </div>}
+  </>
 }
 
 interface WorkProps {
@@ -52,6 +92,21 @@ interface WorkProps {
 
 function Work({ id, folder, against, drop, ...rest }: WorkProps) {
   const { crew } = useBasics()
+  const { drafts, book, discard } = useCodeDrafts(id)
+  const [writing, write] = useState<Writing>()
+  const [finding, find] = useState(false)
+  const save = useRef<() => void>(null)
+  useScreenKeys(() => 'code', (does) => {
+    if (does === 'find-code') {
+      find(true)
+      return true
+    }
+    if (does === 'save-code' && writing) {
+      save.current?.()
+      return true
+    }
+    return false
+  })
   const { issue } = useIssue(id)
   const { look, problem } = useLooks(id, folder.n, against)
   const [path, open] = useKept<string | undefined>(`code-file-${folder.n}`, undefined)
@@ -67,9 +122,20 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
     openThere(undefined)
     open(there.path)
   }
+  const begin = (to: string, line?: number, key?: string) => {
+    const draft = drafts.find((item) => key ? item.key === key : !item.interrupted && item.folder === folder.n && item.path === to)
+    const n = draft?.folder ?? folder.n
+    follow(false)
+    if (n !== folder.n && rest.folders.some((item) => item.n === n)) {
+      rest.onFolder(n)
+      openThere({ n, path: to })
+    } else open(to)
+    write({ key: crypto.randomUUID(), folder: n, path: to, line, draft })
+  }
   const notes = useCodeNotes({
     id, issue, folder, folders: rest.folders, look, path: follows ? undefined : path, drop,
     goTo: (to, n) => {
+      write(undefined)
       follow(false)
       // Each folder remembers its own open file.
       if (n === folder.n || !rest.folders.some((one) => one.n === n)) open(to)
@@ -82,28 +148,28 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
   return (
     <CodeTab {...{ crew, issue, folder, against, look, problem, path, follows, notes, ...rest }}
       onOpen={(to) => {
+        write(undefined)
         // Whoever chooses a file wants to stay there.
         follow(false)
         open(to)
       }}
-      onFollow={follow}
-      openIn={<OpenIn id={id} folder={folder.n} />}
+      onFolder={(n) => { write(undefined); rest.onFolder(n) }}
+      onFollow={(on) => { write(undefined); follow(on) }}
+      editor={writing && <Editor key={writing.key} {...{ id, writing, book, discard, look }} close={() => { write(undefined) }} saveRef={save} />}
+      openIn={<>
+        <Button size="snug" icon="search" keys="⌘P" onPress={() => { find(true) }}>Find files</Button>
+        {finding && <Find key={folder.n} id={id} folder={folder.n} onClose={() => { find(false) }} open={begin} />}
+        {book.problem && <span role="alert">{book.problem}</span>}
+        <DraftPicker drafts={drafts} label="Drafts" choose={(draft) => { begin(draft.path, undefined, draft.key) }} />
+        <OpenIn id={id} folder={folder.n} />
+      </>}
       open={(change, details) => look && (
-        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} notesOf={notes.forFile} />
+        <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} onEdit={() => { begin(change.path) }} notesOf={notes.forFile} />
       )} />
   )
 }
 
-export function OpenIn({ id, folder }: { id: string; folder: string }) {
-  const off = useNotNow()
-  const { send, isSaving, refused } = useSend()
-  return (
-    <>
-      {refused !== undefined && <span role="alert">{refused}</span>}
-      <Button size="snug" off={off} isPending={isSaving} onPress={() => { send({ window: { open_tool: { id, folder } } }) }}>Open in…</Button>
-    </>
-  )
-}
+export { OpenIn }
 
 const say = (why: unknown) => why instanceof Error ? why.message : String(why)
 
@@ -224,15 +290,17 @@ const isAsBefore = (was: CodeFile, now: CodeFile) => was.now === now.now && was.
 export function ReadFile({ id, folder, against, change, look, side, onSide, tries, notesOf, ...details }: ReadProps) {
   const { path, was } = change
   const store = useStore()
-  const [{ file, error }, set] = useState<{ file?: CodeFile; error?: { tries: number; message: string } }>({})
-  const problem = error?.tries === tries ? error.message : undefined
+  const [{ file, error }, set] = useState<{ file?: CodeFile; error?: { tries: number; message: string; linked: boolean } }>({})
+  const problem = error?.tries === tries ? <>
+    {error.message} {error.linked && <OpenIn {...{ id, folder, path }} />}
+  </> : undefined
   // A note that somebody adds has no place until the file is read again.
   const { answer: noted } = useAnswer(notesOf && { notes: { issue: id } }, { parts: ['notes', 'names', 'trash'] })
   useEffect(() => {
     let here = true
     store.call({ window: { code_file: { id, folder, against, path, was, anyway: tries > 0 } } }).then(
       (answer) => { if (here) set((last) => ({ file: last.file && isAsBefore(last.file, answer) ? last.file : answer })) },
-      (why: unknown) => { if (here) set((last) => ({ ...last, error: { tries, message: say(why) } })) },
+      (why: unknown) => { if (here) set((last) => ({ ...last, error: { tries, message: say(why), linked: why instanceof Refused && why.detail === 'multiple_links' } })) },
     )
     return () => { here = false }
   }, [store, id, folder, against, path, was, tries, look, noted])

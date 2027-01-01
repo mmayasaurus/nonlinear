@@ -97,7 +97,10 @@ export function Waiting(props: WaitingProps) {
   const sorted = props.sorted ?? sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
-  const isOpen = useStaysOpen(open, all[0]?.key)
+  // What is closed opens only if somebody chooses it. An answer stays in sight where it was given; a
+  // notice has nothing more to say.
+  const isOpen = useStaysOpen(open, all.find(({ kind }) => kind !== 'over')?.key, (key) =>
+    sorted.over.some((one) => one.key === key && one.kind === 'over' && (one.ask.issue !== null || isAboutFolder(one.ask))))
   const shown = all.find(({ key }) => key === isOpen)
   // The list and the count can arrive on opposite sides of a change.
   const agrees = props.knowsAll && summary?.waiting === countWaiting(asks, checks)
@@ -167,6 +170,11 @@ export function Waiting(props: WaitingProps) {
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
   const empty = all.length === 0 && agrees
+  const nothing = (
+    <Empty icon="check" color="done" title="Nothing needs your attention" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
+      Questions from agents and requests for your review appear here. Your Mac also notifies you if you’ve enabled these alerts.
+    </Empty>
+  )
   const pending = sorted.notice.length + sorted.question.length + sorted.check.length
   const sub = summary && props.filtered && agrees && summary.waiting > 0 && !onHold(summary)
     ? `${String(pending)} of ${String(summary.waiting)} pending`
@@ -190,11 +198,7 @@ export function Waiting(props: WaitingProps) {
         <Quiet><Empty title="No matching items">Choose All items to see the full list.</Empty></Quiet>
       )}
       {empty && !props.filtered && (
-        <Quiet>
-          <Empty icon="check" color="done" title="Nothing needs your attention" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
-            Questions from agents and requests for your review appear here. Your Mac also notifies you if you’ve enabled these alerts.
-          </Empty>
-        </Quiet>
+        <Quiet>{nothing}</Quiet>
       )}
       {all.length > 0 && (
         <Panes>
@@ -203,7 +207,8 @@ export function Waiting(props: WaitingProps) {
             onOpen(key)
           }} />
           {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} onTaken={onTaken} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} />
-            : props.filtered ? <Quiet><Empty title="Choose an item from the list" /></Quiet> : <Gone />}
+            : props.filtered ? <Quiet><Empty title="Choose an item from the list" /></Quiet>
+              : open === null && sorted.over.length === all.length ? <Quiet>{nothing}</Quiet> : <Gone />}
         </Panes>
       )}
     </Screen>
@@ -529,7 +534,7 @@ function Proof({ file, href, picture, player }: { file: AttachmentView; href: st
 }
 
 /** An agent says that the owner answered in chat. It needs no answer. */
-function Said(props: WaitingProps & { ask: AskView } & Ways) {
+export function Said(props: AskingProps & Pick<Ways, 'ownLine' | 'returnTo'> & { inline?: boolean }) {
   const { ask, crew, about, off, returnTo, onTaken, ownLine, useSend, useUnsaved } = props
   const sending = useSend()
   const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
@@ -552,7 +557,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
     sending.send(op, () => {
       sentIt.taken()
       setTaken(true)
-      if (!no) onTaken(`ask-${String(ask.id)}`, ANSWERED)
+      if (!no) onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
     })
   }
   const reject = (words: string) => (
@@ -568,6 +573,29 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
       {words}
     </Button>
   )
+  const actions = saidNothing(ask) ? <>
+    <Asking {...props} ask={ask} hideWho />
+    <div ref={acts} className="opened-acts">{reject('I didn’t answer this')}</div>
+    <Refused>{sending.refused}</Refused>
+  </> : <>
+      <div ref={acts} className="opened-acts">
+        <Button
+          icon="check"
+          isDisabled={isOther(false)}
+          isPending={isBusy && !isOther(false)}
+          off={off}
+          onPress={() => {
+            // The same words, now from the owner.
+            send({ owner: { answer: { ask: ask.id, answer: ask.answer ?? '' } } }, false)
+          }}
+        >
+          Yes, I said that
+        </Button>
+        {reject('That’s not what I said')}
+      </div>
+      <Refused>{sending.refused}</Refused>
+  </>
+  if (props.inline) return <><p className="issue-note">You haven’t confirmed this answer yet.</p>{actions}</>
   if (saidNothing(ask)) {
     // Only that there was an answer, and not what it was. The words that the server has for
     // that are its own, so there is nothing here to say yes to: the owner says it themselves.
@@ -577,9 +605,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
         who={<Words>{`${who} says you answered in chat but didn’t include your answer.`}</Words>}
         about={<IssueLink id={ask.issue} about={about} />}
       >
-        <Asking {...props} ask={ask} hideWho />
-        <div ref={acts} className="opened-acts">{reject('I didn’t answer this')}</div>
-        <Refused>{sending.refused}</Refused>
+        {actions}
         <p className="opened-note">
           <Words>{`Enter your chat reply to save it as your answer. If you didn’t answer, Nonlinear reopens the question and notifies ${who}.`}</Words>
         </p>
@@ -604,22 +630,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
         </p>
         <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>
       </div>
-      <div ref={acts} className="opened-acts">
-        <Button
-          icon="check"
-          isDisabled={isOther(false)}
-          isPending={isBusy && !isOther(false)}
-          off={off}
-          onPress={() => {
-            // The same words, now from the owner.
-            send({ owner: { answer: { ask: ask.id, answer: ask.answer ?? '' } } }, false)
-          }}
-        >
-          Yes, I said that
-        </Button>
-        {reject('That’s not what I said')}
-      </div>
-      <Refused>{sending.refused}</Refused>
+      {actions}
       <p className="opened-note">
         <Words>{`No action needed. ${who} will use this answer. If you dispute it, Nonlinear reopens the question and notifies ${who}.`}</Words>
       </p>

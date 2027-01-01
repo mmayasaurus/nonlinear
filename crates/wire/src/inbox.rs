@@ -308,6 +308,7 @@ pub enum ReadLines {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WorthNotice {
+    pub ask: Option<i64>,
     /// The number of its line.
     pub line: i64,
     pub at: Ms,

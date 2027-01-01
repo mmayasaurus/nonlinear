@@ -162,10 +162,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "milestone.save" | "project.waits_for" | "update.publish" => {
             (&[Part::Projects], Others::None)
         }
-        "update.draft" => (&[Part::Projects, Part::Inbox], Others::None),
+        "update.draft" | "update.discard" => (&[Part::Projects, Part::Inbox], Others::None),
         "milestone.trash" | "milestone.put_back" => {
             (&[Part::Projects, Part::Trash], Others::OfMilestone)
         }
+        "code.save" | "code.heard" => (&[], Others::None),
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
@@ -325,6 +326,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Inbox, Part::Asks, Part::Snooze], Others::None)
         }
         "owner.favorites" => (&[Part::Views], Others::None),
+        "owner.tools" => (&[Part::Prefs], Others::None),
         "view.save" | "view.trash" | "view.put_back" => {
             (&[Part::Views, Part::Trash, Part::Inbox], Others::None)
         }

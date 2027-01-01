@@ -235,8 +235,9 @@ pub(crate) fn matching(
     view: &SavedView,
     now: i64,
     quiet_before: i64,
+    on_match: impl FnMut(i64, &nonlinear_wire::IssueRow),
 ) -> Result<std::collections::HashSet<i64>, CoreError> {
-    matching_in(conn, view, now, quiet_before, None)
+    matching_in(conn, view, now, quiet_before, None, on_match)
 }
 
 pub(crate) fn matching_in(
@@ -245,6 +246,7 @@ pub(crate) fn matching_in(
     now: i64,
     quiet_before: i64,
     changed_issues: Option<&str>,
+    mut on_match: impl FnMut(i64, &nonlinear_wire::IssueRow),
 ) -> Result<std::collections::HashSet<i64>, CoreError> {
     let zone = jiff::tz::TimeZone::system();
     let today = crate::days::day_of(now, &zone).ok_or_else(changed)?;
@@ -339,6 +341,7 @@ pub(crate) fn matching_in(
                 continue 'rows;
             }
         }
+        on_match(id, &row);
         found.insert(id);
     }
     Ok(found)

@@ -799,7 +799,7 @@ fn words(
         }
         "house_rule.save" => return its(text("words"), Text::Own),
         // The words are on the project's page.
-        "update.draft" | "update.publish" => {
+        "update.draft" | "update.publish" | "update.discard" => {
             let name = match number("project") {
                 Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,
                 None => None,
@@ -856,6 +856,14 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "owner.tools" => Some(
+            match side["same"].as_bool() {
+                Some(true) => "Same tool",
+                Some(false) => "Separate tools",
+                None => "No answer",
+            }
+            .into(),
+        ),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
@@ -932,7 +940,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "crew.key" => crew()?,
+        | "code.heard" | "crew.key" => crew()?,
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(
@@ -1069,6 +1077,7 @@ fn words(
             .zip(text("opens"))
             .map(|(model, opens)| format!("{} {opens}", own_model_number(model))),
         "mac_engine.change" => text("engine"),
+        "code.save" => text("lines"),
         // Which model stays out: its name can be anything.
         "tuning.usual" => side
             .as_object()

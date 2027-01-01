@@ -103,7 +103,7 @@ function Inside({ project }: { project: ProjectView }) {
   const { lines, problem } = useFacts(project.id)
   // Whoever wrote a line says in their own words where it is from.
   const hrefOf = useCallback(
-    (issue: string) => (hasPage && anIssue.test(issue) ? addressOf('/issue/:issue', { issue }) : undefined),
+    (issue: string, ask?: number) => (hasPage && anIssue.test(issue) ? addressOf('/issue/:issue', { issue }) + (ask ? `?ask=${String(ask)}` : '') : undefined),
     [hasPage],
   )
   const shown = useMemo(() => lines?.flatMap((fact) => lineOf(fact, hrefOf) ?? []), [lines, hrefOf])

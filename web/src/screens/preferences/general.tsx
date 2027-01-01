@@ -1,11 +1,12 @@
 import { StatusMark } from '../../icons/marks.tsx'
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import type { SendWith } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { NonLink } from '../../wire/NonLink.ts'
@@ -79,13 +80,6 @@ export function Preferences({
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
   const switches = useRef<HTMLDivElement>(null)
-  const [allNotices, setAllNotices] = useState(false)
-  // Keep every switch that's on or has changed from its default in sight.
-  const first = tellings.filter(({ usual, id }) => usual || tells.includes(id))
-  const others = tellings.filter(({ usual, id }) => !usual && !tells.includes(id))
-  const shown = Math.max(9, first.length)
-  const more = tellings.length - shown
-  const notices = [...first, ...others].slice(0, allNotices ? undefined : shown)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
   return (
     <div className="prefs">
@@ -150,24 +144,25 @@ export function Preferences({
             <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
           )}
           {/* It can have the focus, for the moment after the box above it went. */}
-          <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
-            {notices.map(({ id, name: what, about }) => (
-              <div key={id} className="prefs-notice">
-                <Switch
-                  label={what}
-                  isSelected={tells.includes(id)}
-                  onChange={(on) => {
-                    onTell(id, on)
-                  }}
-                  off={off}
-                />
-                <About what={`About ${what}`}>{about}</About>
+          <LongList label="Notification options" rows={tellings} first={9} keep={({ usual, id }) => usual || tells.includes(id)}>
+            {(notices) => (
+              <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
+                {notices.map(({ id, name: what, about }) => (
+                  <div key={id} data-key={id} className="prefs-notice">
+                    <Switch
+                      label={what}
+                      isSelected={tells.includes(id)}
+                      onChange={(on) => {
+                        onTell(id, on)
+                      }}
+                      off={off}
+                    />
+                    <About what={`About ${what}`}>{about}</About>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          {more > 0 && <Button size="small" again onPress={() => { setAllNotices(!allNotices) }}>
-            {allNotices ? 'Show fewer' : `Show ${String(more)} more`}
-          </Button>}
+            )}
+          </LongList>
         </Setting>
         {setup}
         {practice}

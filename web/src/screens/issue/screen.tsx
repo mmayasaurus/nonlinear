@@ -6,13 +6,14 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter, textOf } from '../../parts/drafts.ts'
-import { answerDraft } from '../../parts/question.tsx'
+import { Said } from '../waiting/waiting.tsx'
+import { answerDraft, askKey } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
 import { checkPlace, factKeys, isOnItsWay, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { PlanFacts } from './plan-facts.tsx'
 import { cycleChoices } from '../issues/choices.tsx'
-import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
@@ -40,7 +41,7 @@ import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
-import { useChoice, useGo } from '../shell/router.tsx'
+import { useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
@@ -224,6 +225,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const choices = useChoices(issue)
   const cycleTeam = teams.find((team) => team.prefix === issue.team)
   const crew = useCrewNow(issue)
+  const [askNumber] = useWords('ask')
   const [allNames, setAllNames] = useState(false)
   const names = useMemo(() => ({ window: { named_in: { id } } }), [id])
   const expanded = allNames && issue.named_in_total > issue.named_in.length
@@ -429,6 +431,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onAllMentions={() => { setAllNames(true) }}
         onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}
+        question={askNumber}
+        underReport={(ask) => {
+          const here = () => document.querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)
+          return <Said key={askKey(ask)} inline ask={ask} crew={everybody} ownLine={here} returnTo={here}
+            about={() => ({ title: issue.title, hasProject: issue.project !== null })} {...{ off, useSend, useUnsaved, useDrafts }} />
+        }}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         canvases={<IssueCanvases issue={id} />}
         webLinks={<WebLinks answer={links} problem={webLinks.problem} writing={writing}

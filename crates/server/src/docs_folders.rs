@@ -419,6 +419,7 @@ impl Look {
                     e.path.clone(),
                 )
             });
+            let total = self.window.then_some(all.len());
             let mut page = Vec::new();
             let mut next = None;
             // The cursor counts sorted candidates, including any skipped private files.
@@ -434,6 +435,7 @@ impl Look {
             }
             return Ok(DocsRead::Listing {
                 entries: page,
+                total,
                 next,
                 stamp,
             });
