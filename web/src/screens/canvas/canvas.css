@@ -1249,3 +1249,62 @@
     display: none;
   }
 }
+
+@layer screens {
+  .canvas-screen:has(.canvas-hand-save) {
+    .page-head,
+    .page-head-right {
+      flex-wrap: wrap;
+      row-gap: 6px;
+    }
+  }
+  .canvas-beside:has(.canvas-hand) {
+    overflow: auto;
+    max-width: calc(100% - 24px);
+  }
+  .canvas-hand {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 15px;
+    font-size: 14px;
+    outline-offset: 2px;
+    border-radius: 12px;
+  }
+  .canvas-setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 30px;
+
+    > strong {
+      overflow-wrap: anywhere;
+    }
+    > :last-child {
+      max-width: 64%;
+    }
+  }
+  .canvas-end-text {
+    padding: 6px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .canvas-writing {
+    position: absolute;
+    z-index: 6;
+    display: grid;
+    align-items: center;
+    min-width: 64px;
+    padding: 0 4px;
+    border-radius: 6px;
+    background: var(--card);
+    --ko: var(--card);
+    outline: 2px solid var(--acc);
+    user-select: text;
+
+    input {
+      font-size: inherit;
+    }
+  }
+}

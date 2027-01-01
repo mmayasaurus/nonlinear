@@ -19,6 +19,7 @@ import { keyOf, linesOf, placeOf, siblings, whatOf, type DropTarget, type Favori
 import { Favorites } from './favorites-list.tsx'
 import type { OwnSidebar } from './live-favorites.tsx'
 import type { Favorite } from './made-of.ts'
+import { useNameReview } from './rename.tsx'
 import { SavedLinks, viewAddress } from './saved-views.tsx'
 import { addPin, arrange, firstLayout, hide, moveIn, movePin, removeSection, reset, show, type Group } from './sidebar-order.ts'
 import { useSidebarDrag } from './sidebar-drag.ts'
@@ -162,7 +163,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     const pin = line?.is === 'favorite' ? line.favorite : undefined
     const href = pin?.href ?? key
     const folder = line?.is === 'folder' ? line.folder : undefined
-    const section = group === 'sections' || folder
+    const section = group === 'sections' || folder !== undefined
     const id = folder ? String(folder.id) : key
     const name = sectionNames.get(id) ?? names.get(href) ?? pin?.name ?? ''
     const near = group ? visible(group) : together && pin?.folder === null ? roots : neighbors.get(pin?.folder ?? null) ?? []
@@ -222,7 +223,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     <h2 id={'side-' + key} className="side-label">
       <Button look="plain" size="snug" aria-expanded={!layout.folded.includes(key)} onPress={() => { fold(key) }} off={off}>
         <span><Words>{groupName(key)}</Words></span>
-        <span className="favorite-fold" data-open={!layout.folded.includes(key) || undefined}><Icon name="chevron" size={13} /></span>
+        <span className="favorite-fold" data-open={layout.folded.includes(key) ? undefined : true}><Icon name="chevron" size={13} /></span>
         {layout.folded.includes(key) && <span className="side-count">{count}</span>}
       </Button>
     </h2>
@@ -257,6 +258,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     places: visible('places').flatMap((key) => byAddress.get(key) ?? []),
     projects: sorted('projects', projects, projectHref),
     sections, groupName, heading, menu, drag, projectHref, pinned, foldProjects,
+    hasVisiblePin: (href: string) => pinLines.some((line) => line.is === 'favorite' && line.favorite.href === href),
     links: orderedViews.length > 0 && <SavedLinks views={orderedViews} here={own?.here ?? ''} heading={sectionButton('views', orderedViews.length)}
       folded={layout.folded.includes('views')} row={drag.row} menu={(key) => menu(key, 'views')} />,
     dialogs: <>
@@ -269,22 +271,25 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
 }
 
 function SectionName({ editor, names, own, close }: { editor: Editor; names: Map<string, string>; own: OwnSidebar; close: () => void }) {
-  const { key, name } = editor
+  const { key } = editor
+  const current = names.get(key)
+  const name = current ?? editor.name
   const writing = useDrafts('sidebar')
-  const field = key || 'new'
-  const text = writing.drafts[field]?.text ?? name
+  const field = key === '' ? 'new' : key
+  const draft = writing.drafts[field]
+  const text = draft?.text ?? name
   const next = text.trim()
   const { pins, layout } = own.sidebar
   const taken = [...names].some(([id, value]) => id !== key && value.trim().toLowerCase() === next.toLowerCase())
   const source = editor.source
   const pin = source && own.favorites.find((one) => one.href === source.href)
-  const conflict = key && names.get(key) !== name ? 'The section changed in another window. Check its name and try again.'
+  const conflict = key !== '' && current === undefined ? 'The section was removed in another window. Check the sidebar and try again.'
     : source && (source.pin?.id !== pin?.id || source.pin?.folder !== pin?.folder)
       ? 'The link moved in another window. Check its section and try again.' : undefined
   const off = own.off ?? conflict
   const disabled = !next || next === name || taken
-  const send = () => {
-    if (off || disabled) return
+  const save = () => {
+    if (off !== undefined || disabled) return
     let to = !key ? addPin(own.sidebar, null, null, next, writing.drafts)
       : Object.hasOwn(labels, key) ? { pins, layout: { ...layout, names: { ...layout.names, [key]: next } } }
       : { layout, pins: pins.map((one) => String(one.id) === key ? { ...one, name: next } : one) }
@@ -294,14 +299,20 @@ function SectionName({ editor, names, own, close }: { editor: Editor; names: Map
         : addPin(to, source.href, folder.id)
     }
     own.change(to, key ? 'Renamed the section.' : 'Created a section.', () => {
-      writing.putAway(field, text)
+      writing.putAway(field, text, next)
       close()
     })
   }
+  const review = useNameReview(current, draft, off, save, () => {
+    writing.putAway(field, text, name)
+    close()
+  })
+  const send = () => { if (off === undefined && !disabled) review.submit() }
   return <Dialog title={key ? 'Rename section' : 'New section'} width={340} isOpen onClose={close} actions={<>
     <Button look="quiet" onPress={close}>Cancel</Button>
-    <Button look="primary" isDisabled={disabled} isPending={own.isSaving} off={off} onPress={send}>{key ? 'Rename' : 'Add section'}</Button>
+    <Button look="primary" isDisabled={disabled} isPending={own.isSaving} off={off} onPress={send}>{review.changed ? 'Review changes…' : key ? 'Rename' : 'Add section'}</Button>
   </>}>
+    {review.question}
     <Field label="Section name" autoFocus value={text} onChange={(value) => { writing.write(field, value, name); own.changed() }}
       {...(taken && { error: 'This name is already in use.' })}
       onKeyDown={(event) => {

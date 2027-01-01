@@ -21,6 +21,7 @@ import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useNameReview } from './rename.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { TableChoice } from '../table/order.ts'
 
@@ -96,10 +97,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   }, [restored])
   const [icon, setIcon] = useState(viewIcon(saved?.icon ?? view.layout))
   const [scope, setScope] = useState(saved ? saved.team ?? 0 : team ?? 0)
-  const name = writing.drafts['view-name']?.text ?? base?.name ?? ''
+  const draft = writing.drafts['view-name']
+  const name = draft?.text ?? base?.name ?? ''
   const dirty = base && (!same(viewFrom(base.view), viewFrom(view as View & JsonValue)) || !same(base.table, table))
   // Undo saves a new revision too. Leave local edits alone until the owner saves a copy.
-  if (saved && base && saved.revision > base.revision && !dirty && !saving && !writing.drafts['view-name']) {
+  if (saved && base && saved.revision > base.revision && !dirty && !saving && !draft) {
     setBase(saved)
     setIcon(viewIcon(saved.icon))
     setScope(saved.team ?? 0)
@@ -120,7 +122,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       team: scope || null, project, view: view as View & JsonValue, table: table as TableChoice & JsonValue,
     }
     sending.send({ owner: { save_view: next } }, (reply) => {
-      writing.putAway('view-name', name)
+      writing.putAway('view-name', name, next.name)
       setSaving(false)
       if (!reply) return
       const [id, events] = reply
@@ -132,6 +134,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       else if (entryNow() === entry) go.to(viewAddress(id))
     })
   }
+  const saveOff = off ?? blocked ?? folderOff
+  const review = useNameReview(base?.name, draft, saveOff, () => { save(base) }, () => {
+    writing.putAway('view-name', name, base?.name)
+    sending.changed()
+  })
   const trash = (id: number) => {
     sending.send({ owner: { trash: [{ kind: 'view', id: String(id) }] } }, (events) => {
       undoing.changed('Moved the view to Trash.', events ?? [], [])
@@ -153,10 +160,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
           <Button onPress={close}>Cancel</Button>
           {base && <Button off={off ?? folderOff} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
-          <Button look="primary" off={off ?? blocked ?? folderOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
+          <Button look="primary" off={saveOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={review.submit}>{review.changed ? 'Review changes…' : 'Save'}</Button>
         </>
       }>
-        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value); sending.changed() }} off={off} />
+        {review.question}
+        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value, base?.name); sending.changed() }} off={off} />
         <Picker label="Icon" showLabel none="Choose an icon" value={icon} onChange={setIcon}
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}

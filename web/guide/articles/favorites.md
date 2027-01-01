@@ -18,7 +18,13 @@ Keep the places you use most together in the sidebar.
 
 ## Good to know
 
-**Remove section** puts a section’s places back where they usually stand. Its other links move to **Pinned** in the same order. Removing **Pinned** itself unpins its loose links. **Reset sidebar** restores the usual order and shows hidden places again. It keeps your sections, their names and your pins. Use `key:undo` to undo a change.
+When you choose **Remove section**, what happens depends on the section.
+
+- A section you made disappears. Its places go back where they usually stand. Its other links move to **Pinned** in the same order.
+- Removing **Pinned** unpins its loose links.
+- Removing **Saved views** or **Projects** hides that section. Choose **Hidden places** to bring it back. You can still open the list of all projects.
+
+**Reset sidebar** restores the usual order and shows hidden places again. It keeps your sections, their names and your pins. Use `key:undo` to undo a change.
 
 Drag the sidebar’s right edge to the left for icons only. Double-click the edge for the usual width. When the sidebar is hidden, point at the left edge of the window to see it.
 

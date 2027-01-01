@@ -129,6 +129,10 @@ pub struct ScreenPart {
     /// It was hidden by hand.
     #[serde(default)]
     pub hidden: bool,
+    /// Values the owner set by hand. Keep these when revising this screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub hand: Option<Vec<String>>,
 }
 
 fn nowhere() -> Area {
@@ -151,6 +155,7 @@ impl ScreenPart {
             path: String::new(),
             at: nowhere(),
             hidden: false,
+            hand: None,
         }
     }
 
@@ -288,4 +293,14 @@ pub struct NoteSeen {
     pub who: String,
     pub reply: Option<i64>,
     pub at: Ms,
+}
+
+/// A code note still accepts the same lines. Moving a canvas note also
+/// checks what the window saw so another window’s choice isn’t lost.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum NoteAt {
+    Lines(CodeSpot),
+    Canvas { canvas: i64, from: Spot, spot: Spot },
 }

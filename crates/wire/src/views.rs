@@ -400,6 +400,9 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Screen versions the owner changed by hand, for their designer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<i64>,
     /// Claim and the change that brought a shared path to its attention.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<(i64, i64)>,

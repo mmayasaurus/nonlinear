@@ -203,20 +203,35 @@
   }
 
   /* Keep the links, their accessible names and their scroll position at both widths. */
-  .side-frame[data-icons] > .side {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    background: var(--side);
-
-    &:is(:hover, :focus-within, :has([data-offer][data-open])) {
-      z-index: 3;
-      width: 236px;
-      box-shadow: var(--shadow-menu);
+  .side-frame[data-icons] {
+    --expanded-side: 236px;
+    @media (max-width: 1100px), (max-height: 700px) {
+      --expanded-side: 224px;
     }
-    &:not(:hover, :focus-within, :has([data-offer][data-open])) {
+
+    > .side {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--side);
+    }
+    > .side-edge {
+      top: 8px;
+    }
+    &:is(:hover, :focus-within, :has([data-offer][data-open])) {
+      > .side {
+        z-index: 3;
+        width: var(--expanded-side);
+        box-shadow: var(--shadow-menu);
+      }
+      > .side-edge {
+        z-index: 4;
+        right: calc(100% - var(--expanded-side));
+      }
+    }
+    &:not(:hover, :focus-within, :has([data-offer][data-open])) > .side {
       :is(.side-head, .side-foot, .side-scroll) {
-        min-width: 236px;
+        min-width: var(--expanded-side);
       }
       :is(.side-name, .side-label, .side-count, .side-team, .set-side-agent-name, .favorite-fold) {
         clip-path: inset(50%);
