@@ -1,16 +1,24 @@
 //! Which agents wait for notes right now. It is only in memory: after a restart they ask again.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use nonlinear_core::Part;
 use tokio::runtime::Handle;
+use tokio::sync::Notify;
+use tokio::time::{Instant, sleep_until};
 
+use crate::auth::Caller;
 use crate::live::Live;
 
 /// `non wait` asks anew every ten seconds. In between it still waits.
 const BETWEEN: Duration = Duration::from_secs(5);
+/// So many waits an agent can have at once.
+const AT_ONCE: usize = 8;
+/// One that has to end for a newer one has lasted so long. Whoever gets its answer waits again
+/// at once, and that ends the next one. Without a pause they would go around as fast as they can.
+const AT_LEAST: Duration = Duration::from_secs(1);
 
 struct Waiting {
     /// None is every canvas that the agent may see.
@@ -23,6 +31,8 @@ struct Waiting {
 pub(crate) struct Waits {
     /// By the number of the crew member.
     now: Mutex<(u64, BTreeMap<i64, Waiting>)>,
+    /// Every wait that may go on, the longest in front, with what tells it to end.
+    open: Mutex<Vec<(Caller, Arc<Notify>)>>,
 }
 
 /// As long as this is there, the agent waits.
@@ -53,6 +63,43 @@ impl Waits {
             crew,
             turn,
         }
+    }
+
+    /// Waits for news, and says whether that had to end before because the same agent has
+    /// enough newer waits. Windows can have any number.
+    pub(crate) async fn have_enough_before(
+        &self,
+        caller: Caller,
+        news: impl Future<Output = impl Sized>,
+    ) -> bool {
+        if caller.is_a_window() {
+            news.await;
+            return false;
+        }
+        let (ends, since) = (Arc::new(Notify::new()), Instant::now());
+        {
+            let mut open = self.open();
+            open.push((caller, Arc::clone(&ends)));
+            if open.iter().filter(|(who, _)| *who == caller).count() > AT_ONCE
+                && let Some(longest) = open.iter().position(|(who, _)| *who == caller)
+            {
+                open.remove(longest).1.notify_one();
+            }
+        }
+        let enough = async {
+            ends.notified().await;
+            sleep_until(since + AT_LEAST).await;
+        };
+        let had_enough = tokio::select! {
+            _ = news => false,
+            () = enough => true,
+        };
+        self.open().retain(|(_, one)| !Arc::ptr_eq(one, &ends));
+        had_enough
+    }
+
+    fn open(&self) -> MutexGuard<'_, Vec<(Caller, Arc<Notify>)>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn at(&self, canvas: i64) -> Vec<i64> {

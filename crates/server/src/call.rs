@@ -704,7 +704,12 @@ pub(crate) async fn answer(
             _ => None,
         };
         // A timeout asks the same question once more, including any pending note.
-        let _ = timeout(limit, app.live.after(*at)).await;
+        let news = timeout(limit, app.live.after(*at));
+        if app.live.waits.have_enough_before(caller, news).await
+            && let Some(link) = link
+        {
+            link.waits_no_longer();
+        }
     }
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
@@ -1333,7 +1338,7 @@ impl Asked<'_> {
             }
             Op::Cycles { team, show } => value(store.cycles_showing(ctx.actor, &team, show)),
             Op::Roadmap => value(store.roadmap(ctx.actor)),
-            Op::Automations { team } => value(store.automations(&team)),
+            Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
@@ -1518,7 +1523,7 @@ impl Asked<'_> {
                         store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
-                value(store.create_many(ctx, issues, under, anyway))
+                value(store.file_list(ctx, issues, under, anyway))
             }
             Op::Edit(edits) => {
                 let events = self.app.keys.edit(store, ctx, &edits)?;

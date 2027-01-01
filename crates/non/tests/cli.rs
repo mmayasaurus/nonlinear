@@ -691,8 +691,10 @@ fn it_is_never_said_who_somebody_is_by_a_file_further_up() {
 fn create_from_a_list_warns_when_the_number_of_ids_is_wrong() {
     let team = Team::on(Arc::new(Server::start()));
     let a = team.agent("agent-a");
-    for ids in [json!(["TST-1"]), json!(["TST-1", "TST-2", "TST-3"])] {
-        let _fake = common::fake::Fake::on(&team.server.home, move |_| Answer::ok(ids.clone()));
+    for ids in [&["TST-1"][..], &["TST-1", "TST-2", "TST-3"]] {
+        let filed = ids.iter().map(|id| json!({ "id": id, "events": [] }));
+        let filed: Value = filed.collect();
+        let _fake = common::fake::Fake::on(&team.server.home, move |_| Answer::ok(filed.clone()));
         let made = a.non_with(&["create", "--from", "-"], Some(b"- First\n- Second"));
         assert_eq!(made.code, Some(0), "{made:?}");
         assert!(made.out.contains("wrong number of issue IDs"), "{made:?}");

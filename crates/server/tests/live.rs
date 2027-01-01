@@ -8,15 +8,17 @@ use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::open::{Following, LONG, Open, got, issue, names, open, until, until_it_answers};
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_core::{Home, Store, SystemClock, for_agent};
 use nonlinear_wire::CopyKind;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const NOTHING: Duration = Duration::from_millis(300);
 
@@ -419,16 +421,22 @@ fn the_connections_that_windows_keep_leave_room_for_agents() {
     }
 }
 
+/// The same question again and again, on a connection that stays open.
+fn on_and_on(s: &Open, key: &str, op: &Value) -> Vec<u8> {
+    let call = s.call_as_json(op);
+    let (key, length) = (format!("Bearer {key}"), call.len().to_string());
+    let headers = [("Authorization", key.as_str()), ("Content-Length", &length)];
+    [s.head("POST /v1/call", &headers).as_bytes(), &call].concat()
+}
+
+fn whoami(s: &Open, key: &str) -> Vec<u8> {
+    on_and_on(s, key, &json!("whoami"))
+}
+
 #[test]
 fn an_agents_spare_connection_stays_even_if_windows_need_room() {
     let s = Open::with(|settings| settings.silence = 10 * LONG);
-    let whoami = s.call_as_json(&json!("whoami"));
-    let ask = |key: &str| {
-        let (key, length) = (format!("Bearer {key}"), whoami.len().to_string());
-        let headers = [("Authorization", key.as_str()), ("Content-Length", &length)];
-        [s.head("POST /v1/call", &headers).as_bytes(), &whoami].concat()
-    };
-    let (window, crew) = (ask(&s.key), ask(&s.crew_key()));
+    let (window, crew) = (whoami(&s, &s.key), whoami(&s, &s.crew_key()));
     let on = |ask: &[u8]| {
         let mut one = BufReader::new(s.connect());
         one.get_mut().write_all(ask).unwrap();
@@ -441,6 +449,105 @@ fn an_agents_spare_connection_stays_even_if_windows_need_room() {
         agent.get_mut().write_all(&crew).unwrap();
         got(agent).0.ok();
     }
+}
+
+#[test]
+fn the_connections_of_a_refused_key_go_before_all_others() {
+    let s = Open::with(|settings| settings.silence = 10 * LONG);
+    let (first, other) = (whoami(&s, &s.crew_key()), whoami(&s, &s.another_key()));
+    let window = whoami(&s, &s.key);
+    let on = |ask: &[u8]| {
+        let mut one = BufReader::new(s.connect());
+        one.get_mut().write_all(ask).unwrap();
+        got(&mut one).0.ok();
+        one
+    };
+    let mut refused: Vec<_> = (0..50).map(|_| on(&first)).collect();
+    let mut others: Vec<_> = (0..20).map(|_| on(&other)).collect();
+    let retire = json!({ "owner": { "trash": [{ "kind": "crew", "id": "1" }] } });
+    s.window(&retire).ok();
+    for one in &mut refused {
+        one.get_mut().write_all(&first).unwrap();
+        assert_eq!(got(one).0.status, 401);
+    }
+    let mut windows: Vec<_> = (0..80).map(|_| on(&window)).collect();
+    for (all, ask) in [(&mut others, &other), (&mut windows, &window)] {
+        for one in all {
+            one.get_mut().write_all(ask).unwrap();
+            got(one).0.ok();
+        }
+    }
+}
+
+/// An agent's programs ask anew as soon as they have an answer, as `non wait` does.
+#[test]
+fn a_hundred_waits_of_one_agent_leave_room_for_a_window() {
+    let s = Open::with(|settings| settings.silence = 10 * LONG);
+    let wait = json!({ "wait": { "canvas": null, "after": newest(&s.store), "hold_ms": 10_000 } });
+    let wait = on_and_on(&s, &s.crew_key(), &wait);
+    let (answers, is_over) = (AtomicUsize::new(0), AtomicBool::new(false));
+    thread::scope(|scope| {
+        for _ in 0..100 {
+            scope.spawn(|| {
+                let mut one = BufReader::new(s.connect());
+                while !is_over.load(Ordering::Relaxed) {
+                    one.get_mut().write_all(&wait).unwrap();
+                    let answer = got(&mut one).0;
+                    let news = answer.ok();
+                    assert!(news["canvas"].is_null() && news["note"].is_null(), "{news}");
+                    answers.fetch_add(1, Ordering::Relaxed);
+                    if answer
+                        .headers
+                        .get("connection")
+                        .is_some_and(|it| it == "close")
+                    {
+                        one = BufReader::new(s.connect());
+                    }
+                }
+            });
+        }
+        thread::sleep(Duration::from_secs(2));
+        let (before, since) = (answers.load(Ordering::Relaxed), Instant::now());
+        // The others have to end also if this one gets no answer.
+        let asked = panic::catch_unwind(AssertUnwindSafe(|| s.window(&json!("whoami")).ok()));
+        let took = since.elapsed();
+        let meanwhile = answers.load(Ordering::Relaxed) - before;
+        is_over.store(true, Ordering::Relaxed);
+        s.issue("It ends the last of them");
+        println!("{took:?}, {before} answers before and {meanwhile} meanwhile");
+        assert!(asked.is_ok() && took < Duration::from_secs(5), "{took:?}");
+        // And none of them goes around without a pause.
+        assert!(before < 400, "{before}");
+    });
+}
+
+#[test]
+fn the_long_looks_of_agents_leave_one_place_for_windows() {
+    let s = open();
+    let (key, is_over) = (s.crew_key(), AtomicBool::new(false));
+    thread::scope(|scope| {
+        // As many as can look at the same time.
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for_agent(|| {
+                    s.store.read(|_| {
+                        while !is_over.load(Ordering::Relaxed) {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Ok(())
+                    })
+                })
+            });
+        }
+        thread::sleep(Duration::from_millis(200));
+        let agent = scope.spawn(|| s.call(&key, &json!("projects")).ok());
+        thread::sleep(Duration::from_millis(200));
+        let window = panic::catch_unwind(AssertUnwindSafe(|| s.window(&json!("projects")).ok()));
+        let agent_waits = !agent.is_finished();
+        is_over.store(true, Ordering::Relaxed);
+        assert!(window.is_ok(), "the window had to wait");
+        assert!(agent_waits, "the agent took the place of the windows");
+    });
 }
 
 #[test]

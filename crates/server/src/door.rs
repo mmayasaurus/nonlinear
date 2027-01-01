@@ -1,6 +1,7 @@
 //! The one way in. Every request goes through `door`: where it was sent, which page
 //! it comes from, whose key it brought, what it asks for, what is written down about it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
@@ -11,7 +12,8 @@ use std::time::{Duration, Instant};
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{
-    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
+    CACHE_CONTROL, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, EXPECT, WWW_AUTHENTICATE,
+    X_CONTENT_TYPE_OPTIONS,
 };
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -19,7 +21,8 @@ use axum::response::Response;
 use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use nonlinear_core::{
-    Actor, CoreError, Spot, StandDownCode, Store, cloud_folder, random_bytes, without_path,
+    Actor, CoreError, Spot, StandDownCode, Store, cloud_folder, for_agent, random_bytes,
+    without_path,
 };
 use nonlinear_wire::{
     CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Newest, Notice,
@@ -27,8 +30,8 @@ use nonlinear_wire::{
 };
 use serde::Serialize;
 use tokio::sync::{Notify, RwLock, Semaphore};
-use tokio::task;
 use tokio::time::timeout;
+use tokio::{task, task_local};
 
 use crate::accounts::Asked;
 use crate::auth::{self, Address, Caller, No, Source, judge};
@@ -51,9 +54,10 @@ use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
 
-/// How many files may be on their way in at once. Each one keeps a thread busy,
-/// and calls need threads too.
-const FILES_AT_ONCE: usize = 16;
+task_local! {
+    /// Whether the request that is being answered is from somebody who isn't a window.
+    static FOR_AGENT: Cell<bool>;
+}
 
 /// How many calls are worked on at once. A connection that ends makes room for
 /// the next one, but what it asked for is still done.
@@ -173,7 +177,7 @@ pub struct App {
     pub(crate) keys: KeyRing,
     pub(crate) safe: Arc<dyn crate::Safe>,
     pub(crate) settings: Settings,
-    pub(crate) files: Semaphore,
+    pub(crate) files: blobs::Places,
     pub(crate) turns: Turns,
     /// A place for each call that is worked on.
     pub(crate) at_once: Arc<Semaphore>,
@@ -308,7 +312,7 @@ impl App {
             safe: crate::safe_for(&store, &settings.log),
             store,
             settings,
-            files: Semaphore::new(FILES_AT_ONCE),
+            files: blobs::Places::default(),
             turns: Turns::default(),
             at_once: Arc::new(Semaphore::new(CALLS_AT_ONCE)),
             at_work: Arc::default(),
@@ -455,11 +459,12 @@ impl App {
         let known = who.as_ref().ok().copied().flatten();
         // Also if it is refused, so that the log says whose it was.
         seen.caller = known;
-        if let (Some(link), Some(caller)) = (link, known) {
-            link.has_good_key();
-            if matches!(caller, Caller::Window | Caller::Quick) {
-                link.is_a_window();
-            }
+        let _ = FOR_AGENT.try_with(|it| it.set(known.is_some_and(|who| !who.is_a_window())));
+        // A request that needs no key says nothing about who is there.
+        if let Some(link) = link
+            && !matches!(who, Ok(None))
+        {
+            link.is_from(known);
         }
         judge(address, from, known).map_err(|no| match (no, who) {
             (No::Key, Err(why)) => why,
@@ -623,11 +628,16 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     let answering = link.as_ref().map(Link::answering);
     let working = link.as_ref().map(Link::working);
     let at_work = Arc::clone(&app.at_work).read_owned().await;
-    let work = task::spawn(async move {
-        let response = respond(&app, request, link.as_ref()).await;
+    let work = async move {
+        let mut response = respond(&app, request, link.as_ref()).await;
+        if link.is_some_and(|link| link.has_waited_enough()) {
+            let close = HeaderValue::from_static("close");
+            response.headers_mut().insert(CONNECTION, close);
+        }
         drop(at_work);
         response
-    });
+    };
+    let work = task::spawn(FOR_AGENT.scope(Cell::new(false), work));
     let response = match work.await {
         Ok(response) => response,
         Err(_) => refused(Refusal::crashed(), None, None),
@@ -794,6 +804,11 @@ fn json(status: StatusCode, body: &impl Serialize) -> Response {
 pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, Refusal> {
+    let for_an_agent = FOR_AGENT.try_with(Cell::get).unwrap_or(false);
+    let work = move || match for_an_agent {
+        true => for_agent(work),
+        false => work(),
+    };
     task::spawn_blocking(work)
         .await
         .map_err(|_| Refusal::crashed())

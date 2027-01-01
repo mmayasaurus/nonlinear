@@ -4,6 +4,7 @@ import type { Changes } from '../wire/Changes.ts'
 import type { ChatNews } from '../wire/ChatNews.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
+import type { Filed } from '../wire/Filed.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { Newest } from '../wire/Newest.ts'
@@ -357,7 +358,7 @@ export class Listed implements Carrier {
       if ('made_by' in op.window) {
         return op.window.made_by.requests.flatMap((request) => {
           const ok = this.#first.get(request)?.ok
-          const ids = Array.isArray(ok) ? ok as string[] : []
+          const ids = Array.isArray(ok) ? (ok as Filed[]).map(({ id }) => id) : []
           return ids.map((id) => ({ id, request, event: this.at, now: this.rows.has(id) ? 'there' : 'in_trash' }))
         })
       }

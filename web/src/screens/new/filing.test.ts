@@ -1149,7 +1149,7 @@ async function pasted() {
       const id = `TST-${String(made.length + 2)}`
       made.push(id)
       server.change(id, { title })
-      return id
+      return { id, events: [] }
     })
   }
   const lines = [listItem('Alpha'), listItem('Beta')]
@@ -1362,7 +1362,7 @@ test('a stale paste conversion never overwrites newer words, and a second window
   server.answers['create_many'] = () => {
     server.change('TST-2', {})
     server.change('TST-3', {})
-    return ['TST-2', 'TST-3']
+    return ['TST-2', 'TST-3'].map((id) => ({ id, events: [] }))
   }
 
   const [here, there] = [await open(server), await open(server)]

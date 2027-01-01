@@ -427,7 +427,7 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
     },
-    /// File a list in one step. Answers the IDs in order. Each entry in `under` is
+    /// File a list in one step. Answers what `Submit` does, for each in order. Each entry in `under` is
     /// null or the zero-based index of an earlier issue in the list.
     CreateMany {
         issues: Vec<NewIssue>,

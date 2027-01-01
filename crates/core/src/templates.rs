@@ -201,6 +201,20 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     Ok("Restored the template.".into())
 }
 
+/// The template of that name, or the one that the owner chose for what agents file.
+pub(crate) fn choose(
+    conn: &Connection,
+    team: i64,
+    name: Option<&str>,
+) -> Result<Option<IssueTemplate>, CoreError> {
+    Ok(list(conn, Some(team), None)?
+        .into_iter()
+        .find(|one| match name {
+            Some(name) => name_key(name) == name_key(&one.name),
+            None => matches!(one.shape.default_for, DefaultFor::Agents | DefaultFor::Both),
+        }))
+}
+
 /// The window already has the owner's choices in its draft. Only an agent needs
 /// the default filled here. A team's own template comes before one for all teams.
 pub(crate) fn fill(
@@ -220,13 +234,7 @@ pub(crate) fn fill(
         return Ok((None, false));
     }
     let team = crate::issues::team_for(tx.conn, tx.ctx.actor, new)?;
-    let chosen = list(tx.conn, Some(team), None)?
-        .into_iter()
-        .find(|one| match name {
-            Some(name) => name_key(name) == name_key(&one.name),
-            None => matches!(one.shape.default_for, DefaultFor::Agents | DefaultFor::Both),
-        });
-    let Some(one) = chosen else {
+    let Some(one) = choose(tx.conn, team, name)? else {
         if name.is_some() {
             return Err(CoreError::NotFound(
                 "Run non templates to find a template for this team.".into(),
@@ -256,7 +264,7 @@ pub(crate) fn scheduled(
     chosen.filter(|_| !incomplete).ok_or_else(missing)
 }
 
-fn apply(
+pub(crate) fn apply(
     tx: &Tx,
     team: i64,
     new: &mut NewIssue,

@@ -1,5 +1,6 @@
 //! What each command asks for, and carrying it out.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -871,7 +872,7 @@ impl Ready {
                 Op::Automations { team: team.clone() },
                 |_, all: Vec<nonlinear_wire::Automation>| {
                     if all.is_empty() {
-                        return "This team has no automations.".into();
+                        return "No automations to show. Only automations on your teams appear here.".into();
                     }
                     all.into_iter()
                         .map(automation_line)
@@ -1569,7 +1570,10 @@ impl Ready {
                 under,
                 anyway: *anyway,
             };
-            return self.change(command, op, |show, ids: Vec<String>| {
+            let mut result = self.change(command, op, |show, filed: Vec<nonlinear_wire::Filed>| {
+                let used: BTreeSet<i64> = filed.iter().filter_map(|one| one.template).collect();
+                let incomplete = filed.iter().any(|one| one.incomplete_template);
+                let ids: Vec<String> = filed.into_iter().map(|one| one.id).collect();
                 let mismatch = ids.len() != shown.len();
                 let mut text = if mismatch {
                     format!("Nonlinear sent the wrong number of issue IDs. Check `{} list` before filing again.", show.non)
@@ -1589,12 +1593,23 @@ impl Ready {
                 if mismatch {
                     return text;
                 }
+                for number in used {
+                    text.push_str(&format!("\nUsed template #{number}."));
+                }
+                if incomplete {
+                    text.push_str("\nSome template choices are no longer available. Review the issues.");
+                }
                 for (id, (depth, title)) in ids.iter().zip(shown) {
                     let indent = "  ".repeat(depth);
                     text.push_str(&format!("\n{indent}{id}\n{}", quoted(&indent, &title)));
                 }
                 text
-            });
+            })?;
+            // Here too the command's JSON answer has only the IDs.
+            if let Some(filed) = result.ok.as_array() {
+                result.ok = filed.iter().map(|one| one["id"].clone()).collect();
+            }
+            return Ok(result);
         }
         let op = Op::Submit {
             template: template.clone(),

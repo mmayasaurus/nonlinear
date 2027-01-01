@@ -17,8 +17,15 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 impl Store {
-    pub fn automations(&self, team: &str) -> Result<Vec<Automation>, CoreError> {
-        self.read(|conn| list(conn, team_id(conn, team)?))
+    /// An agent that is limited to some teams sees those of its own.
+    pub fn automations(&self, actor: Actor, team: &str) -> Result<Vec<Automation>, CoreError> {
+        self.read(|conn| {
+            let allowed = crate::teams::limits_for(conn, actor)?;
+            if !allowed.is_empty() && !allowed.iter().any(|(_, p)| p.eq_ignore_ascii_case(team)) {
+                return Ok(vec![]);
+            }
+            list(conn, team_id(conn, team)?)
+        })
     }
 
     pub fn save_automation(

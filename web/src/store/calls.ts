@@ -214,7 +214,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   ask_answered: AskView
   stuck: null
   create: string
-  create_many: string[]
+  create_many: Filed[]
   edit: number[]
   edit_issue: number[]
   relate: number[]

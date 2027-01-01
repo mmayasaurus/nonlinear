@@ -1,11 +1,12 @@
 //! Issues and their comments. Their labels are in `labels.rs`, and how they are tied to
 //! each other is in `relations.rs`.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use nonlinear_wire::pasted::TITLE_LIMIT;
-use nonlinear_wire::{Hidden, hidden_in, name_key, plain};
+use nonlinear_wire::{Hidden, IssueTemplate, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -28,6 +29,7 @@ use crate::sizes::{
 };
 use crate::store::newest_event;
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
+use crate::templates;
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Filed, NewIssue, Store, Tx, What};
 
 /// An issue that was looked up by its ID.
@@ -201,10 +203,7 @@ impl Store {
             crate::own_fields::file(tx, &issue, &new.fields)?;
             let used = chosen.as_ref().map(|one| one.id).or(applied);
             if let Some(id) = used {
-                tx.conn.execute(
-                    "UPDATE issues SET template_id=?1 WHERE id=?2",
-                    (id, issue.id),
-                )?;
+                from_template(tx, &issue, id)?;
             }
             if let Some(one) = &chosen {
                 crate::templates::set_owner(tx, &issue, one, &new)?;
@@ -262,6 +261,18 @@ impl Store {
         under: Vec<Option<usize>>,
         anyway: bool,
     ) -> Result<Vec<String>, CoreError> {
+        let filed = self.file_list(ctx, issues, under, anyway)?;
+        Ok(filed.into_iter().map(|one| one.id).collect())
+    }
+
+    /// The same, and each of them answers what it does when it is filed alone.
+    pub fn file_list(
+        &self,
+        ctx: &Ctx,
+        issues: Vec<NewIssue>,
+        under: Vec<Option<usize>>,
+        anyway: bool,
+    ) -> Result<Vec<Filed>, CoreError> {
         let prepare = || {
             changed_at_once(issues.len())?;
             if issues.is_empty() {
@@ -307,12 +318,21 @@ impl Store {
         let input = (&issues, &under, anyway);
         self.write_naming(ctx, "create_many", &input, &files, |tx| {
             let (at, places, given) = checked?;
-            let places = if newest_event(tx.conn)? == at {
+            let mut places = if newest_event(tx.conn)? == at {
                 places?
             } else {
                 check(tx.conn, &given)?
             };
-            file_many(tx, &issues, &under, given, places)
+            if !matches!(ctx.actor, Actor::Crew(_)) {
+                return file_many(tx, &issues, &under, given, places, &[]);
+            }
+            let (filled, used) = fill_all(tx, &issues, &mut places)?;
+            let given = given
+                .into_iter()
+                .zip(&filled)
+                .map(|(given, new)| given.filled(new))
+                .collect::<Result<_, _>>()?;
+            file_many(tx, &filled, &under, given, places, &used)
         })
     }
 
@@ -646,6 +666,20 @@ impl<'a> Given<'a> {
         })
     }
 
+    /// With what a template has added since. All else was checked before.
+    fn filled(self, new: &'a NewIssue) -> Result<Self, CoreError> {
+        Ok(Given {
+            kind: clean_type(new.kind.as_deref())?,
+            labels: if self.labels.is_empty() {
+                parse_labels(&new.labels)?
+            } else {
+                self.labels
+            },
+            done_means: DONE_MEANS.read(&new.done_means, |line| line)?,
+            ..self
+        })
+    }
+
     /// With the files that it is to get.
     fn with(self, files: Vec<Brought>) -> Self {
         Given { files, ..self }
@@ -833,30 +867,91 @@ pub(crate) fn from_notes(tx: &Tx, issues: &[NewIssue]) -> Result<Vec<String>, Co
         .iter()
         .map(|new| Given::read(new, Vec::new(), Vec::new()))
         .collect::<Result<_, _>>()?;
-    file_many(tx, issues, &under, given, places)
+    let filed = file_many(tx, issues, &under, given, places, &[])?;
+    Ok(filed.into_iter().map(|one| one.id).collect())
 }
 
+/// A template, and whether some of its choices aren't there any more.
+type Used = (Option<IssueTemplate>, bool);
+
+/// The lines of an agent's list with what the owner's template for agents adds. What a part
+/// takes from its parent comes before that.
+fn fill_all(
+    tx: &Tx,
+    issues: &[NewIssue],
+    places: &mut [Destination],
+) -> Result<(Vec<NewIssue>, Vec<Used>), CoreError> {
+    let mut chosen = HashMap::new();
+    let mut filled = issues.to_vec();
+    let mut used = Vec::new();
+    for (new, place) in filled.iter_mut().zip(places) {
+        let team = place.team;
+        if let Entry::Vacant(new) = chosen.entry(team) {
+            new.insert(templates::choose(tx.conn, team, None)?);
+        }
+        let template = chosen[&team].clone().filter(|_| !new.outside);
+        (new.project, new.priority) = (place.project, place.priority);
+        used.push(match template {
+            Some(one) => templates::apply(tx, team, new, one)?,
+            None => (None, false),
+        });
+        (place.project, place.priority) = (new.project, new.priority);
+    }
+    Ok((filled, used))
+}
+
+/// `used` is empty, or says for each of them which template it was filled from.
 fn file_many(
     tx: &Tx,
     issues: &[NewIssue],
     under: &[Option<usize>],
     given: Vec<Given<'_>>,
     places: Vec<Destination>,
-) -> Result<Vec<String>, CoreError> {
+    used: &[Used],
+) -> Result<Vec<Filed>, CoreError> {
     let mut made: Vec<Found> = Vec::new();
+    let mut filed = Vec::new();
     for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
         if let Some(above) = under[i] {
             place.parent = Some(made[above].id);
         }
-        let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+        let (issue, event) = insert_issue(tx, &issues[i], line, place, true)?;
         crate::own_fields::file(tx, &issue, &issues[i].fields)?;
+        let (template, incomplete_template) = match used.get(i) {
+            Some((Some(one), incomplete)) => {
+                from_template(tx, &issue, one.id)?;
+                templates::set_owner(tx, &issue, one, &issues[i])?;
+                (Some(one.id), *incomplete)
+            }
+            _ => (None, false),
+        };
+        filed.push(Filed {
+            template,
+            incomplete_template,
+            in_triage: crate::claims::status_kind(tx.conn, issue.id)? == "triage",
+            id: issue.name.clone(),
+            events: if tx.ctx.actor == Actor::Owner {
+                vec![event]
+            } else {
+                Vec::new()
+            },
+        });
         made.push(issue);
     }
     // A line can name one filed later in the same list.
     for issue in &made {
         crate::named_in::issue(tx.conn, issue.id)?;
     }
-    Ok(made.into_iter().map(|issue| issue.name).collect())
+    Ok(filed)
+}
+
+/// Notes which template an issue began with.
+fn from_template(tx: &Tx, issue: &Found, template: i64) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE issues SET template_id=?1 WHERE id=?2",
+        (template, issue.id),
+    )?;
+    Ok(())
 }
 
 fn insert_issue(

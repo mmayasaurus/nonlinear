@@ -3297,6 +3297,19 @@ async fn what_the_owner_is_told() {
         assert_eq!(shown, fields);
         assert!(templates.is_empty());
     }
+    let hidden = json!({
+        "id": 0, "name": "Hidden", "team": "OTH", "when": { "changed": "title" }, "only_if": [],
+        "then": [{ "comment": "Only for them" }], "on": true, "minute": 200, "hour": 10
+    });
+    let hidden = serde_json::from_value(hidden).unwrap();
+    s.store
+        .save_automation(&owner_ctx(), None, &hidden, None)
+        .unwrap();
+    let automations = || Op::Automations { team: "OTH".into() };
+    let shown: Vec<nonlinear_wire::Automation> = ask(&s, &window, automations()).await;
+    assert_eq!(shown.len(), 1);
+    let shown: Vec<nonlinear_wire::Automation> = ask(&s, &a, automations()).await;
+    assert_eq!(shown, []);
     let (view, _): (i64, Vec<i64>) = ask(
         &s,
         &window,
@@ -3837,7 +3850,8 @@ async fn a_pasted_list() {
     let answer = s
         .repeat(&window, request, serde_json::to_value(&make).unwrap())
         .await;
-    let ids: Vec<String> = serde_json::from_value(answer.ok()).unwrap();
+    let filed: Vec<nonlinear_wire::Filed> = serde_json::from_value(answer.ok()).unwrap();
+    let ids: Vec<String> = filed.into_iter().map(|one| one.id).collect();
     assert_eq!(ids, ["TST-1", "TST-2"]);
     let made: Vec<MadeIssue> = ask(
         &s,

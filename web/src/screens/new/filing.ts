@@ -693,7 +693,7 @@ export class NewIssues {
   }
 
   #sendMany(sent: Sent, op: { create_many: never }, how: { request: string; isRepeat: boolean }) {
-    const { key, answer } = this.#store.send(op, (ids) => { this.#isManyFiled(sent, ids) }, how)
+    const { key, answer } = this.#store.send(op, (filed) => { this.#isManyFiled(sent, filed) }, how)
     this.#undoing.sent(answer)
     return { key, answer }
   }
@@ -937,7 +937,7 @@ export class NewIssues {
   }
 
   /** The server says yes to a list: now, or long ago to the same number. */
-  #isManyFiled(sent: Sent, ids: readonly string[] | undefined) {
+  #isManyFiled(sent: Sent, filed: readonly Filed[] | undefined) {
     sent.isLookedUp = true
     this.#mayBeFiled.delete(sent.id)
     // It can be added long after, from the list of what isn't saved.
@@ -951,7 +951,7 @@ export class NewIssues {
       (made) => {
         sent.isLookedUp = false
         // Without its answer it was done long ago.
-        if (ids && made.every(isThere)) this.#endsMany(sent, made)
+        if (filed && made.every(isThere)) this.#endsMany(sent, made)
         else {
           this.#isAddedAlready(sent, made)
           throw new Error('Nothing to undo.')

@@ -8,7 +8,7 @@ use common::{
     new_issue,
 };
 use nonlinear_core::{
-    CoreError, Field, NewIssue, TrashKind,
+    Actor, CoreError, Field, NewIssue, TrashKind,
     testing::{Bench, owner_ctx},
 };
 use nonlinear_wire::{Automation, Change, Edit, What};
@@ -45,7 +45,7 @@ fn moving_open_work_triggers_cycle_rules_once_at_each_boundary() {
     )
     .unwrap();
     let id = b.issue("Open");
-    let cycles = || b.store.cycles(nonlinear_core::Actor::Owner, "TST").unwrap();
+    let cycles = || b.store.cycles(Actor::Owner, "TST").unwrap();
     set(&b, &id, Field::Cycle, Value::Null, json!(cycles()[0].id)).unwrap();
     rule(
         &b,
@@ -94,7 +94,7 @@ fn first_wins_and_one_undo_reverses_the_whole_chain() {
     assert_eq!(row(&b, &id).owners, ["owner"]);
     assert!(
         b.store
-            .automations("TST")
+            .automations(Actor::Owner, "TST")
             .unwrap()
             .iter()
             .all(|rule| rule.on)
@@ -382,7 +382,7 @@ fn failed_effects_roll_back_without_losing_an_agents_filing() {
         .create_issue(&agent.ctx(), new_issue("Report"), true)
         .unwrap();
     assert_eq!(row(&b, &id).comments, 0);
-    assert!(!b.store.automations("TST").unwrap()[0].on);
+    assert!(!b.store.automations(Actor::Owner, "TST").unwrap()[0].on);
     let good = rule(
         &b,
         "Welcome",
@@ -395,7 +395,7 @@ fn failed_effects_roll_back_without_losing_an_agents_filing() {
         .unwrap();
     let trial = b
         .store
-        .try_automation(&b.store.automations("TST").unwrap()[1])
+        .try_automation(&b.store.automations(Actor::Owner, "TST").unwrap()[1])
         .unwrap();
     assert_eq!(trial.changed.len(), 2);
     let runs = b.store.automation_runs("TST").unwrap();
@@ -452,7 +452,7 @@ fn outside_reports_stay_in_triage_even_after_another_automation() {
     assert!(b.store.view_issue(&id).unwrap().own_proof_level.is_none());
     assert!(
         b.store
-            .try_automation(&b.store.automations("TST").unwrap()[2])
+            .try_automation(&b.store.automations(Actor::Owner, "TST").unwrap()[2])
             .unwrap()
             .changed
             .is_empty()
@@ -486,7 +486,7 @@ fn a_circle_stops_both_rules_and_each_failure_is_told_once() {
     .unwrap()[0];
     assert!(
         b.store
-            .automations("TST")
+            .automations(Actor::Owner, "TST")
             .unwrap()
             .iter()
             .all(|one| !one.on)
@@ -532,7 +532,9 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
         json!([]),
     );
     // The cached instant could be yesterday evening after a change of time zone.
-    let due = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    let due = b.store.automations(Actor::Owner, "TST").unwrap()[0]
+        .next_at
+        .unwrap();
     common::seed(
         &b,
         "test.clock",
@@ -540,9 +542,12 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
     );
     b.store.tick().unwrap();
     assert!(b.store.automation_runs("TST").unwrap().is_empty());
-    assert_eq!(b.store.automations("TST").unwrap()[0].next_at, Some(due));
+    assert_eq!(
+        b.store.automations(Actor::Owner, "TST").unwrap()[0].next_at,
+        Some(due)
+    );
     b.clock.set(due + 4 * 86_400_000 - 3_600_000);
-    let schedule = &b.store.automations("TST").unwrap()[0];
+    let schedule = &b.store.automations(Actor::Owner, "TST").unwrap()[0];
     let preview = b.store.try_automation(schedule).unwrap();
     b.store.tick().unwrap();
     b.store.tick().unwrap();
@@ -555,7 +560,9 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
     b.store
         .undo_automation(&owner_ctx(), id, &[runs[0].event], None)
         .unwrap();
-    let next = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    let next = b.store.automations(Actor::Owner, "TST").unwrap()[0]
+        .next_at
+        .unwrap();
     assert_eq!(preview.next[1], next);
     assert!(next >= due + 5 * 86_400_000 - 3_600_000);
     b.store.skip_automation(&owner_ctx(), id, next).unwrap();
@@ -563,7 +570,9 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
     b.clock.advance(86_400_000);
     b.store.tick().unwrap();
     assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
-    let at = b.store.automations("TST").unwrap()[0].next_at.unwrap();
+    let at = b.store.automations(Actor::Owner, "TST").unwrap()[0]
+        .next_at
+        .unwrap();
     b.clock.set(at);
     b.store.tick().unwrap();
     let new = &b.store.automation_runs("TST").unwrap()[0];
@@ -746,7 +755,7 @@ fn a_rule_can_set_its_own_field_without_starting_a_circle() {
         json!([{"set":{"field":"priority","to":1}}]),
     );
     set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap();
-    assert!(b.store.automations("TST").unwrap()[0].on);
+    assert!(b.store.automations(Actor::Owner, "TST").unwrap()[0].on);
     assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
 }
 
@@ -758,7 +767,7 @@ fn a_change_goes_back_when_the_next_rule_lies_in_the_trash() {
     let to = |level: i64| json!([{"set":{"field":"priority","to":level}}]);
     let first = rule(&b, "First", when(), to(1));
     let next = rule(&b, "Next", when(), to(2));
-    let from = b.store.automations("TST").unwrap()[0].clone();
+    let from = b.store.automations(Actor::Owner, "TST").unwrap()[0].clone();
     let renamed = Automation {
         name: "Another".into(),
         ..from.clone()
@@ -769,7 +778,7 @@ fn a_change_goes_back_when_the_next_rule_lies_in_the_trash() {
         .unwrap();
     common::bin::trash(&b, nonlinear_core::TrashKind::Automation, next);
     b.store.undo(&owner_ctx(), saved.events[0], None).unwrap();
-    let left = b.store.automations("TST").unwrap();
+    let left = b.store.automations(Actor::Owner, "TST").unwrap();
     assert_eq!((left[0].id, &*left[0].name), (first, "First"));
 }
 
