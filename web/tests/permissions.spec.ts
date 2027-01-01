@@ -10,7 +10,11 @@ async function trial(nonlinear: Nonlinear, several = false) {
   nonlinear.program('claude', readFileSync(new URL('../../crates/server/tests/stand-ins/claude', import.meta.url), 'utf8'))
   if (several) nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
   await nonlinear.startAgain()
-  return nonlinear.call({ owner: { add_project: { team: 'TST', name: 'One', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  return addProject(nonlinear, 'One')
+}
+
+function addProject(nonlinear: Nonlinear, name: string) {
+  return nonlinear.call({ owner: { add_project: { team: 'TST', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
 }
 
 test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlinear, openWindow }) => {
@@ -27,6 +31,17 @@ test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlin
   await expect(picker).toContainText('default')
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs[key + 'project.' + String(project)]).toBe('risky')
+
+  // The exception sorts after eleven ordinary projects.
+  for (let i = 1; i <= 11; i++) await addProject(nonlinear, 'Item ' + String(i))
+  const projects = page.locator('.permission-group').filter({ has: page.getByRole('heading', { name: 'Projects', exact: true }) })
+  const more = projects.getByRole('button', { name: 'Show 1 more' })
+  await expect(more).toBeVisible()
+  await expect(projects.locator('.permission-line').first()).toContainText('One')
+  await more.click()
+  await expect(projects.locator('.permission-line')).toHaveCount(12)
+  await projects.getByRole('button', { name: 'Show fewer' }).click()
+  await expect(projects.locator('.permission-line')).toHaveCount(11)
 })
 
 test('go_ahead_shows_at_every_width_and_ends_when_it_said, go_ahead_shows_where_permissions_are_hidden', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {
@@ -40,11 +55,24 @@ test('go_ahead_shows_at_every_width_and_ends_when_it_said, go_ahead_shows_where_
   const foot = page.locator('.work-foot')
   await foot.getByRole('button', { name: /Ask me before anything/ }).click()
   const dialog = page.getByRole('dialog', { name: 'What your agent can do' })
+  const setting = key + 'chat.' + String(chat)
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect((await nonlinear.call({ window: 'basics' })).prefs[setting]).toBeUndefined()
+
+  // Picking the current default explicitly keeps this chat strict when the default changes.
+  await foot.getByRole('button', { name: /Ask me before anything/ }).click()
+  await dialog.getByRole('radio', { name: /^Ask me before anything/ }).click({ force: true })
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(foot).toContainText('Ask me before anything · This chat')
+  await nonlinear.call({ window: { set_chat_context: { key: key + 'all', from: null, to: 'go' } } })
+  await expect(foot).toContainText('Go ahead is off for this chat but on by default')
+  await nonlinear.call({ window: { set_chat_context: { key: key + 'all', from: 'go', to: 'ask' } } })
+  await foot.getByRole('button', { name: /Ask me before anything/ }).click()
   await dialog.getByRole('radio', { name: /^Go ahead/ }).click({ force: true })
   await dialog.getByRole('radio', { name: 'Custom…' }).press('Space')
   await dialog.getByRole('textbox', { name: 'Amount' }).fill('20')
   await dialog.getByRole('button', { name: 'Turn on' }).click()
-  const setting = key + 'chat.' + String(chat)
   await expect(foot).toContainText(/Go ahead · 20 min left · This chat/)
   const before = (await nonlinear.call({ window: 'basics' })).prefs[setting]
   await nonlinear.call({ window: { set_pref: { key: 'chats.show-permissions', value: false } } })

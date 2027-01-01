@@ -123,8 +123,11 @@ export function useLayers({ project, agent, chat, team, ai }: Level, base: strin
   const place = projects.find((one) => one.id === project)
   if (team !== undefined) layers.push(layer(`team.${String(team)}`, 'this team'))
   if (permissions && team === undefined && (agent !== undefined || project !== undefined || chat !== undefined)) {
-    const choices = teams.filter(({ prefix }) => prefix === place?.team || place?.partner_teams?.includes(prefix)
-      || (member && (!isLimited(member) || member.teams.includes(prefix))))
+    const choices = teams.filter(({ prefix }) => {
+      if (prefix === place?.team || place?.partner_teams?.includes(prefix) === true) return true
+      if (!member) return false
+      return !isLimited(member) || member.teams.includes(prefix)
+    })
       .map((one) => ({ ...layer(`team.${String(one.id)}`, one.name), id: one.id }))
       .filter(({ raw }) => explicit(raw))
       .sort((a, b) => rank(a.raw, now) - rank(b.raw, now) || a.id - b.id)

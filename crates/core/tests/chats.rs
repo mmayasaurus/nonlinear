@@ -1850,6 +1850,12 @@ fn an_agent_never_switches_go_ahead_on() {
     }
     let permissions = || b.store.chat_permission(chat, project).unwrap().mode;
     assert_eq!(permissions(), Permission::Ask);
+    assert!(
+        b.store
+            .set_chat_context(&owner_ctx(), &all, &Value::Null, &json!(-1))
+            .is_err()
+    );
+    assert_eq!(b.store.pref(&all).unwrap(), None);
     let mut saved = json!({});
     for (key, value) in [(&here, "ask"), (&there, "risky"), (&all, "go")] {
         b.store
@@ -1876,6 +1882,26 @@ fn an_agent_never_switches_go_ahead_on() {
         .unwrap();
     assert_eq!(events.len(), 2);
     assert_eq!(permissions(), Permission::Go);
+
+    // Apply again without restoring either cleared exception.
+    let ai = format!("{PREFIX}ai.ChatGPT");
+    b.store
+        .set_chat_context(&owner_ctx(), &ai, &Value::Null, &json!("ask"))
+        .unwrap();
+    let next = json!({(&all): "go", (&ai): "ask"});
+    assert!(
+        b.store
+            .permission_question(APPLY, &next, &json!("go"))
+            .unwrap()
+            .unwrap()
+            .contains("(1)")
+    );
+    let again = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &next, &json!("go"))
+        .unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(b.store.pref(&ai).unwrap(), None);
     b.store.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(permissions(), Permission::Ask);
     assert_eq!(b.store.pref(&there).unwrap(), Some(json!("risky")));

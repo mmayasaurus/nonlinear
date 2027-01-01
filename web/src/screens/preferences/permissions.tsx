@@ -108,7 +108,7 @@ function PermissionLine({ level, name, off, icon, byAI, exceptions }: { level: L
   const inherited = parent && defaultLabel(parent.raw, parent.source)
   const current = raw === null || raw === 'above' ? 'above' : mode(raw)
   return (
-    <div className="context-setting permission-line" data-setting={key} data-key={level.chat}>
+    <div className="context-setting permission-line" data-setting={key} data-key={level.chat ?? level.project ?? level.team ?? level.agent}>
       <span>{icon}<Words>{name}</Words></span>
       {byAI && !!exceptions?.length && <Button look="text" size="small" onPress={byAI}>By AI · {exceptions.join(', ')}</Button>}
       {blocked ? <span>{names.ask} ({blocked})</span> : <>
@@ -168,7 +168,7 @@ export function Permissions() {
   }, [group, off, showByAI])
   const all = base + 'all'
   // Trash retains revoked settings for recovery. Match the server’s live snapshot.
-  const projectIds = new Set<number>()
+  const exceptions = { project: new Set<number>(), team: new Set<number>(), agent: new Set<number>() }
   const saved = Object.fromEntries([...prefs].filter(([key, value]) => {
     if (!key.startsWith(base) || value === 'above' || value === null) return false
     const [kind, number] = key.slice(base.length).split('.')
@@ -176,9 +176,17 @@ export function Permissions() {
     if (kind !== 'chat' && kind !== 'agent' && kind !== 'team' && kind !== 'project') return false
     const id = Number(number)
     if (!live[kind].has(id)) return false
-    if (kind === 'project') projectIds.add(id)
+    if (kind !== 'chat') exceptions[kind].add(id)
     return true
   }))
+  function list(kind: keyof typeof exceptions) {
+    const ids = exceptions[kind]
+    return {
+      first: ids.size + 10,
+      keep: ({ id }: { id: number }) => ids.has(id),
+      chosen: ({ id }: { id: number }) => group === kind + '.' + String(id),
+    }
+  }
   usePermissionDeadlines(Object.values(saved).filter((value) => typeof value === 'number'))
   const loading = problem ?? (!answer || pending.length ? 'Loading chats…' : undefined)
   const count = Object.keys(saved).length - Number(all in saved)
@@ -204,9 +212,11 @@ export function Permissions() {
           <p>Go ahead is also called Bypass permissions or Full Access.</p>
           <p>Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after Go ahead ends. It can also read files outside the folder. It always asks for extra access.</p>
           {showByAI && <ByAI ais={ais} off={off} />}
-          {projects.length > 0 && <Group name="Projects" count={projectIds.size} unit="project">{projects.map((project) => (
-            <ProjectChoices key={project.id} project={project} ais={ais} off={off} mark />
-          ))}</Group>}
+          {projects.length > 0 && <Group name="Projects" count={exceptions.project.size} unit="project">
+            <LongList label="Projects" rows={projects} {...list('project')}>{(shown) => shown.map((project) => (
+              <ProjectChoices key={project.id} project={project} ais={ais} off={off} mark />
+            ))}</LongList>
+          </Group>}
           <Refused what="Couldn’t load chats.">{problem}</Refused>
           <Group name="Chats" count={overrides.length} unit="chat">
             <div className="context-setting permission-line"><Switch label="Show permissions in chats" isSelected={visible} onChange={setVisible} /><span>You’ll always see when Go ahead is on.</span></div>
@@ -219,8 +229,16 @@ export function Permissions() {
           </Group>
           <details ref={options}>
             <summary>More options <span>By team or by agent</span></summary>
-            <Group name="Teams">{teams.map(({ id, name }) => <PermissionLine key={id} name={name} level={{ team: id }} off={off} />)}</Group>
-            {crew.length > 0 && <Group name="Agents">{crew.map(({ id, name }) => <PermissionLine key={id} name={name} level={{ agent: id }} off={off} />)}</Group>}
+            <Group name="Teams">
+              <LongList label="Teams" rows={teams} {...list('team')}>{(shown) => shown.map(({ id, name }) => (
+                <PermissionLine key={id} name={name} level={{ team: id }} off={off} />
+              ))}</LongList>
+            </Group>
+            {crew.length > 0 && <Group name="Agents">
+              <LongList label="Agents" rows={crew} {...list('agent')}>{(shown) => shown.map(({ id, name }) => (
+                <PermissionLine key={id} name={name} level={{ agent: id }} off={off} />
+              ))}</LongList>
+            </Group>}
           </details>
         </div>
       </PreferencesColumn>
@@ -256,7 +274,8 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
   const prefs = usePreferences()
   const defaults = prefs.get(base + 'all') ?? null
   const inherited = parent?.raw ?? null
-  const hereMode = mode(raw === null || raw === 'above' ? inherited : raw)
+  // Show the default below, leaving every choice available to set for this chat.
+  const hereMode = raw === null || raw === 'above' ? null : mode(raw)
   const [opened, setOpened] = useState(() => ({
     here: raw, all: defaults, hereMode,
     allMode: mode(defaults),
@@ -292,8 +311,9 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
   const error = forTime === 'for' ? amountError : far ? tooLate : 'at' in at ? undefined : 'Choose a time in the future.'
   const invalid = selected === 'go' && duration === 'custom' ? error : undefined
   function save() {
-    if (invalid || setting.isSaving) return
-    if (selected !== 'go' && selected === (all ? opened.allMode : opened.hereMode)) {
+    if (setting.isSaving) return
+    if (invalid !== undefined) return
+    if (selected === null || (selected !== 'go' && selected === (all ? opened.allMode : opened.hereMode))) {
       cancel()
       return
     }
