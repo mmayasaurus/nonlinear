@@ -255,7 +255,7 @@ test('lines are as strong as quiet words if the Mac asks for more contrast', asy
   expect(contrast(hex(faint), '#ffffff')).toBeLessThan(3)
 })
 
-for (const font of inLooks(['lexend', 'shantell-sans'])) {
+for (const font of ['lexend', 'shantell-sans']) {
   test(`in the smallest window no words are cut off: ${font}`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
     await openGallery(page, { font })

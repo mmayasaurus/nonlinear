@@ -29,7 +29,7 @@ export const looks: (Look & { name: string })[] = inLooks([
   { name: 'the smallest iPhone, dark, large letters', size: 'least', mode: 'dark', theme: 'black-sheep', text: 'large' },
   { name: 'large letters', size: 'usual', mode: 'light', text: 'large' },
   { name: 'the largest letters', size: 'usual', mode: 'light', text: 'largest' },
-])
+], 4)
 
 /** Opens one page of the phone, and gives back everything that the browser complains about. */
 export async function open(page: Page, show: string, { size = 'usual', mode = 'light', theme = 'fleece', font, text }: Look = {}, more: Record<string, string> = {}, at = ''): Promise<string[]> {

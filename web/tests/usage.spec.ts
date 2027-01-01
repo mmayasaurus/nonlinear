@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, inLooks, pointAt, press as pressHere } from './gallery.ts'
+import { expectNoBarriers, pointAt, press as pressHere } from './gallery.ts'
 import { AWAY, button, called, goOn, openScreen, pressAll, said } from './usage-and-files.ts'
 
 // "Usage and stats", with the made-up numbers of the gallery. It is always 2:46 PM on
@@ -18,7 +18,7 @@ const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
 const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
 
-for (const [theme, mode, size] of inLooks([['fleece', 'light', large], ['black-sheep', 'dark', small]] as const)) {
+for (const [theme, mode, size] of [['fleece', 'light', large], ['black-sheep', 'dark', small]] as const) {
   test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
     test.slow() // axe looks at nine pages
     await page.setViewportSize(size)

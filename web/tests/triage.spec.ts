@@ -103,7 +103,7 @@ for (const [name, size, look] of inLooks([
   ['usual', { width: 1440, height: 900 }, {}],
   ['least', { width: 960, height: 640 }, { font: 'lexend' }],
   ['small', { width: 960, height: 640 }, {}],
-] as const)) {
+] as const, 1)) {
   test(`${name}: nothing is cut off, and everything can be hit`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(size)

@@ -8,29 +8,59 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+# [seconds, test count]. Until a full run includes both clock files, allow
+# texts 4 × 45s for the letter runs, 9 × 15s for other slow cases and 11 × 5s.
+# Timeline has 43 ordinary cases at 3s and two slow ones at 9s.
 times = Path(__file__).with_name("browser-seconds.json")
 playwright = ["npx", "--no", "--", "playwright", "test"]
 # A test that measures, or that a busy computer can upset.
 timed = r"@clock|[0-9] ms|5,000|(^|[ /])(press|real-clock|long-files|chat-places|timeline|map|parts|issue|texts)\.spec"
 
 
+def location(test):
+    _, where, title = test.split(" › ", 2)
+    file, line, _ = where.rsplit(":", 2)
+    return file.removeprefix("tests/"), int(line), title
+
+
 def refresh():
     # The list reporter, with or without GitHub's timestamps and colors.
     log = re.sub(r"\x1b\[[0-9;]*m", "", sys.stdin.read())
-    seconds = Counter()
     if re.match(r"\s*\[\s*\[", log):
-        for took, file, _, _ in json.loads(log):
-            seconds[file] += took
+        rows = json.loads(log)
     else:
-        for file, took, unit in re.findall(
-            r"\[webkit\] › (?:tests/)?(.*?\.spec\.ts):\d+:\d+ › .* \(([\d.]+)(ms|s|m)\)\s*$", log, re.M
-        ):
-            seconds[file] += float(took) * {"ms": .001, "s": 1, "m": 60}[unit]
-    if not seconds:
+        rows = (
+            (float(took) * {"ms": .001, "s": 1, "m": 60}[unit], file, line, title)
+            for file, line, title, took, unit in re.findall(
+                r"\[webkit\] › (.*?\.spec\.ts):(\d+):\d+ › (.*?) \(([\d.]+)(ms|s|m)\)\s*$", log, re.M
+            )
+        )
+    # A loop can put several tests on one line. Keep the last try of each.
+    last = defaultdict(dict)
+    for took, file, line, title in rows:
+        title = re.sub(r" \(retry #\d+\)$", "", title).removesuffix(" @clock")
+        last[file.removeprefix("tests/")][int(line), title] = took
+    if not last:
         sys.exit("No browser times found. Give the log of a full run.")
-    rounded = {file: max(1, round(took)) for file, took in seconds.items()}
-    times.write_text(json.dumps(rounded, sort_keys=True, indent=2) + "\n")
-    print(f"Wrote the times of {len(seconds)} files to {times}.")
+
+    os.environ.pop("NO_EXTRA_LOOKS", None)
+    expected = defaultdict(set)
+    for test in listed():
+        file, line, title = location(test)
+        expected[file].add((line, title))
+    seconds = json.loads(times.read_text())
+    updated = 0
+    for file, attempts in sorted(last.items()):
+        if attempts.keys() != expected[file]:
+            print(f"Keeping the old time of {file}. The log doesn't match its full list.")
+            continue
+        seconds[file] = [max(1, round(sum(attempts.values()))), len(attempts)]
+        updated += 1
+    if not updated:
+        sys.exit("No complete browser test file found. The times are unchanged.")
+    lines = [f"  {json.dumps(file)}: {pair}" for file, pair in sorted(seconds.items())]
+    times.write_text("{\n" + ",\n".join(lines) + "\n}\n")
+    print(f"Updated the times of {updated} files in {times}.")
 
 
 def listed(*args):
@@ -59,21 +89,24 @@ def with_server(file, tests):
 
 def divide(count, tests, clock):
     seconds = json.loads(times.read_text())
-    average = sum(seconds.values()) / len(seconds)
+    average = sum(total for total, _ in seconds.values()) / len(seconds)
     workers = int(os.getenv("WORKERS", "1"))
     files = defaultdict(list)
     omitted = Counter()
     for test in tests:
-        file, line, _ = test.split(" › ")[1].rsplit(":", 2)
+        file, line, _ = location(test)
         group = "clock" if test in clock else "look" if file.endswith("look.spec.ts") else "rest"
-        files[file].append((group, test, int(line)))
+        files[file].append((group, test, line))
 
     jobs = []
     for file, tests in files.items():
         if file == "texts.spec.ts" and os.getenv("NO_TEXTS") == "true":
             omitted["long texts"] += len(tests)
             continue
-        each = seconds.get(file, average) / len(tests)
+        if file not in seconds:
+            print(f"Warning: no time for {file}. Using the average file time.", file=sys.stderr)
+        total, measured = seconds.get(file, (average, len(tests)))
+        each = total / measured
         if os.getenv("NO_GALLERY") == "true":
             keep = with_server(file, tests)
             omitted["pages without the server"] += len(tests) - len(keep)
@@ -83,7 +116,7 @@ def divide(count, tests, clock):
             jobs.append((cost, file, tests))
 
     if os.getenv("NO_EXTRA_LOOKS") == "true":
-        print("Only the first look of each screen. Other looks are left out.")
+        print("Leaving out extra colors and intermediate layouts. Keeping the usual and hardest layouts.")
     for why, n in omitted.items():
         print(f"Left out {n} tests of {why}.")
 

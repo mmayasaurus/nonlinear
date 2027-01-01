@@ -49,10 +49,10 @@ for (const { theme, mode } of twoPalettes) {
   })
 }
 
-for (const [name, size, look] of inLooks([
+for (const [name, size, look] of [
   ['usual', { width: 1440, height: 900 }, {}],
   ['least', { width: 960, height: 640 }, { font: 'lexend' }],
-] as const)) {
+] as const) {
   test(`${name}: nothing is cut off, and everything can be hit`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(size)

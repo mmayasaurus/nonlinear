@@ -1387,7 +1387,7 @@ test('“Leave it” in the Inbox isn’t sent again before the line goes', asyn
   await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
 })
 
-for (const [look, size] of inLooks([[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const)) {
+for (const [look, size] of inLooks([[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const, 2)) {
   test(`what two agents said when they went back and forth can be read, ${JSON.stringify(look)}`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, 'InboxCircle', look)

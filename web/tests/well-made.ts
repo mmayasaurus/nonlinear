@@ -3,17 +3,17 @@ import { expect, type Page, type Route } from '@playwright/test'
 import { kindOf } from '../src/store/calls.ts'
 import { isDraftKey, prefOf } from '../src/store/ops.ts'
 import type { Call } from '../src/wire/Call.ts'
-import { expectNoBarriers, inLooks } from './gallery.ts'
+import { expectNoBarriers } from './gallery.ts'
 
 // What holds for every screen, whatever is on it.
 
 /** The looks in which each screen is tried: a light one at full size, and a dark one with the
     font that needs the most room in the smallest window. All sides of all themes are only tried
     on the gallery. */
-export const looks = inLooks([
+export const looks = [
   { name: 'Fleece, light', theme: 'fleece', colorScheme: 'light', size: 'usual' },
   { name: 'Black Sheep, dark, Lexend, in the smallest window', theme: 'black-sheep', font: 'lexend', colorScheme: 'dark', size: 'least' },
-] as const)
+] as const
 
 /** All three at once: nothing keeps anybody out, no words are cut off, and all that can be pressed
     is big enough. */

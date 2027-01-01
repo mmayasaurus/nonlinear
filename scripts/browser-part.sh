@@ -8,10 +8,10 @@
 #                      calls a test "flaky" that needed one
 #     NO_TEXTS=true    without the tests of long texts, for a change that can't slow any down
 #     NO_GALLERY=true  only the tests with the server
-#     NO_EXTRA_LOOKS=true  the first look of each screen
+#     NO_EXTRA_LOOKS=true  one color, usual and hardest layouts
 #
 #     scripts/browser-part.sh --check     after npm ci, without starting a browser
-#     gh run view RUN --log | scripts/browser-part.sh --refresh    a full Linux run on main
+#     gh run view RUN --log | scripts/browser-part.sh --refresh    after npm ci, for a full Linux run on main
 #     scripts/browser-part.sh --refresh < web/node_modules/.slow-tests.json
 set -euo pipefail
 cd "$(dirname "$0")/../web"

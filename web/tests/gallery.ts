@@ -11,9 +11,10 @@ export const isCI = process.env['CI'] !== undefined
     half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
 export const MOST = isCI ? 3_000 : 1_000
 
-/** A pull request that leaves styles and tests alone tries each screen in its first look. */
-export function inLooks<const T extends readonly unknown[]>(all: T): T[number][] {
-  return all.slice(0, process.env['NO_EXTRA_LOOKS'] === 'true' ? 1 : undefined)
+/** Keep the first look and, for layouts, the one with the least room for words. */
+export function inLooks<const T extends readonly unknown[]>(all: T, hardest?: number): T[number][] {
+  if (process.env['NO_EXTRA_LOOKS'] !== 'true') return all.slice()
+  return all.filter((_, index) => index === 0 || index === hardest)
 }
 
 /** One side of each theme. */
