@@ -691,10 +691,10 @@ pub enum OwnerOp {
         note: i64,
         settled: bool,
     },
-    /// Says where the lines of a note are now, when they were only guessed or are gone.
+    /// Says where a note belongs now, in a file or on its original canvas.
     PlaceNote {
         note: i64,
-        at: crate::CodeSpot,
+        at: crate::NoteAt,
     },
     /// Answers `ScreenSaved`.
     ChangePart(crate::ChangePart),

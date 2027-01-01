@@ -170,7 +170,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "milestone.trash" | "milestone.put_back" => {
             (&[Part::Projects, Part::Trash], Others::OfMilestone)
         }
-        "code.save" | "code.heard" => (&[], Others::None),
+        "code.save" | "canvas.heard" | "code.heard" => (&[], Others::None),
         "issue.outside" => (&[], Others::Tied),
         "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
@@ -348,10 +348,15 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "message.put_back" | "message.trash" => {
             (&[Part::Trash, Part::Rooms, Part::Inbox], Others::None)
         }
-        "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.link" | "canvas.pick"
-        | "canvas.title" => (&[Part::Canvases], Others::None),
+        // A move or a new screen version also changes where a note is found.
+        "canvas.change" => (&[Part::Canvases, Part::Notes], Others::None),
+        "canvas.new" | "canvas.issue" | "canvas.link" | "canvas.pick" | "canvas.title" => {
+            (&[Part::Canvases], Others::None)
+        }
         "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox], Others::None),
-        "note.issue" | "note.place" | "note.settle" | "note.seen" => (&[Part::Notes], Others::None),
+        "note.issue" | "note.pin" | "note.place" | "note.settle" | "note.seen" => {
+            (&[Part::Notes], Others::None)
+        }
         "note.trash" | "note.put_back" => (
             &[Part::Trash, Part::Canvases, Part::Notes, Part::Inbox],
             Others::None,

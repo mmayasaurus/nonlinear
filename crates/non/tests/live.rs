@@ -396,7 +396,7 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
         &canvas,
         "#1",
         "--html",
-        "<button data-name=keep>Keep</button>",
+        "<button data-name=keep>Keep</button><button data-name=back>Back</button>",
     ]);
     assert!(saved.contains("Screens still to create: #2"), "{saved}");
     let why = agent.fails(1, &["canvas", "shot", &canvas, "#1"]);
@@ -428,11 +428,17 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     let html = &agent.ok(&["canvas", &canvas])["things"][0]["screen"]["html"];
     let on = json!({"thing":1,"within":{"x":0.0,"y":0.0,"w":1.0,"h":1.0},"html":html,
         "part":{"name":"keep","id":null,"role":"button","text":"Keep","path":"0","at":{"x":0.0,"y":0.0,"w":120.0,"h":40.0}}});
-    let point = json!({"window":{"point_at":{"canvas":canvas.parse::<i64>().unwrap(),"window":uuid::Uuid::nil(),"on":[on]}}});
+    let mut back = on.clone();
+    back["part"]["name"] = json!("back");
+    back["part"]["text"] = json!("Back");
+    back["part"]["path"] = json!("1");
+    let point = json!({"window":{"point_at":{"canvas":canvas.parse::<i64>().unwrap(),"window":uuid::Uuid::nil(),"on":[on, back]}}});
     by_the_window(server.file().port, &key, &point);
     let read = agent.does(&["canvas", &canvas]);
     assert!(
-        read.contains("The owner selected a 120 × 40 pixel part of #1."),
+        read.contains("The owner selected a 120 × 40 pixel part of #1.")
+            && read.contains("--part 0.")
+            && read.contains("--part 1."),
         "{read}"
     );
     agent.types(command(&read, "non canvas html"));
