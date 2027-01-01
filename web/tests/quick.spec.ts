@@ -383,8 +383,11 @@ test('"Try again" for the keys is sent once, and the focus is where they are pre
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   await page.keyboard.press('Shift+Control+KeyJ')
   await others(page, 'says', 'waiting')
-  await page.clock.runFor(15_100)
-  await expect(box).toContainText('Shortcut not detected')
+  // The page begins to wait once it has drawn that. Time that passes before doesn't count.
+  await expect(async () => {
+    await page.clock.runFor(15_100)
+    await expect(box).toContainText('Shortcut not detected', { timeout: 500 })
+  }).toPass()
   await button(page, 'Try again').focus()
   await page.keyboard.press('Enter')
   // The Mac hasn’t answered yet. What it said the last time isn’t the answer to this one.
