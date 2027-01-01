@@ -59,6 +59,9 @@ test('keeps newest first without duplicates up to 50 and merges pending in visit
   expect(canKeepAddress(normalizeAddress('/search?words=糸'))).toBe(true)
   expect(normalizeAddress('/rooms?room=TST-1&post=c7')).toBe('/rooms?room=TST-1')
   expect(normalizeAddress('/issue/TST-1?view=code&line=31')).toBe('/issue/TST-1?view=code')
+  expect(normalizeAddress('/issue/TST-1?found=done_means&line=31')).toBe('/issue/TST-1')
+  expect(normalizeAddress('/chats?chat=3&said=42&words=wool')).toBe('/chats?chat=3')
+  expect(normalizeAddress('/docs?doc=5&found=5.1.30.88')).toBe('/docs?doc=5')
   expect(normalizeAddress('/preferences/practice?away=1')).toBe('/preferences/practice')
 
   expect(splitAddress('/team/TST/issues?view=list#top')).toEqual({ path: '/team/TST/issues', choices: '?view=list' })

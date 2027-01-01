@@ -1,7 +1,10 @@
 import { use, type ReactElement, type ReactNode } from 'react'
 import { Around } from '../screens/shell/around.ts'
 import { Icon } from '../icons/icon.tsx'
+import { Actions } from './actions/actions.tsx'
 import { AnyWords } from './any-words.tsx'
+import { HeadButtons } from './button.tsx'
+import { PaneClose } from './panes/active.ts'
 import { GuideButton } from './guide-button.tsx'
 import { Leads } from './link.tsx'
 import { Words } from './long-words.tsx'
@@ -20,6 +23,7 @@ interface PageHeadProps<K extends string> {
   /** The name of the screen, such as "Usage and stats". More than words, such as a project's
       name with its menu, is given as it is to be shown. */
   actions?: boolean
+  menu?: ReactNode
   title: string | ReactElement
   /** The page that this one stands behind, by its name and where it is. It stands before the
       title, as the way back: "Crew ›". */
@@ -36,9 +40,13 @@ interface PageHeadProps<K extends string> {
 
 /** The head of a screen: its name, its pages as tabs, and what stands at the right. The tab of
     the page that is open says so, to VoiceOver too. */
-export function PageHead<K extends string>({ title, behind, tabs = [], page, label, children, actions }: PageHeadProps<K>) {
+export function PageHead<K extends string>({ title, behind, tabs = [], page, label, children, actions, menu: lines }: PageHeadProps<K>) {
   const { favorite, pageActions } = use(Around) ?? {}
-  const menu = actions === undefined && pageActions
+  const close = use(PaneClose)
+  const pageName = pageActions?.name ?? (typeof title === 'string' ? title : label)
+  const menu = actions === undefined && pageName && (lines || pageActions) && (
+    <Actions name={pageName} excludeFromTabOrder={false} href={pageActions?.href} page>{lines}</Actions>
+  )
   return (
     <header className="page-head" data-actions={actions || !!menu || undefined}>
       {behind && (
@@ -63,14 +71,16 @@ export function PageHead<K extends string>({ title, behind, tabs = [], page, lab
           ))}
         </nav>
       )}
-      {(children !== undefined || favorite || menu) && (
+      {(children !== undefined || favorite || menu || close) && (
         <div className="page-head-right">
-          <AnyWords inRow>{children}</AnyWords>
+          <HeadButtons value><AnyWords inRow>{children}</AnyWords></HeadButtons>
           {favorite}
           {menu}
+          {close && <GuideButton />}
+          {close}
         </div>
       )}
-      <GuideButton />
+      {!close && <GuideButton />}
     </header>
   )
 }

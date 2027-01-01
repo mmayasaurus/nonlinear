@@ -104,7 +104,16 @@ impl Store {
             let there = stored
                 .as_deref()
                 .and_then(|stored| serde_json::from_str::<Value>(stored).ok());
-            if is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
+            // Removing the downloads can turn meaning off when it is already off.
+            let dismissed = if matches!(key, crate::find::ENABLED_PREF | crate::find::MEANING_PREF)
+                && value == false
+            {
+                tx.conn.execute("DELETE FROM settings WHERE key='finding.after_backup' AND value='off'", [])?
+                    + tx.conn.execute("UPDATE settings SET value='silent' WHERE key='finding.after_backup' AND value='retry'", [])?
+            } else {
+                0
+            };
+            if dismissed == 0 && is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
                 return Ok(());
             }
             if let Some(believed) = believed {
@@ -156,6 +165,17 @@ impl Store {
                          updated_at = excluded.updated_at",
                     params![key, text, tx.now],
                 )?;
+            }
+            if key == crate::find::MEANING_PREF && value == true {
+                let retry: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value IN ('retry','silent'))",
+                    [], |r| r.get(0),
+                )?;
+                if retry {
+                    crate::find::after_backup(self.dir())?;
+                }
+                tx.conn
+                    .execute("DELETE FROM settings WHERE key='finding.after_backup'", [])?;
             }
             // Only which one. A text that somebody is writing is saved again and again,
             // and the history would keep every one of them for good.
@@ -344,9 +364,12 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     };
     // No item in the trash can own these, whatever the stored value looks like.
     if about == "initiative-0"
+        || about == "sidebar"
         || ["welcome", "add-team"].contains(&about)
         || (about == "tab-layout" && without_copy_number(field) == "name")
-        || (about == "owner" && matches!(without_copy_number(field), "name" | "waits_for_me"))
+        || (about == "owner"
+            && (matches!(without_copy_number(field), "name" | "waits_for_me")
+                || field.starts_with("finding.")))
     {
         return Ok(Absent);
     }
@@ -702,6 +725,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.comment 99",
                 "draft.TST-1.become c99",
                 "draft.ask-8.answer 8",
+                "draft.sidebar.new",
                 "draft.owner.name",
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",
@@ -787,6 +811,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.crew.new teams",
                 "draft.crew.new account",
                 "draft.crew.new portrait",
+                "draft.crew.model 4",
                 "draft.crew.account kind",
                 "draft.crew.account name",
             ],

@@ -53,6 +53,7 @@ import { PictureEditor, type Result } from './picture/editor.tsx'
 import { asPicture, pictures } from './picture/kind.ts'
 import { plain, readTouched, type Touched } from './picture/steps.ts'
 import type { LinkRow } from './places.tsx'
+import { usePointing, type Points } from './pointing.ts'
 import { boxOf, nameOf, insideOf, titled } from './said.ts'
 import { SaveAs } from './save-as.tsx'
 import { SendTo, type Destination } from './send-to.tsx'
@@ -137,6 +138,8 @@ export interface CanvasProps {
   /** Where agents changed the same things as somebody here a moment ago. */
   overtaken: { things: readonly Overtaken[]; event: number } | null
   onSeenOvertaken: () => void
+  /** Hears what is selected, for agents that ask. */
+  onPoint?: Points
   /** What waits for the server, while it is away. Drawing goes on. */
   off: string | undefined
   /** Why nothing here can be changed at all, such as in a backup that is only looked into. */
@@ -685,6 +688,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const selected = view.selected === leftOut ? [] : selection.slice(0, 8)
   const [firstSelected] = selected
   const about = chosenPart ? chosenPart.name : !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, inside.get(firstSelected.id))
+  usePointing(readOnly === undefined ? props.onPoint : undefined, chosenPart && chosenScreen
+    ? [{ thing: chosenPart.n, within: ALL, html: chosenScreen.html, part: { ...chosenPart.part, at: areaOfPart(chosenScreen.doc, chosenPart.part.path) ?? chosenPart.part.at } }]
+    // All that is selected there, also what a message isn't about.
+    : selection.map(({ n }) => ({ thing: n, within: ALL })))
   const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: CanvasNote['pin']['canvas']['spot']['on'] = []) => async () => {
     const picture = await pictureFor(mark).catch(() => null) // As with a note: the words count.
     await props.onNote({ pin: { canvas: { canvas: canvas.id, spot: { change: sync.seen(), mark, on } } }, body, for_who: who, picture })

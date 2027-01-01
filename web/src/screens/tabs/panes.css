@@ -22,18 +22,15 @@
       > .screen-frame > .main {
         margin: 0;
       }
-      > .icon-button {
-        position: absolute;
-        top: 10px;
-        right: 6px;
-        z-index: 2;
-      }
     }
 
     &[data-split] .window-pane {
       > .screen-frame > .main {
         border-radius: 6px;
         --guide-edge: 36px;
+      }
+      .page-head {
+        padding-right: 5px;
       }
       &[data-active]::after {
         content: '';
@@ -53,11 +50,20 @@
   }
 
   @container pane (width < 600px) {
-    .window-pane :is(.room-head, .chats-head, .file-top, .folder-head) {
+    .window-pane :is(.room-head, .chats-head, .file-top, .folder-head, .past-head) {
       flex-wrap: wrap;
       gap: 4px;
       padding-block: 6px;
       padding-left: 10px;
+    }
+    .window-pane .file-top {
+      height: auto;
+      min-height: 48px;
+    }
+    .window-pane :is(.file-top, .folder-head) h1 {
+      flex-basis: 96px;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .window-pane .room-tools .issue-search {
       min-width: 0;
@@ -76,7 +82,15 @@
         white-space: normal;
         overflow-wrap: anywhere;
       }
-      nav, .page-head-right {
+      .page-head-right {
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        min-width: 0;
+        max-width: 100%;
+        gap: 4px;
+      }
+      nav {
         flex-wrap: nowrap;
         max-width: 100%;
         overflow: auto hidden;

@@ -100,7 +100,7 @@ test.describe('the list and the board', () => {
     await button(page, /^Save$/).click()
     await expect(page).toHaveURL(/\/view\/\d+/)
     const path = new URL(page.url()).pathname
-    await expect.poll(async () => (await nonlinear.call({ window: 'favorites' })).find(({ href }) => href === path)?.folder).toBe(1)
+    await expect.poll(async () => (await nonlinear.call({ window: 'favorites' })).pins.find(({ href }) => href === path)?.folder).toBe(1)
     await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
     await board(page)
     await expect(button(page, 'Unsaved changes')).toBeVisible()

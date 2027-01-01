@@ -12,7 +12,7 @@ use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::{Kind, changed_by, field_of};
 use crate::emptying::removed_words;
 use crate::error::given_back;
-use crate::history_fields::{comment_is_outside, field_words};
+use crate::history_fields::{comment_is_outside, field_words, people};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
@@ -504,7 +504,23 @@ fn lines(
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        if whole && issue.is_none() {
+        if what == "bell.arrived" || (what == "bell.set" && issue.is_none()) {
+            let target = if what == "bell.arrived" {
+                Some("saved_views")
+            } else {
+                after["target"].as_str()
+            };
+            about = match (target, after["view"].as_i64().or_else(|| after["id"].as_i64())) {
+                (Some("projects"), Some(id)) => one(conn,
+                    "SELECT p.name FROM projects p JOIN teams t ON t.id=p.team_id
+                     WHERE p.id=?1 AND p.trashed_at IS NULL AND t.trashed_at IS NULL", id)?,
+                (Some("saved_views"), Some(id)) => one(conn,
+                    "SELECT v.name FROM saved_views v LEFT JOIN projects p ON p.id=v.project_id
+                     LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
+                     WHERE v.id=?1 AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL", id)?,
+                _ => None,
+            };
+        } else if whole && issue.is_none() {
             about = about_change(conn, &what, &before)?;
         }
         let of_the_trash = trashed_words(conn, event, &what, &before, issue, issue_is_outside)?;
@@ -840,6 +856,47 @@ fn words(
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),
+        "repo.default_branch" => {
+            let branch = text("branch");
+            let outside = branch.is_some();
+            return Ok((branch, outside));
+        }
+        "team.merging" => Some("Changed who may merge and how".into()),
+        "repo.work" => Some("Changed repository settings".into()),
+        "repo.approve" | "repo.merge_approval" => Some(
+            if side["value"] == true {
+                "Approved this commit for merging"
+            } else {
+                "No approval for this commit"
+            }
+            .into(),
+        ),
+        "repo.trust" => Some(
+            if side["value"].is_null() {
+                "Author isn’t on the trusted list"
+            } else {
+                "Author is on the trusted list"
+            }
+            .into(),
+        ),
+        "repo.folder" => Some(
+            if side["value"] == true {
+                "Added a working copy"
+            } else {
+                "Took a working copy off the list"
+            }
+            .into(),
+        ),
+        "claim.started" if !side.is_null() => Some("Started work in a separate folder".into()),
+        "pull.link" => Some(
+            match side["value"][0].as_str() {
+                Some("finishes") => "This pull request finishes the issue",
+                Some("part") => "This pull request does part of the work",
+                Some("related") => "This pull request is related",
+                _ => "No link to the pull request",
+            }
+            .into(),
+        ),
         "owner.tools" => Some(
             match side["same"].as_bool() {
                 Some(true) => "Same tool",
@@ -851,11 +908,33 @@ fn words(
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.not_related" => text("name"),
-        "issue.relate" | "issue.unrelate" => relation(side, false),
+        "issue.relate" | "issue.unrelate" | "issue.wait_pull" | "issue.release_pull" => {
+            relation(side, false)
+        }
         "issue.team" => text("issue"),
+        "owner.sidebar" => side["layout"]["hidden"]
+            .as_array()
+            .map(|items| nonlinear_wire::counted(items.len(), "hidden place")),
         "owner.favorites" => side
             .as_array()
             .map(|items| nonlinear_wire::counted(items.len(), "sidebar pin")),
+        "bell.set" => match side["bell"].as_str() {
+            Some("default") => Some("Use notification defaults".into()),
+            Some("everything") => Some("All activity".into()),
+            Some("needs_me") => Some("Only when I’m needed".into()),
+            Some("nothing") => Some("Mute".into()),
+            _ => match &side["bell"]["view"] {
+                view if view["begins"] == true && view["finished"] == true => {
+                    Some("Issues added to this view and completed issues".into())
+                }
+                view if view["begins"] == true => Some("Issues added to this view".into()),
+                view if view["finished"] == true => Some("Completed issues".into()),
+                _ => None,
+            },
+        },
+        "bell.arrived" => number("count")
+            .and_then(|n| usize::try_from(n).ok())
+            .map(|count| nonlinear_wire::counted(count, "issue")),
         "view.save" => side["saved"]["name"].as_str().map(str::to_owned),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {
@@ -907,7 +986,28 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "code.heard" | "crew.key" => crew()?,
+        | "vote.told" | "code.heard" | "crew.key" => crew()?,
+        // Who was asked and who has voted, never what anybody said.
+        "vote.ask" => people(conn, &side["asked"])?,
+        "vote.say" => side["again"].as_bool().map(|again| {
+            if again {
+                "Changed vote"
+            } else {
+                "Response to the vote"
+            }
+            .to_owned()
+        }),
+        "vote.end" => number("voted")
+            .zip(number("of"))
+            .map(|(n, of)| format!("{n} of {of} responded")),
+        "vote.settle" => side["settled"].as_bool().map(|settled| {
+            if settled {
+                "Estimate unchanged"
+            } else {
+                "Awaiting your decision"
+            }
+            .to_owned()
+        }),
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(

@@ -17,4 +17,4 @@ at_once: number, models: Array<MacModelView>,
 /**
  * What was counted in the last 30 days.
  */
-tokens: Array<OwnTokens>, };
+tokens: Array<OwnTokens>, free?: number, };

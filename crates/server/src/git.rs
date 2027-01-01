@@ -35,6 +35,70 @@ pub(crate) struct Git<'a> {
     pub worktree: &'a Path,
 }
 
+/// The complete set of questions for judging worktrees. No branch name,
+/// file name or other text from the repository becomes an option.
+#[derive(Clone, Copy)]
+pub(crate) enum Inspect<'a> {
+    Version,
+    Origin,
+    Worktrees,
+    GitDir,
+    Stashes,
+    Index,
+    Commit(&'a str),
+    Ancestor {
+        here: &'a str,
+        merged: &'a str,
+    },
+    Ahead {
+        here: &'a str,
+        merged: &'a str,
+    },
+    Status {
+        common: &'a Path,
+        private: &'a Path,
+        head: &'a str,
+    },
+}
+
+impl Inspect<'_> {
+    fn args(&self) -> Option<Vec<&str>> {
+        let commit = |id: &str| object_id(id.as_bytes()).is_some();
+        Some(match self {
+            Inspect::Version => vec!["--version"],
+            Inspect::Origin => vec!["remote", "get-url", "--all", "origin"],
+            Inspect::Worktrees => vec!["worktree", "list", "--porcelain", "-z"],
+            Inspect::GitDir => vec!["rev-parse", "--absolute-git-dir"],
+            Inspect::Stashes => vec![
+                "stash",
+                "list",
+                "-z",
+                "--format=%H %gs",
+                "--no-show-signature",
+                "--no-notes",
+            ],
+            Inspect::Index => vec!["ls-files", "--stage", "-v", "-z"],
+            Inspect::Commit(id) if commit(id) => vec!["cat-file", "commit", id],
+            Inspect::Ancestor { here, merged } if commit(here) && commit(merged) => {
+                vec!["merge-base", "--is-ancestor", here, merged]
+            }
+            Inspect::Ahead { here, merged } if commit(here) && commit(merged) => {
+                vec!["rev-list", "--count", here, "--not", merged, "--"]
+            }
+            Inspect::Status { head, .. } if commit(head) => vec![
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--untracked-files=all",
+                "--ignored=matching",
+                "--ignore-submodules=none",
+                "--no-renames",
+            ],
+            _ => return None,
+        })
+    }
+}
+
 /// A list of names is useful only if complete. For a preview the beginning is enough.
 enum Limit {
     Whole(u64),
@@ -68,12 +132,7 @@ pub(crate) struct Ignored {
     pub folders: HashSet<PathBuf>,
 }
 
-pub(crate) fn object_id(id: &[u8]) -> Option<&str> {
-    if !matches!(id.len(), 40 | 64) || !id.iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    str::from_utf8(id).ok()
-}
+pub(crate) use nonlinear_wire::object_id;
 
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
@@ -225,6 +284,54 @@ impl Git<'_> {
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
             .args(["--no-pager", "--no-replace-objects"]);
         command
+    }
+
+    fn scratch(&self, format: &str, until: Instant) -> Option<tempfile::TempDir> {
+        let scratch = tempfile::tempdir().ok()?;
+        let made = Git {
+            worktree: scratch.path(),
+            ..*self
+        };
+        let format = format!("--object-format={format}");
+        made.read(
+            &["init", "-q", "--bare", "--template=", &format],
+            4096,
+            until,
+        )?;
+        Some(scratch)
+    }
+
+    pub(crate) fn inspect(&self, what: Inspect<'_>, until: Instant) -> Option<Vec<u8>> {
+        let args = what.args()?;
+        let mut command = self.reading();
+        let scratch;
+        if let Inspect::Status {
+            common,
+            private,
+            head,
+        } = what
+        {
+            // Even 'status' can start a program named in a clean filter. As in
+            // unstaged(), give it a repository of our own. It sees the same
+            // commit, index and exclude rules, never the original config.
+            let format = if head.len() == 40 { "sha1" } else { "sha256" };
+            scratch = self.scratch(format, until)?;
+            fs::write(scratch.path().join("HEAD"), format!("{head}\n")).ok()?;
+            command
+                .env("GIT_DIR", scratch.path())
+                .env("GIT_WORK_TREE", self.worktree)
+                .env("GIT_INDEX_FILE", private.join("index"))
+                .env("GIT_OBJECT_DIRECTORY", common.join("objects"))
+                .args(["-c", "core.bare=false", "-c", "core.untrackedCache=false"])
+                .arg("-c")
+                .arg(format!(
+                    "core.excludesFile={}",
+                    common.join("info/exclude").to_str()?
+                ));
+        }
+        command.args(args);
+        self.run(command, None, Limit::Whole(64 * 1024 * 1024), until, None)
+            .ok()
     }
 
     /// Only built-in questions about a commit, with no filters or replacement objects.

@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { use, useState, type ReactNode } from 'react'
 import { MenuItem, SubMenu } from '../../parts/actions/offer.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -15,12 +15,14 @@ export function openLayout(act: OpenTabs['act'], layout: Layout) {
   toast({ text: `Opened “${layout.name}”.` })
 }
 
-export function LayoutLines({ act, save }: { act: OpenTabs['act']; save: (() => void) | undefined }) {
+export function LayoutLines({ act, save, children }: { act: OpenTabs['act']; save: (() => void) | undefined; children: ReactNode }) {
   const store = useStore()
   const around = use(Around)
   const off = useNotNow()
   const saved = layouts(store)
-  return <>
+  if (!children && !save && !saved.length) return null
+  return <SubMenu icon="beside" label="Layout" width={250}>
+    {children}
     {save && <MenuItem icon="beside" off={off} onAction={save}>Save this layout…</MenuItem>}
     {saved.length > 0 && <SubMenu icon="beside" label="Saved layouts" width={280}>
       {saved.map(({ key, layout }) => {
@@ -32,7 +34,7 @@ export function LayoutLines({ act, save }: { act: OpenTabs['act']; save: (() => 
         </SubMenu>
       })}
     </SubMenu>}
-  </>
+  </SubMenu>
 }
 
 export function SaveLayout({ row, close }: { row: OpenTabs['row']; close: () => void }) {

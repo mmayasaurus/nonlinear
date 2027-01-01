@@ -697,6 +697,18 @@
     width: 74px;
   }
 
+  @container screen (width < 440px) {
+    .folder-home-head {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .file-frame-head {
+      flex-wrap: wrap;
+      gap: 4px;
+      padding-block: 6px;
+    }
+  }
+
   /* With little room either the list or what is open shows. The way in the head leads back. */
   @container screen (max-width: 860px) {
     .folder-column {

@@ -1,7 +1,8 @@
 import { isKeyFor } from '../../keys.ts'
 import { LayoutLines, SaveLayout } from './save-layout.tsx'
-import { ChatStrip } from '../../parts/panes/active.ts'
+import { ChatStrip, PaneClose } from '../../parts/panes/active.ts'
 import { createContext, use, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { IconButton } from '../../parts/button.tsx'
 import { MenuItem, SubMenu } from '../../parts/actions/offer.tsx'
 import { placeAt, useCarry } from '../../parts/panes/carry.ts'
@@ -153,8 +154,9 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
                 if (multiple && onHead(event.target)) begin(id, event, 'head')
               }}
               onDoubleClick={(event) => { if (onHead(event.target)) expand(id) }}>
-              <ChatStrip value={group?.id === id ? panes.chatStrip : null}>{children(tab, active)}</ChatStrip>
-              {multiple && <IconButton icon="close" size={26} label={`Put ${nameOf(id)} back in the tab row`} onPress={() => { away(id) }} />}
+              <PaneClose value={multiple && <IconButton data-pane-close icon="close" size={26} label={`Put ${nameOf(id)} back in the tab row`} onPress={() => { away(id) }} />}>
+                <ChatStrip value={group?.id === id ? panes.chatStrip : null}>{children(tab, active)}</ChatStrip>
+              </PaneClose>
             </div>
           )
         }}
@@ -171,12 +173,16 @@ export function PaneLines({ id }: { id: number }) {
   const here = view.rects.has(id)
   const at = row.tabs.findIndex((tab) => tab.id === id)
   return <>
-    <MovePane id={id} />
-    {here && (multiple || fills === id) && <MenuItem icon="fills" onAction={() => { expand(id) }}>{fills === id ? 'Show the other panes' : 'Fill the page'}</MenuItem>}
-    {here && multiple && <MenuItem icon="away" onAction={() => { away(id) }}>Put back in the tab row</MenuItem>}
-    <LayoutLines act={panes.act} save={leaves(row.panes.places).length > 1 ? () => { panes.setSaving(true) } : undefined} />
+    <LayoutLines act={panes.act} save={leaves(row.panes.places).length > 1 ? () => { panes.setSaving(true) } : undefined}>
+      {(!here || multiple || fills === id) && <>
+        <MovePane id={id} />
+        {here && <MenuItem icon="fills" onAction={() => { expand(id) }}>{fills === id ? 'Show the other panes' : 'Fill the page'}</MenuItem>}
+        {here && multiple && <MenuItem icon="window" onAction={() => { away(id) }}>Put back in the tab row</MenuItem>}
+      </>}
+    </LayoutLines>
     {([-1, 1] as const).map((by) => row.tabs[at + by]?.pinned === row.tabs[at]?.pinned &&
-      <MenuItem key={by} onAction={() => { move(id, at + by) }}>{by < 0 ? 'Move tab left' : 'Move tab right'}</MenuItem>)}
+      <MenuItem key={by} icon={<span style={{ rotate: by < 0 ? '180deg' : '0deg' }}><Icon name="chevron" size={15} /></span>}
+        onAction={() => { move(id, at + by) }}>{by < 0 ? 'Move tab left' : 'Move tab right'}</MenuItem>)}
   </>
 }
 

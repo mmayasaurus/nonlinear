@@ -1,4 +1,10 @@
 @layer screens {
+  .model-choices,
+  .settings[data-place='models'] .settings-list {
+    max-height: 48vh;
+    overflow: auto;
+  }
+
   .big-start {
     display: flex;
     flex-direction: column;

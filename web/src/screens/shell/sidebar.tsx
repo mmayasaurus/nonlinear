@@ -1,7 +1,7 @@
 import { usePaneSize } from '../../parts/panes/active.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
-import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { createElement, Fragment, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
@@ -17,6 +17,8 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { useProjectActions, type ActionProps } from '../projects/actions.tsx'
+import { useOwnSidebar } from '../yours/own-sidebar.tsx'
+import type { OwnSidebar } from '../yours/live-favorites.tsx'
 import { Broke } from './broke.tsx'
 import { addressOf, entryOf, type Built } from './screen.ts'
 import type { OnShiftAgent } from './settings-find.ts'
@@ -27,6 +29,7 @@ import type { OnShiftAgent } from './settings-find.ts'
 
 /** How wide it can be, in pixels. At the narrowest every entry of ours still has room for its
     name and a number, in the font that needs the most. */
+export const ICONS = 58
 export const NARROWEST = 212
 export const WIDEST = 380
 const STEP = 16
@@ -66,7 +69,7 @@ function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo, hre
       <MayBeOff
         className="side-fold"
         again
-        aria-label={href ? `${folded ? 'Expand' : 'Collapse'} projects` : undefined}
+        aria-label={href ? `${folded ? 'Expand' : 'Collapse'} ${name === 'Projects' ? 'projects' : name}` : undefined}
         aria-expanded={!folded}
         aria-describedby={number}
         onPress={() => { setFolded(!folded) }}
@@ -107,25 +110,15 @@ export interface SidebarProps {
   onWidth: (width: number | undefined, isDone: boolean) => void
   /** Above the projects: `Favorites`. */
   favorites?: ReactNode
+  own?: OwnSidebar | undefined
   /** Below them: who is on shift. */
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, own, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const allProjects = built.find((line) => line.address === '/projects')
-  const [folded] = projectFold
-  const current = ({ id }: ProjectView) => id === here?.project
-  const listed = folded ? projects.filter(current) : projects
-  const list = useNextLine()
-  const actions = useProjectActions(listed, allProjects && ProjectActions, () => document.querySelector('#side-projects a'))
-  // Where the projects will be, as long as the team has none.
-  const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
-  const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
-  // The menu of the teams isn't there without one, so this is the way to the first.
-  const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
-  const isHere = (line: Built) => here?.line === line
   const news = entries('news')
   const afterIssues = ['/triage', '/roadmap']
   const places = [...news.filter((line) => !afterIssues.includes(line.address)),
@@ -133,8 +126,21 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
     ...news.filter((line) => line.address === '/triage'),
     ...(team === undefined ? [] : entries('team').filter((line) => line.address === '/team/:team/cycles')),
     ...news.filter((line) => line.address === '/roadmap')]
+  const side = useOwnSidebar(own, places, projects, team, projectFold, (line) => <Badge line={line} />)
+  const [folded] = side.foldProjects
+  const current = ({ id }: ProjectView) => id === here?.project
+  const listed = folded ? side.projects.filter(current) : side.projects
+  const list = useNextLine()
+  const actions = useProjectActions(listed, allProjects && ProjectActions, () => document.querySelector('#side-projects a'),
+    (project) => side.menu(side.projectHref(project), 'projects'))
+  // Where the projects will be, as long as the team has none.
+  const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
+  const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
+  // The menu of the teams isn't there without one, so this is the way to the first.
+  const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
+  const isHere = (line: Built) => here?.line === line
   return (
-    <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
+    <nav id="sidebar" className="side-frame" data-icons={width === ICONS || undefined} aria-label="Main" style={{ width }}>
       <div className="side">
         <div className="side-head">
           <Logo />
@@ -151,7 +157,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
             </Link>
           ))}
         </div>
-        <div className="side-scroll">
+        <div className="side-scroll" {...side.drag.events}>
           {firstTeam && (
             <ul className="side-group">
               <li data-actions>
@@ -163,23 +169,26 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
               </li>
             </ul>
           )}
-          {places.length > 0 && (
+          {side.places.length > 0 && (
             <ul className="side-group">
-              {places.map((line) => (
-                <Entry key={line.address} line={line} team={team} isHere={isHere(line)} />
+              {side.places.map((line) => (
+                <Entry key={line.address} line={line} team={team} isHere={isHere(line)} side={side} />
               ))}
             </ul>
           )}
           {favorites}
-          {(allProjects || (ofProject && projects.length > 0) || firstProject) && (
-            <section className="side-group" aria-labelledby="side-projects">
-              <div className="side-label-line">
-                <SideHeading id="side-projects" name="Projects" href={allProjects?.address} current={!!allProjects && isHere(allProjects)} fold={projectFold} count={folded ? projects.length - listed.length : projects.length} />
+          {side.sections.map((key) => key === 'pinned' || key.startsWith('folder ') ? <Fragment key={key}>{side.pinned(key)}</Fragment> :
+            key === 'views' ? <Fragment key={key}>{side.links}</Fragment> :
+          (allProjects || (ofProject && projects.length > 0) || firstProject) && (
+            <section key="projects" className="side-group" aria-labelledby="side-projects">
+              <div className="side-label-line" data-actions={own ? true : undefined} {...side.drag.row('projects')}>
+                <SideHeading id="side-projects" name={side.groupName('projects')} href={own?.sidebar.pins.some((one) => one.href === allProjects?.address) ? undefined : allProjects?.address} current={!!allProjects && isHere(allProjects)} fold={side.foldProjects} count={folded ? side.projects.length - listed.length : side.projects.length} />
                 {makesProject && (!firstProject || folded) && (
                   <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
                     <Icon name="plus" size={15} />
                   </Link>
                 )}
+                {own && side.heading('projects')}
               </div>
               {(!folded || listed.length > 0) && (
                 <LongList label="Projects" rows={listed} first={8} chosen={current}>
@@ -194,7 +203,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
                       </li>
                     )}
                     {ofProject && shown.map((project) => (
-                      <li key={project.id} data-key={project.id} data-project-id={project.id}>
+                      <li key={project.id} data-key={project.id} data-project-id={project.id} {...side.drag.row(side.projectHref(project))}>
                         <Link
                           className="side-entry side-project"
                           href={addressOf(ofProject.address, { project: project.id })}
@@ -211,7 +220,8 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
               )}
               {actions.menu}
             </section>
-          )}
+          ))}
+          {side.dialogs}
           {onShift}
         </div>
         {entries('foot').length > 0 && (
@@ -222,29 +232,31 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
           </ul>
         )}
       </div>
-      <Edge width={width} isUsual={isUsual} onWidth={onWidth} />
+      <Edge icons width={width} isUsual={isUsual} onWidth={onWidth} />
     </nav>
   )
 }
 
-function Entry({ line, team, isHere }: { line: Built; team: string | undefined; isHere: boolean }) {
+function Entry({ line, team, isHere, side }: { line: Built; team: string | undefined; isHere: boolean; side?: ReturnType<typeof useOwnSidebar> }) {
   const address = entryOf(line, team)
   if (address === undefined) return null
   return (
-    <li data-actions>
+    <li data-actions {...side?.drag.row(address)}>
       <Link className="side-entry" href={address} aria-current={isHere ? 'page' : undefined}>
         {line.icon && <Icon name={line.icon} />}
         {/* `faults` refuses an entry with any other name. */}
         <span className="side-name">{typeof line.name === 'string' ? line.name : ''}</span>
-        {line.useCount && (
-          <Broke as="piece" name={`The number beside “${typeof line.name === 'string' ? line.name : address}”`}>
-            <Count useCount={line.useCount} loud={line.loud === true} />
-          </Broke>
-        )}
+        <Badge line={line} />
       </Link>
-      <Actions name={typeof line.name === 'string' ? line.name : address} href={address} />
+      <Actions name={typeof line.name === 'string' ? line.name : address} href={address}>{side?.menu(address, 'places')}</Actions>
     </li>
   )
+}
+
+function Badge({ line }: { line: Built }) {
+  return line.useCount && <Broke as="piece" name={`The number beside “${typeof line.name === 'string' ? line.name : line.address}”`}>
+    <Count useCount={line.useCount} loud={line.loud === true} />
+  </Broke>
 }
 
 /** The number beside an entry. A part of its own, because the number comes from a hook of the
@@ -319,16 +331,16 @@ function TeamSwitch({ built, teams, team, onTeam, rows, snoozed }: TeamSwitchPro
 /** The edge between the sidebar and the screen. It is dragged with the pointer, or moved with
     the arrow keys once Tab has reached it. Enter, or a double press, gives the usual width
     back. */
-export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | 'isUsual' | 'onWidth'>) {
+export function Edge({ width, isUsual, onWidth, icons }: Pick<SidebarProps, 'width' | 'isUsual' | 'onWidth'> & { icons?: boolean }) {
   /** Where the pointer was when it took hold, and how wide the sidebar was then. */
   const held = useRef<{ x: number; width: number }>(undefined)
   const [isHeld, setHeld] = useState(false)
-  const within = (wide: number) => Math.round(Math.min(WIDEST, Math.max(NARROWEST, wide)))
+  const within = (wide: number) => icons && wide < NARROWEST - 32 ? ICONS : Math.round(Math.min(WIDEST, Math.max(NARROWEST, wide)))
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const to =
-      event.key === 'ArrowLeft' ? within(width - STEP)
-      : event.key === 'ArrowRight' ? within(width + STEP)
+      event.key === 'ArrowLeft' ? icons && width === NARROWEST ? ICONS : within(width - STEP)
+      : event.key === 'ArrowRight' ? within(Math.max(NARROWEST, width + STEP))
       : event.key === 'Home' ? NARROWEST
       : event.key === 'End' ? WIDEST
       : event.key === 'Enter' ? undefined
@@ -363,10 +375,10 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
       aria-orientation="vertical"
       aria-label="Sidebar width"
       aria-controls="sidebar"
-      aria-valuemin={NARROWEST}
+      aria-valuemin={icons ? ICONS : NARROWEST}
       aria-valuemax={WIDEST}
       aria-valuenow={width}
-      aria-valuetext={isUsual ? `${String(width)} pixels, the usual width` : `${String(width)} pixels`}
+      aria-valuetext={width === ICONS ? 'Icons only' : isUsual ? `${String(width)} pixels, the usual width` : `${String(width)} pixels`}
       tabIndex={0}
       data-held={isHeld || undefined}
       onKeyDown={onKeyDown}

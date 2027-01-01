@@ -1,5 +1,6 @@
-import { use, type ReactElement, type ReactNode, type Ref } from 'react'
+import { createContext, use, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Button as Pressed, type ButtonProps as PressedProps } from 'react-aria-components/Button'
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
@@ -11,6 +12,9 @@ import { Leads, type Leading } from './link.tsx'
 import { AllOff, useOff, type CanBeOff } from './off.tsx'
 import './press.ts'
 import './button.css'
+
+// A head can leave just the icon when the words no longer fit.
+export const HeadButtons = createContext(false)
 
 type MayBeOffProps = PressedProps &
   CanBeOff & {
@@ -33,6 +37,8 @@ interface ButtonLook {
   label?: string
   /** Goes before the words: an icon by its name, or a mark. */
   icon?: IconName | ReactElement
+  /** In a narrow head show this icon alone. With true, keep the usual icon. */
+  compactIcon?: IconName | true
   /** The keys that do the same, such as `⌘ Enter`. */
   keys?: string
 }
@@ -64,11 +70,15 @@ export function Button({
   look = 'secondary',
   size = 'medium',
   icon,
+  compactIcon,
   keys,
   label,
   ...rest
 }: ButtonProps) {
   const className = `button button-${look} button-${size}`
+  const inHead = use(HeadButtons)
+  const compact = (typeof compactIcon === 'string' || (!!icon && (inHead || compactIcon))) && typeof children === 'string'
+  const name = compact ? label ?? children : label
   const words = (
     <>
       <AnyWords inRow>{children}</AnyWords>
@@ -79,21 +89,26 @@ export function Button({
       )}
     </>
   )
+  const caption = compact ? <span className="button-caption">{words}</span> : words
   const isAllOff = use(AllOff) !== undefined
-  if (rest.href !== undefined) {
-    return (
-      <Leads href={rest.href} label={label} className={className}>
-        <Lead icon={icon} />
-        {words}
-      </Leads>
-    )
-  }
-  return (
-    <MayBeOff {...rest} aria-label={label} className={className}>
-      {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : <Lead icon={icon} />}
-      {words}
+  const mark = typeof compactIcon === 'string' ? <span className="button-compact"><Icon name={compactIcon} size={16} /></span> : <Lead icon={icon} />
+  const button = rest.href !== undefined ? (
+    <Leads href={rest.href} label={name} className={className}>
+      {mark}
+      {caption}
+    </Leads>
+  ) : (
+    <MayBeOff {...rest} aria-label={name} className={className}>
+      {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : mark}
+      {caption}
     </MayBeOff>
   )
+  if (!compact) return button
+  const off = isAllOff || (rest.href === undefined && rest.off !== undefined)
+  return <TooltipTrigger delay={250} closeDelay={0} isDisabled={off}>
+    {button}
+    <Tooltip className="off-why" placement="bottom" offset={7}><AnyWords>{name}</AnyWords></Tooltip>
+  </TooltipTrigger>
 }
 
 interface IconButtonProps extends Base {

@@ -1,0 +1,112 @@
+import { useRef, type DragEvent } from 'react'
+import '../../parts/after-drag.ts'
+import { same } from '../../store/shown.ts'
+import type { DropTarget, FavoriteLine } from './favorites.ts'
+import { FAVORITE, FOLDER } from './favorites-list.tsx'
+import type { OwnSidebar } from './live-favorites.tsx'
+import type { Group } from './sidebar-order.ts'
+
+interface Places {
+  own: OwnSidebar | undefined
+  forGroup: (key: string) => Group | undefined
+  pinByKey: ReadonlyMap<string, FavoriteLine>
+  putIn: (href: string, folder: number | null, to?: DropTarget) => void
+  move: (group: Group, key: string, target: string, side: 'before' | 'after') => void
+  names: ReadonlyMap<string, string>
+}
+
+const type = 'application/x-nonlinear-place'
+const lineAt = (event: DragEvent) => event.target instanceof Element ? event.target.closest<HTMLElement>('[data-side-key]') : null
+
+/** The pins already have a grid with its own pointer and keyboard drag. Only take drops
+    between that grid and the surrounding links, or between the links themselves. */
+export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: Places) {
+  const held = useRef<{ key: string; from: OwnSidebar['sidebar'] }>(undefined)
+  const mark = useRef<HTMLElement>(null)
+  const clear = () => {
+    mark.current?.removeAttribute('data-side-drop')
+    mark.current?.removeAttribute('data-into')
+    mark.current = null
+  }
+  const take = (event: DragEvent) => {
+    clear()
+    const row = lineAt(event)
+    const target = row?.dataset['sideKey']
+    const drag = held.current
+    if (!row || !drag || !target || !own || own.off || target === drag.key) return
+    const from = pinByKey.get(drag.key)
+    const to = pinByKey.get(target)
+    if (from && to) return
+    const key = from?.is === 'favorite' ? from.favorite.href : drag.key
+    const group = forGroup(key)
+    if (!same(drag.from, own.sidebar)) return
+    if (from?.is === 'favorite' && target === 'pinned') {
+      if (from.inside === null) return
+      row.dataset['sideDrop'] = 'on'
+      mark.current = row
+      return () => { own.move({ what: { favorite: from.favorite.id }, into: null, before: null }) }
+    }
+    if (!group) return
+    const box = row.getBoundingClientRect()
+    const y = (event.clientY - box.top) / box.height
+    const side = y < 0.5 ? 'before' : 'after'
+    if (forGroup(target) === group) {
+      row.dataset['sideDrop'] = side
+      mark.current = row
+      return () => { move(group, key, target, side) }
+    }
+    if (group === 'sections' || from || (!to && target !== 'pinned')) return
+    const on = !to || (to.is === 'folder' && y > 0.2 && y < 0.8)
+    const folder = to?.is === 'folder' ? to.folder.id : to?.inside ?? null
+    const into = folder === null ? names.get('pinned') : own.folders.find((one) => one.id === folder)?.name
+    row.dataset['sideDrop'] = on ? 'on' : side
+    if (into) row.dataset['into'] = 'Into “' + into + '”'
+    mark.current = row
+    return () => { putIn(key, null, to ? { key: target, dropPosition: on ? 'on' : side } : undefined) }
+  }
+  return {
+    grid: {
+      start: (key: string) => { if (own) held.current = { key, from: own.sidebar } },
+      source: () => held.current && same(held.current.from, own?.sidebar) ? held.current.key : undefined,
+      end: () => { held.current = undefined },
+      section: (key: string, to: DropTarget | 'end') => {
+        if (to === 'end' || to.dropPosition === 'on') return
+        const target = pinByKey.get(to.key)
+        if (!target) return
+        move('sections', key, target.is === 'folder' ? to.key : 'pinned', to.dropPosition)
+      },
+    },
+    row: (key: string) => own ? { 'data-side-key': key, draggable: !own.off } : {},
+    events: {
+      onDragStartCapture: (event: DragEvent) => {
+        const row = lineAt(event)
+        const key = row?.dataset['sideKey']
+        if (!key || !own || own.off) return
+        held.current = { key, from: own.sidebar }
+        if (pinByKey.has(key)) return
+        event.dataTransfer.setData(type, key)
+        event.dataTransfer.effectAllowed = 'move'
+      },
+      onDragOverCapture: (event: DragEvent) => {
+        if (!take(event)) return
+        event.preventDefault()
+        event.stopPropagation()
+        event.dataTransfer.dropEffect = 'move'
+      },
+      onDragLeaveCapture: clear,
+      onDropCapture: (event: DragEvent) => {
+        const drop = take(event)
+        clear()
+        const drag = held.current
+        if (!drop || !drag) return
+        held.current = undefined
+        event.preventDefault()
+        event.stopPropagation()
+        const pin = pinByKey.get(drag.key)
+        const format = pin ? (pin.is === 'folder' ? FOLDER : FAVORITE) : type
+        if (event.dataTransfer.getData(format) === drag.key) drop()
+      },
+      onDragEndCapture: () => { clear(); held.current = undefined },
+    },
+  }
+}

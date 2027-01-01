@@ -69,6 +69,15 @@ pub async fn send(
 
 async fn at_port(reach: &Reach, to: &SocketAddr, patience: Duration) -> Result<TcpStream, NoReach> {
     let program = reach.only.as_ref().ok_or(NoReach::NotSaid)?;
+    if let Some(pin) = &program.1 {
+        let (at, pin) = (*to, pin.clone());
+        let same =
+            spawn_blocking(move || who::listener(at).is_some_and(|(process, _, _)| process == pin))
+                .await;
+        if !matches!(same, Ok(true)) {
+            return Err(NoReach::SomebodyElse);
+        }
+    }
     let stream = TcpStream::connect(to)
         .await
         .map_err(|_| NoReach::NotThere)?;
@@ -94,7 +103,19 @@ async fn is_at_the_other_end(
             let ours = program.now().ok_or(NoReach::BrokeOff)?;
             let has = spawn_blocking(move || who::has_the_other_end(ends.0, ends.1)).await;
             let has = has.ok().flatten().unwrap_or_default();
-            if has.iter().any(|one| one.pid == ours || one.parent == ours) {
+            if let Some(pin) = &program.1 {
+                if !has.is_empty() && has.iter().all(|one| one.pid == ours) {
+                    let pin = pin.clone();
+                    let same =
+                        spawn_blocking(move || nonlinear_wire::Process::find(pin.pid) == Some(pin))
+                            .await;
+                    return if matches!(same, Ok(true)) {
+                        Ok(())
+                    } else {
+                        Err(NoReach::SomebodyElse)
+                    };
+                }
+            } else if has.iter().any(|one| one.pid == ours || one.parent == ours) {
                 return Ok(());
             }
             if !has.is_empty() {
@@ -162,11 +183,18 @@ async fn over(
 ) -> Result<Response<Incoming>, NoReach> {
     let broke = |_| NoReach::BrokeOff;
     let bytes = body.map(Value::to_string).unwrap_or_default();
+    let preflight = method == Method::OPTIONS;
     let mut request = Request::builder()
         .method(method)
         .uri(path)
         .header(HOST, host)
         .header(ACCEPT, "application/json, text/event-stream");
+    if preflight {
+        request = request
+            .header("Origin", "null")
+            .header("Access-Control-Request-Method", "POST")
+            .header("Access-Control-Request-Headers", "content-type");
+    }
     if body.is_some() {
         request = request.header(CONTENT_TYPE, "application/json");
     }
@@ -185,6 +213,34 @@ async fn over(
     sender.send_request(request).await.map_err(broke)
 }
 
+/// Only during a discovery the owner has confirmed. A preflight has no
+/// message, no key and no model name. Silence doesn't prove anything.
+pub(super) fn web_access(reach: &Reach) -> bool {
+    let Ok(runtime) = runtime() else { return false };
+    let check = Reach {
+        key: None,
+        ..reach.clone()
+    };
+    let allowed = runtime.block_on(async {
+        let ask = send(
+            &check,
+            Method::OPTIONS,
+            super::forms::Form::Chat.path(),
+            None,
+        );
+        let Ok(Ok(answer)) = tokio::time::timeout(Duration::from_secs(3), ask).await else {
+            return false;
+        };
+        answer.status().is_success()
+            && answer
+                .headers()
+                .get("access-control-allow-origin")
+                .is_some_and(|value| value == "*" || value == "null")
+    });
+    runtime.shutdown_background();
+    allowed
+}
+
 /// The whole of a short answer.
 pub async fn whole(answer: Response<Incoming>) -> Vec<u8> {
     let body = Limited::new(answer.into_body(), SHORT).collect().await;
@@ -195,10 +251,20 @@ pub async fn whole(answer: Response<Incoming>) -> Vec<u8> {
 /// Asks for something short and waits for it, but not longer than this. Not from a thread that
 /// already runs something asynchronous.
 pub fn look(reach: &Reach, path: &str, patience: Duration) -> Option<(u16, Vec<u8>)> {
+    request(reach, Method::GET, path, None, patience)
+}
+
+pub(super) fn request(
+    reach: &Reach,
+    method: Method,
+    path: &str,
+    body: Option<&Value>,
+    patience: Duration,
+) -> Option<(u16, Vec<u8>)> {
     let runtime = runtime().ok()?;
     let said = runtime.block_on(async {
         let asked = async {
-            let answer = send(reach, Method::GET, path, None).await.ok()?;
+            let answer = send(reach, method, path, body).await.ok()?;
             let status = answer.status().as_u16();
             Some((status, whole(answer).await))
         };

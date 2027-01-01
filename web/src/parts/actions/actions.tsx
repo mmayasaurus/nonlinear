@@ -36,9 +36,24 @@ export function Destinations({ href, onCopy, pin: own, existing }: { href: strin
   ))}</>
 }
 
+// Page-specific commands lead in a head. A row starts with opening, pinning and copying.
+export function WithDestinations({ href, page, children, pin, onCopy }: {
+  href: string | undefined
+  page: boolean
+  children: ReactNode
+  pin?: FavoriteAction | undefined
+  onCopy?: (() => void) | undefined
+}) {
+  if (href === undefined) return children
+  const links = <Destinations href={href} pin={pin} onCopy={onCopy} />
+  if (!children) return links
+  return page ? <>{children}<MenuRule />{links}</> : <>{links}<MenuRule />{children}</>
+}
+
 interface ActionsProps {
   name: string
-  href?: string
+  href?: string | undefined
+  page?: boolean
   children?: ReactNode
   /** Inside a tab or an option the row itself takes the keys. */
   inside?: boolean
@@ -77,19 +92,20 @@ export function ActionHost({ children }: { children: ReactNode }) {
   </Show>
 }
 
-export function Actions({ name, href, children, inside, excludeFromTabOrder = true, pin, label = `Actions for ${name}`, menuName = label, returnTo }: ActionsProps) {
+/** A list option takes the keys itself. Its dots must not be another focus stop. */
+export function ActionDots({ label, open }: { label: string; open: (at: Element) => void }) {
+  return <span data-action-button aria-hidden="true" title={label} onClick={(event) => { open(event.currentTarget) }}><Icon name="more" size={16} /></span>
+}
+
+export function Actions({ name, href, children, page = false, inside, excludeFromTabOrder = true, pin, label = `Actions for ${name}`, menuName = label, returnTo }: ActionsProps) {
   const show = use(Show)
   const [expanded, setExpanded] = useState(false)
-  const lines = <>
-    {href !== undefined && <Destinations href={href} pin={pin} />}
-    {href !== undefined && children && <MenuRule />}
-    {children}
-  </>
+  const lines = <WithDestinations href={href} page={page} pin={pin}>{children}</WithDestinations>
   const open = (button: Element) => {
     const at = button.closest<HTMLElement>('[data-offer]')
     if (!at) return
     const row = at.closest<HTMLElement>('[data-actions]') ?? at
-    const line = lineOf(row)
+    const line = inside && returnTo ? returnTo() : lineOf(row)
     line?.focus({ preventScroll: true })
     const beside = row.nextElementSibling ?? row.previousElementSibling
     const list = row.closest('[role=listbox]')
@@ -109,7 +125,7 @@ export function Actions({ name, href, children, inside, excludeFromTabOrder = tr
       onPointerDown={(event) => { event.stopPropagation() }}
       onClick={(event) => { event.stopPropagation() }}>
       {inside ? (
-        <span data-action-button aria-hidden="true" title={label} onClick={(event) => { open(event.currentTarget) }}><Icon name="more" size={16} /></span>
+        <ActionDots label={label} open={open} />
       ) : (
         <IconButton data-action-button excludeFromTabOrder={excludeFromTabOrder} label={label} icon="more" size={26} aria-haspopup="menu" aria-expanded={expanded} onPress={({ target }) => { open(target) }} />
       )}

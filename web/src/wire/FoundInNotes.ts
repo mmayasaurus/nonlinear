@@ -2,4 +2,8 @@
 import type { LikeIssue } from "./LikeIssue.ts";
 import type { NoteOrder } from "./NoteOrder.ts";
 
-export type FoundInNotes = { key: string, title: string, sentence: string, like: Array<LikeIssue>, was_order: NoteOrder | null, };
+export type FoundInNotes = { key: string, title: string, sentence: string, 
+/**
+ * The proposed estimate as the team writes it.
+ */
+estimate?: string, like: Array<LikeIssue>, was_order: NoteOrder | null, };

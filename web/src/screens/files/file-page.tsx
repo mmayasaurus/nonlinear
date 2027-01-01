@@ -8,6 +8,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import type { FindPlace } from '../../wire/FindPlace.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import { Around } from '../shell/around.ts'
@@ -20,6 +21,7 @@ import './files.css'
 const Pdf = lazy(() => import('./pdf.tsx'))
 
 export interface FilePageProps {
+  found?: FindPlace
   issue: { id: string; href: string }
   project: { name: string; href: string } | null
   file: FileView
@@ -63,9 +65,9 @@ export function FilePage(props: FilePageProps) {
         </nav>
         <h1 title={name}><Words>{name}</Words></h1>
         {!damaged && <WhileHere className="file-does" returnTo={fileAction}>
-          <Button size="snug" off={off} onPress={onSave}>Save as…</Button>
-          {opensOnMac(name) && <Button size="snug" off={off} onPress={onOpen}>Open</Button>}
-          <Button size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
+          <Button compactIcon="file" size="snug" off={off} onPress={onSave}>Save as…</Button>
+          {opensOnMac(name) && <Button compactIcon="window" size="snug" off={off} onPress={onOpen}>Open</Button>}
+          <Button compactIcon="folder" size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
         </WhileHere>}
         {use(Around)?.favorite}
         {more !== undefined && <Menu label="More" width={260} button={<IconButton data-action-button icon="more" iconSize={18} label="More" />}>{more}</Menu>}
@@ -80,7 +82,7 @@ export function FilePage(props: FilePageProps) {
   )
 }
 
-function Version({ file, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
+function Version({ file, found, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
   const { name, versions } = file
   const [known, setKnown] = useState('')
   const [failure, setFailure] = useState<Why>()
@@ -98,7 +100,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
   const view = () => {
     if (content.state === 'fetching') return <FetchingView got={content.got} size={bytes ?? 0} />
     if (content.state === 'refused') return <InsteadView {...instead} why={content.damaged ? 'mismatch' : 'refused'} said={content.why} />
-    if (isText) return <TextView text={content.text} name={name} />
+    if (isText) return <TextView text={content.text} name={name} found={found} />
     if ((kind === 'film' || kind === 'sound') && (bytes ?? 0) > MOST_TO_PLAY) return <InsteadView {...instead} why="big" />
     if (failure) return <InsteadView {...instead} why={failure} />
     if (content.state === 'here' && kind === 'picture') return <PictureView {...shown} blob={content.blob} isReal={size === 'real'} />
@@ -130,7 +132,7 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
       )}
       {kind === 'pdf' && content.state === 'here' && !failure ? (
         <Suspense fallback={<p role="status">Opening the PDF…</p>}>
-          <Pdf blob={content.blob} name={name} onFailure={setFailure} />
+          <Pdf firstPage={found?.pdf_page} blob={content.blob} name={name} onFailure={setFailure} />
         </Suspense>
       ) : (
         <>

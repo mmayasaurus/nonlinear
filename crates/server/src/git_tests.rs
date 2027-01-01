@@ -380,3 +380,54 @@ fn asking_only_for_ignore_rules_also_checks_for_developer_tools() {
         Err(NoAnswer::Silent)
     );
 }
+
+#[test]
+fn judging_only_asks_read_only_questions() {
+    use Inspect::*;
+    let here = &"a".repeat(40);
+    let merged = &"b".repeat(40);
+    let dir = Path::new("/copy");
+    for what in [
+        Version,
+        Origin,
+        Worktrees,
+        GitDir,
+        Stashes,
+        Index,
+        Commit(here),
+        Ancestor { here, merged },
+        Ahead { here, merged },
+        Status {
+            common: dir,
+            private: dir,
+            head: here,
+        },
+    ] {
+        let args = what.args().unwrap();
+        match what {
+            Version
+            | Origin
+            | Worktrees
+            | GitDir
+            | Stashes
+            | Index
+            | Commit(_)
+            | Ancestor { .. }
+            | Ahead { .. }
+            | Status { .. } => {}
+        }
+        for word in [
+            "--force", "-f", "prune", "gc", "clean", "reset", "branch", "push", "remove",
+        ] {
+            assert!(!args.contains(&word), "{args:?}");
+        }
+    }
+    assert!(
+        Ancestor {
+            here,
+            merged: "--all"
+        }
+        .args()
+        .is_none()
+    );
+}

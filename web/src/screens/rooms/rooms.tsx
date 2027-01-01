@@ -212,7 +212,7 @@ function RoomList(props: RoomsProps) {
 
 function Lines({ label = 'Rooms', some, ...props }: RoomsProps & { label?: string; some: readonly RoomView[] }) {
   return (
-    <LongList label={label} rows={some} first={8} keep={(one) => one.new > 0}
+    <LongList label={label} rows={some} keyOf={({ room }) => roomKey(room)} first={8} keep={(one) => one.new > 0}
       chosen={(one) => props.open !== null && roomKey(one.room) === roomKey(props.open)}>
       {(shown) => <ul>
         {shown.map(({ room, name, new: fresh }) => {
@@ -304,7 +304,7 @@ function RoomHead({ here, mark, controls, page, hidesSettled = false, onHideSett
       ) : <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{here.agents.length > 0 && kindOf(here.room) !== 'pair' && ', and you'}</p>}
       {hasAny && onHideSettled && <Switch label="Hide resolved" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
-        <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
+        <Button compactIcon href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
       )}
       {tools}
       {sidebar && (

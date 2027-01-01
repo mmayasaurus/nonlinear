@@ -461,3 +461,80 @@ fn a_hard_stop_before_the_note_is_whole() {
     end_leftover(&path, Process::find_all, group_has_note).unwrap();
     assert!(!marker.exists());
 }
+
+// Use this test executable as the stand-in. A shell script would need
+// permission to run a second program inside the sandbox.
+#[cfg(target_os = "macos")]
+#[test]
+fn confined_llama_reads_only_the_model_and_cannot_connect() {
+    const TEST: &str = "confined_llama_reads_only_the_model_and_cannot_connect";
+    const TRIAL: &str = "NONLINEAR_LLAMA_TRIAL";
+    const FILE: &str = "NONLINEAR_LLAMA_FILE";
+    if let Some(file) = std::env::var_os(FILE) {
+        assert!(std::env::var_os("LLAMA_ARG_HOST").is_none());
+        let file = Path::new(&file);
+        let at = fs::read_to_string(file).unwrap();
+        // The second part of the same model.
+        let second = file.with_file_name("model-00002-of-00002.gguf");
+        assert_eq!(fs::read_to_string(second).unwrap(), "more");
+        assert_eq!(
+            fs::read(file.with_file_name("private")).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            TcpStream::connect(at.parse::<SocketAddr>().unwrap())
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        return;
+    }
+    let program = std::env::current_exe().unwrap();
+    if std::env::var_os(TRIAL).is_none() {
+        let status = Command::new(program)
+            .arg(TEST)
+            .env(TRIAL, "1")
+            .env("LLAMA_ARG_HOST", "unwanted")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    assert_eq!(std::env::var("LLAMA_ARG_HOST").unwrap(), "unwanted");
+    let dir = TempDir::new().unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let model = dir.path().join("model-00001-of-00002.gguf");
+    fs::write(dir.path().join("model-00002-of-00002.gguf"), "more").unwrap();
+    fs::write(&model, listener.local_addr().unwrap().to_string()).unwrap();
+    fs::write(dir.path().join("private"), "private").unwrap();
+    let link = dir.path().join("llama-server");
+    std::os::unix::fs::symlink(program, &link).unwrap();
+    let line = StartLine {
+        program: link,
+        args: vec!["--model".into(), model.clone().into()],
+        door: Door::Socket(dir.path().join("a.sock")),
+        key_name: "LLAMA_API_KEY",
+        ends_in: GRACE,
+    };
+    let mut start = Tuning::default();
+    start.0.insert("outside".into(), json!(false));
+    let mut command = prepare(&line, nonlinear_wire::EngineKind::LlamaCpp, &start).unwrap();
+    let mut child = command
+        .arg(TEST)
+        .arg("--nocapture")
+        .env(FILE, &model)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"go\n").unwrap();
+    let result = child.wait_with_output().unwrap();
+    // A test says on the one that it passed, and the sandbox says on the other what is wrong.
+    let heard = String::from_utf8_lossy(&[result.stdout, result.stderr].concat()).into_owned();
+    assert!(
+        result.status.success() && heard.contains("1 passed"),
+        "{:?} {heard}",
+        result.status
+    );
+}

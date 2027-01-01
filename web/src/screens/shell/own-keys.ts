@@ -27,11 +27,12 @@ function ownLink(at: EventTarget | null): string | undefined {
   if (!(at instanceof Element)) return undefined
   const link = at.closest('a[href]')
   if (link instanceof HTMLAnchorElement) return internalHref(link)
-  if (at.closest('button, input, textarea, [contenteditable]')) return undefined
+  if (at.closest('button, input, textarea, [contenteditable], [data-action-button]')) return undefined
   const row = at.closest<HTMLElement>('[data-tab-href], [data-issue], [data-project-id]')?.dataset
+  if (row?.['tabHref']) return row['tabHref']
   if (row?.['issue']) return addressOf('/issue/:issue', { issue: row['issue'] })
   if (row?.['projectId']) return addressOf('/project/:project', { project: row['projectId'] })
-  return row?.['tabHref']
+  return undefined
 }
 
 interface Does extends Going {
@@ -41,7 +42,8 @@ interface Does extends Going {
   closeTab: (id: number) => void
 }
 
-const covered = () => document.querySelector('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')
+const covered = () => [...document.querySelectorAll('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')]
+  .some((one) => !one.closest('main[data-background]'))
 
 export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettingUp }: Does) {
   const close = () => {

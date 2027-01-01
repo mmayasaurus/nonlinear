@@ -85,7 +85,7 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
     )
   }
   return (
-    <Screen title="Docs" sub="Pages and files from every project" right={<>{onExport && <Button look="quiet" onPress={() => { onExport(null) }}>Export shared pages…</Button>}{button}</>}>
+    <Screen title="Docs" sub="Pages and files from every project" right={<>{onExport && <Button compactIcon="send" look="quiet" onPress={() => { onExport(null) }}>Export shared pages…</Button>}{button}</>}>
       <Scroller label="Docs" className="docs-home-scroll">
         <div className="docs-home">
           {refused}
@@ -93,7 +93,7 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
           {wikis.length > 0 && (
             <section aria-labelledby="docs-wikis">
               <h2 id="docs-wikis">Project wikis</h2>
-              <LongList label="Project wikis" rows={wikis} first={8} keep={({ all }) => all.some((page) => needsCheck(page.checked))}>
+              <LongList label="Project wikis" rows={wikis} keyOf={({ project }) => project.id} first={8} keep={({ all }) => all.some((page) => needsCheck(page.checked))}>
                 {(shown) => <ul className="docs-wikis">
                   {shown.map(({ project: { id, name, goal, color }, all }) => (
                     <li key={id} data-key={id} data-actions className="docs-wiki">

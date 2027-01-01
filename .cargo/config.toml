@@ -5,3 +5,6 @@ TS_RS_IMPORT_EXTENSION = "ts"
 # JavaScript reads every number in our JSON as one of these. None of ours is too big for
 # that, see the_numbers_fit_into_the_window in crates/core/tests/rows.rs.
 TS_RS_LARGE_INT = "number"
+# Tests read the whole command line of `non` in threads of their own. They get what the
+# program’s first thread has. The usual 2 MiB is too little for the many commands in a debug build.
+RUST_MIN_STACK = "8388608"

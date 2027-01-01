@@ -41,7 +41,7 @@ import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { chatName, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
+import { chatName, FREE, whereItRuns, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
 import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
@@ -62,7 +62,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, found, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const modelOff = off ?? sendOff
   const model = modelOf(chat, models)
@@ -75,7 +75,9 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
   /** Esc ended the naming, and with it this no of the server. */
   const [endedNo, setEndedNo] = useState<string>()
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
-  const { box, ...tools } = useChatTools({ page, does, off, saving, sendOff, projectName }, setOpens)
+  // A saved turn has no record of where its model ran. Only label replies we saw finish here.
+  const free = 'mac' in chat.place && whereItRuns(chat.place, about?.runs).costs === FREE
+  const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff, projectName }, setOpens, free)
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -213,8 +215,6 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
               />
             }
           >
-            <Destinations href={chatHref(chat.id)} />
-            <MenuRule />
             {moves}
             {moves !== undefined && <MenuRule />}
             <MenuItem icon="write" off={off} onAction={() => {
@@ -226,15 +226,17 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             {tools.menu}
             {does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
-            <MenuItem
+            {!('mac' in chat.place) && <MenuItem
               icon="folder"
               off={off ?? (chat.work || model?.can_work ? undefined : noWork(models))}
               onAction={() => { if (chat.work) tools.review(); else { setProject(null); setOpens('work') } }}
             >
               {chat.work ? 'Project access…' : 'Work in a project…'}
-            </MenuItem>
+            </MenuItem>}
             <MenuRule />
             <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
+            <MenuRule />
+            <Destinations href={chatHref(chat.id)} />
           </Menu>
           {putAway}
         </span>
@@ -319,6 +321,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
               ) : (
                 <Where talks={!projectFoot} place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
               ))}
+              {about?.memoryWarning && <div role="status">{about.memoryWarning}</div>}
               {'account' in chat.place && <LeftOf page={page} accounts={accounts} />}
               {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
             </>

@@ -43,6 +43,8 @@
   /* A long title of an issue doesn't push the lines out of sight, and neither does the last
      change or a place opened lately. Other notes have to be read to their end. */
   .command .pop-line[data-key^='undo of'] .pop-note,
+  .command .pop-line[data-key^='result '] .pop-note,
+  .command .pop-line[data-key^='result '] .pop-words,
   .command .pop-line[data-key^='lately '] .pop-words,
   .command .pop-title > span:first-of-type {
     display: -webkit-box;
@@ -53,7 +55,8 @@
     overflow-wrap: anywhere;
   }
 
-  .command .pop-line[data-key^='guide '] {
+  .command .pop-line[data-key^='guide '],
+  .command .pop-line[data-key^='result '] {
     .pop-words {
       flex: 1 1 auto;
       min-width: 140px;

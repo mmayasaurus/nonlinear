@@ -1,0 +1,3 @@
+@layer screens {
+  .search-more .long-scroll { max-height: 12vh; }
+}

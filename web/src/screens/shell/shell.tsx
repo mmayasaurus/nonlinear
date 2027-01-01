@@ -1,12 +1,13 @@
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { ForAgents } from '../canvas/for-agents.tsx'
 import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
 import { useLoadedSnoozed } from '../yours/live-snooze.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
-import { SavedLinks, useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
+import { useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
@@ -46,15 +47,16 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
-import { ActionHost, Actions } from '../../parts/actions/actions.tsx'
+import { ActionHost } from '../../parts/actions/actions.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, InTab, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
-import { NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
+import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
+import { LiveVotes } from '../votes/live.tsx'
 import './shell.css'
 
 // The window around every screen: the bars, the sidebar, the screen that the address names,
@@ -80,7 +82,8 @@ export function Shell(props: ShellProps) {
         <Router preview={quick || (typeof copy === 'object' && 'backup' in copy)}>
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
-              <Window {...props} />
+              <LiveVotes><Window {...props} /></LiveVotes>
+              <ForAgents />
             </UndoingProvider>
           )}
         </Router>
@@ -286,7 +289,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs.row)
+  const { star, own, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs.row)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -398,7 +401,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
   const [dragged, setDragged] = useState<number>()
-  const chosen = dragged ?? (keptWidth >= NARROWEST && keptWidth <= WIDEST ? keptWidth : undefined)
+  const requested = dragged ?? keptWidth
+  const chosen = (requested === ICONS && canToggle) || (requested >= NARROWEST && requested <= WIDEST) ? requested : undefined
   const onWidth = (width: number | undefined, isDone: boolean) => {
     // While Nonlinear doesn't answer it is only so in this window.
     if (isDone && notNow === undefined) {
@@ -491,6 +495,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
+    if (does === 'bell' && !isInGuide()) {
+      const bell = main.current?.querySelector<HTMLButtonElement>('[data-bell]')
+      bell?.dispatchEvent(new Event('nonlinear:follow'))
+      return !!bell
+    }
     if (does === 'guide') {
       actGuide(false)
       return true
@@ -531,7 +540,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   const tools = (
-    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen ?? usual }}>
+    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen === ICONS ? NARROWEST : chosen ?? usual }}>
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
       {canToggle && (
@@ -586,8 +595,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
-    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
-  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
+    favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle, open: (id) => { openGuide(id, { takes: true, returnTo: captureFocus(false) }) } },
+  }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle, openGuide])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
   const aroundOver = useMemo<AroundAScreen>(() => ({ favoriteFor, entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [favoriteFor, address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
@@ -628,6 +637,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <div className="window-body" data-sidebar-hidden={((canToggle && hidden) || isAlone) || undefined}>
             {!isSettingUp && tools}
             {!isSettingUp && <WindowTabs tabs={tabs} beside={((canToggle && hidden) || isAlone) ? 0 : chosen ?? usual} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
+            {canToggle && hidden && <span className="side-reveal" aria-hidden="true" />}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
@@ -648,7 +658,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   team={team}
                   onTeam={onTeam}
                   projects={teamProjects}
-                  favorites={<>{favorites}<SavedLinks views={views} here={shownPath} /></>}
+                  own={own}
                   projectFold={projectFold}
                   ProjectActions={LiveProjectActions}
                   rows={rows}
@@ -782,8 +792,8 @@ function TabScreen({ active, tab, around, frame: frameRef, mounted, name, panel,
   }, [active, entry, frameRef, mounted])
   return (
     <Around value={{
-      ...(active ? around : behind), choices: screen.choices,
-      pageActions: name && <Actions name={name} href={href} excludeFromTabOrder={false} />,
+      ...(active ? around : behind), choices: screen.choices, pane: tab.id,
+      pageActions: name ? { name, href } : undefined,
     }}>
       <ScreenFrame id={active ? 'content' : `pane-${String(tab.id)}`} role={active ? undefined : 'region'} data-background={!active || undefined}
         frame={local} path={screen.path} panel={panel} className={alone ? 'main main-alone' : 'main'} tabIndex={-1}

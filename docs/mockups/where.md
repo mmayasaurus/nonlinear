@@ -110,7 +110,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `MapCircle` | Dependency cycle with red boxes and drag-link | built | `/team/:team/issues`, `/project/:project/issues` (map.tsx, box.tsx) | |
 | `MapStates` | Planned days, box/line menus, back from Draw all | built | `/team/:team/issues`, `/project/:project/issues` (map.tsx, note.tsx) | |
 | `ViewsEmpty` | Empty states for table, calendar, timeline, map | built | table/no-issues-yet.tsx, calendar.tsx, timeline.tsx, map.tsx | |
-| `SavedView` | Saved view with unsaved banner and sidebar favorites | begun | issues/screen.tsx, saved-views.tsx, live-favorites.tsx | Unsaved changes appear on a button. The full banner and Discard are missing. |
+| `SavedView` | Saved view with unsaved banner and sidebar favorites | begun | issues/screen.tsx, saved-views.tsx, live-favorites.tsx | Saved view bell built in issues/screen.tsx and yours/bell.tsx. Unsaved changes appear on a button. The full banner and Discard are missing. |
 | `ViewNew` | Save, edit or save a view as new | begun | issues/screen.tsx, saved-views.tsx | The dialog has a name and icon, but no color or folder picker. |
 | `FavoriteFolder` | Dragging a favorite item into another folder | built | shell.tsx, live-favorites.tsx, favorites-list.tsx | |
 | `Tabs`, `TabsSmall` | Multi-tab top bar with pinned tabs and menu | not built | shell.tsx | Back and Forward are live. Window tabs and pinning are missing. |
@@ -120,8 +120,8 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `TabsLayout`, `TabsLayoutDark`, `TabsLayoutSmall` | A conversation beside a wiki page and an issue | not built | shell.tsx | The conversation has the keys. In the smallest window the issue goes back into the row. |
 | `TabsDrop` | Dragging NON-14 below the wiki page | not built | shell.tsx | The lower half of the page lights up and names the destination. |
 | `LayoutSave` | Saving the arrangement as Morning | not built | shell.tsx | An earlier layout is pinned in Every morning. |
-| `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | not built | shell.tsx | Places in a new order, two named sections, Projects and the fixed foot. |
-| `SidebarMenu` | Menus for a place and a section | not built | shell.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. |
+| `SidebarOwn`, `SidebarOwnDark`, `SidebarOwnSmall` | Moving Docs into Every morning | begun | own-sidebar.tsx | Places in a new order, two named sections, Projects and the fixed foot. Still to try in WebKit. |
+| `SidebarMenu` | Menus for a place and a section | begun | own-sidebar.tsx | Move or hide Chats, rename or remove Wool shop, find hidden places or reset the sidebar. Still to try in WebKit. |
 | `RightClickTab` | Right-click on the Claims and status tab | not built | shell.tsx | Pin to sidebar and Keep at the left are separate actions. |
 | `RightClickMessage` | Marked words in a room message | not built | | Copy, quote, make an issue or ask an agent about the selection. |
 | `Snooze`, `SnoozeDark`, `SnoozeSmall` | Snooze picker and held-claim confirmation on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
@@ -676,10 +676,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `UpdateWrite`, `UpdateWriteDark`, `UpdateWriteSmall` | Project update composer beside counted facts, earlier updates | built | `/project/:project?way=updates` (plan.tsx, updates.tsx) | Nobody is asked for an update every week, and hours of work aren’t counted. |
 | `GraphNoDay` | Burn-up chart when too young or growing | built | `/project/:project` (course.tsx, pace.ts) | |
 | `ProjectWaits` | Project overview warning of overlapping prerequisite project | built | `/project/:project` (waits.tsx) | |
-| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Cycles, Custom fields and Automations are live. Estimates and folded `More options` are missing (gallery `More options` still lists old Triage rules/Recurring) |
-| `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
-| `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
-| `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
+| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Estimates, Cycles, Custom fields and Automations are live. The folded `More options` are missing (gallery `More options` still lists old Triage rules/Recurring) |
+| `Estimates` | Issue estimate picker, list totals, too-big, legacy value | built | `/issue/:issue`, issue lists (size.tsx, size-popup.tsx, votes/live.tsx) | |
+| `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | built | `/issue/:issue` (running.tsx, votes/live.tsx) | |
+| `VoteOver` | Starting a vote, unanimous and split vote results | built | `/issue/:issue`, issue lists (ask.tsx, over.tsx, votes/live.tsx) | "Show votes: Immediately" is left out. Nobody sees a size before the end. |
 | `OpinionsAsk`, `OpinionsIdea` | Ask for opinions on an issue or an idea from ⌘K | not built | Issue, Docs, Chats, Rooms, Canvas, command menu | Shared picker and reading choices. A new idea goes to Triage on sending. |
 | `OpinionsWait` | 2 of 3 are back | not built | Issue | The answers stay private until the round ends. |
 | `OpinionsBack`, `OpinionsBackDark`, `OpinionsBackSmall` | Read the summary and individual opinions | not built | Issue | The faces point to the answers. The dissenting opinion comes first. |
@@ -854,7 +854,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PhoneUsedUpMore` | Sheet explaining free-allowance pause on phone | page ready | band.tsx, phone.tsx | Gallery only; not connected |
 | `PhonePaste` | Phone pairing by pasting code instead of scanning | page ready | pair.tsx, phone.tsx | Gallery only; not connected |
 | `PhonePasteOld` | Phone pairing error for expired pasted code | page ready | pair.tsx, phone.tsx | Gallery only; not connected |
-| `IssueBell` | Per-issue notification bell popover on Mac | not built | | |
+| `IssueBell` | Per-issue notification bell popover on Mac | built | issue/issue-page.tsx, yours/bell.tsx | |
 | `PhonesQuiet` | Older Mac Phones night-hours dropdown | replaced | | Replaced by `PhonesNow` |
 | `PhonesUsedUp` | Mac Phones view when free allowance ran out | not built | | |
 | `PhonesNow`, `PhonesNowSmall`, `PhonesNowDark` | Updated Mac Preferences Phones with permission levels | not built | | |
@@ -864,7 +864,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PhonesNoKey` | Recovery states for copied Mac or missing Keychain key | not built | | |
 | `PhonesFilesWrong`, `PhonesFilesWrongDark` | Integrity mismatch alert stopping phone sync | not built | | |
 | `MailWaits` | Mac Inbox cards for mismatched or 30-day phone mail | not built | | |
-| `ProjectBell` | Per-project three-level notification bell menu | not built | | |
+| `ProjectBell` | Per-project three-level notification bell menu | built | project/top.tsx, yours/bell.tsx | |
 | `PhoneListNow`, `PhoneListSmall` | Updated phone Issues list with Stuck and queued note | page ready | issues.tsx, phone.tsx | Gallery only; not connected |
 | `PhoneSettingsNow` | Updated phone settings with answer wait, Guide, More | page ready | settings.tsx, phone.tsx | Gallery only; `Answer waits` and `More options` sit inside `What stays on this phone` sheet instead of top-level rows; no `Guide` row |
 | `PhonePairTrouble` | Camera refused, unknown box, Mac put back states | begun | pair.tsx, phone.tsx | Gallery only; camera-refused and unknown-box built, Mac-put-back state missing |

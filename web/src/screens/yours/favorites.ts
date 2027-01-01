@@ -10,7 +10,7 @@ export type FavoriteLine =
 type What = FavoriteMove['what']
 
 export const keyOf = (what: What): string => ('folder' in what ? `folder ${String(what.folder)}` : `favorite ${String(what.favorite)}`)
-function whatOf(key: string): What {
+export function whatOf(key: string): What {
   const [kind, id] = key.split(' ')
   return kind === 'folder' ? { folder: Number(id) } : { favorite: Number(id) }
 }
@@ -113,7 +113,7 @@ function inFront(all: readonly string[], key: string, before: What | null): stri
 const nextOf = (key: string | undefined) => (key === undefined ? null : whatOf(key))
 
 /** The keys of all that stand in one place. */
-function siblings(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], into: number | null): string[] {
+export function siblings(favorites: readonly Favorite[], folders: readonly FavoriteFolder[], into: number | null): string[] {
   if (into === null) return top(favorites, folders).map(({ what }) => keyOf(what))
   return inOrder(favorites.filter(({ folder }) => folder === into)).map(({ id }) => keyOf({ favorite: id }))
 }

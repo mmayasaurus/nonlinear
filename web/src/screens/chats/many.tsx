@@ -29,7 +29,7 @@ import { Tabs, saysOf, type TabHere } from './tabs.tsx'
 import { backSays, canFill, fillOrBack, onChat, thingsFor, type Around } from './things.ts'
 import { hasKeyboard, useLeadsTo } from './leads-to.ts'
 import { holdTyping } from './typing-on.ts'
-import { chatName, placeIcon } from './words.ts'
+import { chatName, modelOf, placeIcon } from './words.ts'
 
 /** What the page gives a chat that stands on it. Hand it on to `Chat` as it is. */
 export type Standing = Required<Pick<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>> & { isActiveSurface: boolean }
@@ -172,7 +172,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
   const tabHere = (chat: number): TabHere[] => {
     const row = rows.get(chat)
     if (!row) return []
-    const runs = more[models.find(({ name }) => name === row.model)?.id ?? -1]?.runs
+    const runs = more[modelOf(row, models)?.id ?? -1]?.runs
     return [{ chat: row, runs, says: saysOf(row.state, row.work?.asking || row.has_open_ask, news.has(chat)), isShown: view.rects.has(chat), hasWindow: view.page.windows.includes(chat) }]
   }
   const next = () => {

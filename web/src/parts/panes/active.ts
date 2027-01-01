@@ -1,4 +1,4 @@
-import { createContext, use } from 'react'
+import { createContext, use, type ReactNode } from 'react'
 import type { Room } from './layout.ts'
 
 /** Only the screen with the frame may register shortcuts and commands for the window.
@@ -8,6 +8,9 @@ export const usePaneActive = () => use(PaneActive)
 
 /** The window makes room in its tab strip for the saved Chats layout. */
 export const ChatStrip = createContext<HTMLElement | null | undefined>(undefined)
+
+/** The close button shares the head with the guide, including when the head wraps. */
+export const PaneClose = createContext<ReactNode>(null)
 
 export const PaneSize = createContext<Room | undefined>(undefined)
 export const usePaneSize = () => use(PaneSize)

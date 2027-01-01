@@ -2,7 +2,7 @@ import { LongList } from '../../parts/long-list.tsx'
 import { ViewLines } from '../../parts/actions/lines.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
-import { use, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { use, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -29,24 +29,31 @@ export const viewIcon = (icon: string) => icons.find((one) => one === icon) ?? '
 export const viewAddress = (view: number) => addressOf('/view/:view', { view })
 export const useSavedViews = () => useAnswer({ window: 'saved_views' }, { parts: ['views', 'projects', 'teams'] })
 
-export function SavedLinks({ views, here }: { views: SavedView[] | undefined; here: string }) {
-  if (!views?.length) return null
+export function SavedLinks({ views, here, heading, folded, row, menu }: {
+  views: SavedView[]
+  here: string
+  heading: ReactNode
+  folded: boolean
+  row: (key: string) => { draggable?: boolean }
+  menu: (key: string) => ReactNode
+}) {
+  if (!views.length) return null
   return (
-    <section className="side-group" aria-label="Saved views">
-      <div className="side-label-line"><span className="side-label">Saved views</span></div>
-      <LongList label="Saved views" rows={views} first={8} chosen={({ id }) => here === viewAddress(id)}>
+    <section className="side-group" aria-labelledby="side-views">
+      {heading}
+      {!folded && <LongList label="Saved views" rows={views} first={8} chosen={({ id }) => here === viewAddress(id)}>
         {(shown) => <div className="saved-links">
           {shown.map(({ id, icon, name }) => (
-            <div key={id} data-key={id} data-actions>
+            <div key={id} data-key={id} data-actions {...row(viewAddress(id))}>
               <Link className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
                 <Icon name={viewIcon(icon)} />
                 <span className="side-name"><Title lines={1}>{name}</Title></span>
               </Link>
-              <Actions name={name}><ViewLines href={viewAddress(id)} /></Actions>
+              <Actions name={name}><ViewLines href={viewAddress(id)} />{menu(viewAddress(id))}</Actions>
             </div>
           ))}
         </div>}
-      </LongList>
+      </LongList>}
     </section>
   )
 }
@@ -73,7 +80,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const favorites = use(Around)?.favoriteFolders
   const [folder, setFolder] = useState<number | 'skip' | 'top'>('skip')
   const missingFolder = typeof folder === 'number' && !favorites?.folders.some(({ id }) => id === folder)
-  const folderOff = missingFolder ? 'Choose another folder or Top level.' : undefined
+  const folderOff = missingFolder ? 'Choose another section.' : undefined
   const go = useGo()
   const { entry } = useAddress()
   const undoing = useUndoing()
@@ -154,11 +161,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
           choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
-        {favorites && <Picker<number | 'skip' | 'top'> label="Pin to sidebar" showLabel none="Choose a folder" caret
+        {favorites && <Picker<number | 'skip' | 'top'> label="Pin to sidebar" showLabel none="Choose a section" caret
           value={folder} onChange={setFolder} error={folderOff}
           choices={[
             { id: 'skip', name: base ? 'Keep the current pin setting' : 'Don’t pin' },
-            { id: 'top', name: 'Top level', icon: 'pin' },
+            { id: 'top', name: favorites.pinned, icon: 'pin' },
             ...favorites.folders.map(({ id, name }) => ({ id, name, icon: 'folder' as const })),
           ]} />}
         {base && <Button icon="link" onPress={() => { copyLater('the view link', Promise.resolve(viewAddress(base.id))) }}>Copy link</Button>}

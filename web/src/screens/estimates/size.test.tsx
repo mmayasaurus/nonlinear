@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { AllOff } from '../../parts/off.tsx'
-import type { Estimates } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
 import { EstimatePick, Steps } from './size.tsx'
 
 let popup: { isOpen?: boolean; onOpenChange?: (isOpen: boolean) => void; children?: ReactNode } = {}
@@ -26,7 +26,7 @@ test('Enter in an any-number estimate does nothing while off (inherited or direc
   type AnyProps = { label: string; value: number | null; onChange: (to: number) => void; off?: string | undefined }
   type AnyEl = ReactElement<AnyProps, (props: AnyProps) => ReactElement<{ onKeyDown: (event: { key: string; target?: unknown; preventDefault: () => void }) => void }>>
   function Press({ off }: { off?: string | undefined }) {
-    const any = Steps({ label: 'Estimate size', estimates: anyScale, value: 5, off, onChange }) as unknown as AnyEl
+    const any = Steps({ label: 'Estimate', estimates: anyScale, value: 5, off, onChange }) as unknown as AnyEl
     const box = any.type(any.props)
     box.props.onKeyDown({ key: 'Enter', preventDefault })
     return null
@@ -43,7 +43,7 @@ test('Enter in an any-number estimate does nothing while off (inherited or direc
   expect(onChange).toHaveBeenCalledExactlyOnceWith(5)
 })
 
-test('Enter on the Take it button is left to the button itself rather than double-handled by the wrapper', () => {
+test('Enter on the Set estimate button is left to the button itself rather than double-handled by the wrapper', () => {
   class FakeButton extends EventTarget {
     closest(selector: string) {
       return selector === 'button' ? this : null
@@ -55,7 +55,7 @@ test('Enter on the Take it button is left to the button itself rather than doubl
   type AnyProps = { label: string; value: number | null; onChange: (to: number) => void }
   type AnyEl = ReactElement<AnyProps, (props: AnyProps) => ReactElement<{ onKeyDown: (event: { key: string; target: unknown; preventDefault: () => void }) => void }>>
   function Press() {
-    const any = Steps({ label: 'Estimate size', estimates: anyScale, value: 5, onChange }) as unknown as AnyEl
+    const any = Steps({ label: 'Estimate', estimates: anyScale, value: 5, onChange }) as unknown as AnyEl
     const box = any.type(any.props)
     box.props.onKeyDown({ key: 'Enter', target: new FakeButton(), preventDefault })
     return null
@@ -68,7 +68,7 @@ test('Enter on the Take it button is left to the button itself rather than doubl
 
 test('EstimatePick refuses to submit when off is set directly or inherited through AllOff', () => {
   const onEstimate = vi.fn(() => Promise.resolve())
-  type Box = ReactElement<{ children: [unknown, ReactElement<{ onChange: (to: number) => void }>, unknown] }>
+  type Choices = ReactElement<{ onPick: (to: number) => void }>
   for (const element of [
     <EstimatePick
       value={5}
@@ -95,8 +95,8 @@ test('EstimatePick refuses to submit when off is set directly or inherited throu
     </AllOff>,
   ]) {
     renderToStaticMarkup(element)
-    const content = popup.children as Box
-    content.props.children[1].props.onChange(2.5)
+    const content = popup.children as Choices
+    content.props.onPick(2.5)
   }
   expect(onEstimate).not.toHaveBeenCalled()
 })

@@ -1,7 +1,7 @@
 import { createContext, use, useId, useLayoutEffect, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react'
 import type { Command, CommandGroup } from '../../screens/command/commands.tsx'
 import { useGo } from '../../screens/shell/router.tsx'
-import { SubMenu as Nested, MenuItem as Line, MenuRule as Rule, MenuSection as Section } from '../menu.tsx'
+import { MenuItem as Line, MenuRule as Rule, MenuSection as Section, SubMenu as Beside } from '../menu.tsx'
 
 interface Offer {
   name: string
@@ -53,8 +53,10 @@ function Register({ add, children, text, icon, href, off, onAction }: ComponentP
   return null
 }
 
-export function SubMenu(props: ComponentProps<typeof Nested>) {
-  return use(Collect) ? props.children : <Nested {...props} />
+/** The command menu opens the same choices from the focused line. */
+export function SubMenu({ onAction, ...props }: ComponentProps<typeof Beside> & { onAction?: () => void }) {
+  if (!use(Collect)) return <Beside {...props} />
+  return onAction ? <MenuItem icon={props.icon} off={props.off} onAction={onAction}>{props.label}</MenuItem> : props.children
 }
 
 export function MenuRule() {

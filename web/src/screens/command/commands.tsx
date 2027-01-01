@@ -32,6 +32,8 @@ export interface Command {
   off?: string | undefined
   /** Smaller, below the words. */
   note?: string | undefined
+  /** An issue in the ranked results keeps its flag and who has it. */
+  row?: IssueRow | undefined
   /** Quiet note at the right of the line, such as a guide summary. */
   right?: string | undefined
   /** It changes something at once, with no choice and no question after it. Typing never
@@ -55,7 +57,7 @@ export interface CommandGroup {
 /** What somebody chose to do with one issue. It says whose claim it was and which way the flag
     goes, as the line said it. If that isn't so any more, do nothing. */
 export type OnIssue = { issue: string } & (
-  | { what: 'status' | 'priority' | 'label' | 'starts_on' | 'due_on' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
+  | { what: 'status' | 'priority' | 'label' | 'starts_on' | 'due_on' | 'estimate' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
   | { what: 'end-claim'; whose: string }
   | { what: 'flag'; on: boolean }
 )
@@ -70,7 +72,7 @@ export function onIssue(
   crew: readonly CrewView[],
   act: (does: OnIssue) => void,
   off?: string,
-  { hasHistory = true, canMove = true, canLook = false, tabs, pin }: { tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean } = {},
+  { hasHistory = true, canMove = true, canLook = false, hasEstimate = false, tabs, pin, href }: { tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; href?: string | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean; hasEstimate?: boolean } = {},
 ): CommandGroup {
   const { id, title, claim, status_kind, priority, flags } = issue
   const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -94,6 +96,7 @@ export function onIssue(
       opens('owner', 'Change owner', 'person'),
       one({ what: 'starts_on', issue: id }, 'starts_on', 'Set start date…', 'calendar'),
       one({ what: 'due_on', issue: id }, 'due_on', 'Set due date…', 'calendar'),
+      ...(hasEstimate ? [one({ what: 'estimate', issue: id }, 'estimate', 'Estimate…', 'number', { caps: capsFor('estimate') })] : []),
       ...(claim
         ? [
             one(
@@ -109,7 +112,7 @@ export function onIssue(
       ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Preview issue', 'text', { off: undefined, caps: capsFor('look') })] : []),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show history', 'away', { off: undefined })] : []),
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move to another team…', 'folder')] : []),
-      ...destinations(addressOf('/issue/:issue', { issue: id }), tabs, pin),
+      ...destinations(href ?? addressOf('/issue/:issue', { issue: id }), tabs, pin),
       ...issueCopies([id]).slice(1),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one({ what: 'branch', issue: id }, 'branch', 'Copy branch name', 'pr', { off: undefined }),
@@ -328,12 +331,9 @@ export interface GuideHit {
   summary?: string | undefined
 }
 
-/** At most so many articles stand in “From the guide” in the command menu. */
-const MOST_GUIDE = 4
-
 /** Articles from the guide, as lines for the last group of the command menu. */
 export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => void): Command[] {
-  return hits.slice(0, MOST_GUIDE).map(({ article, why, otherName, summary }) => ({
+  return hits.map(({ article, why, otherName, summary }) => ({
     id: `guide ${article.id}`,
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,
@@ -357,11 +357,11 @@ export function arrange(
   typed: string,
   more: readonly Command[] = [],
   guide: readonly Command[] = [],
-  pages: readonly Command[] = [],
+  matches: readonly Command[] = [],
   settings: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
-  const shown: readonly CommandGroup[] = words === '' ? groups : [...groups.filter(({ onlyEmpty }) => !onlyEmpty), { title: 'Pages', commands: pages }]
+  const shown = words === '' ? groups : groups.filter(({ onlyEmpty }) => !onlyEmpty)
   const replaced =
     words === ''
       ? new Set(shown.flatMap(({ commands }) => commands.flatMap(({ replaces }) => (replaces === undefined ? [] : [replaces]))))
@@ -385,6 +385,8 @@ export function arrange(
     // Settings already matched, sometimes by words that aren't in the label.
     { title: 'Settings', lines: settings.map((command): Line => ({ id: command.id, command })) },
     { title: 'Issues', lines: rest(found) },
+    // Already matched and ordered by the server, including words outside the title.
+    { title: 'Search results', lines: matches.map((command): Line => ({ id: command.id, command })) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
     { title: 'From the guide', isGuide: true as const, lines: guide.map((command): Line => ({ id: command.id, command })) },
   ].filter(({ lines }) => lines.length > 0)

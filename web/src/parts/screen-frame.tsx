@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { howItStands } from '../screens/guide/use-guide.ts'
+import { PaneClose } from './panes/active.ts'
 import { GuideButton } from './guide-button.tsx'
 
 interface FrameProps extends ComponentProps<'main'> {
@@ -68,7 +69,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
       }
       below.push(...document.querySelectorAll('[data-of-page]'))
       for (const one of below) {
-        if (!(one instanceof HTMLElement) || one.inert || one.matches('[data-guide-sign]')) continue
+        if (!(one instanceof HTMLElement) || one.inert || one.matches('[data-guide-sign], [data-pane-close]')) continue
         one.inert = true
         covered.add(one)
       }
@@ -87,6 +88,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
         {children}
         {/* Hidden while the screen has a shared head, which has one of its own. */}
         <GuideButton />
+        {use(PaneClose)}
       </main>
       {panel}
     </div>

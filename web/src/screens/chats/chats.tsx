@@ -114,7 +114,7 @@ export function Chats(props: ChatsProps) {
         <div className="chats-tabs">{tabs}</div>
         <IconButton icon="search" label="All chats" size={34} framed onPress={() => { setShows('find') }} />
         {arrange}
-        <Button look="primary" icon="plus" off={off} onPress={() => { setShows('new') }}>
+        <Button compactIcon look="primary" icon="plus" off={off} onPress={() => { setShows('new') }}>
           New chat
         </Button>
       </header>
