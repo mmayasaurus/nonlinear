@@ -1,15 +1,19 @@
 import { use, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import { useBasics, useRows } from '../../store/hooks.tsx'
+import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import type { Finds } from '../../wire/Finds.ts'
 import type { Hit } from '../../wire/Hit.ts'
+import { useIssueActions } from '../issues/live-actions.tsx'
+import { useSaidEdit } from '../shell/noted.ts'
+import { useSnoozing } from '../yours/live-snooze.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { Around, useIsBuilt, useKept } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { hitChoices, MOST, withPlace, type Found, type HitChoice } from './hits.ts'
 import { FactInFull } from './fact.tsx'
 import { isFact, leadsTo, placeOfHit } from './leads.ts'
-import { useFind, useLook, stillReading, WhileReading } from './look.ts'
+import { useOlderRows } from '../history/titles.ts'
+import { useFind, stillReading, WhileReading } from './look.ts'
 import { Search } from './search.tsx'
 
 /** After so long without a letter, in milliseconds, the words are looked for, and stand in the
@@ -27,8 +31,11 @@ export function LiveSearch() {
   const go = useGo()
   const { step } = useAddress()
   const isBuilt = useIsBuilt()
-  const { crew, projects } = useBasics()
+  const basics = useBasics()
   const guide = use(Around)?.guide
+  const off = useNotNow()
+  const snoozing = useSnoozing()
+  const onEdit = useSaidEdit()
   const newIssues = useNewIssues()
   const { typed, asked, onType, flush } = useTyped()
 
@@ -44,18 +51,17 @@ export function LiveSearch() {
   // The window has every open issue. What was finished long ago has to be asked for.
   const rows = useRows()
   const known = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows])
-  const others = [...new Set((last.answer?.hits ?? []).filter(({ hit }) => hit.kind === 'issue' && !known.has(hit.id)).map(({ hit }) => hit.id))].slice(0, MOST)
-  const older = useLook(others.length === 0 ? undefined : { window: { rows: { these: others } } }, { issues: others })?.answer
+  const older = useOlderRows((last.answer?.hits ?? []).flatMap(({ hit }) => hit.kind === 'issue' ? [hit.id] : []))
   const found = useMemo<Found>(() => {
-    const finished = new Map((older?.rows ?? []).map((row) => [row.id, row]))
     if (!last.answer) return { words: '', hits: [] }
     const hits = last.answer.hits.map((match) => {
       const hit = withPlace(match)
-      return { ...hit, ...(saysTitle(hit) && { snippet: '' }), where: placeOfHit(hit), row: known.get(hit.id) ?? finished.get(hit.id) }
+      return { ...hit, ...(saysTitle(hit) && { snippet: '' }), where: placeOfHit(hit), row: known.get(hit.id) ?? older.get(hit.id) }
     })
     return { words: last.words, hits, answer: last.answer, more: last.answer.more > 0 }
   }, [last, known, older])
 
+  const { actions, moving } = useIssueActions(found.hits.flatMap((hit) => hit.kind === 'issue' && hit.row ? [hit.row] : []))
   const [marked, setMarked] = useKept<string | undefined>('marked', undefined)
   const [choice, setChoice] = useKept<HitChoice>('kind', 'all')
   const [fact, setFact] = useState<Hit>()
@@ -63,14 +69,17 @@ export function LiveSearch() {
     <>
       {stillReading(said?.answer) && <WhileReading {...{ words, limit, expand }} answer={said.answer} />}
       <Search
-        onShowMore={() => { setShow({ words, limit: limit + MOST, expand }) }}
+        onShowMore={(sparse) => {
+          // A category can be rare. Grow faster until there’s enough to scroll.
+          setShow({ words, limit: sparse ? limit * 2 : limit + MOST, expand })
+        }}
         onExpand={() => { setShow({ words, limit, expand: true }) }}
         onGuide={guide?.open && ((id) => {
           flush()
           guide.open?.(id)
         })}
         pending={words !== '' && !said?.answer}
-        projects={projects}
+        projects={basics.projects}
         settings={isBuilt('/preferences/:page?', 'finding') ? '/preferences/finding' : undefined}
         words={typed}
         onWords={(now) => { setMarked(undefined); onType(now) }}
@@ -80,9 +89,10 @@ export function LiveSearch() {
         onMark={setMarked}
         choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
         onChoice={(now) => { setMarked(undefined); setChoice(now) }}
-        crew={crew}
+        crew={basics.crew}
+        issues={{ ...actions, known: basics, off, snoozing, onEdit }}
         onOpen={(hit) => {
-          const address = leadsTo(hit, isBuilt)
+          const address = leadsTo(hit, isBuilt, words)
           if (address === undefined && isFact(hit)) {
             setFact(hit)
             return
@@ -107,6 +117,7 @@ export function LiveSearch() {
           else go.back()
         }}
       />
+      {moving}
       {fact && <FactInFull hit={fact} onClose={() => { setFact(undefined) }} />}
     </>
   )

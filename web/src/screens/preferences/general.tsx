@@ -56,6 +56,7 @@ export interface PreferencesProps {
   /** Which key sends comments, replies, answers and messages. */
   sendWith?: SendWith
   onSendWith?: (to: SendWith) => void
+  setup?: ReactNode
   practice?: ReactNode
   /** The fixed place for the link, or why it can't be checked. */
   non: NonLink | string
@@ -73,7 +74,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'usual', onSendWith, practice, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'usual', onSendWith, setup, practice, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
@@ -143,19 +144,22 @@ export function Preferences({
           )}
           {/* It can have the focus, for the moment after the box above it went. */}
           <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
-            {tellings.map(({ id, name: what }) => (
-              <Switch
-                key={id}
-                label={what}
-                isSelected={tells.includes(id)}
-                onChange={(on) => {
-                  onTell(id, on)
-                }}
-                off={off}
-              />
+            {tellings.map(({ id, name: what, about }) => (
+              <div key={id} className="prefs-notice">
+                <Switch
+                  label={what}
+                  isSelected={tells.includes(id)}
+                  onChange={(on) => {
+                    onTell(id, on)
+                  }}
+                  off={off}
+                />
+                <About what={`About ${what}`}>{about}</About>
+              </div>
             ))}
           </div>
         </Setting>
+        {setup}
         {practice}
       </PreferencesColumn>
     </div>

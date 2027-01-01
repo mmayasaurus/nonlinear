@@ -236,7 +236,7 @@ export function allHaveToBe(count: number): string | undefined {
 }
 
 
-export const triggerField = (field: string) => field === 'own' ? 'any custom field' : field === 'due_on' ? 'due date' : field.replaceAll('_', ' ')
+export const triggerField = (field: string) => field === 'own' ? 'any custom field' : field === 'due_on' ? 'due date' : field === 'starts_on' ? 'start date' : field.replaceAll('_', ' ')
 
 type SentenceRule = Pick<RuleView, 'options' | 'only_if' | 'then' | 'name'>
 

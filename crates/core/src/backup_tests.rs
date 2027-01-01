@@ -790,6 +790,10 @@ fn second_disappears(during: &str) {
         .unwrap();
     assert!(away.is_dir());
     assert_eq!(look.nothing_because, Some(crate::Doubt::Moved), "{look:?}");
+    if during != "swap" {
+        // Trash can't give a last day for the copies on the missing disk.
+        assert!(b.store.trashed().unwrap().backup_folder_unreadable);
+    }
 }
 
 #[test]

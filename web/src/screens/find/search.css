@@ -21,6 +21,12 @@
     > .mark {
       color: var(--mut);
     }
+    .search-input {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+    }
     input {
       flex: 1;
       min-width: 0;
@@ -277,8 +283,6 @@
       overflow: auto;
       border-top: 1px solid var(--line);
       overflow-wrap: anywhere;
-
-      .finding-lines { max-height: 12vh; }
     }
     .search-hits {
       min-width: 0;

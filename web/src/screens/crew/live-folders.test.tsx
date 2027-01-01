@@ -9,6 +9,7 @@ import { WaitingOnYou } from '../waiting/live.tsx'
 import { sortWaiting } from '../waiting/sort.ts'
 import type { WaitingProps } from '../waiting/waiting.tsx'
 import type { FoldersPageProps } from './folders-page.tsx'
+import { useCrewLinks } from './live-asks.ts'
 import { foldersHref, foldersOver, knowsHowTheyEnded, LiveFolders, lookAgain, useFoldersCard, useFoldersOver, type SeenOpen } from './live-folders.tsx'
 
 const NOW = Date.UTC(2026, 11, 28, 12)
@@ -53,6 +54,7 @@ vi.mock('../../store/hooks.tsx', () => ({
   useDrafts: vi.fn(),
   useRows: () => [],
   useAllDrafts: () => [],
+  useWhichData: () => 1,
   useStore: () => ({ subscribe: vi.fn() }),
   useSend: () => send,
   useUnsaved: () => unsaved,
@@ -83,6 +85,18 @@ const given = () => {
   if (!props) throw new Error('The page wasn’t drawn.')
   return props
 }
+
+test('Answer opens the first question from that agent in Waiting, even with a newer question from somebody else', () => {
+  const agent = { id: 2, name: 'agent-b', family: 'one', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: true }
+  const newest = { ...another, id: 6, asked_at: NOW - MINUTE }
+  const other = { ...another, id: 7, crew: 'agent-a', asked_at: NOW }
+  function Answer({ open }: { open: AskView[] }) {
+    return useCrewLinks(open).questions(agent) ?? null
+  }
+  built.mockReturnValueOnce(true).mockReturnValueOnce(true)
+  expect(renderToStaticMarkup(<Answer open={[ask(folder(1)), another, newest, other]} />)).toBe('/waiting?open=ask-6')
+  expect(renderToStaticMarkup(<Answer open={[other]} />)).toBe('')
+})
 
 test('the page waits until both answers are here, and says so if there are none', () => {
   const empty = renderToStaticMarkup(<LiveFolders />)

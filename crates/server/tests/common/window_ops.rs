@@ -154,7 +154,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::PracticeAgents { since: 1, on: true },
         WindowOp::PracticeDiscard,
         WindowOp::PracticeSaveReport { since: 1 },
-        WindowOp::PracticeIssueUrl { id: "TST-1".into() },
+        WindowOp::PracticeIssueUrl {
+            id: "TST-1".into(),
+            since: None,
+        },
         WindowOp::ProjectCourse { project: 1 },
         WindowOp::ProjectDay {
             project: 1,
@@ -421,6 +424,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             words: word.into(),
             files: Vec::new(),
             drawings: None,
+            purpose: None,
         }),
         WindowOp::Chats(ChatOp::GoOn { chat: 1 }),
         WindowOp::Chats(ChatOp::AskAgain { chat: 1 }),
@@ -454,6 +458,46 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             against: nonlinear_wire::Against::Start,
             anyway: false,
         },
+        WindowOp::CodeOpen {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            edit: None,
+            older: None,
+        },
+        WindowOp::CodeSave {
+            id: "TST-1".into(),
+            folder: word.into(),
+            path: word.into(),
+            edit: nonlinear_wire::CodeEdit {
+                stamp: word.into(),
+                from: word.into(),
+                to: word.into(),
+            },
+        },
+        WindowOp::CodeDrafts {
+            id: "TST-1".into(),
+            after: None,
+        },
+        WindowOp::CodeDraft {
+            id: "TST-1".into(),
+            key: uuid::Uuid::nil(),
+            seen: None,
+            draft: None,
+        },
+        WindowOp::CodeFind {
+            id: "TST-1".into(),
+            folder: word.into(),
+            query: nonlinear_wire::CodeQuery {
+                words: word.into(),
+                pattern: false,
+                case: false,
+                only: None,
+                changed: false,
+            },
+            next: None,
+            offset: None,
+        },
         WindowOp::CodeTree {
             id: "TST-1".into(),
             folder: word.into(),
@@ -461,6 +505,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenTool {
             id: "TST-1".into(),
             folder: word.into(),
+            path: None,
         },
         WindowOp::Fit {
             folder: format!("/{word}").into(),
@@ -480,6 +525,23 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
+        WindowOp::Chats(ChatOp::Plan { project: 1 }),
+        WindowOp::Chats(ChatOp::Lead {
+            project: 1,
+            crew: 1,
+            model: 1,
+            tuning: Tuning::default(),
+        }),
+        WindowOp::Chats(ChatOp::Offers { chat: 1 }),
+        WindowOp::Chats(ChatOp::TakeOffer {
+            id: 1,
+            seal: word.into(),
+            taken: vec![],
+        }),
+        WindowOp::Chats(ChatOp::LeaveOffer {
+            id: 1,
+            seal: word.into(),
+        }),
         WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),
@@ -502,6 +564,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             address: format!("/{word}"),
         },
         WindowOp::Lately,
+        WindowOp::Tools,
+        WindowOp::SameTool {
+            pair: nonlinear_wire::ToolPair {
+                one: "a".repeat(64),
+                other: "b".repeat(64),
+                same: None,
+            },
+            same: Some(false),
+        },
         WindowOp::Finding,
         WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
     ]);

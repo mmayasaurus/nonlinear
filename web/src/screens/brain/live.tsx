@@ -4,7 +4,6 @@ import type { Store } from '../../store/store.ts'
 import type { BrainPage } from '../../wire/BrainPage.ts'
 import type { FactView } from '../../wire/FactView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
-import { useMarkResult } from '../find/passage.ts'
 import { Problem } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
@@ -94,6 +93,7 @@ export function ProjectBrain({ project }: { project: ProjectView }) {
 function Inside({ project }: { project: ProjectView }) {
   const store = useStore()
   const { crew } = useBasics()
+  const [fact] = useWords('fact')
   const off = useNotNow()
   const today = useToday()
   const undoing = useUndoing()
@@ -103,7 +103,7 @@ function Inside({ project }: { project: ProjectView }) {
   const { lines, problem } = useFacts(project.id)
   // Whoever wrote a line says in their own words where it is from.
   const hrefOf = useCallback(
-    (issue: string) => (hasPage && anIssue.test(issue) ? addressOf('/issue/:issue', { issue }) : undefined),
+    (issue: string, ask?: number) => (hasPage && anIssue.test(issue) ? addressOf('/issue/:issue', { issue }) + (ask ? `?ask=${String(ask)}` : '') : undefined),
     [hasPage],
   )
   const shown = useMemo(() => lines?.flatMap((fact) => lineOf(fact, hrefOf) ?? []), [lines, hrefOf])
@@ -115,8 +115,6 @@ function Inside({ project }: { project: ProjectView }) {
   })
   const { lines: all } = useFacts(isMissing ? null : undefined)
   const everywhere = useMemo(() => all && new Set(all.map(({ id }) => id)), [all])
-  const [fact] = useWords('fact')
-  useMarkResult(shown && /^\d+$/.test(fact) ? `.brain li[data-key="${fact}"]` : undefined)
   if (!shown) return <Problem>{problem}</Problem>
   return (
     <Brain
@@ -124,6 +122,7 @@ function Inside({ project }: { project: ProjectView }) {
       useField={useNotedField}
       rulesHref={rulesPageOf('for', `project-${String(project.id)}`)}
       lines={shown}
+      found={fact}
       everywhere={everywhere}
       write={store.write}
       onTrash={async (id) => {

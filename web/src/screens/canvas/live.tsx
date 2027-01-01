@@ -18,11 +18,12 @@ import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { useSettled } from '../find/look.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { useChoice, useGo } from '../shell/router.tsx'
+import { useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
 import { Canvas } from './canvas.tsx'
+import { canvasHref as hrefOf } from './called.ts'
 import { LooksFiled, type Wanted } from './into-issues.tsx'
 import { asPicture } from './picture/kind.ts'
 import { useDestinations } from './places.tsx'
@@ -159,6 +160,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const { owner_name: owner, crew, projects, copy } = useBasics()
   const standing = useStanding()
   const notNow = useNotNow()
+  const [note, setNote] = useWords('note')
   const [through, setThrough] = useState<CanvasRow | null>(first.canvas)
   // After Trash the editor starts again. A delta would leave out everything drawn before it closed.
   const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
@@ -180,7 +182,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     ? { name: issue, href: addressOf('/issue/:issue', { issue }) }
     : project && { name: project.name, href: addressOf('/project/:project/:page?', { project: project.id, page: 'canvases' }) }
   const { answer: waiting } = useAnswer({ window: { who_waits: { canvas: id } } }, { parts: ['notes', 'names'] })
-  const rows = useRows(team === undefined ? undefined : { team })
+  // A project can include issues from more than one team.
+  const rows = useRows()
   const ofIssue = rows.find((row) => row.id === issue)
   const inProject = canvas.project
   const ofProject = projects.find((one) => one.id === inProject)
@@ -192,7 +195,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     undoing.sent(answer)
     return answer
   }
-  const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)].slice(0, 200).map(({ id: name, title }) => ({ id: name, title }))
+  const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)]
   const edit = useNotedEdit()
   const [typed, setTyped] = useState('')
   const { places, links, takeOff } = useDestinations(canvas, useSettled(typed))
@@ -216,7 +219,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       return { name, portrait, says: family ? `${family} · ${status}` : status }
     })
   return (
-    <Canvas
+    <Canvas resumeNote={Number(note)} onResumed={() => { setNote('') }}
       {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem, title, issues, onIssue }}
       waiting={waiting ?? none}
       issueHref={(name) => addressOf('/issue/:issue', { issue: name })}
@@ -278,7 +281,6 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
 }
 
 const none: readonly string[] = []
-const hrefOf = (id: number) => addressOf('/canvas/:canvas', { canvas: String(id) })
 /** By their canvas. An issue also shows canvases that are linked there, and their notes belong elsewhere. */
 function useOpenNotes(): ReadonlyMap<number, number> {
   const { answer } = useAnswer({ notes: 'all' }, { parts: notesBy })

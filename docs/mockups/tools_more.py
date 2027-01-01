@@ -28,6 +28,7 @@ The older drawings in tools.py stay as they are; these stand beside them under t
 - AddSkillOdd: pane confirmation when bringing skills in, odd skills listed first, with a key
   in text offering "Take the key out", "Use the program's own copy", and "That isn't a key".
 """
+from agent_choices import choice as agent_choice
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -333,7 +334,7 @@ def tool_open_body(p, small=False):
     head = (
         f'<div style="display: flex; align-items: flex-end; gap: 12px; margin-bottom: {8 if small else 12}px">'
         f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
-        f'{pageof(p, name).replace("Tools.dc.html", "ToolsUpdated.dc.html")}'
+        f'{pageof(p, name)}'
         f'<p style="margin: 3px 0 0; {SMALL if small else ""}">{what}. '
         f'<span style="{MUT}">{name} makes it. Runs at {name}, not on this Mac.</span></p></div></div>'
     )
@@ -386,7 +387,7 @@ def tool_open_body(p, small=False):
         f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
         f'<span style="display: block; font-size: 15px; {B}">All projects</span>'
         f'<span style="display: block; {SMALL}; {MUT}">It can see what your sign-in can see.</span></span>'
-        f'<button aria-haspopup="dialog" style="{SEC}; height: 30px; {SMALL}">Narrow…</button></li>'
+        f'{agent_choice(p)}</li>'
     )
     own_agents_row = (
         f'<li style="display: flex; align-items: center; gap: 14px; padding: {who_pad}; border-top: 1px solid var(--line)">'
@@ -548,7 +549,7 @@ def ToolChanged():
     head = (
         f'<div style="display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px">'
         f'<div style="flex: 1; min-width: 0; line-height: 1.4">'
-        f'{pageof(p, name).replace("Tools.dc.html", "ToolsUpdated.dc.html")}'
+        f'{pageof(p, name)}'
         f'<p style="margin: 3px 0 0">{what}. <span style="{MUT}">{name} makes it. Runs at {name}, not on this Mac.</span></p></div>'
         f'<a href="ToolOpenTwoGroups.dc.html" style="{SEC}; height: 30px; {SMALL}">All settings</a></div>'
     )

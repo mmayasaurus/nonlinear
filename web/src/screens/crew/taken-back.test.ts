@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
-import { goesBack, movedOn, whatStays } from './taken-back.ts'
+import { goesBack, movedOn, stillChosen, whatStays } from './taken-back.ts'
 
 const now = new Date(2026, 11, 29, 14, 55).getTime()
 let event = 0
@@ -40,6 +40,14 @@ describe('what goes back', () => {
 
 describe('what somebody has changed since', () => {
   const changed: ChangedSince = { what: 'TST-14', field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner', at: now - 5 * 60_000, also: null }
+  it('keeps a choice only while every later edit in that step stays the same', () => {
+    const one = { event: 1, issue: 'TST-14', set: 'High', changed }
+    const two = { ...one, event: 2 }
+    const more = { ...two, changed: { ...changed, now: 'Low' } }
+    const chosen = new Set([1, 2])
+    expect(stillChosen(chosen, [one, two], [{ ...one }, more])).toEqual(new Set([1]))
+    expect(stillChosen(chosen, [one, two], [two, more])).toEqual(new Set())
+  })
   const of = (set: string | null, more: Partial<ChangedSince> = {}) => movedOn({ event: 1, issue: 'TST-14', set, changed: { ...changed, ...more } }, 'agent-a', now)
   it('names both values, and who set them', () => {
     expect(of('High')).toEqual({ what: 'The priority', said: 'agent-a set it to High. You set it to Medium at 2:50 PM.', keep: 'Keep Medium', back: 'Restore Urgent' })

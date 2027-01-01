@@ -8,8 +8,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Flag, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { When } from '../../parts/ago.tsx'
-import { Button } from '../../parts/button.tsx'
-import { isComposing } from '../../parts/composing.ts'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
@@ -18,16 +17,20 @@ import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
-import { WhileHere } from '../../parts/while-here.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useToday } from '../brain/today.ts'
 import { fileIcon } from '../files/said.tsx'
 import { findArticles, wordsOf } from '../guide/search.ts'
 import { About } from '../said/about.tsx'
+import { ClaimQuestion } from '../issues/claim-question.tsx'
+import type { IssuesProps } from '../issues/issues.tsx'
+import { useRowMenu, type RowActions } from '../issues/row-menu.tsx'
+import { nothingKnown } from '../issues/view.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { FlagWords } from '../issues/words.tsx'
-import { ShortList } from './short-list.tsx'
+import { MoreFrom } from './short-list.tsx'
 import { aboutFile, countOf, hitChoices, inGroups, leads, nameOf, reasons, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import { ByWords, CheckedHere, Closest, Preview } from './preview.tsx'
 import './search.css'
@@ -40,6 +43,7 @@ export interface SearchProps {
       `MOST`, or let it say `more`. Until the answer for `words` is there, the page says that
       it is searching, and shows of the old answer only what fits the new words. */
   found: FoundHits
+  issues?: RowActions & Pick<IssuesProps, 'known' | 'off' | 'snoozing' | 'onEdit'>
   /** Why there is no answer for `words`, in one sentence. */
   problem?: string | undefined
   pending?: boolean
@@ -58,13 +62,13 @@ export interface SearchProps {
   onLeave: () => void
   projects?: readonly ProjectView[]
   settings?: string | undefined
-  onShowMore?: () => void
+  onShowMore?: (sparse: boolean) => void
   onExpand?: () => void
   onGuide?: ((id: string) => void) | undefined
 }
 
 /** Search, as a whole page. */
-export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, ...props }: SearchProps) {
+export function Search({ words, onWords, found, problem, marked, onMark, crew, onOpen, onNewIssue, onLeave, issues, ...props }: SearchProps) {
   const today = useToday()
   const [ownChoice, setOwnChoice] = useState<HitChoice>('all')
   const choice = props.choice ?? ownChoice
@@ -97,30 +101,26 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   // the mark is theirs, and nothing moves it.
   const [comesBack] = useState(marked)
   const isBack = useRef(false)
+  const field = useRef<HTMLInputElement>(null)
   const lines = useVirtualLines(`${choice}\n${words}`, keys, !isSearching)
   const implicit = reading ? `guide ${reading.article.id}` : selected?.key
   useLayoutEffect(() => { if (ranked) lines.cameTo(implicit ?? null) }, [lines, implicit, ranked])
-
   const list = useRef<HTMLDivElement>(null)
   const load = props.onShowMore
-  const [short, setShort] = useState(false)
-  const further = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
+    if (!load || !isMore || busy || problem !== undefined) return
     const box = list.current
-    if (!box || !load || !isMore || busy || problem !== undefined) return
-    // A sparse category may have no scrollbar, even after another part.
-    // Only scrolling asks automatically. Leave room for the button itself.
-    const measure = () => {
-      setShort(box.scrollHeight - box.scrollTop <= box.clientHeight + (further.current?.offsetHeight ?? 0) + 1)
+    if (!box) {
+      load(true)
+      return
     }
-    let requested = false
+    let asked = false
     const nearEnd = () => {
-      if (requested || box.scrollTop <= 0 || box.scrollHeight <= box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight > 600) return
-      requested = true
-      load()
+      if (asked || !box.clientHeight || box.scrollHeight - box.scrollTop - box.clientHeight > 600) return
+      asked = true
+      load(box.scrollHeight <= box.clientHeight)
     }
-    measure()
-    const resize = new ResizeObserver(measure)
+    const resize = new ResizeObserver(nearEnd)
     resize.observe(box)
     box.addEventListener('scroll', nearEnd)
     return () => {
@@ -128,13 +128,30 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
       box.removeEventListener('scroll', nearEnd)
     }
   }, [busy, isMore, load, problem, visible])
+  const issueResults = results.filter(({ hit }) => hit.kind === 'issue')
+  const shown = issueResults.flatMap(({ hit }) => hit.row ?? [])
+  const returnTo = () => field.current
+  const menu = useRowMenu({
+    ...issues, shown, returnTo, known: issues?.known ?? nothingKnown,
+    onOpen: (id) => {
+      const result = issueResults.find(({ hit }) => hit.id === id)
+      if (result) onOpen(result.hit)
+    },
+  })
   return (
     <div
       className="search"
       data-ranked={ranked || undefined}
-      onKeyDownCapture={lines.onKeyDownCapture}
+      onContextMenuCapture={menu.events.onContextMenuCapture}
+      onKeyDownCapture={(event) => {
+        // The menu can have a search field and a marked line of its own.
+        if (!event.currentTarget.contains(event.target as Node)) return
+        lines.onKeyDownCapture(event)
+        menu.events.onKeyDownCapture(event)
+      }}
       // React Aria sends this to the line that it marks. The focus itself stays where one types.
       onFocusCapture={(event) => {
+        if (!event.currentTarget.contains(event.target)) return
         lines.onFocusCapture(event)
         const key = event.target.closest<HTMLElement>('[role=option]')?.dataset['key']
         if (key !== undefined) onMark?.(key)
@@ -148,38 +165,45 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           onWords(now)
         }}
       >
-        <SearchField className="search-line" aria-label="Search everything" autoFocus>
+        <div className="search-line">
           <Icon name="search" size={19} />
-          <Input
-            placeholder="Search everything"
-            onKeyDownCapture={(event) => {
-              // React Aria sends every key on to the list. There Backspace means "one page
-              // back" to WebKit.
-              if (event.key === 'Backspace') event.stopPropagation()
-              // Before an arrow marks a line, Enter opens what the preview shows.
-              if (ranked && event.key === 'Enter' && !isComposing(event) && !isSearching && filled && !event.currentTarget.getAttribute('aria-activedescendant')) {
+          <SearchField aria-label="Search everything" autoFocus className="search-input">
+            <Input
+              ref={field}
+              placeholder="Search everything"
+              onKeyDownCapture={(event) => {
+                // React Aria sends every key on to the list. There Backspace means "one page
+                // back" to WebKit.
+                if (event.key === 'Backspace') event.stopPropagation()
+                if (ranked && event.key === 'Enter' && !isComposing(event) && !isSearching && filled && !event.currentTarget.getAttribute('aria-activedescendant')) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (reading) props.onGuide?.(reading.article.id)
+                  else if (current) onOpen(current)
+                  return
+                }
+                // By itself the first Esc would only empty the line.
+                if (event.key !== 'Escape') return
                 event.preventDefault()
                 event.stopPropagation()
-                if (reading) props.onGuide?.(reading.article.id)
-                else if (current) onOpen(current)
-                return
-              }
-              // By itself the first Esc would only empty the line.
-              if (event.key !== 'Escape') return
-              event.preventDefault()
-              event.stopPropagation()
-              onLeave()
-            }}
-          />
+                onLeave()
+              }}
+            />
+          </SearchField>
+          {words !== '' && <IconButton label="Clear search" icon="close" size={26} iconSize={13} onPress={() => {
+            isBack.current = true
+            onWords('')
+            field.current?.focus()
+          }} />}
           <Keys press={['Esc']} />
-        </SearchField>
+        </div>
         {answer && <ByWords answer={answer} settings={props.settings} />}
         {typed !== '' && !isNothing && choices.length > 1 && (
           <div className="search-kinds">
             <Segments
               label="Result types"
               size="medium"
-              choices={choices.map(({ id, name }) => ({ id, name: `${name} ${String(id === 'all' ? total : countOf(hits, id))}${isMore && id !== 'all' ? '+' : ''}` }))}
+              choices={choices.map(({ id, name }) => ({ id, name: `${name} ${number(id === 'all' ? total : countOf(hits, id))}${isMore && id !== 'all' ? '+' : ''}` }))}
               value={choice}
               onChange={setChoice}
             />
@@ -218,7 +242,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                 ) : <>Check the spelling or try fewer words. {PLACES} Search skips file contents and Trash.</>}
               </Empty>
             ) : (
-              <p>{typed === '' ? ranked ? 'Search issues, comments, pages, files, code notes, chats, the shared brain, and the guide.' : PLACES : busy || incomplete || problem !== undefined ? null : 'No matches in this category.'}</p>
+              <p>{typed === '' ? ranked ? 'Search issues, comments, pages, attachments, code notes, chats, the shared brain, and the guide. To search work files, use Find files and code in Code.' : PLACES : busy || incomplete || problem !== undefined ? null : 'No matches in this category.'}</p>
             )}
           </div>
         )}
@@ -236,6 +260,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                       key={key}
                       id={key}
                       className="search-hit"
+                      data-issue={issues && hit.kind === 'issue' ? hit.row?.id : undefined}
                       data-preview={(ranked && current === hit) || undefined}
                       textValue={titleOf(hit)}
                       onAction={() => {
@@ -289,20 +314,8 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           </div>
         )}
       </Autocomplete>
-      {isMore && load && (!filled || short) && (
-        <WhileHere returnTo={(parent) => parent.querySelector('input')}>
-          <div className="search-more" ref={further}>
-            Looked through {number(hits.length)} of {number(hits.length + (answer?.more ?? 0))} results.
-            <Button look="text" again isPending={busy && !problem} onPress={load}>Look further</Button>
-          </div>
-        </WhileHere>
-      )}
-      {by.length > 0 && props.onExpand && (
-        <div className="search-more">
-          <ShortList items={by}>{([author, n]) => <div key={author}><Words>{`${String(n)} more from ${nameOf(author)}`}</Words></div>}</ShortList>
-          <Button look="text" isPending={busy} onPress={props.onExpand}>Show them</Button>
-        </div>
-      )}
+      {issues && <ClaimQuestion {...issues} rows={shown} shown={shown} returnTo={returnTo}>{menu.menu}</ClaimQuestion>}
+      {by.length > 0 && props.onExpand && <MoreFrom by={by} busy={busy} onExpand={props.onExpand} />}
     </div>
   )
 }

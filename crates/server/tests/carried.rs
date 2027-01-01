@@ -150,6 +150,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::SaveInitiative { .. }
             | OwnerOp::AddProject(_)
             | OwnerOp::SaveMilestone { .. }
+            | OwnerOp::DiscardUpdate { .. }
             | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
@@ -239,6 +240,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
+            WindowOp::Tools | WindowOp::SameTool { .. } => which_account_and_which_hooks,
             WindowOp::NameFolders
             | WindowOp::AskAboutFolders { .. }
             | WindowOp::AnswerNameFolder { .. } => whether_a_name_in_a_folder_counts,
@@ -261,7 +263,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
-            | WindowOp::CodeTree { .. }
+            | WindowOp::CodeFind { .. }
+            | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
@@ -1038,7 +1041,16 @@ async fn what_is_read() {
         filter: vec![],
     };
     let text: String = ask(&s, &window, Op::Window(lines)).await;
-    let list: nonlinear_wire::IssuesBlock = ask(&s, &window, Op::IssuesBlock { text }).await;
+    let list: nonlinear_wire::IssuesBlock = ask(
+        &s,
+        &window,
+        Op::IssuesBlock {
+            text,
+            offset: 0,
+            extra: None,
+        },
+    )
+    .await;
     assert_eq!(list.unknown, ["mood: good"]);
     let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
     let put = OwnerOp::MovePage {
@@ -1863,6 +1875,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -4474,6 +4487,28 @@ async fn which_account_and_which_hooks() {
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
 
+    // The same name on two accounts does not establish that the tools are one.
+    let folder = s.store.accounts().unwrap().pop().unwrap().folder.unwrap();
+    let own = nonlinear_server::Places::under(&home).accounts.join(folder);
+    for (folder, command) in [(&home, "one"), (&own, "two")] {
+        fs::write(
+            folder.join(".claude.json"),
+            json!({"mcpServers":{"clock":{"command":command}}}).to_string(),
+        )
+        .unwrap();
+    }
+    let tools = || ask::<nonlinear_wire::ToolInventory>(&s, &window, Op::Window(WindowOp::Tools));
+    let before = tools().await;
+    assert_eq!(before.accounts.last().unwrap().agents, ["agent-a"]);
+    assert_eq!(before.rows.len(), 2);
+    let change = WindowOp::SameTool {
+        pair: before.questions[0].pair.clone(),
+        same: Some(true),
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(change)).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(tools().await.rows.len(), 1);
+
     // Another name, another account for the agent, and then it goes.
     let second = WhichAccount {
         program: AiProgram::Claude,
@@ -5317,8 +5352,7 @@ async fn a_damaged_file_can_still_be_fetched_as_it_is_by_the_owner_only() {
     let live = s.store.blob_path(&sha).unwrap();
     fs::write(&live, b"corrupt!").unwrap();
 
-    // The owner hears that it is damaged and what happens next. That it can be had as it is
-    // isn't said, because no page has a button for that yet.
+    // The owner can save or reveal a damaged copy. The page never offers to open it.
     let first = s
         .send(
             request(Method::GET, &format!("/v1/blobs/{sha}"), Some(&window.key))
@@ -5332,8 +5366,9 @@ async fn a_damaged_file_can_still_be_fetched_as_it_is_by_the_owner_only() {
     assert!(
         message.contains("damaged")
             && message.contains("next backup")
-            && message.contains("stays as it is")
-            && !message.contains("open or save")
+            && message.contains("save a copy as it is")
+            && message.contains("show it in Finder")
+            && !message.contains("open")
             && !message.contains("Tell the owner"),
         "{message}"
     );
@@ -5548,6 +5583,7 @@ async fn what_is_said_in_a_chat() {
         words: "How many?".into(),
         files: Vec::new(),
         drawings: None,
+        purpose: None,
     };
     let said: nonlinear_wire::ChatSent = ask(&s, &window, chats(say)).await;
     started().await;

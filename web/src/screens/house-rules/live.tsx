@@ -14,14 +14,14 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { Gets } from './gets.tsx'
 import { WORDS } from './composer.tsx'
 import { draftOf, HouseRulesPage, type ActsOnRule, type SavesRule } from './house-rules.tsx'
-import { choicesOf, countOf, EVERY, keyOf, rulesFor, type RulesKnown } from './who.tsx'
+import { choicesOf, countOf, EVERY, keyOf, rulesFor, WHOM, type RulesKnown } from './who.tsx'
 
 // The page "Rules" with what the store has.
 
 const RULES = { window: 'house_rules' } as const
 /** Which rules count also goes by the crew, by the projects and teams that they name, and by who has
     which issue. */
-const byRules = { anyIssue: true, parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
+export const byRules = { anyIssue: true, parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
 /** The page "Rules" with something chosen, such as `for` and `project-4`. */
 export const rulesPageOf = (choice: string, value: string) => `${addressOf('/crew/:page?', { page: 'rules' })}?${new URLSearchParams({ [choice]: value }).toString()}`
 
@@ -106,13 +106,18 @@ function useSaving(): SavesRule {
   const sending = useSend(undoing.sent)
   const [looksLike, setLooksLike] = useState<string>()
   const save: SavesRule['save'] = (from, to, notAKey, then) => {
+    const about = draftOf(to.id)
+    const whom = store.drafts(about).drafts[WHOM]?.text
     sending.send({ owner: { save_house_rule: { from, to, not_a_key: notAKey } } }, (saved) => {
+      const drafts = store.drafts(about).drafts
+      const draft = drafts[WORDS]
+      const continued = (draft !== undefined && draft.text !== to.words) || drafts[WHOM]?.text !== whom
       // Nothing if the answer has gone by now. It was saved then.
-      setLooksLike(saved?.looks_like)
+      // A warning and its “Save anyway” belong only to the version that was checked.
+      setLooksLike(continued ? undefined : saved?.looks_like)
       if (saved?.looks_like !== undefined) return
       if (saved) undoing.changed(from ? 'Rule saved.' : 'Rule added.', saved.events, [])
-      const draft = store.drafts(draftOf(to.id)).drafts[WORDS]
-      then(draft !== undefined && draft.text !== to.words)
+      then(continued)
     })
   }
   const letGo = () => {

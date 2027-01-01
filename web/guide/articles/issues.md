@@ -11,13 +11,13 @@ gallery: [issues, issues?layout=board]
 checked: 2026-12-30 7046526b4
 tried: not yet
 ---
-Choose a view for your team at the top left or in the command menu. Each team and project remembers your choice. Filters and search words stay in place when you switch.
+Choose a view at the top left or in the command menu, or [save a view](guide:saved-views) to return to later. Each team and project remembers your choice. Filters and search words stay in place when you switch.
 
 ## Good to know
 
 - `button:List` (`key:view-list`) shows compact rows.
 - `button:Board` (`key:view-board`) shows cards in columns.
-- `button:Table` (`key:view-table`) lets you edit cells. Press Enter to edit and again to save. Choose columns in `button:Display`.
+- `button:Table` (`key:view-table`) lets you edit cells, including [custom fields](guide:custom-fields). Press Enter to edit and again to save. Choose columns in `button:Display`.
 - `button:Calendar` (`key:view-calendar`) shows issues by due date. Drag an issue to a day to change its due date.
 - `button:Timeline` (`key:view-timeline`) shows project and issue dates. Drag a bar to move it or an end to change a date. Without a planned start, the first work claim marks when work began.
 - `button:Map` (`key:view-map`) shows dependencies between unfinished issues. Draw a line from the issue that needs to finish first to the one that waits for it. Use `button:Display` to measure the longest chain in steps or planned days.

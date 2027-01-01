@@ -16,6 +16,7 @@ vi.mock('react', async (original) => ({
 }))
 vi.mock('../shell/router.tsx', () => ({ useWords: () => [''] }))
 vi.mock('../shell/around.ts', () => ({ useIsBuilt: () => () => false }))
+vi.mock('../shell/router.tsx', () => ({ useWords: () => [''] }))
 vi.mock('../shell/undoing.tsx', () => ({ useUndoing: () => ({}) }))
 vi.mock('./brain.tsx', () => ({ Brain: ({ lines }: BrainProps) => String(lines.length) }))
 

@@ -19,7 +19,7 @@ Use --outside for outside text in create, edit or comment. Read stdin with -. Li
   whoami       Show your identity and shift status
   run          Start an agent program on your shift, without any paid keys
   hooks        Show how AI programs report activity
-  mcp          Expose these commands as MCP tools to the calling program
+  mcp          Offer a subset of these commands as MCP tools
   pause        Pause new claims with the owner’s confirmation in the Mac app
   resume       Resume new claims with the owner’s confirmation in the Mac app
 Find and work on issues:

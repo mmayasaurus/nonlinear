@@ -22,6 +22,7 @@ import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
 import { accounts, hookPlaces, members, retired, saidOf } from './crew-samples.ts'
 import { FoldersInSettings } from './screens-waiting.tsx'
+import { ToolsInSettings } from './tools.tsx'
 import '../screens/shell/shell.css'
 
 // Visual gallery for `SettingsSide` (stage 1 `today` and future split `prefs` / `crew` layouts,
@@ -37,6 +38,7 @@ const todayGroups: readonly SettingsGroup[] = [
       { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
       { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
       { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
+      { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
     ],
   },
   {
@@ -46,6 +48,7 @@ const todayGroups: readonly SettingsGroup[] = [
       { id: 'accounts', name: 'AI accounts', href: '/crew/accounts', ...crewSearch.accounts },
       { id: 'hooks', name: 'Hooks', href: '/crew/hooks', ...crewSearch.hooks },
       { id: 'folders', name: 'Agent names in folders', href: '/crew/folders', behind: { name: 'Crew', href: '/crew' }, ...crewSearch.folders },
+      { id: 'tools', name: 'Tools and skills', href: '/crew/tools', ...crewSearch.tools },
     ],
   },
 ]
@@ -65,7 +68,7 @@ const splitPrefsGroups: readonly SettingsGroup[] = [
       { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
       { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
       { id: 'saved', name: 'Where work is saved', href: '/preferences/saved' },
-      { id: 'finding', name: 'Finding', href: '/preferences/finding' },
+      { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
       { id: 'versions', name: 'New versions', href: '/preferences/versions' },
     ],
   },
@@ -119,7 +122,7 @@ const splitCrewGroups: readonly SettingsGroup[] = [
   {
     title: 'Tools',
     pages: [
-      { id: 'tools', name: 'Tools and skills', href: '/crew/tools' },
+      { id: 'tools', name: 'Tools and skills', href: '/crew/tools', ...crewSearch.tools },
       { id: 'worktrees', name: 'Worktrees', href: '/crew/worktrees' },
     ],
   },
@@ -329,6 +332,7 @@ export function SettingsSideGallery() {
         />
       )
     }
+    if (where === '/crew/tools') return <ToolsInSettings more={Number(asked.get('more') ?? 0)} />
     const found = groups.flatMap((group) => group.pages).find((page) => page.href === where)
     const heading = found?.name ?? 'Settings'
     return (

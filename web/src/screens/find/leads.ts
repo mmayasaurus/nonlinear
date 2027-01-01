@@ -18,7 +18,7 @@ export const isFact = ({ kind }: Pick<Hit, 'kind'>) => kind === 'decision' || ki
 
 /** Where a hit is: a comment on the page of its issue, a fact in the shared brain of its project.
     Nothing if no screen that is there shows it. */
-export function leadsTo({ kind, id, file, project, match, comment, place }: SearchHit, isBuilt: (address: string) => boolean): string | undefined {
+export function leadsTo({ kind, id, file, project, match, comment, place }: SearchHit, isBuilt: (address: string) => boolean, words: string): string | undefined {
   const at = match?.at
   const passage = at && at.to > at.from ? `&found=${[at.id, at.version, at.from, at.to].join('.')}` : ''
   if (kind === 'folder_note' && isBuilt('/docs')) {
@@ -26,7 +26,7 @@ export function leadsTo({ kind, id, file, project, match, comment, place }: Sear
     return folderHref(Number(id.slice(0, slash)), id.slice(slash + 1)) + passage
   }
   if (kind === 'page' && isBuilt('/docs')) return pageHref({ project, id: Number(id) }) + passage
-  if (kind === 'chat' && isBuilt('/chats')) return `/chats?chat=${id}&said=${String(at?.id ?? 0)}`
+  if (kind === 'chat' && isBuilt('/chats')) return `/chats?chat=${id}${at && at.id > 0 ? `&said=${String(at.id)}&words=${encodeURIComponent(words)}` : ''}`
   if (kind === 'code_note' && at && isBuilt(ISSUE)) return `${addressOf(ISSUE, { issue: id })}?view=code&note=${String(at.id)}`
   if (kind === 'file' && file !== null) {
     const version = passage && at ? `?version=${String(at.version)}${passage}` : ''
@@ -39,7 +39,7 @@ export function leadsTo({ kind, id, file, project, match, comment, place }: Sear
     return addressOf(ISSUE, { issue: id }) + (mark ? `?${mark}` : '')
   }
   return isFact({ kind }) && project !== null && isBuilt(PROJECT)
-    ? `${addressOf(PROJECT, { project, page: 'brain' })}?fact=${id}`
+    ? `${addressOf(PROJECT, { project, page: 'brain' })}?fact=${encodeURIComponent(id)}`
     : undefined
 }
 

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // A page that is written where it is read, on a real server, with an agent as the second writer.
@@ -207,3 +207,42 @@ for (const { name, ...look } of looks) {
     await picture(window, testInfo.outputPath(`${name}.png`))
   })
 }
+
+test('a project’s first page is made with the button that says so, and begins with its name', async ({ nonlinear, openWindow }) => {
+  const project = await nonlinear.call({
+    owner: { add_project: { team: 'TST', name: 'Dye garden', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } },
+  })
+  const window = await openWindow({ path: `/project/${String(project)}/pages` })
+  await window.getByRole('main').getByRole('button', { name: 'New page' }).click()
+  await window.getByRole('textbox', { name: 'Page name' }).fill('Which plants we need')
+  await window.keyboard.press('Enter')
+  await window.keyboard.type('Woad for blue.')
+  await expect.poll(async () => (await nonlinear.call({ page: { page: 1, version: null, section: null } })).text).toBe('Woad for blue.\n')
+})
+
+test('an older version never replaces an edit that is not on the screen', async ({ nonlinear, openWindow }) => {
+  const id = await make(nonlinear, 'First words.\n')
+  const write = await agentIn(nonlinear, id)
+  await write(() => 'Second words.\n')
+  const page = await openWindow({ path: `/docs?doc=${String(id)}` })
+  await page.getByRole('button', { name: /^About this page/ }).click()
+  const compares = (request: Request) => (request.postData() ?? '').includes('page_compare')
+  const compared = page.waitForResponse((response) => compares(response.request()))
+  // It opens with the version before the present one.
+  await page.getByRole('button', { name: 'See all', exact: true }).click()
+  const early = await (await compared).text()
+  const back = page.getByRole('button', { name: 'Restore this version' })
+  await expect(back).toBeEnabled()
+  // The next comparison was still read before the edit, and the page and its versions after it.
+  let isEarly = true
+  await page.route('**/v1/call', (route) => isEarly && compares(route.request())
+    ? route.fulfill({ contentType: 'application/json', body: early })
+    : route.fallback())
+  await write(() => 'Third words.\n')
+  await expect(back).toBeDisabled()
+  isEarly = false
+  await write(() => 'Fourth words.\n')
+  await expect(page.getByText('Fourth words.')).toBeVisible()
+  await back.click()
+  await expect.poll(async () => (await nonlinear.call(read(id))).text).toBe('First words.\n')
+})

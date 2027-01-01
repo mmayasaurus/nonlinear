@@ -274,7 +274,8 @@ WHOSE = "Whoever has an issue keeps it, works on, and hears messages as before."
 def PauseNew(small=False):
     p = Page()
     lab = lambda t: f'<h3 style="margin: 0 0 8px; font-size: 14px; font-weight: 700">{t}</h3>'
-    what = f'<div>{lab("What do you want to pause?")}{rad(p, "What do you want to pause?", "A project", "Everybody", "A team", "A project", "An account", "One agent", pad=13)}{chats.picked(p, "Claims and status", wave("--prog", 16)).replace("margin-top: 5px", "margin-top: 9px")}</div>'
+    from agent_choices import choice
+    what = f'<div>{lab("What do you want to pause?")}{choice(p, "Claims and status")} <button style="{LINK}">By account…</button></div>'
     def one(i, t, when):
         on = i == 1
         own = f'<span style="{SMALL}; {MUT}">{when}</span>'

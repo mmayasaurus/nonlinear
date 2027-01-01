@@ -61,7 +61,7 @@ test('SettingsToday shows two groups, no top tabs, "Everything is saved", and th
   await expect(side.getByRole('button', { name: 'Back to app' })).toBeVisible()
   await expect(findBox(page)).toBeVisible()
 
-  // Two groups with the six stage 1 pages.
+  // Two groups with the current pages.
   await expect(side.getByRole('heading', { name: 'Preferences', level: 2 })).toBeVisible()
   await expect(side.getByRole('heading', { name: 'Crew and accounts', level: 2 })).toBeVisible()
   await expect(side.getByRole('link', { name: 'General', exact: true })).toHaveAttribute('aria-current', 'page')
@@ -80,7 +80,7 @@ test('SettingsToday shows two groups, no top tabs, "Everything is saved", and th
   await expect(foot.getByRole('link', { name: /agent-b.*Stuck/ })).toBeVisible()
 
   // Switching pages updates the heading and current marker, never showing top tabs.
-  for (const pageName of ['Appearance', 'Backups', 'Crew', 'AI accounts', 'Hooks'] as const) {
+  for (const pageName of ['Appearance', 'Backups', 'Finding', 'Crew', 'AI accounts', 'Hooks', 'Tools and skills'] as const) {
     await side.getByRole('link', { name: pageName, exact: true }).click()
     await expect(heading(page, pageName)).toBeVisible()
     await expect(side.getByRole('link', { name: pageName, exact: true })).toHaveAttribute('aria-current', 'page')
@@ -188,6 +188,8 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
             - link "Appearance"
           - listitem:
             - link "Backups"
+          - listitem:
+            - link "Finding"
       - group "Crew and accounts":
         - heading "Crew and accounts" [level=2]
         - list:
@@ -197,6 +199,8 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
             - link "AI accounts"
           - listitem:
             - link "Hooks"
+          - listitem:
+            - link "Tools and skills"
       - group "Waiting on you and agents on shift":
         - link "Waiting on you 4"
         - heading "On shift now" [level=2]:
@@ -217,7 +221,7 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   const appearance = side.getByRole('link', { name: 'Appearance', exact: true })
   const backups = side.getByRole('link', { name: 'Backups', exact: true })
   const crew = side.getByRole('link', { name: 'Crew', exact: true })
-  const hooks = side.getByRole('link', { name: 'Hooks', exact: true })
+  const tools = side.getByRole('link', { name: 'Tools and skills', exact: true })
 
   // Arrows move across both groups in the list.
   await general.focus()
@@ -228,7 +232,7 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   await page.keyboard.press('ArrowDown')
   await expect(crew).toBeFocused()
   await page.keyboard.press('End')
-  await expect(hooks).toBeFocused()
+  await expect(tools).toBeFocused()
   await page.keyboard.press('Home')
   await expect(general).toBeFocused()
 
@@ -253,6 +257,19 @@ test('with foot and edge: arrows walk list and agents, Tab takes five stops to t
   await page.keyboard.press('Tab')
   const insideMain = await page.evaluate(() => document.getElementById('content')?.contains(document.activeElement) ?? false)
   expect(insideMain).toBe(true)
+})
+
+test('Tools and skills: a long list goes on while it scrolls, and a list that can’t be read says so above it', async ({ page }) => {
+  const said = await openGallery(page, { view: 'crew', more: '250' })
+  await nav(page, 'Crew and accounts').getByRole('link', { name: 'Tools and skills', exact: true }).click()
+  await page.getByRole('radio', { name: 'Skills', exact: true }).press('Space')
+  const list = page.getByRole('list', { name: 'Skills', exact: true })
+  await expect(page.getByText('251 skills in')).toBeVisible()
+  await expect(list.locator(':scope > li').first()).toContainText('Some skills may be missing')
+  await expect(list).not.toContainText('Guide 0250')
+  for (const guide of ['Guide 0099', 'Guide 0199', 'Guide 0250']) await list.getByRole('heading', { name: new RegExp(guide) }).scrollIntoViewIfNeeded()
+  await expect(list.getByRole('heading', { name: /Guide/ })).toHaveCount(250)
+  expect(said).toEqual([])
 })
 
 // ---- Real Shell (`shell.tsx`) with real stage 1 pages ----

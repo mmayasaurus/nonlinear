@@ -181,7 +181,7 @@ def ChatWork():
     """Later, in stage 5: the same strip beside a chat with an agent."""
     p = Page()
     lab = f"margin: 0; padding: 0 10px 5px; font-size: 13px; font-weight: 500; {MUT}"
-    r = lambda ic, t, on=False: f'<a href="Rooms.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else ""}">{ic}<span style="flex: 1">{t}</span></a>'
+    r = lambda ic, t, on=False: f'<a href="RoomAll.dc.html" style="display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else ""}">{ic}<span style="flex: 1">{t}</span></a>'
     left = f"""<section aria-label="Rooms" style="--ko: var(--panel); flex: 0 0 216px; box-sizing: border-box; padding: 14px 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 18px"><div><h2 style="{lab}">Rooms</h2>{r(p.ic("rooms"),"Everyone")}{r(p.ic("folder"),"Claims and status")}{r(p.st("stuck"),"NON-21, the import")}</div><div><h2 style="{lab}">One to one</h2>{r(p.av("Merino",22),"Merino",True)}{r(p.av("Weld",22),"Weld")}{r(p.av("Madder",22),"Madder")}</div></section>"""
     said = [("Fred", "2:40 PM", "How far are you with the double claims?"), ("Merino", "2:41 PM", "Two of the three things are shown to work. The last one is running now: 200 claims at once."),
             ("Fred", "2:43 PM", "And if that fails?"), ("Merino", "2:44 PM", "Then I write down what I saw before I change anything. You’ll find it on NON-14."), ("Merino", "2:46 PM", "There is one comment on the pull request that I still have to answer. I’ll do that while the test runs.")]

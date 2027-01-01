@@ -546,8 +546,12 @@ pub enum WindowOp {
         since: crate::Ms,
     },
     /// Linear's address for a local issue such as TST-1, or null.
+    /// `since` identifies the copy that the report belongs to. Omitted inside the copy itself.
     PracticeIssueUrl {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        since: Option<crate::Ms>,
     },
     /// Linear's teams with their issue counts. All names come from outside.
     PracticeTeams,
@@ -590,15 +594,14 @@ pub enum WindowOp {
         folder: String,
         against: crate::Against,
     },
+    /// `was` is what the list says the file was called before. Without it, git would have to
+    /// go through everything again for each file. `anyway` means the owner said "Show it anyway".
     CodeFile {
         id: String,
         folder: String,
         against: crate::Against,
         path: String,
-        /// What it was called before, as the list says. Without it, git would have to go through
-        /// everything again for each file.
         was: Option<String>,
-        /// The owner said "Show it anyway".
         anyway: bool,
     },
     CodeTree {
@@ -609,6 +612,7 @@ pub enum WindowOp {
     OpenTool {
         id: String,
         folder: String,
+        path: Option<String>,
     },
 
     // ---- Folders in Docs ----
@@ -763,6 +767,45 @@ pub enum WindowOp {
         crew: i64,
         since: crate::Ms,
         before: Option<i64>,
+    },
+    CodeOpen {
+        id: String,
+        folder: String,
+        path: String,
+        edit: Option<crate::CodeEdit>,
+        older: Option<i64>,
+    },
+    CodeSave {
+        id: String,
+        folder: String,
+        path: String,
+        edit: crate::CodeEdit,
+    },
+    CodeDrafts {
+        id: String,
+        after: Option<Uuid>,
+    },
+    CodeDraft {
+        id: String,
+        key: Uuid,
+        seen: Option<Uuid>,
+        draft: Option<crate::CodeDraft>,
+    },
+    CodeFind {
+        id: String,
+        folder: String,
+        query: crate::CodeQuery,
+        next: Option<Uuid>,
+        offset: Option<usize>,
+    },
+    /// Only the lists on disk. Answers ToolInventory.
+    Tools,
+    /// Change a previous answer only if it is still the one shown.
+    SameTool {
+        pair: crate::ToolPair,
+        // Only an explicit null clears the saved answer.
+        #[serde(deserialize_with = "Option::deserialize")]
+        same: Option<bool>,
     },
     Finding,
     ChangeFinding(crate::FindingAction),

@@ -20,6 +20,7 @@ import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
 import { PreferencesScreen } from './preferences/live.tsx'
 import { preferencesPages } from './preferences/settings-search.ts'
+import { LiveProjects } from './projects/screen.tsx'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
 import { LiveShortcuts } from './shortcuts/live.tsx'
@@ -55,6 +56,7 @@ export const screens: readonly Line[] = [
   { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
   { address: '/view/:view', name: 'Saved view', screen: SavedIssues },
+  { address: '/projects', name: 'Projects', icon: 'list', key: 'projects', screen: LiveProjects },
   { address: '/roadmap', name: 'Roadmap', place: 'news', icon: 'goal', screen: LiveRoadmap },
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   { address: '/team/:team/cycles', name: 'Cycles', place: 'team', icon: 'cycle', screen: Cycles },

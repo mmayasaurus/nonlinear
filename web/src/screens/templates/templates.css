@@ -14,6 +14,11 @@
     gap: 16px;
     margin-left: -11px;
 
+    &:only-child {
+      flex: 1;
+      min-width: 0;
+      margin-left: 0;
+    }
     section {
       width: 100%;
     }
@@ -136,9 +141,6 @@
         font-size: 13px;
         font-weight: 400;
       }
-    }
-    > .refused:empty {
-      display: none;
     }
   }
   .template-title {

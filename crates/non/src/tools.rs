@@ -161,7 +161,7 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
     let command = NONE.iter().find(|(command, _)| tool_name(command) == name);
     match command {
         Some((command, why)) => {
-            let start = shown(&start(agent), &[]);
+            let start = shown(&start(agent), &[], false);
             format!("No matching tool. {why}. Command: {start} {command}")
         }
         None => "Unknown tool. Check the tool list.".into(),
@@ -171,7 +171,7 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
 /// How a command begins that somebody types instead of using a tool. `agent` is the name that
 /// `non mcp` was started with: without it the command would be somebody else's, or nobody's.
 fn start(agent: Option<&str>) -> Vec<String> {
-    let mut words = vec!["non".to_owned()];
+    let mut words = vec![crate::words::non_word()];
     if let Some(name) = agent {
         if name.starts_with('-') {
             words.push(format!("--agent={name}"));
@@ -288,7 +288,7 @@ impl Tool {
                         )
                         | ("stuck", "clear")
                         | ("search", "words" | "words_only")
-                        | ("map", "all")
+                        | ("map", "all" | "name")
                 )
             {
                 schema["description"] = json!(input.says);
@@ -379,7 +379,11 @@ impl Tool {
             ));
         }
         let own = [self.path.as_slice(), &options].concat();
-        let line = shown(&[start(agent), own.clone()].concat(), &plain);
+        let line = shown(
+            &[start(agent), own.clone()].concat(),
+            &plain,
+            self.name == "page",
+        );
         let mut words = [start(None), own].concat();
         if !plain.is_empty() {
             words.push("--".into());
@@ -414,9 +418,14 @@ pub(crate) struct Typed {
     pub line: Option<String>,
 }
 
-fn shown(words: &[String], plain: &[String]) -> String {
+fn shown(words: &[String], plain: &[String], page: bool) -> String {
     let mut words: Vec<String> = words.iter().map(|word| for_a_shell(word)).collect();
-    if plain.iter().any(|word| word.starts_with('-')) {
+    // A page title can be a subcommand. A lone "help" after an ID is ambiguous too.
+    if page
+        || plain
+            .iter()
+            .any(|word| word.starts_with('-') || word == "help")
+    {
         words.push("--".into());
     }
     words.extend(plain.iter().map(|word| for_a_shell(word)));

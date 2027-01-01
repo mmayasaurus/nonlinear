@@ -340,6 +340,9 @@ pub fn projects_are_edited(b: &Bench, says: Says) {
         (Field::Orchestrator, null(), a(), "project.orchestrator", "", "agent-a"),
         (Field::ShownName, null(), json!("The boss"), "project.shown_name", "", "The boss"),
         (Field::Orchestrator, a(), z(), "project.orchestrator", "agent-a", "agent-b"),
+        (Field::OrchestratorFace, null(), json!("cat"), "project.orchestrator_face", "", "cat"),
+        (Field::OrchestratorModel, null(), json!("small"), "project.orchestrator_model", "", "small"),
+        (Field::OrchestratorTuning, json!({}), json!({"effort":"high"}), "project.orchestrator_tuning", "", "effort: high"),
         (Field::Look, null(), json!({"colors":[{"name":"accent","light":"#123456","dark":"#abcdef"}],"fonts":[],"sizes":[],"corners":[]}),
             "project.look", "", "accent #123456 / #abcdef"),
         (Field::State, json!("planned"), json!("paused"), "project.state", "planned", "paused"),
@@ -501,6 +504,15 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     says(
         &|| drop(b.store.set_favorites(&owner(), list.clone()).unwrap()),
         &[("owner", "owner.favorites", "0 favorites", "1 favorite")],
+    );
+    let pair = nonlinear_wire::ToolPair {
+        one: "a".repeat(64),
+        other: "b".repeat(64),
+        same: None,
+    };
+    says(
+        &|| drop(b.store.same_tool(&owner(), &pair, Some(true)).unwrap()),
+        &[("owner", "owner.tools", "No answer", "Same tool")],
     );
     let field = OwnField {
         id: 0,

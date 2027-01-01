@@ -187,7 +187,7 @@ def host_order_list(p):
 def openrouter_key_body(p, small=False, more=False):
     """The page of an OpenRouter account/key: today's spend, both limits and which comes first,
     19 of 50 free requests used today, Which hosts, and More options (closed or opened)."""
-    models_btn = f'<a href="ModelList.dc.html" style="{SEC}; height: {28 if small else 30}px; padding: 0 11px; {SMALL}">{"312 models" if small else f"All {ALL} models"}</a>'
+    models_btn = f'<a href="ModelList.dc.html" style="{SEC}; height: {28 if small else 30}px; padding: 0 11px; {SMALL}">{f"{ALL} models" if small else f"All {ALL} models"}</a>'
     right_top = f'<span style="display: inline-flex; align-items: center; gap: {8 if small else 12}px">{key_badge("7104")}{models_btn}</span>'
     crumb = crumb_bar(p, [("AI accounts", "Accounts.dc.html"), ("OpenRouter", "")], right_top, small)
 

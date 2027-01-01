@@ -49,6 +49,9 @@ const fields: Record<Field, string> = {
   agreement: 'text “How to work here”',
   orchestrator: 'orchestrator',
   shown_name: 'name that is shown',
+  orchestrator_face: 'orchestrator’s face',
+  orchestrator_model: 'orchestrator’s model',
+  orchestrator_tuning: 'orchestrator’s model settings',
   state: 'state',
   proof_rules: 'rules for proof',
   who_checks: 'choice of who checks',
@@ -124,6 +127,7 @@ const calls: Record<string, (id: string) => string> = {
   save_house_rule: () => 'A rule',
   save_milestone: () => 'A milestone',
   draft_update: () => 'A project update draft',
+  discard_update: () => 'Discard project update draft',
   publish_update: () => 'A project update',
   triage_rule: () => 'Triage settings',
   create: () => 'A new issue',
@@ -152,6 +156,7 @@ const calls: Record<string, (id: string) => string> = {
   change_docs_folder: () => 'Folder settings',
   new_page: () => 'A new page',
   write_page: () => 'A page edit',
+  code_draft: (id) => `A code draft for ${id}`,
   check_page: () => 'A page check',
   page_wrong: () => 'A note about a page',
   change_page: () => 'A change to a page',
@@ -191,6 +196,9 @@ const calls: Record<string, (id: string) => string> = {
   pick_key_model: () => 'Choosing a model for an API key',
   rename_crew: () => 'A new name for a crew member',
   'chat new': () => 'A new chat',
+  'chat lead': () => 'The project’s chat',
+  'chat take_offer': () => 'Accepting a proposal',
+  'chat leave_offer': () => 'Declining a proposal',
   'chat say': () => 'What you said in a chat',
   'chat go_on': () => 'Letting a model go on',
   'chat ask_again': () => 'Asking a model again',
@@ -203,6 +211,7 @@ const calls: Record<string, (id: string) => string> = {
   answer_name_folder: () => 'Your answer about a name in a folder',
   ask_about_folders: () => 'Whether you are asked about new folders',
   count_tokens: () => 'Whether tokens are counted',
+  same_tool: () => 'How your tools are grouped',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */

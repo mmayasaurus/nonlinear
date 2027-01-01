@@ -140,10 +140,13 @@ test('one that is stopped when its last byte is there isn’t attached', async (
   const { store, sending, asked } = aStore()
   const all = new OnTheirWay(store)
   all.add([text('a')], goes)
+  leave('stayed', 'saving')
+  const stop = told.mock.lastCall?.[0].action
   sending[0]?.done()
-  all.stop(keyOf(all))
+  all.add([text('b')], goes)
+  stop?.onPress()
   await later()
-  expect(states(all)).toEqual(['a stopped'])
+  expect(states(all)).toEqual(['a stopped', 'b going'])
   expect(asked).toEqual([])
 })
 
@@ -317,6 +320,8 @@ test('one that is stopped before its old file is put back leaves that where it i
     all.again(keyOf(all))
     sending[1]?.done()
     await later()
+    // The bytes are there, but the call to attach them still waits for the look in Trash.
+    expect(leave('begin', 'done')).toBe('saving')
     if (comes === 'before') all.stop(keyOf(all))
     look()
     await later()
@@ -347,7 +352,7 @@ test('what is too big isn’t sent, and doesn’t hold up a window', async () =>
 })
 
 test('a window that stays says why once, also if that turns out only while it is asked again', async () => {
-  const { store, sending } = aStore()
+  const { store, sending, asked } = aStore()
   const all = new OnTheirWay(store)
   all.shows('TST-1')
   all.add([text('a'), text('b')], goes)
@@ -369,6 +374,16 @@ test('a window that stays says why once, also if that turns out only while it is
   leave('begin', 'done')
   expect(told).toHaveBeenCalledTimes(3)
   expect(closes).toHaveBeenCalledOnce()
+  // The old message says one file. It mustn't discard a second that failed since.
+  const discard = told.mock.lastCall?.[0].action
+  all.add([text('c')], goes)
+  await later()
+  asked[0]?.yes()
+  await later()
+  sending[2]?.no('Broken.')
+  await later()
+  discard?.onPress()
+  expect(states(all)).toEqual(['b attached', 'c refused'])
 })
 
 const there = (id: number, name: string, ...versions: number[]): FileView => ({ id, name, outside: false, versions: versions.map((version) => ({ version, sha: '', size: 1, author: 'owner', author_is_person: false, at: 0 })) })
@@ -458,15 +473,18 @@ test('the next version waits for one that was refused, until that is tried again
     const { server, saved, all, waiting, fault } = await aServer()
     all.add([text('old')], third)
     await waiting()
-    all.add([text('new'), text('other')], third)
+    all.add([text('new')], third)
     all.add([text('beside.txt')], goes)
     const call = await fault(isSaved)
     // Only those that were to come after it in the same file. And they say what they wait for.
     await until('the other file', () => server.held.length > 0)
-    expect(states(all)).toEqual(['old refused', 'new next', 'other next', 'beside.txt going'])
+    expect(states(all)).toEqual(['old refused', 'new next', 'beside.txt going'])
     expect(all.of('TST-1')[1]).toMatchObject({ isHeld: true })
     server.held[0]?.answer()
-    await until('the other file to be there', () => states(all)[3] === 'beside.txt attached')
+    await until('the other file to be there', () => states(all)[2] === 'beside.txt attached')
+    // Even after the refusal, the next version mustn't pass one that is still queued.
+    all.add([text('other')], third)
+    expect(all.of('TST-1').at(-1)).toMatchObject({ state: 'next', isHeld: true })
     expect(server.held).toEqual([])
     if (does === 'again') {
       all.again(keyOf(all))

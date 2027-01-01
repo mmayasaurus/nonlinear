@@ -13,7 +13,7 @@ import type { FindHit } from '../../wire/FindHit.ts'
 import type { Finds } from '../../wire/Finds.ts'
 import { stateOf } from '../docs/words.ts'
 import { counted } from '../said/said.ts'
-import { ShortList } from './short-list.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { progressOf, failures } from './progress.ts'
 import { aboutFile, kindOf, nameOf, reasons, titleOf, withPlace, type SearchHit } from './hits.ts'
 import { useLook } from './look.ts'
@@ -108,9 +108,9 @@ export function Preview({ hit, match, project, words, today, onOpen }: {
         {issue?.answer && issue.answer.done_means.length > 0 && (
           <>
             <h3>Done means</h3>
-            <ShortList items={[...issue.answer.done_means].sort((a, b) => Number(a.met_at !== null) - Number(b.met_at !== null))}>
-              {(line) => <p key={line.id}><Words>{line.text}</Words></p>}
-            </ShortList>
+            <LongList label="Done means" rows={issue.answer.done_means} active={(line) => line.met_at === null}>
+              {(shown) => shown.map((line) => <p key={line.id} data-key={line.id}><Words>{line.text}</Words></p>)}
+            </LongList>
           </>
         )}
       </div>

@@ -122,14 +122,17 @@ impl PageLine {
     pub fn named<'a>(
         title: &str,
         pages: impl Iterator<Item = &'a Self>,
-    ) -> Result<i64, &'static str> {
+        non: &str,
+    ) -> Result<i64, String> {
         let key = name_key(title);
         let mut matching = pages.filter(|p| name_key(&p.name) == key);
         let page = matching
             .next()
-            .ok_or("Page not found. Run non pages and use the page number.")?;
+            .ok_or_else(|| format!("Page not found. Run {non} pages and use the page number."))?;
         if matching.next().is_some() {
-            return Err("Several pages have that title. Run non pages and use the page number.");
+            return Err(format!(
+                "Several pages have that title. Run {non} pages and use the page number."
+            ));
         }
         Ok(page.id)
     }

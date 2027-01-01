@@ -3,7 +3,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { DocsPlace } from '../../wire/DocsPlace.ts'
-import { ShortList } from '../find/short-list.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { WhileBusy } from '../find/look.ts'
 import { progressOf, failures } from '../find/progress.ts'
 import { offToWrite } from '../../parts/away.ts'
@@ -130,7 +130,7 @@ function Folders({ folders }: { folders: DocsPlace[] }) {
   const [changed] = useState(() => new Set(folders.filter(({ id }) => store.pref(`finding.folder.${String(id)}`) === false).map(({ id }) => id)))
   const rank = (folder: DocsPlace) => changed.has(folder.id) ? 0 : folder.agents ? 1 : 2
   const ordered = [...folders].sort((a, b) => rank(a) - rank(b))
-  return <ShortList items={ordered}>{({ id, name }) => <Folder key={id} id={id} name={name} />}</ShortList>
+  return <LongList label="Folders" rows={ordered}>{(shown) => shown.map(({ id, name }) => <div key={id} data-key={id}><Folder id={id} name={name} /></div>)}</LongList>
 }
 
 function Folder({ id, name }: { id: number; name: string }) {

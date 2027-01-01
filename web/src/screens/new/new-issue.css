@@ -62,7 +62,7 @@
   }
 
   /* One line of text by itself is a bit too low to be pressed easily. */
-  .new-issue textarea {
+  .new-issue textarea[rows='1'] {
     min-height: 24px;
   }
 
@@ -210,13 +210,17 @@
   .new-issue-picks {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 7px 5px;
     margin-top: 15px;
+
+    .picker-button,
+    > .button {
+      gap: 5px;
+      padding: 0 7px;
+    }
 
     /* A button among the pickers looks as they do. */
     > .button {
-      gap: 7px;
-      padding: 0 10px;
       border: 1px solid var(--line);
       border-radius: 7px;
       background: none;

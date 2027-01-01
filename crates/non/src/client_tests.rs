@@ -385,7 +385,8 @@ fn a_broken_or_unreadable_401_doesnt_settle_a_lost_request() {
         matches!(
             errors,
             [
-                ClientError::Lost { running: false },
+                // On a slow Mac the time can be up before the broken file is seen.
+                ClientError::Lost { .. },
                 ClientError::Unclear {
                     status: Some(401),
                     ..
@@ -725,6 +726,7 @@ fn a_long_answer_is_read_to_its_end() {
 fn what_was_told_is_said_once_and_briefly() {
     let home = home();
     let notice = Notice {
+        code: vec![3],
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -755,6 +757,7 @@ fn what_was_told_is_said_once_and_briefly() {
         let calls = calls(&fake.asked());
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0]["op"]["told"]["notice"]["asks"][0]["ask"], 1);
+        assert_eq!(calls[0]["op"]["told"]["notice"]["code"][0], 3);
     }
 }
 

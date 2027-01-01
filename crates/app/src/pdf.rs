@@ -1,36 +1,14 @@
 //! The PDF reader is a separate invocation of the app, before any of the
 //! window or data folder code runs. Its only input is the open attachment.
-#![allow(unsafe_code)]
 
 use std::io::{Read, Write};
 use std::panic::AssertUnwindSafe;
 use std::process::ExitCode;
 
-use objc2::rc::{Allocated, Retained, autoreleasepool};
-use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{exception, msg_send};
-use objc2_foundation::{NSData, NSString};
+use objc2::exception;
+use objc2::rc::autoreleasepool;
 
-#[link(name = "PDFKit", kind = "framework")]
-unsafe extern "C" {}
-
-fn text(bytes: &[u8]) -> Option<String> {
-    let data = NSData::with_bytes(bytes);
-    // SAFETY: PDFDocument.h declares initWithData: and string nullable,
-    // and allowsCopying and isLocked return BOOL. Never try a password.
-    unsafe {
-        let allocated: Allocated<AnyObject> = msg_send![AnyClass::get(c"PDFDocument")?, alloc];
-        let doc: Option<Retained<AnyObject>> = msg_send![allocated, initWithData: &*data];
-        let doc = doc?;
-        let locked: bool = msg_send![&doc, isLocked];
-        let copies: bool = msg_send![&doc, allowsCopying];
-        if locked || !copies {
-            return None;
-        }
-        let words: Option<Retained<NSString>> = msg_send![&doc, string];
-        Some(words?.to_string())
-    }
-}
+use crate::mac::pdf_text;
 
 pub fn read() -> ExitCode {
     let mut bytes = Vec::new();
@@ -44,7 +22,7 @@ pub fn read() -> ExitCode {
     {
         return ExitCode::FAILURE;
     }
-    let words = autoreleasepool(|_| exception::catch(AssertUnwindSafe(|| text(&bytes))));
+    let words = autoreleasepool(|_| exception::catch(AssertUnwindSafe(|| pdf_text(&bytes))));
     if let Ok(Some(words)) = words
         && std::io::stdout().lock().write_all(words.as_bytes()).is_ok()
     {
@@ -89,6 +67,6 @@ startxref
 397
 %%EOF
 ";
-    let words = autoreleasepool(|_| text(bytes));
+    let words = autoreleasepool(|_| pdf_text(bytes));
     assert_eq!(words.as_deref().map(str::trim), Some("Receipts"));
 }

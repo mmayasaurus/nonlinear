@@ -23,6 +23,28 @@
       margin-bottom: 0;
     }
 
+    .markdown-code {
+      position: relative;
+      margin-bottom: 10px;
+
+      pre {
+        margin-bottom: 0;
+        padding-right: 36px;
+      }
+      > .icon-button {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        background: var(--panel);
+        --ko: var(--panel);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:not(:hover, :focus-within) > .icon-button {
+          opacity: 0;
+        }
+      }
+    }
+
     .markdown-name {
       padding: 1px 5px;
       border-radius: 5px;

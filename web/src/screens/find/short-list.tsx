@@ -1,33 +1,17 @@
-import { useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
-import { WhileHere } from '../../parts/while-here.tsx'
-import { inNumbers } from '../../parts/number.ts'
+import { LongList } from '../../parts/long-list.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import type { Finds } from '../../wire/Finds.ts'
+import { nameOf } from './hits.ts'
 import './short-list.css'
 
-const FIRST = 5
-
-/** Small lists inside Finding and Preview. Keep the controls outside the scroller. */
-export function ShortList<T>({ items, children }: { items: readonly T[]; children: (item: T) => ReactNode }) {
-  const [limit, show] = useState(FIRST)
-  const button = useRef<HTMLButtonElement>(null)
-  const lines = useRef<HTMLDivElement>(null)
-  const rest = items.length - limit
+export function MoreFrom({ by, busy, onExpand }: { by: Finds['more_from']; busy: boolean; onExpand: () => void }) {
   return (
-    <>
-      <div className="finding-lines" ref={lines} tabIndex={-1}>{items.slice(0, limit).map(children)}</div>
-      {items.length > FIRST && rest > 100 && <span>{inNumbers(limit)} of {inNumbers(items.length)}</span>}
-      {items.length > FIRST && (
-        <WhileHere returnTo={() => lines.current}>
-          <Button ref={button} again={rest > 0} look="text" onPress={() => { show(rest > 0 ? limit + 100 : FIRST) }}>
-            {rest > 0 ? `Show ${inNumbers(Math.min(100, rest))} more` : 'Show fewer'}
-          </Button>
-        </WhileHere>
-      )}
-      {limit > FIRST && rest > 0 && (
-        <WhileHere returnTo={() => button.current ?? lines.current}>
-          <Button look="text" onPress={() => { show(FIRST) }}>Show fewer</Button>
-        </WhileHere>
-      )}
-    </>
+    <div className="search-more">
+      <LongList label="More results by author" rows={by}>
+        {(shown) => shown.map(([author, n]) => <div key={author} data-key={author}><Words>{`${String(n)} more from ${nameOf(author)}`}</Words></div>)}
+      </LongList>
+      <Button look="text" isPending={busy} onPress={onExpand}>Show them</Button>
+    </div>
   )
 }

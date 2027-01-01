@@ -37,13 +37,13 @@ Look under **Last heard from**. Once an agent signs on, **Not yet** changes to a
 3. Click into **Name** and press ⌘V. Look through the list. Nothing is made yet.
 4. Press **Add** with the number of projects.
 
-You see them on the left. If something stopped in the middle, do the same again. It adds only what is missing.
+You see them on the left. Press **Projects** above them to see all of them on one page. If something stopped in the middle, do the same again. It adds only what is missing.
 
 ## 4. Let the plans come in (2 minutes)
 
 Write to your first agent: *"Bring the plans into Nonlinear, with the questions in turn."* If the import stops, ask your agent to run it again. It won’t add the same issues twice.
 
-Open **All issues**. To see the oldest issues first, choose **Display**, then **Sort by**, then **Oldest**. Nonlinear remembers your choice.
+Open **All issues**. To see the oldest issues first, choose **Display**, then **Sort by**, then **Oldest**. Nonlinear remembers your choice. Right-click an issue to see everything you can do with it. The two arrows at the top left take you back and forward.
 
 ## 5. Answer what waits (5 minutes, or tomorrow)
 

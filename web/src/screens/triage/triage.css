@@ -247,7 +247,7 @@
         outline-offset: -2px;
       }
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       margin-top: 4px;
     }
   }
@@ -396,7 +396,7 @@
     }
   }
 
-  .opened-foot .refused:not(:empty) {
+  .opened-foot .refused:not([data-empty]) {
     margin-top: 10px;
   }
   .triage-to {

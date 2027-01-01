@@ -20,11 +20,12 @@ export function paceOf({ points }: ProjectCourse, needs: number, today: string):
   const now = points.at(-1)
   const left = now ? now.all - now.done : 0
   if (left === 0) return 'nothing_left'
-  const weeks = points.filter((point, i) => {
+  const whole = points.filter((point, i) => {
     const before = points[i - 1]
     return before && point !== now && daysTo(point.day, before.day) === 7 && !point.rested
-  }).slice(-WEEKS)
-  if (weeks.length < Math.max(1, needs)) return { too_short: { weeks: weeks.length } }
+  })
+  if (whole.length < Math.max(1, needs)) return { too_short: { weeks: whole.length } }
+  const weeks = whole.slice(-WEEKS)
   const [added, done] = [weeks.flatMap(({ came }) => came), weeks.flatMap(({ went }) => went)]
   if (added.length >= done.length) return { more_comes_than_goes: { weeks: weeks.length, added, done } }
   const pairs = weeks.slice(1).map(({ went }, i) => went.length + (weeks[i]?.went.length ?? 0))

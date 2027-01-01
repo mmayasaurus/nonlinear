@@ -33,6 +33,7 @@ export interface CrewPageProps {
   /** In the order in which they stand. */
   members: readonly CrewMember[]
   running?: ReadonlyMap<number, string>
+  tasks?: (agent: CrewView) => ReactNode
   total?: string
   countsProblem?: string | undefined
   retired: readonly RetiredView[]
@@ -140,12 +141,14 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                       setChecked((ids) => on ? [...ids, member.crew.id] : ids.filter((id) => id !== member.crew.id))
                     }}
                     running={running?.get(member.crew.id)}
+                    tasks={running?.get(member.crew.id) && does.tasks?.(member.crew)}
                     href={links.agent(member.crew.id)}
                     isChosen={member.crew.id === chosen}
                     isPaid={isPaid(member)}
                     isAskedToStop={askedToStop.includes(member.crew.id)}
                     menu={
                       <AgentMenu
+                        rulesHref={links.rules?.(member.crew.id)}
                         name={member.crew.name}
                         off={off}
                         isWriting={isWritingAbout(writing.drafts, member.crew.id)}
@@ -316,6 +319,7 @@ interface MemberProps {
   selected: boolean | undefined
   moving: boolean | undefined
   onSelect: (on: boolean) => void
+  tasks: ReactNode
   running: string | undefined
   member: CrewMember
   href: string
@@ -325,7 +329,7 @@ interface MemberProps {
   menu: ReactNode
 }
 
-function Member({ selected, moving, onSelect, member: { crew, last_heard, work }, running, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
+function Member({ selected, moving, onSelect, member: { crew, last_heard, work }, running, tasks, href, isChosen, isPaid, isAskedToStop, menu }: MemberProps) {
   const nowDoing = doingNow(work, crew.on_shift, isAskedToStop)
   const { color } = nowDoing
   const words = running && !work.has.length && !work.checks.length ? nowDoing.word : nowDoing.words
@@ -366,6 +370,7 @@ function Member({ selected, moving, onSelect, member: { crew, last_heard, work }
         </span>
       )}
       <span className="crew-more">{menu}</span>
+      {tasks}
     </li>
   )
 }

@@ -14,10 +14,13 @@ import type { UpdatesPage } from '../../wire/UpdatesPage.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useToday } from '../brain/today.ts'
 import { copyLater } from '../copying.ts'
+import { askAgain } from '../crew/live-asks.ts'
 import { showThere, useKeptView } from '../issues/kept-view.ts'
 import type { Condition } from '../issues/view.ts'
+import { useNewIssues } from '../new/live.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
+import { ProjectOrchestrator } from '../plan/project.tsx'
 import type { Milestone } from '../planning/made-of.ts'
 import type { DraftsOver, OnShow, OnShowIssues } from '../planning/pieces.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -31,10 +34,10 @@ import { plannedOf, updateOf } from './from-server.ts'
 import { flowOf, paceOf } from './pace.ts'
 import { Overview, type ProjectDays } from './overview.tsx'
 import { Updates, type WrittenUpdate } from './updates.tsx'
-import type { PlanWay } from './ways.tsx'
+import { PlanWays, type PlanWay } from './ways.tsx'
 
 const PAGE = '/project/:project/:page?'
-const ways = ['overview', 'updates'] as const
+const ways = ['overview', 'orchestrator', 'updates'] as const
 
 /** What a project is for, how far it is and what was said about it, with what the server has. */
 export function LivePlan({ project }: { project: ProjectView }) {
@@ -45,7 +48,13 @@ export function LivePlan({ project }: { project: ProjectView }) {
 function Asked({ project }: { project: ProjectView }) {
   // An issue that moves changes a count, and whoever waits for this project can be another one.
   const { answer, problem } = useAnswer({ project_plan: { project: String(project.id) } }, { parts: ['projects', 'crew', 'trash'], anyIssue: true })
-  const [way, onWay] = useChoice<'overview' | 'goal' | 'updates'>('way', 'overview', ways)
+  const [way, onWay] = useChoice<PlanWay>('way', 'overview', ways)
+  if (way === 'orchestrator') return (
+    <>
+      <PlanWays {...{ way, ways, onWay }} />
+      <ProjectOrchestrator project={project} />
+    </>
+  )
   if (!answer) return <Problem>{problem}</Problem>
   // Each view says itself what was refused there. If somebody has gone to the other one by then, the window does.
   return <Shown key={way} plan={answer} way={way} onWay={onWay} />
@@ -64,11 +73,12 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const off = useNotNow()
   const today = useToday()
   const undoing = useUndoing()
-  const { crew, teams } = useBasics()
+  const { crew, teams, projects } = useBasics()
   const edit = useNotedEdit()
   const say = useSaidHere(true)
   const planned = plannedOf(plan.planned)
   const { project } = planned
+  const draftsForIssues = useNewIssues()
   const what = { project: project.id }
   const about = `project-${String(project.id)}`
   const goal = useNotedField(what, 'goal', project.goal)
@@ -79,6 +89,13 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const [behind, setBehind] = useState<Behind | null>(null)
   const isRunning = project.state !== 'planned'
   const { answer: course, problem: noCourse } = useAnswer(way === 'overview' && isRunning ? { window: { project_course: { project: project.id } } } : undefined, { parts: ['projects', 'trash'], anyIssue: true })
+  // The last point changes at midnight even if nobody has touched an issue.
+  const day = useRef(today)
+  useEffect(() => {
+    if (day.current === today) return
+    day.current = today
+    if (way === 'overview' && isRunning) askAgain(store, { window: { project_course: { project: project.id } } })
+  }, [store, project.id, way, isRunning, today])
   const [weeks, setWeeks] = usePref<number>('plan.say_after', 3, isWeeks)
   const sayAfter = weeks === 0 ? null : weeks
 
@@ -120,11 +137,13 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
       ...('milestone' in of ? [{ by: 'milestone', is: true, any: [of.milestone] } as const] : []),
       ...statuses,
     ]
-    showThere(about, { ...view, filter, finished: 'all', snoozed: 'show' })
+    // A map leaves finished issues out, and a timeline and a calendar those without a date.
+    const layout = view.layout === 'board' || view.layout === 'table' ? view.layout : 'list'
+    showThere(about, { ...view, filter, layout, finished: 'all', snoozed: 'show' }, store.whichData())
     go.to(addressOf(PAGE, { project: project.id, page: 'issues' }))
   }
   const change = (changes: Change[]) => edit([{ what, changes }])
-  const onDays = (to: ProjectDays, from: ProjectDays) => change((['starts_on', 'due_on'] as const).filter((field) => to[field] !== from[field]).map((field) => ({ field, from: from[field], to: to[field] })))
+  const dates = (to: ProjectDays, from: ProjectDays) => (['starts_on', 'due_on'] as const).filter((field) => to[field] !== from[field]).map((field) => ({ field, from: from[field], to: to[field] }))
 
   /** `isInForm`: the form says itself what was refused. Otherwise the window does. */
   const save = (from: Milestone | null, to: MilestoneForm, before: number | null, says: string, isInForm = true) => {
@@ -155,6 +174,13 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           since={plan.since}
           earlier={updates}
           onOlder={hasOlder ? onOlder : undefined}
+          onDiscard={(draft) => {
+            const answer = say({ owner: { discard_update: { project: project.id, draft } } }, (event) => {
+              if (event !== undefined) undoing.changed('Discarded the project update draft.', [event], [])
+            })
+            undoing.sent(answer)
+            return answer
+          }}
           onKeep={({ draft, health, text }) => say({ draft_update: { project: String(project.id), over: draft, health, text } }, () => {
             drafts.putAway('update', text, text)
             drafts.putAway('update health', health, health)
@@ -166,6 +192,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
         <Overview
           {...shared}
           others={others}
+          projects={projects}
           update={update}
           waiting={plan.draft && { draft: plan.draft, since: plan.since }}
           isUpdateOnItsWay={onItsWay !== undefined}
@@ -174,6 +201,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           writing={drafts}
           onShow={onShow}
           projectHref={(id) => addressOf(PAGE, { project: id })}
+          timelineHref={isBuilt('/roadmap') ? '/roadmap?road=timeline' : undefined}
           roomHref={isBuilt(PAGE) ? addressOf(PAGE, { project: project.id, page: 'room' }) : undefined}
           onWriteUpdate={() => { onWay('updates') }}
           // Without any answer the page says how it stands now.
@@ -181,6 +209,10 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           noCourse={noCourse}
           sayAfter={sayAfter}
           onSayAfter={(to) => { setWeeks(to ?? 0) }}
+          onNewIssue={isBuilt('/new') ? (milestone) => {
+            draftsForIssues.beginAt({ team: project.team, project: project.id, milestone })
+            go.to('/new')
+          } : undefined}
           onSaveMilestone={(to, from) => {
             const next = from && planned.steps[planned.steps.findIndex(({ id }) => id === from.id) + 1]
             return save(from, { id: from?.id ?? 0, project: project.id, ...to }, next?.id ?? null, from ? 'Milestone updated.' : 'Milestone added.')
@@ -197,8 +229,11 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           }}
           onState={(to, from) => change([{ field: 'state', from, to }])}
           onLead={(to, from) => change([{ field: 'lead', from, to }])}
-          onDays={onDays}
-          onShift={(days) => onDays({ starts_on: project.starts_on && later(project.starts_on, { days }), due_on: project.due_on && later(project.due_on, { days }) }, project)}
+          onDays={(to, from) => change(dates(to, from))}
+          onShift={(days, also = []) => edit([project, ...also].map((one) => ({
+            what: { project: one.id },
+            changes: dates({ starts_on: one.starts_on && later(one.starts_on, { days }), due_on: one.due_on && later(one.due_on, { days }) }, one),
+          })))}
           onWaitsFor={(id, on) => change([{ field: 'waits_for', from: { add: planned.waits_for, remove: [] }, to: { add: on ? [id] : [], remove: on ? [] : [id] } }])}
         />
       )}

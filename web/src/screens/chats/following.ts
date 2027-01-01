@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 /** So near the end counts as there, in pixels. */
 const NEAR = 32
@@ -34,9 +34,16 @@ function readsAt(box: HTMLElement, inside: Element): Reads {
 
     `first` and `last`: the messages at the ends. `sent`: the newest one of the owner's. Whoever has
     just written something is at the end again. */
-export function useFollowing(first: number | undefined, lastId: number | undefined, sent: number | undefined, found?: number) {
+export function useFollowing(first: number | undefined, lastId: number | undefined, sent: number | undefined) {
   const box = useRef<HTMLDivElement>(null)
   const isAtEnd = useRef(true)
+  const [away, setAway] = useState<number>()
+  const was = useRef({ first, lastId })
+  const follow = useCallback((yes: boolean) => {
+    if (isAtEnd.current === yes) return
+    isAtEnd.current = yes
+    setAway(yes ? undefined : was.current.lastId)
+  }, [])
   /** Where it was scrolled to last, by a hand or from here, and how high all of it was then. */
   const last = useRef({ top: 0, height: 0 })
   const reads = useRef<Reads>(null)
@@ -47,14 +54,14 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
   }
   /** The word that somebody has scrolled comes a moment later than it happens, so whoever moves
       anything asks this first. */
-  const look = (at: HTMLElement) => {
+  const look = useCallback((at: HTMLElement) => {
     const { scrollTop: top, scrollHeight: height, clientHeight } = at
     // What has just grown is below, too, and nobody went anywhere. Only whoever went up did.
-    if (height - top - clientHeight <= NEAR) isAtEnd.current = true
+    if (height - top - clientHeight <= NEAR) follow(true)
     // While an answer pours in, WebKit on Linux moves the list up a little by itself. Without a hand
     // only a jump counts, as when VoiceOver goes to another message or the scroll bar is dragged.
-    else if (top < last.current.top - (performance.now() - touched.current < BY_HAND ? 0 : clientHeight / 2)) isAtEnd.current = false
-  }
+    else if (top < last.current.top - (performance.now() - touched.current < BY_HAND ? 0 : clientHeight / 2)) follow(false)
+  }, [follow])
 
   useLayoutEffect(() => {
     const at = box.current
@@ -101,29 +108,34 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
       at.removeEventListener('scroll', onScroll)
       for (const hand of hands) at.removeEventListener(hand, onHand, { capture: true })
     }
-  }, [])
+  }, [look])
 
-  const was = useRef<{ first: number | undefined; lastId: number | undefined; found?: number | undefined }>({ first, lastId })
   useLayoutEffect(() => {
     const at = box.current
     const before = was.current
-    was.current = { first, lastId, found }
+    was.current = { first, lastId }
     if (!at) return
-    if (found !== undefined && found !== before.found) {
-      const one = at.querySelector('[data-found-passage]')
-      if (one) {
-        isAtEnd.current = false
-        one.scrollIntoView({ block: 'center' })
-        return
-      }
-    }
     if (sent !== undefined && (before.lastId === undefined || sent > before.lastId)) {
-      isAtEnd.current = true
+      follow(true)
       goTo(at, at.scrollHeight)
     } else if (before.first !== first) {
       look(at)
       if (!isAtEnd.current) goTo(at, at.scrollTop + at.scrollHeight - last.current.height)
     }
-  }, [first, lastId, sent, found])
-  return box
+  }, [first, lastId, sent, follow, look])
+  const toEnd = () => {
+    follow(true)
+    if (box.current) goTo(box.current, box.current.scrollHeight)
+  }
+  /** Brings a message to the top, or the place in it if that would still be below the window. */
+  const reveal = (message: HTMLElement, place?: DOMRect) => {
+    const at = box.current
+    if (!at) return
+    const edge = message.getBoundingClientRect().top
+    const top = edge - at.getBoundingClientRect().top + at.scrollTop - 12
+    const below = place && place.bottom - edge > at.clientHeight - 60 ? place.top - edge - at.clientHeight / 3 : 0
+    goTo(at, Math.max(0, top + below))
+    follow(at.scrollHeight - at.scrollTop - at.clientHeight <= NEAR)
+  }
+  return { box, away, toEnd, reveal }
 }

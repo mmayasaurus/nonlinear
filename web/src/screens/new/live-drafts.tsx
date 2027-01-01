@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useAllDrafts, useAnswer, useBasics, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
+import { chatHref } from '../chats/chat.tsx'
 import { BY_CHATS, LIST_OP } from '../chats/props.ts'
 import { pageHref } from '../find/leads.ts'
 import { keyOf } from '../house-rules/who.tsx'
@@ -36,9 +37,10 @@ export function LiveDrafts() {
   const { answer: chats } = useAnswer(things.some(({ about }) => /^chat-\d+$/.test(about)) ? LIST_OP : undefined, BY_CHATS)
   const { answer: rules } = useAnswer(things.some(({ about }) => /^rule-\d+$/.test(about)) ? { window: 'house_rules' } : undefined, { parts: ['rules', 'trash'] })
   const hasSchedules = things.some(({ about }) => isSchedule(about))
-  const { answer: templates } = useTemplates(hasSchedules ? null : '')
-  const names = { initiatives: roadmap?.initiatives, templates }
-  const { answer: trash } = useAnswer(hasSchedules ? { window: 'trash' } : undefined, { parts: ['trash'] })
+  const { answer: templates } = useTemplates(hasSchedules || things.some(({ about }) => about.startsWith('template-')) ? null : '')
+  const { answer: notes } = useAnswer(things.some(({ about }) => about.startsWith('note-')) ? { notes: 'all' } : undefined, { parts: ['notes', 'names', 'trash'] })
+  const names = { initiatives: roadmap?.initiatives, templates, notes }
+  const { answer: trash } = useAnswer(hasSchedules || things.some(({ about }) => /^rules-\d+$/.test(about)) ? { window: 'trash' } : undefined, { parts: ['trash'] })
   // The chat list only includes the most recent chats. Check older ones individually.
   const gone = useGone(things.flatMap(({ about }) => {
     if (isIssue(about)) return [about]
@@ -53,7 +55,7 @@ export function LiveDrafts() {
     const missing = /^initiative-[1-9]\d*$/.test(about) && roadmap && !roadmap.initiatives.some(({ id }) => about === `initiative-${String(id)}`)
     const isRule = /^rule-\d+$/.test(about)
     const rule = isRule ? rules?.rules.find(({ id }) => about === `rule-${String(id)}`) : undefined
-    const isAutomationGone = isSchedule(about) && trash?.items.some(({ kind, id }) => kind === 'automation' && id === thing.drafts[0]?.name) === true
+    const isAutomationGone = about.startsWith('rules-') && trash?.items.some(({ kind, id }) => kind === 'automation' && id === thing.drafts[0]?.name) === true
     const isGone = missing || isAutomationGone || (isRule && rules && !rule) || said.isGone === true || gone.includes(about) || (isPage && pages !== undefined && !page)
     // A specific rule only shows under a recipient it already has.
     const first = rule?.is_for[0]
@@ -77,7 +79,7 @@ export function LiveDrafts() {
       onCopy={(id) => {
         const thing = things.find((one) => one.id === id)
         if (!thing) return
-        const { title, words } = saidOf(thing, { ...(store.basics() ?? basics), ...names }, now.begins, welcome)
+        const { title, words } = saidOf(thing, { ...(store.basics() ?? basics), ...names }, now.begins, welcome, true)
         copyLater(title, Promise.resolve(words))
       }}
       {...throwing(its, all)}
@@ -89,6 +91,7 @@ function destinationOf(at: Said['at'], isBuilt: (address: string, page?: string)
   if (!at) return undefined
   const page = typeof at.parts?.['page'] === 'string' ? at.parts['page'] : undefined
   if (!isBuilt(at.screen, page)) return undefined
+  if (at.screen === '/chats' && at.choices?.['chat']) return chatHref(Number(at.choices['chat']))
   const path = addressOf(at.screen, at.parts)
   const query = at.choices ? new URLSearchParams(at.choices).toString() : ''
   return query === '' ? path : `${path}?${query}`

@@ -132,6 +132,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::ProjectPlan { .. } => ("project plan", Looks),
         Op::DraftUpdate { .. } => ("draft update", Works),
         Op::Owner(OwnerOp::SaveMilestone { .. }) => ("save milestone", Owner),
+        Op::Owner(OwnerOp::DiscardUpdate { .. }) => ("discard update", Owner),
         Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
         Op::Folders => ("folders", Looks),
         Op::Folder { .. } => ("folder", Looks),
@@ -261,6 +262,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Model { .. } => ("choose model", Sets),
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
+            ChatOp::Plan { .. } => ("project chat", Shows),
+            ChatOp::Lead { .. } => ("open project chat", Sets),
+            ChatOp::Offers { .. } => ("chat proposals", Shows),
+            ChatOp::TakeOffer { .. } => ("accept proposal", Stores),
+            ChatOp::LeaveOffer { .. } => ("decline proposal", Stores),
         },
         Op::Window(WindowOp::DecideFrom { .. }) => ("decide from a message", Stores),
         Op::Window(WindowOp::FindInRooms { .. }) => ("find in rooms", Shows),
@@ -409,6 +415,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
         Op::Window(WindowOp::KeepLately { .. }) => ("keep lately", Sets),
         Op::Window(WindowOp::Lately) => ("lately", Shows),
+        Op::Window(WindowOp::CodeOpen { .. }) => ("code open", Shows),
+        Op::Window(WindowOp::CodeSave { .. }) => ("code save", Sets),
+        Op::Window(WindowOp::CodeDrafts { .. }) => ("code drafts", Shows),
+        Op::Window(WindowOp::CodeDraft { .. }) => ("code draft", Sets),
+        Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
+        Op::Window(WindowOp::Tools) => ("tools", Shows),
+        Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
         Op::Find { .. } => ("find", Looks),
         Op::Map { .. } => ("map", Looks),
         Op::Window(WindowOp::Finding) => ("finding", Shows),
@@ -1370,7 +1383,11 @@ impl Asked<'_> {
                 section,
             } => value(store.page_section(ctx, page, version, section.as_deref())),
             Op::PageVersions { page } => value(store.page_versions(ctx, page)),
-            Op::IssuesBlock { text } => value(store.issues_block(ctx, &text)),
+            Op::IssuesBlock {
+                text,
+                offset,
+                extra,
+            } => value(store.issues_block_from(ctx, &text, offset, extra)),
             Op::NewPage(new) => value(store.new_page(ctx, &new)),
             Op::WritePage(w) => {
                 if w.start.is_some() && !matches!(self.caller, Caller::Window) {
@@ -1566,7 +1583,18 @@ impl Asked<'_> {
                 }
                 value(store.create_many(ctx, issues, under, anyway))
             }
-            Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
+            Op::Edit(edits) => {
+                let events = self.app.keys.edit(store, ctx, &edits)?;
+                if edits.iter().flat_map(|edit| &edit.changes).any(|change| {
+                    matches!(
+                        change.field,
+                        nonlinear_wire::Field::Orchestrator | nonlinear_wire::Field::Teams
+                    )
+                }) {
+                    self.app.talks.after_undo(self.app);
+                }
+                value(Ok(events))
+            }
             Op::EditIssue {
                 id,
                 outside,
@@ -1690,6 +1718,9 @@ impl Asked<'_> {
             OwnerOp::SaveMilestone { from, to, before } => {
                 value(store.save_milestone(ctx, from.as_ref(), &to, before))
             }
+            OwnerOp::DiscardUpdate { project, draft } => {
+                value(store.discard_update(ctx, project, draft))
+            }
             OwnerOp::PublishUpdate {
                 project,
                 draft,
@@ -1775,6 +1806,15 @@ impl Asked<'_> {
             }
             OwnerOp::Trash(these) => {
                 let events = keys.trash(store, ctx, &these)?;
+                use nonlinear_wire::TrashKind;
+                if these.iter().any(|one| {
+                    matches!(
+                        one.kind,
+                        TrashKind::Crew | TrashKind::Team | TrashKind::Project
+                    )
+                }) {
+                    self.app.talks.after_undo(self.app);
+                }
                 for one in these {
                     if one.kind == nonlinear_wire::TrashKind::Chat
                         && let Ok(id) = one.id.parse()

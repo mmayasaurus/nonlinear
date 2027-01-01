@@ -2209,6 +2209,9 @@ fn every_column_with_a_text_is_thought_of() {
         ("file_senders", "sha sender"),
         // Who said it and how far it came, and with which program a chat was.
         ("chat_said", "said_by state"),
+        // A fixed choice and a receipt with only issue IDs and event numbers.
+        // The proposal itself must go with the words of the chat.
+        ("chat_offers", "state taken"),
         // The identities of writers and readers, access settings and version keys.
         (
             "pages",
@@ -2404,8 +2407,42 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .draw(&owner_ctx(), serde_json::from_value(drawing).unwrap())
         .unwrap();
-    // And a chat, with a file and an answer that failed.
-    let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    let draft = nonlinear_wire::CodeDraft {
+        key: uuid::Uuid::new_v4(),
+        revision: uuid::Uuid::new_v4(),
+        folder: "work".into(),
+        path: "lines".into(),
+        interrupted: false,
+        place: 0,
+        edit: nonlinear_wire::CodeEdit {
+            stamp: "branch".into(),
+            from: "before".into(),
+            to: "after".into(),
+        },
+    };
+    b.store
+        .code_draft(&owner_ctx(), &id, draft.key, None, Some(&draft), None)
+        .unwrap();
+    let save = nonlinear_core::code::CodeSave {
+        id: &id,
+        folder: &draft.folder,
+        root: "/work",
+        path: &draft.path,
+        stamp: &draft.edit.stamp,
+        kept: "",
+        before: &draft.edit.from,
+        after: &draft.edit.to,
+        recovery: uuid::Uuid::new_v4(),
+    };
+    let hashes = b
+        .store
+        .keep_code(&owner_ctx(), save.before, save.after)
+        .unwrap();
+    b.store.saved_code(&owner_ctx(), save, &hashes).unwrap();
+    // And a chat, with a suggestion, a file and an answer that failed.
+    let chat = common::edits::lead_chat(&b);
+    let proposal = json!({"issues":[{"title":WORD,"sentence":WORD}]});
+    common::edits::suggest(&b, chat, WORD, proposal);
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
     let file = nonlinear_core::NewChatFile {
         name: "b.csv".into(),

@@ -124,7 +124,7 @@ MSG = [
 ]
 def Rooms():
     p = Page()
-    def r(ic, t, n="", on=False): return f'<a href="Rooms.dc.html" {"aria-current=\"true\"" if on else ""} style="display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else ""}">{ic}<span style="flex: 1">{t}</span><span style="font-size: 13px; font-weight: 700; color: var(--acc)">{n}</span></a>'
+    def r(ic, t, n="", on=False): return f'<a href="RoomAll.dc.html" {"aria-current=\"true\"" if on else ""} style="display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 7px; {"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else ""}">{ic}<span style="flex: 1">{t}</span><span style="font-size: 13px; font-weight: 700; color: var(--acc)">{n}</span></a>'
     lab = f"margin: 0; padding: 0 10px 5px; font-size: 13px; font-weight: 500; {MUT}"
     left = f"""<section aria-label="Rooms" style="--ko: var(--panel); flex: 1 1 226px; box-sizing: border-box; padding: 14px 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 18px">
 <div><h2 style="{lab}">Rooms</h2>{r(p.ic("rooms"),"Everyone","2")}{r(p.ic("folder"),"Claims and status")}{r(p.st("stuck"),"NON-21, the import","",True)}{r(p.ic("proof"),"Design review","3")}</div>

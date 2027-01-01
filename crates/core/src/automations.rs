@@ -604,6 +604,7 @@ fn triggers(op: &str) -> bool {
         op,
         "create_issue"
             | "create_many"
+            | "take_offer"
             | "edit"
             | "place"
             | "cycle_dates"
@@ -1187,8 +1188,10 @@ impl Store {
                     None => next_time(clock, now)?,
                 };
                 let mut next = vec![at];
+                let zone = jiff::tz::TimeZone::system();
                 for _ in 0..2 {
-                    at = next_time(clock, at.max(now))?;
+                    let day = crate::days::day_of(at.max(now), &zone).ok_or_else(stale)?;
+                    at = after_filing(clock, day, &zone)?;
                     next.push(at);
                 }
                 return Ok(AutomationTrial {
@@ -1519,6 +1522,19 @@ fn count_match(
     }
 }
 
+// A catch-up this morning also counts as today's run, in the preview as well as when filing.
+fn after_filing(
+    clock: &Schedule,
+    day: jiff::civil::Date,
+    zone: &jiff::tz::TimeZone,
+) -> Result<Ms, CoreError> {
+    let tomorrow = day.tomorrow().map_err(|_| stale())?;
+    next_time(
+        clock,
+        crate::days::beginning_of(tomorrow, zone).ok_or_else(stale)? - 1,
+    )
+}
+
 fn next_time(clock: &Schedule, after: Ms) -> Result<Ms, CoreError> {
     let invalid = || CoreError::Invalid("Choose a day and a time for this schedule.".into());
     let (h, m) = clock.at.split_once(':').ok_or_else(invalid)?;
@@ -1721,14 +1737,9 @@ impl Store {
                 let first = newest_event(tx.conn)? + 1;
                 let kept = tx.shifts.borrow().len();
                 let result = tx.try_record(|| {
-                    // A catch-up this morning also counts as today's run.
                     let zone = jiff::tz::TimeZone::system();
                     let today = crate::days::day_of(tx.now, &zone).ok_or_else(stale)?;
-                    let tomorrow = today.tomorrow().map_err(|_| stale())?;
-                    let next = next_time(
-                        clock,
-                        crate::days::beginning_of(tomorrow, &zone).ok_or_else(stale)? - 1,
-                    )?;
+                    let next = after_filing(clock, today, &zone)?;
                     let due = clock
                         .due_after_days
                         .map(|days| {

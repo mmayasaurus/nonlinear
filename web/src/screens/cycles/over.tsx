@@ -11,10 +11,11 @@ import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
-import { useGoesToItsLine } from '../../parts/to-its-line.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Issues } from '../issues/issues.tsx'
 import { statusOf } from '../issues/words.tsx'
+import { Quiet } from '../panes/panes.tsx'
 import { Course, TableButton } from '../planning/course.tsx'
 import type { Cycle, Flow } from '../planning/made-of.ts'
 import { Counting, Progress, type OnShow, type OnShowIssues } from '../planning/pieces.tsx'
@@ -58,13 +59,13 @@ export interface CycleOverProps extends CycleHrefs {
 }
 
 /** The finished cycles: how one of them went, and what moved on. */
-export function CycleOver(props: CycleOverProps) {
+export function CycleOver(props: CycleOverProps | (CycleHrefs & Pick<CycleOverProps, 'running' | 'next'> & { cycle: null })) {
   const { cycle, running, next } = props
   return (
     <CycleFrame page="over" tabs={cycleTabs(props, running, next)}>
       {cycle
         ? <Inside key={cycle.id} {...props} cycle={cycle} />
-        : <div className="cycle-none"><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></div>}
+        : <Quiet><Empty title="No finished cycles yet" icon="calendar">After three cycles with open or completed issues, you’ll see how many issues you usually finish.</Empty></Quiet>}
     </CycleFrame>
   )
 }
@@ -125,17 +126,19 @@ function Moved({ moved: { to, rows }, issues: { known }, issueHref, onTakeOut, o
     <section aria-label={`Carried over to cycle ${String(to.number)}`} className="cycle-moved">
       <h2><Icon name="cycle" size={18} color="mut" />Carried over to cycle {to.number} <span>{number(rows.length)}</span></h2>
       <Refused what={`${refused?.id ?? ''} is still in cycle ${String(to.number)}.`}>{refused && rows.some(({ id }) => id === refused.id) ? refused.why : undefined}</Refused>
-      <ul ref={list}>
-        {rows.map((row) => (
-          <li key={row.id} data-key={row.id}>
-            <PriorityMark level={row.priority} />
-            <span className="issue-number">{row.id}</span>
-            <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
-            <Leads href={issueHref(row.id)} className="cycle-moved-title"><Title>{row.title}</Title></Leads>
-            <TakeOut id={row.id} onTakeOut={takeOut} off={off} />
-          </li>
-        ))}
-      </ul>
+      <LongList label="Carried over" rows={rows} first={5} keep={({ id }) => id === refused?.id}>
+        {(shown) => <ul ref={list}>
+          {shown.map((row) => (
+            <li key={row.id} data-key={row.id}>
+              <PriorityMark level={row.priority} />
+              <span className="issue-number">{row.id}</span>
+              <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
+              <Leads href={issueHref(row.id)} className="cycle-moved-title"><Title>{row.title}</Title></Leads>
+              <TakeOut id={row.id} onTakeOut={takeOut} off={off} />
+            </li>
+          ))}
+        </ul>}
+      </LongList>
     </section>
   )
 }
@@ -184,40 +187,35 @@ function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, t
         </>
       )}
       {reopened.length > 0 && (
-        <p className="cycle-says cycle-again plan-quiet">
-          <Words>{`${reopened.slice(0, FIRST).map(({ issue, on }) => `${issue} was reopened on ${dayInWords(on, today, 'plain')}.`).join(' ')}${reopened.length > FIRST ? ` ${number(reopened.length - FIRST)} more ${reopened.length - FIRST === 1 ? 'was' : 'were'} reopened.` : ''} Finished cycle totals don’t change.`}</Words>
-        </p>
+        <div className="cycle-says cycle-again plan-quiet">
+          <LongList label="Reopened issues" rows={reopened} first={FIRST}>
+            {(shown) => shown.map(({ issue, on }, i) => <p key={i} data-key={i}>{issue} was reopened on {dayInWords(on, today, 'plain')}.</p>)}
+          </LongList>{' '}
+          Finished cycle totals don’t change.
+        </div>
       )}
     </section>
   )
 }
 
 function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
-  const [isAll, setAll] = useState(false)
-  const at = past.findIndex((one) => one.cycle.id === cycle.id)
-  // The one that shows always stands in the list.
-  const least = Math.max(FIRST, at + 1)
-  const shown = isAll ? past : past.slice(0, least)
-  const rest = past.length - shown.length
+  const list = useNextLine()
   return (
     <section aria-label="Finished cycles" className="cycle-part">
       <h3>Finished cycles</h3>
-      <ul className="cycle-past" ref={useNextLine()}>
-        {shown.map(({ cycle: one, all, done }) => (
-          <li key={one.id} data-key={one.id}>
-            <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
-              <strong>Cycle {one.number}</strong><span className="unseen">: </span>
-              <Progress done={done} all={all} />
-              <span className="cycle-past-count">{number(done)} of {number(all)}<span className="unseen"> done</span></span>
-            </Leads>
-          </li>
-        ))}
-      </ul>
-      {past.length > least && <More onPress={() => { setAll(!isAll) }} word={isAll ? 'Show fewer' : `Show ${number(rest)} more`} />}
+      <LongList key={cycle.id} label="Finished cycles" rows={past} first={FIRST} chosen={(one) => one.cycle.id === cycle.id}>
+        {(shown) => <ul className="cycle-past" ref={list}>
+          {shown.map(({ cycle: one, all, done }) => (
+            <li key={one.id} data-key={one.id}>
+              <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
+                <strong>Cycle {one.number}</strong><span className="unseen">: </span>
+                <Progress done={done} all={all} />
+                <span className="cycle-past-count">{number(done)} of {number(all)}<span className="unseen"> done</span></span>
+              </Leads>
+            </li>
+          ))}
+        </ul>}
+      </LongList>
     </section>
   )
-}
-
-function More({ word, onPress }: { word: string; onPress: () => void }) {
-  return <Button ref={useGoesToItsLine<HTMLButtonElement>()} look="text" again onPress={onPress}>{word}</Button>
 }

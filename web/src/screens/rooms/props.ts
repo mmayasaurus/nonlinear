@@ -1,3 +1,4 @@
+import type { OpenQuote } from '../../parts/side-tabs/talk-sidebar.ts'
 import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { AskView } from '../../wire/AskView.ts'
@@ -68,19 +69,20 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   fileHref: (file: AttachmentView) => string
   /** Where a decision or a fact stands. */
   madeHref?: (made: MadeOf) => string
+  onOpenDecision?: (id: number) => void
   /** A question of an agent, with all that is needed to answer it. It is the `Question` part in a
       component that has a `useSend()` of its own, with `key={askKey(ask)}`, as on "Waiting on
       you". The same question is answered in both places at once. */
   question: (ask: AskView) => ReactNode
-  /** `files` are the keys of what goes along (`GoingAlong`). `then` once the server has it, and not
-      before. */
-  onSay: (say: Omit<Say, 'files'>, files: readonly string[], then: () => void) => unknown
+  /** `files` are the keys of what goes along (`GoingAlong`). Once the server has it, give
+      `then` the current draft text, even if the owner has left the room. */
+  onSay: (say: Omit<Say, 'files'>, files: readonly string[], then: (current?: string) => void) => unknown
   onAddFiles?: (files: File[]) => void
   onLeaveOut?: (key: string) => void
   /** `then` once the server has it, also if the page shows it only a moment later. */
   onSettle?: (talk: SaidId, settled: boolean, then: () => void) => void
-  /** Brings the lines before those that are here. */
-  onEarlier: () => void
+  /** Brings the lines before those that are here. Only a press retries a failed page. */
+  onEarlier: (byHand?: boolean) => void
   /** Everything up to this message was on the screen. */
   onSeen: (upto: SaidId) => void
   underComment?: (id: number) => ReactNode
@@ -93,7 +95,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   onCopyLine: (crew: number) => void
   onCopyLink?: (said: SaidId) => void
   /** Opens a quoted code location in the sidebar (from a draft tag or a sent owner message). */
-  onOpenQuote?: ((quote: { path: string; from: number; to: number; issue?: string | undefined; folder?: string | undefined }) => void) | undefined
+  onOpenQuote?: OpenQuote | undefined
   /** Opens what makes something of a message: "New issue" for an issue, `Become` for the others. */
   onDecide?: (said: SaidView) => void
   onMake?: (kind: Kind, said: SaidView) => void
@@ -113,6 +115,8 @@ export interface RoomsProps {
   statusOf: (issue: string) => string | undefined
   hrefOf: (room: RoomId) => string
   chatsHref?: string
+  /** Kept with the list when another room opens or the narrow switcher closes. */
+  filter?: { name: string; unread: boolean; onName: (name: string) => void; onUnread: (only: boolean) => void }
   /** The issues that were found for what is typed at "Room for an issue…". `null` while it looks. */
   found: readonly { id: string; title: string; status_kind: string; outside: boolean }[] | null
   onSearch: (typed: string) => void

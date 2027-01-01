@@ -60,8 +60,8 @@ impl Store {
             if let Some(name) = name {
                 let id = match name.parse::<i64>() {
                     Ok(number) => number,
-                    Err(_) => PageLine::named(name, lines.iter().map(|l| &l.page))
-                        .map_err(|why| CoreError::Invalid(why.into()))?,
+                    Err(_) => PageLine::named(name, lines.iter().map(|l| &l.page), "non")
+                        .map_err(CoreError::Invalid)?,
                 };
                 let at = index.get(&id).ok_or_else(|| {
                     CoreError::NotFound(

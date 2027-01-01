@@ -32,7 +32,7 @@
     gap: 2px 10px;
     margin-top: 8px;
   }
-  .update-send .refused:not(:empty) {
+  .update-send .refused:not([data-empty]) {
     margin-top: 8px;
   }
   .update-whole > * + * {

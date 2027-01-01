@@ -1,11 +1,29 @@
 import { dayInWords, isDay } from '../../parts/ago.tsx'
 import { priorities, priorityName, type Priority } from '../../icons/marks.tsx'
+import { same } from '../../store/shown.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import { aboutWhat, isLong, pastInWords, whoDid } from '../history/past.ts'
 import type { Ms, UndoAll } from '../rooms/made-of.ts'
 import { atTime } from '../rooms/words.ts'
 
 // "Take back since…", in words: what a change made, and what is there afterwards.
+
+/** Undo takes a whole call back. Its fields and shapes share one choice. */
+export function editsByEvent(edits: UndoAll['moved_on']) {
+  const groups = new Map<number, UndoAll['moved_on']>()
+  for (const one of edits) {
+    const group = groups.get(one.event)
+    if (group) group.push(one)
+    else groups.set(one.event, [one])
+  }
+  return groups
+}
+
+/** The agent's event stays the same even when what Undo would overwrite has changed. */
+export function stillChosen(chosen: ReadonlySet<number>, before: UndoAll['moved_on'], now: UndoAll['moved_on']) {
+  const was = editsByEvent(before)
+  return new Set([...editsByEvent(now)].filter(([event, group]) => chosen.has(event) && same(was.get(event), group)).map(([event]) => event))
+}
 
 export interface Value {
   words: string

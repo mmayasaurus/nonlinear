@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { Had } from '../src/wire/Had.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
+import { pointAt, press } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
@@ -75,6 +76,11 @@ for (const { name, ...look } of looks) {
         - paragraph:
           - strong: Test copy
           - text: Nothing in here is real. Try anything you like.
+      - region "Window":
+        - button "Back" [disabled]
+        - button "Forward" [disabled]
+        - button "Hide main sidebar" [expanded]
+        - button "Shortcuts"
       - navigation "Main":
         - button "Test, go to another team": Test
         - link "New issue"
@@ -100,7 +106,7 @@ for (const { name, ...look } of looks) {
           - button "On shift now" [expanded]
         - list "Agents on shift":
           - listitem:
-            - link /agent-a:? Waiting on you/
+            - link /agent-a:? Working/
           - listitem:
             - link /agent-b:? Checking/
           - listitem:
@@ -280,9 +286,16 @@ test('going back and forward, by the keys and by the buttons of a mouse', async 
   await expect(heading(page, 'Inbox')).toBeVisible()
   expect(path(page)).toBe('/inbox')
 
+  const forward = page.getByRole('button', { name: 'Forward', exact: true })
+  await forward.click()
+  await expect(heading(page, 'General')).toBeVisible()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+
   // Whoever goes to where they are, by a press or by the keys, makes no step: one step back leads
   // away. Nothing of the screen begins anew either.
   await entry(page, 'All issues').click()
+  await expect(forward).toBeDisabled()
   await expect(page.getByRole('row').first()).toBeVisible()
   await page.getByRole('row', { name: /^TST-2 / }).focus()
   await keys(page, 'x')
@@ -1060,11 +1073,15 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 17; at++) {
+  for (let at = 0; at < 21; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
   expect(reached).toEqual([
+    'Back',
+    'Forward',
+    'Hide main sidebar',
+    'Shortcuts',
     'Test, go to another team',
     'New issue',
     'Waiting on you',
@@ -1107,6 +1124,30 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   const other = await openWindow({ ...shell, path: '/waiting' })
   await expect(other.getByRole('button', { name: 'Projects', exact: true })).toHaveAttribute('aria-expanded', 'false')
   await expect(other.getByRole('button', { name: 'On shift now' })).toHaveAttribute('aria-expanded', 'false')
+
+  // Hiding the focused link leaves a way back. A new window starts with the same choice.
+  await entry(other, 'Inbox').focus()
+  await keys(other, 'Control+Meta+s')
+  await expect(other.getByRole('navigation', { name: 'Main' })).toBeHidden()
+  await expect(other.getByRole('button', { name: 'Show main sidebar' })).toBeFocused()
+  await expect(other.getByRole('status').filter({ hasText: 'Main sidebar hidden.' })).toHaveCount(1)
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['shell.sidebar.hidden']).toBe(true)
+  const next = await openWindow({ ...shell, path: '/waiting', size: 'least' })
+  const show = next.getByRole('button', { name: 'Show main sidebar' })
+  await expect(show).toHaveAttribute('aria-expanded', 'false')
+  await expect(next.getByRole('button', { name: 'Shortcuts' })).toBeInViewport()
+  await expectWellMade(next)
+  await show.press('Enter')
+  const hide = next.getByRole('button', { name: 'Hide main sidebar' })
+  await expect(hide).toBeFocused()
+  await expect(entry(next, 'Inbox')).toBeVisible()
+  // Press the same spot again without moving the pointer or waiting for a new button.
+  await pointAt(next, hide)
+  await press(next)
+  await expect(show).toBeVisible()
+  await press(next, 2)
+  await expect(hide).toBeVisible()
+  await expect(other.getByRole('navigation', { name: 'Main' })).toBeHidden()
 })
 
 test('settings pages show the settings list in place of the sidebar, and Back to app or Esc returns', async ({ openWindow }) => {

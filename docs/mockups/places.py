@@ -22,7 +22,7 @@ INFO.update({  # only added at the end, because each one is numbered by its plac
  "The free part": "Cloudflare R2 keeps 10 GB for free and bills what lies above that. How full it is comes from Cloudflare.",
  "Handed over": "Google Drive’s own app carries the file up, at its own pace. The Mac doesn’t say when it has arrived there. The file stays on this Mac.",
  "Save to": "Counts for what agents make for this issue. The agent is told the place, so it needn’t ask. You can also say it in words: “put it in my Drive”.",
- "Keep conversations": "Nonlinear makes a copy of its own when a conversation ends. So it stays when the program, the account or its folder is gone. You find them in Chats, and can go on from there.",
+ "Keep chats": "Nonlinear makes a copy of its own when a conversation ends. So it stays when the program, the account or its folder is gone. You find them in Chats, and can go on from there.",
  "As each program does": "Nonlinear makes no copy then and changes nothing. Each program keeps its conversations for as long as its maker set it.",
 })
 assert all(len(t) <= 240 for t in INFO.values()), [k for k, t in INFO.items() if len(t) > 240]
@@ -84,7 +84,7 @@ def AddPlace():
     return page("Adding a place", p, places(p, veil(d, 22)))
 
 # ------------------------------------------------ What a project saves where
-KINDS = [("Documents", (DRIVE, ""), ""), ("Attachments", (MAC, "As for all projects:"), ""), ("Conversations", (MAC, "As for all projects:"), R2)]
+KINDS = [("Documents", (DRIVE, ""), ""), ("Attachments", (MAC, "As for all projects:"), ""), ("Chats", (MAC, "As for all projects:"), R2)]
 def saves(p):
     """The line of a project's settings: one choice in sight, and each kind of work by itself under "More options"."""
     also = lambda kind, at: f'<button aria-haspopup="listbox" aria-label="{kind}: also a copy in {at or "…"}" style="border: 0; padding: 0 4px; height: 32px; background: none; {SMALL}; font-weight: {500 if at else 400}; white-space: nowrap; {"" if at else MUT}">Also a copy in {at or "…"}</button>'
@@ -130,7 +130,7 @@ def FileWhere():
     files = f'<section>{head("Files", "5", add(p, "Attach", "clip"))}<ul style="{UL}; margin-top: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card); overflow: hidden">{"".join(one(i, *r).replace("gap: 6px; min-height: 22px", "gap: 6px; min-height: 22px; column-gap: 12px") for i, r in enumerate(rows))}</ul></section>'
     return page("Where each file is", p, issue14(p, has_files=files, start=4))
 
-# ------------------------------------------------ How long conversations are kept
+# ------------------------------------------------ How long chats are kept
 KEEP = ["For good", "1 year", "90 days", "30 days", "… days", "As each program does"]
 KEPT = [(ONE, "", "0.9 GB"), (TWO, "As Claude Code does", ""), (CODEX, "", "0.3 GB")]  # at one account the choice names its program
 SINCE = "1.2 GB since March, on this Mac"
@@ -138,19 +138,19 @@ def KeepConversations():
     """One setting for all accounts, "For good" at first, and one line at each account. What a program does is said where somebody picks that."""
     p = Page()
     step = f'<span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span>'
-    way = f'<div style="display: flex; align-items: center; gap: 9px; margin-bottom: 16px"><a href="Accounts.dc.html" style="{MUT}">AI accounts</a>{step}<h2 style="margin: 0; font-size: 17px; font-weight: 700">Conversations</h2></div>'
-    keep = f'<li style="padding: 13px 16px 13px"><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 1px; font-size: 15px; font-weight: 700">Keep conversations{info("Keep conversations")}</span>{radios(p, "Keep conversations", KEEP[0], *KEEP)}</div><p style="margin: 5px 0 0; {SMALL}; {MUT}">{SINCE}</p></li>'
+    way = f'<div style="display: flex; align-items: center; gap: 9px; margin-bottom: 16px"><a href="Accounts.dc.html" style="{MUT}">AI accounts</a>{step}<h2 style="margin: 0; font-size: 17px; font-weight: 700">Chats</h2></div>'
+    keep = f'<li style="padding: 13px 16px 13px"><div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 1px; font-size: 15px; font-weight: 700">Keep chats{info("Keep chats")}</span>{radios(p, "Keep chats", KEEP[0], *KEEP)}</div><p style="margin: 5px 0 0; {SMALL}; {MUT}">{SINCE}</p></li>'
     more = f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", "4", "Where they are kept, and taking old ones away. You don’t need these.")}</li>'
     all_ = f'<ul aria-label="For all accounts" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{keep}{more}</ul>'
     def one(i, name, own, size):
-        if own: says = f'<span style="display: inline-flex; align-items: center; gap: 1px">Conversations: as Claude Code does{info("As each program does")}</span><span style="display: block; color: var(--ink)">Claude Code takes them away after 30 days.</span>'
-        else: says = f"Conversations: kept for good, {size}"
+        if own: says = f'<span style="display: inline-flex; align-items: center; gap: 1px">Chats: as Claude Code does{info("As each program does")}</span><span style="display: block; color: var(--ink)">Claude Code takes them away after 30 days.</span>'
+        else: says = f"Chats: kept for good, {size}"
         pick = select(p, own or KEEP[0], sub="" if own else "As for all accounts:", label=f"{name}: {own or 'As for all accounts: ' + KEEP[0]}")
         return f'<li style="display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 7px 12px 8px 16px; {"border-top: 1px solid var(--line)" if i else ""}"><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: block; font-size: 15px; font-weight: 700">{name}</span><span style="display: block; {SMALL}; {MUT}">{says}</span></span>{pick}</li>'
     each = f'<h2 style="margin: 20px 0 8px; font-size: 15px; font-weight: 700">At each account</h2><ul aria-label="At each account" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{"".join(one(i, *k) for i, k in enumerate(KEPT))}</ul>'
-    return page("How long conversations are kept", p, openrouter.frame(p, column(way + all_ + each, wide=820, pad=20)))
+    return page("How long chats are kept", p, openrouter.frame(p, column(way + all_ + each, wide=820, pad=20)))
 
 # name: (title on the canvas, how it is drawn, small)
 PL = [[("Places", "Places", Places, False), ("PlacesDark", "Places, dark", lambda: Places("Dark"), False), ("AddPlace", "Adding a place", AddPlace, False), ("ProjectSaves", "Where a project’s work is saved", ProjectSaves, False)],
-      [("IssueSaveTo", "Where one issue saves", IssueSaveTo, False), ("FileWhere", "Where each file is", FileWhere, False), ("KeepConversations", "How long conversations are kept", KeepConversations, False)]]
+      [("IssueSaveTo", "Where one issue saves", IssueSaveTo, False), ("FileWhere", "Where each file is", FileWhere, False), ("KeepConversations", "How long chats are kept", KeepConversations, False)]]
 PL = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in PL]

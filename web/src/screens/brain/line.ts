@@ -6,6 +6,7 @@ export interface BrainLine {
   outside?: boolean
   /** Without a project it counts for a team or everywhere. */
   project: number | null
+  team?: string | null
   kind: 'rule' | 'decision' | 'learned'
   text: string
   /** Who wrote it. `null` is the owner. */
@@ -15,6 +16,7 @@ export interface BrainLine {
   source: string | null
   /** The question whose answer it is, and who asked. */
   /** Without an address the question can't be shown: its issue is in the trash, for example. */
+  reported?: boolean
   asked: { by: string; href?: string | undefined } | null
   checked_at: number | null
   /** Who checked it. `null` is the owner, if `checked_at` says when. */
@@ -29,14 +31,14 @@ const orOwner = (name: string | null) => (name === 'owner' ? null : name)
 const isKind = (kind: string): kind is BrainLine['kind'] => kind === 'rule' || kind === 'decision' || kind === 'learned'
 
 /** Nothing for a kind that this version doesn't know. `hrefOf`: the page of an issue. */
-export function lineOf({ kind, author, asked, checked_by, ...fact }: FactView, hrefOf: (issue: string) => string | undefined): BrainLine | undefined {
+export function lineOf({ kind, author, asked, checked_by, ...fact }: FactView, hrefOf: (issue: string, ask: number) => string | undefined): BrainLine | undefined {
   if (!isKind(kind)) return undefined
   return {
     ...fact,
     kind,
     author: orOwner(author),
     checked_by: orOwner(checked_by),
-    asked: asked && { by: asked.by ?? 'an agent', href: asked.issue === null ? undefined : hrefOf(asked.issue) },
+    asked: asked && { by: asked.by ?? 'an agent', href: asked.issue === null ? undefined : hrefOf(asked.issue, asked.ask) },
   }
 }
 

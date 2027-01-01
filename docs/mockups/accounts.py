@@ -87,18 +87,24 @@ def AgentAdd(small=False, paid=False, choosing=None):
     lab = lambda t: f'<span style="display: block; margin-bottom: 6px; font-weight: 600">{t}</span>'
     name = box("name", "Name", "Cormo", typing=True)
     if small: name = box("name", "Name", "Merino", '<span style="font-weight: 600; color: var(--stuck)">Merino is in the crew already. Choose another name.</span>', typing=True).replace("1px solid var(--acc)", "1px solid var(--stuck)")
-    costs = "" if not paid else f'<p style="margin: 7px 0 0; font-size: 13px; line-height: 1.45"><span style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--stuck)">{p.ic("key", 17)}Runs on a paid key</span>Each request costs money.<br><a href="Accounts.dc.html" style="{LINK}">Sign in with your plan</a></p>'
-    runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">{"Codex" if paid else "Claude, account 1"}</span>{DOWN(p, 15)}</button>{costs if paid else f"<p style=\"margin: 6px 0 0; font-size: 13px; {MUT}\">Signed in with a plan</p>"}</div>'
+    costs = "" if not paid else f'<p style="margin: 7px 0 0; font-size: 13px; line-height: 1.45"><span style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--stuck)">{p.ic("key", 17)}Runs on a paid key</span>Each request costs money.<br><a href="Accounts.dc.html" style="{LINK}">Use an account on a plan</a></p>'
+    runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">{"OpenRouter" if paid else "Claude, account 1"}</span>{DOWN(p, 15)}</button>{costs if paid else f"<p style=\"margin: 6px 0 0; font-size: 13px; {MUT}\">Signed in with a plan</p>"}</div>'
+    model = ""
+    if paid:
+        import openrouter as prices
+        model = (f'<div>{prices.price_head()}{prices.featured_row(p, active=True)}'
+                 f'{prices.price_detail(prices.FEATURED)}</div>')
     if choosing: name = box("name", "Name", "Cormo")
     if choosing: runs = f'<div>{lab("Runs on")}<div style="position: relative"><button aria-haspopup="listbox" aria-expanded="true" style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--acc); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left; {MUT}">Choose an account</span>{DOWN(p, 15)}</button>{choosing(p)}</div></div>'
     good = box("good", "Good at", "Layouts and small drawings", "Helps you to choose who gets an issue. You can leave it empty.")
     teams = f'<div style="display: flex; align-items: center; justify-content: space-between">{lab("May work in").replace("margin-bottom: 6px; ", "")}{seg(p, "Every team", "Every team", "Only some")}</div>'
     gap = 15 if small else 20
-    body = f'<div style="padding: {14 if small else 18}px 20px {17 if small else 22}px; display: flex; flex-direction: column; gap: {gap}px"><div>{lab("Face")}<div style="display: flex; justify-content: space-between; margin: 0 -5px">{faces}</div></div><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px">{name}{runs}</div>{good}{teams}</div>'
+    body = f'<div style="padding: {14 if small else 18}px 20px {17 if small else 22}px; display: flex; flex-direction: column; gap: {gap}px"><div>{lab("Face")}<div style="display: flex; justify-content: space-between; margin: 0 -5px">{faces}</div></div><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px">{name}{runs}</div>{model}{good}{teams}</div>'
     off = small or choosing
     go = f'<button {"disabled" if off else ""} style="{PRIM}{"; background: var(--sel); color: var(--mut)" if off else ""}">{"Add" if small else "Add Cormo"}</button>'
     d = dialog("Add an agent", 560, title("Add an agent") + body + footer("You can change all of this later.", "Cancel", go))
-    return page("Adding an agent", p, crewpage(p, small) + veil(d, 50 if small else 150), small)
+    html = page("Adding an agent", p, crewpage(p, small) + veil(d, 50 if small else 78 if paid else 150), small)
+    return prices.priced_page(html) if paid else html
 def AgentSignOn(other=False):
     """`other`: its account has a settings folder of its own, which only `non run` uses."""
     p = Page()

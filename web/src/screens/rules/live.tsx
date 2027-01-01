@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { labelInFull } from '../issues/edits.ts'
 import { LabelDot, PriorityMark, ProjectMark, StatusMark, priorityName } from '../../icons/marks.tsx'
@@ -22,11 +22,13 @@ import { Switch } from '../../parts/tick.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useRow, useRows, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useRow, useRows, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { askAgain } from '../crew/live-asks.ts'
 import type { Automation } from '../../wire/Automation.ts'
 import type { Effect as Action } from '../../wire/Effect.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { useFields } from '../yours/live-fields.tsx'
+import { useWords } from '../shell/router.tsx'
 import { isOwn, type OwnBy, type Known } from '../issues/view.ts'
 import { useChoices } from '../issue/screen.tsx'
 import { Problem, useSendingTold } from '../panes/sending.tsx'
@@ -105,12 +107,20 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   })
   const [kind, filter] = useState<Trigger | 'all'>('all')
   const [editing, schedule] = useState<Automation | null>()
+  const [resume, setResume] = useWords('automation')
   const [editFirst, edit] = useState<RuleView>()
   const [selected, select] = useState<number>()
   const [returnFrom, remember] = useState<number>()
   const [draft, setDraft] = useState<RuleDraft>()
   const { answer: all, problem } = useAnswer({ automations: { team: team.prefix } }, { parts: ['teams', 'trash'] })
   const history = useAnswer({ window: { automation_runs: { team: team.prefix } } }, { parts: ['teams', 'trash'], anyIssue: true })
+  const day = useRef(today)
+  useEffect(() => {
+    if (day.current === today) return
+    day.current = today
+    askAgain(store, { window: { automation_runs: { team: team.prefix } } })
+  }, [store, team.prefix, today])
+  const unsaved = useUnsaved()
   const trial = useAnswer(draft?.then.length ? { window: { try_automation: saved(team, known, draft.id ?? 0, draft, all?.find((one) => one.id === draft.id)) } } : undefined, { parts: ['teams', 'fields'], anyIssue: true })
   const timed = all?.find((one) => one.id === editing?.id)
   const upcoming = useAnswer(timed ? { window: { try_automation: timed } } : undefined, { parts: ['teams', 'trash'], anyIssue: true })
@@ -130,6 +140,9 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const rule = rules.find((one) => one.id === selected)
   if (all && selected !== undefined && !rule) select(undefined)
   const step = { team, tabs, page: 'automations', name: 'Automations', width: 860 }
+  useEffect(() => {
+    if (resume && all && !loading) setResume('')
+  }, [resume, all, loading, setResume])
   if (!all || loading) return <TeamStep {...step}>{problem ?? fieldProblem ? <Problem>{problem ?? fieldProblem}</Problem> : <p role="status">Loading automations…</p>}</TeamStep>
   const save = (from: Automation | null, to: Automation, before = from ? all[all.findIndex((one) => one.id === from.id) + 1]?.id ?? null : null) => {
     const { answer } = store.send({ owner: { save_automation: { from, to, before } } }, (result) => {
@@ -155,7 +168,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const from = all.find((one) => one.id === selected)
   if (rule && from) {
     return <TeamStep {...step}>
-      <Runs key={rule.id} automation={from} onTrash={onTrash} words={<Sentence rule={rule} known={known} />} recent={runs.filter((run) => run.automation === rule.id)}
+      <Runs key={rule.id} automation={from} onTrash={onTrash} words={<Sentence rule={rule} known={known} />} recent={runs.filter((run) => run.automation === rule.id)} date={today}
         historyState={historyState} before={all[all.indexOf(from) + 1]?.id ?? null}
         back={() => { select(undefined) }} edit={() => {
           if (typeof from.when === 'object' && 'clock' in from.when) schedule(from)
@@ -198,6 +211,15 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
       : ''
     const form = forms.find((one) => one.id === clock?.template)
     const owner = upcoming.answer?.next_owner ?? (clock?.turns.length ? undefined : form?.shape.owner)
+    const waitingForOwner = clock?.turns.length && (upcoming.problem || !owner)
+    const filingOff = scheduleOff ?? (conflict ? 'Review the new schedule first.' : waitingForOwner
+      ? upcoming.problem ? 'Couldn’t check the next assignee. Try again.' : 'Checking the next assignee…'
+      : undefined)
+    const saving = unsaved.some(({ op, needsYou }) => {
+      if (needsYou || typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object' || !('save_automation' in op.owner)) return false
+      const { to } = op.owner.save_automation
+      return to.team === team.prefix && to.id === (original?.id ?? 0) && typeof to.when === 'object' && 'clock' in to.when
+    })
     const [, second, third] = upcoming.answer?.next ?? []
     return <TeamStep {...step}>
       {editing && !current && <p role="alert">This schedule is in Trash or was removed. If it’s in Trash, restore it to save your edits.</p>}
@@ -217,7 +239,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
         {current.on && next != null && <Button off={off} isPending={skipping.isSaving} onPress={() => {
           skipping.send({ owner: { skip_automation: { rule: current.id, at: next } } }, skipped)
         }}>Skip next issue</Button>}
-        {form && clock && <Button off={off ?? (conflict ? 'Review the new schedule first.' : undefined)} isPending={filing.isSaving} onPress={() => {
+        {form && clock && <Button off={filingOff} isPending={filing.isSaving} onPress={() => {
           const { after } = withTemplate(emptyDraft('', { team: team.prefix, project: null }), form, known)
           const issue = toNewIssue(after, known.labels, known.projects)
           if (owner) issue.owners = [owner]
@@ -234,7 +256,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
         first={clock ? { template: clock.template, repeat: { every: clock.every, each: 1, at: clock.at },
           first_on: clock.first_on ?? today, due_after_days: clock.due_after_days, turns: clock.turns } : undefined}
         onClose={close}
-        schedule={{ wait: clock?.wait ?? true, conflict, editing: pending,
+        schedule={{ wait: clock?.wait ?? true, conflict, editing: pending, saving,
           onChange: (value) => { schedules.write(key, JSON.stringify(value), JSON.stringify(original), 'choice') },
         preview: (id) => {
           const chosen = forms.find((one) => one.id === id)
@@ -287,7 +309,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const scheduleButton = <Button icon={triggers.clock.icon} off={off ?? templates.problem ?? (forms.length || schedules.drafts.new ? undefined : 'Add an issue template first.')}
     onPress={() => { edit(undefined); remember(0); schedule(null) }}>{schedules.drafts.new ? 'Resume editing schedule' : triggers.clock.name}</Button>
   return <Rules {...{ team, tabs, known, rows, types, areas, off, rules, useDrafts }} write={store.write}
-    live={{ runs, historyState, kind, filter, schedule: scheduleButton, onTrash, editFirst, returnFrom: editFirst ? undefined : returnFrom, endTrial: () => { setDraft(undefined) },
+    live={{ runs, historyState, kind, filter, schedule: scheduleButton, onTrash, editFirst: editFirst ?? rules.find(({ id }) => String(id) === resume), resumeNew: resume === 'new', returnFrom: editFirst ? undefined : returnFrom, endTrial: () => { setDraft(undefined) },
       scheduleDrafts: schedules.drafts,
       onRuns: (id) => { edit(undefined); remember(id); select(id) }, extra, onSchedule: (id) => { edit(undefined); remember(id); schedule(all.find((one) => one.id === id)) },
       trash: trash.answer?.items,
@@ -355,11 +377,12 @@ function RunButton({ returnTo, ...props }: Extract<ComponentProps<typeof Button>
   return <Button {...props} ref={useGoesAway<HTMLButtonElement>(returnTo)} />
 }
 
-function Runs({ automation, onTrash, words, recent, historyState, before, back, edit }: {
+function Runs({ automation, onTrash, words, recent, date, historyState, before, back, edit }: {
   automation: Automation
   words: ReactNode
   onTrash: (id: number) => Promise<unknown>
   recent: AutomationRun[]
+  date: string
   historyState: string | undefined
   before: number | null
   back: () => void
@@ -373,7 +396,8 @@ function Runs({ automation, onTrash, words, recent, historyState, before, back, 
   const toSummary = () => summary.current?.querySelector('button') ?? summary.current
   const toRun = (event: number) => document.querySelector<HTMLElement>(`[data-run="${String(event)}"]`) ?? summary.current
   const [limit, show] = useState(20)
-  const [batch, confirm] = useState<number[]>()
+  const [batch, confirm] = useState<{ date: string; events: number[] }>()
+  if (batch && batch.date !== date) confirm(undefined)
   const [since, ask] = useState<ReturnType<typeof changedSince>>()
   const [taking, take] = useState<number[]>([])
   const sending = useSend((answer) => {
@@ -385,7 +409,9 @@ function Runs({ automation, onTrash, words, recent, historyState, before, back, 
       toast({ text: `Undid changes from “${automation.name}”.` })
     })) take(events)
   }
-  const today = recent.filter((run) => run.today && run.can_undo).map((run) => run.event)
+  // Yesterday's answer can still be on screen after midnight or while the Mac wakes up.
+  const todaysRuns = recent.filter((run) => dayAt(run.at) === date)
+  const today = todaysRuns.filter((run) => run.can_undo).map((run) => run.event)
   const latest = recent.slice(0, limit)
   const count = recent.filter((run) => !run.failed).length
   return <>
@@ -401,14 +427,14 @@ function Runs({ automation, onTrash, words, recent, historyState, before, back, 
     <div ref={summary} tabIndex={-1} className="automation-summary">
       <Icon name={triggers[triggerOf(automation.when)].icon} size={20} color="acc" />
       <div>{words}
-        <p>{historyState ?? (count > 0 ? <>{count} {count === 1 ? 'run' : 'runs'} in 30 days · {recent.filter((run) => run.today && !run.failed).length} today{recent[0] && !recent[0].failed && <> · Last ran <Ago at={recent[0].at} /></>}</> : recent.length ? 'No successful runs in 30 days' : 'No runs in 30 days')}</p>
+        <p>{historyState ?? (count > 0 ? <>{count} successful {count === 1 ? 'run' : 'runs'} in 30 days · {todaysRuns.filter((run) => !run.failed).length} today{recent[0] && !recent[0].failed && <> · Last ran <Ago at={recent[0].at} /></>}</> : recent.length ? 'No successful runs in 30 days' : 'No runs in 30 days')}</p>
       </div>
-      {!historyState && today.length > 0 && <RunButton icon="undo" returnTo={() => summary.current} off={off} isPending={sending.isSaving} onPress={() => { confirm(today) }}>Undo today’s changes…</RunButton>}
+      {!historyState && today.length > 0 && <RunButton icon="undo" returnTo={() => summary.current} off={off} isPending={sending.isSaving} onPress={() => { confirm({ date, events: today }) }}>Undo today’s changes…</RunButton>}
     </div>
     <Refused what="Couldn’t update the automation.">{toggling.refused}</Refused>
     {!since && <Refused what="Couldn’t undo the changes.">{sending.refused}</Refused>}
     {[true, false].map((day) => {
-      const group = latest.filter((run) => run.today === day)
+      const group = latest.filter((run) => (dayAt(run.at) === date) === day)
       return group.length > 0 && <section className="automation-history" key={String(day)}><h3>{day ? 'Today' : 'Earlier'}</h3>
         <div className="rules-box">
           {group.map((run) => <div className="automation-run" key={run.event} tabIndex={-1} data-run={run.event}>
@@ -428,9 +454,13 @@ function Runs({ automation, onTrash, words, recent, historyState, before, back, 
     {latest.length > 0 && <p className="rules-foot">Undo reverses only the automation’s changes. It keeps the change that triggered the run.</p>}
     {batch && <Dialog isOpen title="Undo today’s changes?" returnTo={toSummary} onClose={() => { confirm(undefined) }} actions={<>
       <Button onPress={() => { confirm(undefined) }}>Cancel</Button>
-      <Button look="primary" off={off} onPress={() => { confirm(undefined); undo(batch) }}>Undo changes</Button>
+      <Button look="primary" off={off} onPress={() => {
+        confirm(undefined)
+        if (batch.date === dayAt(Date.now())) undo(batch.events)
+        else toast({ text: 'It’s a new day. Check the runs and try again.', wrong: true })
+      }}>Undo changes</Button>
     </>}>
-      <p>This will undo {batch.length} {batch.length === 1 ? 'run' : 'runs'} of “<Words>{automation.name}</Words>”. The changes that triggered those runs will stay.</p>
+      <p>This will undo {batch.events.length} {batch.events.length === 1 ? 'run' : 'runs'} of “<Words>{automation.name}</Words>”. The changes that triggered those runs will stay.</p>
     </Dialog>}
     {since && <UndoChanged isOpen returnTo={() => taking.length === 1 && taking[0] !== undefined ? toRun(taking[0]) : toSummary()} since={since.changed} shown={since.shown} ownerName={owner_name ?? 'You'} off={off}
       faceOf={(name) => [...crew, ...retired].find((one) => one.name === name)?.portrait ?? null}

@@ -15,6 +15,7 @@ export const secondOf = (second: BackupsView['second']): SecondPlace | null =>
   second && {
     kind: second.kind,
     name: second.name,
+    folder: second.folder,
     lastCopy: second.last_copy,
     state: second.state,
     ...(second.why !== null && { why: second.why }),

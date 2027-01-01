@@ -1,6 +1,3 @@
 @layer screens {
-  .finding-lines {
-    max-height: 40vh;
-    overflow: auto;
-  }
+  .search-more .long-scroll { max-height: 12vh; }
 }

@@ -16,6 +16,12 @@ export interface BackupGroup {
   snapshots: Snapshot[]
 }
 
+/** The preview asks by time alone. The core can make numbered backups in the same second. */
+export function backupAt(snapshots: readonly Snapshot[], asked: string) {
+  const matches = snapshots.filter(({ at }) => String(at) === asked)
+  return matches.length > 1 ? 'several' : matches[0]
+}
+
 /** The backups as the core keeps them: by the hour, by the day, by the month.
 
     The core keeps the newest of each of the 24 newest hours that have a backup, however old

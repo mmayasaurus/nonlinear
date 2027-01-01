@@ -4,6 +4,7 @@ import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../sto
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { LiveAppearance } from '../appearance/live.tsx'
 import { LiveBackups } from '../backups/live.tsx'
+import { LeftForLater } from '../welcome/left.tsx'
 import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
 import { LiveShortcut } from '../quick/shortcut.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
@@ -88,6 +89,7 @@ function General() {
   return (
     <>
       <Preferences
+        setup={<LeftForLater />}
         practice={<LivePracticeSetting />}
         saving={saving}
         name={name.writing}

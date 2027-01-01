@@ -138,7 +138,8 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.pulls.len() > NEWS
+        if notice.code.len() > NEWS
+            || notice.pulls.len() > NEWS
             || notice.rooms.len() > NEWS
             || notice.triage.len() > NEWS
             || notice.notes.len() > NEWS
@@ -204,14 +205,27 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(!notice.notes.is_empty() || !notice.rooms.is_empty())
+            Ok(!notice.notes.is_empty()
+                || !notice.rooms.is_empty()
+                || (!notice.code.is_empty()
+                    && saved_files(conn, crew, &recipient)?
+                        .iter()
+                        .any(|(event, _)| notice.code.contains(event))))
         })?;
         if !left {
             return Ok(());
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
-            crate::notes::heard(tx, crew, &notice.notes)?;
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
+            if !notice.code.is_empty() {
+                for (event, _) in saved_files(tx.conn, crew, &recipient)? {
+                    if notice.code.contains(&event) {
+                        tx.conn.execute("UPDATE code_saves SET heard=1 WHERE event=?1", [event])?;
+                        tx.event("code.heard", None, Value::Null, json!({"event": event, "crew": crew}))?;
+                    }
+                }
+            }
+            crate::notes::heard(tx, crew, &notice.notes)?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
             if !notice.rules.is_empty() {
                 let session = recipient.session.as_deref();
@@ -246,6 +260,9 @@ impl Store {
                 let Some(untold) = untold(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
+                if untold.reporter {
+                    tx.conn.execute("UPDATE asks SET tell_reporter = NULL WHERE id = ?1", [about.ask])?;
+                }
                 if untold.first {
                     tx.conn.execute(
                         "UPDATE asks SET told_at = ?1 WHERE id = ?2",
@@ -296,6 +313,40 @@ impl Store {
     }
 }
 
+/// The same shift must be able to receive a notice and acknowledge it.
+fn saved_files(
+    conn: &Connection,
+    crew: i64,
+    recipient: &Recipient<'_>,
+) -> Result<Vec<(i64, String)>, CoreError> {
+    let mut found = Vec::new();
+    let mut saves = conn.prepare_cached(&format!(
+        "SELECT v.event, t.prefix || '-' || i.number, v.path, v.lines, {CLAIM_SHIFT}
+         FROM code_saves v JOIN claims ON v.claim=claims.id JOIN {SHIFTS} s ON s.id=claims.session_id
+         JOIN issues i ON i.id=v.issue_id JOIN teams t ON t.id=i.team_id
+         WHERE claims.crew_id=?1 AND claims.ended_at IS NULL AND v.heard=0
+         AND i.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY v.event"))?;
+    let mut pending = saves.query([crew])?;
+    while let Some(row) = pending.next()? {
+        if !recipient.hears(row)? {
+            continue;
+        }
+        let event = row.get(0)?;
+        let (id, path, lines): (String, String, String) = (row.get(1)?, row.get(2)?, row.get(3)?);
+        found.push((
+            event,
+            format!(
+                "The owner saved changes on {id}. {lines}. File:\n{}",
+                nonlinear_wire::quoted_by(&path, true, None)
+            ),
+        ));
+        if found.len() == NEWS {
+            break;
+        }
+    }
+    Ok(found)
+}
+
 fn notice(
     store: &Store,
     conn: &Connection,
@@ -328,6 +379,11 @@ fn notice(
             "New Triage comment on {id}. Run `non comments {id}` to read more.\n{}",
             nonlinear_wire::quoted_by(&body, r.get(3)?, agent.as_deref())
         ));
+    }
+    let mut code = Vec::new();
+    for (event, line) in saved_files(conn, crew, &recipient)? {
+        code.push(event);
+        words.push(line);
     }
     let notes = crate::notes::waiting(conn, crew, None)?;
     let (rooms, from_owner) = crate::rooms::told::notice(conn, crew, when.0)?;
@@ -363,7 +419,8 @@ fn notice(
     }
     drop(looks);
     let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
-    if pulls.is_empty()
+    if code.is_empty()
+        && pulls.is_empty()
         && news.is_empty()
         && moves.is_empty()
         && claims.is_empty()
@@ -416,6 +473,7 @@ fn notice(
         parts.insert(0, rules.line);
     }
     Ok(Some(Notice {
+        code,
         pulls,
         rules: rules.rules,
         triage,
@@ -645,6 +703,7 @@ fn unheard_of(
 struct UntoldAsk {
     issue: i64,
     first: bool,
+    reporter: bool,
     shifts: Vec<String>,
 }
 
@@ -656,6 +715,13 @@ fn untold(
     recipient: &Recipient,
     about: &NoticeAsk,
 ) -> Result<Option<UntoldAsk>, CoreError> {
+    let reporter = conn
+        .query_row(
+            "SELECT issue_id FROM asks WHERE id = ?1 AND tell_reporter = ?2 AND reopened_at = ?3 AND closed_at IS NULL",
+            params![about.ask, crew, about.changed_at],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?;
     let first = conn
         .query_row(
             &format!(
@@ -677,7 +743,7 @@ fn untold(
            AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) = ?3"
     ))?;
     let mut rows = statement.query(params![about.ask, crew, about.changed_at])?;
-    let mut issue = first;
+    let mut issue = first.or(reporter);
     let mut shifts = Vec::new();
     while let Some(r) = rows.next()? {
         if let Some(id) = recipient.issue(r)? {
@@ -688,6 +754,7 @@ fn untold(
     Ok(issue.map(|issue| UntoldAsk {
         issue,
         first: first.is_some(),
+        reporter: reporter.is_some(),
         shifts,
     }))
 }
@@ -699,17 +766,20 @@ fn untold(
 fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT a.id, iif(a.closed_at IS NULL, a.reopened_at, a.answered_at),
-             t.prefix || '-' || i.number, a.closed_at IS NULL,
+             t.prefix || '-' || i.number, a.closed_at IS NULL, a.reporter,
              s.shift, s.folder, s.worktree, s.run, s.program
          FROM (
-             SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at
+             SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at, 0 AS reporter
              FROM asks WHERE crew_id = ?1 AND told_at IS NULL
              UNION ALL
              SELECT a.id, a.issue_id, a.crew_id, w.session_id, a.closed_at, a.reopened_at,
-                 a.answered_at
+                 a.answered_at, 0
              -- CROSS keeps the order: `asks` only grows, and every reply looks here.
              FROM ask_shifts w CROSS JOIN asks a ON a.id = w.ask_id
              WHERE a.crew_id = ?1 AND w.told_at IS NULL
+             UNION ALL
+             SELECT id, issue_id, crew_id, NULL, NULL, reopened_at, NULL, 1
+             FROM asks WHERE tell_reporter = ?1 AND closed_at IS NULL
          ) a
          LEFT JOIN {SHIFTS} s ON s.id = a.session_id
          JOIN issues i ON i.id = a.issue_id
@@ -722,7 +792,9 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
     let mut rows = statement.query([crew])?;
     while let Some(r) = rows.next()? {
         let ask: i64 = r.get(0)?;
-        if news.last().is_some_and(|last: &News| last.about.ask == ask) || !recipient.hears(r)? {
+        if news.last().is_some_and(|last: &News| last.about.ask == ask)
+            || (!r.get::<_, bool>(4)? && !recipient.hears(r)?)
+        {
             continue;
         }
         news.push(News {

@@ -12,6 +12,8 @@ import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
 import { AnyWords } from './any-words.tsx'
 import { reasonOf, useHanging, type Anchor, type ReturnTo } from './hanging.ts'
+import { few } from './listed.ts'
+import { RestOf } from './long-list.tsx'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
 import './pop.css'
@@ -149,7 +151,9 @@ interface AskProps {
   /** The issue that it is about, or whatever else: `TST-14, Say who has it`. It stands below
       the title. Lists move while somebody reads, so the place alone doesn't tell. `null`
       only if the title names it. */
-  about: string | null
+  about: string | readonly string[] | null
+  /** A list with its own order and lines that must stay visible. */
+  details?: ReactNode
   /** Smaller, below that. */
   note?: ReactNode
   /** Beside the title: a `Portrait`, usually. */
@@ -176,7 +180,8 @@ interface AskProps {
     so Enter alone picks none. */
 export function Ask({
   title,
-  about,
+  about: given,
+  details,
   note,
   lead,
   children,
@@ -186,6 +191,7 @@ export function Ask({
   width = 336,
   ...where
 }: AskProps) {
+  const about = typeof given === 'string' || given === null ? given : few(given)
   return (
     <Popup
       {...where}
@@ -205,6 +211,8 @@ export function Ask({
             {note && <span className="ask-note"><AnyWords>{note}</AnyWords></span>}
           </Heading>
         </div>
+        {details}
+        {given && typeof given !== 'string' && <RestOf names={given} />}
         {children && (
           <Text slot="description" elementType="div" className="ask-text">
             <AnyWords>{children}</AnyWords>

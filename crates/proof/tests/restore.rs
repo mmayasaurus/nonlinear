@@ -15,13 +15,16 @@ mod common;
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use nonlinear_core::code::CodeSave;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{
     Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, OwnUse,
     SaidState, Store, SystemClock, TrashKind, Tuning,
 };
 use nonlinear_server::{Source, read_session_files, states};
-use nonlinear_wire::{KeyLimit, KeyLimits, KeySettings, PauseWhat};
+use nonlinear_wire::{
+    ChatPurpose, CodeDraft, KeyLimit, KeyLimits, KeySettings, NoteTaken, PauseWhat,
+};
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
@@ -32,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 use serde_json::{Value, json};
 
@@ -303,9 +307,32 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
         .save_automation(&owner_ctx(), None, &rule, None)
         .unwrap();
     let new = json!({"team":"OTH","title":"The rule greets this one"});
-    store
+    let greeted = store
         .create_issue(&owner_ctx(), serde_json::from_value(new).unwrap(), true)
         .unwrap();
+    // A file of its code that was saved, and one that somebody is still writing.
+    let draft = json!({"key":Uuid::new_v4(),"revision":Uuid::new_v4(),"folder":"work",
+        "path":"door.txt","interrupted":false,"place":0,
+        "edit":{"stamp":"branch","from":"shut","to":"open"}});
+    let draft: CodeDraft = serde_json::from_value(draft).unwrap();
+    store
+        .code_draft(&owner_ctx(), &greeted, draft.key, None, Some(&draft), None)
+        .unwrap();
+    let save = CodeSave {
+        id: &greeted,
+        folder: "work",
+        root: "/work",
+        path: "window.txt",
+        stamp: "branch",
+        kept: "",
+        before: "shut",
+        after: "open",
+        recovery: Uuid::new_v4(),
+    };
+    let kept = store
+        .keep_code(&owner_ctx(), save.before, save.after)
+        .unwrap();
+    store.saved_code(&owner_ctx(), save, &kept).unwrap();
     let project = json!({ "team": "TST", "name": "A project", "goal": "To be there again" });
     let project = store
         .add_project(&owner_ctx(), serde_json::from_value(project).unwrap())
@@ -462,6 +489,79 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
             },
         )
         .unwrap();
+    let names = ["agent-a", "agent-b"];
+    let [_, crew] = names.map(|name| {
+        let new = json!({ "name": name, "family": name, "teams": ["TST", "OTH"] });
+        store
+            .add_crew(&owner_ctx(), serde_json::from_value(new).unwrap())
+            .unwrap()
+            .0
+    });
+    let role = json!({"what":{"project":project},"changes":[
+        {"field":"orchestrator","from":null,"to":crew},
+        {"field":"orchestrator_face","from":null,"to":"cat"},
+        {"field":"orchestrator_model","from":null,"to":"model-a"},
+        {"field":"orchestrator_tuning","from":{},"to":{"effort":"high"}}
+    ]});
+    store
+        .edit(&owner_ctx(), &[serde_json::from_value(role).unwrap()])
+        .unwrap();
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::ALL[0],
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let chat = store
+        .lead_chat(
+            &owner_ctx(),
+            project,
+            crew,
+            1,
+            Some(&new),
+            &Tuning::default(),
+        )
+        .unwrap();
+    let turn = |words, purpose, reply| {
+        let sent = store
+            .chat_reply(&owner_ctx(), chat, words, &[], &[], purpose)
+            .unwrap();
+        let answer = store.chat_take(sent.said).unwrap().unwrap();
+        store
+            .chat_add(&[(answer, format!("```nonlinear\n{reply}\n```"))])
+            .unwrap();
+        store.chat_said(answer, SaidState::Whole).unwrap();
+        answer
+    };
+    let answer = turn(
+        "Add a door.",
+        Some(ChatPurpose::Notes),
+        json!({"issues":[{"title":"Add a door","sentence":"Add a door."}]}),
+    );
+    // Open proposals expire on restore. A decision stays as it was.
+    let offer = store.offers(&owner_ctx(), chat).unwrap().pop().unwrap();
+    let line = NoteTaken {
+        key: offer.notes.unwrap().found[0].key.clone(),
+        title: "Add a door".into(),
+    };
+    let made = store
+        .take_offer(&owner_ctx(), answer, &offer.seal, vec![line])
+        .unwrap();
+    let question = turn(
+        "Who can do it?",
+        None,
+        json!({"question":"Should I take it?", "choices":["Yes","No"]}),
+    );
+    let answer = turn(
+        "Yes",
+        Some(ChatPurpose::AnswerTo(question)),
+        json!({"give_to":{"issue":made.issues[0],"crew":crew,"why":"I can do it."}}),
+    );
+    let offer = store.offers(&owner_ctx(), chat).unwrap().pop().unwrap();
+    store
+        .take_offer(&owner_ctx(), answer, &offer.seal, vec![])
+        .unwrap();
     drop(store);
     let mut running = Running::start(&place.top);
     running.is_quiet();
@@ -474,9 +574,7 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     let checks = json!({ "edit": [{ "what": { "team": "OTH" }, "changes": [checks] }] });
     owner(server, checks);
 
-    let [a, b] = ["agent-a", "agent-b"].map(|name| {
-        let new = json!({ "name": name, "family": name, "teams": ["TST", "OTH"] });
-        owner(server, json!({ "owner": { "add_crew": new } }));
+    let [a, b] = names.map(|name| {
         let agent = Agent::at(place, Some(name));
         agent.ok(&["sign-on"]);
         agent
@@ -504,7 +602,6 @@ fn some_of_everything(place: &Place) -> (Running, Made) {
     b.ok(&["sign-off"]);
     b.ok(&["sign-on"]);
     let about = json!([
-        { "field": "orchestrator", "from": null, "to": "agent-b" },
         { "field": "labels", "from": null, "to": { "add": ["Kind › Big"], "remove": [] } },
     ]);
     let edit = json!([{ "what": { "project": project }, "changes": about }]);
@@ -943,9 +1040,14 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let chats = |place: &Place| {
         let store = open(place);
         let list = store.chats(&ChatFind::default()).unwrap();
-        assert_eq!(list.chats.len(), 1);
+        assert_eq!(list.chats.len(), 2);
         assert_eq!(list.in_trash, 1);
-        let page = store.chat(list.chats[0].id, None).unwrap();
+        let ordinary = list
+            .chats
+            .iter()
+            .find(|chat| chat.lead_project.is_none())
+            .unwrap();
+        let page = store.chat(ordinary.id, None).unwrap();
         let (_, sha) = store.chat_file(page.said[0].files[0].id).unwrap();
         assert_eq!(
             fs::read(store.blob_path(&sha).unwrap()).unwrap(),

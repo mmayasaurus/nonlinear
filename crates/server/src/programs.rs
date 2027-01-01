@@ -30,6 +30,32 @@ use rustix::process::{
 };
 use serde::Deserialize;
 
+/// Settings in a work folder can start commands and servers. Include
+/// project-only folders even when the program has no separate home.
+pub(crate) fn project_settings(path: &str) -> bool {
+    let path = format!("/{}/", nonlinear_wire::name_key(path));
+    let under = |home: &str| {
+        !home.is_empty() && path.contains(&format!("/{}/", nonlinear_wire::name_key(home)))
+    };
+    AiProgram::ALL
+        .into_iter()
+        .any(|program| under(program.facts().home))
+        || [
+            ".gemini",
+            ".cursor",
+            ".agent",
+            ".agents",
+            ".windsurf",
+            ".opencode",
+            ".github/hooks",
+            ".github/copilot",
+            ".vscode/mcp.json",
+            ".mcp.json",
+        ]
+        .into_iter()
+        .any(under)
+}
+
 /// How long a program may take for one answer.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// How often is looked whether it has ended.
@@ -41,6 +67,9 @@ pub(crate) const LAST_WORDS: Duration = Duration::from_secs(1);
 const MOST: usize = 64 * 1024;
 /// How long a version can be.
 const VERSION: usize = 40;
+
+/// How large a file of settings is that anybody looks into.
+pub(crate) const SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
 
 /// How many programs run at the same time.
 const AT_ONCE: usize = 4;

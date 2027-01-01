@@ -15,6 +15,7 @@ import { SnoozeAt, SnoozeBar, useUntil } from './snooze.tsx'
 interface IssueSnooze {
   /** Opens it at the menu of the issue. */
   open: (() => void) | undefined
+  wake?: (() => void) | undefined
   /** On the page, below the title. */
   bar: ReactNode
   /** What "Snoozed" is set to, for the column at the right. `null`: it is awake. */
@@ -66,7 +67,13 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
     did('snooze', 'awake')
     onSnooze(op)
   }
+  const wake = () => {
+    if (isGoing) return
+    did('snooze', 'snoozed')
+    onWake()
+  }
   return {
+    wake: snoozed ? wake : undefined,
     open: isOver ? undefined : () => {
       if (!isGoing) setAt({ by: 'menu' })
     },
@@ -82,10 +89,7 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
             onChange={() => {
               setAt({ by: 'bar' })
             }}
-            onWake={() => {
-              did('snooze', 'snoozed')
-              onWake()
-            }}
+            onWake={wake}
           />
         )}
         <SavingNote place="snooze" writing={writing} />

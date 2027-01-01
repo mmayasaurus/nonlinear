@@ -12,6 +12,15 @@ export type Changing = 'status' | 'priority' | 'labels' | 'cycle' | 'project' | 
 /** What a key on a row opens. */
 export type RowKey = Changing | 'snooze'
 
+/** A menu or a question keeps the numbers it opened for, even if the list moves.
+    If one has gone, there is no longer an answer for the whole selection. */
+export function rowsFor(rows: readonly IssueRow[], ids: readonly string[]): IssueRow[] | null {
+  if (ids.length === 0) return []
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const found = ids.flatMap((id) => byId.get(id) ?? [])
+  return found.length === ids.length ? found : null
+}
+
 const keys: Record<string, Changing> = { s: 'status', p: 'priority', l: 'labels', a: 'owners' }
 
 export interface RowsProps extends RowsLook {
@@ -19,7 +28,7 @@ export interface RowsProps extends RowsLook {
   groups: readonly Group[]
   /** The issues that are chosen, by their IDs. */
   chosen: ReadonlySet<string>
-  onChoose: (ids: ReadonlySet<string>) => void
+  onChoose?: (ids: ReadonlySet<string>) => void
   onOpen: (id: string) => void
   /** S, P, L or A was pressed on a row, or H where issues can be put away. It has the focus, so the menu hangs on the `line` of
       `useLines`. */
@@ -38,7 +47,9 @@ const isOnIt = (row: HTMLElement | null, target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false) {
+export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false,
+  folding?: { lines: readonly (Group | IssueRow)[]; focusOn: (id: string) => void },
+) {
   /** What Shift and the arrow keys have chosen so far, from where to where. It goes on only
       from there. */
   const span = useRef<{ from: string; to: string } | null>(null)
@@ -54,7 +65,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
   const turn = (id: string) => {
     const now = new Set(chosen)
     if (!now.delete(id)) now.add(id)
-    onChoose(now)
+    onChoose?.(now)
   }
   /** All that stand between two, both with them. On a board that is only within a column: from
       another one it is the second one alone. */
@@ -64,14 +75,42 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
     const [began, end] = [from === undefined ? -1 : line.indexOf(from), line.indexOf(to)]
     return began < 0 ? [to] : line.slice(Math.min(began, end), Math.max(began, end) + 1)
   }
-  /** Shift and an arrow key: the row with the focus and the next one. React Aria moves the
-      focus. What it would choose leaves out where it began. */
-  const byArrow = ({ target, key, shiftKey, metaKey, ctrlKey, altKey }: KeyboardEvent): ReadonlySet<string> | null => {
-    if (!shiftKey || metaKey || ctrlKey || altKey || (key !== 'ArrowDown' && key !== 'ArrowUp')) return null
+  /** Shift and an arrow choose both rows. J and K follow the same issues without choosing.
+      Plain arrows can also stop at a heading. */
+  const byKey = (event: KeyboardEvent): ReadonlySet<string> | null => {
+    const { target, key, shiftKey, metaKey, ctrlKey, altKey } = event
+    if (metaKey || ctrlKey || altKey) return null
+    const letter = folding && key.length === 1 && !shiftKey
+    const down = letter ? isKeyFor('down', event.nativeEvent) : shiftKey && key === 'ArrowDown'
+    const up = letter ? isKeyFor('up', event.nativeEvent) : shiftKey && key === 'ArrowUp'
+    if (!down && !up) return null
     const id = isOnIt(rowOf(target), target) ? rowOf(target)?.dataset['issue'] : undefined
-    const rows = groups.map((group) => group.rows.map((row) => row.id))
-    const line = isBoard ? rows.find((column) => id !== undefined && column.includes(id)) : rows.flat()
-    const next = id === undefined ? undefined : line?.[line.indexOf(id) + (key === 'ArrowDown' ? 1 : -1)]
+    const step = down ? 1 : -1
+    let next: string | undefined
+    if (folding && target instanceof HTMLElement) {
+      const at = folding.lines.findIndex((line) => line.id === target.dataset['key'])
+      if (at < 0) return null
+      event.preventDefault()
+      event.stopPropagation()
+      let i = at + step
+      let line = folding.lines[i]
+      while (line && 'of' in line) {
+        i += step
+        line = folding.lines[i]
+      }
+      next = line?.id
+      if (next === undefined) return null
+      folding.focusOn(next)
+      if (letter) return null
+      if (id === undefined) {
+        span.current = { from: next, to: next }
+        return new Set([...chosen, next])
+      }
+    } else {
+      const rows = groups.map((group) => group.rows.map((row) => row.id))
+      const line = isBoard ? rows.find((column) => id !== undefined && column.includes(id)) : rows.flat()
+      next = id === undefined ? undefined : line?.[line.indexOf(id) + step]
+    }
     if (id === undefined || next === undefined) return null
     const before = span.current?.to === id && chosen.has(id) ? span.current : { from: id, to: id }
     const now = new Set(chosen)
@@ -86,7 +125,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
   const isChoosing = (event: PointerEvent | MouseEvent) => {
     const row = rowOf(event.target)
     const isOnButton = event.target instanceof Element && event.target.closest('button') !== null
-    return row && !isOnButton && event.button === 0 && (event.shiftKey || event.metaKey) ? row : null
+    return onChoose && row && !isOnButton && event.button === 0 && (event.shiftKey || event.metaKey) ? row : null
   }
   return {
     around: {
@@ -98,7 +137,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
           // Shift begins at the row that has the focus.
           const from = isAnew.current ? undefined : rowOf(document.activeElement ?? event.target)?.dataset['issue']
           row.focus()
-          if (event.shiftKey) onChoose(new Set([...chosen, ...between(from, id)]))
+          if (event.shiftKey) onChoose?.(new Set([...chosen, ...between(from, id)]))
           else turn(id)
         }
         isAnew.current = false
@@ -119,10 +158,10 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
           return
         }
         // React Aria sends an arrow key once more, to what is around the row.
-        if (isOnIt(at, event.target)) {
-          const now = byArrow(event)
+        if (isOnIt(at, event.target) || (folding && event.target instanceof Element && event.target.matches('.issue-group'))) {
+          const now = onChoose ? byKey(event) : null
           isArrowed.current = now !== null
-          if (now) onChoose(now)
+          if (now) onChoose?.(now)
         }
         if (!['Escape', 'Shift', 'Meta', 'Control', 'Alt'].includes(event.key)) isAnew.current = false
         // While something is chosen, Enter does nothing there by itself. X chooses.
@@ -140,7 +179,7 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
         const at = rowOf(target)
         const id = at?.dataset['issue']
         if (!at || !isOnIt(at, target) || id === undefined) return
-        if (key.toLowerCase() === 'x') {
+        if (onChoose && key.toLowerCase() === 'x') {
           event.preventDefault()
           turn(id)
           return
@@ -161,12 +200,12 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
       },
     },
     list: {
-      selectionMode: 'multiple',
+      selectionMode: onChoose ? 'multiple' : 'none',
       selectedKeys: chosen as Set<string>,
       onSelectionChange: (now: Selection) => {
         if (isArrowed.current) return
         // ⌘A means all that the view shows, also those in the other columns.
-        onChoose(now === 'all' ? new Set(everything()) : (now as ReadonlySet<string>))
+        onChoose?.(now === 'all' ? new Set(everything()) : (now as ReadonlySet<string>))
       },
       onAction: (key: string | number) => {
         onOpen(String(key))

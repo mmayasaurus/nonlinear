@@ -39,6 +39,7 @@ export function PracticeSetting(props: PracticeProps) {
         <p className="prefs-hint">Off by default. Agents have read-only access. Replacing the practice copy discards any changes agents made.</p>
       </>}
       {!away && <Problem error={props.error} />}
+      {progress?.phase === 'done' && progress.problem && <Problem error={{ message: progress.problem }} />}
       {away && look && <Loss {...props} look={look} again={false} close={() => { ask(false) }}
         act={(forget) => { send({ away: forget, since: look.since }, () => { ask(false) }) }} />}
     </div>
@@ -213,6 +214,7 @@ export function Practice(props: PracticeProps & {
             {step === 2 && choose && <Who {...props} choose={choose} />}
             {step === 3 && progress && <Running {...props} progress={progress} expectedIssues={expectedIssues} resume={resume} keyPage={() => { showKey(true) }} />}
             {step === 4 && look && <>
+              {progress?.problem && <Problem error={{ message: progress.problem }} />}
               <div className="practice-report-head">
                 <div>
                   <h2 tabIndex={-1}>Copied from Linear</h2>
@@ -228,7 +230,7 @@ export function Practice(props: PracticeProps & {
                 </div>
               </div>
               <p>Copied <When at={look.since} form="at" />. Linear and your real board weren’t changed. Agents in Practice: {look.agents ? 'On' : 'Off'}.</p>
-              {report && <Report report={report} missingUrls={props.missingUrls} />}
+              {report && <Report report={report} missingUrl={props.missingUrl} />}
               <Foot note="Open Practice, then choose Compare 20 in Preferences, General.">
                 {report && <Button off={off} isPending={pending} onPress={() => {
                   send({ practice_save_report: { since: look.since } })

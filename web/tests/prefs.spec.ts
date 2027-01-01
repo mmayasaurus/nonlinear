@@ -433,6 +433,10 @@ test('the page of the backups says what is wrong and what each button does, and 
   await expect(page.getByText('The disk is disconnected.')).toBeVisible()
   await expectNotSaid(page, 'Folder unavailable')
   await expect(now).toHaveAttribute('data-state', 'fine')
+  // The disk stays away into the next day without anyone reopening Preferences.
+  await page.clock.fastForward('02:00:00')
+  await expect(now).toHaveAttribute('data-state', 'warned')
+  await expect(page.getByText('Folder unavailable')).toBeVisible()
 
   // The copy to the second folder failed: "working" doesn't stand beside a green mark.
   await open(page, 'BackupsCopyFailed')

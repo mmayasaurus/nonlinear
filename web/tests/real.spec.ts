@@ -70,13 +70,17 @@ test.describe('the list and the board', () => {
 
   test('opening a saved view again keeps its layout and leaves unsaved edits out', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Review the schedule')
-    const [size] = await nonlinear.call({ owner: { save_field: {
-      id: 0, revision: 0, team: 'TST', name: 'Size', kind: 'number', choices: [], position: 1, agents_may_set: false,
-    } } })
+    await nonlinear.call({ owner: { set_favorites: { from: [], to: [
+      { id: 1, href: null, name: 'Weekly', position: 1, folder: null },
+    ] } } })
     const page = await openWindow({ path: '/team/TST/issues?view=table' })
     await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
     const sizeHeading = (p: Page) => p.getByRole('columnheader', { name: /^Size/ })
-    await expect(row(page, id).locator(`[data-column="own ${String(size)}"]`)).toBeVisible()
+    await button(page, 'Add a field').click()
+    await field(page, 'Field name').fill('Size')
+    await page.getByRole('radio', { name: 'Number' }).click()
+    await button(page, 'Add field').click()
+    await expect(sizeHeading(page)).toBeVisible()
     await button(page, 'Display').click()
     await button(page, 'Show Time in status').click()
     await page.keyboard.press('Escape')
@@ -89,11 +93,14 @@ test.describe('the list and the board', () => {
     await expect(width).toBeHidden()
     await sizeHeading(page).click()
     await button(page, 'Sort low to high').click()
-    await button(page, /^Save view$/).click()
+    await button(page, /^Save as a view$/).click()
     await field(page, 'View name').fill('By date')
+    await button(page, /Don’t add to Favorites/).press('Enter')
+    await page.getByRole('option', { name: 'Weekly' }).click()
     await button(page, /^Save$/).click()
     await expect(page).toHaveURL(/\/view\/\d+/)
     const path = new URL(page.url()).pathname
+    await expect.poll(async () => (await nonlinear.call({ window: 'favorites' })).find(({ href }) => href === path)?.folder).toBe(1)
     await expect(row(page, id).locator('[data-column="title"]')).toBeVisible()
     await board(page)
     await expect(button(page, 'Unsaved changes')).toBeVisible()
@@ -339,6 +346,50 @@ test.describe('the list and the board', () => {
     await expect(row(page, other)).toBeFocused()
   })
 
+  test('New issue starts with the column, day or milestone it came from', async ({ nonlinear, openWindow }) => {
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const step = { id: 0, project, name: 'First pair', note: '', due_on: null, due_by: 'day' as const }
+    await nonlinear.call({ owner: { save_milestone: { from: null, to: step, before: null } } })
+    const day = dayAt(Date.now())
+    await file(nonlinear.call, 'Card the fleece', { project, due_on: day })
+    const form = (page: Page) => page.getByRole('dialog', { name: 'New issue' })
+    const cards = await openWindow({ path: '/team/TST/issues?view=board' })
+    await button(cards, 'New issue with status In progress').click()
+    await expect(form(cards).getByRole('button', { name: /In progress/ })).toBeVisible()
+
+    const calendar = await openWindow({ path: '/team/TST/issues?view=calendar' })
+    await calendar.locator(`[data-new-day="${day}"]`).click()
+    await expect(form(calendar).locator(`time[datetime="${day}"]`)).toBeVisible()
+
+    const plan = await openWindow({ path: `/project/${String(project)}` })
+    await button(plan, 'More about First pair').click()
+    await plan.mouse.move(3, 3)
+    await plan.getByRole('menuitem', { name: 'New issue' }).click()
+    await expect(form(plan).getByRole('button', { name: /First pair/ })).toBeVisible()
+    await expect(form(plan).getByRole('button', { name: /Wool/ })).toBeVisible()
+  })
+
+  test('the list keeps the order set with the grip and the keyboard', async ({ nonlinear, openWindow }) => {
+    const { first, second } = await two(nonlinear)
+    const page = await openWindow({ path: '/team/TST/issues?view=list' })
+    const list = page.locator('.issue-list')
+    await expect.poll(() => inOrder(list)).toEqual([second, first])
+    await drag(button(page, `Move ${first}`), row(page, second), { x: 60, y: 3 })
+    await expect.poll(() => inOrder(list)).toEqual([first, second])
+    await seen(page)
+    await row(page, first).focus()
+    await page.keyboard.press('Tab')
+    await expect(button(page, `Move ${first}`)).toBeFocused()
+    // It begins where the issue is. One further down is below the last one.
+    const place = page.locator(':focus')
+    await page.keyboard.press('Enter')
+    await expect(place).toHaveAttribute('aria-label', /^Insert between/)
+    await page.keyboard.press('ArrowDown')
+    await expect(place).toHaveAttribute('aria-label', /^Insert after/)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => inOrder(list)).toEqual([second, first])
+  })
+
   test('a card goes to another column, by the pointer and by the keys, and into a folded one', async ({ nonlinear, openWindow }) => {
     const { first, second } = await two(nonlinear)
     const page = await openWindow({ path: '/team/TST/issues?view=board' })
@@ -486,8 +537,6 @@ test.describe('the list and the board', () => {
     await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['view.team-1', 'groupBy'], 'priority')
     // The other window keeps its own.
     await expect(other.locator('.issue-group')).toContainText(['To do'])
-    const third = await openWindow({ path: '/team/TST/issues' })
-    await expect(third.locator('.issue-group')).toContainText(['No priority'])
 
     await seen(one)
     await row(one, second).focus()
@@ -498,6 +547,15 @@ test.describe('the list and the board', () => {
     await one.keyboard.press('Meta+[')
     await expect(row(one, second)).toBeFocused()
     await expect(one.locator('.issue-group')).toContainText(['No priority'])
+
+    // Check persistence in a new window. Reloading would cut off the stream of changes.
+    await one.getByRole('button', { name: 'Fold No priority' }).click()
+    await expect(row(one, first)).toHaveCount(0)
+    await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs).toHaveProperty(['list.folded.team-1'], ['priority 0'])
+    const third = await openWindow({ path: '/team/TST/issues' })
+    await expect(third.locator('.issue-group')).toContainText(['No priority'])
+    await third.getByRole('button', { name: 'Open No priority' }).click()
+    await expect(row(third, first)).toBeVisible()
   })
 
   test('at midnight an issue that was due that day is overdue, by itself', async ({ nonlinear, openWindow }) => {
@@ -856,6 +914,26 @@ test.describe('the page of an issue', () => {
     await has(nonlinear, id).toBe({ status: 'Done' })
   })
 
+  test('a web link opens outside the issue and can be removed and restored', async ({ nonlinear, openWindow }) => {
+    const { id, page } = await opened({ nonlinear, openWindow })
+    const url = 'https://example.com/notes'
+    await button(page, 'Add web link').click()
+    await field(page, 'Web address').fill(url)
+    await field(page, 'Link title (optional)').fill('Notes')
+    await button(page, /^Add link$/).press('Enter')
+    const links = part(page, 'Web links')
+    const link = links.getByRole('link', { name: /Notes/ })
+    await expect(link).toContainText(url)
+    const openedOutside = page.waitForRequest((request) => request.postData()?.includes('"open_link"') === true)
+    await link.click()
+    expect((await openedOutside).postDataJSON()).toMatchObject({ op: { window: { open_link: { url } } } })
+    await button(page, 'Remove web link, Notes').press('Enter')
+    await expect(link).toHaveCount(0)
+    expect(await nonlinear.call({ links: { id } })).toEqual([])
+    await undo(page)
+    await expect(link).toBeVisible()
+  })
+
   test('it is tied to another issue and to one above it, goes to another team, and its old address leads on', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
     const other = await file(nonlinear.call, 'Card the fleece')
@@ -863,7 +941,7 @@ test.describe('the page of an issue', () => {
     const tie = async (how: string, typed: string) => {
       await button(page, /^(Link issue|Add another)$/).click()
       await page.mouse.move(3, 3)
-      await page.getByRole('menuitem', { name: how }).click()
+      await page.getByRole('menuitem', { name: new RegExp(`^${how}`) }).click()
       await page.keyboard.type(typed)
       await page.getByRole('menuitem', { name: /Card the fleece/ }).click()
     }
@@ -898,7 +976,7 @@ test.describe('the page of an issue', () => {
     const tie = async (how: string) => {
       await button(page, /^(Link issue|Add another)$/).click()
       await page.mouse.move(3, 3)
-      await page.getByRole('menuitem', { name: how }).click()
+      await page.getByRole('menuitem', { name: new RegExp(`^${how}`) }).click()
       await page.keyboard.type('fleece')
       await page.getByRole('menuitem', { name: /Card the fleece/ }).click()
     }
@@ -920,6 +998,23 @@ test.describe('the page of an issue', () => {
     await has(nonlinear, id).toBe({ blocked_by: [other], priority: 2 })
     await undo(page)
     await has(nonlinear, id).toBe({ blocked_by: [], priority: 2 })
+
+    await tie('Mark as duplicate and close')
+    await has(nonlinear, id).toBe({ status: 'Duplicate' })
+    await expect(part(page, 'Linked issues')).toContainText('Duplicate of')
+    await undo(page)
+    await has(nonlinear, id).toBe({ status: 'To do' })
+    await expect(part(page, 'Linked issues')).toHaveCount(0)
+    // With the link there already, only the closing is new, and only that is undone.
+    await tie('Duplicate of')
+    await expect(part(page, 'Linked issues')).toContainText('Duplicate of')
+    await tie('Mark as duplicate and close')
+    await has(nonlinear, id).toBe({ status: 'Duplicate' })
+    await undo(page)
+    await has(nonlinear, id).toBe({ status: 'To do' })
+    await expect(part(page, 'Linked issues')).toContainText('Duplicate of')
+    await undo(page)
+    await expect(part(page, 'Linked issues')).toHaveCount(0)
 
     // What it belongs to, and what belongs to it: that is a change of the other issue.
     await tie('Sub-issue of')
@@ -967,7 +1062,8 @@ test.describe('the page of an issue', () => {
     await button(page, 'Dye the wool').click()
     await field(page, 'Title').fill('Dye the wool blue')
     await agent.call({ edit_issue: { id, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye all the wool' }], blocked_by: [], not_blocked_by: [] } })
-    await expect(heading(second, 'Dye all the wool')).toBeVisible()
+    // The title there soon shows what is being written here, as a draft. So it is looked for in the history.
+    await expect(second.getByText('to “Dye all the wool”')).toBeVisible()
     await expect(field(page, 'Title')).toHaveValue('Dye the wool blue')
     await page.keyboard.press('Enter')
     const both = page.getByRole('alertdialog')

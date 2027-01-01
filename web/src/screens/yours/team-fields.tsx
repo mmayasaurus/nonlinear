@@ -11,6 +11,7 @@ import { Leads } from '../../parts/link.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { Opens } from '../../parts/numbers.tsx'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { focusAfterMove } from './after-move.ts'
@@ -34,7 +35,7 @@ export interface TeamFieldsProps {
   /** On how many issues each of them is filled in. */
   used: (field: number) => number
   /** Where those issues are. */
-  issuesOf: (field: number) => string
+  issuesOf: (field: number) => string | (() => void)
   /** Opens the window for a new one. */
   onAdd: () => void
   /** `from`: the name that it had, as it was seen here. */
@@ -127,6 +128,8 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
         {(field) => {
           const { id, name, kind, choices, agents_may_set: may } = field
           const count = used(id)
+          const where = issuesOf(id)
+          const howMany = `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
           const what = kindNames[kind] + (choices.length > 0 ? `: ${[...choices].sort((a, b) => a.position - b.position).map((one) => one.name).join(', ')}` : '')
           return (
             <GridListItem id={id} textValue={`${name}, ${what}`} className="field-line">
@@ -154,7 +157,9 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
                   <span><Words>{what}</Words></span>
                 </span>
               )}
-              <span className="field-used">{count > 0 && <Leads className="field-link" href={issuesOf(id)}>{count} {count === 1 ? 'issue' : 'issues'}</Leads>}</span>
+              <span className="field-used">{count > 0 && (typeof where === 'string'
+                ? <Leads className="field-link" href={where}>{howMany}</Leads>
+                : <Opens label={`${howMany} with ${name}: show the issues`} onPress={where}>{howMany}</Opens>)}</span>
               <span className="field-may">
                 <Switch
                   label={`Agents may fill in ${name}`}

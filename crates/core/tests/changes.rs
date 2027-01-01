@@ -968,6 +968,34 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-b", "issue.status", "To do", "In progress"),
         ],
     );
+    says(
+        &|| {
+            let save = nonlinear_core::code::CodeSave {
+                id: below,
+                folder: "work",
+                root: tree.to_str().unwrap(),
+                path: "src/lines",
+                stamp: "branch",
+                kept: "",
+                before: "earlier",
+                after: "later",
+                recovery: uuid::Uuid::new_v4(),
+            };
+            let hashes = b
+                .store
+                .keep_code(&owner(), save.before, save.after)
+                .unwrap();
+            b.store.saved_code(&owner(), save, &hashes).unwrap();
+        },
+        &[("owner", "code.save", "", "Line 1")],
+    );
+    says(
+        &|| {
+            let notice = b.store.notice_for(id(1)).unwrap().unwrap();
+            b.store.told(id(1), &notice).unwrap();
+        },
+        &[("system", "code.heard", "", "agent-b")],
+    );
     // Its files are watched, and then no longer.
     let not = format!("agent-b in {}, not watched", tree.display());
     let is = format!("agent-b in {}, watched", tree.display());
@@ -2201,9 +2229,39 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .publish_update(&owner(), shop, Some(draft.get()), fine, "The door opens.")
             .unwrap();
     });
+    let next = b
+        .store
+        .draft_update(&owner(), &shop.to_string(), None, fine, "Next")
+        .unwrap();
+    record(&|| {
+        b.store.discard_update(&owner(), shop, next).unwrap();
+    });
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());
+    let chat = common::edits::lead_chat(b);
+    for leave in [true, false] {
+        let note = "Check the closing time.";
+        let proposal = json!({"issues":[{"title":"Check closing time", "sentence":note}]});
+        let answer = common::edits::suggest(b, chat, note, proposal);
+        let offered = b.store.offers(&owner(), chat).unwrap().pop().unwrap();
+        assert_eq!(offered.answer, answer);
+        record(&|| {
+            if leave {
+                b.store
+                    .leave_offer(&owner(), answer, &offered.seal)
+                    .unwrap();
+            } else {
+                let take = nonlinear_wire::NoteTaken {
+                    key: "0".into(),
+                    title: note.into(),
+                };
+                b.store
+                    .take_offer(&owner(), answer, &offered.seal, vec![take])
+                    .unwrap();
+            }
+        });
+    }
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

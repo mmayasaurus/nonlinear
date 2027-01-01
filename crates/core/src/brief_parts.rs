@@ -312,7 +312,7 @@ impl About<'_> {
         if omitted > 0 {
             entries.push(Entry::shared(
                 Share::Said,
-                format!("{omitted} more. Run non read {}.", self.issue.name),
+                format!("{omitted} more. Run non comments {}.", self.issue.name),
             ));
         }
         Ok(entries)

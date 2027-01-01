@@ -789,9 +789,13 @@ test('an agent takes the issue away that has the focus in My issues: the next on
 test('whoever takes the last flag off an issue in My issues goes on at the next one', async ({ page }) => {
   await open(page, 'MyIssues')
   const issue = (id: string) => page.getByRole('grid', { name: 'My issues' }).getByRole('row', { name: new RegExp(id) })
+  const all = issue('TST-21').getByRole('button', { name: /more, show all/ })
   await issue('TST-21').focus()
-  await page.keyboard.press('ArrowRight')
-  await expect(issue('TST-21').getByRole('button', { name: /more, show all/ })).toBeFocused()
+  // The box and the menu stand before it in the line.
+  await expect(async () => {
+    await page.keyboard.press('ArrowRight')
+    await expect(all).toBeFocused({ timeout: 200 })
+  }).toPass()
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Take it off' }).press('Enter')
   await expect(issue('TST-21')).toHaveCount(0)
@@ -1277,7 +1281,8 @@ test('in the smallest window nothing is cut off, and all can be pressed', async 
         if (isWide) found.push(`cut: ${one.className} ${one.innerText.slice(0, 60)}`)
         // A row of issues is the list screen's, and that one's own tests measure it.
         if (!one.matches('button, a, [role=link], input, textarea') || !one.checkVisibility() || one.closest('.issue-row')) continue
-        const { width, height } = (one.closest('.field-box') ?? one).getBoundingClientRect()
+        // A tick is pressed on its label. The field in it is only for the keys.
+        const { width, height } = (one.closest('label, .field-box') ?? one).getBoundingClientRect()
         if (width < 24 || height < 23.5) found.push(`small: ${String(width)} by ${String(height)} ${one.outerHTML.slice(0, 80)}`)
       }
       return found

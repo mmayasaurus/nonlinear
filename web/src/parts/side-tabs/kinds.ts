@@ -13,7 +13,8 @@ export type SideTab =
       folder?: string | undefined
       path: string
       was?: string | null | undefined
-      lines?: { from: number; to: number } | undefined
+      against?: 'start' | 'last_commit' | undefined
+      lines?: { from: number; to: number; side?: 'before' | 'now' | undefined } | undefined
     }
   | {
       id: string
