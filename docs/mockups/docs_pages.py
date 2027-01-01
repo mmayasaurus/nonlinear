@@ -17,7 +17,7 @@ from together import agents, callout, strip_
 
 # ------------------------------------------------ The frame
 def head(p, small=False, quiet=False):
-    """The project's head. The shared brain is in Room now, and what was called Docs is called Pages.
+    """The project's head. Pages and Shared brain each have a tab.
     `quiet`: something else on the screen is what to press first."""
     html = projhead(p, "docs", small)
     assert not quiet or PRIM in html
@@ -28,7 +28,7 @@ def places(p, on, own=""):
     html = tree(p, "")
     if own:
         other = re.search(r'<a [^>]*>(?:(?!</a>).)*?How Linear sends issues</span></a>', html, re.S)[0]
-        label = re.search(r'<div>(<h2 [^>]*>)Mockups</h2>', html)
+        label = re.search(r'<div>(<h2 [^>]*>)Canvases</h2>', html)
         html = html.replace(label[0], f'<div>{label[1]}Only me</h2>{other.replace("How Linear sends issues", own)}</div>{label[0]}', 1)
     html, n = row.subn(r'\1 aria-current="page" \2background: var(--sel); --ko: var(--sel); font-weight: 600\3', html)
     assert n == 1, on
@@ -179,7 +179,7 @@ def about(p, small=False):
     facts = f'<div>{fact("Looked after by", p.av("Fred", 20) + "You")}{fact("Checked", "Today, 11:20 AM", False)}{fact("Good until", "January 23")}</div>'
     share_row = f'<div style="display: flex; align-items: center; min-height: 30px; margin-top: 2px"><span style="flex: 1; {MUT}">Your agents</span><a href="PageShare.dc.html" style="display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--acc)">Can write · Share…</a></div><p style="margin: 2px 0 0; line-height: 1.4">{note("Change what your agents or other people can do under “Share…”.")}</p>'
     back = lambda ic, t, href="Docs.dc.html": f'<a href="{href}" style="display: flex; gap: 9px; line-height: 1.4">{ic}<span>{t}</span></a>'
-    links = back(p.ic("file"), "Writing a good brief") + back(p.st("progress"), f"NON-14, {ISS[14][2]}", "IssuePage.dc.html") + back(p.ic("rooms"), "Everyone, on Monday", "Rooms.dc.html")
+    links = back(p.ic("file"), "Writing a good brief") + back(p.st("progress"), f"NON-14, {ISS[14][2]}", "IssuePage.dc.html") + back(p.ic("rooms"), "Everyone, on Monday", "RoomAll.dc.html")
     versions = "".join(f'<li style="line-height: 1.4">{t}<br>{note(when)}</li>' for t, when in [("Merino edited the page", "Today, 2:35 PM"), ("You checked it", "Today, 11:20 AM"), ("Merino added the 30 minutes", "Yesterday")])
     away = f'<button aria-label="Close this column" style="position: absolute; right: 14px; top: 18px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 17)}</button>' if small else ""
     versions = f'<ul style="{UL}; display: flex; flex-direction: column; gap: 9px">{versions}</ul><button style="{SEC}; align-self: flex-start">{p.ic("undo", 16)}See all</button>'

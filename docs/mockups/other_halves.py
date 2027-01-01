@@ -1,4 +1,5 @@
 """Answers in the Inbox, work over a list and two ways back into a chat."""
+from agent_choices import choice as agent_choice
 import automations
 import chat_messages as chat
 import teams_and_agents as tabs
@@ -78,7 +79,7 @@ def LongJobNew():
                      f'box-sizing: border-box; background: var(--card); border: 1px solid var(--line); '
                      f'padding: 8px 10px; border-radius: 7px">', False)
               + form("Answer", value(p, "Answer columns", "Risk and severity"), False)
-              + form("Agent", p.av("Merino", 22) + value(p, "Agent", "Merino"), False)
+              + form("Who does it", agent_choice(p, "A certain agent · Merino", work=True, label=False), False)
               + form("Limit", value(p, "Limit", "10 at a time"), False))
     results = table([("Issue", "90px", 0), ("Risk", "auto", 0), ("Severity", "90px", 0)], trials, 36)
     return jobs_window(p, "Do this for each…", fields +

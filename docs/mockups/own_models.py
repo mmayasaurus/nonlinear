@@ -1961,6 +1961,7 @@ def HelperMoves():
 
 # ------------------------------------------------ 22. AgentMayAsk
 def AgentMayAsk():
+    from agent_choices import choice as agent_choice
     """At an agent: May ask your own models for help (off), which one is the helper, where it runs, and where words go."""
     p = Page()
     crumb = crumb_bar(p, [("Crew", "CrewWork.dc.html"), ("Merino", "")])
@@ -1981,7 +1982,7 @@ def AgentMayAsk():
         f'<div style="flex: 1; min-width: 0; line-height: 1.48">'
         f'<h3 style="margin: 0; font-size: 16px; font-weight: 700">May ask your own models for help</h3>'
         f'<p style="margin: 3px 0 0; max-width: 66ch; {MUT}; text-wrap: pretty">'
-        f'Off at first for every agent. Lets Merino hand small, closed tasks (such as summing up logs) to your chosen helper.</p>'
+        f'{agent_choice(p, "Merino")} Off at first. Merino can ask the helper to sum up logs.</p>'
         f'</div>'
         f'<span style="flex: none; margin-right: -6px">{switch(False, "Off")}</span></li>'
     )

@@ -744,7 +744,7 @@ def BasicsJobAsk():
     body = chapter_shell(rail, top_row + stepper + live_strip + ask_card, foot, wide=820, pad="24px 36px 0")
     return page("Your first job, 2 of 3: answer Agent one’s question", p, body)
 
-def BasicsJobCheck(mode="Light"):
+def BasicsJobCheck(mode="Light", preview=False):
     """The basics, page 4 of 4 (Your first job), moment 3 of 3: check Agent one's finished work & accept,
     then "Do the same with yours" (first team, first agent, plan usage, non and its hook)."""
     p = Page()
@@ -823,8 +823,8 @@ def BasicsJobCheck(mode="Light"):
         yrow(False, f'Command and hook{info("Hook")}',
              f'<label style="display: inline-flex; align-items: center; gap: 8px; cursor: pointer">'
              f'{realtick(p, True, "Link non and add Claude Code hooks", 16)}'
-             f'<span>Link <code style="{MONO}">~/.local/bin/non</code> and add Nonlinear’s 4 hook lines to Claude Code</span></label>',
-             f'<a href="HooksAdd.dc.html" style="{LINK}; {SMALL}; min-width: 78px; text-align: center">See 4 lines</a>'),
+             f'<span>Link <code style="{MONO}">~/.local/bin/non</code> and add Nonlinear’s 9 hooks to Claude Code</span></label>',
+             f'<a href="HooksClaude.dc.html" style="{LINK}; {SMALL}; min-width: 78px; text-align: center">See 9 hooks</a>'),
     ], "Do the same with yours")
 
     foot = walk_footer(
@@ -836,6 +836,9 @@ def BasicsJobCheck(mode="Light"):
         wide=820,
     )
     body = chapter_shell(rail, top_row + stepper + check_card + yours_head + yours_card, foot, wide=820, pad="20px 36px 0")
+    if preview:
+        from choices_more import hooks
+        body += hooks(p)
     return page("Your first job, 3 of 3: check, accept and start yours", p, body, mode=mode, extra_css=TICKS)
 
 # ------------------------------------------------ 9. SetupIfWrong: "If something goes wrong"

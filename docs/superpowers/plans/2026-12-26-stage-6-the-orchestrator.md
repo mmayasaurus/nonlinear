@@ -675,6 +675,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 ### Task 19: Merging
 
+After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it. “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given. Test two waiting requests, a second failure, a changed head and a refusal.
+
 **Files:** Create: `crates/server/src/goals/merges.rs`. Modify: stage 3's `gh` list, `ready.rs`. Test: `crates/server/tests/merges.rs`, with the stand-in `gh`
 
 **Waits for:** Task 14, and Task 18 for "proven".
@@ -726,6 +728,8 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: let the owner's own models work, check and lead in a goal, if the owner turned it on"`
 
 ### Task 22: Web: the Plan page with goals
+
+After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it. “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given. Test two waiting requests, a second failure, a changed head and a refusal.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 8 adds "Answer this" for a marked passage of a goal's plan.*
 

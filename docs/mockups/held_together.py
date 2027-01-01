@@ -430,7 +430,7 @@ def LeadMainMerge(mode="Light"):
     bar = lm.tell(
         p,
         p.ic("person", 21, "color: var(--acc)"),
-        f'<strong>You’re looking at the main branch.</strong> Nothing is merged until you say so.<br>'
+        f'<strong>You’re looking at the main branch.</strong> Resume in order. Each pull request needs its own checks. The next failure stops the line and names the pull request.<br>'
         f'<span style="{SMALL}; {MUT}">Failing since pull request 36 (4:02 PM): </span>'
         f'<span style="{SMALL}; font-weight: 600; color: var(--stuck)">Tests of the core, 3 of 212 fail</span>',
         f'<button style="{SEC}">Allow merges again</button>',
@@ -482,15 +482,15 @@ def LeadMainMerge(mode="Light"):
     )
     q_left = pr_box + fail_box + confirm_tick
     q_right = wbm.about(
-        ("Repository", f'<span style="{B}">fred/nonlinear</span><br><span style="{SMALL}; {MUT}">Into branch main</span>'),
-        ("Who asked", wbm.wants(p, "Fred", "You. You pressed “Merge anyway…”.")),
-        ("If you say no", "Pull request 33 stays ready. Nothing is merged until main passes or you allow merges again."),
+        ("Repository", f'<span style="{B}">captain/nonlinear</span><br><span style="{SMALL}; {MUT}">Into branch main</span>'),
+        ("Who asked", wbm.wants(p, "Fred", "Captain · You pressed “Merge anyway…”.")),
+        ("This commit only", "The line stays stopped. A yes covers only a41f90c. A new commit cancels it. GitHub’s protections still apply."),
         wide=342,
     )
     q_acts = wbm.P1("Don’t merge") + wbm.S1("Merge pull request 33", True) + wbm.beside_("Tick the box first.")
     q_pane = wbm.question(
         p, 406,
-        "Nothing has been merged.",
+        "Nothing has been merged. If GitHub refuses, its answer appears here.",
         "Merge pull request 33 while the main branch fails?",
         q_left, q_right, q_acts, wbm.KEYS,
     )

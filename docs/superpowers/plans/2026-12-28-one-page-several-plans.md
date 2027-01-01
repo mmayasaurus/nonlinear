@@ -55,7 +55,7 @@ When more than one plan touches the same page of Nonlinear, this page is the sin
 | Light or dark & built-in themes | `Light`, `Dark`, `Match this Mac` · Theme tiles | 1b (17) | In sight |
 | Saved looks, colors, fonts, icons | `Colors` · `Fonts` · `Icons` · `Save this look...` · `Copy this look` / `Paste a look` | 4 (6, 7b, 8a, 8c), 9h (14) | In sight |
 | Text size & list density | `Text size` · `Row height` (`Roomy`, `Tight`) | 1b (17) | In sight |
-| Menu bar titles | `Show in the menu bar` (count only / active issue / off) | 4 (15) | Under "More options" |
+| Menu bar titles | “Show in the menu bar” switches the entire item on or off. Beside the icon choose “How many wait for you” (first setting), “The issue in work” (the unfinished issue most recently changed by an agent across all windows, icon alone if none) or “Nothing” (icon alone). | 4 (15) | Under "More options" |
 
 #### 1.3 Notices
 
@@ -528,7 +528,7 @@ The page gets the longer name with the first task that puts something else on it
 | 3. Pinned & views | Pinned shortcuts | `Pinned` (4) · `Views` (saved views, 4) | 4 (9) | In sight once user adds any |
 | 4. Work | Teams, projects & workspace areas | `All issues`, and under it `Triage` (with the number that waits), `Cycles` and `Roadmap`, each only where it is on (9a) · Teams · `Projects` (with active goal dot, 6) · `Pages & files` (7) · `Requests` (9d) · last a group `Add-ons`, only if one of yours has a page (14) | 1b (9), 6 (22), 7 (9), 9a (7, 17), 9d (7), 14 (2) | In sight (only active sections shown) |
 | 5. Live agents & utility footer | Running agents & bottom links | `Working now` live agents strip (with `$1.85` live spend when on a key, API keys; shift dot, 5) · `Crew and accounts` · `Usage and stats` (today's `$12.60` when keys exist) · `Trash` · `Preferences`. The trash stands right above Preferences, without a number *(the owner on 2026-12-28: "Let's actually put the trash in the sidebar"; until then it was kept out)*. It still opens from the menu of `All issues` and from `⌘K`, too | 1b (9), 5 (13), API keys (9) | In sight (money) |
-| Menu bar icon | Status & quick controls | Count of waiting items (or active issue title, 4) · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `I'm away` (9i) · `Quit` | 1b (18), 4 (15, 16), 6 (22), 9i (26) | In sight |
+| Menu bar icon | Status & quick controls | Icon and title as chosen in Appearance above · `Open Nonlinear` · `Quick-Add` (4) · Active goal summary (6) · `Pause all agents` · `Stop everything` · `I'm away` (9i) · `Quit` | 1b (18), 4 (15, 16), 6 (22), 9i (26) | In sight |
 
 ---
 
@@ -556,13 +556,13 @@ The page gets the longer name with the first task that puts something else on it
 **What was in conflict:** Stage 1b had 3 project tabs (`Board`, `List`, `Settings`). Later stages added `Calendar`, `Table`, `Timeline`, `Map` (4), `Room` and `Shared brain` (5), `Plan` (6), `Pages` and `Folders` (7), `Canvases` (8), `Updates` and `Milestones` (9a), `Hill chart` and `Reports` (9b), and `At work` / `Code` (11). Putting twelve tabs across a project header overflows just like Preferences. Also, `Plan > Permissions` (`LeadMay`) put `"Agents that start agents of their own"` and `"Anything that costs money beyond your plans"` under `Never`, contradicting Pre-Decision 5 and `API keys`.
 
 **How it is now:**
-- **Project header tabs (my pick):** Keep the **view picker** (`Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, plus saved views) as **one `Issues` tab with a view switcher** (as Linear does), leaving at most **six** top-level project tabs: **`Issues`**, **`Plan`** (6: Goal, Lead chat, Log, Permissions, plus 9a: `Overview` is its first view, then Goal and Updates & 9b Hill/Reports), **`Room`** (5: Project room & Shared brain), **`Pages`** (7: Docs, Folders & 8 Canvases), **`At work`** (11: live agents coding), and **`Settings`** (1b). That keeps the project header to six short tabs even when every stage is built.
+- **Project header tabs.** Follow `web/src/screens/project/top.tsx`. The six tabs are `Issues`, `Plan`, `Room`, `Canvases`, `Shared brain` and `Pages`. Switch issue views within Issues. Plan holds the overview, goal, lead chat, log, permissions, updates and reports. Open Settings from the project name.
 - **`Plan > Permissions` (`LeadMay`):** Remove `"Agents that start agents of their own"` and `"Anything that costs money beyond your plans"` from `Never`; replace them with live read-only status rows that link to **`Crew and accounts > Who does what`** (Pre-Decision 5) and **`Project settings > Runs on`** / **`API keys`**, plus **`A repository's page`** for goal merging (Pre-Decision 4).
 
 | Area | Part | Words on the screen | From plan (task) | In sight or under "More options" |
 |---|---|---|---|---|
 | Header | Breadcrumb, title & right actions | Project mark & name · `Share…`, with what holds in words beside it (7, 9f) · Live presence faces (9g) · `Ask about this` (6a) · `New issue` | 1b (10), 6a (5), 9f (11e), 9g (5) | In sight |
-| Header | Six project tabs (my pick) | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Pages` (7, 8) · `At work` (11) · `Settings` (1b) | 1b (10), 4 (10, 11, 12, 13), 5 (11), 6 (22), 7 (9), 8 (7), 9a (11), 9b (14, 18), 11 (7) | In sight (tabs appear as stages land) |
+| Header | Six project tabs | `Issues` (switcher: `Board`, `List`, `Calendar`, `Table`, `Timeline`, `Map`, saved views) · `Plan` (6, 9a, 9b) · `Room` (5) · `Canvases` (8) · `Shared brain` (5) · `Pages` (7) | 1b (10), 4 (10, 11, 12, 13), 5 (11), 6 (22), 7 (9), 8 (7), 9a (11), 9b (14, 18) | In sight (tabs appear as stages land) |
 | Plan > Permissions | What the lead may do on its own | `Plan pieces`, `Assign to crew`, `Ask questions`, `Start work` (follows `Project settings > Agents here`) | 6 (22) | In sight (rights) |
 | Plan > Permissions | Links to single-home rules | `Merging in goals`: shows per-repo status · `Change per repository...` · `Helpers of agents`: shows status · `Change under Who does what...` · `API keys and spending`: shows project setting · `Change under Project settings...` | 6 (19), 6c (41), API keys (8) | In sight (rights and money) |
 | Plan > Permissions | Asks you, unless you chose otherwise | `Force-pushing on GitHub`, `Changing security or key limits` (each shows what holds now, with a link to where you change it: `Rules > What protects you`, `What agents may change`, `API keys`) | 6 (22), 6d (45) | In sight (rights) |

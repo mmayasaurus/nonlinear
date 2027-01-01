@@ -10,11 +10,12 @@ The approved look, and the scripts that draw it.
 - `setup.py`: setting up: the first start, the team switcher
 - `accounts.py`: AI accounts, hooks, adding an agent, retiring one
 - `accounts_more.py`: several accounts: renaming and removing one, which account an agent gets and how much of each is used, moving agents to another one by hand, by a suggestion or by itself, tokens by account
+- `agent_choices.py` and `choices_more.py` draw the shared picker, teams and the choices described [below](#choosing-agents).
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `page_foot.py` (set `foot31`) shows word counts and save status while editing.
 - `other_halves.py` (set `ends31`) shows access requests, project offers, long jobs, an expired permission and a changed code quote.
-- Docs headings show the last edit with links to Versions and the writer’s profile. Folder notes can show an outside edit. Imported chats start private. The project setting and import screen share one switch.
+- Docs headings show the last edit with links to Versions and the writer’s profile. Folder notes can show an outside edit. Imported chats start private. Each project lists its imported chats. A tick applies to one chat only.
 - `at_api_prices.py` (set `prices31`) shares the periods, totals and units with `usage.py`, `keys.py` and `token_use.py`.
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
 - `easy.py`: easy first on the page Preferences: what most people set is in sight, each section folds the rest under its own line, and the command menu finds what is folded
@@ -71,7 +72,7 @@ The approved look, and the scripts that draw it.
 - `setup_walk.py`: stage 13, part three, first half (set `setup1`): the big setup at the first start: `SetupBegin` (+ Small, + Dark) with "How do you want to begin?", `SetupHowMuch` (no unmeasured times) and `SetupWants` (six ticks with live chapter count), `SetupChapter` (+ Small, + Dark) with the real Mac notices settings and folded More options, `SetupChapterTry` with made-up Agent one on TRY-4, `SetupChapterMissing` with gh missing and embedded guided setup, `SetupChapters` with Left for later (Backups first) and folded "Also there", `SetupExamples` with the six ready setups, `SetupExampleOpen` with per-team ticks and "Walk through it page by page", `SetupFile` (+ Small) with unticked verbatim texts, visible unseen character and line break, command confirmation note, unknown setting and no keys, `SetupForMe` with accounts and "How do you like to work?", `SetupForMeAll` (+ Small, + Dark) with "38 things stay as they are" and "Only you can turn these on" off switches, and `SetupEnd` (+ Small) with summary, three things to do now and Left for later
 - `setup_rest.py`: stage 13, part three, second half and what comes after it (set `setup2`): `PracticeBoard` (+ Small, + Dark) in its own window with Practice (`TRY-1` to `TRY-12`, made-up Agent one and Agent two) and `PracticePutAway` ("Throw it away", naming owner-written issues to move to a real team), `BasicsYou` (optional name, theme and live board preview), `BasicsAccounts` (one account or none, skipping chapter 3 without AI; chapter 3 is `SetupChapterTry` in `setup_walk.py`), `BasicsJobWrite`, `BasicsJobAsk` (light answers only) and `BasicsJobCheck` (+ Dark, proof check and "Do the same with yours"), `SetupIfWrong` with all five safety nets in Practice, `SetupLeaves` as the "What leaves this Mac" part of Who can see what (nothing goes to Nonlinear's makers, active-only list with switches and folded inactive rows), `SetupMacAsks` generalizing `TellMe` for Folders from `MAC_ASKS`, `SetupWordInfo` with "Pull request" opened and every domain word marked once at its first place, `HowSetUp` (+ Small, + Dark) in the Preferences list frame with all five connection states in order and folded schedule, `SetupAnotherMac` (bring setup file or connect to other Mac's board with rights setting), and `OtherMacBoard` (+ Small) showing the connected Mac's board under its own top bar (`SetupNews` joined into `GuideNew`)
 - `ways_more.py`: stages 6c, 6d, tools and skills, and stage 9g, what was still missing or no longer true (set `ways`): `JobWhoNow` (read-only protection line to Proof, job rules link, Helpers of agents on Who does what), `JobsTurnOnNow` (sharing across companies with two accounts, Gemini updated, Kimi with "Only what I start and follow"), `InstructionsSeenNow` (+ Small, + Dark: part of Rules at the agent, "Copy all of it", Nonlinear's own part last with "In" / "Left out" and warning, repository files note), `RevisePane` (pane confirmation for Revise it / Use mine leading back to Rules with taken-out lines shown once more), `IssueRunsOnNow` ("Wait if a plan starts anew soon" with "Don't wait"), `WaysMoreNow` (+ Small, + Dark: "What protects you" in sight under the rules with "Also for agents that I open myself" and "Several agents on one issue" off at first, and all protection numbers open under "More options"), `WayMoreNow` ("The builder may close a finding" in sight, round settings open, Check with three proof levels, "Who checks an agent's work", and "Different here"), `IssueStepsNow` (+ Small: joined agent and "Go on with somebody else now"), `ReviewLastRound` (question after round 3 with four equal buttons), `OpenedEarly` ("Opened before its 3 review rounds" on NON-12 and its board card), `CommandsPane` (approving own commands in the pane), `WayFile` (sending a way as a `.nonlinear-setup` file and opening from a repository), `ToolChangedPane` (pane confirmation for a changed tool action), `SkillsNow` ("Use the program's own copy", newer version diff offer, and open "More options"), `LiveMany` (25 people in one room with the >10 pointer rule), `CardHeld` (+ Dark: board card held in another person's hand and move conflict), `LiveKeyHeld` ("Held back: looks like a key" while typing), and `LiveFirstLetter` (first-letter note and behind-the-faces "Who is where" live settings)
-- `rules_page.py`: the unified page Rules and Custom instructions in the model selector (set `rules1`): `RulePage` (+ Small, + Dark) with the top "What should be different?" box ("For: Every agent"), "For every agent" rules with how each is kept and switches, "For some agents" with the dropdown and Madder's rules, and compact "What protects you" plus folded numbers always in sight; `RulePagePick` (+ Dark) with the search field, five groups, rule counts and "More"; `RulePageFirst` on the first day with three one-press examples; `RulePageNew` writing a rule for two targets at once with how Nonlinear will keep it; `RulePageModel` with a model's company text choices and warning open under "More options"; `CustomPick` with Model, Effort and Custom instructions in the new conversation selector; `CustomBox` (+ Dark), `CustomBoxGoes` showing that broader scopes stand on Rules, `CustomRunning` with the small mark on the model button and running-chat notice, `CustomAgent` on the new agent form, and `CustomPhone` at 390 px wide
+- `rules_page.py`: the unified page Rules and Custom instructions in the model selector (set `rules1`): `RulePage` (+ Small, + Dark) with the top "What should be different?" box ("For: All agents"), "For every agent" rules with how each is kept and switches, "For some agents" with the dropdown and Madder's rules, and compact "What protects you" plus folded numbers always in sight; `RulePagePick` (+ Dark) with the shared For picker; `RulePageFirst` on the first day with three one-press examples; `RulePageNew` writing a rule for two targets at once with how Nonlinear will keep it; `RulePageModel` with a model's company text choices and warning open under "More options"; `CustomPick` with Model, Effort and Custom instructions in the new conversation selector; `CustomBox` (+ Dark), `CustomBoxGoes` showing that broader scopes stand on Rules, `CustomRunning` with the small mark on the model button and running-chat notice, `CustomAgent` on the new agent form, and `CustomPhone` at 390 px wide
 - `automations.py`: the unified page Automations, a team settings tab for all that happens by itself (set `one1`): `Automations` (+ Dark, + Small) with "For: this team" and "For: all teams", GitHub-to-Triage, a triage line setting label and priority, an issue that comes back every Monday, both saved-view bell lines, one owner line, when each last ran and switches; `AutomationNew` (+ Dark, + Small) with When (kinds to choose from), Only if, Then, 30-day preview and folded More options; `AutomationBack` (+ Small) for a recurring issue with next one, "Skip the next one", schedule and issue preview; `AutomationBell` on saved view "Needs me today" with its two bell switches and link to Automations; `AutomationDid` (+ Dark) showing what a line did lately with issue, time and Undo where possible; `AutomationsEmpty` with three suggestions, none switched on; `AutomationRefused` (+ Dark) for a line paused because its label is in the trash with ways to mend it; and `AutomationPhone` at 390 × 844 to read and switch off or on
 - `teams_and_agents.py` (set `teams31`, December 18, 2026) brings teams and people together, shows an orchestrator’s agents beside its chat, and gives every page the same window tabs, sidebar sections and menus. See the list below for the four plans.
 - `chat_messages.py` (set `chats31`, December 18, 2026) shows message actions, chat add-ons and the controls around the text field.
@@ -138,11 +139,11 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | How the app looks | `PreferencesLook` | `Appearance`, the whole page of stage 4 |
 | How the app looks, in stage 4 | `LookColors`, `LookFonts`, `LookIcons` | `Appearance` |
 | The menu in the menu bar, in stage 4 | `MenuBarWaiting` | `MenuBar` |
-| The phone | `PhoneWaits`, `PhoneAsk`, `PhoneList`, with Inbox in the tabs | `PhoneWaiting`, `PhoneIssues`, which have Rooms in the tabs |
+| The phone | `PhoneWaits`, `PhoneAsk`, `PhoneListNow`, with Inbox in the tabs | `PhoneWaiting`, `PhoneIssues`, which have Rooms in the tabs |
 | Rooms | `RoomAll`, `RoomProject`, `RoomIssue` | `Rooms`, which has one-to-one talks and a vote |
-| The plan of a project | `GoalPlan`, `GoalRun`, `LeadChat` | `Plan` |
+| The plan of a project | `ProjectPlan`, `GoalPlan`, `GoalRun`, `LeadChat` | `Plan` |
 | Three tries that didn't work | `LeadFailed`, with five answers and none picked | `GoalFailed` |
-| The tabs of a project | Every drawing with `newest` (below): Issues, Plan, Room, Pages, Settings | Every older head of a project, with Shared brain and Docs |
+| The tabs of a project | Issues, Plan, Room, Canvases, Shared brain, Pages. Settings opens from the project name. | Older headers with a Settings tab |
 | The sidebar | Every drawing with `newest`: Chats and Rooms, each with its number; in the smallest window the crew is one row of faces | The older ones, which have only one of the two and four lines for the crew |
 | Who is there: pausing, and how much agents talk | `CrewNearly`, `CrewWays`: "Pause…", and "Talk between agents" in sight | `CrewList`, with "Pause all" and with the talk in a folded line |
 | Agents that were asked to stop | `LeadStopped`: "Heard it at 3:12 PM", "Hasn't heard it yet", on the crew page too | `StopDone`, with "Told to stop" |
@@ -150,7 +151,7 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | A page of a project | `PageWrite`, with "About this page" closed | `Docs`, which has it open |
 | The orchestrator's chat beside the plan | `LeadGoal`, `LeadNotes`: the model stands below the words, not in the head | The panel in `GoalPlan`, `GoalRun`, `GoalRests`, `GoalDone` |
 | Who is on shift, and limits | `Shift` | `Crew` |
-| Mockups inside the app | `CanvasVersions` | `Mockup` |
+| Canvases inside the app | `CanvasVersions` | `Mockup` |
 
 `Files` is the editor of stage 7; `FilePicture` and the drawings beside it are what stage 1b has.
 
@@ -178,7 +179,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | Search | `Search`, `SearchSmall` |
 | The list of shortcuts | `Shortcuts`, `ShortcutsSmall` |
 | **Setting up** | |
-| The first start, four steps | `StartYou`, `StartTeam`, `StartBackup`, `StartAgent`, `StartBackupDark`, `StartBackupSmall` |
+| The first start, four steps | `StartYou`, `StartTeam`, `StartBackup`, `StartNon`, `StartBackupDark`, `StartBackupSmall` |
 | The team switcher | `TeamSwitch`, `TeamSwitchSmall` |
 | AI accounts; while signing in; adding one | `Accounts`, `AccountsAsking`, `AccountAdd`, `AccountsDark`, `AccountsSmall` |
 | The menu of an account; renaming it; removing it, and where its agents go; small: while somebody is still at work on it | `AccountMenu`, `AccountRename`, `AccountRemove`, `AccountRemoveSmall` |
@@ -255,11 +256,11 @@ The owner said yes to all of these on 2026-12-26, or on the day that stands at t
 | Putting it on the phone, and pairing | `PhoneAdd`, `PhoneScan`, `PhoneDigits`, `PhoneTell`, `PhonePaste`, `PhonePasteOld` |
 | Waiting on you: all of it, a question, what comes next, a check, sending it back | `PhoneWaits`, `PhoneAsk`, `PhoneNext`, `PhoneCheck`, `PhoneBack`, `PhoneAskDark`, `PhoneCheckDark`, `PhoneAskSmall`, `PhoneCheckSmall` |
 | An answer that an agent passed on, and taking it back | `PhoneSaid`, `PhoneSaidNot` |
-| Inbox; the locked screen; the phone's own settings | `PhoneInbox`, `PhoneInboxDark`, `PhoneLock`, `PhoneSettings` |
-| Issues, one issue, talking on it, its menu, a new one, search | `PhoneList`, `PhoneIssue`, `PhoneTalk`, `PhoneIssueMenu`, `PhoneNew`, `PhoneSearch` |
+| Inbox; the locked screen; the phone's own settings | `PhoneInbox`, `PhoneInboxDark`, `PhoneLock`, `PhoneSettingsNow` |
+| Issues, one issue, talking on it, its menu, a new one, search | `PhoneListNow`, `PhoneIssue`, `PhoneTalk`, `PhoneIssueMenu`, `PhoneNew`, `PhoneSearch` |
 | The crew, and one of them | `PhoneCrew`, `PhoneCrewOne` |
 | The Mac sleeps; no internet; two people changed the same thing; the phone was taken off; the free allowance is used up | `PhoneAsleep`, `PhoneAsleepMore`, `PhoneOffline`, `PhoneOfflineMore`, `PhoneBoth`, `PhoneGone`, `PhoneUsedUp`, `PhoneUsedUpMore` |
-| On the Mac: the page Phones, adding and removing one, quiet hours, the bell of an issue | `Phones`, `PhonesAdd`, `PhonesPair`, `PhonesSame`, `PhonesCancel`, `PhonesGone`, `PhonesQuiet`, `PhonesUsedUp`, `IssueBell` |
+| On the Mac: the page Phones, adding and removing one, quiet hours, the bell of an issue | `PhonesNow` (including notices at night), `PhonesAdd`, `PhonesPair`, `PhonesSame`, `PhonesCancel`, `PhonesGone`, `PhonesUsedUp`, `IssueBell` |
 
 - An answer waits five seconds and can be taken back. "That's not what I said" goes out at once.
 - The locked screen says who and why, never a word of an issue.
@@ -380,7 +381,7 @@ The owner said yes to these in the night to 2026-12-29.
 - **"Stop everything" asks the agents that the owner opened, too.** Nonlinear can't end those, so each line says what is true right now: "Heard it at 3:12 PM", or "Hasn't heard it yet".
 - **After three tries there are five answers:** once more in this way, somebody else, change what is asked for, leave it out, I'll look at it myself. What the orchestrator would do is said at that answer, and isn't picked.
 - **In the log** each line says who decided: the orchestrator in its own words, the owner, or a rule.
-- **The tabs of a project are Issues, Plan, Room, Pages and Settings,** as in every new drawing.
+- Project tabs follow the [project header](../../web/src/screens/project/top.tsx). Settings opens from the project name.
 
 ### Stage 5, the rest: rooms, letters and the crew at work
 
@@ -632,7 +633,7 @@ The owner said yes to these in the night to 2026-12-29.
 | A table; another program took out what was written here; the disk is away | `DocsFolderGrid`, `DocsFolderOutside`, `DocsFolderAway` |
 
 - The page stands alone and wide. "About this page" is closed at first (the owner, 2026-12-28). `PageAbout` has it open. The older `Docs` has it open, too.
-- The tabs of a project are those of [One page, several plans](../superpowers/plans/2026-12-28-one-page-several-plans.md): Issues, Plan, Room, Pages, Settings. "Pages" is the tab of one project, "Docs" the list of all projects together (the owner, 2026-12-28). The shared brain is in Room, and "At work" comes with stage 11.
+- Project tabs are Issues, Plan, Room, Canvases, Shared brain and Pages. The project menu holds Settings. Docs lists pages from all projects.
 - The menu has nine things in sight and seven behind "More". What is typed after the `/` finds all of them.
 - What a page asks stands in the page, under its name or at its place, and never over the text. Only the menus lie over it.
 - No answer to a question is a filled button, so nobody presses one without reading (the owner, 2026-12-28).
@@ -789,3 +790,30 @@ Token use shares its bars and the Tokens / At API prices switch with Usage and s
 `SettingsNotices` shows Suggested changes under Preferences > Notices. “From people” starts on and “From agents” starts off. The Inbox always groups unanswered changes by page and author.
 
 Stage 9i, Task 22b covers suggestions. Stage 7 and Stage 9f cover sharing. The three Inbox drawings keep their places in `who_checks.py`.
+
+## Choosing agents
+
+| What is being chosen | Where to look |
+|---|---|
+| For a setting | `AgentsPick`, `AgentsPickDark`, `AgentsPickSmall`, `AgentsPickProject`, `AgentsPickAI`, `AgentsPickKind`, `AgentsExcept`. Search the whole list. Count each member once, even when choices overlap. |
+| Who gets work | `AgentsPickWork`, `AgentsPickOne`, `AgentsWaiting`, `AgentsPickProjectWork`, `AgentsPickTeamsWork`, `AgentsPickAIWork`, `AgentsPickKindWork`, `AgentsExceptWork`. Whoever is free gets one job. Each of them shows all runs and their plan use first. |
+| Keeping a choice | `AgentsPickTeams`, `TeamNewSmall`, `TeamSave`, `AgentsPickTeamNew`, `TeamChosen`, `TeamUses`, `TeamTrashUses`, `TeamGone`. Teams can have people, agents and membership rules. Issue letters wait for the first issue. |
+| Rules, protections, permissions and knowledge | `RulePage`, `RulePagePick`, `CustomBoxGoes`, `WaysMoreNow`, `WatchWebsites`, `AgentsChange`, `AgentsMay`, `ChatGoAheadAll`, `MemoryAgents`, `AgentMayAsk` |
+| Tools, skills, plug-ins and their actions | `ToolsWhere`, `ToolOpenTwoGroups`, `ChatTools`. A change for this chat still belongs to the chat. |
+| Limits, quiet hours, pauses and bells | `TokenUse`, `QuietHours`, `PauseNew`, `AutomationBell` |
+| Access and messages | `PageShareAgents`, `PageSuggestAgents`, `RoomAddAgent`, `ProjectWho`, `TeamBothKinds`, `CanvasWait` |
+| Assignments, repeats and reviews | `AutomationNew`, `AutomationBack`, `LongJobNew`, `ReviewersAdd`, `WhoChecks`, `TeamProof`, `JobWhoNow`, `ProjectSettings`, `CanvasEmpty`. See also `ProjectNew`, `ProjectWay`, `IssueGive`, `CrewWays`, `GoalPlan`, `LeadFew`, `LeadFailed`, `Templates`, `TriageRuleNew`, `TeamPlanning`, `Estimates` and `VoteOver`. Cloud tickets take a single agent (10/9). |
+| Project settings → Imported chats → Choose… | `ProjectImportedChats` follows `ChatsBringChoose`. Search by title or words, with ticked chats first. A later import starts private. |
+
+The full list of callers and their acceptance checks stands in [the issues](../superpowers/plans/issues.md). [Ways of working and rules](../superpowers/plans/2026-12-27-ways-of-working-and-rules.md) describes the inputs, saved choices, previews and tests. Selecting an account, a model to run or a historical author in a filter does not assign work or grant rights.
+
+## Following a choice through
+
+- `AgentsChange`, `AgentsChangeProject` and `AgentsChangeAgent` show the defaults and what wins. `AgentsChangeAll`, `AgentsChangeProjectAll` and `AgentsChangeAgentAll` expand the same section.
+- `LeadMainMerge` distinguishes restarting the queue from a one-commit exception.
+- `CodeBoth` opens `CodeJoinProposal`. `CodeJoinOld` shows a later edit. `AskUnknown` opens `AskAnotherWay` for a refusal with a reason.
+- `ShowMe` explains both replies. `CodeTests` and `CodeError` open `CodeSendResult` and `CodeSendRemark`. `CodePassedSince` and `CodeFixOld` show what happens when the evidence changes.
+- `Preferences` keeps one place for non. `SettingsAppearance` has the menu bar switch and all three title choices.
+- `HooksClaude` previews Claude Code’s hooks. `InviteAsk` and `TakeInvitationAsk` ask about the current step. `HowSetUp`, `TeamGitHub` and `LeadStopped` open from the relevant setup and stop actions.
+
+The [drawing index](where.md) includes the earlier sets, their replacements and their implementation status. The palette pairs are `FleeceLight` and `FleeceDark`, `SheepLight` and `ThemeSheep`, `IndigoLight` and `ThemeIndigo`, `ThemeMadder` and `MadderDark`. Also indexed are `TriageTeamsDark`, `BackupsLockedSmall`, `BackupsLockedDark`, `DatabaseCopySmall`, `DatabaseCopyDark` and `ServerHomeStatusDark`.

@@ -377,6 +377,8 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 ### Task 24: The running app, tried by the agent
 
+“Looks right to me” and “Something is odd…” add an issue comment naming the version shown. Tell the agent now if working, otherwise at the beginning of its next turn. The little “i” explains that neither reply approves the work.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): `non app` answers from the list of its Task 12, which also gives each worktree its own port numbers.*
 
 **Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_before_after.sql`. Test: `crates/core/tests/before_after.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12

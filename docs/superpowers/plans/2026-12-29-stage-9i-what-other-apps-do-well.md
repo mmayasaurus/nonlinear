@@ -194,6 +194,8 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 5: The last stop, and what a command would hit
 
+“Ask for another way” means No with a reason. Keep the command refused, send “Do it another way:” with the owner’s words and ask anew about any replacement.
+
 **Files:** Create: `crates/server/src/{big_removal,would_hit}.rs`. Modify: 12b's `web/pane/`, `pane.rs`, `may_i.rs`, 6d's `moments.rs` and `Protections`. Test: `crates/server/tests/{big_removal,would_hit}.rs`, `web/tests/may-i.spec.ts`. **Waits for:** nothing for the two that read; the question for 12b's Task 15; agents that the owner opens for 6d's Task 47. **Interfaces. Produces:** `big_removal(command: &str, folder: &Path, known: &Known) -> Option<Hit { what: HitWhat, paths: Vec<PathBuf> }>`, pure; `enum HitWhat { Home, Disk, System, MainCopy, OurData, Backups, AddedFolder, ManyOutside(u32) }`; `would_hit(command, folder) -> Option<Hits { files: u32, bytes: u64, made_again: bool, commits: Vec<String> }>`; `in_plain_words(ask: &PermissionAsk) -> Plain { risk: Option<String>, does: String }`; `Protections.last_stop: LastStop`, with `enum LastStop { Off, On { above: Option<u32> } }`, at first `On { above: Some(100) }`. `above: None` is "No end": the number of files alone never stops anything, the other seven kinds still do.
 
 - [ ] **Step 1: The trial, with 12b's:** at "Go ahead" new websites and the enabled last stop for dangerous removals still ask. For each program: which way still holds one command? Its own question answered by us in the same second, its hook before a tool (which ends within 2 seconds with 0 and only answers "ask"), or its fence. Where none does, the choice says: "The last stop can't hold this program."
@@ -208,6 +210,13 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: look for keys before anything is pushed"`
 
 # Part two: what the owner meets every day
+
+### Task 6d: Choose which agents a limit covers
+
+**Waits for:** the shared picker and the limits of goals.
+
+- [ ] **Step 1.** Use the shared “For” choice on the existing limits. Show the effective value and where it comes from. A narrower choice cannot raise an account or key ceiling.
+- [ ] **Step 2.** Try a project, team and exception before and after a member leaves. Compare the window, `non next` and the orchestrator at the limit and after Reset.
 
 ### Task 7: How full a chat is
 

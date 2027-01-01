@@ -277,7 +277,7 @@ def phones_now_body(p, small=False):
         if not small else "Notices say, how much goes along, on Mac, 5 a minute, how late, 30 days, shared."
     )
     r_more = f'<li style="border-top: 1px solid var(--line)">{_fold_row(p, "More options", 7, more_says, pad=14 if small else 16, small=small)}</li>'
-    settings_card = f'<div style="margin-top: {7 if small else 13}px">{card([r_night, r_goes, r_allow, r_more], "Phone settings")}</div>'
+    settings_card = f'<div id="notices" style="margin-top: {7 if small else 13}px">{card([r_night, r_goes, r_allow, r_more], "Phone settings")}</div>'
 
     # Bottom card: Away from this Mac + Switch phones off
     if small:

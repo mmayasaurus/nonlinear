@@ -57,8 +57,8 @@ def side(p, active, waits="7", bare=False, small=False):
     if small: html = html.replace("height: 26px", "height: 25px")
     return html
 def phead(p, tab, name="", small=False):
-    """The head of a project with the tabs that it has in the end: Issues, Plan, Room, Pages, Settings. `name`: another project than Claims and status."""
-    html = projhead(p, tab, small).replace('"Plan.dc.html', '"ProjectPlan.dc.html')
+    """The head of a project with the tabs that it has in the end: Issues, Plan, Room, Canvases, Shared brain, Pages. `name`: another project than Claims and status."""
+    html = projhead(p, tab, small)
     if not name: return html
     html, n = re.subn(r'<div style="display: flex; gap: 4px"><svg.*?</div>', "", html, flags=re.S)  # nobody is at work in it yet
     assert n == 1

@@ -421,7 +421,7 @@ def SealBroken(mode="Light"):
     )
     acts = (
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px">'
-        f'<a href="LookInside.dc.html" style="{PRIM}">Look inside a backup…</a>'
+        f'<a href="LookInside.dc.html" style="{PRIM}">Preview backup</a>'
         f'<button style="{SEC}">Export log as it is…</button>'
         f'{_red_sec("Close everything but this window…", "CloseAllDoors.dc.html")}'
         f'</div>'

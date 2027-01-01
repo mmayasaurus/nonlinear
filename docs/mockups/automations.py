@@ -13,6 +13,7 @@ Drawings:
 
 Today is Wednesday, December 16, 2026, matching planning.py and planning_more.py.
 """
+from agent_choices import choice as agent_choice
 import datetime
 from kit import *
 import phone
@@ -338,7 +339,7 @@ def AutomationNew(small=False, mode="Light"):
         "Then",
         f'<div style="display: flex; flex-wrap: wrap; gap: {5 if small else 7}px">'
         f'{tell_chip}'
-        f'{chip_h(fits(p, dot("--ask"), "Add", "label", "I want to see it"))}'
+        f'{agent_choice(p, "Whoever is free · Claims and status", work=True)}'
         f'{plus}</div>',
     )
     trial = (
@@ -346,7 +347,7 @@ def AutomationNew(small=False, mode="Light"):
         f'background: var(--well); --ko: var(--well); line-height: 1.45">'
         f'<p style="margin: 0; font-size: {13 if small else 14}px">'
         f'“When a check is sent back twice on a {STRONG("Bug")} in {STRONG("Claims and status")}, '
-        f'tell me and add label {STRONG("I want to see it")}.”</p>'
+        f'tell me and give it to {STRONG("whoever is free in Claims and status")}.”</p>'
         f'<p style="margin: {3 if small else 5}px 0 0; display: flex; align-items: center; gap: 10px; {SMALL}; {MUT}">'
         f'<span>Tried on the last 30 days: this would have run on {STRONG("3 issues")}.</span>'
         f'<button style="{LINK}; {SMALL}">See which 3</button></p></section>'
@@ -434,25 +435,9 @@ def AutomationBack(small=False):
             f'<div style="flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: {6 if small else 8}px">'
             f'{inner}</div></li>'
         )
-    faces = "".join(
-        f'<span style="display: inline-flex; align-items: center; gap: 6px; height: {26 if small else 30}px; '
-        f'padding: 0 9px 0 5px; border: 1px solid var(--line); border-radius: 7px; {SMALL}; {B}">'
-        f'{p.av(n, 18)}{n}</span>'
-        for n in ("Madder", "Merino")
-    )
     r_when = hrow("Every", drop("week") + days + f'<span style="{MUT}; margin-left: 2px">at</span>' + drop("8:00 AM"), first=True)
     r_due = hrow("Due", rad(p, "Due", "5 days", "3 days", "5 days", "1 week", "Other…", "Never", pad=8 if small else 10))
-    add_turn = f'<button style="{QUIET}; height: {26 if small else 28}px; padding: 0 6px; gap: 4px; {SMALL}">{p.ic("plus", 14)}Add</button>'
-    who_rad = rad(p, "Who gets it", "One after the other", "Whoever is free", "Always the same", "One after the other", pad=8 if small else 10)
-    if small:
-        who_inner = (
-            f'<div style="display: flex; flex-direction: column; gap: 5px; width: 100%">'
-            f'<div>{who_rad}</div>'
-            f'<div style="display: flex; align-items: center; gap: 6px">{faces}{add_turn}</div></div>'
-        )
-        r_who = hrow("Who gets it", who_inner, top_=True)
-    else:
-        r_who = hrow("Who gets it", who_rad + faces + add_turn)
+    r_who = hrow("Who does it", agent_choice(p, "In turn · Madder, then Merino", work=True, label=False))
     r_open = hrow(
         "If still open",
         rad(p, "If the last one is still open", "Wait until it is done", "Wait until it is done", "Make a new one anyway", pad=8 if small else 10),
@@ -556,7 +541,7 @@ def AutomationBell():
         f'<div style="padding: 2px 2px 0">'
         f'{bell_choice("Tell me when one begins to fit", True, "Begins to fit", first=True)}'
         f'{bell_choice("Tell me when one is finished", False)}'
-        f'</div>{where_row}{to_auto}</div>'
+        f'<div style="padding: 6px 10px">{agent_choice(p)}</div></div>{where_row}{to_auto}</div>'
     )
     bell_btn = (
         f'<span style="position: relative; display: inline-flex">'
@@ -775,7 +760,7 @@ def AutomationPhone():
         "padding: 10px 6px 0; font-size: 14px",
     )
     body = (
-        phone.back(p, "Nonlinear", "", "PhoneSettings")
+        phone.back(p, "Nonlinear", "", "PhoneSettingsNow")
         + f'<h1 style="flex: none; margin: 0; padding: 2px {phone.PAD}px 10px; font-size: 29px; line-height: 1.15; font-weight: 700">Automations</h1>'
         + phone.goes_on(scope + box_ + note, "0 16px")
     )

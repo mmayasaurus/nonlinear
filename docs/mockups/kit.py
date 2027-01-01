@@ -335,7 +335,7 @@ def sidebar(p, active, small=False, teams="", bare=False, chats=None):
     space, left, right = ("1px", "-2px", "2px") if small else ("4px", "-6px", "5px")
     if NEWEST: talks = lambda: nav("chats", "comment", "Chats", "Chats.dc.html", new("1")) + "\n" + nav("rooms", "rooms", "Rooms", "RoomAll.dc.html", new("5"))
     elif chats is not None: talks = lambda: nav("chats", "comment", "Chats", "Chats.dc.html", new(chats) if chats else "")
-    else: talks = lambda: nav("rooms", "rooms", "Rooms", "Rooms.dc.html", new("5"))
+    else: talks = lambda: nav("rooms", "rooms", "Rooms", "RoomAll.dc.html", new("5"))
     team = f'<span style="position: relative; flex: 1; display: flex"><button aria-haspopup="menu" aria-expanded="{"true" if teams else "false"}" style="display: flex; align-items: center; gap: {space}; height: 30px; margin-left: {left}; padding: 0 {right} 0 6px; border: 0; border-radius: 7px; background: {"var(--sel)" if teams else "none"}; font-size: 16px; font-weight: 700">Nonlinear<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{teams}</span>'
     return f"""<nav aria-label="Main" style="--ko: var(--side); flex: 1 1 {wide}; box-sizing: border-box; padding: 14px 10px; display: flex; flex-direction: column; gap: {gap}">
 <div style="display: flex; align-items: center; gap: {"4px" if small else "8px"}; padding: 0 4px 0 10px">{MARK}{team}
@@ -385,7 +385,7 @@ def pagehead(title, on, tabs, right=""):
 def crewhead(tab, right="", all_=False, small=False, tools=False):
     """`all_`: with the three pages that come later: who does what, how, and what agents are told. The older drawings don't have them. `small`: closer together, so that all of them fit the smallest window. `tools`: with the page Tools and skills, which comes later still."""
     later = [("jobs", "Who does what", "Jobs.dc.html"), ("ways", "Ways of working", "Ways.dc.html"), ("rules", "Rules", "RulePage.dc.html")] if all_ else []
-    if tools: later.append(("tools", "Tools and skills", "Tools.dc.html"))
+    if tools: later.append(("tools", "Tools and skills", "ToolsUpdated.dc.html"))
     html = pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), *later, ("hooks", "Hooks", "Hooks.dc.html")], right)
     return html.replace("gap: 18px; min-height", "gap: 12px; min-height").replace("height: 30px; padding: 0 11px", "height: 30px; white-space: nowrap; padding: 0 6px") if small else html
 
@@ -395,9 +395,11 @@ def projhead(p, tab, small=False, menu=""):
     def tb(k, label, href):
         on = k == tab
         return f'<a href="{href}" {"aria-current=\"page\"" if on else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if on else "color: var(--mut); font-weight: 500"}">{label}</a>'
-    name = f'<span style="position: relative; display: block"><button aria-haspopup="menu" aria-expanded="{"true" if menu else "false"}" style="display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 -5px 0 -7px; padding: 0 5px 0 7px; border: 0; border-radius: 7px; background: {"var(--sel)" if menu else "none"}; font-size: 17px; font-weight: 700">Claims and status<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></button>{menu}</span>'
+    name = f'<span style="position: relative; display: block"><a href="ProjectMenu.dc.html" aria-haspopup="menu" aria-expanded="{"true" if menu else "false"}" style="display: flex; align-items: center; gap: 4px; height: 30px; margin: 0 -5px 0 -7px; padding: 0 5px 0 7px; border: 0; border-radius: 7px; background: {"var(--sel)" if menu else "none"}; font-size: 17px; font-weight: 700">Claims and status<span style="display: flex; transform: rotate(90deg); color: var(--mut)">{p.ic("chevron", 13)}</span></a>{menu}</span>'
     faces = "" if small else f'<div style="display: flex; gap: 4px">{lead}{p.av("Merino",24)}{p.av("Jacob",24)}{p.av("Weld",24)}{p.av("Shetland",24)}</div>'
-    tabs = [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","Plan.dc.html"), ("room","Room","Rooms.dc.html"), ("docs","Pages","PageWrite.dc.html"), ("settings","Settings","ProjectSettings.dc.html")] if NEWEST else [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","Plan.dc.html"), ("brain","Shared brain","BrainPage.dc.html"), ("docs","Docs","Docs.dc.html"), ("room","Room","Rooms.dc.html")]
+    tabs = [("issues","Issues","FlagsBoard.dc.html"), ("plan","Plan","ProjectPlan.dc.html"),
+            ("room","Room","RoomProject.dc.html"), ("canvas","Canvases","CanvasAll.dc.html"),
+            ("brain","Shared brain","BrainPage.dc.html"), ("docs","Pages","PageWrite.dc.html")]
     return f"""<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 12px 18px; border-bottom: 1px solid var(--line)">
 <h1 style="margin: 0; font-size: 17px; font-weight: 700">{name}</h1>
 <div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div>
