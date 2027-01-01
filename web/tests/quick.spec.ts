@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { expectNoBarriers, inLooks } from './gallery.ts'
 import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE, viewport: { width: 960, height: 640 } })
@@ -178,7 +178,7 @@ test.describe('the small window', () => {
     expect(await page.evaluate(() => (window as unknown as { kept: string[] }).kept)).toEqual(['A card jumps'])
   })
 
-  for (const mode of ['light', 'dark']) {
+  for (const mode of inLooks(['light', 'dark'])) {
     test(`nothing is cut off with long words and a wide font, in the ${mode}`, async ({ page }) => {
       await page.setViewportSize({ width: 480, height: 640 })
       await openYours(page, 'quick', { words: `tracker ${'a long title '.repeat(12)}`, font: 'lexend', mode, theme: 'marigold' })

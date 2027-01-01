@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, sayHeld } from '../gallery.ts'
+import { expectNoBarriers, inLooks, sayHeld } from '../gallery.ts'
 import { expectNothingCutOff } from '../well-made.ts'
 import { isOnlySlow } from '../said.ts'
 
@@ -23,13 +23,13 @@ export interface Look {
 }
 
 /** Each screen is looked at in all of these. */
-export const looks: (Look & { name: string })[] = [
+export const looks: (Look & { name: string })[] = inLooks([
   { name: 'light', size: 'usual', mode: 'light' },
   { name: 'the smallest iPhone', size: 'least', mode: 'dark', theme: 'black-sheep', font: 'lexend' },
   { name: 'the smallest iPhone, dark, large letters', size: 'least', mode: 'dark', theme: 'black-sheep', text: 'large' },
   { name: 'large letters', size: 'usual', mode: 'light', text: 'large' },
   { name: 'the largest letters', size: 'usual', mode: 'light', text: 'largest' },
-]
+])
 
 /** Opens one page of the phone, and gives back everything that the browser complains about. */
 export async function open(page: Page, show: string, { size = 'usual', mode = 'light', theme = 'fleece', font, text }: Look = {}, more: Record<string, string> = {}, at = ''): Promise<string[]> {

@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { MapOp } from '../src/screens/map/map.tsx'
 import type { LinkedRow } from '../src/screens/map/links.ts'
 import type { View } from '../src/screens/issues/view.ts'
-import { expectNoBarriers, openGallery, openStill, until } from './gallery.ts'
+import { expectNoBarriers, inLooks, openGallery, openStill, until } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
 
 /** What the gallery page of the map keeps for the tests, see `src/gallery/map.tsx`. */
@@ -1058,10 +1058,10 @@ test('while issues stream in, a new map comes at least once a second', async ({ 
   expect([...gaps].sort((one, other) => one - other)[Math.floor(gaps.length / 2)]).toBeLessThan(1_000)
 })
 
-for (const [name, size, more] of [
+for (const [name, size, more] of inLooks([
   ['light', { width: 1194, height: 826 }, { mode: 'light' }],
   ['in the smallest window, dark, with the widest font', { width: 726, height: 566 }, { mode: 'dark', theme: 'black-sheep', font: 'lexend' }],
-] as const) {
+] as const)) {
   test(`it is well made: ${name}`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, more)

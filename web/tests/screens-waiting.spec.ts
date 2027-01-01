@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, pointAt, press, twoPalettes, typeBehind, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, inLooks, pointAt, press, twoPalettes, typeBehind, until } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
 import { expectNothingCutOff } from './well-made.ts'
 
@@ -1387,7 +1387,7 @@ test('“Leave it” in the Inbox isn’t sent again before the line goes', asyn
   await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
 })
 
-for (const [look, size] of [[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const) {
+for (const [look, size] of inLooks([[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const)) {
   test(`what two agents said when they went back and forth can be read, ${JSON.stringify(look)}`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, 'InboxCircle', look)

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import type { Had } from '../src/wire/Had.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { pointAt, press } from './gallery.ts'
+import { inLooks, pointAt, press } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The window around every screen, tried with screens that are made up:
@@ -1374,7 +1374,7 @@ test('in the smallest window all of the sidebar is in sight without scrolling, a
   for (const name of [`${long}, one`, `${long}, two`, 'Short']) {
     await nonlinear.call({ owner: { add_project: { team: 'LONG', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
   }
-  for (const colorScheme of ['light', 'dark'] as const) {
+  for (const colorScheme of inLooks(['light', 'dark'] as const)) {
     const page = await openWindow({ ...shell, path: '/team/LONG/issues', size: 'least', font: 'lexend', colorScheme })
     await expect(page.locator('.side-project')).toHaveCount(3)
     for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })

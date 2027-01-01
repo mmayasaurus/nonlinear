@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, sayHeld, twoPalettes, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, inLooks, palettes, sayHeld, twoPalettes, until } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
 import { expectWellMade } from './well-made.ts'
 
@@ -84,7 +84,7 @@ for (const { theme, mode } of looked) {
   })
 }
 
-for (const [name, look] of [['the smallest window', {}], ['the smallest window, in the widest font', { font: 'lexend' }]] as const) {
+for (const [name, look] of inLooks([['the smallest window', {}], ['the smallest window, in the widest font', { font: 'lexend' }]] as const)) {
   test(`${name}: the list or a room, and nothing is cut off`, async ({ page }) => {
     test.slow()
     await page.setViewportSize({ width: 960, height: 640 })

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { paper } from '../src/gallery/samples.ts'
-import { expectNoBarriers, heldIn, paste, pointAt, press, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, inLooks, paste, pointAt, press, until } from './gallery.ts'
 import { expect, test } from './nonlinear.ts'
 import { attach, file } from './real-parts.ts'
 import { AWAY, button, called, goOn, openScreen as open, pressAll, said } from './usage-and-files.ts'
@@ -14,9 +14,9 @@ const states = [
   'Files', 'FilesNone', 'FilesOff', 'FilesSending', 'FileTrashed', 'FileRemoved', 'FilePicture', 'FileText', 'FileHtml', 'FileLong', 'FileSound', 'FileFilm',
   'FilmOdd', 'FilmBig', 'FileOther', 'FilePdf', 'FileFetching', 'FileRefused',
 ]
-for (const [theme, mode, size] of [
+for (const [theme, mode, size] of inLooks([
   ['fleece', 'light', { width: 1440, height: 900 }], ['black-sheep', 'dark', { width: 960, height: 640 }],
-] as const) {
+] as const)) {
   test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read`, async ({ page }) => {
     test.setTimeout(240_000) // axe looks at eighteen pages
     await page.setViewportSize(size)

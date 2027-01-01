@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
-import { expectNoBarriers, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, twoPalettes } from './gallery.ts'
 import { undo } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
@@ -2169,7 +2169,7 @@ test('nothing is cut off or too small to be pressed on the page without a chat, 
   await expectBigEnough(page)
 })
 
-for (const [name, size, look] of [['the widest letters', SMALL, { font: 'lexend' }], ['a big window', BIG, { mode: 'dark' }]] as const) {
+for (const [name, size, look] of inLooks([['the widest letters', SMALL, { font: 'lexend' }], ['a big window', BIG, { mode: 'dark' }]] as const)) {
   test(`nothing is cut off or too small to be pressed: ${name}`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, 'many/runs,second/letter,writes,code', look)

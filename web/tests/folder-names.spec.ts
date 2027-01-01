@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, palettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // The question whether a name in a new folder is one of the owner's agents, under "Waiting on
@@ -85,7 +85,7 @@ for (const { theme, mode } of palettes) {
   })
 }
 
-for (const font of ['atkinson', 'lexend'] as const) {
+for (const font of inLooks(['atkinson', 'lexend'] as const)) {
   test(`${font}: in the smallest window nothing is cut off, and all of it is big enough to press`, async ({ page }) => {
     test.slow()
     await page.setViewportSize({ width: 960, height: 640 })
@@ -337,7 +337,7 @@ test('an answer that hasn’t seen the newest one doesn’t win over it, and can
 
 test('why an answer wasn’t saved is in sight in the smallest window, and is said when it comes', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
-  for (const font of ['atkinson', 'lexend']) {
+  for (const font of inLooks(['atkinson', 'lexend'])) {
     for (const why of ['the server is away', 'a newer answer', 'answered again, further down'] as const) {
       const isAgain = why === 'answered again, further down'
       await open(page, isAgain ? 'WaitingFolderYes' : 'WaitingFolder', { font })

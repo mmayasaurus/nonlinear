@@ -11,10 +11,15 @@ export const isCI = process.env['CI'] !== undefined
     half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
 export const MOST = isCI ? 3_000 : 1_000
 
+/** A pull request that leaves styles and tests alone tries each screen in its first look. */
+export function inLooks<const T extends readonly unknown[]>(all: T): T[number][] {
+  return all.slice(0, process.env['NO_EXTRA_LOOKS'] === 'true' ? 1 : undefined)
+}
+
 /** One side of each theme. */
-export const palettes = themes.flatMap(({ id }) =>
+export const palettes = inLooks(themes.flatMap(({ id }) =>
   (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
-)
+))
 
 /** One light and one dark palette, for screens that have no colors of their own. */
 export const twoPalettes = palettes.filter(({ theme, mode }) =>

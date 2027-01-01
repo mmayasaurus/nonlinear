@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes, undoToast } from './gallery.ts'
+import { enter, expectNoBarriers, inLooks, middle, openGallery, openStill, pointAt, twice, twoPalettes, undoToast } from './gallery.ts'
 import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
@@ -149,7 +149,7 @@ const titleOf = (page: Page) => newIssue(page).getByRole('textbox', { name: 'Tit
 const textOf = (page: Page) => newIssue(page).getByRole('textbox', { name: 'Description' })
 const drag = 'Drag a card between columns with the keyboard'
 
-for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'dark', 'NewIssueDark']] as const) {
+for (const [size, mode, name] of inLooks([[BIG, 'light', 'NewIssue'], [SMALL, 'dark', 'NewIssueDark']] as const)) {
   test(`${name}: a draft with an issue that may be the same`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -723,7 +723,7 @@ const line = (page: Page, name: string | RegExp) => menu(page).getByRole('menuit
 const nowFound = (page: Page, ...ids: string[]) =>
   page.evaluate((detail) => window.dispatchEvent(new CustomEvent('gallery-found', { detail })), ids)
 
-for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'dark', 'CommandDark']] as const) {
+for (const [size, mode, name] of inLooks([[BIG, 'light', 'Command'], [SMALL, 'dark', 'CommandDark']] as const)) {
   test(`${name}: everything that can be done here, with its keys`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -1467,7 +1467,7 @@ test('while the server is away the menu says what can’t be done, and does the 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search everything' })
 const hits = (page: Page) => page.getByRole('listbox', { name: 'Search results' }).getByRole('option')
 
-for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'dark', 'Search-dark']] as const) {
+for (const [size, mode, name] of inLooks([[BIG, 'light', 'Search'], [SMALL, 'dark', 'Search-dark']] as const)) {
   test(`${name}: everything that has the word, and where it was found`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })

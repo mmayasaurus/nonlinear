@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, sayHeld, twoPalettes } from './gallery.ts'
+import { expectNoBarriers, inLooks, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // The templates of a team, and a form that is filled in, in the gallery.
@@ -55,15 +55,15 @@ for (const { theme, mode } of twoPalettes) {
   })
 }
 
-for (const [name, size, look] of [
+for (const [name, size, look] of inLooks([
   ['usual', { width: 1440, height: 900 }, {}],
   ['least', { width: 960, height: 640 }, { font: 'lexend' }],
-] as const) {
+] as const)) {
   test(`${name}: nothing is cut off, and everything can be hit`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(size)
     for (const only of ['Templates', 'TemplatesForm', 'TemplatesProject', 'TemplatesNone', 'FormFill']) {
-      for (const mode of ['light', 'dark']) {
+      for (const mode of inLooks(['light', 'dark'])) {
         await open(page, only, { mode, ...look })
         await expectNothingCutOff(page, only)
         await picture(page, `${only}-${name}-${mode}`)
