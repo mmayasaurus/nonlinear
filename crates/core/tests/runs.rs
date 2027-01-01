@@ -1651,6 +1651,9 @@ fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
         b.clock.advance(1500);
         assert!(!program.known(Report::Working));
         b.pass(MINUTE);
+        if !says_something && signs_on {
+            b.clock.advance(-60 * MINUTE);
+        }
         // It goes on, so nobody takes its place just by working here.
         let other = Run::plain(&b, crew, &here, "run-2");
         assert!(!other.known(Report::Working));
@@ -1838,6 +1841,8 @@ fn a_clear_that_nobody_announced_is_a_plain_start() {
     };
     refusal(elsewhere.says(CLEAR_START));
     b.pass(2 * MINUTE + 1);
+    refusal(run.named("run-2").says(CLEAR_START));
+    b.clock.advance(-60 * MINUTE);
     refusal(run.named("run-2").says(CLEAR_START));
     // The run that was cleared comes back under its own name.
     assert!(run.known(START));
@@ -3177,6 +3182,12 @@ fn a_companion_that_fell_silent_ends_its_run_if_that_is_still_so() {
         b.store.fell_silent(&before).unwrap();
         let now = nameless().remove(0);
         assert!(now.heard > before.heard);
+        b.clock.advance(-60 * MINUTE);
+        assert_eq!(run.known(Report::Running), !signs_off);
+        b.store.fell_silent(&now).unwrap();
+        assert_eq!(nameless().len(), 1);
+        assert_eq!(run.known(Report::Running), !signs_off);
+        let now = nameless().remove(0);
         assert!(b.store.runs_as(crew, "run-1", &process(7)).unwrap());
         assert_eq!(nameless(), []);
         b.store.fell_silent(&now).unwrap();

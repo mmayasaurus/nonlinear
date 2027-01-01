@@ -1,7 +1,11 @@
 use super::*;
 use nonlinear_server::Places;
 
-fn with_program(program: &str, script: &str) -> (Server, Agent, tempfile::TempDir) {
+fn with_program(
+    program: &str,
+    script: &str,
+    places_at_once: usize,
+) -> (Server, Agent, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     let places = Places::under(home.path());
     fs::create_dir_all(&places.search[0]).unwrap();
@@ -10,7 +14,7 @@ fn with_program(program: &str, script: &str) -> (Server, Agent, tempfile::TempDi
     let key = window.key.clone();
     let s = Server::with(|settings| {
         settings.window = Some(window);
-        settings.chats_at_once = 1;
+        settings.chats_at_once = places_at_once;
         settings.talk_with = Some(nonlinear_server::talk::on_accounts(&places));
         settings.places = Some(places);
     });
@@ -34,8 +38,51 @@ async fn waiting(s: &Server, page: &Agent, chat: i64, why: Value) -> Value {
 }
 
 #[tokio::test]
+async fn a_slow_codex_start_leaves_another_account_free() {
+    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"), 2);
+    let other = nonlinear_wire::NewAccount {
+        label: "Other".into(),
+        program: AiProgram::Codex,
+        own_key: false,
+        usual: false,
+    };
+    fs::create_dir_all(Places::under(home.path()).accounts.join("second")).unwrap();
+    let id = s
+        .store
+        .add_account(&owner_ctx(), &other, "second")
+        .unwrap()
+        .unwrap();
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    assert_eq!(models.as_array().unwrap().len(), 2, "{models}");
+    let chat = |account| {
+        s.store
+            .chat_new(
+                &owner_ctx(),
+                &NewChat {
+                    place: ChatPlace::Account {
+                        program: AiProgram::Codex,
+                        account,
+                    },
+                    model: "model-1".into(),
+                },
+            )
+            .unwrap()
+    };
+    let (slow, fast) = (chat(Some(id)), chat(None));
+    fs::write(home.path().join("hold"), "").unwrap();
+    s.call(&page, say(slow, "one")).await.ok();
+    until(|| home.path().join("waiting").exists()).await;
+    s.call(&page, say(fast, "two")).await.ok();
+    let answered = tokio::time::timeout(Duration::from_secs(5), ended(&s, fast)).await;
+    fs::write(home.path().join("release"), "").unwrap();
+    answered.unwrap();
+    assert_eq!(page_of(&s, &page, fast).await["said"][1]["words"], "reply");
+    ended(&s, slow).await;
+}
+
+#[tokio::test]
 async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
-    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"));
+    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"), 1);
     let models = s.call(&page, chats(json!("models"))).await.ok();
     assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
     let steps = models[0]["can"][0]["steps"]["steps"].as_array().unwrap();
@@ -93,7 +140,7 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
 
 #[tokio::test]
 async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() {
-    let (s, page, home) = with_program("claude", include_str!("../stand-ins/claude"));
+    let (s, page, home) = with_program("claude", include_str!("../stand-ins/claude"), 1);
     let models = s.call(&page, chats(json!("models"))).await.ok();
     assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
     for words in [

@@ -28,6 +28,7 @@ Object.assign(globalThis, {
   clearInterval: (id: number) => { timers.delete(id) },
 })
 Date.now = () => now
+performance.now = () => passed
 
 let ids = 0
 globalThis.crypto.randomUUID = () =>

@@ -296,6 +296,7 @@ export class Store {
       answered as it was the first time, whenever that was. */
   readonly #moves = new Set<string>()
   #lastHeard = Date.now()
+  #lastBeat = performance.now()
   /** Why the server couldn't give something, in its own words. */
   #trouble: string | undefined
 
@@ -342,7 +343,7 @@ export class Store {
 
   /** What has to be asked for anew. Of the drafts all, or those with these names: a draft
       can be as long as a description, and somebody may have many. */
-  #old = { all: false, basics: false, drafts: false, parts: false, named: new Set<string>(), issues: new Set<string>() }
+  #old = { all: false, rows: false, basics: false, drafts: false, parts: false, named: new Set<string>(), issues: new Set<string>() }
   #loads = 0
   #loading: Promise<boolean> | undefined
   #refreshed = Date.now()
@@ -375,7 +376,7 @@ export class Store {
   #wordAgain: ReturnType<typeof setTimeout> | undefined
   #wordEnd: ReturnType<typeof setTimeout> | undefined
   #wordBusy = new Set<number>()
-  #lastWordsHeard = Date.now()
+  #lastWordsHeard = performance.now()
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
       do the tests. */
@@ -611,12 +612,12 @@ export class Store {
     const stream = new AbortController()
     this.#wordStream = stream
     this.#wordBusy = new Set(ids)
-    this.#lastWordsHeard = Date.now()
+    this.#lastWordsHeard = performance.now()
     let gotAny = false
     follow(
       ids,
       (said) => {
-        this.#lastWordsHeard = Date.now()
+        this.#lastWordsHeard = performance.now()
         gotAny = true
         if (!said || stream.signal.aborted) return
         // If the server restarted, wait for `#listen` to settle the new life and restart us.
@@ -683,11 +684,15 @@ export class Store {
       not at all while the Mac sleeps. */
   readonly #onClock = () => {
     const now = Date.now()
-    if (now - this.#lastHeard > this.#patience.silence) this.#stream?.abort()
-    if (this.#wordStream && now - this.#lastWordsHeard > this.#patience.silence) this.#syncWords(true)
-    if (Math.abs(now - this.#refreshed) < REFRESH || this.#standing.is !== 'here') return
+    const elapsed = performance.now()
+    if (elapsed - this.#lastBeat > this.#patience.silence) this.#stream?.abort()
+    if (this.#wordStream && elapsed - this.#lastWordsHeard > this.#patience.silence) this.#syncWords(true)
+    const wentBack = now < this.#refreshed
+    if ((!wentBack && now - this.#refreshed < REFRESH) || this.#standing.is !== 'here') return
     // Nobody sees this window. It is told once it is seen again, and then this comes at once.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+    // A finished row that aged out may be current again, and we no longer have its ID.
+    this.#old.rows ||= wentBack
     this.#refreshed = now
     for (const row of this.#rows.values()) {
       if (row.claim) this.#isOld({ issues: [row.id], clock: true })
@@ -790,6 +795,7 @@ export class Store {
     const stream = new AbortController()
     this.#stream = stream
     this.#lastHeard = Date.now()
+    this.#lastBeat = performance.now()
     let wrong: unknown
     // Whatever waits for an answer here stops waiting when the stream is over. An answer can
     // take a minute not to come, and for so long the window would neither say that Nonlinear is
@@ -813,6 +819,9 @@ export class Store {
       for (const old of [...this.#unnamed.keys()]) this.#askWhatItIsCalled(old)
       if (this.#wordChats !== '') this.#syncWords(true)
     }
+    // Keep just one catch-up waiting behind the one in progress. The first reply
+    // still goes through the check for a different database before any reload.
+    let pending: Reply | undefined
     let last = Promise.resolve()
     const breaks = (why: unknown) => {
       wrong ??= why
@@ -823,7 +832,25 @@ export class Store {
         this.#at,
         (said) => {
           this.#lastHeard = Date.now()
-          if (said) last = last.then(() => (stream.signal.aborted ? undefined : catchUp(said))).catch(breaks)
+          this.#lastBeat = performance.now()
+          if (!said || stream.signal.aborted) return
+          if (pending) {
+            const a = pending.ok as Changes
+            const b = said.ok as Changes
+            const issues = [...new Set([...a.issues, ...b.issues])]
+            const parts = [...new Set([...a.parts, ...b.parts])]
+            const allDrafts = [a, b].some((changes) => changes.parts.includes('drafts') && !changes.drafts.length)
+            const drafts = allDrafts ? [] : [...new Set([...a.drafts, ...b.drafts])]
+            const all = a.too_many || b.too_many || issues.length > AT_ONCE || drafts.length > AT_ONCE
+            pending = { ...said, ok: all ? { ...b, too_many: true } : { ...b, issues, parts, drafts } }
+            return
+          }
+          pending = said
+          last = last.then(() => {
+            const next = pending
+            pending = undefined
+            return next && !stream.signal.aborted ? catchUp(next) : undefined
+          }).catch(breaks)
         },
         stream.signal,
       )
@@ -971,7 +998,7 @@ export class Store {
   #hasOld(): boolean {
     for (const [key, { isOld, watchers, underWay }] of this.#asked) if (isOld && watchers.size === 0 && !underWay) this.#asked.delete(key)
     const { all, basics, drafts, named, issues } = this.#old
-    return all || basics || drafts || this.#old.parts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(isWanted)
+    return all || this.#old.rows || basics || drafts || this.#old.parts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(isWanted)
   }
 
   async #loadOnce(): Promise<boolean> {
@@ -979,11 +1006,11 @@ export class Store {
     const keys = [...this.#old.named]
     // More names than the server takes at once: then all of them.
     const drafts = this.#old.drafts || all || keys.length > AT_ONCE
-    const every = all || issues.size > AT_ONCE
+    const every = all || this.#old.rows || issues.size > AT_ONCE
     // With all rows those of long ago don't come, so nobody says whether one of them is new here.
     const old = [...this.#asked.values()].filter((one) => isWanted(one) || (every && [...one.watchers].some(({ finished }) => finished)))
     const asked = old.filter(({ op }) => !asksOthers(op))
-    this.#old = { all: false, basics: false, drafts: false, parts: false, named: new Set(), issues: new Set() }
+    this.#old = { all: false, rows: false, basics: false, drafts: false, parts: false, named: new Set(), issues: new Set() }
     for (const one of old) {
       one.isOld = false
       if (asksOthers(one.op)) this.#askBeside(one).catch(() => {
@@ -1018,6 +1045,7 @@ export class Store {
     } catch (why) {
       // Nothing of it is forgotten.
       this.#old.all ||= all
+      this.#old.rows ||= every
       this.#old.parts ||= parts
       this.#old.basics ||= basics
       this.#old.drafts ||= drafts && !all

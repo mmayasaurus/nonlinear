@@ -19,6 +19,11 @@ for line in sys.stdin:
     p = request.get("params", {})
     if method == "initialize":
         assert p["clientInfo"]["name"] == "nonlinear"
+        if os.getenv("CODEX_HOME") and (home / "hold").exists():
+            import time
+            (home / "waiting").touch()
+            while not (home / "release").exists():
+                time.sleep(0.01)
         reply(userAgent="test")
     elif method == "initialized":
         pass

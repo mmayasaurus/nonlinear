@@ -36,10 +36,12 @@ const OFF: &str =
     skills.include_instructions tools.experimental_request_user_input.enabled
     tools.update_plan.enabled features.sleep_tool";
 
+type Slot = Arc<Mutex<Weak<Process>>>;
+
 #[derive(Default)]
 pub(super) struct Servers {
     // Looking at the picker alone mustn't keep a program alive.
-    running: Mutex<BTreeMap<Option<i64>, Weak<Process>>>,
+    running: Mutex<BTreeMap<Option<i64>, Slot>>,
     no_length: Mutex<BTreeSet<(Option<i64>, String)>>,
 }
 
@@ -140,8 +142,12 @@ impl Servers {
         account: &Account,
         stop: &AtomicBool,
     ) -> Result<Arc<Process>, TalkError> {
-        let mut running = super::while_running(&self.running, stop)?;
-        if let Some(server) = running.get(&account.id).and_then(Weak::upgrade)
+        let slot = super::while_running(&self.running, stop)?
+            .entry(account.id)
+            .or_default()
+            .clone();
+        let mut running = super::while_running(&slot, stop)?;
+        if let Some(server) = running.upgrade()
             && !server.ended()
         {
             return Ok(server);
@@ -162,7 +168,7 @@ impl Servers {
         server
             .link
             .send(json!({"method":"initialized","params":{}}))?;
-        running.insert(account.id, Arc::downgrade(&server));
+        *running = Arc::downgrade(&server);
         Ok(server)
     }
 
