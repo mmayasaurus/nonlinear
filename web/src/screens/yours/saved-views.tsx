@@ -2,7 +2,7 @@ import { LongList } from '../../parts/long-list.tsx'
 import { ViewLines } from '../../parts/actions/lines.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
-import { use, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { use, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -10,6 +10,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
@@ -21,6 +22,7 @@ import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { useNameReview } from './rename.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { TableChoice } from '../table/order.ts'
 
@@ -29,24 +31,31 @@ export const viewIcon = (icon: string) => icons.find((one) => one === icon) ?? '
 export const viewAddress = (view: number) => addressOf('/view/:view', { view })
 export const useSavedViews = () => useAnswer({ window: 'saved_views' }, { parts: ['views', 'projects', 'teams'] })
 
-export function SavedLinks({ views, here }: { views: SavedView[] | undefined; here: string }) {
-  if (!views?.length) return null
+export function SavedLinks({ views, here, heading, folded, row, menu }: {
+  views: SavedView[]
+  here: string
+  heading: ReactNode
+  folded: boolean
+  row: (key: string) => { draggable?: boolean }
+  menu: (key: string) => ReactNode
+}) {
+  if (!views.length) return null
   return (
-    <section className="side-group" aria-label="Saved views">
-      <div className="side-label-line"><span className="side-label">Saved views</span></div>
-      <LongList label="Saved views" rows={views} first={8} chosen={({ id }) => here === viewAddress(id)}>
+    <section className="side-group" aria-labelledby="side-views">
+      {heading}
+      {!folded && <LongList label="Saved views" rows={views} first={8} chosen={({ id }) => here === viewAddress(id)}>
         {(shown) => <div className="saved-links">
           {shown.map(({ id, icon, name }) => (
-            <div key={id} data-key={id} data-actions>
+            <div key={id} data-key={id} data-actions {...row(viewAddress(id))}>
               <Link className="side-entry" href={viewAddress(id)} aria-current={here === viewAddress(id) ? 'page' : undefined}>
                 <Icon name={viewIcon(icon)} />
                 <span className="side-name"><Title lines={1}>{name}</Title></span>
               </Link>
-              <Actions name={name}><ViewLines href={viewAddress(id)} /></Actions>
+              <Actions name={name}><ViewLines href={viewAddress(id)} />{menu(viewAddress(id))}</Actions>
             </div>
           ))}
         </div>}
-      </LongList>
+      </LongList>}
     </section>
   )
 }
@@ -73,13 +82,14 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const favorites = use(Around)?.favoriteFolders
   const [folder, setFolder] = useState<number | 'skip' | 'top'>('skip')
   const missingFolder = typeof folder === 'number' && !favorites?.folders.some(({ id }) => id === folder)
-  const folderOff = missingFolder ? 'Choose another folder or Top level.' : undefined
+  const folderOff = missingFolder ? 'Choose another section.' : undefined
   const go = useGo()
   const { entry } = useAddress()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   const off = useNotNow()
   const writing = useDrafts(place)
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   const trigger = useRef<HTMLButtonElement>(null)
   const [base, setBase] = useState(saved)
   const [restored, setRestored] = useState<SavedView>()
@@ -89,17 +99,21 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   }, [restored])
   const [icon, setIcon] = useState(viewIcon(saved?.icon ?? view.layout))
   const [scope, setScope] = useState(saved ? saved.team ?? 0 : team ?? 0)
-  const name = writing.drafts['view-name']?.text ?? base?.name ?? ''
+  const draft = writing.drafts['view-name']
+  // A rename can be reviewed on its own. Keep the old revision guard for every other change.
+  const editing = saved && base && saved.revision > base.revision && same({ ...base, name: saved.name, revision: saved.revision }, saved)
+    ? saved : base
+  const name = draft?.text ?? saved?.name ?? base?.name ?? ''
   const dirty = base && (!same(viewFrom(base.view), viewFrom(view as View & JsonValue)) || !same(base.table, table))
   // Undo saves a new revision too. Leave local edits alone until the owner saves a copy.
-  if (saved && base && saved.revision > base.revision && !dirty && !saving && !writing.drafts['view-name']) {
+  if (saved && base && saved.revision > base.revision && !dirty && !saving && !draft) {
     setBase(saved)
     setIcon(viewIcon(saved.icon))
     setScope(saved.team ?? 0)
     setRestored(saved)
   }
   const blocked = base && newerView(base.view) ? 'Open this view in a newer version.' :
-    saved && saved.revision !== base?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
+    saved && saved.revision !== editing?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
   const close = () => {
     sending.forget()
     setFolder('skip')
@@ -113,7 +127,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       team: scope || null, project, view: view as View & JsonValue, table: table as TableChoice & JsonValue,
     }
     sending.send({ owner: { save_view: next } }, (reply) => {
-      writing.putAway('view-name', name)
+      writing.putAway('view-name', name, next.name)
       setSaving(false)
       if (!reply) return
       const [id, events] = reply
@@ -125,6 +139,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       else if (entryNow() === entry) go.to(viewAddress(id))
     })
   }
+  const saveOff = off ?? blocked ?? folderOff
+  const review = useNameReview(saved?.name, draft, saveOff, () => { save(editing) }, () => {
+    drop('view-name')
+    sending.changed()
+  })
   const trash = (id: number) => {
     sending.send({ owner: { trash: [{ kind: 'view', id: String(id) }] } }, (events) => {
       undoing.changed('Moved the view to Trash.', events ?? [], [])
@@ -146,19 +165,20 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           {base && <Button off={off} onPress={() => { trash(base.id) }}>Move to Trash</Button>}
           <Button onPress={close}>Cancel</Button>
           {base && <Button off={off ?? folderOff} isDisabled={!name.trim()} onPress={() => { save() }}>Save as new</Button>}
-          <Button look="primary" off={off ?? blocked ?? folderOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={() => { save(base) }}>Save</Button>
+          <Button look="primary" off={review.changed ? off : saveOff} isDisabled={!name.trim()} isPending={sending.isSaving} onPress={review.submit}>{review.changed ? 'Review changes…' : 'Save'}</Button>
         </>
       }>
-        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value); sending.changed() }} off={off} />
+        {review.question}
+        <Field label="View name" value={name} onChange={(value) => { writing.write('view-name', value, saved?.name); sending.changed() }} off={off} />
         <Picker label="Icon" showLabel none="Choose an icon" value={icon} onChange={setIcon}
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
           choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
-        {favorites && <Picker<number | 'skip' | 'top'> label="Pin to sidebar" showLabel none="Choose a folder" caret
+        {favorites && <Picker<number | 'skip' | 'top'> label="Pin to sidebar" showLabel none="Choose a section" caret
           value={folder} onChange={setFolder} error={folderOff}
           choices={[
             { id: 'skip', name: base ? 'Keep the current pin setting' : 'Don’t pin' },
-            { id: 'top', name: 'Top level', icon: 'pin' },
+            { id: 'top', name: favorites.pinned, icon: 'pin' },
             ...favorites.folders.map(({ id, name }) => ({ id, name, icon: 'folder' as const })),
           ]} />}
         {base && <Button icon="link" onPress={() => { copyLater('the view link', Promise.resolve(viewAddress(base.id))) }}>Copy link</Button>}

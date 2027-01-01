@@ -160,14 +160,16 @@ fn something_that_goes_on_holds_no_answer_up_and_doesnt_stay() {
     let s = server(|_| ());
     let noted = s.dir.path().join("pid");
     let leaves = format!(
-        "{PLAN}; exec 3>&1; sleep 600 & echo $! > '{}'",
+        "{PLAN}; exec 3>&1; sleep 600 & echo $! >> '{}'",
         noted.display()
     );
     program(&s, "claude", &leaves);
     let since = Instant::now();
     assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan);
     assert!(since.elapsed() < Duration::from_secs(60));
-    is_gone(fs::read_to_string(noted).unwrap().trim().parse().unwrap());
+    // The plan's limits are looked at right afterwards, which starts it again.
+    let pids = fs::read_to_string(noted).unwrap();
+    is_gone(pids.lines().next().unwrap().parse().unwrap());
 }
 
 /// Nobody else would end it: it isn't in the group of the server's own processes.

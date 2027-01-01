@@ -1422,8 +1422,9 @@ When you build a screen:
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what
   not, and which test to look at when one of them gets a new version.
-- **Work beside the page:** `web/src/screens/map/use-map.ts` is the one file that may start a
-  worker. What runs in there has no `document`. So it takes nothing from `web/src/icons/` or
+- **Work beside the page:** Only `web/src/screens/map/use-map.ts` and
+  `web/src/screens/docs/use-count.ts` may start a worker, for the map and for counting while
+  someone writes. A worker has no `document`. So it takes nothing from `web/src/icons/` or
   `web/src/parts/` that draws, not even through another file: `finishes.ts` stands alone for that.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.

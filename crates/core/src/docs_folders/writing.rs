@@ -14,7 +14,7 @@ use rusqlite::{OptionalExtension, params};
 use rustix::fs::{self, AtFlags, Mode, OFlags, RenameFlags};
 use serde_json::{Value, json};
 
-use super::{DocsFolder, inside};
+use super::{DocsFolder, NoteEdit, inside};
 use crate::{
     Actor, CoreError, Ctx, Store, ask_disk, code::holds_passwords, files::folder_text, home,
 };
@@ -101,6 +101,46 @@ impl Store {
             .into_iter()
             .find(|f| f.id == id)
             .ok_or_else(changed)
+    }
+
+    /// Credit a writer only for the same file and the exact bytes of the last confirmed change.
+    pub fn note_edit(
+        &self,
+        ctx: &Ctx,
+        folder: &DocsFolder,
+        path: &str,
+        text: &str,
+        identity: Identity,
+    ) -> Result<NoteEdit, CoreError> {
+        if self.owners_folder(ctx, folder.id)? != *folder
+            || !inside(path)
+            || (!folder.hidden && path.split('/').any(|p| p.starts_with('.')))
+            || holds_passwords(path, text.as_bytes())
+        {
+            return Ok(NoteEdit::Outside);
+        }
+        self.read(|c| {
+            let latest = c.query_row(
+                "SELECT e.at,e.actor,d.id,d.replacement=?5 AND coalesce(e.after->>'$.action.rename.to',d.path)=?4,e.after->>'action',
+                   (SELECT w.after->'identity' FROM events w
+                    WHERE w.id>d.id AND w.kind='docs_folder.written' AND w.after->>'change'=d.id LIMIT 1)
+                 FROM docs_changes d JOIN events e ON e.id=d.id
+                 WHERE d.folder_id=?1 AND d.device=?2 AND d.inode=?3 AND d.confirmed
+                   AND (d.path=?4 OR e.after->>'$.action.rename.to'=?4)
+                 ORDER BY d.id DESC LIMIT 1",
+                params![folder.id, folder.identity.0 as i64, folder.identity.1 as i64, path, text],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, bool>(3)?, r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?)),
+            ).optional()?;
+            if let Some((at, actor, change, true, action, saved)) = latest
+                && action != "trash"
+            {
+                if saved.as_deref().and_then(|s| serde_json::from_str::<Identity>(s).ok()) != Some(identity) {
+                    return Ok(NoteEdit::Unknown);
+                }
+                return Ok(NoteEdit::Written { at, writer: crate::views::shown(c, actor)?, change });
+            }
+            Ok(NoteEdit::Outside)
+        })
     }
 
     pub fn docs_changes(

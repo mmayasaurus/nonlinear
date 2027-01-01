@@ -17,7 +17,8 @@ export function usePageWriting(page: number, view: PageView | undefined): Omit<O
       from it, and `value` still brings the editor whatever comes. */
   const [base, startFrom] = useState<string>()
   const [saved, showSaved] = useState<{ at: number; text: string }>()
-  const isSaving = useUnsaved().some(({ op, state, needsYou }) => !needsYou && state !== 'said' && typeof op === 'object' && 'write_page' in op && op.write_page.page === page)
+  const pending = useUnsaved().find(({ op, state, needsYou }) => !needsYou && state !== 'said' && typeof op === 'object' && 'write_page' in op && op.write_page.page === page)
+  const isSaving = pending !== undefined
   const [refused, refuse] = useState<{ text: string; says: string }>()
   const current = saved && (!view || view.at < saved.at) ? saved.text : view?.text ?? ''
   const value = draft?.text ?? held ?? current
@@ -70,7 +71,9 @@ export function usePageWriting(page: number, view: PageView | undefined): Omit<O
       onChange: (words) => { writing.write(key, words, held ?? base ?? current) },
       saveTyped: () => { hold(undefined); save() },
       saveShown: save, reset: () => { writing.throwAway(key); hold(undefined); startFrom(undefined) },
-      isWritten: !!draft, state: refused && refused.text === draft?.text ? { state: 'refused', says: refused.says } : writing.states[key],
+      isWritten: !!draft,
+      state: refused && refused.text === draft?.text ? { state: 'refused', says: refused.says }
+        : pending?.state === 'only_here' ? { state: 'only_here', says: pending.says } : writing.states[key],
     },
   }
 }
