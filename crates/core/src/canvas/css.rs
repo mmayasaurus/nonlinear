@@ -101,3 +101,84 @@ fn read(input: &mut Parser, copy: &mut Copy) -> Result<(), ParseError<()>> {
         copy.css.push(end);
     }
 }
+
+/// Read the priority as CSS, including comments and escaped letters.
+pub(super) fn important(value: &str) -> bool {
+    let mut input = Parser::new(value);
+    while let Ok(token) = input.next() {
+        if matches!(token, Token::Delim('!'))
+            && input.expect_ident_matching("important").is_ok()
+            && input.expect_exhausted().is_ok()
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) struct Declaration {
+    pub name: String,
+    pub line: std::ops::Range<usize>,
+    pub value: std::ops::Range<usize>,
+}
+
+/// An inline shorthand also writes its components. Border corners and
+/// spacing are independent of the border itself.
+pub(super) fn covers(property: &str, name: &str) -> bool {
+    if property == name || property == "all" {
+        return true;
+    }
+    match property {
+        "background" => name.starts_with("background-") && name != "background-blend-mode",
+        "padding" | "margin" => name
+            .strip_prefix(property)
+            .is_some_and(|s| s.starts_with('-')),
+        "border" => {
+            name.starts_with("border-")
+                && !name.ends_with("-radius")
+                && !matches!(name, "border-spacing" | "border-collapse")
+        }
+        "border-radius" => name.starts_with("border-") && name.ends_with("-radius"),
+        "gap" => matches!(name, "row-gap" | "column-gap"),
+        "font" => matches!(name, "font-weight" | "font-size"),
+        _ => false,
+    }
+}
+
+/// Only top-level semicolons separate declarations. A quoted string, comment
+/// or image can contain its own. Preserve the order and every fallback.
+pub(super) fn declarations(css: &str, property: &str) -> Vec<Declaration> {
+    let mut input = Parser::new(css);
+    let mut from = 0;
+    let mut matches = Vec::new();
+    loop {
+        let done = match input.next_including_whitespace_and_comments() {
+            Ok(Token::Semicolon) => false,
+            Ok(_) => continue,
+            Err(_) => true,
+        };
+        let end = input.position().byte_index();
+        let line = &css[from..end - usize::from(!done)];
+        let mut read = Parser::new(line);
+        read.skip_whitespace();
+        let start = from + read.position().byte_index();
+        if let Ok(name) = read.expect_ident()
+            && let name = name.to_ascii_lowercase()
+            && (covers(property, &name) || covers(&name, property))
+            && read.expect_colon().is_ok()
+        {
+            read.skip_whitespace();
+            let first = from + read.position().byte_index();
+            let to = first.max(from + line.trim_end().len());
+            matches.push(Declaration {
+                name,
+                line: start..end,
+                value: first..to,
+            });
+        }
+        if done {
+            return matches;
+        }
+        from = end;
+    }
+}
