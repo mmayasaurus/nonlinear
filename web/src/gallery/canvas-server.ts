@@ -1,3 +1,4 @@
+import { preview } from '../screens/canvas/hand.ts'
 import type { CanvasChange } from '../wire/CanvasChange.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasThing } from '../wire/CanvasThing.ts'
@@ -122,9 +123,9 @@ export class CanvasServer {
     this.#hear()
     return change
   }
-  screen(thing: number): Promise<ScreenView> {
+  screen(thing: number, wanted?: number): Promise<ScreenView> {
     const its = [...this.things.values()].find(({ n }) => n === thing)
-    const page = this.#pages.get(its?.screen?.html ?? 0)
+    const page = wanted === undefined ? this.#pages.get(its?.screen?.html ?? 0) : [...this.#pages.values()].find((one) => one.thing === thing && one.version === wanted)
     if (!its || !page) return Promise.reject(new Error('That screen isn’t on this canvas.'))
     const versions = [...this.#pages.values()].filter((one) => one.thing === thing).map(({ version, by }) => ({ version, by, at: Date.now() }))
     return Promise.resolve({ thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions })
@@ -143,23 +144,13 @@ export class CanvasServer {
     }
     this.#hear()
   }
-  /** Only the words of a part and whether it shows: enough for the gallery. */
-  async changePart({ thing, part, to }: Omit<ChangePart, 'canvas'>) {
+  async changePart({ thing, version, edits }: Omit<ChangePart, 'canvas'>) {
     await this.#turn()
-    const its = [...this.things.values()].find(({ n }) => n === thing)
-    const page = this.#pages.get(its?.screen?.html ?? 0)
-    if (!its || !page) return
-    if ('hidden' in to) {
-      const doc = new DOMParser().parseFromString(page.html, 'text/html')
-      let one: Element | undefined = doc.body
-      for (const step of part.split('/')) one = one?.children[Number(step)]
-      if (one instanceof HTMLElement) one.style.display = to.hidden ? 'none' : ''
-      this.putScreen('owner', its.name, doc.documentElement.outerHTML, page.parts.map((its1) => (its1.path === part ? { ...its1, hidden: to.hidden } : its1)))
-      return
-    }
-    if (!('text' in to)) return
-    const old = page.parts.find(({ path }) => path === part)
-    this.putScreen('owner', its.name, page.html.replace(old?.text ?? '', to.text), page.parts.map((one) => (one.path === part ? { ...one, text: to.text } : one)))
+    const page = await this.screen(thing, version)
+    const doc = new DOMParser().parseFromString(page.html, 'text/html')
+    const parts = page.parts.map((part) => ({ ...part }))
+    preview(doc, edits, parts)
+    this.putScreen('owner', page.name, doc.documentElement.outerHTML, parts)
   }
   async askScreens({ who, size: [w, h] }: { who: readonly string[]; size: readonly [number, number] }) {
     await this.#turn()

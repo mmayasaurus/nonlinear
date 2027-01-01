@@ -10,6 +10,10 @@ import type { PullVerdict } from "./PullVerdict.ts";
  */
 export type Notice = { 
 /**
+ * Screen versions the owner changed by hand, for their designer.
+ */
+screens?: Array<number>, 
+/**
  * Claim, repository, pull request and the observation that was delivered.
  */
 pulls?: Array<[number, number, number, number, PullVerdict]>, 

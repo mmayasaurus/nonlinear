@@ -138,7 +138,8 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.code.len() > NEWS
+        if notice.screens.len() > NEWS
+            || notice.code.len() > NEWS
             || notice.pulls.len() > NEWS
             || notice.rooms.len() > NEWS
             || notice.triage.len() > NEWS
@@ -205,7 +206,8 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(!notice.notes.is_empty()
+            Ok(!notice.screens.is_empty()
+                || !notice.notes.is_empty()
                 || !notice.rooms.is_empty()
                 || (!notice.code.is_empty()
                     && saved_files(conn, crew, &recipient)?
@@ -217,6 +219,14 @@ impl Store {
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
+            if !notice.screens.is_empty() {
+                for (id, _) in by_hand(tx.conn, crew)? {
+                    if notice.screens.contains(&id) {
+                        tx.conn.execute("DELETE FROM settings WHERE key=?1", [format!("hand:crew:{crew}:{id}")])?;
+                        tx.event("canvas.heard", None, Value::Null, json!({"screen": id, "crew": crew}))?;
+                    }
+                }
+            }
             if !notice.code.is_empty() {
                 for (event, _) in saved_files(tx.conn, crew, &recipient)? {
                     if notice.code.contains(&event) {
@@ -347,6 +357,31 @@ fn saved_files(
     Ok(found)
 }
 
+fn by_hand(conn: &Connection, crew: i64) -> Result<Vec<(i64, String)>, CoreError> {
+    let mut query = conn.prepare_cached(
+        "SELECT s.id,s.canvas_id,s.n,s.version,c.say FROM settings k
+        JOIN canvas_screens s ON s.id=CAST(k.value AS INTEGER)
+        JOIN canvas_changes c ON c.canvas_id=s.canvas_id AND c.n=s.change_no
+        WHERE k.key GLOB ?1 ORDER BY s.id",
+    )?;
+    let mut rows = query.query([format!("hand:crew:{crew}:*")])?;
+    let mut due = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (canvas, n, version): (i64, u32, u32) = (row.get(1)?, row.get(2)?, row.get(3)?);
+        let place = match crate::canvas::get(conn, crate::Actor::Crew(crew), canvas) {
+            Ok(place) => place,
+            Err(CoreError::NotFound(_)) => continue,
+            Err(error) => return Err(error),
+        };
+        let what = nonlinear_wire::quoted_by(&row.get::<_, String>(4)?, place.row.outside, None);
+        due.push((row.get(0)?, format!("The owner edited screen #{n} on canvas {canvas} by hand in version {version}. Keep these changes. Read the current HTML with `non canvas html {canvas} '#{n}'`.\n{what}")));
+        if due.len() == NEWS {
+            break;
+        }
+    }
+    Ok(due)
+}
+
 fn notice(
     store: &Store,
     conn: &Connection,
@@ -379,6 +414,11 @@ fn notice(
             "New Triage comment on {id}. Run `non comments {id}` to read more.\n{}",
             nonlinear_wire::quoted_by(&body, r.get(3)?, agent.as_deref())
         ));
+    }
+    let mut screens = Vec::new();
+    for (id, line) in by_hand(conn, crew)? {
+        screens.push(id);
+        words.push(line);
     }
     let mut code = Vec::new();
     for (event, line) in saved_files(conn, crew, &recipient)? {
@@ -419,7 +459,8 @@ fn notice(
     }
     drop(looks);
     let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
-    if code.is_empty()
+    if screens.is_empty()
+        && code.is_empty()
         && pulls.is_empty()
         && news.is_empty()
         && moves.is_empty()
@@ -473,6 +514,7 @@ fn notice(
         parts.insert(0, rules.line);
     }
     Ok(Some(Notice {
+        screens,
         code,
         pulls,
         rules: rules.rules,

@@ -101,3 +101,36 @@ fn read(input: &mut Parser, copy: &mut Copy) -> Result<(), ParseError<()>> {
         copy.css.push(end);
     }
 }
+
+/// The byte ranges of a declaration and its value. Only top-level semicolons
+/// separate declarations. A quoted string, comment or image can contain its own.
+pub(super) fn declaration(
+    css: &str,
+    property: &str,
+) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let mut input = Parser::new(css);
+    let mut from = 0;
+    let mut last = None;
+    loop {
+        let done = match input.next_including_whitespace_and_comments() {
+            Ok(Token::Semicolon) => false,
+            Ok(_) => continue,
+            Err(_) => true,
+        };
+        let end = input.position().byte_index();
+        let line = &css[from..end - usize::from(!done)];
+        let mut read = Parser::new(line);
+        read.skip_whitespace();
+        let start = from + read.position().byte_index();
+        if read.expect_ident_matching(property).is_ok() && read.expect_colon().is_ok() {
+            read.skip_whitespace();
+            let first = from + read.position().byte_index();
+            let to = first.max(from + line.trim_end().len());
+            last = Some((start..end, first..to));
+        }
+        if done {
+            return last;
+        }
+        from = end;
+    }
+}

@@ -580,7 +580,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::ChangePart(
             serde_json::from_value(
-                json!({"canvas":1,"thing":2,"version":1,"part":"0","to":{"hidden":true}}),
+                json!({"canvas":1,"thing":2,"version":1,"edits":[{"name":"go","path":"0","to":{"hidden":true}}]}),
             )
             .unwrap(),
         ),
@@ -877,6 +877,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        screens: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),
@@ -1052,7 +1053,10 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::CanvasScreen(
-                serde_json::from_value(json!({"canvas":1,"name":"One","html":"<p>x</p>"})).unwrap(),
+                serde_json::from_value(
+                    json!({"canvas":1,"name":"One","html":"<p data-name=go>x</p>"}),
+                )
+                .unwrap(),
             ),
             false,
         ),

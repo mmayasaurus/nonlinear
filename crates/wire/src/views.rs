@@ -387,6 +387,9 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Screen versions the owner changed by hand, for their designer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<i64>,
     /// Claim, repository, pull request and the observation that was delivered.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pulls: Vec<(i64, i64, u32, Ms, PullVerdict)>,

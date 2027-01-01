@@ -303,9 +303,10 @@ export function addPicture(api: Api, picture: { sha: string; type: string; data:
 
 /** A picture of one spot, `margin` around it, with the mark drawn on it. `under` draws the screens, which
     lie below everything else. */
-export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve()): Promise<Blob | null> {
+export async function pictureOf(api: Api, area: Area, margin: number, mark: (on: CanvasRenderingContext2D) => void, under: (on: CanvasRenderingContext2D, area: Area) => Promise<void> = () => Promise.resolve(), omit?: readonly string[]): Promise<Blob | null> {
   const [x, y, w, h] = [area.x - margin, area.y - margin, area.w + 2 * margin, area.h + 2 * margin]
   const near = api.getSceneElements().filter((one) => {
+    if (omit?.includes(one.id)) return false
     const [left, top, right, bottom] = getCommonBounds([one])
     return right >= x && left <= x + w && bottom >= y && top <= y + h
   })

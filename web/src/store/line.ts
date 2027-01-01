@@ -185,9 +185,9 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
 // These must check the value, claim or losses the owner saw against the new data.
 const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
 
-/** A pasted list has one number of its own, and goes under no other: by that the server knows it,
+/** A pasted list or a batch of hand edits has one number of its own, and goes under no other: by that the server knows it,
     whoever sends it again. A call that was refused has used nothing up. */
-const keepsNumber = (op: Op) => callName(op) === 'create_many'
+const keepsNumber = (op: Op) => ['create_many', 'change_part'].includes(callName(op))
 
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)

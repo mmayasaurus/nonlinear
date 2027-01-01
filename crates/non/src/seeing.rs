@@ -385,12 +385,11 @@ impl Ready {
                 "Note {id} isn't on canvas {canvas}. List its notes with {non} notes --canvas {canvas}"
             ))
         })?;
-        let sha = if plain {
-            note.plain.or(note.picture)
-        } else {
-            note.picture
-        };
+        let sha = if plain { note.plain } else { note.picture };
         let sha = sha.ok_or_else(|| {
+            if plain {
+                return Failed::new("There’s no plain picture. Leave out --plain to ask for the marked one.");
+            }
             Failed::new(format!(
                 "Note {id} has no picture. To see the current canvas, run {non} canvas shot {canvas}"
             ))

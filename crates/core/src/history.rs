@@ -907,7 +907,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "code.heard" | "crew.key" => crew()?,
+        | "canvas.heard" | "code.heard" | "crew.key" => crew()?,
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(
@@ -1023,9 +1023,8 @@ fn words(
         "canvas.new" | "canvas.change" | "canvas.issue" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
-        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
-            number("note").map(|id| format!("Note {id}"))
-        }
+        "note.add" | "note.answer" | "note.issue" | "note.pin" | "note.place" | "note.settle"
+        | "note.seen" => number("note").map(|id| format!("Note {id}")),
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
         | "chat.offer_choice" | "chat.took_offer" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {

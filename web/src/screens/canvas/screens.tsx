@@ -12,6 +12,7 @@ import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { counted } from '../said/said.ts'
 import { cssOf, fill, FRAME, isPhone } from './frames.ts'
+import { preview, type Preview } from './hand.ts'
 import { placeOf } from './marks.ts'
 import { nameOf, typeOf } from './said.ts'
 import { isDark } from './screen-picture.ts'
@@ -42,13 +43,14 @@ export const screensIn = (things: readonly CanvasThing[], shapes: ReadonlyMap<nu
 /** A screen that was pasted, and whose design went for good with the canvas that it came from. */
 const isGone = ({ body, screen }: CanvasThing) => !screen && (body as { customData?: { gone?: unknown } }).customData?.gone === true
 
-export function Screens({ places, view, look, turn, getScreen, onShown }: {
+export function Screens({ places, view, look, turn, draft, getScreen, onShown }: {
   places: readonly Place[]
   view: { x: number; y: number; zoom: number }
   look: ProjectLook | null
   /** Another one of these: ask once more for what didn't load. */
   turn: string
-  getScreen: (thing: number) => Promise<ScreenView>
+  getScreen: (thing: number, version?: number) => Promise<ScreenView>
+  draft: Preview | null
   /** `problem`: why it didn't load. */
   onShown: (id: string, shown: Shown | null, problem?: string) => void
 }) {
@@ -58,13 +60,14 @@ export function Screens({ places, view, look, turn, getScreen, onShown }: {
       {places.map(({ thing, shape }) => {
         const { x, y, w, h } = placeOf(shape)
         const mark = thing.screen
+        const editing = draft?.thing === thing.n ? draft : null
         const is = !mark ? 'bare' : mark.html === null ? 'waits' : isDark(shape) ? 'dark' : 'light'
         return (
           <div key={thing.id} className="canvas-page" data-is={is} data-phone={isPhone(w, h) || undefined} style={{ left: x, top: y, width: w, height: h }}>
             {isGone(thing) && <p>This design isn’t available anymore. The canvas it came from was deleted.</p>}
             {!mark ? null : mark.html === null
               ? <><i style={{ width: '34%' }} /><i style={{ width: '58%', height: 34 }} /><i style={{ height: 120 }} /><i style={{ height: 52 }} /></>
-              : <Page id={thing.id} n={thing.n} html={mark.html} look={look} isDark={isDark(shape)} turn={turn} getScreen={getScreen} onShown={onShown} />}
+              : <Page id={thing.id} n={thing.n} html={editing?.html ?? mark.html} version={editing?.version ?? mark.version} draft={editing} look={look} isDark={isDark(shape)} turn={turn} getScreen={getScreen} onShown={onShown} />}
           </div>
         )
       })}
@@ -72,13 +75,13 @@ export function Screens({ places, view, look, turn, getScreen, onShown }: {
   )
 }
 
-function Page({ id, n, html, look, isDark: dark, turn, getScreen, onShown }: { id: string; n: number; html: number; look: ProjectLook | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'turn' | 'getScreen' | 'onShown'>) {
+function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen, onShown }: { id: string; n: number; html: number; version: number; look: ProjectLook | null; isDark: boolean } & Pick<Parameters<typeof Screens>[0], 'turn' | 'getScreen' | 'onShown' | 'draft'>) {
   const frame = useRef<HTMLIFrameElement>(null)
   /** How often the frame came with its empty page: a frame that is moved within the page begins anew. */
   const [loads, setLoads] = useState(0)
   const [its, setIts] = useState<{ html: number; view: ScreenView } | string>()
   const tell = useEffectEvent(onShown)
-  const ask = useEffectEvent(() => (typeof its === 'object' && its.html === html ? undefined : getScreen(n)))
+  const ask = useEffectEvent(() => (typeof its === 'object' && its.html === html ? undefined : getScreen(n, version)))
   useEffect(() => {
     let isOver = false
     ask()?.then(
@@ -97,9 +100,18 @@ function Page({ id, n, html, look, isDark: dark, turn, getScreen, onShown }: { i
   useEffect(() => {
     const doc = frame.current?.contentDocument
     if (loads === 0 || !doc || typeof its !== 'object') return
+    if (its.html !== html || its.view.version !== version) return
     fill(doc, its.view.html, css, dark)
-    tell(id, { html: its.html, view: its.view, parts: new Map(its.view.parts.map((part) => [part.path, part])), doc })
-  }, [loads, its, css, dark, id])
+    const parts = its.view.parts.map((part) => ({ ...part }))
+    try {
+      if (draft) preview(doc, draft.edits, parts)
+    } catch (why) {
+      fill(doc, its.view.html, css, dark)
+      tell(id, null, why instanceof Error ? why.message : 'Couldn’t show these changes. Undo the last change.')
+      return
+    }
+    tell(id, { html: its.html, view: its.view, parts: new Map(parts.map((part) => [part.path, part])), doc })
+  }, [loads, its, css, dark, id, draft, html, version])
   useEffect(() => () => { tell(id, null) }, [id])
   return (
     <>
@@ -156,7 +168,7 @@ export function ScreenLabels({ places, notes, onScreen, people, picked, isMarkin
           <Button look="plain" label={`Select ${name}${isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
-              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(mark.version)}${isPicked && hasRoom ? ', picked' : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
+              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${isPicked && hasRoom ? ', picked' : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
               {isGone(thing) && <span>Design not available</span>}
             </span>
           </Button>

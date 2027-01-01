@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use dom_query::{Document, NodeRef};
-use nonlinear_wire::{PartTo, ScreenPart, counted, name_key};
+use nonlinear_wire::{ArrangePart, PartEdit, PartTo, ScreenPart, counted, name_key};
 
 use super::css::{self, is_inside};
 use crate::CoreError;
@@ -233,6 +233,7 @@ fn page(html: &str) -> Result<Document, CoreError> {
 pub(super) struct Page {
     pub html: String,
     pub parts: Vec<ScreenPart>,
+    pub removed: Vec<String>,
     pub left_out: Vec<String>,
     /// Names that several parts have.
     pub twice: Vec<String>,
@@ -284,6 +285,7 @@ fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError
         html,
         parts,
         left_out,
+        removed: Vec::new(),
         twice,
     })
 }
@@ -498,44 +500,29 @@ pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreE
 /// Sets one line of an element's own CSS, or takes it out. Answers what stood there.
 fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Option<String> {
     let now = node.attr("style").unwrap_or_default();
-    // A picture in it has a semicolon of its own, in brackets or quotes.
-    let (mut lines, mut line, mut deep, mut quote) = (vec![], String::new(), 0_i32, None);
-    for c in now.chars() {
-        match (c, quote) {
-            (';', None) if deep == 0 => {
-                lines.push(std::mem::take(&mut line));
-                continue;
+    let mut next = now.to_string();
+    let mut was = None;
+    if let Some((line, range)) = css::declaration(&now, property) {
+        was = Some(now[range.clone()].to_owned());
+        if let Some(value) = value {
+            next.replace_range(range, value);
+        } else {
+            let last = line.end == next.len() && !next.ends_with(';');
+            next.replace_range(line, "");
+            if last && next.ends_with(';') {
+                next.pop();
             }
-            ('"' | '\'', None) => quote = Some(c),
-            (c, Some(q)) if c == q => quote = None,
-            ('(', None) => deep += 1,
-            (')', None) if deep > 0 => deep -= 1,
-            _ => (),
         }
-        line.push(c);
+    } else if let Some(value) = value {
+        if !next.is_empty() && !next.trim_end().ends_with(';') {
+            next.push(';');
+        }
+        next.push_str(&format!("{property}:{value}"));
     }
-    lines.push(line);
-    let is_it = |line: &String| {
-        line.split_once(':')
-            .is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case(property))
-    };
-    let was = lines
-        .iter()
-        .rfind(|line| is_it(line))
-        .and_then(|line| line.split_once(':'))
-        .map(|(_, value)| value.trim().to_owned());
-    let mut lines: Vec<String> = lines
-        .into_iter()
-        .filter(|line| !line.trim().is_empty() && !is_it(line))
-        .map(|line| line.trim().to_owned())
-        .collect();
-    if let Some(value) = value {
-        lines.push(format!("{property}:{value}"));
-    }
-    if lines.is_empty() {
+    if next.trim().is_empty() {
         node.remove_attr("style");
     } else {
-        node.set_attr("style", &lines.join(";"));
+        node.set_attr("style", &next);
     }
     was
 }
@@ -550,10 +537,14 @@ pub(super) fn is_a_color(color: &str) -> bool {
         .is_some_and(crate::canvas::look::is_a_name)
 }
 
-/// A small change by hand.
-pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreError> {
+#[cfg(test)]
+fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreError> {
     let doc = page(html)?;
-    let node = at(&doc, path)?;
+    apply(&at(&doc, path)?, to)?;
+    finished(&doc, Vec::new())
+}
+
+fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
     let color = |color: &Option<String>| match color.as_deref() {
         Some(color) if !is_a_color(color) => Err(invalid(
             "Choose a color from the look, or write one like #2c4a86.",
@@ -561,6 +552,90 @@ pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreE
         color => Ok(color.map(str::to_owned)),
     };
     match to {
+        PartTo::Arrange(how) => {
+            let edge = || invalid("This part can’t move any farther. Choose another position.");
+            match how {
+                ArrangePart::Up => node
+                    .prev_element_sibling()
+                    .ok_or_else(edge)?
+                    .insert_before(node),
+                ArrangePart::Down => node
+                    .next_element_sibling()
+                    .ok_or_else(edge)?
+                    .insert_after(node),
+                ArrangePart::Remove => node.remove_from_parent(),
+                ArrangePart::Copy => {
+                    if node.has_attr("id")
+                        || node
+                            .descendants_it()
+                            .any(|n| n.has_attr("id") || n.has_attr("data-name"))
+                    {
+                        return Err(invalid(
+                            "A copy would repeat a name or ID. Select a smaller part.",
+                        ));
+                    }
+                    let name = format!("{}-copy", node.attr("data-name").unwrap_or_default());
+                    let html = node.html();
+                    node.after_html(html.clone());
+                    let copy = node
+                        .next_element_sibling()
+                        .filter(|n| n.html() == html)
+                        .ok_or_else(|| {
+                            invalid(
+                                "This part can’t be copied on its own. Select the part around it.",
+                            )
+                        })?;
+                    copy.set_attr("data-name", &name);
+                }
+            }
+        }
+        PartTo::Style { property, value } => {
+            let valid = match property.as_str() {
+                "font-weight" => value.parse::<u16>().is_ok_and(|n| (1..=1000).contains(&n)),
+                "border" => matches!(&**value, "none" | "1px solid" | "2px solid" | "1px dashed"),
+                "padding" | "gap" | "margin" | "font-size" | "border-radius" | "width"
+                | "height" => {
+                    let prefix = if property == "border-radius" {
+                        "var(--corner-"
+                    } else {
+                        "var(--size-"
+                    };
+                    super::look::is_a_length(value)
+                        || value
+                            .strip_prefix(prefix)
+                            .and_then(|rest| rest.strip_suffix(')'))
+                            .is_some_and(super::look::is_a_name)
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(invalid(
+                    "Choose a style from the list or enter a size like 12px.",
+                ));
+            }
+            style(node, property, Some(value));
+        }
+        PartTo::Picture(data) => {
+            if !node.has_name("img")
+                || !data.split_once(',').is_some_and(|(kind, bytes)| {
+                    matches!(
+                        kind,
+                        "data:image/png;base64"
+                            | "data:image/jpeg;base64"
+                            | "data:image/gif;base64"
+                            | "data:image/webp;base64"
+                    ) && !bytes.is_empty()
+                        && bytes
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+                })
+            {
+                return Err(invalid(
+                    "Select an image and choose a PNG, JPEG, GIF or WebP file.",
+                ));
+            }
+            node.set_attr("src", data);
+        }
         PartTo::Text(text) => {
             // An icon in a button stays. Its words are the one text in there.
             let all: Vec<_> = node
@@ -569,7 +644,9 @@ pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreE
                 .filter(|one| one.is_text() && !one.text().trim().is_empty())
                 .collect();
             match &*all {
-                [one] => one.set_text(&**text),
+                [one] if node.children().iter().any(|child| child.id == one.id) => {
+                    one.set_text(&**text)
+                }
                 [] if node.has_attr("placeholder") => node.set_attr("placeholder", text),
                 [] if node.has_attr("value") => node.set_attr("value", text),
                 [] if node.has_name("input") => node.set_attr("placeholder", text),
@@ -584,34 +661,273 @@ pub(super) fn changed(html: &str, path: &str, to: &PartTo) -> Result<Page, CoreE
                 [] if node.element_children().is_empty() => node.set_text(&**text),
                 _ => {
                     return Err(invalid(
-                        "This part contains several text nodes. Select the text to edit.",
+                        "Select the label itself. This part contains other text.",
                     ));
                 }
             }
         }
         PartTo::TextColor(to) => {
-            style(&node, "color", color(to)?.as_deref());
+            style(node, "color", color(to)?.as_deref());
         }
         PartTo::Background(to) => {
-            style(&node, "background", color(to)?.as_deref());
+            style(node, "background", color(to)?.as_deref());
         }
         PartTo::Hidden(true) if node.has_attr("data-hidden") => (),
         PartTo::Hidden(true) => {
             // How it was laid out stands there until it shows again.
-            let was = style(&node, "display", Some("none !important"));
+            let was = style(node, "display", Some("none !important"));
             node.set_attr("data-hidden", &was.unwrap_or_default());
         }
         PartTo::Hidden(false) => {
             let was = node.attr("data-hidden").unwrap_or_default();
             node.remove_attr("data-hidden");
             style(
-                &node,
+                node,
                 "display",
                 Some(&*was).filter(|was| !was.trim().is_empty()),
             );
         }
     }
-    finished(&doc, Vec::new())
+    Ok(())
+}
+
+/// The values compared across versions are read from the HTML itself. Part
+/// captions are abbreviated, and a path only means anything in one version.
+fn value(node: &NodeRef, property: &str) -> Option<String> {
+    match property {
+        "text" => Some(
+            node.children()
+                .into_iter()
+                .filter(NodeRef::is_text)
+                .map(|n| n.text().to_string())
+                .collect::<String>(),
+        )
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            ["placeholder", "value", "alt"]
+                .into_iter()
+                .find_map(|attr| node.attr(attr).map(|s| s.to_string()))
+        }),
+        "picture" => node.attr("src").map(|s| s.to_string()),
+        _ => {
+            let style = node.attr("style")?;
+            css::declaration(&style, property).map(|(_, range)| style[range].to_owned())
+        }
+    }
+}
+
+fn field(to: &PartTo) -> &str {
+    match to {
+        PartTo::Text(_) => "text",
+        PartTo::TextColor(_) => "color",
+        PartTo::Background(_) => "background",
+        PartTo::Hidden(_) => "display",
+        PartTo::Arrange(_) => "position",
+        PartTo::Picture(_) => "picture",
+        PartTo::Style { property, .. } => property,
+    }
+}
+
+pub(super) fn description(edit: &PartEdit) -> String {
+    let to = match &edit.to {
+        PartTo::Text(s) => format!("“{}”", words(s)),
+        PartTo::TextColor(c) | PartTo::Background(c) => {
+            c.clone().unwrap_or_else(|| "original".into())
+        }
+        PartTo::Hidden(true) => "hidden".into(),
+        PartTo::Hidden(false) => "shown".into(),
+        PartTo::Arrange(how) => match how {
+            ArrangePart::Up => "moved up",
+            ArrangePart::Down => "moved down",
+            ArrangePart::Copy => "copied",
+            ArrangePart::Remove => "removed",
+        }
+        .into(),
+        PartTo::Picture(_) => "replaced".into(),
+        PartTo::Style { value, .. } => value.clone(),
+    };
+    format!("{} · {} {to}", edit.name, field(&edit.to))
+}
+
+/// Count the whole document, including nodes outside the list of 400 parts.
+/// A truncated or normalized name is never used as an address.
+struct Named<'a> {
+    doc: &'a Document,
+    parts: &'a [ScreenPart],
+    names: BTreeMap<String, usize>,
+}
+
+impl<'a> Named<'a> {
+    fn new(doc: &'a Document, parts: &'a [ScreenPart]) -> Self {
+        let mut names = BTreeMap::new();
+        for node in doc.root().descendants_it() {
+            if let Some(name) = node.attr("data-name") {
+                *names.entry(words(&name)).or_default() += 1;
+            }
+        }
+        Self { doc, parts, names }
+    }
+
+    fn one(&self, name: &str) -> Result<(NodeRef<'a>, &ScreenPart), CoreError> {
+        let no = || {
+            invalid(
+                "This part needs a unique data-name. Ask the designer to name it and try again.",
+            )
+        };
+        if self.names.get(name) != Some(&1) {
+            return Err(no());
+        }
+        let part = self
+            .parts
+            .iter()
+            .find(|part| part.name.as_deref() == Some(name))
+            .ok_or_else(no)?;
+        let node = at(self.doc, &part.path)?;
+        if node.attr("data-name").as_deref() != Some(name) {
+            return Err(no());
+        }
+        Ok((node, part))
+    }
+
+    fn unchanged(&self, other: &Self, name: &str, property: &str) -> bool {
+        let (Ok((a, before)), Ok((b, after))) = (self.one(name), other.one(name)) else {
+            return false;
+        };
+        a.node_name() == b.node_name()
+            && before.role == after.role
+            && (property != "position" || before.path == after.path)
+            && (property != "text" || a.text() == b.text())
+            && value(&a, property) == value(&b, property)
+    }
+}
+
+/// Hand edits follow the version, including through undo and restore. A later
+/// --seen is permission to work on that version, never to undo the owner.
+pub(super) fn keep_hand(old: &super::screens::Kept, new: &mut Page) -> Result<(), CoreError> {
+    if old.removed.is_empty() && !old.parts.iter().any(|p| p.hand.is_some()) {
+        return Ok(());
+    }
+    let a = page(&old.html)?;
+    let b = page(&new.html)?;
+    let before = Named::new(&a, &old.parts);
+    let after = Named::new(&b, &new.parts);
+    if old
+        .removed
+        .iter()
+        .any(|name| after.names.contains_key(name))
+    {
+        return Err(invalid(
+            "The owner took that part out. Leave it out or save a separate screen for the owner to compare.",
+        ));
+    }
+    for part in &old.parts {
+        if let (Some(name), Some(fields)) = (&part.name, &part.hand)
+            && !fields
+                .iter()
+                .all(|field| before.unchanged(&after, name, field))
+        {
+            return Err(invalid(
+                "The owner changed this screen by hand. Read its current HTML, keep the named parts and their hand edits, or save under another name and ask the owner to choose.",
+            ));
+        }
+    }
+    carry(old, new);
+    Ok(())
+}
+
+pub(super) fn carry(old: &super::screens::Kept, new: &mut Page) {
+    new.removed.clone_from(&old.removed);
+    for part in old.parts.iter().filter(|p| p.hand.is_some()) {
+        if let Some(now) = new.parts.iter_mut().find(|p| p.name == part.name) {
+            now.hand.clone_from(&part.hand);
+        }
+    }
+}
+
+/// Reapply disjoint edits by name, otherwise make a version of the original.
+/// Never apply even one step to an uncertain target in the intervening version.
+pub(super) fn edited(
+    base: &super::screens::Kept,
+    current: &super::screens::Kept,
+    edits: &[PartEdit],
+) -> Result<(Page, bool), CoreError> {
+    let initial = page(&base.html)?;
+    let before = Named::new(&initial, &base.parts);
+    for edit in edits {
+        if before.one(&edit.name)?.1.path != edit.path {
+            return Err(invalid(
+                "This name and position identify different parts. Select the part again.",
+            ));
+        }
+    }
+    let latest = if base.id == current.id {
+        None
+    } else {
+        Some(page(&current.html)?)
+    };
+    let now = latest.as_ref().map(|doc| Named::new(doc, &current.parts));
+    let separate = now.as_ref().is_some_and(|now| {
+        edits.iter().any(|e| {
+            matches!(e.to, PartTo::Arrange(_)) || !before.unchanged(now, &e.name, field(&e.to))
+        })
+    });
+    let target = now.as_ref().filter(|_| !separate).unwrap_or(&before);
+    // Bind all the nodes before the first move changes any path.
+    let nodes = edits
+        .iter()
+        .map(|e| target.one(&e.name).map(|(node, _)| node))
+        .collect::<Result<Vec<_>, _>>()?;
+    for (node, edit) in nodes.iter().zip(edits) {
+        apply(node, &edit.to)?;
+    }
+    let mut done = finished(target.doc, Vec::new())?;
+    if done.html == if separate { &base.html } else { &current.html }.as_str() {
+        return Err(invalid(
+            "This screen already has those values. Check the current version.",
+        ));
+    }
+    carry(if separate { base } else { current }, &mut done);
+    for edit in edits {
+        if matches!(edit.to, PartTo::Arrange(ArrangePart::Remove)) {
+            done.removed.push(edit.name.clone());
+            continue;
+        }
+        let name = if matches!(edit.to, PartTo::Arrange(ArrangePart::Copy)) {
+            let name = format!("{}-copy", edit.name);
+            if target.names.contains_key(&name)
+                || done.twice.contains(&name)
+                || done.removed.contains(&name)
+            {
+                return Err(invalid(
+                    "The copy’s name is already in use. Give the part another name first.",
+                ));
+            }
+            name
+        } else {
+            edit.name.clone()
+        };
+        let Some(part) = done
+            .parts
+            .iter_mut()
+            .find(|part| part.name.as_ref() == Some(&name))
+        else {
+            if edits
+                .iter()
+                .any(|e| e.name == name && matches!(e.to, PartTo::Arrange(ArrangePart::Remove)))
+            {
+                continue;
+            }
+            return Err(invalid(
+                "The edited part couldn’t be found. Check its name.",
+            ));
+        };
+        let fields = part.hand.get_or_insert_default();
+        let key = field(&edit.to).to_owned();
+        if !fields.contains(&key) {
+            fields.push(key);
+        }
+    }
+    Ok((done, separate))
 }
 
 #[cfg(test)]

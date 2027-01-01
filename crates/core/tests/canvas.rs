@@ -446,6 +446,7 @@ fn a_repeated_name_or_caption_cannot_move_a_pin_with_certainty() {
             h: 1.,
         },
         hidden: false,
+        hand: None,
     };
     let old = part("form/footer/1");
     let parts = [
@@ -668,7 +669,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     .unwrap();
     let mark = view().things[2].screen.clone().unwrap();
     assert_eq!((mark.version, mark.by.as_deref()), (1, Some("agent-a")));
-    let to = |to| json!({"canvas":id,"thing":3,"version":1,"part":"keep","to":to});
+    let to = |to| json!({"canvas":id,"thing":3,"version":1,"edits":[{"name":"keep","path":"0/1","to":to}]});
     let change =
         |one: serde_json::Value| s.change_part(&owner_ctx(), serde_json::from_value(one).unwrap());
     let by_hand = change(to(json!(PartTo::Text("Sure".into())))).unwrap();
@@ -679,18 +680,17 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         Some("agent-a")
     );
     assert!(html("Copy").contains("Sure") && html("#1").contains("Yes"));
-    assert!(
-        change(to(json!(PartTo::Hidden(true)))).is_err(),
-        "it has a newer version"
-    );
+    assert!(change(json!({"canvas":id,"thing":3,"version":1,"edits":[{"name":"keep","path":"0/0","to":{"hidden":true}}]})).is_err());
     assert!(matches!(
         put(&a.ctx(), "Copy", "<p>Mine</p>", Some(two.change)),
         Err(CoreError::Changed { .. })
     ));
-    put(&a.ctx(), "Copy", "<p>Mine</p>", Some(by_hand.change)).unwrap();
+    assert!(put(&a.ctx(), "Copy", "<p>Mine</p>", Some(by_hand.change)).is_err());
+    let keeps = "<button data-name=keep>Sure</button><p>Mine</p>";
+    put(&a.ctx(), "Copy", keeps, Some(by_hand.change)).unwrap();
     s.canvas_undo(&a.ctx(), id, None, None).unwrap();
     assert!(html("Copy").contains("Sure"));
-    let again = put(&a.ctx(), "Copy", "<p>Mine</p>", Some(by_hand.change)).unwrap();
+    let again = put(&a.ctx(), "Copy", keeps, Some(by_hand.change)).unwrap();
     // The number of a version that was undone isn't given out again.
     assert_eq!(again.version, 4);
     s.canvas_undo(&owner_ctx(), id, Some(again.change), None)
@@ -964,4 +964,183 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     s.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(new().pending, Some(1));
     assert_eq!(send("No"), 1);
+}
+
+#[test]
+fn hand_edits_are_one_version_of_exactly_the_named_parts() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "test");
+    let s = &b.store;
+    let id = s
+        .add_canvas(
+            &owner_ctx(),
+            NewCanvas {
+                of: CanvasOf::Issue(b.issue("Sketch")),
+                title: "Settings".into(),
+            },
+        )
+        .unwrap();
+    let put = |html: &str, seen: Option<i64>| {
+        s.put_screen(
+            &a.ctx(),
+            serde_json::from_value(json!({"canvas":id,"name":"Settings","html":html,"seen":seen}))
+                .unwrap(),
+        )
+    };
+    let read = |version| {
+        s.screen_view(Actor::Owner, id, "#1", version, None)
+            .unwrap()
+    };
+    let edit = |version: u32, edits: Value| {
+        s.change_part(
+            &owner_ctx(),
+            serde_json::from_value(json!({"canvas":id,"thing":1,"version":version,"edits":edits}))
+                .unwrap(),
+        )
+    };
+    let page = r##"<!doctype html><html><head><style>main { display: grid; gap: 8px }</style></head>
+<body><main><h1>Notifications</h1>
+<button data-name="1" style="padding: 12px; color: #abcdef; font-size: 14px; border: 0;">Save changes</button>
+<button data-name="back">Save changes</button><p data-name="row"><span>Quiet hours</span></p></main></body></html>"##;
+    put(page, None).unwrap();
+    let before = read(None).html;
+    let to = |to: Value| json!({"name":"1","path":"0/1","to":to});
+    let text = |words: &str| to(json!({"text":words}));
+    for bad in [
+        json!({"name":"back","path":"0/1","to":{"text":"Wrong"}}),
+        json!({"name":"row","path":"0/3","to":{"text":"Wrong"}}),
+        to(json!({"style":{"property":"padding","value":"1px; color:red"}})),
+        to(json!({"style":{"property":"background","value":"url(x)"}})),
+    ] {
+        assert!(edit(1, json!([text("Partial"), bad])).is_err());
+    }
+    assert_eq!(read(None).html, before);
+    let four = json!([
+        text("Keep <b>"),
+        to(json!({"style":{"property":"padding","value":"16px"}})),
+        to(json!({"text_color":"var(--accent)"})),
+        to(json!({"style":{"property":"font-size","value":"var(--size-body)"}}))
+    ]);
+    let saved = edit(1, four).unwrap();
+    let expected = before
+        .replacen("Save changes", "Keep &lt;b&gt;", 1)
+        .replace("12px", "16px")
+        .replace("#abcdef", "var(--accent)")
+        .replace("14px", "var(--size-body)");
+    assert_eq!(read(None).html, expected);
+    assert_eq!(read(None).versions.len(), 2);
+    assert!(put(page, Some(saved.change)).is_err());
+    let undo = s
+        .canvas_undo(&owner_ctx(), id, Some(saved.change), None)
+        .unwrap();
+    assert_eq!(read(None).html, before);
+    s.canvas_undo(&owner_ctx(), id, Some(undo.change), None)
+        .unwrap();
+    assert_eq!(read(None).html, expected);
+    // A concurrent edit to another property merges. Overlapping changes stay separate.
+    assert_eq!(
+        edit(
+            1,
+            json!([to(json!({"style":{"property":"height","value":"48px"}}))])
+        )
+        .unwrap()
+        .separate,
+        None
+    );
+    assert!(read(None).html.contains("Keep &lt;b&gt;"));
+    assert_eq!(
+        edit(1, json!([text("Other window")])).unwrap().separate,
+        Some(3)
+    );
+    assert!(read(Some(3)).html.contains("height:48px"));
+    assert!(read(None).html.contains("Other window"));
+    let moved = put("<main><button data-name=back>Cancel</button><i>New</i><button data-name=1>Other window</button></main>",Some(read(None).change)).unwrap();
+    assert!(
+        put(
+            "<button data-name=1>Other window</button><button data-name=1>Also</button>",
+            Some(moved.change)
+        )
+        .is_err()
+    );
+    assert_eq!(edit(4, json!([text("Final")])).unwrap().separate, None);
+    assert!(
+        read(None)
+            .html
+            .contains("<i>New</i><button data-name=\"1\">Final</button>")
+    );
+    // Paths in one batch always refer to the original. The second button
+    // changes even though the first one moves across it.
+    let prior = read(None);
+    let arranged = edit(
+        prior.version,
+        json!([
+            {"name":"1","path":"0/2","to":{"arrange":"up"}},
+            {"name":"1","path":"0/2","to":{"arrange":"up"}},
+            {"name":"back","path":"0/0","to":{"text":"Go back"}},
+            {"name":"back","path":"0/0","to":{"arrange":"copy"}}
+        ]),
+    )
+    .unwrap();
+    assert!(read(None).html.contains(r#"<button data-name="1">Final</button><button data-name="back">Go back</button><button data-name="back-copy">Go back</button>"#));
+    let removed = edit(
+        arranged.version,
+        json!([
+            {"name":"back-copy","path":"0/2","to":{"arrange":"remove"}}
+        ]),
+    )
+    .unwrap();
+    assert!(!read(None).html.contains("back-copy"));
+    assert!(put(&read(Some(arranged.version)).html, Some(removed.change)).is_err());
+    let picture = put(
+        &read(None).html.replace(
+            "<i>New</i>",
+            r#"<img data-name="cover" src="data:image/png;base64,AA==">"#,
+        ),
+        Some(removed.change),
+    )
+    .unwrap();
+    let prior = read(None).html;
+    let replace = |data: &str| {
+        edit(
+            picture.version,
+            json!([
+                {"name":"cover","path":"0/2","to":{"picture":data}}
+            ]),
+        )
+    };
+    assert!(replace("data:image/svg+xml;base64,AA==").is_err());
+    let changed = replace("data:image/png;base64,AQ==").unwrap();
+    assert_eq!(read(None).html, prior.replace("AA==", "AQ=="));
+    s.canvas_undo(&owner_ctx(), id, Some(changed.change), None)
+        .unwrap();
+    assert_eq!(read(None).html, prior);
+    // An agent can duplicate a name before the first hand save. Never guess
+    // which one the owner meant, even when the old path still matches.
+    let base = s.screen_back(&owner_ctx(), id, 1, 1).unwrap();
+    let twins = put(
+        &page.replace("data-name=\"back\"", "data-name=\"1\""),
+        Some(base.change),
+    )
+    .unwrap();
+    let both = read(None).html;
+    assert!(edit(twins.version, json!([text("Ambiguous")])).is_err());
+    let request = owner_ctx();
+    let save = || {
+        s.change_part(
+            &request,
+            serde_json::from_value(json!({
+                "canvas":id, "thing":1, "version":base.version, "edits":[text("Offline")]
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let split = save();
+    assert_eq!(split.separate, Some(twins.version));
+    assert_eq!(save().event, split.event);
+    assert_eq!(read(Some(twins.version)).html, both);
+    assert_eq!(
+        read(None).html,
+        before.replacen("Save changes", "Offline", 1)
+    );
 }

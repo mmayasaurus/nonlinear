@@ -104,15 +104,18 @@ const strokesAt = (strokes: Strokes, { x, y, w, h }: Area, shape: Shape) => stro
 /** Where a note stands now. It goes with its things while they are being moved, before the server
     knows. Without any it stays where it was put. `partOn`: where a part of a screen is by now, in the pixels
     of that screen. */
-export function markNow({ pin, found }: CanvasNote, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string) => Area | null = () => null): CanvasMark {
-  const { mark, on } = pin.canvas.spot
+export function markNow({ pin, found }: CanvasNote, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string, name: string | null) => Area | null = () => null): CanvasMark {
+  return markAt(pin.canvas.spot, shapes, partOn, found)
+}
+
+export function markAt({ mark, on }: { mark: CanvasMark; on: On[] }, shapes: ReadonlyMap<number, Shape>, partOn: (thing: number, path: string, name: string | null) => Area | null, found: CanvasNote['found'] = 'sure'): CanvasMark {
   if (isWhole(mark)) return mark
   const places = on.map(({ thing, within: its, part }) => {
     const shape = shapes.get(thing)
     if (!shape || shape.isDeleted) return null
     const at = placeOf(shape)
     if (!part) return { shape, at, its }
-    const now = found === 'lost' ? part.at : partOn(thing, part.path) ?? part.at
+    const now = found === 'lost' ? part.at : partOn(thing, part.path, part.name) ?? part.at
     return { shape, at: { x: at.x + now.x, y: at.y + now.y, w: now.w, h: now.h }, its }
   })
   if ('strokes' in mark) {
@@ -188,4 +191,22 @@ export function dragged(way: readonly (readonly [number, number])[]): CanvasMark
   }, 0)
   if (far > 1.8 * Math.hypot(last[0] - first[0], last[1] - first[1])) return { loop: way.map(([x, y]) => [x, y]) }
   return { box: { x: Math.min(first[0], last[0]), y: Math.min(first[1], last[1]), w: Math.abs(last[0] - first[0]), h: Math.abs(last[1] - first[1]) } }
+}
+
+/** The mark that somebody has drawn, as the draft keeps it. */
+export interface NotePlace { mark: CanvasMark; on: On[]; change: boolean; who: string | null; marks?: string[] }
+export function readPlace(text: string | undefined): NotePlace | null {
+  if (text === undefined || text === '') return null
+  try {
+    const value = JSON.parse(text) as CanvasMark | NotePlace
+    const place = typeof value === 'object' && 'mark' in value
+      ? value
+      : { mark: value, on: [], change: false, who: null }
+    const mark: unknown = place.mark
+    if (!Array.isArray(place.on) || (mark !== 'whole' && (typeof mark !== 'object' || !mark ||
+      !('point' in mark || 'box' in mark || 'loop' in mark || 'strokes' in mark)))) return null
+    return place
+  } catch {
+    return null
+  }
 }

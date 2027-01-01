@@ -77,6 +77,7 @@ interface ThreadProps {
   onAnswer: () => void
   onSettle: (settled: boolean) => void
   onTrash: () => void
+  onMove?: () => void
   onClose: () => void
   /** The issue that was made of it, as a link. */
   filed?: ReactNode
@@ -90,7 +91,7 @@ interface ThreadProps {
 }
 
 /** One note with its answers. Only the owner settles it: an agent can say that it is done. */
-export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onClose, filed, about, changed, isSending, problem, off }: ThreadProps) {
+export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onMove, onClose, filed, about, changed, isSending, problem, off }: ThreadProps) {
   const title = useId()
   const { says, color } = howFar(note)
   const said = [{ id: 0, author: note.author, body: note.body, at: note.at, change_ref: null as string | null }, ...note.replies]
@@ -122,6 +123,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
         <h2 id={title}>Note {note.id}, {where}</h2>
         {isDone && <span className="note-far" data-color={color} role="status">{says}</span>}
         <Menu label="More about this note" button={<IconButton icon="more" label="More" size={28} />}>
+          {onMove && <MenuItem off={off} onAction={onMove}>Put it elsewhere</MenuItem>}
           <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
         </Menu>
         <IconButton icon="close" label="Close" size={28} iconSize={14} onPress={onClose} />

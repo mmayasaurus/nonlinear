@@ -110,3 +110,54 @@ test('the owner and an agent draw on one canvas, and a note on a spot reaches th
   }, JSON.stringify({ type: 'excalidraw/clipboard', elements: [screen?.body], files: {} }))
   await expect(page.locator('.canvas-page iframe').contentFrame().getByRole('button', { name: 'Go on' })).toBeVisible()
 })
+
+test('a hand draft follows the named button across a reorder and an interrupted save', async ({ nonlinear, openWindow }) => {
+  const issue = await file(nonlinear.call, 'Settings')
+  const canvas = await nonlinear.call({ canvas_new: { of: { issue }, title: 'Settings' } })
+  const agent = await nonlinear.asAgent('agent-a')
+  const put = (html: string) => agent.call({ canvas_screen: { canvas, name: 'Settings', html, part: null, size: [390, 500], seen: null, say: '', note: null } })
+  await put('<button data-name="go">Next</button><button data-name="back">Back</button>')
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes: [/Blocked script execution/, /ResizeObserver loop/] })
+  const frame = page.locator('.canvas-page iframe').contentFrame()
+  const next = frame.getByRole('button', { name: 'Next' })
+  await expect(next).toBeVisible()
+  const box = await next.boundingBox()
+  if (!box) throw new Error('The button is missing')
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+  await page.getByRole('textbox', { name: 'Text', exact: true }).fill('Continue')
+  await page.keyboard.press('Meta+Enter')
+  await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).some(({ key, value }) =>
+    key.startsWith(`draft.canvas-${String(canvas)}.hand `) && typeof value === 'object' && value !== null && 'text' in value &&
+    typeof value.text === 'string' && value.text.includes('Continue') && value.text.includes('"typing":null'))).toBe(true)
+  await put('<button data-name="back">Go back</button><button data-name="go">Next</button>')
+  await expect(page.getByText(/changed while you were editing/)).toBeVisible()
+  await expect(frame.getByText('Continue')).toBeVisible()
+  // Commit the version but lose its answer. Keep the server out of reach
+  // across the reload, until the new page has tried to talk to it.
+  let interrupted = false
+  let offline = false
+  await page.route('**/v1/call', async (route) => {
+    if (offline) return route.abort()
+    if (interrupted || !route.request().postData()?.includes('change_part')) return route.fallback()
+    await route.fetch()
+    interrupted = true
+    offline = true
+    return route.abort()
+  })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => interrupted).toBe(true)
+  const failed = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/v1/call'))
+  await page.reload()
+  await failed
+  offline = false
+  const resume = page.getByRole('button', { name: 'Resume edits…' })
+  await expect(resume).toBeVisible({ timeout: 30_000 })
+  await resume.click()
+  await page.getByRole('menuitem', { name: /Draft 1/ }).click()
+  await expect(frame.getByText('Continue')).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).filter(({ key }) => key.includes('.hand '))).toHaveLength(0)
+  await expect(page.getByText('Version 3', { exact: true })).toBeVisible()
+  await expect(frame.getByRole('button')).toHaveText(['Go back', 'Continue'])
+  expect((await agent.call({ canvas_html: { canvas, thing: '#1', version: null, part: null } })).versions).toHaveLength(3)
+})

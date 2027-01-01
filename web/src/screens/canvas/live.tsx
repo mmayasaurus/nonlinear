@@ -237,7 +237,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
       onPoint={useMemo(() => pointsIn(store, id), [store, id])}
-      getScreen={(thing) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: null, part: null } })}
+      getScreen={(thing, version) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: version ?? null, part: null } })}
       look={ofProject?.look ?? null}
       project={ofProject?.name}
       onLook={(to, from) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from, to }] }]) : Promise.resolve())}
@@ -246,7 +246,17 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         if (store.whichData() !== data) throw new Error('A backup was restored. Reopen the canvas and try again.')
         return say({ owner: { ask_screens: { canvas: id, text, who, size: [size[0], size[1]], of: what } } })
       }}
-      onPart={(change) => changeScreen({ change_part: { canvas: id, ...change } }, 'The part was changed.')}
+      onPart={(change, request, saved) => {
+        if (store.whichData() !== data) throw new Error('A backup was restored. Reopen the canvas and try again.')
+        const kept = (done: ScreenSaved | undefined) => {
+          if (store.whichData() !== data) return
+          if (done) undoing.noted([done.event], issue === undefined ? [] : [issue], 'Changed a screen by hand.')
+          saved(done)
+        }
+        const { answer } = store.send({ owner: { change_part: { canvas: id, ...change } } }, kept, { request, isRepeat: false })
+        undoing.sent(answer)
+        return answer
+      }}
       onScreenBack={(thing, version) => changeScreen({ screen_back: { canvas: id, thing, version } }, 'Restored an earlier version.')}
       getPicture={async (sha) => asPicture((await store.fetchFile(sha)).blob)}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
@@ -255,7 +265,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       {...{ places, links }}
       onFindPlace={setTyped}
       onTakeOff={takeOff}
-      onNote={(note) => say({ add_note: note })}
+      onPin={(note, from, spot) => say({ owner: { place_note: { note, at: { canvas: id, from, spot } } } })}
+      onNote={(note, saved) => say({ add_note: note }, saved)}
       onAnswer={(note, text) => say({ answer_note: { note, text, did: false, change_ref: null } })}
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
       onTrashNote={(note) => {
