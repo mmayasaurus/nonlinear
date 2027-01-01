@@ -852,8 +852,8 @@ fn all_that_shows(place: &Place) -> BTreeMap<String, Value> {
 }
 
 /// What `non` has to show in the new folder: all that it shows in the old one, but nobody has an
-/// issue. The one that an agent had says why, waits for somebody again, and one notice tells the
-/// owner.
+/// issue and no vote runs. The issue that an agent had says why, waits for somebody again, and one
+/// notice tells the owner.
 fn by_the_backup(
     was: &BTreeMap<String, Value>,
     is: &BTreeMap<String, Value>,
@@ -889,6 +889,10 @@ fn nobody_has_it(shown: &mut Value, whole: &str, viewed: &Value) {
             nobody_has_it(one, whole, viewed);
         }
     } else if let Value::Object(fields) = shown {
+        // The vote that ran is over, because its number may have been seen since the backup.
+        if let Some(voted) = fields.remove("voted") {
+            assert_eq!(voted, json!([1, 2]));
+        }
         let named = |field: &str| fields.get(field) == Some(&json!(whole));
         let is_it = named("id") || (named("issue") && fields.contains_key("title"));
         if is_it && fields.contains_key("claim") {
@@ -1152,7 +1156,7 @@ fn is_the_same(old: &Look, new: &Look) {
         names.collect::<Vec<String>>()
     };
     // What ends in a row, and how the old one shows that it was going on.
-    let ends: [(&str, &str, &[&str]); 4] = [
+    let ends: [(&str, &str, &[&str]); 5] = [
         (
             "claims",
             "SELECT id FROM claims WHERE ended_at IS NULL",
@@ -1185,6 +1189,11 @@ fn is_the_same(old: &Look, new: &Look) {
              WHERE ended_at IS NULL GROUP BY claim_id",
             &["reason"],
         ),
+        (
+            "votes",
+            "SELECT id FROM votes WHERE ended_at IS NULL",
+            &["ended_at"],
+        ),
     ];
     let count = "SELECT CAST(count(*) AS TEXT) FROM events";
     let count: usize = old.texts(count)[0].parse().unwrap();
@@ -1198,6 +1207,7 @@ fn is_the_same(old: &Look, new: &Look) {
         "issue.status",
         "session.end",
         "session.end",
+        "vote.end",
         "ask.new",
         "note",
     ];
@@ -1215,8 +1225,9 @@ fn is_the_same(old: &Look, new: &Look) {
         );
         let more = match &*table {
             "crew_keys" => 2,
-            // The notice, and its line in the inbox.
-            "asks" | "inbox" => 1,
+            "asks" => 1,
+            // The line of the notice, and that of the vote that ended.
+            "inbox" => 2,
             // From when on GitHub's changes count again.
             "settings" => 2,
             "events" => since.len(),

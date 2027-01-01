@@ -48,6 +48,10 @@ test('an agent’s number stays hidden until the vote is over, and only the owne
   await over.getByRole('button', { name: 'Set estimate to 5' }).press('Enter')
   await expect(over).toHaveCount(0)
   await expect(estimate).toContainText('5')
+  // The result can still be read.
+  const earlier = page.getByRole('button', { name: 'Earlier rounds' })
+  await earlier.press('Enter')
+  await expect(page.getByRole('region', { name: 'Earlier round', exact: true })).toContainText('Two screens and a table.')
   await page.keyboard.press('Meta+z')
   await expect(estimate).toContainText('None')
   await expect(over).toBeVisible()

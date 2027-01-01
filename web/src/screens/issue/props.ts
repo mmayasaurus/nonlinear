@@ -319,7 +319,7 @@ export interface IssuePageProps {
 export interface PlanningOfIssue {
   /** Lines of the column: `PlanFacts`. */
   facts?: ReactNode
-  /** Above everything in the column: a vote that runs. */
+  /** Above everything in the column: a vote that runs, and the rounds that are over. */
   beside?: ReactNode
   /** Below the title: how a vote ended, or that the issue is too big. */
   top?: ReactNode

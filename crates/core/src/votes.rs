@@ -11,7 +11,7 @@
 
 use nonlinear_wire::{
     AskedToVote, EndedVote, IssueVotes, OwnVote, RunningVote, VoteResult, VoteSaid, VoteSkipped,
-    VoteTaken,
+    VoteTaken, VotesPage,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -30,6 +30,8 @@ use crate::{Actor, CoreError, Ctx, InboxKind, Ms, Store, Tx};
 
 /// How many rounds of an issue are given, if nobody asks for more.
 const ROUNDS: u32 = 10;
+/// How many issues are in one answer.
+const PART: usize = 20;
 
 /// Everybody who was asked: whether they have voted, and whether they can vote now. Nobody can
 /// who is retired or doesn't work in the team of the issue any more. Whoever counts them, lets
@@ -214,34 +216,49 @@ impl Store {
     }
 
     /// The votes on an issue. Without one those that wait for this agent, and for the owner all
-    /// that run or that nothing was made of yet. `rounds`: at most so many that are over.
+    /// that run or that nothing was made of yet, in parts: `after` is the `next` of the one
+    /// before. `rounds`: at most so many that are over.
     pub fn votes(
         &self,
         actor: Actor,
         id: Option<&str>,
         rounds: Option<u32>,
-    ) -> Result<Vec<IssueVotes>, CoreError> {
+        after: Option<i64>,
+    ) -> Result<VotesPage, CoreError> {
         self.read(|conn| {
-            let issues: Vec<i64> = match (id, actor) {
-                (Some(id), _) => vec![find_issue(conn, id)?.id],
-                (None, Actor::Crew(crew)) => waiting(conn, crew)?.into_iter().map(|one| one.0).collect(),
+            // Each issue, with the number of its last vote.
+            let all: Vec<(i64, i64)> = match (id, actor) {
+                (Some(id), _) => vec![(find_issue(conn, id)?.id, 0)],
+                (None, Actor::Crew(crew)) => waiting(conn, crew)?
+                    .into_iter()
+                    .map(|(issue, vote, _)| (issue, vote))
+                    .collect(),
                 (None, _) => conn
                     .prepare(
-                        "SELECT DISTINCT i.id FROM votes v JOIN issues i ON i.id = v.issue_id
+                        "SELECT i.id, v.id FROM votes v JOIN issues i ON i.id = v.issue_id
                          JOIN teams t ON t.id = i.team_id
-                         WHERE (v.ended_at IS NULL OR v.settled_by IS NULL AND NOT EXISTS(
-                                 SELECT 1 FROM votes l WHERE l.issue_id = v.issue_id AND l.id > v.id))
+                         WHERE v.settled_by IS NULL AND NOT EXISTS(
+                                 SELECT 1 FROM votes l WHERE l.issue_id = v.issue_id AND l.id > v.id)
                            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
                            AND t.estimates ->> 'scale' <> 'off'
-                         ORDER BY t.prefix, i.number",
+                         ORDER BY v.id",
                     )?
-                    .query_map([], |r| r.get(0))?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<Result<_, _>>()?,
             };
-            issues
-                .into_iter()
-                .map(|issue| of_issue(conn, issue, actor, rounds.unwrap_or(ROUNDS)))
-                .collect()
+            let total = u32::try_from(all.len()).unwrap_or(u32::MAX);
+            // By the number of the vote, because those before it can go while somebody reads on.
+            let after = after.filter(|_| id.is_none()).unwrap_or(-1);
+            let mut left = all.into_iter().filter(|one| one.1 > after);
+            let part: Vec<_> = left.by_ref().take(PART).collect();
+            Ok(VotesPage {
+                total,
+                next: left.next().and(part.last()).map(|one| one.1),
+                issues: part
+                    .into_iter()
+                    .map(|(issue, _)| of_issue(conn, issue, actor, rounds.unwrap_or(ROUNDS)))
+                    .collect::<Result<_, _>>()?,
+            })
         })
     }
 }
@@ -566,6 +583,26 @@ pub(crate) fn end_due(tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Ends each vote from the day of a backup, with what was said in it, also one that rests: its
+/// numbers may have been seen since, and nobody is to vote who knows them. `through`: the last
+/// event of that day, so that a vote asked for after the start goes on.
+pub(crate) fn end_after_going_back(tx: &Tx, through: Option<i64>) -> Result<(), CoreError> {
+    let all: Vec<(i64, i64)> = tx
+        .conn
+        .prepare(
+            "SELECT id, issue_id FROM votes v WHERE ended_at IS NULL AND (?1 IS NULL OR EXISTS(
+                 SELECT 1 FROM events e WHERE e.issue_id = v.issue_id AND e.kind = 'vote.ask'
+                     AND e.after ->> 'vote' = v.id AND e.id <= ?1))",
+        )?
+        .query_map([through], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (vote, issue) in all {
+        end(tx, vote, issue)?;
+        inbox::tell_anyway(tx, InboxKind::VoteEnded, About::issue(issue))?;
+    }
+    Ok(())
+}
+
 // ---- What is made of it ----
 
 /// Says that the result was settled, or that it isn't any more.
@@ -617,8 +654,8 @@ pub(crate) fn estimated(tx: &Tx, issue: i64, taken_back: Option<i64>) -> Result<
         return Ok(());
     }
     tx.conn.execute(
-        "UPDATE votes SET settled_by = ?2
-         WHERE issue_id = ?1 AND ended_at IS NOT NULL AND settled_by IS NULL",
+        "UPDATE votes SET settled_by = ?2 WHERE settled_by IS NULL
+         AND id = (SELECT max(id) FROM votes WHERE issue_id = ?1 AND ended_at IS NOT NULL)",
         [issue, newest_event(tx.conn)?],
     )?;
     Ok(())
@@ -642,10 +679,14 @@ fn waiting(conn: &Connection, crew: i64) -> Result<Vec<(i64, i64, bool)>, CoreEr
 /// What an agent hears of votes that it doesn't know of yet, with the numbers of them. The steps
 /// stand there, so that no turn is lost on a number that isn't one.
 pub(crate) fn notice(conn: &Connection, crew: i64) -> Result<(Vec<i64>, String), CoreError> {
-    // Every answer asks this, so most of them end here.
+    // Every answer asks this, so most of them end here. Nobody hears any more of a vote that
+    // ended or that they answered before they were told.
     if !conn
         .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM vote_asked WHERE crew_id = ?1 AND told_at IS NULL)",
+            "SELECT EXISTS(SELECT 1 FROM vote_asked a JOIN votes v ON v.id = a.vote_id
+                 WHERE a.crew_id = ?1 AND a.told_at IS NULL AND v.ended_at IS NULL
+                   AND NOT EXISTS(SELECT 1 FROM vote_said s
+                       WHERE s.vote_id = v.id AND s.who = 'crew:' || a.crew_id))",
         )?
         .query_row([crew], |r| r.get::<_, bool>(0))?
     {

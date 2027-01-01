@@ -61,7 +61,7 @@ export function useSizeOfIssue({ issue, writing, onEstimate, onAddSubIssue, onDe
   /** So many earlier rounds are wanted. The server gives ten without being asked. */
   const [earlier, setEarlier] = useState(0)
   const read = useAnswer(estimates && { votes: { id, rounds: earlier < 10 ? null : earlier + 1 } }, { issues: [id], parts: ['teams', 'crew'] })
-  const votes = useLast(read.answer, id)?.[0]
+  const votes = useLast(read.answer, id)?.issues[0]
   const [kept, setKept] = usePref<number>(`estimate.kept.${id}`, NONE_KEPT, isNumber)
   /** The round after which the agents are asked anew. `changes`: while its description is being changed for that. */
   const [asks, setAsks] = useState<number | null>(null)
@@ -98,6 +98,18 @@ export function useSizeOfIssue({ issue, writing, onEstimate, onAddSubIssue, onDe
     undoing.sent(sent)
     return sent
   }
+  const above = over ? 1 : 0
+  const earlierRounds = (
+    <EarlierVotes
+      {...{ estimates, crew: basics.crew }}
+      folds={!over}
+      rounds={votes?.ended.slice(above) ?? []}
+      all={(votes?.rounds ?? above) - above}
+      onWant={setEarlier}
+      isLoading={!read.answer && !read.problem}
+      problem={read.problem}
+    />
+  )
   return {
     ...description,
     vote: votes === undefined ? undefined : running?.id ?? null,
@@ -119,13 +131,18 @@ export function useSizeOfIssue({ issue, writing, onEstimate, onAddSubIssue, onDe
         {votes === undefined && read.problem !== undefined && <Refused what="Couldn’t load the votes.">{read.problem}</Refused>}
       </>
     ),
-    beside: running && (
-      <VoteRuns
-        {...{ estimates, crew: basics.crew, writing, off }}
-        vote={running}
-        onVote={(_, size, why) => say({ vote: { id, size, why } })}
-        onEnd={(vote) => say({ owner: { end_vote: { vote } } })}
-      />
+    beside: (
+      <>
+        {running && (
+          <VoteRuns
+            {...{ estimates, crew: basics.crew, writing, off }}
+            vote={running}
+            onVote={(_, size, why) => say({ vote: { id, size, why } })}
+            onEnd={(vote) => say({ owner: { end_vote: { vote } } })}
+          />
+        )}
+        {!over && earlierRounds}
+      </>
     ),
     top: over ? (
       <VoteOver
@@ -141,7 +158,7 @@ export function useSizeOfIssue({ issue, writing, onEstimate, onAddSubIssue, onDe
             onDescription()
           } else setAsks(over.id)
         }}
-        earlier={<EarlierVotes {...{ estimates, crew: basics.crew }} rounds={votes?.ended.slice(1) ?? []} all={(votes?.rounds ?? 1) - 1} onWant={setEarlier} isLoading={!read.answer && !read.problem} problem={read.problem} />}
+        earlier={earlierRounds}
       />
     ) : value !== null && running === null && estimates.split_above !== null && value > estimates.split_above && value !== kept && onAddSubIssue ? (
       <TooBig {...{ value, estimates, off, onAddSubIssue }} onLeave={() => { setKept(value) }} />

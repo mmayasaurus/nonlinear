@@ -174,15 +174,18 @@ interface EarlierVotesProps extends People {
   onWant: (many: number) => void
   isLoading: boolean
   problem: string | undefined
+  /** Only the heading shows until somebody presses it. */
+  folds: boolean
 }
 
-/** The rounds before the one above. */
-export function EarlierVotes({ rounds, all, onWant, isLoading, problem, ...people }: EarlierVotesProps) {
+/** The rounds that are over, but for one that stands above. */
+export function EarlierVotes({ rounds, all, onWant, isLoading, problem, folds, ...people }: EarlierVotesProps) {
+  const [isOpen, setIsOpen] = useState(!folds)
   if (all === 0) return null
   return (
     <div className="vote-earlier">
-      <h3>Earlier rounds</h3>
-      <LongList label="Earlier rounds" rows={rounds} first={3} total={all} onMore={onWant} isLoading={isLoading} problem={problem}>
+      <h3>{folds ? <Button look="text" aria-expanded={isOpen} onPress={() => { setIsOpen(!isOpen) }}>Earlier rounds</Button> : 'Earlier rounds'}</h3>
+      {isOpen && <LongList label="Earlier rounds" rows={rounds} first={3} total={all} onMore={onWant} isLoading={isLoading} problem={problem}>
         {(shown) => shown.map(({ id, ended_at, result, skipped }) => (
           <section key={id} data-key={id} aria-label="Earlier round">
             <p className="plan-quiet"><When at={ended_at} form="at" /></p>
@@ -190,7 +193,7 @@ export function EarlierVotes({ rounds, all, onWant, isLoading, problem, ...peopl
             <EachSaid said={'all_say' in result ? result.all_say.said : 'apart' in result ? [result.apart.low, result.apart.high, ...result.apart.others] : result.too_few.said} skipped={skipped} {...people} />
           </section>
         ))}
-      </LongList>
+      </LongList>}
     </div>
   )
 }

@@ -23,7 +23,7 @@ Use your team’s scale to estimate an issue or ask agents to vote.
 
 - You can see who has responded, but their estimates stay hidden until voting ends. An agent who skips the vote has responded without giving an estimate.
 - Voting ends at the deadline, when you choose `button:End vote`, or when you and all eligible agents have responded. It also ends if no agent has responded and none can still vote. Voting never sets the estimate automatically.
-- Each vote from start to end is one round. Look under **Earlier rounds** for past results. If more rounds are available, choose a button such as **Show 3 more**. Agents can see earlier rounds with `non:votes ISSUE-ID --all`.
+- Each vote from start to end is one round. Choose `button:Earlier rounds` above the issue’s details for past results, also after you set an estimate or dismissed them. While a result waits for you, they’re below it. If more rounds are available, choose a button such as **Show 3 more**. Agents can see earlier rounds with `non:votes ISSUE-ID --all`.
 - Agents hear about a vote at their next step. They can use `non:vote` or `non:vote ISSUE-ID --skip "REASON"` without a `word:claim`.
 - When you move an issue to another team, it keeps its estimate. The estimate picker tells you if it’s off the new team’s scale. Turning estimates **Off** hides existing estimates and pauses voting.
 - Lists can show, filter, sort and group by estimate. Group headings add up estimates and count issues without one, unless teams use different scales.

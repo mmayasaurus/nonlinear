@@ -124,7 +124,7 @@ fn every_way_out(server: &Server, team: &Team, window: &str, id: &str) -> Vec<(S
     // The owner gets back what they said themselves, and nothing of anybody else.
     let votes = post(server, window, json!({ "votes": { "id": real } }));
     let mut votes: Value = serde_json::from_str(&votes).unwrap();
-    votes["ok"][0]["running"]["mine"].take();
+    votes["ok"]["issues"][0]["running"]["mine"].take();
     all.push(("the window: votes".into(), votes.to_string()));
     all.extend(all_tables(&server.store));
     all
@@ -231,7 +231,7 @@ fn no_number_gets_out_before_the_vote_is_over() {
         nonlinear_core::Actor::Crew(1),
         nonlinear_core::Actor::ReadOnly,
     ] {
-        let votes = copy.votes(who, Some(&real), None).unwrap();
+        let votes = copy.votes(who, Some(&real), None, None).unwrap();
         in_it.push((format!("votes for {who:?}"), json!(votes).to_string()));
     }
     in_it.push((
@@ -261,7 +261,23 @@ fn no_number_gets_out_before_the_vote_is_over() {
     );
     let sizes = b.ok(&["votes", &id]);
     assert_eq!(
-        sizes[0]["ended"][0]["result"]["apart"]["low"]["size"],
+        sizes["issues"][0]["ended"][0]["result"]["apart"]["low"]["size"],
         271828.25
+    );
+
+    // A long list comes in parts, and each part but the last says how to go on.
+    let many: Vec<String> = (0..21).map(|_| team.issue("One of many")).collect();
+    let ask = json!({ "ids": many, "who": ["agent-b"], "until": null });
+    let votes = team.owner(json!({ "owner": { "ask_for_vote": ask } }));
+    let first = b.does(&["votes"]);
+    let on = format!("See more with non votes --after {}", votes[19]);
+    assert!(
+        first.contains(&format!("These are 20 of 21 issues. {on}")),
+        "{first}"
+    );
+    let rest = b.does(&["votes", "--after", &votes[19].to_string()]);
+    assert!(
+        rest.starts_with(&format!("{}:", many[20])) && !rest.contains("See more"),
+        "{rest}"
     );
 }

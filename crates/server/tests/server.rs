@@ -955,6 +955,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Votes {
                 id: None,
                 rounds: None,
+                after: None,
             },
             true,
         ),

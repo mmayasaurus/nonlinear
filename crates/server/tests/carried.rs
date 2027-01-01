@@ -24,15 +24,14 @@ use nonlinear_wire::{
     CrewMember, DraftView, Edit, Emptied, EndedVote, Field, Filed, FontJob, FontRef, GO_BACK_PAGE,
     GhState, GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit, HookChange, HookDoes,
     HookPlace, HowMany, InSettings, InboxFilter, InboxKind, InboxPage, IssueRow, IssueView,
-    IssueVotes, Joining, KeptCopies, ListFilter, Look, LookMode, Looks, MacShows, MadeIssue,
-    MadeNow, Me, MilestoneForm, MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew,
-    NewFile, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice,
-    Numbers, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectCourse,
-    ProjectHealth, ProjectLine, ProjectPlan, ProofFile, ReadLines, RepoChoice, Report, Reported,
-    Role, RowHeight, Rows, RowsPage, RunsOn, Saved, SavedMilestone, SecondPlace, SessionFolder,
-    ShownInTrash, Sides, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId,
-    TrashItem, TrashKind, Undone, VoteResult, VoteTaken, Waiting, What, WhichAccount, WindowOp,
-    WorkStats,
+    Joining, KeptCopies, ListFilter, Look, LookMode, Looks, MacShows, MadeIssue, MadeNow, Me,
+    MilestoneForm, MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile,
+    NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op,
+    Outcome, OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectCourse, ProjectHealth,
+    ProjectLine, ProjectPlan, ProofFile, ReadLines, RepoChoice, Report, Reported, Role, RowHeight,
+    Rows, RowsPage, RunsOn, Saved, SavedMilestone, SecondPlace, SessionFolder, ShownInTrash, Sides,
+    Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind,
+    Undone, VoteResult, VoteTaken, VotesPage, Waiting, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -756,16 +755,18 @@ async fn how_big_an_issue_is() {
     };
     let votes: Vec<i64> = ask(&s, &owner, Op::Owner(op)).await;
 
-    let all: Vec<IssueVotes> = ask(
+    let all: VotesPage = ask(
         &s,
         &agent,
         Op::Votes {
             id: None,
             rounds: None,
+            after: None,
         },
     )
     .await;
-    let running = all[0].running.as_ref().unwrap();
+    assert_eq!((all.total, all.next), (1, None));
+    let running = all.issues[0].running.as_ref().unwrap();
     assert_eq!((running.id, running.until), (votes[0], Some(until)));
     let op = Op::Vote {
         id: id.clone(),
@@ -782,16 +783,17 @@ async fn how_big_an_issue_is() {
     .await
     .ok();
     let now = async || -> EndedVote {
-        let mut all: Vec<IssueVotes> = ask(
+        let mut all: VotesPage = ask(
             &s,
             &owner,
             Op::Votes {
                 id: Some(id.clone()),
                 rounds: Some(1),
+                after: None,
             },
         )
         .await;
-        all.remove(0).ended.remove(0)
+        all.issues.remove(0).ended.remove(0)
     };
     let over = now().await;
     let VoteResult::AllSay { size, said } = &over.result else {

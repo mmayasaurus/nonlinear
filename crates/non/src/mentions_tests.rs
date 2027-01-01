@@ -107,6 +107,7 @@ fn filled(words: &[String]) -> Vec<OsString> {
             before.map(String::as_str),
             Some(
                 "save"
+                    | "--after"
                     | "canvas"
                     | "--canvas"
                     | "--file"

@@ -168,7 +168,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
-  votes: import('../wire/IssueVotes.ts').IssueVotes[]
+  votes: import('../wire/VotesPage.ts').VotesPage
   vote: import('../wire/VoteTaken.ts').VoteTaken
   triage: import('../wire/Triage.ts').Triage
   judge: number[]

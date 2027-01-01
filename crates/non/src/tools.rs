@@ -275,6 +275,7 @@ impl Tool {
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
+                        | ("votes", "after")
                         | ("folder", "name" | "path" | "offset")
                         | ("pages", "words")
                         | ("projects", "name")

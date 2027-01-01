@@ -6,9 +6,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, IssueVotes,
-    ListFilter, Me, NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place,
-    ProjectLine, ProofFile, Reply, Saved, VoteTaken, for_a_shell, quoted, quoted_from,
+    AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, ListFilter, Me,
+    NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place, ProjectLine,
+    ProofFile, Reply, Saved, VoteTaken, VotesPage, for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -928,15 +928,29 @@ impl Ready {
                         .join("\n")
                 },
             ),
-            Command::Votes { id, all } => {
+            Command::Votes { id, all, after } => {
                 let one = id.is_some();
-                let rounds = all.then_some(u32::MAX);
-                self.look(command, Op::Votes { id: id.clone(), rounds }, |show, all: Vec<IssueVotes>| {
-                    if all.is_empty() {
-                        return "No issue needs your vote.".into();
+                let op = Op::Votes {
+                    id: id.clone(),
+                    rounds: all.then_some(u32::MAX),
+                    after: *after,
+                };
+                self.look(command, op, |show, page: VotesPage| {
+                    let of = page.issues.iter();
+                    let mut lines: Vec<_> =
+                        of.map(|votes| crate::votes::say(show, votes, one)).collect();
+                    if lines.is_empty() {
+                        let more = if page.total > 0 { "other " } else { "" };
+                        return format!("No {more}issue needs your vote.");
                     }
-                    let all = all.iter().map(|votes| crate::votes::say(show, votes, one));
-                    all.collect::<Vec<_>>().join("\n\n")
+                    if let Some(next) = page.next {
+                        lines.push(format!(
+                            "These are {} of {} issues. See more with non votes --after {next}",
+                            lines.len(),
+                            page.total
+                        ));
+                    }
+                    lines.join("\n\n")
                 })
             }
             Command::Vote {

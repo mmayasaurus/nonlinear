@@ -203,6 +203,17 @@ pub struct IssueVotes {
     pub rounds: u32,
 }
 
+/// The votes on one issue or on several, as many as fit one answer. The longest asked comes first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct VotesPage {
+    pub issues: Vec<IssueVotes>,
+    /// How many issues there are in all.
+    pub total: u32,
+    /// There are more after these. Ask for them with this as `after`.
+    pub next: Option<i64>,
+}
+
 /// What comes of a vote that was sent. It says no number, not even the sender's own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

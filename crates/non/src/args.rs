@@ -209,7 +209,7 @@ pub(crate) enum Command {
     },
     /// Answers, checks, then work. Urgent issues come first. Within each urgency group, waiting projects come last. Ties go by current cycle, priority, current milestone, then oldest issue
     #[command(
-        about = "Answers, checks, then work. Urgent issues come first. Within each urgency group, waiting projects come last. Ties go by current cycle, priority, current milestone, then oldest issue",
+        about = "Answers, checks, work. Urgent first. Waiting projects last per group. Then current cycle, priority, current milestone, oldest",
         after_help = "Example:\n  non next --area \"voice input\""
     )]
     Next {
@@ -240,6 +240,9 @@ pub(crate) enum Command {
         /// Show all rounds instead of the last ten
         #[arg(long, requires = "id")]
         all: bool,
+        /// Continue a long list
+        #[arg(long, value_name = "NUMBER", conflicts_with = "id")]
+        after: Option<i64>,
     },
     /// Vote on an issue’s estimate when you were asked. No claim needed
     #[command(

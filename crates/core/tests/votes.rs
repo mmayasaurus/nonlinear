@@ -103,8 +103,9 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
     );
     let now = || {
         b.store
-            .votes(Actor::Owner, Some(&id), None)
+            .votes(Actor::Owner, Some(&id), None, None)
             .unwrap()
+            .issues
             .remove(0)
     };
 
@@ -197,7 +198,8 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
     assert_eq!(b.store.view_issue(&id).unwrap().estimate, None);
     assert!(!over.ended[0].settled);
     let set = set(&b, &id, Field::Estimate, Value::Null, json!(8)).unwrap();
-    assert!(now().ended[0].settled);
+    // That was made of the last round. Nobody made anything of the one before.
+    assert!(now().ended[0].settled && !now().ended[1].settled);
     b.store.undo(&owner_ctx(), set[0], None).unwrap();
     assert!(!now().ended[0].settled);
     // The same for leaving it, and each way says what it did.
@@ -258,8 +260,9 @@ fn one_run_has_one_vote_and_keeps_its_claim() {
     assert!(refused.contains("one run has one vote"), "{refused}");
     let votes = b
         .store
-        .votes(Actor::Owner, Some(&id), None)
+        .votes(Actor::Owner, Some(&id), None, None)
         .unwrap()
+        .issues
         .remove(0);
     let voted = votes.running.unwrap().asked;
     assert_eq!(voted.iter().filter(|one| one.has_voted).count(), 1);
@@ -306,8 +309,9 @@ fn a_vote_goes_by_who_can_vote_now() {
     };
     let now = |id: &str| {
         b.store
-            .votes(Actor::Owner, Some(id), None)
+            .votes(Actor::Owner, Some(id), None, None)
             .unwrap()
+            .issues
             .remove(0)
     };
     let counted = |id: &str| b.store.view_issue(id).unwrap().voted;
@@ -382,4 +386,30 @@ fn a_vote_goes_by_who_can_vote_now() {
         };
         assert_eq!(said.len(), said_by);
     }
+
+    // A long list comes in parts.
+    let names = ["agent-c".to_owned()];
+    let agent = b.agent("agent-c", "agent-c");
+    let many: Vec<String> = (0..21).map(|_| b.issue("One of many")).collect();
+    b.store
+        .ask_for_vote(&owner_ctx(), &many, &names, None)
+        .unwrap();
+    // For the owner also the four from before, which nobody has settled.
+    for (actor, all) in [(Actor::Crew(agent.id), 21), (Actor::Owner, 25)] {
+        let part = |after| b.store.votes(actor, None, None, after).unwrap();
+        let first = part(None);
+        assert_eq!((first.issues.len(), first.total), (20, all));
+        let rest = part(first.next);
+        assert_eq!((rest.total, rest.next), (all, None));
+        assert_eq!(rest.issues.len() + 20, all as usize);
+        assert_eq!(rest.issues.last().unwrap().issue, many[20]);
+    }
+
+    // `both` is over, and agent-a never heard of it. Every answer asks for news, so what is over
+    // isn't looked at again each time.
+    let asked = common::listen_to_reading(&b);
+    assert!(hears(&agents[0]).is_none());
+    let asked = asked.lock().unwrap();
+    let of_votes = asked.iter().filter(|sql| sql.contains("vote_asked"));
+    assert_eq!(of_votes.count(), 1);
 }

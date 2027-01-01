@@ -1365,7 +1365,9 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
-            Op::Votes { id, rounds } => value(store.votes(ctx.actor, id.as_deref(), rounds)),
+            Op::Votes { id, rounds, after } => {
+                value(store.votes(ctx.actor, id.as_deref(), rounds, after))
+            }
             Op::Vote { id, size, why } => value(store.vote(ctx, &id, size, &why)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
