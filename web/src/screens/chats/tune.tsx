@@ -50,6 +50,7 @@ export function paidSays(model: ModelView | undefined, more: MoreOfModel | undef
 }
 
 interface TuneProps {
+  contextSettings?: ReactNode
   page: ChatPage
   tuner: Tuner
   /** Nothing if the server doesn't list this model any more. */
@@ -59,7 +60,7 @@ interface TuneProps {
   more: MoreOfModel | undefined
   writing: Drafting
   saving: ChatSaving
-  does: Pick<ChatDoes, 'onUsual' | 'onMoney'>
+  does: Pick<ChatDoes, 'onUsual' | 'onMoney' | 'onWork'>
   isOpen: boolean
   onOpen: (isOpen: boolean) => void
   /** Another model for this chat. */
@@ -119,6 +120,7 @@ export function Tune(props: TuneProps) {
             hasDraft={writing.drafts[INSTRUCTIONS] !== undefined}
             textButton={button}
             onText={() => { setText(true) }}
+            onWork={() => { close(); props.does.onWork?.(null) }}
             onOther={() => { close(); props.onOther() }}
             onFine={() => { close(); props.onFine() }}
           />
@@ -128,9 +130,9 @@ export function Tune(props: TuneProps) {
   )
 }
 
-type SheetProps = TuneProps & { hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
+type SheetProps = TuneProps & { onWork: () => void; hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
 
-function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
+function Sheet({ page, contextSettings, tuner, model, accounts, companyKeys, more, saving, does, onWork, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
   const { chat } = page
   const { tuning, instructions, refused, change, begin } = tuner
   const { free, money } = byMoney(model, more)
@@ -175,6 +177,12 @@ function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, 
         {others > 0 && (
           <Further icon="display" onPress={onFine}>
             Everything there is to set… <small>{others} more</small>
+          </Further>
+        )}
+        {contextSettings}
+        {page.chat.work && (
+          <Further icon="folder" onPress={onWork}>
+            Without asking <small>{page.chat.work.mode}…</small>
           </Further>
         )}
         <Further icon="write" buttonRef={textButton} onPress={onText}>

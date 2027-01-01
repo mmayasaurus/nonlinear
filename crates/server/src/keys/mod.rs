@@ -55,6 +55,7 @@ pub(crate) fn offered(store: &Store) -> Result<Vec<ModelView>, CoreError> {
             });
         }
         all.push(ModelView {
+            can_work: None,
             id: 0,
             place: ChatPlace::Key { id },
             name,

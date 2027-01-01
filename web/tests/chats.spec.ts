@@ -118,12 +118,26 @@ test('each limit of a plan says what is left, the tightest first, or that nobody
   await expect(group('Ollama')).toContainText('Costs money by use')
 })
 
-test('“Work in a project” is there, off, and says that it comes later', async ({ page }) => {
+test('“Work in a project” comes later where no model can do it', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
   const work = page.getByRole('radio', { name: /Work in a project/ })
   await expect(work).toBeDisabled()
   await expect(page.getByRole('dialog')).toContainText('Comes later')
+})
+
+test('May I? sends the owner to the Mac without giving the page a yes or losing a draft', async ({ page }) => {
+  const said = await open(page, 'chats/second', { may: '1' })
+  await field(page).fill('Allow once')
+  await expect(page.getByText('May I?', { exact: true })).toBeVisible()
+  await expect(button(page, /^Allow/)).toHaveCount(0)
+  await press(page, 'Review request…')
+  expect(await did(page)).toEqual([['work pane', null]])
+  await expect(field(page)).toBeFocused()
+  await press(page, 'Ask me before anything…')
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('Allow once')
+  expect(said).toEqual([])
 })
 
 test('a model is set before its chat begins, and a no stands in the window', async ({ page }) => {
@@ -848,7 +862,7 @@ test('a model that is starting says so, and one can write already', async ({ pag
 test('the line below says where the words go, and never more than somebody knows', async ({ page }) => {
   const foot = page.locator('.chat-foot')
   for (const [name, says] of [
-    ['second', 'Just talks. It can’t open files or run anything. Counts toward your plan.'],
+    ['second', 'Nonlinear asks the program to answer without tools. Counts toward your plan.'],
     ['stuck', 'Stays on this Mac. Just talks, and costs nothing.'],
     ['checklist', 'Runs on gpu-box. What you write goes there. Just talks. It can’t open files or run anything.'],
     ['notes', 'Runs on gpu-box. What you write goes there. Nothing goes anywhere else while it’s away.'],

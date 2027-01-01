@@ -134,7 +134,9 @@ impl Store {
 /// only the human owner owns is theirs to do.
 fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT i.id, i.team_id, t.prefix || '-' || i.number, i.area, s.kind, i.project_id FROM issues i
+        "WITH candidates AS MATERIALIZED (
+         SELECT i.id, i.team_id, t.prefix || '-' || i.number AS name, i.area, s.kind, i.project_id,
+                i.priority, i.created_at, i.cycle_id, t.cycles, i.milestone_id FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
@@ -145,11 +147,17 @@ fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
            AND ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
                        WHERE o.issue_id = i.id), 1)
+         ), present AS MATERIALIZED (
+             SELECT i.project_id, {PRESENT} AS milestone
+             FROM (SELECT DISTINCT project_id FROM candidates WHERE milestone_id IS NOT NULL) i
+         )
+         SELECT i.id, i.team_id, i.name, i.area, i.kind, i.project_id FROM candidates i
+         LEFT JOIN present ON present.project_id = i.project_id
          ORDER BY i.priority <> 1, {HELD_BACK},
              NOT EXISTS(SELECT 1 FROM cycles c WHERE c.id = i.cycle_id AND c.end_event IS NULL
-                 AND c.starts_on <= ?1 AND c.ends_on >= ?1 AND t.cycles IS NOT NULL),
+                 AND c.starts_on <= ?1 AND c.ends_on >= ?1 AND i.cycles IS NOT NULL),
              CASE i.priority WHEN 0 THEN 5 ELSE i.priority END,
-             i.milestone_id IS NULL OR i.milestone_id IS NOT {PRESENT}, {BY_URGENCY}"
+             i.milestone_id IS NULL OR i.milestone_id IS NOT present.milestone, {BY_URGENCY}"
     ))?;
     let candidates = statement
         .query_map([crate::cycles::today(now)?.to_string()], |r| {

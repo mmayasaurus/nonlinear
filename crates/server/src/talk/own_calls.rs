@@ -469,22 +469,33 @@ pub(crate) fn previous(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Value
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     ctx.request_id
-        .and_then(|id| replies.get(&id).cloned())
+        .and_then(|id| {
+            replies
+                .iter()
+                .find(|(key, _)| *key == id)
+                .map(|(_, reply)| reply.clone())
+        })
         .map(Some)
         .ok_or_else(|| {
             Refusal::invalid(
-                "Nonlinear already received this request. Check the model before trying again.",
+                "Nonlinear already received this request. Check what changed before trying again.",
             )
         })
 }
 
 pub(crate) fn remember(app: &App, ctx: &Ctx, reply: Value) -> Value {
     if let Some(id) = ctx.request_id {
-        app.own
+        // The store still recognizes older request IDs. A late repeat gets
+        // a refusal above and can never show the pane a second time.
+        let mut replies = app
+            .own
             .replies
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, reply.clone());
+            .unwrap_or_else(PoisonError::into_inner);
+        if replies.len() >= 256 {
+            replies.pop_front();
+        }
+        replies.push_back((id, reply.clone()));
     }
     reply
 }
