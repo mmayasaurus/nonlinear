@@ -126,7 +126,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
             {one && rename && rename.from !== name && (
               <Button look="primary" icon="undo" off={off} isPending={isSending} onPress={() => {
                 send('back', () => onPutBack(page, one.version, name), onClose)
-              }}>Put it back</Button>
+              }}>Restore previous name</Button>
             )}
             {one && !rename && !isNow && (
               <Button
@@ -170,7 +170,7 @@ export function Versions({ page, name, usePageVersions, onPutBack, onClose, page
           )}
         </Scroller>
         <p className="docs-versions-foot">
-          {rename ? 'Putting the old name back leaves the text as it is.' : <><mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Restoring creates a new version. The current version stays in the list.</>}
+          {rename ? 'Restoring the previous name won’t change the page’s text.' : <><mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Restoring creates a new version. The current version stays in the list.</>}
         </p>
       </div>
     </section>

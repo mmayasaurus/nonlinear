@@ -20,7 +20,7 @@ const number = (n: number) => n.toLocaleString('en')
 function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'> & { session: Editing; page: boolean; on: boolean }) {
   const { numbers, compare, open, close, failed } = useCount(session, root, shown, on)
   if (!on) return null
-  if (failed) return <span>Word count stopped. Reopen the page to try again.</span>
+  if (failed) return <span>Word count is unavailable. Reopen the editor to try again.</span>
   if (!numbers) return null
   const { added, removed, total, chars, selected } = numbers
   // Round a large estimate up to the next hundred, as in the word count drawing.
@@ -29,12 +29,12 @@ function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'>
   return (
     <>
       <span className="foot-wide">
-        {numbers.lost ? <span>Couldn’t separate your edits from other changes.</span> : (
+        {numbers.lost ? <span>Can’t tell which changes are yours.</span> : (
           <Button look="quiet" onPress={open}>
             {added === undefined || removed === undefined ? 'Compare changes' : (
               <>
                 <span className="foot-added">+{number(added)}</span> −{counted(removed, 'word')}
-                <span className="unseen"> Compare changes since you started editing, {counted(added, 'word')} added, {number(removed)} removed</span>
+                <span className="unseen"> Compare changes since you started editing. {counted(added, 'word')} added, {number(removed)} removed.</span>
               </>
             )}
           </Button>
@@ -47,17 +47,17 @@ function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'>
             <div><dt>Characters</dt><dd>{number(chars)}</dd></div>
             <div><dt>Reading time</dt><dd>About {counted(Math.max(1, Math.round(total / 200)), 'minute')}</dd></div>
           </dl>
-          <p>An agent that reads the whole page: about {counted(tokens, 'token')}. Most get only the part they need.</p>
+          <p>Reading all this text takes about {counted(tokens, 'token')}. Most agents get only the part they need.</p>
         </div>
       </Popup>
       <span className="foot-wide">· {counted(chars, 'character')}</span>
       {page && numbers.long && (
-        <span className="foot-wide foot-long">Long page: agents can read one section at a time
+        <span className="foot-wide foot-long">Agents can read this long page one section at a time.
           <About what="How agents read long pages">An agent can ask for a section by its heading or read the whole page.</About>
         </span>
       )}
       {compare !== undefined && (
-        <Dialog isOpen title="Since this editing began" close="Keep editing" width={900} onClose={close}>
+        <Dialog isOpen title="Changes since you started editing" close="Keep editing" width={900} onClose={close}>
           <EditingComparison was={session.start} now={compare} />
         </Dialog>
       )}

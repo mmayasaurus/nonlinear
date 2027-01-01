@@ -89,6 +89,6 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
   },
   docs: {
     words: ['pages', 'writing'],
-    settings: [{ id: 'word-count', name: WORD_COUNT, words: ['words', 'characters', 'tokens', 'reading time'] }],
+    settings: [{ id: 'word-count', name: WORD_COUNT, words: ['words', 'characters', 'tokens', 'token count', 'reading time', 'comparison', 'words added and removed', 'changes since you started editing'] }],
   },
 }

@@ -20,7 +20,7 @@ export function Edited({ at, writer, onVersions, folder = false }: { at: number;
   const who = <Words>{owner ? 'you' : writer}</Words>
   return (
     <span className="docs-edited">
-      Edited <Button size="small" look="quiet" label={`${date}, ${exact}. ${folder ? 'Show changes in this folder' : 'Show versions'}`} onPress={onVersions}>
+      Edited <Button size="small" look="quiet" label={`${date}, ${exact}. ${folder ? 'Show Changes by Nonlinear' : 'Show versions'}`} onPress={onVersions}>
         <time dateTime={new Date(at).toISOString()} title={exact}>{date}</time>
       </Button>
       {writer === 'outside' ? ' outside Nonlinear' : <> by {href ? <TextLink href={href}>{who}</TextLink> : who}</>}

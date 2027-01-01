@@ -327,7 +327,7 @@ test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ non
   await expect(bar.getByRole('button', { name: '9 words' })).toBeVisible()
   await expect(bar.getByRole('button', { name: /agent-a edited “Later”/ })).toBeVisible()
   await bar.getByRole('button', { name: /Compare changes.*2 words added, 0 removed/ }).click()
-  const compare = page.getByRole('dialog', { name: 'Since this editing began' })
+  const compare = page.getByRole('dialog', { name: 'Changes since you started editing' })
   await expect(compare).toContainText('My words.')
   await expect(compare).not.toContainText('Their words.')
   await page.keyboard.press('Escape')
@@ -359,7 +359,7 @@ test('a rename opens from the time below the title and puts back only the name',
   await expect(page.locator('.docs-versions-says')).toContainText('Renamed from “Notes”')
   const write = await agentIn(nonlinear, id)
   await write(() => 'First words. More words.\n')
-  await page.getByRole('button', { name: 'Put it back' }).click()
+  await page.getByRole('button', { name: 'Restore previous name' }).click()
   await expect(field(page)).toContainText('More words.')
 })
 
