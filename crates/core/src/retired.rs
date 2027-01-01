@@ -25,6 +25,7 @@ pub(crate) fn retire(tx: &Tx, crew: i64) -> Result<(), CoreError> {
     let had = holding(tx.conn, TrashKind::Crew, crew)?;
     let had: Vec<&str> = had.iter().map(|one| one.id.as_str()).collect();
     end_all(tx, crew)?;
+    crate::chat_context::revoke(tx, "agent", crew)?;
     owns_no_open_issue(tx, crew)?;
     tx.conn.execute(
         "UPDATE crew_keys SET revoked_at = ?1 WHERE crew_id = ?2 AND revoked_at IS NULL",

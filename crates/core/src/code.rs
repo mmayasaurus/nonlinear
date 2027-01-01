@@ -157,18 +157,50 @@ pub fn volume(_: &Path) -> Option<String> {
 }
 
 impl Fenced {
+    fn profile(profile: &Path) -> io::Result<Self> {
+        let info = profile.symlink_metadata()?;
+        Self::docs(profile, crate::home::number(&info), None)
+    }
+
+    /// Rules reported at startup must already exist under the account, without links.
+    pub fn profile_file(profile: &Path, relative: &str) -> bool {
+        Self::profile(profile)
+            .and_then(|root| root.file(relative))
+            .is_ok()
+    }
+
     /// A program's memory is outside git. Walk the profile and the target
     /// with the same checks as a document, without reading any contents.
     pub fn memory_target(profile: &Path, relative: &str) -> bool {
-        let Ok(info) = profile.symlink_metadata() else {
+        let Ok(root) = Self::profile(profile) else {
             return false;
         };
-        let Ok(root) = Self::docs(profile, crate::home::number(&info), None) else {
+        if !inside(relative) {
             return false;
-        };
+        }
+        // Check the spelling of each existing parent even when the file is new.
+        for (at, _) in relative.match_indices('/') {
+            let parent = &relative[..at];
+            match root.directory(parent) {
+                Ok(_) => (),
+                Err(e) => {
+                    return e.kind() == io::ErrorKind::NotFound
+                        && profile
+                            .join(parent)
+                            .symlink_metadata()
+                            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+                }
+            }
+        }
         match root.file(relative) {
             Ok(_) => true,
-            Err(e) => e.kind() == io::ErrorKind::NotFound,
+            Err(e) => {
+                e.kind() == io::ErrorKind::NotFound
+                    && profile
+                        .join(relative)
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+            }
         }
     }
 

@@ -251,6 +251,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::HistoryTexts { .. }
             | WindowOp::HasEvent(_)
             | WindowOp::ChangesSince { .. }
+            | WindowOp::SetChatContext { .. }
             | WindowOp::SetPref { .. }
             | WindowOp::SetDraft { .. }
             | WindowOp::Drafts
@@ -3398,6 +3399,13 @@ async fn what_the_window_shows() {
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
     assert_eq!(changes.issues, [""; 0]);
+    let change = WindowOp::SetChatContext {
+        key: "chat-context.work.ask.all".into(),
+        from: Value::Null,
+        to: json!("always"),
+    };
+    let events: Vec<i64> = ask(&everyday, &real, Op::Window(change)).await;
+    assert_eq!(events.len(), 1);
     let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),
         copied_to: None,

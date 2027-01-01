@@ -1064,7 +1064,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `AgentsChangeProjectAll` | All project choices | not built | choices_more.py |  |
 | `AgentsChangeAgent` | One agent’s inherited choices | not built | choices_more.py |  |
 | `AgentsChangeAgentAll` | All choices for one agent | not built | choices_more.py |  |
-| `MemoryAgents` | Memory and what agents know | not built | choices_more.py |  |
+| `MemoryAgents` | Memory and what agents know | begun | context.tsx | Memory and rule files. What agents know remains. |
 | `ProjectImportedChats` | Which imported chats agents can search | not built | choices_more.py |  |
 | `HooksClaude` | Preview the Claude Code hooks | not built | choices_more.py |  |
 | `InviteAsk` | Ask about comparing the six digits | not built | choices_more.py |  |

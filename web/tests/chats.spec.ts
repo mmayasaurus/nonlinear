@@ -135,6 +135,8 @@ test('May I? sends the owner to the Mac without giving the page a yes or losing 
   await press(page, 'Review request…')
   expect(await did(page)).toEqual([['work pane', null]])
   await expect(field(page)).toBeFocused()
+  const mode = button(page, 'Ask me before anything…')
+  expect(await mode.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(28)
   await press(page, 'Ask me before anything…')
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Allow once')
