@@ -7,8 +7,8 @@ use std::path::Path;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use nonlinear_wire::{
-    Area, CanvasCheck, CanvasChecked, CanvasShot, CanvasShown, Finds, MadePicture, NoteState,
-    NoteView, NotesOf, On, Op, PinnedTo, ShotOf, Show, Side, counted, hex, quoted,
+    Area, CanvasCheck, CanvasChecked, CanvasShot, CanvasShown, MadePicture, NoteState, NoteView,
+    NotesOf, On, Op, PinnedTo, ScreenFault, ShotOf, Show, Side, counted, hex, quoted,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -85,7 +85,7 @@ pub(crate) fn selected(
     lines.join("\n")
 }
 
-fn finding(what: &Finds) -> String {
+fn finding(what: &ScreenFault) -> String {
     let wide = |side: &Side| match side {
         Side::Width => "wide",
         Side::Height => "high",
@@ -93,10 +93,10 @@ fn finding(what: &Finds) -> String {
     // Rounded down, or 4.46 would read as the 4.5 that it isn't.
     let ratio = |is: f64| (is * 10.).floor() / 10.;
     match what {
-        Finds::Contrast { is, needs } => {
+        ScreenFault::Contrast { is, needs } => {
             format!("Contrast is {}:1. The minimum is {needs}:1.", ratio(*is))
         }
-        Finds::CutOff { side, shows, needs } => format!(
+        ScreenFault::CutOff { side, shows, needs } => format!(
             "Cut off. Only {shows:.0} of {} {} visible {}.",
             counted(needs.round_ties_even() as usize, "pixel"),
             if shows.round_ties_even() == 1. {
@@ -109,12 +109,12 @@ fn finding(what: &Finds) -> String {
                 Side::Height => "vertically",
             }
         ),
-        Finds::Overflow { side, shows, needs } => format!(
+        ScreenFault::Overflow { side, shows, needs } => format!(
             "The content is {needs:.0} pixels {}, and the screen shows {shows:.0}. Adjust the layout or \
              increase the screen size with --size.",
             wide(side)
         ),
-        Finds::Small { w, h, needs } => {
+        ScreenFault::Small { w, h, needs } => {
             format!("Too small to press. It's {w:.0} × {h:.0} pixels and needs {needs} × {needs}.")
         }
     }
@@ -150,7 +150,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
         text.push_str(&format!("\n{n}. {}", finding(&one.what)));
         match &one.part {
             Some(part) => parts.push((n, part)),
-            None if matches!(one.what, Finds::Overflow { .. }) => (),
+            None if matches!(one.what, ScreenFault::Overflow { .. }) => (),
             None => text.push_str(" No part path is available for this finding."),
         }
     }

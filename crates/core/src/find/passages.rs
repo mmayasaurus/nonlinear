@@ -10,22 +10,76 @@ use crate::pages::{PieceKind, is_blank, pieces_for_passages};
 pub struct Passage {
     pub at: Ref,
     pub heading: Arc<[Arc<str>]>,
+    pub(crate) heading_offsets: Vec<usize>,
     pub text: String,
     pub print: [u8; 32],
 }
 
 /// The trial put the name and headings before the words of every passage.
 pub fn for_numbers(name: &str, passage: &Passage) -> String {
-    let title = std::iter::once(name)
+    format!("{}{}", prefix(name, passage), passage.text)
+}
+
+/// The trial's smaller model inputs, each with the same title. Search
+/// continues to point to the original, uncut passage.
+pub(super) fn model_inputs(name: &str, passage: &Passage) -> Vec<String> {
+    let head = prefix(name, passage);
+    // Even a byte per token fits the model, including in unbroken code.
+    let add = |mut piece: &str, parts: &mut Vec<String>| {
+        let room = 2000 - head.len();
+        while piece.len() > room {
+            let end = piece.floor_char_boundary(room);
+            parts.push(format!("{head}{}", &piece[..end]));
+            piece = &piece[end..];
+        }
+        if !piece.is_empty() || parts.is_empty() {
+            parts.push(format!("{head}{piece}"));
+        }
+    };
+    let mut parts = Vec::new();
+    let text = &passage.text;
+    let limit = if text
+        .chars()
+        .any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}'))
+    {
+        200
+    } else {
+        240
+    };
+    let mut start = 0;
+    split_words(text, limit, |end| {
+        if end > start {
+            add(&text[start..end], &mut parts);
+        }
+        start = end;
+    });
+    add(&text[start..], &mut parts);
+    parts
+}
+
+fn prefix(name: &str, passage: &Passage) -> String {
+    let mut title = String::new();
+    for part in std::iter::once(name)
         .chain(passage.heading.iter().map(AsRef::as_ref))
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let title = if title.is_empty() { "none" } else { &title };
-    format!("title: {title} | text: {}", passage.text)
+        .filter(|s| !s.is_empty())
+    {
+        if !title.is_empty() {
+            title.push(' ');
+        }
+        let take = part.floor_char_boundary(480 - title.len());
+        title.push_str(&part[..take]);
+        if take < part.len() || title.len() == 480 {
+            break;
+        }
+    }
+    if title.is_empty() {
+        title.push_str("none");
+    }
+    format!("title: {title} | text: ")
 }
 
 struct Heading {
+    from: usize,
     level: u8,
     quote: usize,
     through: usize,
@@ -119,6 +173,21 @@ pub fn passages(
     text: &str,
     words: usize,
 ) -> Vec<Passage> {
+    if kind != Kind::Issue && text.trim().is_empty() {
+        return Vec::new();
+    }
+    including_names(kind, id, version, name, text, words)
+}
+
+/// Search also needs a place for the name of a blank page or a file.
+pub(super) fn including_names(
+    kind: Kind,
+    id: i64,
+    version: i64,
+    name: &str,
+    text: &str,
+    words: usize,
+) -> Vec<Passage> {
     if u32::try_from(text.len()).is_err() {
         return Vec::new();
     }
@@ -135,7 +204,7 @@ pub fn passages(
     let name_print = Sha256::digest(name);
     let mut titles: Arc<[Arc<str>]> = Arc::default();
     let mut finish = |to: usize, heads: &[Heading], titles: &Arc<[Arc<str>]>| {
-        if to == from && !(kind == Kind::Issue && text.is_empty() && !name.is_empty()) {
+        if to == from && !(text.is_empty() && !name.is_empty()) {
             return;
         }
         // Each part has a fixed-size print. A long heading is read only once,
@@ -155,6 +224,7 @@ pub fn passages(
                 to: to as u32,
             },
             heading: titles.clone(),
+            heading_offsets: heads.iter().map(|h| h.from).collect(),
             text: body.to_owned(),
             print: hash.finalize().into(),
         });
@@ -198,6 +268,7 @@ pub fn passages(
                 let title = heading(part, quote);
                 let print = Sha256::digest(title.as_bytes()).into();
                 heads.push(Heading {
+                    from: piece.from,
                     level,
                     quote,
                     through,

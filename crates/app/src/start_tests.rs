@@ -89,6 +89,11 @@ fn whatever_is_left_of_an_old_one_keeps_a_new_one_from_beginning() {
         "backups/a/nonlinear.db",
         "files/ab/some",
         "before-start/1/nonlinear.db",
+        "finding.db",
+        "finding.db-journal",
+        "models/partial",
+        "models/model.gguf",
+        "models/engine.tar.gz",
     ] {
         for lacking in [Missing, Empty] {
             let (_dir, folder) = place();

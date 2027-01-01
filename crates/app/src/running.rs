@@ -161,6 +161,7 @@ pub fn begin(
     }
     let is_new = matches!(find(&home.dir), Found::NoDatabase(_));
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
+    store.use_pdf_reader(nonlinear_server::read_pdf);
     *held.store.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&store);
     let window = Window::new(desk(store.dir()), given.data.kind())?;
     let places = given.data.places();

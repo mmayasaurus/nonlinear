@@ -3,6 +3,8 @@ import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
+import type { FindPlace } from '../../wire/FindPlace.ts'
+import { passageOf, useMarkResult } from '../find/passage.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { isArchive, opensOnMac, pieces, playsFor, textParts, typed } from './kinds.ts'
@@ -83,8 +85,10 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
 }
 
 /** A text as it is, with the number of each line. Nothing in it is ever run or followed. */
-export function TextView({ text, name, render }: { text: string; name: string; render?: (text: string) => ReactNode }) {
+export function TextView({ text, name, render, found }: { text: string; name: string; render?: (text: string) => ReactNode; found?: FindPlace | undefined }) {
   const { parts, isCut } = useMemo(() => textParts(text), [text])
+  const line = useMemo(() => found && passageOf(text, found)?.line, [text, found])
+  useMarkResult(line === undefined ? undefined : `.text-view [data-line="${String(line)}"]`)
   return (
     <div className="text-view" data-place="file-text" role="group" aria-label={name} tabIndex={0}>
       {isCut && <p className="text-cut">Lines longer than 1,000 characters are truncated here. Open the original file to see them in full.</p>}
@@ -98,7 +102,9 @@ export function TextView({ text, name, render }: { text: string; name: string; r
             data-numbers={lines.map((_, i) => from + i).join('\n')}
             style={{ containIntrinsicBlockSize: `${String(lines.length * 21)}px` }}
           >
-            <span>{pieces(lines).map((piece, i) => <span key={i}>{render ? render(piece) : piece}{'\n'}</span>)}</span>
+            <span>{line !== undefined && line >= from - 1 && line < from - 1 + lines.length
+              ? lines.map((one, i) => <span key={i} data-line={from + i - 1}>{one}{'\n'}</span>)
+              : pieces(lines).map((piece, i) => <span key={i}>{render ? render(piece) : piece}{'\n'}</span>)}</span>
           </span>
         ))}
       </code>

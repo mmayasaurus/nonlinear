@@ -585,6 +585,9 @@ impl Store {
         check: BeforePause<'_>,
     ) -> Result<bool, CoreError> {
         self.overwrite_what_goes(true)?;
+        // A hard stop can come at any point. Finish the derived file under
+        // the same durable note as the main file and its log.
+        self.forget_emptied_passages()?;
         // Before the long part: as long as somebody reads the log, nothing can leave it.
         if !self.log_is_empty()? {
             return Ok(false);

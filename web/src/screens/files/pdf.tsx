@@ -17,6 +17,7 @@ GlobalWorkerOptions.workerSrc = worker
 const assets = import.meta.env.DEV ? '/node_modules/pdfjs-dist/' : '/assets/pdf/'
 
 interface PdfProps {
+  firstPage?: number | undefined
   name: string
   blob: Blob
   onFailure: (why: 'empty' | 'locked' | 'damaged' | 'odd') => void
@@ -27,7 +28,7 @@ interface Paper {
   ratio: number
 }
 
-export default function Pdf({ name, blob, onFailure }: PdfProps) {
+export default function Pdf({ name, blob, firstPage, onFailure }: PdfProps) {
   const [paper, setPaper] = useState<Paper & { source: Blob }>()
   const failed = useEffectEvent(onFailure)
   useEffect(() => {
@@ -87,11 +88,11 @@ export default function Pdf({ name, blob, onFailure }: PdfProps) {
     }
   }, [blob])
   return paper?.source === blob
-    ? <Pages key={paper.pdf.loadingTask.docId} pdf={paper.pdf} ratio={paper.ratio} name={name} onFailure={onFailure} />
+    ? <Pages key={`${paper.pdf.loadingTask.docId}.${String(firstPage)}`} firstPage={firstPage} pdf={paper.pdf} ratio={paper.ratio} name={name} onFailure={onFailure} />
     : <p role="status">Opening the PDF…</p>
 }
 
-function Pages({ pdf, ratio, name, onFailure }: Paper & Omit<PdfProps, 'blob'>) {
+function Pages({ pdf, ratio, name, firstPage = 1, onFailure }: Paper & Omit<PdfProps, 'blob'>) {
   const box = useGoesAway<HTMLDivElement>()
   const [room, setRoom] = useState({ width: 0, height: 0 })
   const [zoom, setZoom] = useState(100)
@@ -114,12 +115,12 @@ function Pages({ pdf, ratio, name, onFailure }: Paper & Omit<PdfProps, 'blob'>) 
   const { first, current, near } = pagesNear(places, top, room.height)
   // Keep the same line at the top when the window changes width, or a page above
   // turns out to have another shape.
-  const anchor = useRef({ index: 0, fraction: 0 })
+  const anchor = useRef({ index: Math.max(0, Math.min(firstPage, pdf.numPages) - 1), fraction: 0 })
   const last = useRef(0)
   useLayoutEffect(() => {
     const at = box.current
     const { index, fraction } = anchor.current
-    if (!at) return
+    if (!at || !room.height) return
     const page = places.page(index)
     const y = Math.min(page.top - GAP + fraction * page.step, Math.max(0, places.height - room.height))
     const start = places.offsetFor(y)

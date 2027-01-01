@@ -265,7 +265,7 @@ fn in_the_way(all: &BTreeMap<i64, Arc<Run>>, model: i64, at_once: usize) -> Vec<
 }
 
 /// A number that no other program has at this moment.
-fn a_free_number() -> Result<u16, String> {
+pub(crate) fn a_free_number() -> Result<u16, String> {
     let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).and_then(|one| one.local_addr());
     free.map(|at| at.port())
         .map_err(|_| "This Mac has no free number for another program. Try again.".into())
@@ -729,14 +729,14 @@ fn waiting(program: &Path) -> Command {
 }
 
 /// The socket folder, process number and beginning, one per line.
-struct Note {
+pub(crate) struct Note {
     path: PathBuf,
     file: File,
 }
 
 impl Note {
     /// Gives back the same open file once more, as the program's standard input.
-    fn begin(dir: &Path, model: i64, folder: &Path) -> io::Result<(Note, File)> {
+    pub(crate) fn begin(dir: &Path, model: i64, folder: &Path) -> io::Result<(Note, File)> {
         if let Err(error) = DirBuilder::new().mode(0o700).create(dir)
             && (error.kind() != ErrorKind::AlreadyExists || !dir.symlink_metadata()?.is_dir())
         {
@@ -757,10 +757,14 @@ impl Note {
         Ok((Note { path, file }, input))
     }
 
-    fn has(&self, program: &mut Asked) -> io::Result<()> {
+    pub(crate) fn record(&self, program: &Asked) -> io::Result<()> {
         let process = Process::find(program.program.id()).ok_or(ErrorKind::NotFound)?;
         writeln!(&self.file, "{}\n{}", process.pid, process.began)?;
-        self.file.sync_data()?;
+        self.file.sync_data()
+    }
+
+    fn has(&self, program: &mut Asked) -> io::Result<()> {
+        self.record(program)?;
         let mut pipe = program.program.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
         pipe.write_all(b"go\n")
     }
@@ -809,6 +813,9 @@ fn asked_again<T>(ask: impl FnMut() -> Option<T>) -> Option<T> {
     iter::repeat_with(ask).take(ASKS).flatten().next()
 }
 
+pub(crate) const FINDING_FOLDER: &str = "nonlinear-finding-";
+pub(crate) const FINDING_RANDOM: usize = 32;
+
 fn end_leftover(
     path: &Path,
     mut find: impl FnMut(&[u32]) -> Option<Vec<Process>>,
@@ -853,6 +860,26 @@ fn end_leftover(
         } else if !is_free_soon(&file)? {
             return Err(ErrorKind::InvalidData.into());
         }
+    }
+    // Only the search worker records a private scratch directory here.
+    // Never follow a note to a user folder or a symlink.
+    if path.file_name().is_some_and(|name| name == "-1")
+        && let Some(dir) = &folder
+        && dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix(FINDING_FOLDER))
+            .is_some_and(|random| {
+                random.len() == FINDING_RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+        && dir.parent().is_some_and(|p| {
+            std::env::temp_dir()
+                .canonicalize()
+                .is_ok_and(|temp| temp == p)
+        })
+        && dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+    {
+        fs::remove_dir_all(dir)?;
     }
     if let Some(folder) = folder.filter(|folder| is_a_socket_folder(folder)) {
         for name in [SOCKET_NAME.to_owned(), format!("{SOCKET_NAME}.lock")] {
