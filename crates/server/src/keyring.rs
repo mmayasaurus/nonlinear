@@ -394,9 +394,16 @@ fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
 /// its own, and only the server that holds the lock writes here.
 fn take_away_unfinished(dir: &Path) {
     let ours = |name: &str| {
-        let random = [OWNER, READ, CREW, SERVER_FILE, crate::lately::FILE]
-            .iter()
-            .find_map(|file| name.strip_prefix(&unfinished(file)));
+        let random = [
+            OWNER,
+            READ,
+            CREW,
+            SERVER_FILE,
+            crate::lately::FILE,
+            nonlinear_wire::TABS_FILE,
+        ]
+        .iter()
+        .find_map(|file| name.strip_prefix(&unfinished(file)));
         random.is_some_and(|random| {
             random.len() == RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
         })
@@ -411,7 +418,7 @@ fn take_away_unfinished(dir: &Path) {
 }
 
 /// What the name of a file begins with until it is whole.
-fn unfinished(name: &str) -> String {
+pub(crate) fn unfinished(name: &str) -> String {
     format!(".{name}-")
 }
 

@@ -20,7 +20,7 @@ export interface FavoriteAction {
 
 export interface AroundAScreen {
   favorite?: ReactNode
-  /** The same action as the star, for a page that isn't open. */
+  /** The same action as the pin, for a page that isn't open. */
   favoriteFor?: (href: string) => FavoriteAction
   favoriteFolders?: {
     folders: readonly { id: number; name: string }[]

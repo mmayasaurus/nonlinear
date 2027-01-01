@@ -50,7 +50,12 @@ impl World {
     }
 
     fn tokens(&self, days: Option<u32>) -> Tokens {
-        serde_json::from_value(self.asks(WindowOp::Tokens { days })).unwrap()
+        serde_json::from_value(self.asks(WindowOp::Tokens {
+            days,
+            range: None,
+            issues: None,
+        }))
+        .unwrap()
     }
 
     fn counts(&self, on: bool) {
@@ -502,7 +507,11 @@ fn too_many_days_are_refused_in_plain_words() {
     let w = world(NEVER);
     for days in [3_661, 4_000_000, u32::MAX] {
         for op in [
-            WindowOp::Tokens { days: Some(days) },
+            WindowOp::Tokens {
+                days: Some(days),
+                range: None,
+                issues: None,
+            },
             WindowOp::WorkStats { days: Some(days) },
         ] {
             let why = w.s.window(&json!({ "window": op })).refused(400);

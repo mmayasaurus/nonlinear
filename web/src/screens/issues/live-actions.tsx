@@ -17,6 +17,7 @@ export function useIssueCopies() {
       const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
       copyLater(which(ids), text)
     },
+    onCopyBrief: (id: string) => { copyLater(`${id} brief`, store.call({ brief: { id, part: null } })) },
     onCopyBranch: (id: string) => {
       copyLater('Branch name', store.call({ view: { id } }).then(({ branch_name: name }) => name))
     },

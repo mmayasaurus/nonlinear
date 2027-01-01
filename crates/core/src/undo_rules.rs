@@ -663,6 +663,13 @@ impl Verdict {
                 _ if along => Way::None,
                 // A plain add, including one from an older program, stays as it was.
                 (Some("add_team_like"), "team.add") => Way::Trash,
+                // The first picture goes to Trash with the canvas. Redo brings both back.
+                (Some("canvas_picture"), "canvas.new") => Way::Trash,
+                (Some("canvas_picture"), "canvas.change")
+                    if matches!(ways.first(), Some((_, Way::Trash))) =>
+                {
+                    Way::None
+                }
                 _ => way(&kind),
             };
             refused = refused.or(if row.get(4)? {

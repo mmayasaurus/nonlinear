@@ -230,8 +230,7 @@ function ProjectActions({ project, anchor, returnTo, onClose }: ActionProps) {
   return <ProjectMenu {...{ project, off }} settingsHref={`${at}-settings`} rulesHref={`${at}-rules`}
     onCopy={() => { called('onCopy', project.id) }}
     onTrash={() => { called('onTrash', project.id) }}
-    row={{ anchor, returnTo, onClose, href: at, onNew: () => { called('onNew', project.id) },
-      favorite: { isOn: false, toggle: () => { called('onFavorite', project.id) }, off } }} />
+    row={{ anchor, returnTo, onClose, href: at, onNew: () => { called('onNew', project.id) } }} />
 }
 
 function AllProjects({ count = 5 }: { count?: number }) {

@@ -81,16 +81,6 @@
       box-shadow: inset 0 0 0 2px var(--acc);
     }
   }
-  /* Keep removal in the keyboard order and always in sight on touch screens. */
-  @media (hover: hover) and (pointer: fine) {
-    .favorite:not(:hover, :focus-within) .icon-button {
-      position: absolute;
-      right: 10px;
-      opacity: 0;
-      pointer-events: none;
-    }
-  }
-
   .favorite-mark {
     display: flex;
   }

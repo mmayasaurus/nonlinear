@@ -8,7 +8,10 @@ import type { AgentNow, CircleView, Line, Ms, Name, NamedView, RoomId, SaidId, S
 
 // What the rooms say, in words. Everything in here is a function of what it is given.
 
-export { roomKey } from '../../store/ops.ts'
+import { addressOf } from '../shell/screen.ts'
+import { roomKey } from '../../store/ops.ts'
+export { roomKey }
+export const roomHref = (room: RoomId, post?: SaidId) => `${addressOf('/rooms')}?room=${encodeURIComponent(roomKey(room))}${post ? `&post=${saidKey(post)}` : ''}`
 
 /** As agents write it: `c812` for a comment, `m41` for any other message. */
 export function saidKey(id: SaidId): string {

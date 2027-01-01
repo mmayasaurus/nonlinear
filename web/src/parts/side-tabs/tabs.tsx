@@ -243,7 +243,7 @@ export function SideTabsBar({
                   aria-hidden="true"
                   className="stabs-close"
                   data-takes-press
-                  title={`Close ${short}`}
+                  title={`Close tab: ${short}`}
                   onPointerDown={(event) => { event.stopPropagation() }}
                   onClick={(event) => {
                     event.stopPropagation()

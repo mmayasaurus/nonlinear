@@ -184,6 +184,11 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     return { title: 'A new team', words: all(['name', 'prefix']) || 'Something that you chose', at: { screen: '/teams/new' } }
   }
   if (first && about === 'crew') {
+    if (name.startsWith('monthly ')) return {
+      title: `Monthly plan price for ${first.from || name.slice(8)}`,
+      words: first.text.trim(),
+      at: { screen: '/usage/:page?', choices: { plan: name.slice(8) } },
+    }
     if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
     if (isAccountDraft(name)) return { title: `Another name for the account ${first.from}`, words: first.text.trim(), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
     const agent = agentOfDraft(name)

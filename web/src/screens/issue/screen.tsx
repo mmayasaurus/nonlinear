@@ -43,7 +43,7 @@ import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
-import { useChoice, useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
@@ -600,11 +600,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           copyLater('Branch name', Promise.resolve(issue.branch_name))
         }}
         onTrash={() => {
+          const entry = entryNow()
           undoing.sent(send('trash', null, { owner: { trash: [{ kind: 'issue', id, held_by: had }] } }, (events) => {
             const now = store.calledNow(id)
             if (events) undoing.changed(`Moved ${now} to Trash.`, events, [now])
             // Its page would only say that there is no such issue. Whoever has gone on stays there.
-            if (window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
+            if (entryNow() === entry && window.location.pathname === addressOf('/issue/:issue', { issue: now })) go.to(addressOf('/team/:team/issues', { team: issue.team }), { instead: true })
           }).answer)
         }}
       />

@@ -76,7 +76,7 @@ function Select({ row, isChosen }: InsideProps) {
 function More({ id, onMore }: { id: string; onMore: (button: Element) => void }) {
   return (
     <span className="issue-more">
-      <IconButton icon="more" label={`Actions for ${id}`} size={26} aria-haspopup="menu" onPress={({ target }) => { onMore(target) }} />
+      <IconButton excludeFromTabOrder icon="more" label={`Actions for ${id}`} size={26} aria-haspopup="menu" onPress={({ target }) => { onMore(target) }} />
     </span>
   )
 }

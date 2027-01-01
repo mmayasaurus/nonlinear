@@ -88,7 +88,11 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0030_orchestrator.sql")),
     TableFile::new(include_str!("migrations/0031_code.sql")),
     TableFile::new(include_str!("migrations/0032_drafts_and_reports.sql")),
-    TableFile::new(include_str!("migrations/0033_estimates_and_votes.sql")),
+    TableFile::with_step(
+        include_str!("migrations/0033_api_prices.sql"),
+        crate::tokens::new_rates,
+    ),
+    TableFile::new(include_str!("migrations/0034_estimates_and_votes.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.

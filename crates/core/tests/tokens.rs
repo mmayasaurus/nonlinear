@@ -133,6 +133,7 @@ fn counts(read: i64, written: i64, read_again: i64, sessions: i64) -> Counts {
         written,
         read_again,
         sessions,
+        would_have_cost: None,
     }
 }
 
@@ -615,7 +616,13 @@ fn an_answer_goes_to_the_agent_and_the_issue_of_its_run_at_that_moment() {
             (&*second, 11, 1, vec!["agent-a"])
         ]
     );
-    let no_issue = |tokens, sessions| Some(NoIssueTokens { tokens, sessions });
+    let no_issue = |tokens, sessions| {
+        Some(NoIssueTokens {
+            tokens,
+            sessions,
+            would_have_cost: None,
+        })
+    };
     assert_eq!(all.no_issue, no_issue(33, 2));
     adds_up(&all);
 }
@@ -648,6 +655,7 @@ fn adds_up(all: &Tokens) {
         let sessions = one.counts.sessions;
         assert_eq!(
             Counts {
+                would_have_cost: one.counts.would_have_cost,
                 sessions,
                 ..accounts
             },
@@ -684,6 +692,7 @@ fn an_answer_in_the_very_moment_that_a_claim_ends_isnt_for_that_issue() {
     let all = tokens(&b);
     assert_eq!(all.issues[0].tokens, 22);
     let left = NoIssueTokens {
+        would_have_cost: None,
         tokens: 22,
         sessions: 1,
     };
@@ -816,6 +825,40 @@ fn agents_stand_in_the_crews_order_and_issues_by_how_much() {
     assert_eq!((others.issues, others.tokens, others.sessions), (2, 300, 1));
     adds_up(&all);
 
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO projects(id,team_id,name) SELECT 1,team_id,'First' FROM issues LIMIT 1;
+        UPDATE issues SET project_id=1 WHERE number<=2;
+        UPDATE token_days SET model='gpt-6.2-sol' WHERE issue_id IN (1,2,3);
+        UPDATE token_days SET issue_id=2 WHERE issue_id=9",
+    );
+    let heard = common::listen_to_reading(&b);
+    let by_price = b
+        .store
+        .tokens_with_issues(&zone(), now, b.clock.now(), Some((true, 7)))
+        .unwrap();
+
+    // Adding an issue or another row for one model doesn't add a query.
+    let sql = heard.lock().unwrap();
+    for table in ["FROM issues", "FROM public_prices"] {
+        assert_eq!(sql.iter().filter(|s| s.contains(table)).count(), 1);
+    }
+    drop(sql);
+    let project = by_price
+        .projects
+        .iter()
+        .find(|p| p.name.as_deref() == Some("First"))
+        .unwrap();
+    assert_eq!(project.counts.read, 1200);
+    assert!(project.counts.would_have_cost.unwrap().partial);
+    assert_eq!(by_price.projects.len(), 2);
+    assert_eq!(by_price.issues[0].tokens, 300);
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE token_days SET issue_id=9 WHERE input=900",
+    );
     // One in the trash has no name here, and what it took doesn't go away.
     trash(&b, TrashKind::Issue, &all.issues[0].id);
     let after = tokens_from(&b, now);
@@ -1120,6 +1163,7 @@ fn every_kind_of_token_stands_where_it_belongs() {
 #[test]
 fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
     let b = counting();
+    go_to(&b, "2026-12-31T09:00");
     let now = b.clock.now();
     let one = |id, model: &str, rate: &str, used| Answer {
         model: Some(model.into()),
@@ -1135,9 +1179,10 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
     };
     let cost = |answers: &[Answer]| {
         let b = counting();
+        go_to(&b, "2026-12-31T09:00");
         save(&b, "f", answers);
         let cost = tokens(&b).would_have_cost;
-        cost.map(|cost| (cost.micros, cost.without))
+        cost.and_then(|cost| Some((cost.micros?, cost.without)))
     };
     let opus = "claude-opus-5-5";
     let dollars = |cents: i64| Some((cents * 10_000, vec![]));
@@ -1173,22 +1218,19 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         (opus, ""),
         (opus, "standard kept-unsaid"),
         (opus, "standard tier-other"),
-        ("gpt-5.5", ""),
+        ("model-b", ""),
     ] {
         let odd = one(2, model, rate, used(7, 7));
         assert_eq!(cost(&[known.clone(), odd.clone()]), some(model), "{rate}");
         assert_eq!(cost(&[odd]), None);
     }
 
-    // Opus 4.6 could be fast until 2026-06-29. Whoever said nothing after that wasn't.
-    let old = "claude-opus-4-6";
-    assert_eq!(cost(&[one(1, old, "", used(million, 0))]), None);
-    let later = counting();
-    go_to(&later, "2026-06-30T09:00");
-    let mut line = one(1, old, "", used(million, 0));
-    line.at = later.clock.now();
-    save(&later, "f", &[line]);
-    assert_eq!(tokens(&later).would_have_cost.unwrap().micros, 5_000_000);
+    // Use the earliest price, but a retired fast mode can still leave the speed unknown.
+    let mut early = one(1, "claude-opus-4-6", "", used(million, 0));
+    early.at = wall("2026-12-29T09:00");
+    assert_eq!(cost(&[early.clone()]), dollars(500));
+    early.at = wall("2026-06-29T09:00");
+    assert_eq!(cost(&[early]), None);
     // What is less than the smallest number is still something.
     let cents = |answers: &[Answer]| cost(answers).map(|(micros, _)| micros);
     assert_eq!(
@@ -1253,6 +1295,7 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
             }
             lines[nameless].model = None;
             let b = counting();
+            go_to(&b, "2026-12-31T09:00");
             save(&b, "f", &lines);
             let rows = "SELECT group_concat(model || ' ' || rate, ', ') FROM token_days WHERE input + cache_write > 0";
             let rows = b
@@ -1285,9 +1328,18 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
         .store
         .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
     assert_eq!(rows.unwrap(), ":0:0 fast:10:500");
-    assert_eq!(tokens(&b).models[0].counts, counts(10, 500, 0, 1));
+    assert_eq!(
+        tokens(&b).models[0].counts,
+        Counts {
+            would_have_cost: Some(nonlinear_core::TokenPrice {
+                micros: 20_080,
+                partial: false
+            }),
+            ..counts(10, 500, 0, 1)
+        }
+    );
     // 10 at 8 dollars a million, and 500 at 40.
-    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, 20_080);
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, Some(20_080));
 }
 
 #[test]
@@ -1402,4 +1454,279 @@ fn only_what_can_be_a_name_is_one() {
     ] {
         assert!(!is_a_models_name(no), "{no}");
     }
+}
+
+#[test]
+fn each_group_uses_the_days_prices_including_reads_from_cache() {
+    let b = counting();
+    go_to(&b, "2027-01-01T09:00");
+    let agent = agent_in(&b, "agent-a", "run");
+    claim(&b, &agent, &b.issue("one"));
+    b.pass(MINUTE);
+    assert!(b.store.begin_price_check().unwrap().is_some());
+    assert_eq!(b.store.begin_price_check().unwrap(), None);
+    let now = b.clock.now();
+    let one = |id, model: &str, at| Answer {
+        rate: if model.starts_with("model-") {
+            "over-272k"
+        } else {
+            ""
+        }
+        .into(),
+        model: Some(model.into()),
+        used: Used {
+            input: 1_000_000,
+            cache_read: 1_000_000,
+            ..Used::default()
+        },
+        ..answer(id, "run", at)
+    };
+    let old = one(1, "gpt-6.2-sol", wall("2026-12-29T09:00"));
+    save(&b, "old", &[old]);
+
+    save(&b, "new", &[one(2, "gpt-6.2-sol", now)]);
+    use nonlinear_core::prices::PublicRate;
+    for (day, input) in [("2026-12-31", 1_000_000), ("2027-01-01", 2_000_000)] {
+        b.store
+            .keep_public_prices(
+                day,
+                &[
+                    PublicRate {
+                        model: "model-b".into(),
+                        rate: nonlinear_wire::ModelPrice { input, output: 10 },
+                        cached: Some(100_000),
+                        long: vec![],
+                    },
+                    PublicRate {
+                        model: "model-a".into(),
+                        rate: nonlinear_wire::ModelPrice {
+                            input: 500_000,
+                            output: 10,
+                        },
+                        cached: Some(100_000),
+                        long: vec![(
+                            272_000,
+                            nonlinear_wire::ModelPrice { input, output: 10 },
+                            Some(100_000),
+                        )],
+                    },
+                ],
+            )
+            .unwrap();
+    }
+    save(
+        &b,
+        "others",
+        &[
+            one(3, "model-a", now - DAY),
+            one(4, "model-a", now),
+            one(5, "model-b", now),
+        ],
+    );
+    let shown = tokens(&b);
+    let price = |p: Option<nonlinear_core::TokenPrice>| p.map_or(0, |p| p.micros);
+    let total = shown.would_have_cost.as_ref().unwrap();
+    assert_eq!(total.micros, Some(9_500_000));
+    assert!(total.without.is_empty());
+    assert_eq!(shown.days.last().unwrap().tokens, Some(3_000_000));
+    assert_eq!(
+        shown.days.last().unwrap().would_have_cost.unwrap().micros,
+        6_300_000
+    );
+    adds_up(&shown);
+    for group in [
+        shown
+            .days
+            .iter()
+            .map(|d| price(d.would_have_cost))
+            .sum::<i64>(),
+        shown
+            .programs
+            .iter()
+            .map(|p| price(p.counts.would_have_cost))
+            .sum(),
+        shown
+            .programs
+            .iter()
+            .flat_map(|p| &p.accounts)
+            .map(|a| price(a.counts.would_have_cost))
+            .sum(),
+        shown
+            .models
+            .iter()
+            .map(|m| price(m.counts.would_have_cost))
+            .sum(),
+        price(shown.no_issue.unwrap().would_have_cost) + price(shown.issues[0].would_have_cost),
+        price(shown.agents[0].counts.unwrap().would_have_cost),
+    ] {
+        assert_eq!(group, 9_500_000);
+    }
+    // December 30 had no rows, and the folder was never read through.
+    assert!(shown.issues[0].would_have_cost.unwrap().partial);
+    assert!(total.partial);
+    let today = tokens_from(&b, now - MINUTE);
+    assert_eq!(today.previous.len(), 1);
+    assert_eq!(today.previous[0].day, "2026-12-31");
+    assert_eq!(price(today.previous[0].would_have_cost), 1_100_000);
+    let mut fast = one(6, "gpt-6.2-sol", now);
+    fast.rate = "tier-priority over-272k".into();
+    save(&b, "fast", &[fast]);
+    assert_eq!(
+        tokens_from(&b, now - MINUTE)
+            .would_have_cost
+            .unwrap()
+            .micros,
+        Some(14_700_000)
+    );
+}
+
+#[test]
+fn moonshot_counts_long_cache_writes_once() {
+    let b = counting();
+    go_to(&b, "2027-01-01T09:00");
+    let line = Answer {
+        model: Some("kimi-k3".into()),
+        used: Used {
+            cache_write: 1_000_000,
+            cache_write_long: 600_000,
+            ..Used::default()
+        },
+        ..answer(1, "run", b.clock.now())
+    };
+    save(&b, "f", &[line]);
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, Some(3_000_000));
+}
+
+#[test]
+fn a_day_with_a_gap_has_neither_a_count_nor_a_price() {
+    let b = counting();
+    go_to(&b, "2027-01-15T09:00");
+    let at = b.clock.now() - 8 * DAY;
+    let line = Answer {
+        model: Some("gpt-6.2-sol".into()),
+        ..answer(1, "run", at)
+    };
+    save(&b, "f", &[line]);
+    read_all(&b, &["f"]);
+    assert!(tokens(&b).days[0].would_have_cost.is_some());
+    save(&b, "late", &[answer(2, "another-run", at)]);
+    let shown = tokens(&b);
+    assert!(shown.previous.is_empty());
+    assert!(shown.would_have_cost.is_none());
+    let day = &shown.days[0];
+    assert_eq!(day.tokens, None);
+    assert_eq!(day.would_have_cost, None);
+    save(
+        &b,
+        "today",
+        &[Answer {
+            model: Some("gpt-6.2-sol".into()),
+            ..answer(3, "run", b.clock.now())
+        }],
+    );
+    let mixed = tokens(&b);
+    assert!(mixed.programs[0].counts.would_have_cost.unwrap().partial);
+    assert!(
+        mixed
+            .models
+            .iter()
+            .filter_map(|m| m.counts.would_have_cost)
+            .all(|p| p.partial)
+    );
+    assert!(mixed.would_have_cost.as_ref().unwrap().partial);
+    assert!(mixed.would_have_cost.unwrap().without.is_empty());
+}
+
+#[test]
+fn public_prices_end_only_when_a_successful_list_omits_the_name() {
+    use nonlinear_core::prices::PublicRate;
+    let b = counting();
+    let p = PublicRate {
+        model: "model-a".into(),
+        rate: nonlinear_wire::ModelPrice {
+            input: 1_000_000,
+            output: 0,
+        },
+        cached: None,
+        long: vec![],
+    };
+    b.store
+        .keep_public_prices("2024-01-13", std::slice::from_ref(&p))
+        .unwrap();
+    let now = b.clock.now();
+    save(
+        &b,
+        "f",
+        &[
+            answer(1, "run", now - 3 * DAY),
+            answer(2, "run", now - DAY),
+            answer(3, "run", now),
+        ],
+    );
+    b.store.keep_public_prices("2024-01-15", &[]).unwrap();
+    let shown = tokens(&b);
+    let bad = PublicRate {
+        model: "model-b".into(),
+        rate: p.rate,
+        cached: Some(u64::MAX),
+        long: vec![],
+    };
+    assert!(b.store.keep_public_prices("2024-01-16", &[bad]).is_err());
+    assert_eq!(shown.days.last().unwrap().would_have_cost, None);
+    assert_eq!(shown.would_have_cost.unwrap().micros, Some(20));
+    assert_eq!(shown.earlier_prices, ["2024-01-13"]);
+}
+
+#[test]
+fn the_next_local_day_can_begin_less_than_a_day_later() {
+    let b = counting();
+    // Start at local noon so even a clock change leaves us on the next day.
+    let at = "2024-01-15T12:00"
+        .parse::<DateTime>()
+        .unwrap()
+        .to_zoned_datetime(TimeZone::system())
+        .unwrap();
+    b.clock
+        .advance(at.timestamp().as_millisecond() - b.clock.now());
+    let day = b.store.begin_price_check().unwrap().unwrap();
+    b.clock.advance(18 * HOUR);
+    let next = b.store.begin_price_check().unwrap().unwrap();
+    assert_ne!(day, next);
+}
+
+#[test]
+fn peak_hours_go_by_the_day_in_utc() {
+    let b = counting();
+    go_to(&b, "2027-01-02T09:00");
+    let lines = ["2026-12-30T21:00", "2026-12-31T21:00", "2027-01-01T21:00"].map(|at| Answer {
+        model: Some("deepseek-flash".into()),
+        used: used(1_000_000, 0),
+        ..answer(wall(at), "run", wall(at))
+    });
+    save(&b, "f", &lines);
+    assert_eq!(
+        tokens(&b)
+            .days
+            .iter()
+            .filter_map(|d| d.would_have_cost.map(|p| p.micros))
+            .collect::<Vec<_>>(),
+        [300_000, 150_000, 150_000]
+    );
+}
+
+#[test]
+fn a_direct_estimate_never_wraps_or_counts_impossible_cache_writes() {
+    use nonlinear_core::prices::message_cost;
+    let cost = |u| message_cost("claude-opus-4-6", &u);
+    assert_eq!(
+        [
+            cost(Used {
+                cache_write_long: 1,
+                ..Used::default()
+            }),
+            cost(used(-1, 0)),
+            cost(used(0, 1_000_000_000_000_000))
+        ],
+        [None, None, Some(25_000_000_000_000_000)]
+    );
 }

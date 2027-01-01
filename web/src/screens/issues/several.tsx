@@ -60,7 +60,6 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
   const ids = rows.map(({ id }) => id)
   const claims = claimsOf(rows)
   const [first, ...others] = claims
-  const them = ids.length === 1 ? 'it' : 'them'
   const putsFlagOn = toFlagged(rows, true).length > 0
   return (
     <div
@@ -145,7 +144,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
                   onMove(ids)
                 }}
               >
-                Move {them} to another team…
+                Move to another team…
               </MenuItem>
             )}
             <MenuItem
@@ -155,7 +154,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
                 change(toFlagged(rows, putsFlagOn), bar)
               }}
             >
-              {putsFlagOn ? `Put your flag on ${them}` : 'Take your flag off'}
+              {putsFlagOn ? ids.length === 1 ? 'Flag issue' : 'Flag selected issues' : 'Remove flag'}
             </MenuItem>
             {onCopy && (
               <MenuItem

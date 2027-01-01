@@ -19,9 +19,10 @@ const PAGES = 10
     somebody scrolls, types or presses in the screen, the place is given up.
 
     Gives back what ends it. */
-export function bringBack(frame: HTMLElement, entry: string): () => void {
+export function bringBack(frame: HTMLElement, entry: string, focusPage = true): () => void {
   const place = placeOf(entry)
-  const { scrolled, focus } = place
+  const { scrolled } = place
+  const focus = focusPage ? place.focus : undefined
   place.isBroughtBack = true
   let tries = 0
   let began = performance.now()
@@ -67,7 +68,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
     if (target !== document.body && !(target instanceof Node && frame.contains(target))) return
     stop()
     putBack?.()
-    if (document.activeElement === document.body) frame.focus()
+    if (focusPage && document.activeElement === document.body) frame.focus()
   }
 
   const beginAnew = () => {
@@ -89,7 +90,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
       if (line && (!isLate || document.activeElement === frame || document.activeElement === document.body)) line.focus({ preventScroll: true })
       hasFocus = line !== undefined
     }
-    if (isThere && focus === undefined && !frame.contains(document.activeElement)) frame.focus()
+    if (focusPage && isThere && focus === undefined && !frame.contains(document.activeElement)) frame.focus()
     still = isThere && hasFocus ? still + 1 : 0
     tries += 1
     const isOver = tries >= TRIES || (tries >= LEAST && performance.now() - began >= TRIED)
@@ -144,7 +145,7 @@ export function bringBack(frame: HTMLElement, entry: string): () => void {
       if (box) box.scrollTop = stood
       // The line got the focus while the list went to its end, and can be above that now.
       if (hasFocus && up > 0) lineNow()?.scrollIntoView({ block: 'nearest' })
-      if (!frame.contains(document.activeElement)) frame.focus()
+      if (focusPage && !frame.contains(document.activeElement)) frame.focus()
     }
     then()
   }

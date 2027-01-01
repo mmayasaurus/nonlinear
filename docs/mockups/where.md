@@ -209,10 +209,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `GitHubAdd` | Dialog searching and linking GitHub repositories | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubSignIn` | GitHub tab when `gh` is signed out | built | `/team/:team/settings/github`, github.tsx | |
 | `GitHubMissing` | GitHub tab when `gh` is not installed | built | `/team/:team/settings/github`, github.tsx | |
-| `Usage`, `UsageDark`, `UsageSmall`, `UsageSmallDown` | Usage and stats, Tokens | begun | `/usage`, usage.tsx | Missing the unit switch, cost column, added periods and account comparisons. |
-| `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` | AI plans at API prices | not built | `/usage` | Daily costs and the account table with tokens, API cost and editable monthly prices, separate from paid key charges. Small shows the usage section scrolled into view. |
-| `UsageAtPricesPlan` | Enter a monthly plan price | not built | `/usage` | Optional, asked once per account. |
-| `UsageAtPricesMonth` | Last month by model | not built | `/usage` | Known subtotal, missing Haiku price and a rate from OpenRouter. |
+| `Usage`, `UsageDark`, `UsageSmall`, `UsageSmallDown` | Usage and stats, Tokens | built | `/usage`, usage.tsx and tokens.tsx | |
+| `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` | AI plans at API prices | built | `/usage`, tokens.tsx and at-prices.tsx | Daily costs and the account table with tokens, API cost and editable monthly prices, separate from paid key charges. Small shows the usage section scrolled into view. |
+| `UsageAtPricesPlan` | Enter a monthly plan price | built | `/usage`, tokens.tsx and at-prices.tsx | Optional, asked once per account. |
+| `UsageAtPricesMonth` | Last month by model | built | `/usage`, tokens.tsx and at-prices.tsx | Known subtotal, missing Haiku price and a rate from OpenRouter. |
 | `UsageIssues` | Usage by issue with day tooltip, the same 30-day total, units and price column as By agent | built | `/usage`, tokens.tsx | |
 | `UsageTrouble` | Usage when account didn't answer or paid | built | `/usage`, plans.tsx | Missing inline per-account `Ask again` button on the `Didn't answer` row |
 | `UsageEmpty` | Usage before token counting is turned on | built | `/usage`, tokens.tsx | |
