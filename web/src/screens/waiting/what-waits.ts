@@ -70,7 +70,7 @@ export function overBy(ask: number, issue: Answered<IssueView> | undefined, was:
 }
 
 export interface WhatWaits {
-  /** Open questions, recent reports from agents and those that ended while this page was there. */
+  /** Open questions, recent answers and notices, and questions with drafts. */
   asks: readonly AskView[]
   checks: readonly IssueView[]
   isSnoozed: (issue: string) => boolean
@@ -91,7 +91,7 @@ export function useWhatWaits(): WhatWaits {
   // it for folders, so the open and closed halves of a folder question always agree.
   const { answer: waiting, problem: loading } = useAnswer({ window: 'waiting' }, { anyIssue: true, parts: ['asks', 'crew', 'teams', 'projects', 'labels', 'fields', 'snooze'] })
   const open = useMemo(() => allOpen && [
-    ...(waiting?.asks ?? []).filter((ask) => !ask.folder && (ask.answered_at === null || ask.reported_by !== null)),
+    ...(waiting?.asks ?? []).filter((ask) => !ask.folder),
     ...allOpen.filter((ask) => ask.folder),
   ], [waiting, allOpen])
   // An issue can still have a draft or have been open here before it was snoozed.
@@ -116,7 +116,7 @@ export function useWhatWaits(): WhatWaits {
   const over = useMemo(() => {
     const all = new Map<number, string>()
     if (!open || !waiting || !snoozed) return all
-    for (const { id, issue } of had.values()) if (issue !== null) all.set(id, issue)
+    for (const { id, issue, answered_at } of had.values()) if (issue !== null && answered_at === null) all.set(id, issue)
     for (const { about, name } of drafts) {
       const ask = askOfDraft(name)
       if (ask !== null && !about.startsWith('ask-')) all.set(ask, about)

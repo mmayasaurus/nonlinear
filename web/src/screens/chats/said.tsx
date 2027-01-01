@@ -7,7 +7,8 @@ import { copyText } from '../../parts/copy-button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
-import { parseCodeQuotes, type ParsedCodeQuote } from '../../parts/side-tabs/code-quote.ts'
+import type { OpenQuote } from '../../parts/side-tabs/talk-sidebar.ts'
+import { parseCodeQuotes } from '../../parts/side-tabs/code-quote.ts'
 import { MessageQuoteTags } from '../../parts/side-tabs/quote-tags.tsx'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
@@ -25,7 +26,7 @@ interface SaidProps {
   waitsFor: string
   isLast: boolean
   pictureOf?: ((file: ChatFile) => string | undefined) | undefined
-  onOpenQuote?: ((quote: ParsedCodeQuote) => void) | undefined
+  onOpenQuote?: OpenQuote | undefined
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */

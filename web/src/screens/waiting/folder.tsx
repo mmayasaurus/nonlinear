@@ -124,7 +124,7 @@ export function FolderAsk(props: FolderAskProps) {
           ? `You can ${can} while this question is under “Closed”.`
           : isOpen
             ? 'You can change your answer at any time, under Crew and accounts.'
-            : `You can ${can} here at any time. All folders and what you said are under Crew and accounts, ${crewPages.crew}.`}
+            : `You can ${can} here at any time. To see all folders and past answers, open Crew and accounts, choose ${crewPages.crew}, then press “Manage folders…”.`}
       </p>
     </Opened>
   )

@@ -32,9 +32,8 @@ Read these before you change anything. The project owner is "the owner".
   disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
   a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
   cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
-  removes, and only of that. The server gives the owner a damaged file with `as_it_is`, but no
-  page has a button for that yet, so the words in `files.rs` don't offer it. Whoever adds the
-  buttons changes the words too. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  removes, and only of that. The file viewer’s “Save as it is…” asks the server
+  for the damaged file with `as_it_is`. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
@@ -71,8 +70,8 @@ Read these before you change anything. The project owner is "the owner".
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
-  go back to a backup while it runs: Preferences, Backups, "Look inside", then
-  "Go back to this backup…". What is read while Nonlinear runs names that way
+  go back to a backup while it runs: Preferences, Backups, "Preview backup", then
+  "Restore this backup…". What is read while Nonlinear runs names that way
   first and keeps the way by hand below it, because that is what is left if
   Nonlinear doesn't start: `DAMAGED`, `WRONG_WORD` and `IN_THE_APP` in `error.rs`,
   `damaged` in `backup_notices.rs`, and the text. If a label on those screens

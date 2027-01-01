@@ -249,6 +249,7 @@ export function savedForm(op: Op): {
   if ('draft_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.draft_update.project}`, checks: true }
   if (!('owner' in op) || typeof op.owner === 'string') return
   const { owner } = op
+  if ('discard_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.discard_update.project)}`, checks: true }
   if ('publish_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.publish_update.project)}`, checks: true }
   if ('cycle_dates' in owner) return { part: 'teams', read: 'cycles', thing: `cycle ${String(owner.cycle_dates.cycle)}`, checks: true }
   if ('save_milestone' in owner) {

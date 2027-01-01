@@ -1,4 +1,5 @@
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { toast } from '../../parts/toast.tsx'
 import { MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
@@ -289,7 +290,12 @@ export function LiveNewIssue({ close }: ScreenProps) {
   return (
     <NewIssue
       isOpen={isOpen}
-      onClose={shut}
+      onClose={() => {
+        if (saved.feedback && creating !== id && !(id in unsure) && !(id in unclear)) {
+          toast({ text: 'No issue was created. Your feedback is still on the page.' })
+        }
+        shut()
+      }}
       own={<NewFields fields={fields} draft={draft} change={(next) => { change({ ...draft, fields: next }, draft) }} />}
       beginWithTemplate={template === 'choose'}
       previewingTemplate={preview !== undefined}
@@ -376,6 +382,9 @@ export function SaysFiled() {
   const its = useNewIssues()
   useLayoutEffect(() => store.showsItself(its.isBeside), [its, store])
   const undoing = useUndoing()
-  useLayoutEffect(() => its.onFiled(undoing), [its, undoing])
+  const go = useGo()
+  useLayoutEffect(() => its.onFiled({
+    ...undoing, openIssue: (issue) => { go.to(addressOf('/issue/:issue', { issue })) },
+  }), [its, undoing, go])
   return null
 }

@@ -2229,6 +2229,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .publish_update(&owner(), shop, Some(draft.get()), fine, "The door opens.")
             .unwrap();
     });
+    let next = b
+        .store
+        .draft_update(&owner(), &shop.to_string(), None, fine, "Next")
+        .unwrap();
+    record(&|| {
+        b.store.discard_update(&owner(), shop, next).unwrap();
+    });
     configure(json!(null), settings.clone());
     b.clock.sleep(8 * 86_400_000);
     record(&|| b.store.tick().unwrap());

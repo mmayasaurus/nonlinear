@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { isOnCode, type CodeNote } from '../../parts/notes/said.ts'
@@ -13,6 +13,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import { useSendingTold } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
+import { useWords } from '../shell/router.tsx'
 import { useKept } from '../shell/around.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { LostAmongAll } from '../waiting/lost.tsx'
@@ -81,7 +82,7 @@ function useNotesOf(id: string, look: CodeLook | undefined) {
 export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, drop }: {
   id: string
   issue: Pick<IssueView, 'claim' | 'team'> | undefined
-  folder: CodeFolder
+  folder: CodeFolder | undefined
   folders: readonly CodeFolder[]
   path: string | undefined
   look: CodeLook | undefined
@@ -133,13 +134,21 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
   const hasPlace = place !== null && folders.some(({ n }) => n === place.folder)
   const holder = issue?.claim?.kind === 'work' ? issue.claim.crew : undefined
   const chosen = drafting.drafts[TO]?.text
-  const to = [chosen, holder, ...folder.crew].find((name) => askable.some((one) => one.name === name)) ?? null
+  const to = [chosen, holder, ...(folder?.crew ?? [])].find((name) => askable.some((one) => one.name === name)) ?? null
 
   const show = (note: CodeNote) => {
     pause(true)
     openIt(note.id)
     goTo(note.pin.lines.path, note.pin.lines.folder)
   }
+  const [target, clear] = useWords('note')
+  const resumeReply = useEffectEvent((note: CodeNote) => { show(note); clear('') })
+  const found = notes.find(({ id }) => String(id) === target)
+  useEffect(() => {
+    if (!found) return
+    const frame = requestAnimationFrame(() => { resumeReply(found) })
+    return () => { cancelAnimationFrame(frame) }
+  }, [found])
   const close = () => { setOpen(null) }
   const placeAt = (note: number, at: CodeSpot) => {
     send(`note ${String(note)}`, { no: `Note ${String(note)} wasn’t moved.`, isSeen: () => isShown(note), isKept: true }, () => say({ owner: { place_note: { note, at } } }), () => { setPlacing((now) => (now === note ? null : now)) })
@@ -182,7 +191,7 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
   const opened = notes.find((note) => note.id === open)
 
   const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null &&
-    (change ? noteOnFile(place, folder.n, change) : place?.folder === folder.n && place.path === path)
+    folder !== undefined && (change ? noteOnFile(place, folder.n, change) : place?.folder === folder.n && place.path === path)
   const resume = () => {
     if (!place) return
     write()
@@ -205,7 +214,7 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
       />
     ),
   } : null
-  const belongs = (lines: CodeSpot, change: CodeChange) => noteOnFile(lines, folder.n, change) ||
+  const belongs = (lines: CodeSpot, change: CodeChange) => (folder !== undefined && noteOnFile(lines, folder.n, change)) ||
     (!folders.some(({ n }) => n === lines.folder) && isFile(lines.path, change))
   const forFile = (change: CodeChange, file: CodeFile | undefined): NotesHere => {
     const byId = new Map(notes.map((note) => [note.id, note]))
@@ -233,6 +242,7 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
       boxes,
       act: placing === null ? 'Add note' : `Move note ${String(placing)} here`,
       onMark: (marked) => {
+        if (!folder) return
         const at = { folder: folder.n, path: change.path, ...marked }
         if (placing !== null) {
           placeAt(placing, { issue: id, ...at })

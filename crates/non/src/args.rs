@@ -367,6 +367,12 @@ pub(crate) enum Command {
         /// Below each block named issues, print the issues it lists now
         #[arg(long, conflicts_with = "raw")]
         live: bool,
+        /// List for --live-offset, in page order from 1
+        #[arg(long, requires = "live", value_name = "N")]
+        live_list: Option<usize>,
+        /// Skip this many matches. For several lists, add --live-list N
+        #[arg(long, requires = "live")]
+        live_offset: Option<u32>,
     },
     /// Show issues you own or have claimed, in any team
     #[command(after_help = "Example:\n  non mine")]

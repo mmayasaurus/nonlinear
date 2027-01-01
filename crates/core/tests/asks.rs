@@ -411,6 +411,8 @@ fn rejecting_a_report_reopens_the_question() {
     assert_eq!(before["answer"], "The second");
     assert_eq!(before["reported_by"], json!(z.id));
     assert_eq!(events(&b, "brain.trash")[0].0, "owner");
+    owner_says(&b, id, "The first");
+    assert_eq!(hears(&b, &z), None);
 }
 
 #[test]

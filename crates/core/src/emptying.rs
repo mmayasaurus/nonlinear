@@ -1112,7 +1112,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         TrashKind::Issue,
         "UPDATE asks SET question = '', choices = '[]', pick = NULL, reason = NULL,
              meanwhile = NULL, answer = iif(answer IS NULL, NULL, ''),
-             told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
+             tell_reporter = NULL, told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
          WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
