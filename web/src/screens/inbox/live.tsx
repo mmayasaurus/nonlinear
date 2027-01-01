@@ -1,7 +1,7 @@
+import { useGive } from '../issue/live-give.ts'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
-import { toast } from '../../parts/toast.tsx'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, usePref, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { inParts } from '../../store/in-parts.ts'
 import type { Answered } from '../../store/store.ts'
@@ -86,6 +86,7 @@ function useVisit(newest: number | undefined, isOff: boolean): { since: number |
 export function WhatHappened() {
   const store = useStore()
   const { crew, teams, projects } = useBasics()
+  const give = useGive()
   const { answer: views } = useSavedViews()
   const off = useNotNow()
   const unreadCount = useHowManyUnread()
@@ -145,16 +146,7 @@ export function WhatHappened() {
           // The window says what was refused, and why.
         })
       }}
-      onGive={(id, to, from) => {
-        const next = crew.find(({ name }) => name === to)?.id ?? null
-        if (next === null) return
-        return store.call({ owner: { end_claim: { id, move_to: next, had: from } } }).then(
-          () => { toast({ text: `${to} has ${id} now.` }) },
-          () => {
-            // The window says what was refused, and why.
-          },
-        )
-      }}
+      onGive={give}
       onMore={() => {
         // As in the history: what couldn't be read is asked for once more.
         const failed = [...parts, ...suggested.parts].filter((part) => store.answered(part).problem !== undefined)

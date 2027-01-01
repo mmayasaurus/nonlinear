@@ -33,7 +33,7 @@ use crate::{
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
-const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
+pub(crate) const TIMED: [(&str, &str); 2] = [("sessions", "id"), ("claims", "session_id")];
 
 /// Which sessions count as being on shift, for whoever wants to give work to
 /// their agent or waits for it. One that started by itself and holds no claim
@@ -290,6 +290,7 @@ impl Store {
                     Err(claimed(tx, &claim, &issue.name))
                 };
             }
+            crate::resting::check_new(tx, crew, session)?;
             crate::pause::check(tx, crew, session, &issue)?;
             // A number chosen by the agent is subject to the same hold as next.
             // The owner gives work directly in end_claim, and a repeat returned above.
@@ -394,6 +395,7 @@ impl Store {
             }
             can_be_worked_on(tx, &issue)?;
             let session = ready_to_take(tx, crew, &issue)?;
+            crate::resting::check_new(tx, crew, &session)?;
             if let Some(claim) = claim {
                 end(tx, &claim, Ending::Moved, None)?;
             }
@@ -693,6 +695,9 @@ pub(crate) fn limit_of(tx: &Tx, session: &str) -> Result<Ms, CoreError> {
 /// seen is good for the shorter limit from then, and it never takes away what there was:
 /// a command may have given more.
 pub(crate) fn refresh(tx: &Tx, session: &str, sign: Sign) -> Result<(), CoreError> {
+    if !crate::resting::active(tx, session, sign)? {
+        return Ok(());
+    }
     let file = sign == Sign::FileChange;
     let watched = "SELECT watched FROM sessions WHERE id = ?1";
     let limit = if file && tx.conn.query_row(watched, [session], |r| r.get(0))? {
@@ -1439,7 +1444,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
              last_moved, expires_at, after_event, after_comment, given)
-         SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3,
+         SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, max(?3, expires_at),
              (SELECT coalesce(max(id), 0) FROM events),
              (SELECT coalesce(max(id), 0) FROM comments), ?6
          FROM sessions WHERE id = ?4

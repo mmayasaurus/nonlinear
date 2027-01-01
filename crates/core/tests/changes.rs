@@ -2477,6 +2477,60 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     });
     b.clock.advance(60_000);
     record(&|| b.store.tick().unwrap());
+    record(&|| {
+        let from = b.store.crew_talk().unwrap().settings;
+        let to = nonlinear_wire::CrewTalk {
+            everybody: true,
+            ..from
+        };
+        drop(b.store.set_crew_talk(&owner(), from, to).unwrap());
+    });
+    let program = AiProgram::Claude;
+    b.store
+        .move_crew(&owner(), &[reader.id], WhichAccount { program, id: None })
+        .unwrap();
+    b.store.sign_off(&who.ctx()).unwrap();
+    let at = Spot::look_up(&Place {
+        session: Some("one more".into()),
+        program: "test".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    b.store
+        .report(&agent, "test", &at, Report::Started(Start::New))
+        .unwrap();
+    let session = b.store.session_for(reader.id, &at).unwrap();
+    let held = b.issue("On hold");
+    b.store
+        .claim(
+            &Ctx {
+                session,
+                ..agent.clone()
+            },
+            &held,
+            false,
+            &[],
+        )
+        .unwrap();
+    record(&|| {
+        b.store
+            .report(&agent, "test", &at, Report::OutOfPlan)
+            .unwrap();
+    });
+    record(&|| {
+        let empty = nonlinear_core::Limit {
+            name: "Week".into(),
+            used: 100.0,
+            window: None,
+            full_again: Some(b.store.now() + 4 * 3_600_000),
+        };
+        b.store
+            .save_allowances(program, None, &[empty.into()])
+            .unwrap();
+    });
     let mut visible = all_kinds();
     visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));

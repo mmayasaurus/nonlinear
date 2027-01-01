@@ -1142,6 +1142,9 @@ pub struct Reply {
     // get the usual IDs in ok.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filed: Option<Vec<crate::Filed>>,
+    // An early warning beside next, without changing the list older programs read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nearly: bool,
 }
 
 /// The newest event, including draft saves. In other data the same number can have

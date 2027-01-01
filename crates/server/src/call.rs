@@ -241,6 +241,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::Pause { .. }) => ("pause", Owner),
         Op::Owner(OwnerOp::GoOn { .. }) => ("go on", Owner),
         Op::Owner(OwnerOp::UndoSince { .. }) => ("undo since", Owner),
+        Op::Window(WindowOp::CrewTalk) => ("crew talk", Shows),
+        Op::Window(WindowOp::SetCrewTalk { .. }) => ("set crew talk", Stores),
         Op::Window(WindowOp::Pauses) => ("pauses", Shows),
         Op::Window(WindowOp::PreviewUndo { .. }) => ("preview undo", Sets),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
@@ -592,7 +594,7 @@ pub(crate) type Answered = (Value, bool, Option<Newest>, Option<Beside>);
 /// What stands beside an answer, so that an older program still reads that as ever.
 #[derive(Debug)]
 pub(crate) enum Beside {
-    Held(HeldForOwner),
+    Next(Option<HeldForOwner>, bool),
     Filed(Vec<Filed>),
 }
 
@@ -1435,7 +1437,7 @@ impl Asked<'_> {
             }
             Op::Next { area, limit } => {
                 let next = store.next_with_hold(ctx, area.as_deref(), limit)?;
-                *beside = next.held.map(Beside::Held);
+                *beside = Some(Beside::Next(next.held, next.nearly));
                 value(Ok(next.items))
             }
             Op::Cycles { team, show } => value(store.cycles_showing(ctx.actor, &team, show)),
@@ -1815,9 +1817,18 @@ impl Asked<'_> {
                         log.line(format!("the sign of a hook couldn't be noted: {error}"));
                     }
                 }
+                if report == Report::OutOfPlan {
+                    self.runs_with(ToldBy::Hook);
+                }
                 let reply = store.report(ctx, &self.place.program, &who.spot, report)?;
                 // Afterwards, because a start begins the session that it is about.
-                self.runs_with(ToldBy::Hook);
+                if report != Report::OutOfPlan {
+                    self.runs_with(ToldBy::Hook);
+                } else if reply.known
+                    && let Some(account) = store.reported_account(who.crew, &who.spot)?
+                {
+                    self.app.counting.limit_reported(account);
+                }
                 // The hook ignores other runs. At a stop it only speaks if it asks
                 // for a handoff: a notice alone mustn't keep the program running.
                 self.is_read &=

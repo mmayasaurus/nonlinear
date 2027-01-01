@@ -15,7 +15,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { PageField } from '../../parts/page/page-field.tsx'
 import type { FocusEditor } from '../../parts/page/page-text.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
-import { restKeys, useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
@@ -30,12 +30,10 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Op } from '../../wire/Op.ts'
-import type { StatusView } from '../../wire/StatusView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { pageHref } from '../find/leads.ts'
-import { EndClaimQuestion } from '../issue/end-claim.tsx'
-import { crewNowOf, GiveMenu } from '../issue/holder.tsx'
+import { crewNowOf, GiveIssue, type GiveTo } from '../issue/holder.tsx'
 import type { CrewNow } from '../issue/props.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
@@ -94,7 +92,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** Why the lines couldn't be read just now. Those that are there stay. */
   problem?: string | undefined
   /** Gives the issue to `to`, ending `from`'s claim if one was shown. Without it there is no button. */
-  onGive?: (issue: string, to: string, from: { crew: string; since: number } | null) => unknown
+  onGive?: GiveTo
   waitingHref: string
   /** What an agent suggests for a page, with the answers. */
   suggestions?: ComponentType<{ page: number; by: string | null }> | undefined
@@ -431,75 +429,6 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
 }
 
 /** Gives the issue of an inbox line to an agent, asking first if that ends a claim. */
-function GiveIssue({ row, crew, statuses, onGive, off }: {
-  row: IssueRow
-  crew: readonly CrewNow[]
-  statuses: readonly StatusView[]
-  onGive: NonNullable<InboxProps['onGive']>
-  off: string | undefined
-}) {
-  const { id, claim, status, status_kind: statusKind } = row
-  const [asks, setAsks] = useState<{ crew: string; since: number; to: string } | null>(null)
-  const [closed, setClosed] = useState(0)
-  const [isPending, setPending] = useState(false)
-  const anchor = useRef<HTMLSpanElement>(null)
-  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since)) {
-    setAsks(null)
-    setClosed(closed + 1)
-  }
-  useLayoutEffect(() => {
-    if (closed > 0) restKeys()
-  }, [closed])
-  const others = crew.filter(({ name }) => name !== claim?.crew)
-  if (others.length === 0) return null
-  const returnTo = () => anchor.current?.closest('.opened-acts')?.querySelector<HTMLElement>('a') ?? null
-  const give = (to: string, from: { crew: string; since: number } | null) => {
-    const answer = onGive(id, to, from)
-    if (!(answer instanceof Promise)) return
-    setPending(true)
-    const done = () => {
-      setPending(false)
-    }
-    answer.then(done, done)
-  }
-  const statusName = statuses.find((one) => one.id === status)?.name ?? 'its status'
-  return (
-    <span ref={anchor}>
-      <GiveMenu
-        issue={id}
-        others={others}
-        returnTo={returnTo}
-        button={
-          <Button icon="crew" off={off} isPending={isPending}>
-            {claim === null ? 'Assign…' : 'Reassign…'}
-          </Button>
-        }
-        onPick={(to) => {
-          if (claim) setAsks({ crew: claim.crew, since: claim.since, to })
-          else give(to, null)
-        }}
-      />
-      {claim && (
-        <EndClaimQuestion
-          ending={{ crew: claim.crew, kind: claim.kind, status: statusName, statusKind }}
-          statuses={statuses}
-          to={asks?.to ?? null}
-          about={`${id}, ${row.title}`}
-          anchor={anchor}
-          isOpen={asks !== null}
-          onClose={() => { setAsks(null) }}
-          returnTo={returnTo}
-          isPending={isPending}
-          off={off}
-          onYes={() => {
-            if (asks) give(asks.to, { crew: asks.crew, since: asks.since })
-          }}
-        />
-      )}
-    </span>
-  )
-}
-
 /** The field for a comment, if somebody would read it or something is written there already. */
 function Comment({ id, useDrafts, messageHref, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts' | 'messageHref'> & { id: string }) {
   const writing = useDrafts(id)

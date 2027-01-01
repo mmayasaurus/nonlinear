@@ -59,6 +59,7 @@
       font-weight: 400;
     }
     p {
+      overflow-wrap: anywhere;
       color: var(--mut);
       font-size: 13px;
     }

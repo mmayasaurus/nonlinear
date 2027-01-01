@@ -24,7 +24,7 @@ export const ACCOUNTS = { window: 'accounts' } as const satisfies Look
 export const HOOKS = { window: 'hooks' } as const satisfies Look
 
 /** What somebody of the crew is at changes with any issue, and with what they ask. */
-export const byWork: GoesBy = { anyIssue: true, parts: ['crew', 'asks', 'teams'] }
+export const byWork: GoesBy = { anyIssue: true, parts: ['crew', 'asks', 'teams', 'usage'] }
 export const byCrew: GoesBy = { parts: ['crew'] }
 
 /** The address stands by itself, so that the list of all addresses can name it. */
