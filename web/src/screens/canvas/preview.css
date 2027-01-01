@@ -105,7 +105,7 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.47fr) minmax(0, 2.06fr);
     align-items: start;
     gap: clamp(12px, 2cqw, 24px);
-    width: min(100cqw, 1090px);
+    width: 100cqw;
   }
   .canvas-column {
     min-width: 0;
@@ -131,7 +131,11 @@
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
-    max-height: min(52cqh, 250px);
+    max-height: 66cqh;
+
+    @media (height <= 640px) {
+      max-height: min(52cqh, 250px);
+    }
     border-radius: 9px;
     box-shadow: 0 0 0 1px var(--line), 0 4px 12px color-mix(in srgb, var(--ink) 9%, transparent);
 

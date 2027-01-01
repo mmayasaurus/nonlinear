@@ -144,9 +144,12 @@ test('a screen takes its parts along, and a deleted one leaves them on the canva
   const copied = all.slice(5)
   expect(copied.map((shape) => shape['x'])).toEqual([29, 39, 39, 39])
   expect(copied.filter((shape) => shape['frameId'] === copied[0]?.id)).toHaveLength(3)
+  // The lower screen was stacked between the two above, and is wider than either.
+  all = [...copied, one('lower', { type: 'frame', x: 60, y: 250, width: 500, height: 90 }), ...all.slice(0, 5)]
   tidy(api)
-  expect(all.map((shape) => shape['x'])).toEqual([5, 15, 15, 500, 15, 285, 295, 295, 295])
-  all = all.slice(0, 5)
+  expect(by(all, 'lower')).toMatchObject({ x: 5, y: 360 })
+  expect(all.map((shape) => shape['x'])).toEqual([285, 295, 295, 295, 5, 5, 15, 15, 500, 15])
+  all = all.slice(5)
   takeAway(api, 'screen')
   expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, false, false, false, false])
   expect(by(all, 'box')['frameId']).toBeNull()

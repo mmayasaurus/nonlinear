@@ -288,25 +288,38 @@ export function change(api: Api, ids: readonly string[], to: (shape: Shape, pare
   })
 }
 
-/** Keep the stack order and the distance of every mark from its own screen.
-    One scene change gives the whole arrangement one undo. */
+/** Read rows from the drawing, independent of which frame was brought to the front.
+    Every screen in a row crosses a common horizontal line. A tall screen alone
+    can't join two rows. Move the marks with their frames in a single undo. */
 export function tidy(api: Api): void {
-  const frames = api.getSceneElements().filter((one) => one.type === 'frame')
-  if (frames.length < 2) return
-  const across = Math.ceil(Math.sqrt(frames.length))
-  const left = Math.min(...frames.map((one) => one.x))
-  let x = left
-  let y = Math.min(...frames.map((one) => one.y))
-  let bottom = y
-  const move = new Map<string, { x: number; y: number }>()
-  for (const [i, frame] of frames.entries()) {
-    if (i && i % across === 0) {
-      x = left
-      y = bottom + 150
+  const frames = api.getSceneElements().filter((one) => one.type === 'frame').sort((a, b) => a.y - b.y)
+  const first = frames[0]
+  if (!first || frames.length < 2) return
+  const rows: (typeof frames)[] = []
+  let end = -Infinity
+  let left = first.x
+  for (const frame of frames) {
+    left = Math.min(left, frame.x)
+    const row = rows.at(-1)
+    if (!row || frame.y >= end) {
+      rows.push([frame])
+      end = frame.y + frame.height
+    } else {
+      row.push(frame)
+      end = Math.min(end, frame.y + frame.height)
     }
-    move.set(frame.id, { x: x - frame.x, y: y - frame.y })
-    x += frame.width + 80
-    bottom = Math.max(bottom, y + frame.height)
+  }
+  let y = first.y
+  const move = new Map<string, { x: number; y: number }>()
+  for (const row of rows) {
+    let x = left
+    let height = 0
+    for (const frame of row.sort((a, b) => a.x - b.x)) {
+      move.set(frame.id, { x: x - frame.x, y: y - frame.y })
+      x += frame.width + 80
+      height = Math.max(height, frame.height)
+    }
+    y += height + 150
   }
   if ([...move.values()].every((by) => !by.x && !by.y)) return
   change(api, [...move.keys()], (shape, parent) => {
