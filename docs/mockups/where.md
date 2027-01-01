@@ -566,10 +566,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CodeAgents` | At-work view showing several agents' live diffs | `not built` | | Multi-agent side-by-side live workbench screen |
 | `CodeChat` | Agent chat and work strip beside issue code | `not built` | | Three-pane code + chat + work-strip layout |
 | `QuoteGone` | A sent code quote has changed | not built | Code | Original excerpt, issue and folder beside the current file. |
-| `CodeEdit` | Editing a file while an agent edits elsewhere | `not built` | | In-app code editor, Save `⌘S`, live join banner, and author line badges |
-| `CodeBoth` | Resolving overlapping edits by owner and agent | `not built` | | Take Merino’s, Take mine, Take both or ask for a proposal. Both versions are kept. |
-| `CodeGone` | Alert when agent's write removes owner's lines | `not built` | | Removed-lines banner ("Put them back" / "Leave them out") and Earlier versions |
-| `CodeFind` | Search overlay across files, code symbols, and issue | `begun` | code.tsx | Find a file searches changed file names. The code search palette is missing. |
+| `CodeEdit` | Editing a file while an agent edits elsewhere | `begun` | `/issue/:issue?view=code`, writing.tsx | CodeMirror, Save `⌘S`, drafts and a live join banner. No author badges yet. |
+| `CodeBoth` | Resolving overlapping edits by owner and agent | `begun` | Both.tsx | Choose theirs, yours or both side by side, then save. |
+| `CodeGone` | Alert when another write removes the owner's lines | `begun` | writing.tsx | Removed lines from the latest save, Put them back, Leave them out and Earlier versions. |
+| `CodeFind` | Search overlay across files, code symbols, and issue | `begun` | Find.tsx | File names and lines of text in the work folder. |
 | `CodeError` | Compiler error inline card with plain explanation | `not built` | | Diagnostic banner, inline fix card, and error counts |
 | `CodeTerminal` | Embedded terminal pane below issue code | `not built` | | Bottom command pane with terminal and "Send it to the issue…" |
 | `CodeApp` | Running app preview beside issue code | `not built` | | Right-hand live app view with Stop and "Point at something and write a note" |

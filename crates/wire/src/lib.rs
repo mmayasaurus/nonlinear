@@ -82,7 +82,11 @@ pub use chats::{
     ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ModelView, NewChat,
     NewChatFile, SaidBy, SaidState, Tuning,
 };
-pub use code::{Against, CodeChange, CodeFile, CodeFolder, CodeHow, CodeKind, CodeLook, NotePlace};
+pub use code::{
+    Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
+    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion,
+    NotePlace,
+};
 pub use company_keys::*;
 pub use crew::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AtWorkOn, Became, CrewMember,

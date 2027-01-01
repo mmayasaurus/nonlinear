@@ -968,6 +968,34 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-b", "issue.status", "To do", "In progress"),
         ],
     );
+    says(
+        &|| {
+            let save = nonlinear_core::code::CodeSave {
+                id: below,
+                folder: "work",
+                root: tree.to_str().unwrap(),
+                path: "src/lines",
+                stamp: "branch",
+                kept: "",
+                before: "earlier",
+                after: "later",
+                recovery: uuid::Uuid::new_v4(),
+            };
+            let hashes = b
+                .store
+                .keep_code(&owner(), save.before, save.after)
+                .unwrap();
+            b.store.saved_code(&owner(), save, &hashes).unwrap();
+        },
+        &[("owner", "code.save", "", "Line 1")],
+    );
+    says(
+        &|| {
+            let notice = b.store.notice_for(id(1)).unwrap().unwrap();
+            b.store.told(id(1), &notice).unwrap();
+        },
+        &[("system", "code.heard", "", "agent-b")],
+    );
     // Its files are watched, and then no longer.
     let not = format!("agent-b in {}, not watched", tree.display());
     let is = format!("agent-b in {}, watched", tree.display());

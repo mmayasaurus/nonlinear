@@ -366,6 +366,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     (
+        "code_save",
+        Err("Open Earlier versions in the Code tab to put this file back."),
+    ),
+    (
         "set_draft",
         Err("A draft can't be undone. Edit the draft instead."),
     ),

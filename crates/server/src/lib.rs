@@ -212,6 +212,7 @@ pub async fn serve_until(
                 inside::take_away_what_was_left(&app);
             }
             app.clear_copies(When::Start);
+            code::save::resume(&app);
         })
     };
     // A program that is told to sign out can take its time, and nobody waits for that.

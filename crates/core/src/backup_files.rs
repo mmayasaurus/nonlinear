@@ -437,6 +437,13 @@ impl Lacking {
         for font in fonts {
             names.push((file_of_font(font?), false));
         }
+        let mut found = conn.prepare(
+            "SELECT DISTINCT v.event FROM json_each(?1) lacking
+             JOIN code_versions v ON v.sha = lacking.value ORDER BY v.event",
+        )?;
+        for id in found.query_map([serde_json::to_string(hashes)?], |r| r.get::<_, i64>(0))? {
+            names.push((format!("Code version {}", id?), false));
+        }
         // The same goes for a file of a draft.
         let drafts = files_in_drafts(conn, "prefs")?;
         if hashes.iter().any(|sha| drafts.get(sha) == Some(&true)) {

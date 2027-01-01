@@ -102,6 +102,7 @@ interface Mine {
   event: number | null
   /** What was sent, if it can't be taken back. */
   op?: Op
+  instead?: string
   issues: readonly string[]
   /** Which data that was in. */
   data: number
@@ -174,6 +175,17 @@ const waitFor = (answer: Promise<unknown>, data: number) => {
   going = [...going, one]
   answer.then(isOver, isOver)
 }
+/** A file save goes straight to disk, outside the store's retry queue.
+    Keep no copy of the file in the undo list. */
+export function noteCodeSave(answer: Promise<{ saved: boolean }>, data: number) {
+  waitFor(answer.then(({ saved }) => {
+    if (!saved) return unchanged
+    note({ event: null, issues: [], data, instead: 'Open Earlier versions in the Code tab to put this file back.' })
+    return undefined
+  }), data)
+}
+const unchanged = Symbol('Nothing changed')
+
 /** More than anybody takes back one by one. */
 const MOST = 50
 /** So many lines of the history are read to find what goes back next. The server leaves out what
@@ -366,7 +378,7 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
 /** Says once that the last change can't be taken back. The changes before it stay as they are, and
     the next ⌘Z goes on with them. */
 function saysNo(store: Store, last: Mine) {
-  const says = ({ event, op }: Mine) => (event === null && op ? saysNoWayBack(op, store.basics(), store.calledNow) : undefined)
+  const says = ({ event, op, instead }: Mine) => instead ?? (event === null && op ? saysNoWayBack(op, store.basics(), store.calledNow) : undefined)
   const why = says(last)
   // Several files, say: nobody has to read the same words for each of them.
   const other = mine.findLast((one) => one.data === last.data && says(one) !== why)
@@ -492,7 +504,8 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
         if (waits && isNow) {
           // It is noted right after its answer. A no is said where the change was made, and
           // nothing goes back then.
-          waits.answer.then(() => {
+          waits.answer.then((result) => {
+            if (result === unchanged) return
             setTimeout(() => {
               // An older one can still be on its way. Whoever pressed meant this one.
               const isFirst = waits.isUsed !== true
