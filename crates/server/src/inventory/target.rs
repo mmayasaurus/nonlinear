@@ -80,18 +80,23 @@ fn private(key: &str) -> bool {
         || key.ends_with("_password")
 }
 
-/// Starts something that lies in the folder it is set up in: `./server`, `node index.js`, or
-/// a plug-in's own place. The same words mean another program in another folder.
+/// Names something that lies in the folder it is set up in: `./server`, `node index.js`,
+/// `--db=data.sqlite`, or a plug-in's own place. The same words mean another thing in another folder.
 fn is_from_here(part: &str) -> bool {
+    let value = part.split_once('=').map_or(part, |(_, value)| value);
     part.contains("${")
-        || part.starts_with("./")
-        || part.starts_with("../")
-        || (!part.starts_with(['/', '~', '-', '@'])
-            && Path::new(part)
+        || value.starts_with('.')
+        || (!value.starts_with(['/', '~', '-', '@'])
+            && !value.contains("://")
+            && Path::new(value)
                 .extension()
                 .and_then(|end| end.to_str())
                 .is_some_and(|end| {
-                    ["js", "mjs", "cjs", "ts", "py", "rb", "sh", "jar"].contains(&end)
+                    [
+                        "js", "mjs", "cjs", "ts", "py", "rb", "sh", "jar", "db", "sqlite",
+                        "sqlite3", "json", "toml", "yaml", "yml",
+                    ]
+                    .contains(&end)
                 }))
 }
 
@@ -176,6 +181,8 @@ pub(super) struct Arguments {
     secret: bool,
     skip: bool,
     is_from_here: bool,
+    /// The same without the name of the package, which comes from elsewhere.
+    rest_is_from_here: bool,
     package: Option<(String, Option<String>)>,
 }
 
@@ -221,6 +228,7 @@ impl Arguments {
                 return;
             }
         }
+        self.rest_is_from_here |= is_from_here(part);
         self.package_hash.update(mark(&[part]));
     }
 }
@@ -453,8 +461,11 @@ impl Tool {
                 marks.extend(self.env.marks.iter().map(String::as_str));
                 Target {
                     mark: mark(&marks),
-                    is_from_here: package.is_none()
-                        && (command.is_from_here || self.args.is_from_here),
+                    is_from_here: if package.is_some() {
+                        self.args.rest_is_from_here
+                    } else {
+                        command.is_from_here || self.args.is_from_here
+                    },
                     package,
                     secret: self.args.secret || matches!(at, SeenWhere::NotSaid),
                     at,

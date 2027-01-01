@@ -189,6 +189,11 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
     let a = read(r#"{"command":"npx","args":["-y","@tools/db@1.2","--token","first","one"]}"#);
     let b = read(r#"{"command":"npx","args":["-y","@tools/db@2.0","--token","second","one"]}"#);
     let c = read(r#"{"command":"npx","args":["-y","@tools/db@2.0","--token","second","two"]}"#);
+    for place in ["./data", "--db=data.sqlite", "."] {
+        let one = format!(r#"{{"command":"npx","args":["-y","@tools/db@1.2","{place}"]}}"#);
+        assert!(read(&one).is_from_here, "{place}");
+    }
+    assert!(!a.is_from_here);
     assert_eq!(a.mark, b.mark);
     assert_ne!(a.version, b.version);
     assert_eq!(a.package, c.package);
