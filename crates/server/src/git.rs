@@ -196,7 +196,9 @@ impl Git<'_> {
             "--get-all",
             "core.hooksPath",
         ]);
-        let values = self.run(command, None, Limit::Whole(65536), until, None).ok()?;
+        let values = self
+            .run(command, None, Limit::Whole(65536), until, None)
+            .ok()?;
         let configured = values.strip_suffix(b"/dev/null\0")?;
         if configured.is_empty() {
             return Some(false);
