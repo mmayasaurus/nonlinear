@@ -246,11 +246,16 @@ export function settingsTarget(
   before: ReturnPlace | undefined,
   currentStep: number | undefined,
   home: string | undefined,
+  entries?: readonly string[],
 ): { kind: 'by'; steps: number } | { kind: 'to'; address: string } | undefined {
   if (before) {
-    const by = before.step !== undefined && currentStep !== undefined ? before.step - currentStep : 0
-    if (by < 0) return { kind: 'by', steps: by }
-    return { kind: 'to', address: before.path + before.choices }
+    const address = before.path + before.choices
+    if (before.step !== undefined && currentStep !== undefined && before.step < currentStep) {
+      // Trimming a long tab can move the remembered page to an earlier step.
+      const step = entries && entries[before.step] !== address ? entries.lastIndexOf(address, currentStep - 1) : before.step
+      if (step >= 0) return { kind: 'by', steps: step - currentStep }
+    }
+    return { kind: 'to', address }
   }
   return home === undefined ? undefined : { kind: 'to', address: home }
 }

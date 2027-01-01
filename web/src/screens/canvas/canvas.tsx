@@ -9,7 +9,7 @@ import { Field } from '../../parts/field.tsx'
 import { useFocusBack, useGoesAway } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { NoteList, NoteSign, Face, type People } from '../../parts/notes/notes.tsx'
 import { OpenNote } from '../../parts/notes/open-note.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -34,15 +34,14 @@ import type { On } from '../../wire/On.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import type { ScreenView } from '../../wire/ScreenView.ts'
-import { copyLater } from '../copying.ts'
+import { CanvasLines, type CanvasAction } from '../../parts/actions/canvas.tsx'
 import { nameKey } from '../files/kinds.ts'
 import { Quiet } from '../panes/panes.tsx'
 import { Problem, useSending, useSendingTold } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { copyHere } from '../../parts/copy.ts'
 import { AskOpinions, AskVersions } from './ask.tsx'
-import { canvasHref, lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
+import { lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
 import { Changes } from './changes.tsx'
 import type { Api, ExcalidrawProps, HowToSave } from './excalidraw.ts'
 import { IntoIssues, type Wanted } from './into-issues.tsx'
@@ -63,7 +62,7 @@ import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import type { Spot } from '../../wire/Spot.ts'
 import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { HandPanel, LabelEditor, PartMenu } from './parts.tsx'
-import { ScreenLabels, Screens, screensIn, type Shown } from './screens.tsx'
+import { ScreenLabels, Screens, screensIn, type GetScreen, type Shown } from './screens.tsx'
 import { usePicture } from './sketch.tsx'
 import { Start, type Begins } from './start.tsx'
 import type { Shape, Sync } from './sync.ts'
@@ -74,6 +73,7 @@ import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.t
 import './canvas.css'
 
 export interface CanvasProps {
+  panel?: string
   resumeNote?: number
   onResumed?: () => void
   canvas: CanvasRow
@@ -125,8 +125,8 @@ export interface CanvasProps {
   /** Where it is linked. */
   links: readonly LinkRow[]
   onTakeOff: (link: CanvasLink) => Promise<unknown>
-  /** The HTML of a screen as it is now, with its parts and versions. */
-  getScreen: (thing: number, version?: number) => Promise<ScreenView>
+  /** The current or an earlier screen. Standalone HTML needs the server’s extra check. */
+  getScreen: GetScreen
   /** How the screens of its project look, and whose look that is. Without a project there is none. */
   look: ProjectLook | null
   project: string | undefined
@@ -245,8 +245,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [picking, setPicking] = useState<CanvasThing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
   /** What is being saved, sent or linked, and of which part it began. */
-  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(null)
-  const [isNaming, setIsNaming] = useState(props.title.isWritten)
+  const start = readOnly && props.panel !== 'look' ? undefined : props.panel
+  const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(start === 'save' || start === 'send' || start === 'links' ? { what: start } : null)
+  const [isNaming, setIsNaming] = useState(props.title.isWritten || start === 'rename')
   /** The picture that is being touched up, as it was when that began. It can change or go meanwhile. */
   const [touching, setTouching] = useState<Shape | null>(null)
   const [findPlace, setFindPlace] = useState('')
@@ -266,8 +267,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [said, tell] = useState('')
   const replace = useRef<HTMLInputElement>(null)
   const versionsShown = useRef(new Map<string, number>())
+  const [hasPartMenu, setHasPartMenu] = useState(false)
   const setChosen = useCallback((next: Chosen | null) => {
     select(next)
+    setHasPartMenu(false)
     setAlso([])
     setWriting(false)
     setMoreStyles(false)
@@ -280,10 +283,22 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     select(path === undefined ? null : { id: next.id, path })
     setAlso(rest)
   }, [also, chosen, setChosen])
-  const [hasPartMenu, setHasPartMenu] = useState(false)
+  const openPart = useCallback((part: Chosen) => {
+    if (chosen?.id !== part.id || (part.path !== chosen.path && !also.includes(part.path))) setChosen(part)
+    else if (chosen.path !== part.path) {
+      // Keep the group, with the part whose menu was opened first.
+      select(part)
+      setAlso([chosen.path, ...also.filter((path) => path !== part.path)])
+    }
+    setHasPartMenu(true)
+  }, [chosen, also, setChosen])
   const [asks, setAsks] = useState<Asks | null>(null)
-  const [hasLook, setHasLook] = useState(false)
-  /** The next note asks for a change, so its field says so. */
+  const [hasLook, setHasLook] = useState(start === 'look' && !!props.project)
+  const openPanel = (what: CanvasAction) => {
+    if (what === 'rename') setIsNaming(true)
+    else if (what === 'look') setHasLook(true)
+    else setTaking({ what })
+  }
   /** Where a press on the drawing began. */
   const pressed = useRef<{ x: number; y: number } | null>(null)
   const maker = useRef<HTMLSpanElement>(null)
@@ -293,8 +308,6 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   /** Whether what was sent has its place on the page right now: a no stands there, or is a message. */
   const shows = useRef<{ talk: boolean; note: number | null }>({ talk: false, note: null })
   const isSending = (key: string) => stateOf(key).isSending
-  // Only this one selection. The same one later is a new one.
-  if (leftOut !== '' && view.selected !== leftOut) setLeftOut('')
   const problemOf = (key: string) => stateOf(key).problem
   const ground = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLElement>(null)
@@ -463,7 +476,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       }
     }
     hand.step(chosenScreen, selectedParts.map(({ part }) => ({
-      name: part.name ?? '', path: chosenScreen.view.parts.find((base) => base.name === part.name)?.path ?? part.path, to,
+      name: part.name ?? '', path: chosenScreen.originals.get(part)?.path ?? part.path, to,
     })), typing)
     if ('arrange' in to) {
       setChosen(null)
@@ -510,7 +523,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       const { x, y } = placeOf(place.shape)
       const local = { ...area, x: area.x - x, y: area.y - y }
       const [part, at] = fixed ? [its.parts.get(fixed.path), areaOfPart(its.doc, fixed.path)] : (({ part: found, at: there }) => [found, there] as const)(partHolding(its.doc, its.parts, local) ?? { part: undefined, at: null })
-      if (part && at) return [{ thing: place.thing.n, html: its.html, within: strokes ? ALL : within(local, at) ?? ALL, part: { ...part, at } }]
+      const saved = part && its.originals.get(part)
+      if (saved && at) return [{ thing: place.thing.n, html: its.html, within: strokes ? ALL : within(local, at) ?? ALL, part: { ...saved, at } }]
     }
     return strokes ? on.slice(0, 1).map((one) => ({ ...one, within: ALL })) : on
   }
@@ -662,7 +676,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       return
     }
     const targets = continuing ? lies : anchors ?? onOf(mark, on)
-    if (on && !targets[0]?.part) {
+    if (on && !anchors && !targets[0]?.part) {
       toast({ text: 'This part moved. Select it again before adding a note.', wrong: true })
       return
     }
@@ -842,14 +856,22 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const ids = new Set(view.selected.split('\n'))
     return things.filter((thing) => ids.has(thing.id) && boxOf(thing) === undefined && byN.has(thing.n))
   }, [things, byN, view.selected])
-  // Only a note is limited to eight anchors. Leaving them out of Talk doesn't deselect anything.
-  const selected = view.selected === leftOut ? [] : selection.slice(0, 8)
+  // Removing the subject of a message does not change the selection an agent sees.
+  const subject = chosenPart ? JSON.stringify([chosenPart.id, [chosenPart.path, ...also].sort()]) : view.selected
+  if (leftOut !== '' && leftOut !== subject) setLeftOut('')
+  const selected = subject === leftOut ? [] : selection.slice(0, 8)
   const [firstSelected] = selected
-  const pickedParts = chosenScreen ? selectedParts.map(({ n, part }) => ({ thing: n, within: ALL, html: chosenScreen.html, part: { ...part, at: areaOfPart(chosenScreen.doc, part.path) ?? part.at } })) : []
-  const about = selectedParts.length > 1 ? counted(selectedParts.length, 'part') : chosenPart ? chosenPart.name : !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, inside.get(firstSelected.id))
-  usePointing(readOnly === undefined ? props.onPoint : undefined, chosenPart && chosenScreen
-    ? pickedParts.slice(0, 8)
-    : selected.map(({ n }) => ({ thing: n, within: ALL })))
+  const pickedParts: On[] = chosenScreen ? selectedParts.map(({ n, part }) => {
+    const at = areaOfPart(chosenScreen.doc, part.path) ?? part.at
+    // A preview can reorder the parts. Agents only have the saved version and its paths.
+    const saved = chosenScreen.originals.get(part)
+    return saved ? { thing: n, within: ALL, html: chosenScreen.html, part: { ...saved, at } } : { thing: n, within: ALL }
+  }) : []
+  const otherThings = selection.filter(({ n }) => n !== chosenPart?.n).map(({ n }) => ({ thing: n, within: ALL }))
+  usePointing(readOnly === undefined ? props.onPoint : undefined, [...pickedParts, ...otherThings])
+  // Only a note is limited to eight anchors. Its box still surrounds every selected part.
+  const anchors = chosenPart && pickedParts.length > 8 ? [{ thing: chosenPart.n, within: ALL }] : pickedParts
+  const about = subject === leftOut ? null : selectedParts.length > 1 ? counted(selectedParts.length, 'part') : chosenPart ? chosenPart.name : !firstSelected ? null : selected.length > 1 ? counted(selected.length, 'thing') : titled(firstSelected, inside.get(firstSelected.id))
   const writeTo = (who: string, body: string, mark: CanvasMark = 'whole', on: CanvasNote['pin']['canvas']['spot']['on'] = []) => async () => {
     const picture = await pictureFor(mark).catch(() => null) // As with a note: the words count.
     await props.onNote({ pin: { canvas: { canvas: canvas.id, spot: { change: sync.seen(), mark, on } } }, body, for_who: who, picture })
@@ -858,9 +880,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const talk = (text: string) => {
     if (talksTo === null || readOnly !== undefined) return
     const goesOn = goesOnIn(notes, talksTo)
-    const areas = chosenPart ? selectedParts.map((p) => p.area) : selected.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })
+    const areas = about === null ? [] : chosenPart ? selectedParts.map((p) => p.area) : selected.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })
     const what = areas.length > 0
-      ? writeTo(talksTo, text.trim(), { box: around(areas) }, chosenPart ? pickedParts : selected.map(({ n }) => ({ thing: n, within: ALL })))
+      ? writeTo(talksTo, text.trim(), { box: around(areas) }, chosenPart ? anchors : selected.map(({ n }) => ({ thing: n, within: ALL })))
       : goesOn ? async () => { await props.onAnswer(goesOn.id, text.trim()) }
       : writeTo(talksTo, text.trim())
     send('talk', aMessage, what, () => { drafting.putAway('talk', text) })
@@ -928,7 +950,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
 
   const screens = {
     things, look: props.look,
-    getScreen: (thing: CanvasThing) => {
+    getScreen: (thing: CanvasThing, { toSave = false } = {}) => {
+      if (toSave) return props.getScreen(thing.n, { toSave })
       const shown = shownScreens.get(thing.id)
       return shown && shown.html === thing.screen?.html ? Promise.resolve(shown.view) : props.getScreen(thing.n)
     },
@@ -1016,8 +1039,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const isCommand = metaKey && (['k', '/', 'f', 'o', 's', 'Backspace', 'Delete'].includes(key) || (shiftKey && ['p', 'e'].includes(key.toLowerCase())))
     const isLetter = !inText && !metaKey && !event.ctrlKey && !event.altKey
     if (chosenPart && !inText && !metaKey && !event.ctrlKey) {
-      const does = key === 'Enter' ? () => { setHasPartMenu(true) }
-        : key === 'Escape' ? () => { setChosen(null) }
+      const does = key === 'Enter' || key === 'ContextMenu' || (shiftKey && key === 'F10') ? () => { setHasPartMenu(true) }
+        : key === 'Escape' ? () => { if (hasPartMenu) setHasPartMenu(false); else setChosen(null) }
         : event.altKey && key === 'ArrowUp' ? selectParent
         : key === 'n' && isLetter && readOnly === undefined ? () => { placeNote({ box: chosenPart.area }, chosen) }
         : undefined
@@ -1080,7 +1103,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const isBare = isThere && byN.size === 0 && view.tool === 'selection' && !isMarking && canDraw
   const openCount = notes.filter(isOpenNote).length
   /** The one that is chosen, or else the newest: what more versions would be versions of. */
-  const lastScreen = (chosen && thingsById.get(chosen.id)) ?? selected.find(({ screen }) => typeof screen?.html === 'number') ?? things.findLast(({ screen }) => typeof screen?.html === 'number')
+  const lastScreen = (chosen && thingsById.get(chosen.id)) ?? selection.find(({ screen }) => typeof screen?.html === 'number') ?? things.findLast(({ screen }) => typeof screen?.html === 'number')
   const asksFor = isBare ? notes.findLast((note) => isOpenNote(note) && isWhole(note.pin.canvas.spot.mark)) : undefined
   const isBeginning = isBare && !asksFor && !place
   const [wasBeginning, setWasBeginning] = useState(false)
@@ -1188,8 +1211,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         onShow={(id) => { showArea([shapeOf(id)]) }}
         screens={shownScreens}
         onPart={(part, several) => {
-          if (several || chosen?.id !== part.id || (chosen.path !== part.path && !also.includes(part.path))) pickPart(part, several)
-          setHasPartMenu(!several)
+          if (several) pickPart(part, true)
+          else openPart(part)
         }}
         onNotePart={(part) => { notePart.current(part) }}
         onNote={(thing, area = ALL) => {
@@ -1210,7 +1233,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, sync, middle, shownScreens, pickPart, chosen, also])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, sync, middle, shownScreens, pickPart, openPart])
 
   return (
     <div ref={page} className="canvas-screen" onKeyDown={onPageKey} onPointerDownCapture={(event) => {
@@ -1235,7 +1258,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           return name.startsWith('part ') ? 'in a label on an earlier screen' : null
         }} />
       </div>
-      <PageHead title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
+      <PageHead actions title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
         {paused && canDraw && draftPlace && <Button size="small" onPress={resumeNote}>Resume note</Button>}
         {canDraw && !hand.draft && hand.others.length > 0 && <Menu label="Screen drafts" button={<Button>Resume edits…</Button>}>
           {hand.others.map((one, i) => <MenuItem key={one.key} id={one.key} onAction={() => { setChosen(null); hand.resume(one.key); showArea([byN.get(one.thing)]) }}>{`Draft ${String(i + 1)} · Screen #${String(one.thing)}, version ${String(one.version)}`}</MenuItem>)}
@@ -1257,21 +1280,14 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           <>
             <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
             <span ref={more} className="canvas-into-button">
-              <Menu label="More about this canvas" button={<IconButton icon="more" label="More" />}>
-                <MenuItem icon="text" off={readOnly} onAction={() => { setIsNaming(true) }}>Rename</MenuItem>
-                <MenuItem icon="file" off={readOnly ?? off} onAction={() => { setTaking({ what: 'save' }) }}>Save as…</MenuItem>
-                <MenuItem icon="send" off={readOnly ?? off} onAction={() => { setTaking({ what: 'send' }) }}>Send to…</MenuItem>
+              <Menu label="More about this canvas" width={250} button={<IconButton data-action-button icon="more" label="More" />}>
                 {selection.length > 0 && selection.every((one) => !one.screen) && <MenuItem icon="comment" off={readOnly} onAction={() => {
                   const marks = selection.map((one) => one.id)
                   const mark = { box: around(selection.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })) }
                   const on = onOf(mark, null).filter((one) => !selection.some(({ n }) => n === one.thing))
                   placeNote(mark, null, false, false, on, marks)
                 }}>Send these marks as a note</MenuItem>}
-                <MenuItem icon="link" onAction={() => { copyLater('the canvas link', Promise.resolve(canvasHref(canvas.id))) }}>Copy link</MenuItem>
-                <MenuItem icon="link" off={readOnly ?? off} right={props.links.length > 0 && String(props.links.length)} onAction={() => { setTaking({ what: 'links' }) }}>Linked places…</MenuItem>
-                    <MenuItem icon="brush" off={props.project === undefined ? 'This canvas isn’t in a project.' : undefined} onAction={() => { setHasLook(true) }}>Colors and fonts…</MenuItem>
-                <MenuRule />
-                <MenuItem icon="trash" off={readOnly ?? off} onAction={props.onTrash}>Move to Trash</MenuItem>
+                <CanvasLines canvas={canvas} act={openPanel} readOnly={readOnly} off={readOnly ?? off} links={props.links.length} hasProject={props.project !== undefined} onTrash={props.onTrash} />
               </Menu>
             </span>
             <IconButton icon="beside" label={hasSide ? 'Hide the side panel' : 'Show the side panel'} aria-expanded={hasSide} onPress={() => { setHasSide(!hasSide); setPointed(null) }} />
@@ -1311,7 +1327,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           }}
           onDragOverCapture={(event: DragEvent) => { event.preventDefault() }}
           onDoubleClickCapture={(event) => {
-            if (view.tool === 'selection' && event.target instanceof Element && event.target.closest('.canvas-drawing')) {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || !(event.target instanceof Element) || !event.target.closest('.canvas-drawing')) return
+            if (view.tool === 'selection') {
               const under = partHere(at(event))
               if (under?.path !== undefined) {
                 event.preventDefault()
@@ -1346,11 +1363,25 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
               if (line !== pointed && (line !== null || pointedPart)) setPointed(line)
             }}
             onPointerLeave={() => { if (pointedPart) setPointed(null) }}
-            onPointerDownCapture={(event) => { pressed.current = event.button === 0 && view.tool === 'selection' && shownScreens.size > 0 ? { x: event.clientX, y: event.clientY } : null }}
+            onContextMenuCapture={(event) => {
+              if (view.tool !== 'selection' || !(event.target instanceof HTMLCanvasElement)) return
+              const under = partHere(at(event))
+              if (under?.path === undefined) return
+              event.preventDefault()
+              event.stopPropagation()
+              openPart({ id: under.id, path: under.path })
+            }}
+            onPointerDownCapture={(event) => {
+              pressed.current = null
+              if (view.tool !== 'selection' || !shownScreens.size || event.metaKey) return
+              if (event.button === 2 || event.ctrlKey) {
+                if (event.target instanceof HTMLCanvasElement && partHere(at(event))?.path !== undefined) event.stopPropagation()
+              } else if (event.button === 0) pressed.current = { x: event.clientX, y: event.clientY }
+            }}
             onPointerUpCapture={(event) => {
               const from = pressed.current
               pressed.current = null
-              if (!from || Math.hypot(event.clientX - from.x, event.clientY - from.y) > FAR) return
+              if (!from || event.metaKey || event.ctrlKey || Math.hypot(event.clientX - from.x, event.clientY - from.y) > FAR) return
               const under = partHere(at(event))
               if (under?.path === undefined) setChosen(null)
               else pickPart({ id: under.id, path: under.path }, event.shiftKey)
@@ -1472,7 +1503,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   dark={chosenScreen.doc.documentElement.dataset['mode'] === 'dark'} look={props.look}
                   more={moreStyles} onMore={setMoreStyles} onTo={editPart} off={why}
                   onDone={() => { setChosen(null); focusDrawing() }}
-                  onAsk={() => { placeNote({ box: around(selectedParts.map((one) => one.area)) }, chosen, false, true, pickedParts) }}
+                  onAsk={() => { placeNote({ box: around(selectedParts.map((one) => one.area)) }, chosen, false, true, anchors) }}
                   picture={element?.localName === 'img' && !also.length && <>
                     <Button isPending={isSending('hand picture')} onPress={() => { replace.current?.click() }}>Replace picture…</Button>
                     <Menu label="Choose a picture" button={<Button>Use a canvas picture…</Button>}>
@@ -1637,7 +1668,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   isLoading={props.notes === undefined && !props.notesProblem}
                   askable={props.askable}
                   who={talksTo}
-                  onAboutNothing={() => { setChosen(null); setLeftOut(view.selected) }}
+                  onAboutNothing={() => { setLeftOut(subject) }}
                   onOpenNote={goToNote}
                   onTakeBack={({ event }) => { props.onTakeBack(event) }}
                   onSend={talk}

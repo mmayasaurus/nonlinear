@@ -5,6 +5,8 @@ import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
 const SMALL = { width: 960, height: 640 }
+/** All commands of an issue fit, and the gallery's own messages stand below them. */
+const TALL = { width: 1440, height: 1100 }
 
 /** With PICTURES=<folder> it leaves a picture of each screen there, to lay beside the drawing.
     Playwright adds a style sheet for it, which the page's policy refuses. So look at what the
@@ -819,7 +821,7 @@ test('the line to search with names no line that is gone', async ({ page }) => {
 })
 
 test('the command menu never does what nobody chose', async ({ page }) => {
-  await page.setViewportSize(BIG)
+  await page.setViewportSize(TALL)
   await openGallery(page)
   await press(page, 'Let shortcuts count')
   // The pointer was used last, and rests where the trash will be.
@@ -901,6 +903,14 @@ test('the command menu never does what nobody chose', async ({ page }) => {
 
 /** The pointer goes to a line, as a hand does it, and rests there. */
 const rest = async (page: Page, on: Locator) => {
+  // What lies further down is rolled to first. The hand comes after the page has heard of that.
+  await on.evaluate((line) => new Promise<void>((done) => {
+    const list = line.closest('[role=menu]')
+    const was = list?.scrollTop
+    list?.addEventListener('scroll', () => { done() }, { once: true })
+    line.scrollIntoView({ block: 'nearest' })
+    if (list?.scrollTop === was) done()
+  }))
   const { x, y } = await middle(on)
   await page.mouse.move(x - 40, y - 34)
   await page.mouse.move(x - 20, y - 3)
@@ -999,7 +1009,7 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
 })
 
 test('a hand that moves by a little while the lines move goes to none of them', async ({ page }) => {
-  await page.setViewportSize(BIG)
+  await page.setViewportSize(TALL)
   await openStill(page)
   const copy = line(page, 'Copy as Markdown')
   const branch = line(page, 'Copy branch name')
@@ -1336,10 +1346,10 @@ test('a line that means something else by now is gone, and several issues have t
   await tryThis(page, { row: {}, several: true })
   await enter(page, 'Find or do something')
   await expect(menu(page).getByText('3 issues selected: TST-14, TST-21 and TST-34')).toBeVisible()
-  await expect(line(page, /^Move them to Trash…/)).toContainText('agent-a has TST-14 and TST-34 and agent-b has TST-21. You’re asked before a claim ends.')
+  await expect(line(page, /^Move to Trash…/)).toContainText('agent-a has TST-14 and TST-34 and agent-b has TST-21. You’re asked before a claim ends.')
   await picture(page, 'CommandSeveral')
   await page.keyboard.type('put them')
-  await expect(marked(page)).toHaveText(/^Move them to Trash…/)
+  await expect(marked(page)).toHaveText(/^Move to Trash…/)
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14, TST-21, TST-34: trash'])
 })

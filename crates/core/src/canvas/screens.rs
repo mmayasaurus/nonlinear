@@ -702,6 +702,20 @@ impl Store {
         })
     }
 
+    /// The same for a file that leaves Nonlinear.
+    pub fn screen_to_save(
+        &self,
+        actor: Actor,
+        canvas: i64,
+        said: &str,
+        version: Option<u32>,
+        part: Option<&str>,
+    ) -> Result<ScreenView, CoreError> {
+        let view = self.screen_view(actor, canvas, said, version, part)?;
+        html::may_be_saved(&view.html)?;
+        Ok(view)
+    }
+
     /// A picture beside what is there. The name of one that is there means another picture in its place.
     pub fn put_picture(&self, ctx: &Ctx, new: PutPicture) -> Result<Drawn, CoreError> {
         let checked = self.checked(&new.sha);
@@ -719,9 +733,20 @@ impl Store {
                 }),
         };
         self.write_naming(ctx, "canvas_picture", &new, &[&*new.sha], |tx| {
-            let canvas = get(tx.conn, ctx.actor, new.canvas)?;
+            let (id, created) = match &new.canvas {
+                nonlinear_wire::PictureOn::Canvas(id) => (*id, None),
+                nonlinear_wire::PictureOn::New { issue } => {
+                    only_the_owner(ctx)?;
+                    let id = super::create(tx, &nonlinear_wire::NewCanvas {
+                        of: nonlinear_wire::CanvasOf::Issue(issue.clone()),
+                        title: new.name.clone(),
+                    })?;
+                    (id, Some((id, tx.conn.last_insert_rowid())))
+                }
+            };
+            let canvas = get(tx.conn, ctx.actor, id)?;
             at_most(LINE, &new.say, "A summary", "Use a shorter summary.")?;
-            check_note(tx.conn, new.canvas, new.note)?;
+            check_note(tx.conn, id, new.note)?;
             let Some((w, h)) = size.filter(|(w, h)| *w > 0 && *h > 0) else {
                 // If there is no such file, that is what it says.
                 crate::files::whole_file(tx.conn, self.dir(), &new.sha, checked)?;
@@ -729,7 +754,7 @@ impl Store {
                     "Send a PNG, JPEG, or GIF. For other formats, include the dimensions with --size, such as --size 800x600.",
                 ));
             };
-            let old = thing(tx.conn, new.canvas, &new.name)?.filter(|item| !item.gone);
+            let old = thing(tx.conn, id, &new.name)?.filter(|item| !item.gone);
             let mut save = Save::new(tx, &canvas)?;
             // All of it is kept, and it can be pulled bigger.
             let share = (f64::from(w.max(h)) / 1440.).max(1.);
@@ -737,7 +762,7 @@ impl Store {
                 Some(item) if item.body["type"] == "image" => {
                     if item.change > new.seen.unwrap_or(0) && item.by != ctx.actor.author()? {
                         return Err(CoreError::Changed {
-                            what: format!("Picture #{} on canvas {}", item.n, new.canvas),
+                            what: format!("Picture #{} on canvas {}", item.n, id),
                             field: Field::Body,
                             now: json!({"thing":item.n,"by":shown(tx.conn, item.by.clone())?,"change":canvas.row.change,"screen":true}),
                             asked: None,
@@ -766,17 +791,19 @@ impl Store {
                     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let small = |side: u32| ((f64::from(side) / share).round() as u32).max(1);
                     let more = json!({"type":"image","fileId":new.sha,"status":"saved"});
-                    beside(&mut save, new.canvas, &new.name, (small(w), small(h)), more)?
+                    beside(&mut save, id, &new.name, (small(w), small(h)), more)?
                 }
             };
             save.put(old.as_ref(), item)?;
-            self.keep_canvas_file(tx, new.canvas, 0, &new.sha, checked)?;
+            self.keep_canvas_file(tx, id, 0, &new.sha, checked)?;
             let say = if new.say.trim().is_empty() {
                 format!("Added the picture {}", new.name.trim())
             } else {
                 new.say.clone()
             };
-            save.finish(&say, new.note, None)
+            let mut drawn = save.finish(&say, new.note, None)?;
+            drawn.created = created;
+            Ok(drawn)
         })
     }
 

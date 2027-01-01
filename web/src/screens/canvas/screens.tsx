@@ -27,6 +27,8 @@ export interface Shown {
   html: number
   view: ScreenView
   parts: ReadonlyMap<string, ScreenPart>
+  /** The saved part for each preview part, even after a move. A new copy has none. */
+  originals: ReadonlyMap<ScreenPart, ScreenPart>
   doc: Document
 }
 interface Place {
@@ -43,13 +45,15 @@ export const screensIn = (things: readonly CanvasThing[], shapes: ReadonlyMap<nu
 /** A screen that was pasted, and whose design went for good with the canvas that it came from. */
 const isGone = ({ body, screen }: CanvasThing) => !screen && (body as { customData?: { gone?: unknown } }).customData?.gone === true
 
+export type GetScreen = (thing: number, options?: { version?: number; toSave?: boolean }) => Promise<ScreenView>
+
 export function Screens({ places, view, look, turn, draft, getScreen, onShown }: {
   places: readonly Place[]
   view: { x: number; y: number; zoom: number }
   look: ProjectLook | null
   /** Another one of these: ask once more for what didn't load. */
   turn: string
-  getScreen: (thing: number, version?: number) => Promise<ScreenView>
+  getScreen: GetScreen
   draft: Preview | null
   /** `problem`: why it didn't load. */
   onShown: (id: string, shown: Shown | null, problem?: string) => void
@@ -81,7 +85,7 @@ function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen
   const [loads, setLoads] = useState(0)
   const [its, setIts] = useState<{ html: number; view: ScreenView } | string>()
   const tell = useEffectEvent(onShown)
-  const ask = useEffectEvent(() => (typeof its === 'object' && its.html === html ? undefined : getScreen(n, version)))
+  const ask = useEffectEvent(() => (typeof its === 'object' && its.html === html ? undefined : getScreen(n, { version })))
   useEffect(() => {
     let isOver = false
     ask()?.then(
@@ -102,7 +106,12 @@ function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen
     if (loads === 0 || !doc || typeof its !== 'object') return
     if (its.html !== html || its.view.version !== version) return
     fill(doc, its.view.html, css, dark)
-    const parts = its.view.parts.map((part) => ({ ...part }))
+    const originals = new Map<ScreenPart, ScreenPart>()
+    const parts = its.view.parts.map((saved) => {
+      const part = { ...saved }
+      originals.set(part, saved)
+      return part
+    })
     try {
       if (draft) preview(doc, draft.edits, parts)
     } catch (why) {
@@ -110,7 +119,7 @@ function Page({ id, n, html, version, draft, look, isDark: dark, turn, getScreen
       tell(id, null, why instanceof Error ? why.message : 'Couldn’t show these changes. Undo the last change.')
       return
     }
-    tell(id, { html: its.html, view: its.view, parts: new Map(parts.map((part) => [part.path, part])), doc })
+    tell(id, { html: its.html, view: its.view, parts: new Map(parts.map((part) => [part.path, part])), originals, doc })
   }, [loads, its, css, dark, id, draft, html, version])
   useEffect(() => () => { tell(id, null) }, [id])
   return (

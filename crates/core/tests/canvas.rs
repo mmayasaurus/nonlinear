@@ -303,6 +303,47 @@ fn pins_follow_the_drawing_and_an_old_receipt_cannot_hide_a_reply() {
 }
 
 #[test]
+fn the_first_picture_and_its_canvas_are_one_change() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let issue = b.issue("Sketch");
+    let image = s.save_blob(&owner_ctx(), &b"photo"[..]).unwrap().0;
+    let add = |sha: &str| {
+        s.put_picture(
+            &owner_ctx(),
+            serde_json::from_value(json!({
+                "canvas":{"issue":issue},"name":"Sketch.png","sha":sha,"size":[120,90]
+            }))
+            .unwrap(),
+        )
+    };
+    let list = || {
+        s.canvases(Actor::Owner, CanvasOf::Issue(issue.clone()))
+            .unwrap()
+    };
+    assert!(add(&"0".repeat(64)).is_err());
+    assert!(list().is_empty());
+    let (canvas, event) = add(&image).unwrap().created.unwrap();
+    assert_eq!(list()[0].id, canvas);
+    assert_eq!(list()[0].things, 1);
+    let back = s.undo(&owner_ctx(), event, None).unwrap();
+    assert!(list().is_empty());
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(list()[0].things, 1);
+
+    let (more, event) = add(&image).unwrap().created.unwrap();
+    let a = b.agent("agent-a", "test");
+    let shape = json!([{"add":{"type":"rectangle","name":"Box","x":1,"y":2}}]);
+    s.draw(&a.ctx(), drawing(more, 1, shape)).unwrap();
+    let Err(CoreError::ChangedSince { shown, .. }) = s.undo(&owner_ctx(), event, None) else {
+        panic!("Undo should ask before moving the new drawing to Trash")
+    };
+    assert_eq!(list().len(), 2);
+    s.undo(&owner_ctx(), event, Some(&shown)).unwrap();
+    assert_eq!(list().len(), 1);
+}
+
+#[test]
 fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     use nonlinear_core::{Home, Store, restore_into, testing::shown};
     use nonlinear_wire::{Change, Edit, Field, NotesOf, TrashId, TrashKind, What};
@@ -810,6 +851,22 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         .screen_view(Actor::Owner, there, "#1", None, None)
         .unwrap();
     assert_eq!((copy.version, copy.html), (1, html("#1")));
+    // One from before its HTML was read until it stays the same. What may not go into a file for a
+    // browser is still shown here, and a part of it that is fine goes.
+    let late = r#"<math><mtext><mglyph><style></style></mglyph><malignmark><xmp><meta http-equiv=refresh content="0;url=https://no.example/"></style>x</mglyph></xmp></malignmark></mtext></math>"#;
+    let parts =
+        json!([["0", "Fine"], ["1", "Late"]].map(|[path, name]| {
+            json!({"path":path,"name":name,"id":null,"role":"box","text":""})
+        }));
+    let old = format!("<html><head></head><body><p>Fine</p><div>{late}</div></body></html>");
+    let db = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let sql = "UPDATE canvas_screens SET html = ?1, parts = ?2 WHERE canvas_id = ?3";
+    db.execute(sql, rusqlite::params![old, parts.to_string(), there])
+        .unwrap();
+    let file = |part| s.screen_to_save(Actor::Owner, there, "#1", None, part);
+    assert!(s.screen_view(Actor::Owner, there, "#1", None, None).is_ok());
+    assert!(file(None).is_err() && file(Some("Late")).is_err());
+    assert_eq!(file(Some("Fine")).unwrap().html, "<p>Fine</p>");
     // One whose canvas is gone for good says so.
     let mut lost = pasted.clone();
     (lost["id"], lost["name"]) = (json!("lost"), json!("Lost"));

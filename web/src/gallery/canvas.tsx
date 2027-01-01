@@ -146,7 +146,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onFindPlace={setTyped}
       links={[{ link: { to: { issue: 'TST-9' }, thing: null }, name: 'TST-9 Drag a card between columns', href: '/issue/TST-9' }]}
       onTakeOff={() => Promise.resolve()}
-      getScreen={(thing, version) => server.screen(thing, version)}
+      getScreen={(thing, { version } = {}) => server.screen(thing, version)}
       look={look}
       project="Phone app"
       onLook={(to, from) => {

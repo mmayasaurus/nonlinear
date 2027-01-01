@@ -289,6 +289,90 @@
   }
 
   /* What was read and written. */
+  .tokens-all .usage-head {
+    flex-wrap: wrap;
+    gap: 6px;
+
+    .segments:last-child {
+      margin-left: auto;
+    }
+    .segment {
+      padding-inline: 8px;
+    }
+  }
+
+  .tokens-all .usage-foot .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 26px;
+  }
+
+  .usage-current .button-text {
+    min-height: 26px;
+  }
+
+  .usage-current,
+  .usage-summary,
+  .usage-monthly {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  .usage-current {
+    margin-top: 6px;
+  }
+  .usage-summary {
+    flex: 1;
+    min-width: 0;
+    color: var(--mut);
+
+    strong {
+      color: var(--ink);
+      font-size: 17px;
+    }
+    .usage-coverage {
+      margin-left: auto;
+      font-size: 13px;
+    }
+  }
+  .usage-amounts {
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .usage-monthly {
+    align-items: center;
+    padding: 20px;
+
+    > span {
+      flex: 1;
+    }
+    input {
+      text-align: right;
+    }
+  }
+  .tokens-all .long-scroll thead {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    background: var(--panel);
+  }
+  .usage-accounts .numbers td:last-child {
+    white-space: normal;
+  }
+  .tokens[data-unit='prices'] .by-what td:last-child {
+    font-weight: 600;
+
+    .token-much span {
+      width: 80px;
+    }
+  }
+  .tokens-all .numbers thead th[data-number],
+  .tokens-all .numbers td[data-number] {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .tokens {
     display: flex;
     gap: 36px;
@@ -303,7 +387,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      height: 30px;
+      min-height: 30px;
       margin-bottom: 8px;
       font-size: 13px;
 
@@ -311,6 +395,10 @@
         font-weight: 600;
       }
     }
+  }
+
+  .tokens[data-unit='prices'] .day-chart-says {
+    white-space: normal;
   }
 
   .by-day-table {
@@ -323,7 +411,7 @@
   }
 
   .by-what {
-    flex: 0 0 590px;
+    flex: 0 0 640px;
     min-width: 0;
 
     .usage-foot {
@@ -647,9 +735,8 @@
       padding-top: 14px;
     }
 
-    .usage-body[data-page='plans'] .usage-sub {
-      visibility: hidden;
-      height: 0;
+    .tokens-all .usage-head .segment {
+      padding-inline: 5px;
     }
 
     .plans {

@@ -8,7 +8,8 @@ import type { Shape } from './sync.ts'
 export interface ScreensToSave {
   things: readonly CanvasThing[]
   look: ProjectLook | null
-  getScreen: (thing: CanvasThing) => Promise<ScreenView>
+  /** `toSave`: as HTML that a browser opens. The core refuses a page that could do something there. */
+  getScreen: (thing: CanvasThing, options?: { toSave?: boolean }) => Promise<ScreenView>
 }
 
 /** No window could do it: what was asked for isn’t there, or is too big. Every other error is about this window. */

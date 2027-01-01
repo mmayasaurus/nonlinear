@@ -21,6 +21,8 @@ const PARTS: usize = 400;
 /// of the memory.
 const ELEMENTS: usize = 10_000;
 const DEEP: usize = 200;
+/// How often a page is read until it stays the same.
+const READS: usize = 4;
 
 /// What can run, load, send or lead somewhere, by what it is called in words.
 const NEVER: &[(&str, &str)] = &[
@@ -252,23 +254,46 @@ pub(super) fn read(html: &str) -> Result<Page, CoreError> {
     finished(&page(html)?, Vec::new())
 }
 
+/// What a browser reads can differ from what was taken apart here. So what is kept is read again
+/// until it is written as it was read, and each time there must be nothing left to take out. Then
+/// whoever reads it finds what was looked at here.
+fn settled(mut html: String) -> Result<(String, Document), CoreError> {
+    for _ in 0..READS {
+        // It can grow beyond what was sent: also by one part after the other.
+        at_most(WHOLE, &html, "A screen", "Make the pictures in it smaller.")?;
+        let again = page(&html)?;
+        if clean(&again)?.is_any {
+            break;
+        }
+        let next = again.html().to_string();
+        if next == html {
+            return Ok((html, again));
+        }
+        html = next;
+    }
+    Err(invalid(
+        "This HTML is malformed and can’t be displayed safely. Close every tag \
+         and leave out scripts.",
+    ))
+}
+
+/// Whether a kept screen, or a part of one, may go into a file that a browser opens, without the
+/// locks of our own frame. Screens from before were looked at only twice.
+pub(super) fn may_be_saved(html: &str) -> Result<(), CoreError> {
+    settled(html.into()).map(drop).map_err(|_| {
+        invalid(
+            "This screen can’t be saved as HTML because a browser might read its code differently. \
+             Save it as a picture instead.",
+        )
+    })
+}
+
 fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError> {
-    // What a browser reads can differ from what was taken apart here, so what is kept is read
-    // once more. The second time there must be nothing left to take out.
     left_out.extend(clean(doc)?.out);
     let html = doc
         .try_html()
         .ok_or_else(|| invalid("Can’t read the HTML. Check that it contains one complete page."))?;
-    // It can grow beyond what was sent: also by one part after the other.
-    at_most(WHOLE, &html, "A screen", "Make the pictures in it smaller.")?;
-    let again = page(&html)?;
-    if clean(&again)?.is_any {
-        return Err(invalid(
-            "This HTML is malformed and can’t be displayed safely. Close every tag \
-             and leave out scripts.",
-        ));
-    }
-    let html = again.html().to_string();
+    let (html, again) = settled(html.to_string())?;
     let parts = parts_of(&again);
     let mut names: Vec<&str> = parts
         .iter()
@@ -1003,6 +1028,12 @@ mod tests {
         // This one is something else each time that it is read.
         let math = "<math><mtext><table><mglyph><style><!--</style><img title=\"--&gt;&lt;img src=1 onerror=no()&gt;\">";
         assert!(read(math).is_err());
+        // And this one only shows itself when it is read for the third time.
+        let late = "<p>Here</p><math><mtext><table><mglyph><style><table><malignmark><xmp><meta http-equiv=refresh content=\"0;url=https://no.example/\"></style>x";
+        assert!(read(late).is_err());
+        // One that was kept before that was looked at is refused once it is saved as a file.
+        let kept = "<html><head></head><body><p>Here</p><math><mtext><mglyph><style></style></mglyph><malignmark><xmp><meta http-equiv=refresh content=\"0;url=https://no.example/\"></style>x</mglyph><table></table></mtext></math></body></html></xmp></malignmark><table></table></mtext></math></body></html>";
+        assert!(may_be_saved(kept).is_err());
         // What stood on both sides of it doesn't become one word.
         assert_eq!(css::clean("u@import 'x';rl(y)").unwrap().0, "u rl(y)");
         // One picture in the brackets, and nothing beside it.
@@ -1015,6 +1046,7 @@ mod tests {
             </style></head><body><p style=\"color:var(--a)\">Hi</p><svg><use href=\"#a\"></use></svg></body></html>";
         let page = read(fine).unwrap();
         assert_eq!((page.html.as_str(), page.left_out.len()), (fine, 0));
+        assert!(may_be_saved(fine).is_ok());
     }
 
     /// A small file can stand for a page that takes all of the memory.

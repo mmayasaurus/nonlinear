@@ -160,4 +160,20 @@ test('a hand draft follows the named button across a reorder and an interrupted 
   await expect(page.getByText('Version 3', { exact: true })).toBeVisible()
   await expect(frame.getByRole('button')).toHaveText(['Go back', 'Continue'])
   expect((await agent.call({ canvas_html: { canvas, thing: '#1', version: null, part: null } })).versions).toHaveLength(3)
+
+  // Even with the saved HTML already in the frame, a standalone file needs another check.
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Save as…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Save as' })
+  await dialog.getByRole('button', { name: /What to include/ }).click()
+  await page.getByRole('option', { name: /Settings/ }).click()
+  await dialog.getByRole('radio', { name: 'HTML' }).click()
+  const message = 'This screen can’t be saved as HTML. Save it as a picture instead.'
+  await page.route('**/v1/call', (route) => {
+    const { op } = route.request().postDataJSON() as { op: { canvas_html?: { to_save?: boolean } } }
+    if (!op.canvas_html?.to_save) return route.fallback()
+    return route.fulfill({ status: 400, json: { stand_down: null, message, detail: null, notice: null } })
+  })
+  await dialog.getByRole('button', { name: 'Save…' }).click()
+  await expect(dialog.getByText(message)).toBeVisible()
 })

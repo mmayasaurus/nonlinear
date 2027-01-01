@@ -549,6 +549,7 @@ impl Ready {
                     thing: name.clone(),
                     version: *version,
                     part: part.clone(),
+                    to_save: to.is_some().then_some(true),
                 };
                 let mut done = self.look(command, op, |show, view: ScreenView| {
                     let by = view.by.as_deref().and_then(|by| show.another(by));
@@ -612,7 +613,7 @@ impl Ready {
                     sent.map_err(|error| crate::words::failed_for(&self.show.non, error, command))?;
                 let Saved { sha, .. } = crate::commands::found(&sent.ok, None)?;
                 let new = PutPicture {
-                    canvas: *canvas,
+                    canvas: nonlinear_wire::PictureOn::Canvas(*canvas),
                     name: name.clone(),
                     sha,
                     size: sides,

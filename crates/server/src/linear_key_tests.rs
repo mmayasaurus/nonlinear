@@ -485,3 +485,58 @@ async fn company_keys_only_send_the_selected_chat_and_keep_partial_answers() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_failed_price_check_leaves_a_reason_without_naming_any_model() {
+    let dir = TempDir::new().unwrap();
+    let mut app = start(&dir.path().join("board"), CopyKind::Test);
+    app.settings.window.as_mut().unwrap().company_port = Some(0);
+    let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let out = lines.clone();
+    app.settings.log = crate::Log::new(move |line| out.lock().unwrap().push(line.to_string()));
+    app.store
+        .count_tokens(&nonlinear_core::testing::owner_ctx(), true)
+        .unwrap();
+    use nonlinear_core::{AiProgram, Answer, FilePart, TokenFolder, Used};
+    app.store
+        .save_tokens(
+            &TokenFolder {
+                program: AiProgram::Claude,
+                account: None,
+                key: "folder-a".into(),
+            },
+            &[FilePart {
+                file: "f".into(),
+                answers: vec![Answer {
+                    id: 1,
+                    run: "run".into(),
+                    model: Some("model-a".into()),
+                    rate: String::new(),
+                    at: app.store.now(),
+                    used: Used {
+                        input: 1,
+                        ..Used::default()
+                    },
+                }],
+                ..FilePart::default()
+            }],
+            &jiff::tz::TimeZone::system(),
+        )
+        .unwrap();
+    let app = Arc::new(app);
+    let said = crate::usage::tokens(&app, None, None, None).unwrap();
+    assert_eq!(said.models.len(), 1);
+    assert!(app.store.begin_price_check().unwrap().is_none());
+    for _ in 0..100 {
+        if lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("price list") && !line.contains("model-a"))
+        {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the failed check was silent");
+}

@@ -73,7 +73,7 @@ export function cannotEdit(screen: Shown, part: ScreenPart, text = false): strin
   const element = elementOf(screen.doc, part.path)
   if (!element || !part.name || element.getAttribute('data-name') !== part.name ||
     [...screen.doc.querySelectorAll('[data-name]')].filter((one) => one.getAttribute('data-name') === part.name).length !== 1) return problem
-  if (!screen.view.parts.some((original) => original.name === part.name)) return 'Save the copy before editing it.'
+  if (!screen.originals.has(part)) return 'Save the copy before editing it.'
   if (text && ['svg', 'picture', 'video', 'canvas'].includes(element.localName)) return 'This part has no label to change.'
   if (text && !label(element) && element.children.length > 0) {
     return 'Select the label itself. This part contains other content.'
@@ -132,7 +132,9 @@ export function preview(doc: Document, edits: PartEdit[], parts: ScreenPart[]) {
   if (moved) {
     parts.length = 0
     for (const { part, element } of nodes) {
-      if (element?.isConnected) parts.push({ ...part, path: pathOf(element) })
+      if (!element?.isConnected) continue
+      part.path = pathOf(element)
+      parts.push(part)
     }
   }
 }

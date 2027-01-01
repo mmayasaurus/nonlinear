@@ -47,7 +47,7 @@ export interface CycleNextProps extends CycleHrefs {
 export function CycleNext(props: CycleNextProps) {
   const next = !props.plannedCycles?.length || props.plannedCycles[0]?.id === props.cycle.id
   return (
-    <CycleFrame chooser={props.chooser} page="next" tabs={cycleTabs(props, props.running?.cycle ?? null, props.cycle, !next)}>
+    <CycleFrame add={props.issues.onNew} chooser={props.chooser} page="next" tabs={cycleTabs(props, props.running?.cycle ?? null, props.cycle, !next)}>
       <Inside key={props.cycle.id} {...props} next={next} running={next ? props.running : null} />
     </CycleFrame>
   )

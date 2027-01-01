@@ -1,0 +1,93 @@
+@layer parts {
+  .row-actions {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    color: var(--mut);
+  }
+
+  .row-actions > span[data-action-button] {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    [data-actions]:not(:hover, :focus-within) .row-actions:not([data-open], :hover, :focus-within) {
+      opacity: 0;
+    }
+  }
+}
+
+@layer screens {
+  .side-group [data-actions],
+  .rooms-list [data-actions],
+  .cycle-past [data-actions],
+  .calendar-day[data-actions],
+  .pane-item[data-actions] {
+    position: relative;
+  }
+
+  :is(.side-group, .rooms-list, .cycle-past) [data-actions] > .row-actions,
+  .favorite[data-actions] .row-actions,
+  :is(.calendar-day, .pane-item)[data-actions] > .row-actions {
+    position: absolute;
+    top: 2px;
+    right: 3px;
+  }
+
+  :is(.side-group, .rooms-list, .cycle-past, .set-side-list) [data-actions],
+  .set-side-other-wrap[data-actions] {
+    &:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+      > a, &.favorite {
+        padding-right: 32px;
+      }
+    }
+
+    @media (hover: none) {
+      > a, &.favorite {
+        padding-right: 32px;
+      }
+    }
+  }
+
+  :is(.set-side-list, .files-there, .files-proofs) [data-actions],
+  .set-side-other-wrap[data-actions] {
+    position: relative;
+
+    > .row-actions {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+    }
+  }
+
+  .docs-wiki[data-actions] {
+    position: relative;
+    > .row-actions {
+      position: absolute;
+      top: 12px;
+      right: 10px;
+    }
+    > .docs-wiki-name {
+      max-width: calc(100% - 26px);
+    }
+  }
+
+  .docs-wiki-page {
+    min-width: 0;
+  }
+
+  .wiki-links {
+    width: 100%;
+  }
+
+  .wiki-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+  }
+}

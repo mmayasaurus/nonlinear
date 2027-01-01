@@ -228,6 +228,8 @@ async function takeDevPage(page: Page, address: string, shows: 'dev' | 'shell') 
 
 interface OpenWindow {
   path?: string
+  /** The Mac supplies the same number when it reopens a window. */
+  givenWindow?: number
   /** `dev`: the page that tries out the store. `shell`: the window around screens that are
       made up. Else it is the one that ships. */
   shows?: 'window' | 'dev' | 'shell'
@@ -330,7 +332,7 @@ export const test = base.extend<Tools, Shared>({
   openWindow: async ({ browser, nonlinear }, use) => {
     const complaints: string[] = []
     const open: Page[] = []
-    await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', theme, font, region, mayComplain = false, causes = [] } = {}) => {
+    await use(async ({ path = '/', givenWindow, shows = 'window', size = 'usual', colorScheme = 'light', theme, font, region, mayComplain = false, causes = [] } = {}) => {
       if (theme !== undefined || font !== undefined) {
         await wears(nonlinear.call, { ...(theme !== undefined && { theme }), ...(font !== undefined && { fonts: { app: { built: font } } }) })
       }
@@ -339,6 +341,7 @@ export const test = base.extend<Tools, Shared>({
         colorScheme,
       })
       await context.addInitScript({ content: nonlinear.script(region) })
+      if (givenWindow !== undefined) await context.addInitScript((id) => { globalThis.window.givenWindow = id }, givenWindow)
       const page = await context.newPage()
       const window = { said: [] as string[], inPicture: false }
       windows.set(page, window)

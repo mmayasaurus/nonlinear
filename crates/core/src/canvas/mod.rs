@@ -156,41 +156,48 @@ fn with_people(conn: &Connection, mut row: CanvasRow) -> Result<CanvasRow, CoreE
     Ok(row)
 }
 
+fn create(tx: &crate::Tx, new: &NewCanvas) -> Result<i64, CoreError> {
+    let ctx = tx.ctx;
+    let title = clean_title(&new.title)?;
+    let (team, issue, project) = match &new.of {
+        CanvasOf::All => {
+            return Err(CoreError::Invalid(
+                "Choose an issue or project for this canvas.".into(),
+            ));
+        }
+        CanvasOf::Issue(id) => {
+            let i = find_issue(tx.conn, id)?;
+            (i.team, Some(i.id), None)
+        }
+        CanvasOf::Project(id) => {
+            let team = tx
+                .conn
+                .query_row(
+                    "SELECT p.team_id FROM projects p JOIN teams t ON t.id=p.team_id
+                WHERE p.id=?1 AND p.trashed_at IS NULL AND t.trashed_at IS NULL",
+                    [id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(missing)?;
+            (team, None, Some(*id))
+        }
+    };
+    if !can_see_parent(tx.conn, ctx.actor, team, project)? {
+        return Err(missing());
+    }
+    tx.conn.execute(
+        "INSERT INTO canvases(project_id,issue_id,title,created_by,created_at) VALUES(?1,?2,?3,?4,?5)",
+        params![project, issue, title, ctx.actor.author()?, tx.now],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    tx.event("canvas.new", issue, Value::Null, json!({"canvas":id}))?;
+    Ok(id)
+}
+
 impl Store {
     pub fn add_canvas(&self, ctx: &Ctx, new: NewCanvas) -> Result<i64, CoreError> {
-        self.write(ctx, "canvas_new", &new, |tx| {
-            let title = clean_title(&new.title)?;
-            let (team, issue, project) = match &new.of {
-                CanvasOf::All => return Err(CoreError::Invalid("Choose an issue or project for this canvas.".into())),
-                CanvasOf::Issue(id) => {
-                    let i = find_issue(tx.conn, id)?;
-                    (i.team, Some(i.id), None)
-                }
-                CanvasOf::Project(id) => {
-                    let team = tx
-                        .conn
-                        .query_row(
-                            "SELECT p.team_id FROM projects p JOIN teams t ON t.id=p.team_id
-                        WHERE p.id=?1 AND p.trashed_at IS NULL AND t.trashed_at IS NULL",
-                            [id],
-                            |r| r.get(0),
-                        )
-                        .optional()?
-                        .ok_or_else(missing)?;
-                    (team, None, Some(*id))
-                }
-            };
-            if !can_see_parent(tx.conn, ctx.actor, team, project)? {
-                return Err(missing());
-            }
-            tx.conn.execute(
-                "INSERT INTO canvases(project_id,issue_id,title,created_by,created_at) VALUES(?1,?2,?3,?4,?5)",
-                params![project, issue, title, ctx.actor.author()?, tx.now],
-            )?;
-            let id = tx.conn.last_insert_rowid();
-            tx.event("canvas.new", issue, Value::Null, json!({"canvas":id}))?;
-            Ok(id)
-        })
+        self.write(ctx, "canvas_new", &new, |tx| create(tx, &new))
     }
 
     pub fn canvases(&self, actor: Actor, of: CanvasOf) -> Result<Vec<CanvasRow>, CoreError> {

@@ -52,31 +52,37 @@ pub(crate) fn selected(
     by: impl Fn(u32) -> Option<String>,
 ) -> String {
     let non = &show.non;
-    let all: Vec<_> = on.iter().map(|on| format!("#{}", on.thing)).collect();
     let see = format!("{non} canvas shot {canvas} --selected");
-    let Some((thing, part)) = on.iter().find_map(|on| Some((on.thing, on.part.as_ref()?))) else {
-        return format!(
-            "The owner selected {}. View the selection with {see}.",
-            all.join(", ")
-        );
-    };
-    let by = by(thing);
-    // A hidden part has no size.
-    let size = if part.at.w > 0. {
-        format!("{:.0} × {:.0} pixel ", part.at.w, part.at.h)
-    } else {
-        String::new()
-    };
-    format!(
-        "The owner selected a {size}part of #{thing}. View the whole screen with {see} or \
-         read the selected part’s HTML with {non} canvas html {canvas} '#{thing}' --part {}.\n{}",
-        part.path,
-        with_author(
-            &part.called(),
-            outside,
-            by.as_deref().and_then(|by| show.another(by))
-        )
-    )
+    let mut lines = Vec::new();
+    let mut whole = Vec::new();
+    for one in on {
+        let thing = one.thing;
+        let Some(part) = &one.part else {
+            whole.push(format!("#{thing}"));
+            continue;
+        };
+        let by = by(thing);
+        // A hidden part has no size.
+        let size = if part.at.w > 0. {
+            format!("{:.0} × {:.0} pixel ", part.at.w, part.at.h)
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "The owner selected a {size}part of #{thing}. Read its HTML with {non} canvas html {canvas} '#{thing}' --part {}.\n{}",
+            part.path,
+            with_author(
+                &part.called(),
+                outside,
+                by.as_deref().and_then(|by| show.another(by))
+            )
+        ));
+    }
+    if !whole.is_empty() {
+        lines.push(format!("The owner selected {}.", whole.join(", ")));
+    }
+    lines.push(format!("View the selection with {see}."));
+    lines.join("\n")
 }
 
 fn finding(what: &Finds) -> String {

@@ -6,6 +6,7 @@
 // can be made smaller by leaving steps out.
 
 import { advance, clock, jump, settle } from './clock.ts'
+import { addressOfTab, begin, change, current, type Row } from '../../src/screens/tabs/history.ts'
 import { Refused } from '../../src/store/carrier.ts'
 import { callName, kindOf } from '../../src/store/calls.ts'
 import { changesOf, draftPlace, hadOf, prefOf, textOf } from '../../src/store/ops.ts'
@@ -90,6 +91,8 @@ interface Typed {
 }
 
 interface Win {
+  tabs: Row
+  leaveTab?: () => void
   name: string
   net: Net
   store: Store
@@ -164,7 +167,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     store.start()
     const putAway: string[] = []
     store.onPutAway(({ text }) => putAway.push(text))
-    const win: Win = { name, net, store, isOpen: true, watches: false, putAway, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), notTaken: new Set(), checked: 0, held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
+    const win: Win = { tabs: begin('/waiting'), name, net, store, isOpen: true, watches: false, putAway, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), notTaken: new Set(), checked: 0, held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
     wins.push(win)
     say(`${name} opens`)
     return win
@@ -339,6 +342,19 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     const win = a < 0.58 ? there[Math.floor(b * there.length)] : live[Math.floor(b * live.length)]
     const ids = win ? win.store.rows().map(({ id }) => id) : []
     const id = ids[Math.floor(c * ids.length)]
+    // Keep the same tape for edits. Only the front tab watches its issue.
+    if (win?.watches && e < 0.15 && id) {
+      const was = win.tabs
+      const to = was.tabs[Math.floor(d * was.tabs.length)] ?? current(was)
+      win.tabs = change(was, f < 0.35 ? { open: `/issue/${id}` } : f < 0.65 ? { select: to.id } : { close: to.id })
+      if (win.tabs.active !== was.active) {
+        win.leaveTab?.()
+        const href = addressOfTab(current(win.tabs))
+        say(`${win.name} shows tab ${String(win.tabs.active)} at ${href}`)
+        const issue = href.split('/')[2]
+        win.leaveTab = issue ? win.store.watch({ view: { id: issue } }, { issues: [issue] }) : undefined
+      }
+    }
     if (a < 0.14 && f > 0.7) {
       // Typed into the field of a title or of an area, and saved from there or left for later.
       if (!win || id === undefined) return

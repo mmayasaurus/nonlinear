@@ -43,6 +43,7 @@ pub struct Window {
     /// Only for the small window. It can't ask for any of the Mac's other tools.
     pub quick_key: String,
     pub desk: Arc<dyn Desk>,
+    pub tabs: Arc<crate::Tabs>,
     pub copy: CopyKind,
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
@@ -58,6 +59,7 @@ impl Window {
             key: new_key(STARTS)?,
             quick_key: new_key(STARTS)?,
             desk,
+            tabs: Arc::default(),
             copy,
             server: Default::default(),
             linear_port: None,
@@ -175,6 +177,8 @@ pub(crate) async fn answer(
                 | WindowOp::SaveMade { .. }
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PracticeIssueUrl { .. }
+                | WindowOp::Tabs { .. }
+                | WindowOp::KeepTabs { .. }
                 | WindowOp::CloseCopy
         )
     {
@@ -189,8 +193,8 @@ pub(crate) async fn answer(
                 window,
                 turn,
                 move |app| crate::practice::for_saving(app, since),
-                |desk, from| {
-                    desk.save_as("Practice.md", from.path())
+                |desk, (_its_folder, copy)| {
+                    desk.save_as("Practice.md", &copy)
                         .map(|to| json!(to.is_some()))
                 },
             )
@@ -810,8 +814,8 @@ pub(crate) async fn answer(
 
         // ---- Usage and stats ----
         WindowOp::Limits => at_the_store(app, |app| value(usage::limits(app))).await,
-        WindowOp::Tokens { days } => {
-            at_the_store(app, move |app| value(usage::tokens(app, days))).await
+        WindowOp::Tokens { days, range, issues } => {
+            at_the_store(app, move |app| value(usage::tokens(app, days, range, issues))).await
         }
         WindowOp::SessionFolders => at_the_store(app, |app| value(usage::folders(app))).await,
         WindowOp::CountTokens { on } => {
@@ -1180,7 +1184,7 @@ pub(crate) async fn answer(
         WindowOp::Quick(what) => {
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "Backup previews use a single window. Open Quick Add from Nonlinear.",
+                    "You can only open one window for this copy. Open Quick Add from Nonlinear.",
                 ));
             }
             if let nonlinear_wire::Quick::Open { issue } = &what
@@ -1202,7 +1206,7 @@ pub(crate) async fn answer(
             // The Mac would show that address in the Nonlinear of every day.
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "Backup previews use a single window. No new window opened.",
+                    "You can only open one window for this copy.",
                 ));
             }
             is_ours(&address)?;
@@ -1396,6 +1400,17 @@ pub(crate) async fn answer(
                 desk.open_notice_settings().map(|()| Value::Null)
             })
             .await
+        }
+        WindowOp::Tabs { window: id } => {
+            let tabs = window.tabs.clone();
+            at_the_store(app, move |app| Ok(tabs.get(&app.store, id))).await
+        }
+        WindowOp::KeepTabs { window: id, layout } => {
+            let tabs = window.tabs.clone();
+            at_the_store(app, move |app| {
+                tabs.keep(&app.store, id, Some(layout))?;
+                Ok(Value::Null)
+            }).await
         }
         WindowOp::KeepLately { address } => {
             at_the_store(app, move |app| {

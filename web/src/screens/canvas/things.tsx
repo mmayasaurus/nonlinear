@@ -1,6 +1,6 @@
 import { Counted } from '../../parts/counted.tsx'
 import { whereIs } from './marks.ts'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { Button as Folds } from 'react-aria-components/Button'
 import { Collection } from 'react-aria-components/Collection'
 import { Tree, TreeItem, TreeItemContent } from 'react-aria-components/Tree'
@@ -152,6 +152,22 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
     setAdding(null)
     setWords('')
   }
+  const show = (id: string) => {
+    const part = partAtKey(id)
+    onShow(part?.id ?? id)
+    if (part) onPart(part, false)
+    else setOpen({ id, what: 'menu' })
+  }
+  const context = (event: MouseEvent | KeyboardEvent) => {
+    if (!(event.target instanceof Element) || event.target.closest('button, input') || !event.currentTarget.contains(event.target)) return
+    const row = event.target.closest<HTMLElement>('.canvas-thing[data-key]')
+    const id = row?.dataset['key']
+    if (!row || !id) return
+    event.preventDefault()
+    event.stopPropagation()
+    row.focus({ preventScroll: true })
+    show(id)
+  }
   const drawPart = (id: string, thing: CanvasThing, part: ScreenPart) => {
     const its = (notesOn.get(thing.n) ?? []).filter((note) => note.pin.canvas.spot.on.some((one) => one.thing === thing.n && note.found !== 'lost' && (one.part?.name ? one.part.name === part.name : one.part?.path === part.path)))
     const text = [titledPart(part), part.name, part.id, part.hidden && 'hidden', its.length > 0 && counted(its.length, 'open note')].filter(Boolean).join(', ')
@@ -215,8 +231,13 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         setMoving(null)
       }}
       ref={around}
+      onContextMenu={context}
       // Before the list, which takes the arrows to the right and left for itself.
       onKeyDownCapture={(event) => {
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+          context(event)
+          return
+        }
         if (event.target instanceof Element && event.target.closest('button')) return
         const id = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-key]')?.dataset['key'] : undefined
         const part = id === undefined ? null : partAtKey(id)
@@ -271,15 +292,7 @@ export function Things({ things, notes, people, picked, onShow, onPoint, onPick,
         dependencies={[notes, things, people, picked, typed, moving, screens]}
         expandedKeys={unfolded}
         onExpandedChange={(open) => { if (typed === '') setFolded(new Set(top.flatMap(({ id }) => (open.has(id) ? [] : [id])))) }}
-        onAction={(id) => {
-          const part = partAtKey(String(id))
-          onShow(part?.id ?? String(id))
-          if (part) {
-            onPart(part, false)
-            return
-          }
-          setOpen({ id: String(id), what: 'menu' })
-        }}
+        onAction={(id) => { show(String(id)) }}
         renderEmptyState={() => (
           <Empty title={all.length === 0 ? 'Nothing here yet' : 'No matches'}>
             {all.length === 0 ? 'Draw on the canvas, or press Add.' : 'Try another word.'}
