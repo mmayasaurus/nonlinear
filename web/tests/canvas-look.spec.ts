@@ -166,7 +166,8 @@ test('Check and the agent find the same parts, including those past the first pa
   await panel.getByRole('button', { name: 'Show 15 more' }).click()
   await panel.getByRole('button', { name: 'Show 4 more' }).click()
   await expect(panel.getByText('This picture has no description.')).toBeVisible()
-  await panel.getByRole('button', { name: /Two parts overlap/ }).press('Enter')
+  // The line itself, not its two buttons, which name the finding as well.
+  await panel.getByRole('button', { name: /^(?!Ask for|Not a).*Two parts overlap/ }).press('Enter')
   await expect(page.locator('.canvas-ring[data-chosen]')).toContainText('Next')
 
   // The decision belongs to that button, even after a reload and a change somewhere else.
