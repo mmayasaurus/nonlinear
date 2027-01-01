@@ -21,6 +21,7 @@ import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
 import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
+import { DocsPreferences } from '../../preferences/docs.tsx'
 import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
@@ -93,7 +94,7 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' ? page : 'general'
+  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -112,6 +113,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   }
 
   if (page === 'finding') return <LiveFinding />
+  if (page === 'docs') return <DocsPreferences saving="saved" />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
   if (page === 'look') {
     return (

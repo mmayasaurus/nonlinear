@@ -7,6 +7,8 @@ import { toOpen, useTurnsOff } from './places.ts'
 
 interface FileFrameProps {
   name: string
+  edited?: ReactNode
+  editing?: ReactNode
   /** Something is written that the file doesn't have. */
   isUnsaved: boolean
   isSaving: boolean
@@ -25,7 +27,7 @@ interface FileFrameProps {
 }
 
 /** A file that waits for ⌘S: its name and whether it is saved, the file itself, and what to know. */
-export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn, onSave, off, children, actions, foot, footRight, toField }: FileFrameProps) {
+export function FileFrame({ name, edited, editing, isUnsaved, isSaving, onUndo, canUndo, onOpenIn, onSave, off, children, actions, foot, footRight, toField }: FileFrameProps) {
   const box = useGoesAway<HTMLElement>(toOpen)
   const acts = useTurnsOff<HTMLDivElement>(toField)
   const save = () => {
@@ -44,9 +46,9 @@ export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn
       }}
     >
       <div ref={acts} className="file-frame-head">
-        <h2><Words>{name}</Words></h2>
+        {edited ? <div className="file-note-name"><h2><Words>{name}</Words></h2>{edited}</div> : <h2><Words>{name}</Words></h2>}
         <span className="file-frame-state" role="status">
-          {isUnsaved && <><span className="file-unsaved" aria-hidden="true" />Not saved yet</>}
+          {!editing && isUnsaved && <><span className="file-unsaved" aria-hidden="true" />Not saved yet</>}
         </span>
         {actions}
         <Button look="quiet" size="snug" icon="undo" again isDisabled={!canUndo} off={off} onPress={onUndo}>Undo</Button>
@@ -54,7 +56,7 @@ export function FileFrame({ name, isUnsaved, isSaving, onUndo, canUndo, onOpenIn
         <Button look="primary" size="snug" keys="⌘S" off={off} isPending={isSaving} isDisabled={!isUnsaved && !isSaving} onPress={save}>Save</Button>
       </div>
       {children}
-      <SaveBar right={footRight}>{foot}</SaveBar>
+      {editing ?? <SaveBar right={footRight}>{foot}</SaveBar>}
     </section>
   )
 }

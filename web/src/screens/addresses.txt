@@ -28,6 +28,7 @@
 /new
 /preferences
 /preferences/backups
+/preferences/docs
 /preferences/finding
 /preferences/general
 /preferences/look

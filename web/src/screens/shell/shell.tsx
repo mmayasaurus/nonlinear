@@ -11,6 +11,7 @@ import { useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { useWordCount, WordCountChoice } from '../docs/word-count.ts'
 import { LinksProvider } from '../../parts/link.tsx'
 import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
@@ -145,6 +146,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- The team that the sidebar shows ----
 
   const [keptTeam, keepTeam] = usePref<string>(prefs.team, '')
+  const wordCount = useWordCount()
   const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
@@ -612,6 +614,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   return (
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LeadPanel value={lead.controls}>
+    <WordCountChoice value={wordCount}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent} onGo={go.to}>
       <Around value={around}><ActionHost>
         <div className="window">
@@ -725,6 +728,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         <NotSaved />
       </Toasts>
     </LinksProvider>
+    </WordCountChoice>
     </LeadPanel>
     </SendWithContext>
   )
