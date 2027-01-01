@@ -719,7 +719,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     setIsMarking(true)
   }
   const addNote = (wordsOnly = false) => {
-    if (!place || !draftPlace || text.trim() === '' || readOnly !== undefined || blocked || (asked && !recipient)) return
+    if (place === null || draftPlace === undefined || draftPlace === '' || text.trim() === '' || readOnly !== undefined ||
+      blocked !== undefined || (asked !== null && asked !== '' && recipient === undefined)) return
     const base = baseOf(lies)
     const mark: CanvasMark = !isWhole(place) && 'strokes' in place && base ? { strokes: strokesOver(place.strokes, base.area, base.shape) } : place
     // A preview may have moved the node. The server still holds its original path.
@@ -1244,7 +1245,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         event.currentTarget.querySelector<HTMLInputElement>('.canvas-writing input')?.blur()
       }
     }} onKeyDownCapture={(event) => {
-      if (!hand.draft || pending || savingHand || touching || !(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(WRITING)) return
+      if (savingHand) return
+      if (hand.draft === null || (pending !== null && pending !== undefined) || touching !== null ||
+        !(event.target instanceof Element) || !event.currentTarget.contains(event.target) || event.target.closest(WRITING) !== null) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
         event.stopPropagation()

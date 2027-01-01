@@ -878,10 +878,47 @@ fn same_position(a: &NodeRef, b: &NodeRef) -> bool {
         }
         sides
     };
+    let (Some(old), Some(new)) = (a.parent(), b.parent()) else {
+        return false;
+    };
+    let same_group = |x: &NodeRef, y: &NodeRef| {
+        x.node_name() == y.node_name()
+            && ["data-name", "id", "class"]
+                .iter()
+                .all(|key| x.attr(key) == y.attr(key))
+    };
+    let before = sides(a);
     let after = sides(b);
-    sides(a)
-        .iter()
-        .all(|(key, before)| after.get(key).is_none_or(|now| now == before))
+    if !same_group(&old, &new) {
+        // A wrapper can go around the group, but not around the moved part alone.
+        return new.parent().is_some_and(|outer| same_group(&old, &outer))
+            && !before.is_empty()
+            && before
+                .iter()
+                .all(|(key, side)| after.get(key) == Some(side));
+    }
+    let unnamed = !old.has_attr("data-name") && !old.has_attr("id");
+    if unnamed
+        && !before.keys().any(|key| {
+            (key.starts_with("name:") || key.starts_with("id:")) && after.contains_key(key)
+        })
+    {
+        // An identical decoration in both wrappers cannot identify either one.
+        for group in [&old, &new] {
+            if group.parent().is_some_and(|outer| {
+                outer
+                    .element_children()
+                    .iter()
+                    .any(|other| other.id != group.id && same_group(group, other))
+            }) {
+                return false;
+            }
+        }
+    }
+    before.iter().all(|(key, side)| match after.get(key) {
+        Some(now) => now == side,
+        None => !unnamed || !key.starts_with("name:"),
+    })
 }
 
 /// A note needs the same proof as a hand edit, even beyond the list of parts.

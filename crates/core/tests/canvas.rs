@@ -1359,6 +1359,19 @@ fn a_new_header_does_not_reverse_a_move() {
         )
         .is_err()
     );
+    let grouped = "<main><div class=row><p data-name=b>B</p><p data-name=a>A</p></div><div class=row><p data-name=c>C</p></div></main>";
+    send_screen(&b, id, &a.ctx(), grouped).unwrap();
+    let moved = "<main><div class=row><p data-name=a>A</p></div><div class=row><p data-name=b>B</p><p data-name=c>C</p></div></main>";
+    assert!(send_screen(&b, id, &a.ctx(), moved).is_err());
+    // Identical decorations in both rows cannot identify the original row.
+    let (b, a, id) = design("<main><div><hr><p data-name=b>B</p></div><div><hr></div></main>");
+    edit_first(
+        &b,
+        id,
+        json!([{"name":"b","path":"0/0/1","to":{"arrange":"up"}}]),
+    );
+    let ambiguous = "<main><div><hr></div><div><p data-name=b>B</p><hr></div></main>";
+    assert!(send_screen(&b, id, &a.ctx(), ambiguous).is_err());
 }
 
 #[test]

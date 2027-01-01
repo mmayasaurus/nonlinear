@@ -160,7 +160,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
     else setOpen({ id, what: 'menu' })
   }
   const context = (event: MouseEvent | KeyboardEvent) => {
-    if (!(event.target instanceof Element) || event.target.closest('button, input') || !event.currentTarget.contains(event.target)) return
+    if (!(event.target instanceof Element) || event.target.closest('button, input') !== null || !event.currentTarget.contains(event.target)) return
     const row = event.target.closest<HTMLElement>('.canvas-thing[data-key]')
     const id = row?.dataset['key']
     if (!row || !id) return
