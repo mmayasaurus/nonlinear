@@ -36,7 +36,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   useEffect(() => {
-    if (sending.refused) toast({ text: 'Couldn’t update pins.', note: sending.refused })
+    if (sending.refused) toast({ text: 'Couldn’t update sidebar pins.', note: sending.refused })
   }, [sending.refused])
   const folderForm = useSend(undoing.sent)
   const [closed, fold] = useState(new Set<number>())
@@ -219,10 +219,10 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   }
   const add = (href: string | null, name: string, then?: () => void, folder: number | null = null) => {
     const id = from.reduce((next, one) => Math.max(next, one.id + 1), 1)
-    return change([...from, { id, name, href, position: from.length + 1, folder }], href ? 'Pinned to the sidebar.' : 'Created a folder.', then)
+    return change([...from, { id, name, href, position: from.length + 1, folder }], href ? 'Pinned to sidebar.' : 'Created a folder.', then)
   }
   const remove = (id: number) => {
-    change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), 'Unpinned.')
+    change(from.filter((one) => one.id !== id).map((one) => one.folder === id ? { ...one, folder: null } : one), folders.some((folder) => folder.id === id) ? 'Folder removed.' : 'Unpinned from sidebar.')
   }
   const move = (move: FavoriteMove) => {
     const after = afterMove(favorites, folders, move)
@@ -230,7 +230,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
       const page = after.favorites.find(({ id }) => id === one.id)
       const now = page ?? after.folders.find(({ id }) => id === one.id)
       return now ? { ...one, position: now.position, folder: page?.folder ?? null } : one
-    }), 'Moved a pinned item.')
+    }), 'Moved a sidebar pin.')
   }
   // A save can finish after another window has changed Favorites.
   const latest = useRef({ answer, favorites, folders, move, add })
@@ -238,7 +238,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const putIn = (href: string, into: number | null) => {
     const now = latest.current
     if (!now.answer || (into !== null && !now.folders.some(({ id }) => id === into))) {
-      toast({ text: 'The view was saved. Choose a folder under Pinned again.', wrong: true })
+      toast({ text: 'Your view was saved, but it couldn’t be pinned. Choose a folder and try again.', wrong: true })
       return
     }
     const selected = now.favorites.find((one) => splitAddress(one.href).path === href)
@@ -246,7 +246,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     const sent = selected
       ? now.move({ what: { favorite: selected.id }, into, before: null })
       : now.add(href, '', undefined, into)
-    if (!sent) toast({ text: 'The view was saved. Open it and try updating pins again.', wrong: true })
+    if (!sent) toast({ text: 'Your view was saved. Open it and try pinning it again.', wrong: true })
   }
   const favoriteFor = (address: string) => {
     const href = normalizeAddress(address)
@@ -254,7 +254,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     return {
       isOn: !!selected,
       toggle: () => { if (selected) remove(selected.id); else add(href, '') },
-      off: off ?? (!answer ? 'Pins aren’t available yet' : sending.isSaving ? 'Saving pins…' : undefined),
+      off: off ?? (!answer ? 'Sidebar pins aren’t available yet' : sending.isSaving ? 'Saving sidebar pins…' : undefined),
     }
   }
   const favorite = favoriteFor(here)
@@ -268,7 +268,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const hasFavorites = from.length > 0
   const list = hasFavorites && (
     <Favorites {...{ favorites, folders, closed, here, off }} onMove={move} onRemove={remove}
-      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving pins…' : undefined}
+      renameOff={sending.isSaving || folderForm.isSaving ? 'Saving sidebar pins…' : undefined}
       onOpen={(href) => {
         if (canKeepAddress(href)) go.to(href)
         else toast({ text: 'This page is unavailable.' })

@@ -102,7 +102,7 @@ const all = [
       { words: 'Go to the end', does: [{ id: 'chat-end', area: 'chat', keys: ['End'] }] },
       { words: 'Expand or restore a chat', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
       { words: 'Show or hide the sidebar', does: [{ id: 'sidebar', area: 'chat', keys: ['⌥⌘B'], typing: true }] },
-      { words: 'Reopen the last closed tab in the chat sidebar while focused there', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
+      { words: 'Reopen a closed chat sidebar tab (when the sidebar has focus)', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
     ],
   },
   {

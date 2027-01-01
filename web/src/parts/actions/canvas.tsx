@@ -41,7 +41,7 @@ export function CanvasLines({ canvas, act, onTrash, off, readOnly, hasProject, l
     <MenuItem icon="text" off={readOnly} {...open('rename')}>Rename</MenuItem>
     <MenuItem icon="file" off={off} {...open('save')}>Save as…</MenuItem>
     <MenuItem icon="send" off={off} {...open('send')}>Send to…</MenuItem>
-    <MenuItem icon="link" off={off} right={links ? String(links) : undefined} {...open('links')}>Linked places…</MenuItem>
+    <MenuItem icon="link" off={off} right={links ? String(links) : undefined} {...open('links')}>Linked issues and chats…</MenuItem>
     <MenuItem icon="brush" off={hasProject ? undefined : 'This canvas isn’t in a project.'} {...open('look')}>Colors and fonts…</MenuItem>
     <MenuRule />
     <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>

@@ -132,7 +132,7 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
     <MenuItem icon="file" {...(opensOnMac(name) ? { off: useFile, onAction: onOpen } : { href })}>Open</MenuItem>
     <MenuItem icon="away" off={off} onAction={onSave}>{damaged ? 'Save as it is…' : 'Save as…'}</MenuItem>
     <MenuItem icon="folder" off={off} onAction={onShowInFinder}>Show in Finder</MenuItem>
-    {issue && <MenuItem icon="shape" off={useFile ?? (allowed ? undefined : 'Choose a PNG, JPEG, GIF, WebP, or SVG file')} onAction={onCanvas}>Put on a new canvas</MenuItem>}
+    {issue && <MenuItem icon="shape" off={useFile ?? (allowed ? undefined : 'Choose a PNG, JPEG, GIF, WebP, or SVG file')} onAction={onCanvas}>Create canvas from image</MenuItem>}
     <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(`${href}?version=${String(version)}`)) }}>Copy link to this version</MenuItem>
     <MenuRule />
     <MenuItem icon="trash" off={off} onAction={() => {

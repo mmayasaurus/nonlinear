@@ -181,7 +181,7 @@ const calls: Record<string, (id: string) => string> = {
   add_project: () => 'A new project',
   add_status: () => 'A new status',
   save_view: () => 'Saved view',
-  set_favorites: () => 'Pinned items',
+  set_favorites: () => 'Sidebar pins',
   snooze: () => 'Snooze an issue',
   save_field: () => 'Save a field',
   add_label_to_team: () => 'A new label',

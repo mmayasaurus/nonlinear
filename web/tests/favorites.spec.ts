@@ -142,7 +142,7 @@ test('a line that goes in another window leaves the focus on the next one', asyn
   await expect.poll(() => keys(page)).toContain('favorite 3')
   await expectFocusKept(page)
   await others(page, 'empty')
-  await expect(page.getByText('Choose Pin to sidebar at the top of a page to add it here.')).toBeVisible()
+  await expect(page.getByText('To add a page here, choose “Pin to sidebar” from its menu.')).toBeVisible()
   await expectFocusKept(page)
 })
 
@@ -169,7 +169,7 @@ test('a folder is renamed from the menu beside the list, and the menu goes with 
 
 test('the pin and ⌥F put a page here', async ({ page }) => {
   await openYours(page, 'favorites')
-  const star = page.getByRole('button', { name: 'Unpin', exact: true })
+  const star = page.getByRole('button', { name: 'Unpin from sidebar', exact: true })
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await star.click()
   await expect(page.getByRole('button', { name: 'Pin to sidebar', exact: true })).toHaveAttribute('aria-pressed', 'false')

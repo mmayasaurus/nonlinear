@@ -621,7 +621,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <span className="unseen" role="status">{said}</span>
           <div className="window-body" data-sidebar-hidden={((canToggle && hidden) || isAlone) || undefined}>
             {!isSettingUp && tools}
-            {!isSettingUp && tabs && <WindowTabs tabs={tabs} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
+            {!isSettingUp && tabs && <WindowTabs tabs={tabs} beside={((canToggle && hidden) || isAlone) ? 0 : chosen ?? usual} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide

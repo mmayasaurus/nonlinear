@@ -1364,7 +1364,7 @@ test.describe('the command menu about issues', () => {
     await toast(page).filter({ hasText: 'The priority of 2 issues was changed.' }).getByRole('button', { name: 'Undo' }).click()
     for (const id of [first, second]) await has(nonlinear, id, { priority: 0 })
     await openMenu(page)
-    await pick(page, /^Move them to Trash…/)
+    await pick(page, /^Move to Trash…/)
     await press(page, 'Put in the trash', page.getByRole('dialog', { name: /^Put 2 issues in the trash/ }))
     await expect(row(page, first)).toHaveCount(0)
     await expect(row(page, second)).toHaveCount(0)
@@ -1415,7 +1415,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
   await expect(page.locator('.veil')).toHaveCount(0)
   const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Projects', 'Chats', 'Crew and accounts']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
-  const chatKeys = ['New chat', 'Next chat that needs you', 'Change model', 'Change effort', 'Find in this chat', 'Go to the end', 'Expand or restore a chat', 'Show or hide the sidebar', 'Reopen the last closed tab in the chat sidebar while focused there', 'Recall a message in an empty field']
+  const chatKeys = ['New chat', 'Next chat that needs you', 'Change model', 'Change effort', 'Find in this chat', 'Go to the end', 'Expand or restore a chat', 'Show or hide the sidebar', 'Reopen a closed chat sidebar tab (when the sidebar has focus)', 'Recall a message in an empty field']
   for (const name of chatKeys) expect(named.includes(name)).toBe(isPlace('Chats'))
   // And what is done to an issue in a list, if there is a list.
   if (!isPlace('All issues') && !isPlace('My issues')) expect(named).not.toContain('Up and down')
@@ -1472,7 +1472,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, ...chatKeys, 'Back', 'Forward', 'Next window tab', 'Previous window tab', 'Move the focused tab', 'Pin to sidebar or unpin', 'Actions for the focused item', 'Snooze an open issue', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, ...chatKeys, 'Back', 'Forward', 'Next tab', 'Previous tab', 'Move the focused tab', 'Pin or unpin the current page in the sidebar', 'Actions for the focused item', 'Snooze an open issue', 'Up and down', 'Open the issue', 'Select the issue', 'Select all', 'Preview issue', 'Move a card', 'Save a view', 'Switch between views', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })

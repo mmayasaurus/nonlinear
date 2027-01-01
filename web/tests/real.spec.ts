@@ -591,7 +591,7 @@ test.describe('the list and the board', () => {
     const page = await openWindow({ path: '/team/TST/issues' })
     await row(page, first).press('x')
     await page.getByRole('toolbar').getByRole('button', { name: 'More' }).click()
-    await page.getByRole('menuitem', { name: 'Move it to another team…' }).click()
+    await page.getByRole('menuitem', { name: 'Move to another team…' }).click()
     const dialog = page.getByRole('dialog', { name: `Move ${first} to another team` })
     await dialog.getByRole('button', { name: 'Move it to Website' }).click()
     await expect(dialog).toHaveCount(0)

@@ -16,18 +16,18 @@ export function TabLines({ target, href, row, act, onClose }: Pick<OpenTabs, 'ro
   return <>
     <Destinations href={href} />
     <MenuRule />
-    <MenuItem icon="sidepanel" onAction={() => { act({ pin: target.id }) }}>{target.pinned ? 'Stop keeping at the left' : 'Keep at the left'}</MenuItem>
-    <MenuItem icon="window" off={typeof copy === 'object' ? 'This copy has one window' : undefined} onAction={() => {
+    <MenuItem icon="sidepanel" onAction={() => { act({ pin: target.id }) }}>{target.pinned ? 'Unpin tab' : 'Pin tab'}</MenuItem>
+    <MenuItem icon="window" off={typeof copy === 'object' ? 'You can only open one window for this copy.' : undefined} onAction={() => {
       store.call({ window: { new_window: { address: href } } }).catch((why: unknown) => {
-        toast({ text: 'No new window was opened.', note: why instanceof Error ? why.message : String(why), wrong: true })
+        toast({ text: 'Couldn’t open a new window.', note: why instanceof Error ? why.message : String(why), wrong: true })
       })
-    }}>Open in a window of its own</MenuItem>
+    }}>Open in new window</MenuItem>
     <MenuRule />
-    <MenuItem icon="close" right={!target.pinned && <Keys press={['⌘', 'W']} silent />} onAction={() => { onClose(target.id) }}>Close</MenuItem>
+    <MenuItem icon="close" right={!target.pinned && <Keys press={['⌘', 'W']} silent />} onAction={() => { onClose(target.id) }}>Close tab</MenuItem>
     <MenuItem icon="list" off={row.tabs.some((one) => one !== target && !one.pinned) ? undefined : 'No other tabs to close'}
-      onAction={() => { act({ others: target.id }) }}>Close the others</MenuItem>
+      onAction={() => { act({ others: target.id }) }}>Close other tabs</MenuItem>
     <MenuRule />
     <MenuItem icon="undo" right={<Keys press={['⇧', '⌘', 'T']} silent />} off={row.closed.length ? undefined : 'No closed tabs'}
-      onAction={() => { act('reopen') }}>Bring back the last one</MenuItem>
+      onAction={() => { act('reopen') }}>Reopen closed tab</MenuItem>
   </>
 }

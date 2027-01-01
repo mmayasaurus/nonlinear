@@ -214,7 +214,7 @@ test.describe('the crew', () => {
     await agent.call({ ask: { issue: first, question: 'Which blue?', choices: [], pick: null, reason: null, meanwhile: null } })
     await expect(strip(page, 'agent-a')).toContainText('agent-a asks you something')
     await expect(strip(page, 'agent-a').getByRole('link', { name: 'Which blue?' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Write to agent-a' })).toHaveAttribute('href', /rooms\?room=room-one-/)
+    await expect(page.getByRole('link', { name: 'Message agent-a' })).toHaveAttribute('href', /rooms\?room=room-one-/)
     // The other agent's claim changes the status and leaves the owner in place.
     const other = await nonlinear.asAgent('agent-b')
     await claim(other, second)

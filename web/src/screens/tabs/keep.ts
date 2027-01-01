@@ -17,7 +17,7 @@ export function writer(store: Store, id: number) {
     busy = true
     beside.is({ op, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: send, drop: () => () => undefined })
     store.call(op).catch((why: unknown) => {
-      if (!waiting) toast({ text: 'These tabs are only in this window.', note: why instanceof Error ? why.message : 'Try again when Nonlinear answers.', wrong: true })
+      if (!waiting) toast({ text: 'Couldn’t save your tabs. They may not reopen next time.', note: why instanceof Error ? why.message : 'Try again when Nonlinear answers.', wrong: true })
     }).finally(() => {
       busy = false
       if (waiting) send()

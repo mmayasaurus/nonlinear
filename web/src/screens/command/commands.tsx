@@ -152,7 +152,6 @@ function claimsSaid(rows: readonly IssueRow[]): string | undefined {
     when the selection changes while the menu is open. */
 export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids: string[]) => void, off?: string, { canMove = true }: { canMove?: boolean } = {}): CommandGroup {
   const ids = rows.map(({ id }) => id)
-  const them = ids.length === 1 ? 'it' : 'them'
   const claims = claimsSaid(rows)
   const putsFlagOn = toFlagged(rows, true).length > 0
   const one = (what: OnSeveral, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -165,9 +164,9 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
     title: `${counted(ids.length)} selected: ${few(ids)}`,
     commands: [
       ...changings.map(({ what, words, icon, key }) => one(what, words, icon, { note: what === 'status' ? claims : undefined, ...(key && { caps: capsFor(key) }) })),
-      one('trash', `Move ${them} to Trash…`, 'trash', { note: claims ?? 'You’re asked first.' }),
-      ...(canMove ? [one('move', `Move ${them} to another team…`, 'folder')] : []),
-      one(putsFlagOn ? 'flag-on' : 'flag-off', putsFlagOn ? `Flag ${them}` : 'Remove flag', 'flag', { changes: true }),
+      one('trash', 'Move to Trash…', 'trash', { note: claims ?? 'You’re asked first.' }),
+      ...(canMove ? [one('move', 'Move to another team…', 'folder')] : []),
+      one(putsFlagOn ? 'flag-on' : 'flag-off', putsFlagOn ? ids.length === 1 ? 'Flag issue' : 'Flag selected issues' : 'Remove flag', 'flag', { changes: true }),
       one('copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one('none', 'Deselect all', 'close', { off: undefined, caps: capsFor('back') }),
     ],
@@ -235,19 +234,16 @@ const previousNames = new Map([
   ['Change project', 'Change the project'],
   ['Show history', 'Show the history'],
   ['Preview issue', 'Look at it, without opening it'],
-  ['Flag issue', 'Put your flag on it'],
+  ['Flag issue', 'Flag it Put your flag on it'],
   ['Remove flag', 'Take your flag off'],
-  ['Move to another team…', 'Move it to another team…'],
+  ['Move to another team…', 'Move it to another team… Move them to another team…'],
   ['Copy branch name', 'Copy a name for its branch'],
-  ['Move to Trash…', 'Put it in the trash…'],
+  ['Move to Trash…', 'Put it in the trash… Put them in the trash Move it to Trash… Move them to Trash…'],
   ['Move to Trash', 'Put it in the trash'],
   ['Deselect all', 'Select none'],
   ['Undo last change', 'Undo the last change'],
   ['Open guide for this screen', 'Open the guide for this screen'],
-  ['Move them to Trash…', 'Put them in the trash'],
-  ['Flag them', 'Put your flag on them'],
-  ['Move it to Trash…', 'Put it in the trash'],
-  ['Flag it', 'Put your flag on it'],
+  ['Flag selected issues', 'Flag them Put your flag on them'],
 ])
 
 const UNDO = 'Undo last change'

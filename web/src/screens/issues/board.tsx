@@ -258,7 +258,7 @@ function Column({ group, newInStatus, props, lit, list, carrying, isNear, watch,
         {add && (
           <IconButton icon="plus" label={`New issue with status ${name}`} size={26} iconSize={15} off={props.off} onPress={add} />
         )}
-        {add && <NewHere name={name} add={add} off={props.off} />}
+        {add && <NewHere name={name} label="New issue in this column" add={add} off={props.off} />}
         {canFold && (
           <IconButton
             icon="chevron"

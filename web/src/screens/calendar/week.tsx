@@ -58,7 +58,7 @@ export function WeekDay({ onNewDay, off, one: { day, issues }, today, known, lat
   const isNoStop = !isStop || issues.length === 0
   return (
     <div {...taking} data-actions={onNewDay ? true : undefined} className="calendar-day" data-day={day} data-now={day === today || undefined}>
-      {onNewDay && <NewHere name={name} add={() => { onNewDay(day) }} off={off} />}
+      {onNewDay && <NewHere name={name} label="New issue due this day" add={() => { onNewDay(day) }} off={off} />}
       <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: isNarrow ? 118 : 112, gap: isNarrow ? 5 : 7 }} shouldObserveItemSize>
         <GridList
           {...list}

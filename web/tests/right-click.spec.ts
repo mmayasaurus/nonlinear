@@ -51,7 +51,8 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
 
 test('right-click, the dots, the menu key, Shift F10 and Command K offer the same actions at the chosen line', async ({ nonlinear, openWindow }) => {
   const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'First part', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
-  const issue = await file(nonlinear.call, 'Check the sketch', { project })
+  // Without any due date there is no calendar, only how to begin one.
+  const issue = await file(nonlinear.call, 'Check the sketch', { project, due_on: new Date().toLocaleDateString('en-CA') })
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ ask: { issue, question: 'Which shade?', choices: [], pick: null, reason: null, meanwhile: null } })
   await agent.call({ canvas_new: { of: { issue }, title: 'First sketch' } })
@@ -90,8 +91,8 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
     ['inbox', '/inbox', '.pane-item[data-actions]'],
     ['file', '/issue/' + issue, '.files li[data-actions]', 'a'],
     ['canvas', '', '.canvas-card[data-actions], .canvas-best[data-actions], .canvas-row[data-actions]', 'a'],
-    ['column', '/team/TST/issues?view=board', '.issue-column[data-actions]', '[data-action-button]', undefined, 'New issue here'],
-    ['day', '/team/TST/issues?view=calendar', '.calendar-day[data-actions]', '[data-new-day]', undefined, 'New issue here'],
+    ['column', '/team/TST/issues?view=board', '.issue-column[data-actions]', '[data-action-button]', undefined, 'New issue in this column'],
+    ['day', '/team/TST/issues?view=calendar', '.calendar-day[data-actions]', '[data-new-day]', undefined, 'New issue due this day'],
   ] as const) {
     await test.step(kind, async () => {
       if (kind === 'inbox') {

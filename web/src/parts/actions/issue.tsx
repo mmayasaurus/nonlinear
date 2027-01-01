@@ -26,7 +26,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     ))
   const showHistory = history !== null && <MenuItem icon="away" href={history}>Show history</MenuItem>
   const move = onMoveTeam && <MenuItem icon="folder" off={off} onAction={onMoveTeam}>
-    {several ? 'Move them to another team…' : 'Move to another team…'}
+    Move to another team…
   </MenuItem>
   const copies = <>
     {issueCopies(ids).slice(several ? 0 : 1).map(({ id, words, icon, onDo }) => <MenuItem key={id} icon={icon} onAction={onDo}>{words}</MenuItem>)}
@@ -51,7 +51,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
       </SubMenu>}
     </MenuSection>}
     <MenuItem icon="flag" off={off} onAction={() => { onFlag(!isFlagged) }}>
-      {isFlagged ? 'Remove flag' : several ? 'Flag them' : 'Flag issue'}
+      {isFlagged ? 'Remove flag' : several ? 'Flag selected issues' : 'Flag issue'}
     </MenuItem>
     {onWake ? (
       <MenuItem icon="moon" off={off} onAction={onWake}>Unsnooze</MenuItem>
@@ -66,7 +66,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     {!row && move}
     {onTrash && <MenuRule />}
     {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>
-      {several ? 'Move them to Trash…' : asksTrash ? 'Move to Trash…' : 'Move to Trash'}
+      {several || asksTrash ? 'Move to Trash…' : 'Move to Trash'}
     </MenuItem>}
   </>
 }

@@ -42,7 +42,7 @@ test('plain links, ⌘-click and the middle button keep separate histories, sele
   await expect(page).toHaveURL(/issues$/)
 })
 
-test('the Mac menu, the number keys, moving and keeping tabs, and closing the window', async ({ openWindow }) => {
+test('the Mac menu, the number keys, moving and pinning tabs, and closing the window', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
   await expect(selected(page)).toBeVisible()
   await page.evaluate(() => { window.givenWindow = 0 })
@@ -58,8 +58,8 @@ test('the Mac menu, the number keys, moving and keeping tabs, and closing the wi
   await menu(page, 'Pin to sidebar').click()
   await expect(page.locator('.favorite-star')).toHaveAttribute('aria-pressed', 'true')
   await selected(page).press('Shift+F10')
-  await menu(page, 'Keep at the left').click()
-  await expect(tabs(page).first()).toHaveAccessibleName(/kept at the left/)
+  await menu(page, 'Pin tab').click()
+  await expect(tabs(page).first()).toHaveAccessibleName(/pinned/)
   expect(await fromMac(page, 'close-tab')).toBe(false)
   await expect(tabs(page)).toHaveCount(2)
   await entry(page, 'Preferences').click()
@@ -75,9 +75,9 @@ test('the Mac menu, the number keys, moving and keeping tabs, and closing the wi
   await page.keyboard.press('Meta+1')
   await expect(page).toHaveURL(/inbox$/)
   await selected(page).click({ button: 'right' })
-  await menu(page, 'Stop keeping at the left').click()
+  await menu(page, 'Unpin tab').click()
   await selected(page).click({ button: 'right' })
-  await menu(page, 'Close the others').click()
+  await menu(page, 'Close other tabs').click()
   await expect(tabs(page)).toHaveCount(1)
   // The app closes the window when the page leaves the command to it.
   expect(await fromMac(page, 'close-tab')).toBe(true)
@@ -98,7 +98,7 @@ test('thirty tabs have one page, the selected tab in sight and a way to another 
   }
   await selected(page).click({ button: 'right' })
   const asked = page.waitForRequest((request) => request.postData()?.includes('new_window') === true)
-  await menu(page, 'Open in a window of its own').click()
+  await menu(page, 'Open in new window').click()
   expect((await asked).postDataJSON()).toMatchObject({ op: { window: { new_window: { address: '/waiting' } } } })
   // What the server answers if the app opens no window is said.
   const refusal = { stand_down: null, message: 'There are 8 more windows already. Close one of them, then try again.', detail: null, notice: null }
@@ -108,8 +108,8 @@ test('thirty tabs have one page, the selected tab in sight and a way to another 
     await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(refusal) })
   })
   await selected(again).click({ button: 'right' })
-  await menu(again, 'Open in a window of its own').click()
-  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('No new window was opened.')
+  await menu(again, 'Open in new window').click()
+  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('Couldn’t open a new window.')
   await expect(again.getByRole('region', { name: 'Messages' })).toContainText('There are 8 more windows already.')
 })
 

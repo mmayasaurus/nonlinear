@@ -62,7 +62,7 @@ test('a project’s sidebar and row menus share pins, Trash and Undo', async ({ 
   await expect(page.getByRole('region', { name: 'Pinned' })).toContainText('First part')
   await row.hover()
   await row.getByRole('button', { name: 'Actions for First part' }).click()
-  await page.getByRole('menuitem', { name: 'Unpin' }).click()
+  await page.getByRole('menuitem', { name: 'Unpin from sidebar' }).click()
   await expect(page.getByRole('region', { name: 'Pinned' })).toHaveCount(0)
   await row.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Move to Trash…' }).click()

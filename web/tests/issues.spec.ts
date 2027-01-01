@@ -1825,7 +1825,7 @@ test('what is behind “…” is for all that are chosen', async ({ page }) => 
   await open(page)
   for (const id of ['TST-14', 'TST-9']) await row(page, id).click({ modifiers: ['Meta'] })
   for (const [name, says] of [
-    ['Move them to another team…', 'This would ask where to move TST-14, TST-9'],
+    ['Move to another team…', 'This would ask where to move TST-14, TST-9'],
     ['Copy as Markdown', 'This would copy TST-14, TST-9'],
   ] as const) {
     await press(page, 'More')
@@ -1833,7 +1833,7 @@ test('what is behind “…” is for all that are chosen', async ({ page }) => 
     await expect(page.locator('.toasts')).toContainText(says)
   }
   await press(page, 'More')
-  await page.getByRole('menuitem', { name: 'Put your flag on them' }).click()
+  await page.getByRole('menuitem', { name: 'Flag selected issues' }).click()
   await expect.poll(() => sent(page)).toEqual([['TST-14 flagged true', 'TST-9 flagged true']])
 })
 

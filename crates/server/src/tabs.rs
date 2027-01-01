@@ -70,7 +70,7 @@ impl Tabs {
         if let Some(layout) = layout {
             if window == u32::MAX || !fits(&layout) {
                 return Err(Refusal::invalid(
-                    "These tabs couldn’t be saved. Check their addresses.",
+                    "Couldn’t save your tabs. Try closing and reopening the affected tabs.",
                 ));
             }
             // A save can finish after a reload has already saved the next page.

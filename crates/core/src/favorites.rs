@@ -19,7 +19,7 @@ impl Store {
     pub fn set_favorites(&self, ctx: &Ctx, change: SetFavorites) -> Result<Vec<i64>, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can change pinned items.".into(),
+                "Only the owner can change sidebar pins.".into(),
             ));
         }
         self.write(ctx, "set_favorites", &change, |tx| {
@@ -68,7 +68,7 @@ fn set(tx: &Tx, change: SetFavorites) -> Result<(), CoreError> {
     let from = read(tx.conn)?;
     if current(tx.conn, change.from)? != from {
         return Err(CoreError::Invalid(
-            "Your pins changed. Check the list and try again.".into(),
+            "Your sidebar pins changed. Check the list and try again.".into(),
         ));
     }
     let to = current(tx.conn, change.to)?;
@@ -103,8 +103,8 @@ fn set(tx: &Tx, change: SetFavorites) -> Result<(), CoreError> {
     at_most(
         PREF,
         &text,
-        "The list of pinned items",
-        "Unpin an item first.",
+        "The list of sidebar pins",
+        "Unpin an item from the sidebar first.",
     )?;
     tx.conn.execute(
         "INSERT INTO settings(key,value) VALUES('favorites.owner',?1)
@@ -122,5 +122,5 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
             to: serde_json::from_value(event.before.clone())?,
         },
     )?;
-    Ok("Restored your pins.".into())
+    Ok("Restored your sidebar pins.".into())
 }

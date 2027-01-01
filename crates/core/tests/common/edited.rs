@@ -506,8 +506,8 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         &[(
             "owner",
             "owner.favorites",
-            "0 pinned items",
-            "1 pinned item",
+            "0 sidebar pins",
+            "1 sidebar pin",
         )],
     );
     let pair = nonlinear_wire::ToolPair {

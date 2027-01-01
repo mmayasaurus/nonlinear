@@ -54,17 +54,17 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, hasIssue = tr
                           <div className="shortcuts-line"><dt>Back</dt><dd><Keys press={['⌘', '[']} /></dd></div>
                           <div className="shortcuts-line"><dt>Forward</dt><dd><Keys press={['⌘', ']']} /></dd></div>
                           {app && <>
-                            <div className="shortcuts-line"><dt>New window tab</dt><dd><Keys press={['⌘', 'T']} /></dd></div>
-                            <div className="shortcuts-line"><dt>Close window tab</dt><dd><Keys press={['⌘', 'W']} /></dd></div>
-                            <div className="shortcuts-line"><dt>Reopen the last closed window tab</dt><dd><Keys press={['⇧', '⌘', 'T']} /></dd></div>
-                            <div className="shortcuts-line"><dt>Go to a window tab</dt><dd><Keys press={['⌘', '1–8']} /></dd></div>
-                            <div className="shortcuts-line"><dt>Go to the last window tab</dt><dd><Keys press={['⌘', '9']} /></dd></div>
+                            <div className="shortcuts-line"><dt>New tab</dt><dd><Keys press={['⌘', 'T']} /></dd></div>
+                            <div className="shortcuts-line"><dt>Close tab</dt><dd><Keys press={['⌘', 'W']} /></dd></div>
+                            <div className="shortcuts-line"><dt>Reopen closed tab</dt><dd><Keys press={['⇧', '⌘', 'T']} /></dd></div>
+                            <div className="shortcuts-line"><dt>Go to a tab</dt><dd><Keys press={['⌘', '1–8']} /></dd></div>
+                            <div className="shortcuts-line"><dt>Go to the last tab</dt><dd><Keys press={['⌘', '9']} /></dd></div>
                           </>}
-                          <div className="shortcuts-line"><dt>Next window tab</dt><dd><Keys press={['⌃', cycle]} /></dd></div>
-                          <div className="shortcuts-line"><dt>Previous window tab</dt><dd><Keys press={['⌃', '⇧', cycle]} /></dd></div>
+                          <div className="shortcuts-line"><dt>Next tab</dt><dd><Keys press={['⌃', cycle]} /></dd></div>
+                          <div className="shortcuts-line"><dt>Previous tab</dt><dd><Keys press={['⌃', '⇧', cycle]} /></dd></div>
                           <div className="shortcuts-line"><dt>Move the focused tab</dt><dd><Keys press={['⌥', '←']} /> <Keys press={['⌥', '→']} /></dd></div>
                           <div className="shortcuts-line"><dt>Actions for the focused item</dt><dd><Keys press={['⇧', 'F10']} /> <Keys press={['⌘', 'K']} /></dd></div>
-                          <div className="shortcuts-line"><dt>Pin to sidebar or unpin</dt><dd><Keys press={['⌥', 'F']} /></dd></div>
+                          <div className="shortcuts-line"><dt>Pin or unpin the current page in the sidebar</dt><dd><Keys press={['⌥', 'F']} /></dd></div>
                         </>
                       )}
                       {lines.some(({ does }) => does.some(({ id }) => id === 'chat-find')) && (

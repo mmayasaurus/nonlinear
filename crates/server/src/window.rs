@@ -1176,7 +1176,7 @@ pub(crate) async fn answer(
             // The Mac would show that address in the Nonlinear of every day.
             if app.is_only_looked_at() {
                 return Err(Refusal::invalid(
-                    "Backup previews use a single window. No new window opened.",
+                    "You can only open one window for this copy.",
                 ));
             }
             is_ours(&address)?;

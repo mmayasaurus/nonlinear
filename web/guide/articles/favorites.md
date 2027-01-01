@@ -14,7 +14,7 @@ Pin links to the pages you use most at the top of the sidebar.
 1. Open an issue, project or [saved view](guide:saved-views). Choose **Pin to sidebar** at the top of the page or in its menu.
 2. Under **Pinned**, drag a link to put it where you want it.
 3. To group links, choose the plus beside **Pinned**, enter a name and choose `button:Add folder`. Drag links into the folder.
-4. To remove a link, open its menu and choose **Unpin**. To remove a folder, open its three-dot menu and choose `button:Remove folder`. Its links stay under **Pinned**.
+4. To remove a link, open its menu and choose **Unpin from sidebar**. To remove a folder, open its three-dot menu and choose `button:Remove folder`. Its links stay under **Pinned**.
 
 ## Good to know
 

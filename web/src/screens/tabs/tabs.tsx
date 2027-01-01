@@ -20,11 +20,13 @@ interface Props {
   tabs: OpenTabs
   names: readonly Favorite[]
   screens: readonly Built[]
+  /** How much the sidebar takes of the window. */
+  beside: number
   onNew: () => void
   onClose: (id: number) => void
 }
 
-export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew, onClose }: Props) {
+export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, names, onNew, onClose }: Props) {
   const store = useStore()
   const useWaiting = screens.find((line) => line.address === '/waiting')?.useCount ?? noCount
   const waiting = useWaiting()
@@ -50,13 +52,14 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
     }
     strip.addEventListener('scroll', edges)
     show()
-    const watch = new ResizeObserver(show)
-    watch.observe(strip)
+    // Not a ResizeObserver: the sidebar can get wider while the browser is telling sizes, and it
+    // complains if it has to tell of this strip in the same round.
+    window.addEventListener('resize', show)
     return () => {
       strip.removeEventListener('scroll', edges)
-      watch.disconnect()
+      window.removeEventListener('resize', show)
     }
-  }, [row.active, row.tabs])
+  }, [row.active, row.tabs, beside])
   useLayoutEffect(() => {
     if (focusTab !== undefined) tabOf(focusTab)?.focus()
   }, [focusTab, row.tabs])
@@ -64,7 +67,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
     const at = row.tabs[to]
     if (!at || at.id === id || at.pinned !== row.tabs.find((one) => one.id === id)?.pinned) return
     act({ move: id, to })
-    say(`Moved to tab ${String(to + 1)} of ${String(row.tabs.length)}.`)
+    say(`Tab moved to position ${String(to + 1)} of ${String(row.tabs.length)}.`)
     requestAnimationFrame(() => { tabOf(id)?.focus() })
   }
   const menu = (id: number, at: HTMLElement) => {
@@ -129,13 +132,13 @@ export function WindowTabs({ tabs: { row, act, focusTab }, screens, names, onNew
               }}
               onDragEnd={() => { dragging.current = undefined }}>
               <FavoriteMark favorite={page} />
-              {pinned ? <span className="unseen">{page.name}, kept at the left</span> : <Title lines={1}>{page.name}</Title>}
+              {pinned ? <span className="unseen">{page.name}, pinned</span> : <Title lines={1}>{page.name}</Title>}
               {waits && <Icon name="waiting" size={14} color="ask" label="Waiting on you" />}
               {path === '/waiting' && <NumberWaiting count={waiting} />}
               {count && <Broke key={path} as="piece" name={`The number beside “${page.name}”`}><Waiting useCount={count} /></Broke>}
               {!pinned && <>
                 <span data-takes-press aria-hidden="true" className="tab-more" title="Tab actions"><Icon name="more" size={15} /></span>
-                <span data-takes-press aria-hidden="true" className="tab-close" title="Close"><Icon name="close" size={13} /></span>
+                <span data-takes-press aria-hidden="true" className="tab-close" title="Close tab"><Icon name="close" size={13} /></span>
               </>}
             </div>
           )

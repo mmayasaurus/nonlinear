@@ -154,7 +154,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         dependencies={[here, portraitOf, renaming, off, renameOff, onRename, onRemove]}
         keyboardNavigationBehavior={renaming === null ? 'arrow' : 'tab'}
         dragAndDropHooks={dragAndDropHooks}
-        renderEmptyState={() => <p className="favorites-none">Choose Pin to sidebar at the top of a page to add it here.</p>}
+        renderEmptyState={() => <p className="favorites-none">To add a page here, choose “Pin to sidebar” from its menu.</p>}
         onAction={(key) => {
           if (key === renaming) return
           const line = lines.find((one) => one.key === key)
@@ -350,7 +350,7 @@ export function FavoriteStar({ isOn, isGoing = false, onChange, off }: StarProps
         {...whileOff}
         {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy })}
         className="icon-button favorite-star"
-        aria-label={isOn ? 'Unpin' : 'Pin to sidebar'}
+        aria-label={isOn ? 'Unpin from sidebar' : 'Pin to sidebar'}
         style={{ width: 30, height: 30 }}
         aria-keyshortcuts="Alt+F"
         isSelected={isOn}

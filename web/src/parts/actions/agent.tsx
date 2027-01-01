@@ -1,14 +1,17 @@
+import { Title } from '../title.tsx'
 import { offToWrite } from '../away.ts'
 import type { AgentMenuProps } from '../../screens/crew/agent-menu.tsx'
 import { MenuItem, MenuRule, MenuSection } from './offer.tsx'
 import { Destinations } from './actions.tsx'
 
-export function AgentLines({ href, room, give, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off }: AgentMenuProps) {
+export function AgentLines({ name, href, room, give, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off }: AgentMenuProps) {
+  const message = `Message ${name}`
+  const issue = `New issue for ${name}…`
   return <>
     <Destinations href={href} />
     <MenuRule />
-    <MenuItem icon="rooms" href={room}>Write to agent</MenuItem>
-    <MenuItem icon="plus" off={off ?? (typeof give === 'function' ? undefined : give ?? 'New issues aren’t available here')} onAction={typeof give === 'function' ? give : undefined}>Give an issue…</MenuItem>
+    <MenuItem icon="rooms" href={room} text={message}><Title lines={1}>{message}</Title></MenuItem>
+    <MenuItem icon="plus" off={off ?? (typeof give === 'function' ? undefined : give ?? 'New issues aren’t available here')} onAction={typeof give === 'function' ? give : undefined} text={issue}><Title lines={1}>{issue}</Title></MenuItem>
     <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
       {isWriting ? 'Resume draft' : 'Edit'}
     </MenuItem>

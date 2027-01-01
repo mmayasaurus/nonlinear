@@ -73,7 +73,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const favorites = use(Around)?.favoriteFolders
   const [folder, setFolder] = useState<number | 'skip' | 'top'>('skip')
   const missingFolder = typeof folder === 'number' && !favorites?.folders.some(({ id }) => id === folder)
-  const folderOff = missingFolder ? 'Choose another folder under Pinned.' : undefined
+  const folderOff = missingFolder ? 'Choose another folder or Top level.' : undefined
   const go = useGo()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
@@ -136,7 +136,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       {dirty || blocked
         ? <Button ref={trigger} onPress={() => { setSaving(true) }}>{dirty ? 'Unsaved changes' : 'View changed'}</Button>
         : saved
-          ? <Menu label="Saved view" width={246} button={<IconButton data-actions data-action-button ref={trigger} icon="more" label="Edit saved view" />}>
+          ? <Menu label="Saved view actions" width={246} button={<IconButton data-actions data-action-button ref={trigger} icon="more" label="Saved view actions" />}>
               <ViewLines href={viewAddress(saved.id)} edit={() => { setSaving(true) }} />
             </Menu>
           : <Button ref={trigger} look="text" icon="star" onPress={() => { setSaving(true) }}>Save as a view</Button>}
@@ -153,11 +153,11 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           choices={icons.map((id) => ({ id, icon: id, name: id.charAt(0).toUpperCase() + id.slice(1) }))} />
         {project === null && <Picker label="Team" showLabel none="All teams" value={scope} onChange={setScope}
           choices={[{ id: 0, name: 'All teams' }, ...teams.map(({ id, name }) => ({ id, name }))]} />}
-        {favorites && <Picker<number | 'skip' | 'top'> label="Folder under Pinned" showLabel none="Choose a folder" caret
+        {favorites && <Picker<number | 'skip' | 'top'> label="Pin to sidebar" showLabel none="Choose a folder" caret
           value={folder} onChange={setFolder} error={folderOff}
           choices={[
             { id: 'skip', name: base ? 'Keep the current pin setting' : 'Don’t pin' },
-            { id: 'top', name: 'Pinned', icon: 'pin' },
+            { id: 'top', name: 'Top level', icon: 'pin' },
             ...favorites.folders.map(({ id, name }) => ({ id, name, icon: 'folder' as const })),
           ]} />}
         {base && <Button icon="link" onPress={() => { copyLater('the view link', Promise.resolve(viewAddress(base.id))) }}>Copy link</Button>}
