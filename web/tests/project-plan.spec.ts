@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { button, called, enter, expectGood, looks, open, others, shown, take, test } from './planning.ts'
-import { pointAt, press } from './gallery.ts'
+import { inLooks, pointAt, press } from './gallery.ts'
 
 // The overview of a project: its milestones, its graph, its latest update and what is set.
 
@@ -167,7 +167,7 @@ const middle = async (one: Locator): Promise<[number, number]> => {
 }
 
 test('the line of what has begun can be told from the page', async ({ page }) => {
-  for (const mode of ['light', 'dark']) {
+  for (const mode of inLooks(['light', 'dark'])) {
     await open(page, 'ProjectPlan', { mode })
     const [line, rev] = await page.locator('.graph-line[data-line=begun]').evaluate((one) => {
       const probe = document.createElement('i')

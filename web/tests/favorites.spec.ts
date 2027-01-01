@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { expectNoBarriers, inLooks } from './gallery.ts'
 import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, ZONE } from './yours.ts'
 
 // All favorites have to be in sight: whatever is below the edge can't be dragged to.
@@ -196,7 +196,7 @@ test('while the server is away, everything can be opened and nothing can be move
   await expectSent(page, ['open', '/favorite/3'])
 })
 
-for (const look of [{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', icons: 'stamp', theme: 'madder' }] as Record<string, string>[]) {
+for (const look of inLooks([{ mode: 'light' }, { mode: 'dark' }, { mode: 'light', icons: 'stamp', theme: 'madder' }] as Record<string, string>[])) {
   test(`it can be read: ${Object.values(look).join(', ')}`, async ({ page }) => {
     await openYours(page, 'favorites', { open: '1', theme: 'fleece', ...look })
     await expect(list(page)).toBeVisible()
