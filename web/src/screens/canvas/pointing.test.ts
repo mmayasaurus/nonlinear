@@ -31,3 +31,19 @@ test('a selection ends when its window is closed, also if that only hides it, an
   expect(said.slice(3)).toEqual([[], [3]])
   vi.useRealTimers()
 })
+
+test('what was selected just before the window went away isn’t told after it', async () => {
+  vi.useFakeTimers()
+  const window = new EventTarget()
+  vi.stubGlobal('window', window)
+  const said: number[][] = []
+  usePointing((on) => { said.push(on.map(({ thing }) => thing)) }, [{ thing: 3, within: { x: 0, y: 0, w: 1, h: 1 } }])
+  vi.advanceTimersByTime(100)
+  window.dispatchEvent(new CustomEvent('nonlinear:leaving', { detail: { how: 'ask', state: 'done' } }))
+  await Promise.resolve()
+  vi.advanceTimersByTime(1000)
+  expect(said).toEqual([])
+  window.dispatchEvent(new Event('focus'))
+  expect(said).toEqual([[3]])
+  vi.useRealTimers()
+})

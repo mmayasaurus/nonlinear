@@ -15,10 +15,13 @@ export type Points = (on: On[]) => void
 /** Tells of a selection once it has stood for a moment, and once when it ends. */
 export function usePointing(point: Points | undefined, on: readonly On[]): void {
   const said = useRef('[]')
+  /** The window went away, and nobody has been back in it. */
+  const isAway = useRef(false)
   const now = JSON.stringify(on)
   useEffect(() => {
     if (!point || now === said.current) return
     const say = () => {
+      if (isAway.current) return
       said.current = now
       point(JSON.parse(now) as On[])
     }
@@ -43,12 +46,16 @@ export function usePointing(point: Points | undefined, on: readonly On[]): void 
       said.current = its
       point(JSON.parse(its) as On[])
     }
-    const back = () => { say(now) }
+    const back = () => {
+      isAway.current = false
+      say(now)
+    }
     const leave = ({ detail }: Event & { detail?: unknown }) => {
       // The store may hear of it after this.
       queueMicrotask(() => {
         const { how, state } = (detail ?? {}) as { how?: unknown; state?: unknown }
-        say(how === 'stayed' || state === 'needs_you' ? now : '[]')
+        isAway.current = how !== 'stayed' && state !== 'needs_you'
+        say(isAway.current ? '[]' : now)
       })
     }
     window.addEventListener('nonlinear:leaving', leave)
