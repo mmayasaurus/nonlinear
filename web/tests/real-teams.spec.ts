@@ -1694,7 +1694,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     database.prepare("INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id) VALUES(?,8,'Another change','tst-2','draft',1,?,1,1,1,'7')").run(lastInsertRowid, first)
     database.prepare('UPDATE pull_requests SET changed_files=? WHERE repo_id=?').run(JSON.stringify(['source.txt']), lastInsertRowid)
     await nonlinear.call({ owner: { link_pull: { issue: other, repo, number: 8, kind: 'finishes' } } })
-    const page = await openWindow({ path: '/team/TST/settings/github', size: 'least', mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/settings/github', size: 'least', mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/] })
     const settings = () => nonlinear.call({ window: { git_work: { team: 'TST' } } })
     await page.getByRole('link', { name: 'Merging' }).click()
     await page.getByRole('radio', { name: /That agent, after my yes/ }).press('Space')
@@ -1789,6 +1789,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: 'Unlink a/b #7' }).click()
     await expect.poll(async () => (await seen()).pulls).toEqual([])
+    await page.unrouteAll({ behavior: 'wait' })
   } finally {
     database.close()
   }
