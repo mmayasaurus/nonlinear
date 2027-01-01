@@ -1,5 +1,5 @@
 import { onClock } from '../parts/clock.ts'
-import { leftOf, type DraftKind } from '../parts/drafts.ts'
+import { draftFrom, leftOf, type DraftKind } from '../parts/drafts.ts'
 import { CODE_QUOTES_DRAFT, quotesIn } from '../parts/side-tabs/code-quote.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
@@ -1809,7 +1809,7 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     this.#joined.delete(key)
     const previous = name === this.pageDraft ? this.#typedHere.get(key) : this.#draftNow(key)
-    const draft: Draft | null = text === null ? null : { from: previous?.from ?? shown, text, ...(kind === 'choice' && { chosen: Date.now() }) }
+    const draft: Draft | null = text === null ? null : { from: draftFrom(previous, shown, kind), text, ...(kind === 'choice' && { chosen: Date.now() }) }
     if (draft) this.#typedHere.set(key, draft)
     else this.#typedHere.delete(key)
     this.#setDraft(key, draft)

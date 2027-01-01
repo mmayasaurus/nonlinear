@@ -795,6 +795,15 @@ pub enum WindowOp {
         next: Option<Uuid>,
         offset: Option<usize>,
     },
+    /// Only the lists on disk. Answers ToolInventory.
+    Tools,
+    /// Change a previous answer only if it is still the one shown.
+    SameTool {
+        pair: crate::ToolPair,
+        // Only an explicit null clears the saved answer.
+        #[serde(deserialize_with = "Option::deserialize")]
+        same: Option<bool>,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

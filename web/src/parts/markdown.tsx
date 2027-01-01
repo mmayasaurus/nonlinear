@@ -5,6 +5,8 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button, IconButton } from './button.tsx'
+import { copyText } from './copy-button.tsx'
+import { AllOff } from './off.tsx'
 import { BlocksAround, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
@@ -23,6 +25,9 @@ interface MarkdownProps {
   comment?: number | undefined
   /** Somebody outside wrote it, neither the owner nor the crew. */
   outside?: boolean
+  /** What stands around it has a Copy of its own, which leaves out keys and the like. So its code
+      has none, which would copy all of it. */
+  isCopiedAround?: boolean
   /** Who is named in it with an @, as the core says. Those stand out, and nobody else: what only
       looks like a name stays text. */
   names?: readonly string[]
@@ -64,7 +69,7 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 
 /** A text of an agent, the owner or somebody outside. Nothing in it can be more than text:
     no HTML, no pictures from elsewhere, and links that look like links. */
-export function Markdown({ text: written, comment, outside = false, names = nobody, places = noPlaces, slots = noSlots, pages }: MarkdownProps) {
+export function Markdown({ text: written, comment, outside = false, isCopiedAround = false, names = nobody, places = noPlaces, slots = noSlots, pages }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
   const issues = useKnown(text)
@@ -94,7 +99,9 @@ export function Markdown({ text: written, comment, outside = false, names = nobo
   const formatted = isWaiting ? last?.text === text && last.shown : now
   const words = formatted ? (
     <InSlots value={slots}>
-      <div className="markdown">{formatted}</div>
+      <CopiedAround value={isCopiedAround}>
+        <div className="markdown">{formatted}</div>
+      </CopiedAround>
     </InSlots>
   ) : (
     <>
@@ -115,6 +122,7 @@ export function Markdown({ text: written, comment, outside = false, names = nobo
 const noPlaces: readonly ChangedPlace[] = []
 const noSlots: readonly Slot[] = []
 const InSlots = createContext(noSlots)
+const CopiedAround = createContext(false)
 /** What a text has to be read with, written out, one thing in a line: what the window knows about
     its issues, what is to be marked, where the page puts something in, where the pages are
     that it links to, and who is named in it. The text is read again when one of them changes. */
@@ -1047,6 +1055,11 @@ function countAll(watch: Watch) {
     for (let next = open.pop(); next; next = open.pop()) {
       const { piece, depth } = next
       const words = wordsIn(piece)
+      // A code block also has a wrapper and a button of its own.
+      if (piece.tagName === 'pre') {
+        watch.shown += 2
+        watch.pieces += 2
+      }
       watch.pieces++
       watch.shown++
       for (const some of words) watch.shown += some.length
@@ -1134,10 +1147,21 @@ const components: Components = {
   },
   pre: function Code({ node, children }) {
     const Issues = use(BlocksAround)?.issues
+    const isCopiedAround = use(CopiedAround)
     const [code] = node?.children ?? []
     const names = code?.type === 'element' ? code.properties['className'] : undefined
-    if (!Issues || !Array.isArray(names) || !names.includes(`language-${ISSUES}`)) return <pre>{children}</pre>
-    return <Issues text={wordsOf(code).replace(/\n$/, '')} />
+    const text = wordsOf(code).replace(/\n$/, '')
+    if (Array.isArray(names)) {
+      if (names.includes(`language-${ISSUES}`)) return Issues ? <Issues text={text} /> : <pre>{children}</pre>
+      if (names.some((name) => /^language-(?:mermaid|diagram)$/i.test(name))) return <pre>{children}</pre>
+    }
+    if (isCopiedAround) return <pre>{children}</pre>
+    return (
+      <div className="markdown-code">
+        <pre>{children}</pre>
+        <AllOff value={undefined}><IconButton size={26} icon="docs" label="Copy code" onPress={() => { copyText(text) }} /></AllOff>
+      </div>
+    )
   },
   blockquote: ({ node, children }) => {
     const fold = node?.properties['dataFold']

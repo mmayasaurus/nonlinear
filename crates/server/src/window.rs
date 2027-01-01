@@ -1467,6 +1467,21 @@ pub(crate) async fn answer(
             let copy = window.copy;
             at_the_store(app, move |app| value(app.lately.list(&app.store, copy))).await
         }
+        WindowOp::Tools => {
+            let ask = Arc::clone(&app);
+            let look = blocking(move || {
+                ask.in_place()?;
+                let _folders = ask.asked.using_folder();
+                value(crate::inventory::inventory(&ask.store, ask.settings.places.as_ref()))
+            });
+            tokio::select! {
+                answer = look => answer?,
+                () = app.live.over() => Err(CoreError::Stopping.into()),
+            }
+        }
+        WindowOp::SameTool { pair, same } => {
+            at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await
+        }
     }
 }
 

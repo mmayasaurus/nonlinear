@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
-import { restAfter, type Sending } from '../../parts/drafts.ts'
+import type { Sending } from '../../parts/drafts.ts'
 import { CODE_QUOTES_DRAFT } from '../../parts/side-tabs/code-quote.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -44,11 +44,13 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
 import { Chat } from './chat.tsx'
+import { saveMarkdown } from './transcript.tsx'
 import type { KeptPage } from './keeping.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { OwnWindow } from './own-window.tsx'
 import { readPage } from './layout.ts'
+import { messageAfter } from './message.tsx'
 import { BY_CHATS, LIST_OP, WORDS, type ChatDoes, type ChatProps, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
 
@@ -183,15 +185,15 @@ export function useSharedChatsData() {
       savedKeys.map(({ id }) =>
         store
           .call({ window: { key_models: { id, refresh: false } } })
-          .then((res) => ({ id, models: res.models }))
-          .catch(() => ({ id, models: [] })),
+          .then(({ models, as_of }) => ({ id, models, as_of }))
+          .catch(() => ({ id, models: [], as_of: null })),
       ),
     )
       .then((results) => {
         if (cancelled) return
         const next = new Map<string, KeyModelPriceInfo>()
-        for (const { id, models: list } of results) {
-          for (const one of list) next.set(priceLookupKey(id, one.name), { price: one.price, is_from: one.is_from })
+        for (const { id, models: list, as_of } of results) {
+          for (const one of list) next.set(priceLookupKey(id, one.name), { ...one, as_of })
         }
         setKeyPrices(next)
       })
@@ -485,7 +487,8 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
           files: [],
           state: 'coming',
           model: base.chat.model,
-          at: base.chat.used_at,
+          // A stream has no timestamp. The saved message supplies it.
+          at: Number.NaN,
         })
       }
     }
@@ -600,7 +603,8 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
     () => ({
       ...rawDrafts,
       takeOut: (name, sent) => {
-        store.write(draftAbout, name, restAfter(store.drafts(draftAbout).drafts[name], sent)?.text ?? null)
+        const rest = messageAfter(store.drafts(draftAbout).drafts[name], sent)
+        store.write(draftAbout, name, rest?.text ?? null, rest?.from, 'message')
       },
     }),
     [rawDrafts, store, draftAbout],
@@ -722,6 +726,16 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
   }
 
   const does: ChatDoes = {
+    onSaveMarkdown: (words) => {
+      saveMarkdown(store, chat, words).catch((error: unknown) => {
+        toast({ text: 'Couldn’t save the chat.', note: error instanceof Error ? error.message : 'Try again.', wrong: true })
+      })
+    },
+    onChatsKey: (action) => {
+      const address = `${addressOf('/chats')}?chat=${action}`
+      if (children) go.to(address)
+      else store.call({ window: { new_window: { address } } }).catch(() => { toast({ text: 'Couldn’t open Chats. Try again.', wrong: true }) })
+    },
     onSay: (words, then) => {
       const send = (sent: readonly ReadyFile[], drawings: ChatDrawing[] = []) => {
         const op: Op = {
@@ -879,13 +893,25 @@ function ChatDraft({ chat }: { chat: number }) {
 
 // ---------------------------------------------------------------- Main screen (`/chats`)
 
+const BY_LIST = { parts: [...BY_CHATS.parts, 'projects', 'crew', 'teams'] as const }
+
+// The link disappears once its tab opens. Keep watching that tab until the list includes it.
+function UnlistedChat({ row, changed }: { row: ChatRow; changed: (chat: ChatRow) => void }) {
+  const { answer, isGone } = useAnswer(openChat(row.id), BY_LIST)
+  const asks = isGone ? false : answer?.chat.has_open_ask
+  useEffect(() => {
+    if (asks !== undefined && asks !== row.has_open_ask) changed({ ...row, has_open_ask: asks })
+  }, [asks, row, changed])
+  return null
+}
+
 export function ChatsScreen() {
   const store = useStore()
   const off = useNotNow()
   const data = useWhichData()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { answer: listAnswer, problem: listProblem } = useAnswer(LIST_OP, BY_CHATS)
+  const { answer: listAnswer, problem: listProblem } = useAnswer(LIST_OP, BY_LIST)
   const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, modelProblem, onSignIn, onManageKeys } = useSharedChatsData()
   const [addingKey, setAddingKey] = useState<string | boolean>(false)
   const { browseKeyModels, keyDialog } = useKeyModels(companyKeys)
@@ -895,7 +921,7 @@ export function ChatsScreen() {
   const valid = /^[1-9]\d*$/.test(linked) && Number.isSafeInteger(id)
   const standing = useStanding()
   // LiveChat watches this same answer once the pane opens.
-  const { answer: target, isGone, problem: trouble } = useAnswer(valid ? openChat(id) : undefined, BY_CHATS)
+  const { answer: target, isGone, problem: trouble } = useAnswer(valid ? openChat(id) : undefined, BY_LIST)
 
   // The list can be a step behind a new chat or too short to include an older one.
   const [unlisted, setUnlisted] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
@@ -911,17 +937,21 @@ export function ChatsScreen() {
     // Once listed, it must be able to disappear again, including into Trash in another window.
     setUnlisted({ data, rows: Object.fromEntries(extra.map((row) => [row.id, row])) })
   }
+  const updateExtra = useCallback((row: ChatRow) => {
+    setUnlisted((now) => now.data === data && now.rows[row.id] ? { data, rows: { ...now.rows, [row.id]: row } } : now)
+  }, [data])
   const list = useMemo<ChatList>(() => {
     const base = listAnswer ?? EMPTY_LIST
     return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats] }
   }, [listAnswer, extra])
 
   // ManyChats removes a missing tab before its own gone screen can show the draft.
+  const tabs = useMemo(() => readPage(kept.page).page.tabs, [kept.page])
   const missing = useMemo(() => {
     if (!listAnswer) return []
     const known = new Set(list.chats.map(({ id }) => id))
-    return readPage(kept.page).page.tabs.filter((id) => !known.has(id))
-  }, [list, listAnswer, kept.page])
+    return tabs.filter((id) => !known.has(id))
+  }, [list, listAnswer, tabs])
   const { answer: trashList } = useAnswer(missing.length ? { window: 'trash' } : undefined, { parts: ['trash'] })
   const lost = missing.filter((id) => trashList?.items.some((item) => item.kind === 'chat' && item.id === String(id)))
 
@@ -933,7 +963,7 @@ export function ChatsScreen() {
     () => (query === '' ? undefined : ({ window: { chats: { list: { words: query, limit: 0 } } } } as const)),
     [query],
   )
-  const searched = useLook(searchOp, BY_CHATS)
+  const searched = useLook(searchOp, BY_LIST)
   const searchAnswer = searched?.answer
   const result = useMemo(() => searchAnswer && { words: query, list: searchAnswer }, [query, searchAnswer])
   const lastFound = useLast(result, String(data))
@@ -946,14 +976,18 @@ export function ChatsScreen() {
   const many = useRef<ManyChatsRef>(null)
   useEffect(() => {
     if (!linked || !many.current) return
-    if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
+    if (linked === 'next') {
+      if (!listAnswer) return
+      many.current.next()
+    } else if (linked === 'new') return
+    else if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
     else if (isGone) toast({ text: 'This chat is unavailable. Check Trash.', wrong: true })
     else if (target) many.current.open(id)
     else if (trouble) toast({ text: 'Couldn’t open this chat. Try again.', note: trouble, wrong: true })
     else if (standing.is === 'away' || standing.is === 'over') toast({ text: 'Try the chat link again when Nonlinear reconnects.', wrong: true })
     else return
     setLinked('')
-  }, [linked, valid, id, isGone, target, trouble, standing.is, setLinked])
+  }, [linked, valid, id, isGone, target, trouble, standing.is, setLinked, listAnswer])
 
   useEffect(() => {
     const read = () => many.current?.commands()
@@ -969,10 +1003,12 @@ export function ChatsScreen() {
 
   return (
     <>
+    {extra.map((row) => row.lead_project != null && tabs.includes(row.id) && <UnlistedChat key={row.id} row={row} changed={updateExtra} />)}
     {lost.length > 0 && <div className="chat-lost">{lost.map((chat) => <ChatDraft key={chat} chat={chat} />)}</div>}
     <ManyChats
       key={data}
       ref={many}
+      startNew={linked === 'new' ? () => { setLinked('') } : undefined}
       list={list}
       models={models}
       accounts={accounts}
@@ -1005,6 +1041,7 @@ export function ChatsScreen() {
             used_at: Date.now(),
             state: 'quiet',
             found: null,
+            has_open_ask: false,
           }
           setUnlisted((now) => ({ data, rows: { ...now.rows, [chatId]: created } }))
           store.askAgain(LIST_OP).catch(() => undefined)

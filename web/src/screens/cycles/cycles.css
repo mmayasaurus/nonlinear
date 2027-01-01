@@ -116,7 +116,7 @@
     .button {
       flex: none;
     }
-    .refused:not(:empty) {
+    .refused:not([data-empty]) {
       padding: 2px 18px 10px;
     }
   }
