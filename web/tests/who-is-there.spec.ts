@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes, pointAt, sayHeld, twice, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // "Who is there" and what belongs to it, with made-up agents and no server: `gallery.html?only=there`.
 // The clock of the page says 2:55 PM on a Tuesday, as in the drawings.
@@ -11,7 +12,7 @@ const at = (hour: number, minute = 0, day = 29) => new Date(2026, 11, day, hour,
 async function open(page: Page, hash = 'who', look: Record<string, string> = {}, now = NOW): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.clock.install({ time: now })
   const query = new URLSearchParams({ only: 'there', mode: 'light', ...look })

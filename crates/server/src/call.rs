@@ -1259,7 +1259,12 @@ impl Asked<'_> {
                 thing,
                 version,
                 part,
-            } => value(store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())),
+                to_save,
+            } => value(if to_save == Some(true) {
+                store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else {
+                store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
+            }),
             Op::CanvasPicture(new) => {
                 // Whoever names a picture has sent it, or may read it where it is.
                 if self.caller != Caller::Window && !store.is_on_a_canvas(ctx.actor, &new.sha)? {

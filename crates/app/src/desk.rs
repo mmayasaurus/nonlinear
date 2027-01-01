@@ -6,15 +6,14 @@ use std::fs::{File, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use nonlinear_core::GoingBack;
+use nonlinear_core::{GoingBack, folder_for_terminal};
 use nonlinear_server::{AskFor, Desk, MacNotice, NotTyped, Opened, Secret, Told};
 use nonlinear_wire::{
     AiProgram, MacShows, NO_PROFILES, NonLink, Quick, QuickReply, SignInTo, before_the_folder,
     for_a_shell, is_readable_line,
 };
-use tempfile::TempDir;
 
 use crate::link;
 use crate::notices::Notices;
@@ -55,8 +54,6 @@ pub struct Mac {
     pub everyday: bool,
     /// The data folder.
     pub data: PathBuf,
-    /// The small programs that Terminal was given. They go with the app.
-    pub programs: Mutex<Vec<TempDir>>,
 }
 
 impl Mac {
@@ -154,13 +151,11 @@ impl Mac {
     }
 
     fn sign_in_with(&self, name: &str, words: &str) -> io::Result<PathBuf> {
-        let folder = tempfile::Builder::new().prefix("nonlinear-").tempdir()?;
-        let path = folder.path().join(format!("Sign in to {name}.command"));
+        let folder = folder_for_terminal(&self.data).map_err(io::Error::other)?;
+        let path = folder.join(format!("Sign in to {name}.command"));
         let mut file = File::create_new(&path)?;
         file.write_all(words.as_bytes())?;
         file.set_permissions(Permissions::from_mode(0o700))?;
-        let mut all = self.programs.lock().unwrap_or_else(PoisonError::into_inner);
-        all.push(folder);
         Ok(path)
     }
 }
@@ -440,9 +435,12 @@ impl Desk for Mac {
             Some(folder) => in_its_folder(to, &words, folder)?,
             None => words,
         };
-        self.sign_in_with(name, &words)
-            .map_err(|error| error.to_string())
-            .and_then(|program| self.outside.run_in_terminal(&program))
+        let program = self.sign_in_with(name, &words).map_err(|_| {
+            "The sign-in didn’t start because Nonlinear couldn’t write to its data folder. Make \
+             sure its disk is connected and has free space, then try again."
+        })?;
+        self.outside
+            .run_in_terminal(&program)
             .map_err(|error| format!("Terminal couldn't be opened. Try again. Details: {error}"))
     }
 

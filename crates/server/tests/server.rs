@@ -1088,6 +1088,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 thing: "One".into(),
                 version: None,
                 part: None,
+                to_save: None,
             },
             true,
         ),
