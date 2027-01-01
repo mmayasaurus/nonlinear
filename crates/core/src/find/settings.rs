@@ -73,6 +73,16 @@ pub(crate) fn settings(conn: &Connection) -> Result<Finding, CoreError> {
 }
 
 impl Store {
+    pub fn finding_after_backup(&self) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup')",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
     pub fn finding(&self) -> Result<Finding, CoreError> {
         self.read(settings)
     }

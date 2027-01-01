@@ -1,11 +1,13 @@
 //! Take the texts a reader may see at one moment. No count for ranking comes
 //! from the shared index: the index also knows what is hidden and in Trash.
 
+use super::cache::FileKey;
 use std::collections::{HashMap, hash_map::Entry};
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use nonlinear_wire::{Checked, Hit, MAX_TEXT, Ms};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 use super::Kind;
 use crate::views::{VISIBLE_TEAMS, shown, writings};
@@ -19,6 +21,8 @@ pub(crate) struct Source {
     pub name: String,
     pub body: String,
     pub checked: Option<Checked>,
+    writers: String,
+    pub file_hash: Option<String>,
 }
 
 impl Source {
@@ -31,6 +35,8 @@ impl Source {
             name,
             body,
             checked: None,
+            file_hash: None,
+            writers: String::new(),
         }
     }
 }
@@ -69,31 +75,45 @@ pub(crate) fn page_sources(
     now: Ms,
 ) -> Result<Vec<Source>, CoreError> {
     let mut pages = Vec::new();
-    pages::visit(conn, ctx, now, |line, version, text, outside| {
-        let hit = hit(
-            "page",
-            line.id.to_string(),
-            line.name.clone(),
-            line.writer,
-            line.at,
-            line.project,
-            outside,
-        );
-        pages.push(Source {
-            hit,
-            kind: Kind::Page,
-            id: line.id,
-            version,
-            name: line.name,
-            body: text.to_owned(),
-            checked: Some(line.checked),
-        });
-        Ok(())
-    })?;
+    pages::visit(
+        conn,
+        ctx,
+        now,
+        |line, version, text, outside, person, writers| {
+            let mut hit = hit(
+                "page",
+                line.id.to_string(),
+                line.name.clone(),
+                line.writer,
+                line.at,
+                line.project,
+                outside,
+            );
+            hit.by_person = person;
+            pages.push(Source {
+                file_hash: None,
+                writers: writers.into(),
+                hit,
+                kind: Kind::Page,
+                id: line.id,
+                version,
+                name: line.name,
+                body: text.to_owned(),
+                checked: Some(line.checked),
+            });
+            Ok(())
+        },
+    )?;
     Ok(pages)
 }
 
-pub(super) fn sources(store: &Store, ctx: &Ctx, private: bool) -> Result<Vec<Source>, CoreError> {
+pub(super) fn sources(
+    store: &Store,
+    ctx: &Ctx,
+    private: bool,
+    stop: &AtomicBool,
+) -> Result<Vec<Source>, CoreError> {
+    let texts = store.pdfs.snapshot();
     let (mut all, files) = store.read(|conn| {
         crate::crew::still_here(conn, ctx.actor)?;
         let crew = match ctx.actor {
@@ -105,7 +125,7 @@ pub(super) fn sources(store: &Store, ctx: &Ctx, private: bool) -> Result<Vec<Sou
         let pages = all.len();
         if teams {
             issues(conn, crew, &mut all)?;
-            code_notes(conn, ctx.actor, &mut all)?;
+            code_notes(conn, crew, &mut all)?;
         }
         let files = attachments(conn, &mut all)?;
         facts(conn, teams, crew, &mut all)?;
@@ -133,10 +153,17 @@ pub(super) fn sources(store: &Store, ctx: &Ctx, private: bool) -> Result<Vec<Sou
     })?;
 
     // blob_for can itself need a reader. Never call it inside Store::read.
-    for (index, sha) in files {
+    if ctx.actor == Actor::Owner {
+        texts.retain(&files);
+    }
+    for (index, key) in files {
+        if stop.load(Ordering::Acquire) {
+            return Err(CoreError::Stopping);
+        }
         let source = &mut all[index];
-        if let Some(text) = attached_text(store, ctx.actor, &source.hit.snippet, &sha) {
+        if let Some(text) = texts.read(&key, || attached_text(store, ctx.actor, &key, stop)) {
             source.body = text;
+            source.file_hash = Some(key.sha);
         }
     }
     Ok(all)
@@ -244,44 +271,51 @@ fn facts(
     Ok(())
 }
 
-fn code_notes(conn: &Connection, actor: Actor, all: &mut Vec<Source>) -> Result<(), CoreError> {
-    let mut q = conn.prepare(
-        "SELECT n.id,i.title,n.author,n.at,i.project_id,i.outside,n.body,n.pin ->> '$.lines.path'
-         FROM notes n JOIN issues i ON i.id=n.pin_ref
-         WHERE n.pin_kind='lines' AND n.trashed_at IS NULL ORDER BY n.id",
-    )?;
-    let mut rows = q.query([])?;
+fn code_notes(
+    conn: &Connection,
+    crew: Option<i64>,
+    all: &mut Vec<Source>,
+) -> Result<(), CoreError> {
+    // As in notes::place_of, a claim still gives access after a change of teams.
+    let mut q = conn.prepare(&format!(
+        "SELECT n.id,i.title,n.author,n.at,i.project_id,i.outside,n.body,n.pin ->> '$.lines.path',
+                t.prefix || '-' || i.number,r.id,r.author,r.body
+         FROM notes n JOIN issues i ON i.id=n.pin_ref JOIN teams t ON t.id=i.team_id
+         LEFT JOIN note_replies r ON r.note_id=n.id AND r.trashed_at IS NULL
+         WHERE n.pin_kind='lines' AND n.trashed_at IS NULL
+           AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND ({VISIBLE_TEAMS} OR EXISTS (SELECT 1 FROM claims c
+                WHERE c.issue_id=i.id AND c.ended_at IS NULL AND c.crew_id=?2))
+         ORDER BY n.id,r.id"
+    ))?;
+    let mut rows = q.query(params![None::<i64>, crew])?;
+    let mut previous = None;
     while let Some(r) = rows.next()? {
         let id = r.get(0)?;
-        let issue = match crate::notes::place_of(conn, actor, id) {
-            Ok(crate::notes::Place::Code(issue)) => issue,
-            Ok(_) | Err(CoreError::NotFound(_)) => continue,
-            Err(error) => return Err(error),
-        };
-        let h = hit(
-            "code_note",
-            issue.name,
-            r.get(1)?,
-            r.get(2)?,
-            r.get(3)?,
-            r.get(4)?,
-            r.get(5)?,
-        );
-        let mut source = Source::new(h, Kind::CodeNote, id, r.get(7)?, r.get(6)?);
-        let mut replies = conn.prepare_cached(
-            "SELECT id,author,body FROM note_replies WHERE note_id=?1 AND trashed_at IS NULL ORDER BY id",
-        )?;
-        let mut answers = replies.query([id])?;
-        while let Some(answer) = answers.next()? {
-            let by: String = answer.get(1)?;
+        if previous != Some(id) {
+            let h = hit(
+                "code_note",
+                r.get(8)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            );
+            all.push(Source::new(h, Kind::CodeNote, id, r.get(7)?, r.get(6)?));
+            previous = Some(id);
+        }
+        if let Some(reply) = r.get::<_, Option<i64>>(9)?
+            && let Some(source) = all.last_mut()
+        {
+            let by: String = r.get(10)?;
             if !source.hit.authors.contains(&by) {
                 source.hit.authors.push(by);
             }
-            source.version = answer.get(0)?;
+            source.version = reply;
             source.body.push_str("\n\n");
-            source.body.push_str(&answer.get::<_, String>(2)?);
+            source.body.push_str(&r.get::<_, String>(11)?);
         }
-        all.push(source);
     }
     Ok(())
 }
@@ -291,7 +325,7 @@ fn code_notes(conn: &Connection, actor: Actor, all: &mut Vec<Source>) -> Result<
 fn attachments(
     conn: &Connection,
     all: &mut Vec<Source>,
-) -> Result<Vec<(usize, String)>, CoreError> {
+) -> Result<Vec<(usize, FileKey)>, CoreError> {
     let parents: HashMap<_, _> = all
         .iter()
         .enumerate()
@@ -350,7 +384,14 @@ fn attachments(
         if (r.get::<_, i64>(9)? <= MAX_TEXT as i64 || pdf(&h.snippet))
             && !crate::code::holds_passwords(&h.snippet, &[])
         {
-            files.push((all.len(), r.get(8)?));
+            files.push((
+                all.len(),
+                FileKey {
+                    sha: r.get(8)?,
+                    size: r.get(9)?,
+                    name: h.snippet.clone(),
+                },
+            ));
         }
         let mut source = Source::new(h, Kind::File, id, name, String::new());
         source.version = r.get(5)?;
@@ -365,20 +406,29 @@ fn pdf(name: &str) -> bool {
 }
 
 /// The name stays searchable if the newest bytes are unavailable or not text.
-fn attached_text(store: &Store, actor: Actor, name: &str, sha: &str) -> Option<String> {
-    let blob = store.blob_for(actor, sha, false).ok()?;
+fn attached_text(
+    store: &Store,
+    actor: Actor,
+    key: &FileKey,
+    stop: &AtomicBool,
+) -> Option<Option<String>> {
+    let blob = store.blob_for(actor, &key.sha, false).ok()?;
     let file = std::fs::File::open(blob.path).ok()?;
-    if pdf(name) {
-        return store.pdfs.read(sha, file);
+    if pdf(&key.name) {
+        let text = store.pdfs.reader.get()?(file, stop)?;
+        return Some(text.filter(|text| !crate::code::holds_passwords("", text.as_bytes())));
     }
     let mut bytes = Vec::new();
     file.take(MAX_TEXT as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() > MAX_TEXT || bytes.contains(&0) || crate::code::holds_passwords(name, &bytes) {
-        return None;
+    if bytes.len() > MAX_TEXT
+        || bytes.contains(&0)
+        || crate::code::holds_passwords(&key.name, &bytes)
+    {
+        return Some(None);
     }
-    String::from_utf8(bytes).ok()
+    Some(String::from_utf8(bytes).ok())
 }
 
 /// The same messages as chat search: the owner's words and answers after
@@ -423,14 +473,49 @@ fn chats(conn: &Connection, all: &mut Vec<Source>) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Looking up the writers of individual lines can involve the history of a
-/// whole issue. Only do that for excerpts that will actually be shown.
+/// The body and writers come from the same version. Gaps have no writer.
+/// Use the heading positions from the cut, including headings inside quotes.
+pub(crate) fn page_writers(
+    conn: &Connection,
+    body: &str,
+    json: &str,
+    range: std::ops::Range<usize>,
+    headings: &[usize],
+) -> Result<Vec<String>, CoreError> {
+    if range.is_empty() && headings.is_empty() {
+        return Ok(Vec::new());
+    }
+    let writers: Vec<String> = serde_json::from_str(json)?;
+    if let Some(by) = writers.first()
+        && writers.iter().all(|other| by == other)
+    {
+        return Ok(vec![shown(conn, by.clone())?]);
+    }
+    let mut authors = Vec::new();
+    for (part, by) in pages::pieces(body)
+        .into_iter()
+        .filter(|p| p.kind != pages::PieceKind::Gap)
+        .zip(writers)
+    {
+        if ((!range.is_empty() && part.from < range.end && part.to > range.start)
+            || headings.contains(&part.from))
+            && !authors.contains(&by)
+        {
+            authors.push(by);
+        }
+    }
+    authors.into_iter().map(|by| shown(conn, by)).collect()
+}
+
+/// Only look up writers for excerpts that will actually be shown.
 pub(super) fn authors(
     conn: &Connection,
     source: &Source,
-    hit: &mut Hit,
+    found: &mut nonlinear_wire::FindHit,
     typed: &[String],
+    headings: &[usize],
 ) -> Result<(), CoreError> {
+    let hit = &mut found.hit;
     match source.kind {
         Kind::File => {
             // The first writer supplied the name, the last one the current text.
@@ -465,28 +550,13 @@ pub(super) fn authors(
             search::decision_excerpt(conn, source.id, hit, typed, Some(&source.body))?;
         }
         Kind::Page => {
-            let json: Option<String> = conn
-                .prepare_cached(
-                    "SELECT writers FROM page_versions WHERE page_id=?1 AND version=?2",
-                )?
-                .query_row(params![source.id, source.version], |r| r.get(0))
-                .optional()?;
-            let Some(json) = json else { return Ok(()) };
-            let writers: Vec<String> = serde_json::from_str(&json)?;
-            if let Some(by) = writers.first()
-                && writers.iter().all(|writer| writer == by)
-            {
-                hit.authors = vec![shown(conn, by.clone())?];
-                return Ok(());
-            }
-            // As in pages::compare, blank lines have no writer of their own.
-            let parts = pages::pieces(&source.body)
-                .into_iter()
-                .filter(|part| part.kind != pages::PieceKind::Gap)
-                .zip(writers)
-                .map(|(part, by)| (source.body[part.from..part.to].to_owned(), by))
-                .collect();
-            hit.authors = search::authors_of(parts, hit);
+            let range = if hit.snippet.is_empty() {
+                0..0
+            } else {
+                found.at.from as usize..found.at.to as usize
+            };
+            hit.authors = page_writers(conn, &source.body, &source.writers, range, headings)?;
+            return Ok(());
         }
         _ => return Ok(()),
     }

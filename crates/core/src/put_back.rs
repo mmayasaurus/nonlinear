@@ -130,6 +130,9 @@ pub(crate) fn note(
     let Some((last_event, last_at)) = last else {
         return Ok(());
     };
+    // A damaged cache must never stop a backup from opening. If clearing
+    // it fails, require a successful reset before the next opt-in.
+    let reset = crate::find::after_backup(dir).is_ok();
     let max_claim: i64 = conn.query_row("SELECT coalesce(max(id), 0) FROM claims", [], |row| {
         row.get(0)
     })?;
@@ -154,6 +157,7 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    finding_off(&tx, now, reset)?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
     tx.execute("UPDATE docs_folders SET agents=0 WHERE agents<>0", [])?;
     // The program's conversation can go further than the backup. Clear `their_id` before any
@@ -378,6 +382,20 @@ pub(crate) fn is_told_otherwise(tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
+// As with folder grants, do this before the first worker can start.
+// A late retry of settlement must leave a new owner choice alone.
+fn finding_off(conn: &Connection, now: Ms, reset: bool) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE prefs SET value='false', updated_at=?1 WHERE key=?2",
+        (now, crate::find::MEANING_PREF),
+    )?;
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('finding.after_backup',?1)",
+        [if reset { "off" } else { "retry" }],
+    )?;
+    Ok(())
+}
+
 /// How a backup is being put back. Both ways run through `leave_that_day` so a cleanup added
 /// later can't be forgotten in one of them. The variants hold only what exists in one way.
 pub(crate) enum Way<'a> {
@@ -419,6 +437,9 @@ pub(crate) struct Settled {
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     crate::automations::after_restore(tx, None)?;
+    if matches!(way, Way::GoBack { .. }) {
+        finding_off(tx.conn, tx.now, true)?;
+    }
     // The backup may predate a removal or a lower spending limit.
     tx.conn.execute(
         "UPDATE company_keys SET state='paused' WHERE state <> 'removed'",

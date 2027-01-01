@@ -16,62 +16,106 @@ use crate::{CoreError, Store, guarded};
 const NAME: &str = "finding.db";
 const APPLICATION: i64 = 0x4e4c4644;
 // Includes the model, its prompts, the cut and how numbers are rounded.
-const FORM: i64 = 2;
+const FORM: i64 = 3;
 
 pub struct Cache(u64);
 pub type Cached = (Ref, [u8; 32], Arc<Numbers>);
 
-// The Mac supplies a reader that runs in isolation. Only the attachment can
-// identify its text, never a name or a path. Every lookup follows a fresh
-// rights check. Nothing read here goes into a backup or a text index.
-type Pdf = Arc<OnceLock<Option<String>>>;
+// The outer None means no answer yet. Only a completed read (including
+// a file without searchable words) is reusable. No permission is cached.
+type Reader = fn(fs::File, &AtomicBool) -> Option<Option<String>>;
+type Slot = Arc<Mutex<Option<Option<String>>>>;
+
+#[derive(Clone, Eq, Hash, PartialEq)]
+pub(super) struct FileKey {
+    pub sha: String,
+    pub size: i64,
+    pub name: String,
+}
+
+#[derive(Default)]
+pub(super) struct Texts(Mutex<HashMap<FileKey, Slot>>);
+
+impl Texts {
+    pub(super) fn read(
+        &self,
+        key: &FileKey,
+        load: impl FnOnce() -> Option<Option<String>>,
+    ) -> Option<String> {
+        let slot = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(key.clone())
+            .or_default()
+            .clone();
+        let mut answer = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if answer.is_none() {
+            *answer = load();
+        }
+        answer.clone().flatten()
+    }
+
+    pub(super) fn retain(&self, files: &[(usize, FileKey)]) {
+        let live: std::collections::HashSet<_> = files.iter().map(|(_, key)| key).collect();
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|key, _| live.contains(key));
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Pdfs {
-    reader: OnceLock<fn(fs::File) -> Option<String>>,
-    texts: Mutex<HashMap<String, Pdf>>,
+    pub(super) reader: OnceLock<Reader>,
+    texts: Mutex<Arc<Texts>>,
 }
 
 impl Pdfs {
-    pub(super) fn read(&self, sha: &str, file: fs::File) -> Option<String> {
-        let read = self.reader.get()?;
-        let slot = self
-            .texts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(sha.to_owned())
-            .or_default()
-            .clone();
-        slot.get_or_init(|| {
-            read(file).filter(|text| !crate::code::holds_passwords("", text.as_bytes()))
-        })
-        .clone()
-    }
-
-    fn clear(&self) {
+    pub(super) fn snapshot(&self) -> Arc<Texts> {
         self.texts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .clear();
+            .clone()
+    }
+
+    fn clear(&self) {
+        *self.texts.lock().unwrap_or_else(PoisonError::into_inner) = Arc::default();
     }
 }
 
 fn problem() -> CoreError {
-    CoreError::Invalid("Nonlinear couldn’t update finding.db. Check the file and the space left on this Mac, then try again.".into())
+    CoreError::Invalid(
+        "Nonlinear couldn’t update finding.db. Check the file and its permissions, then try again."
+            .into(),
+    )
 }
 
 fn open(store: &Store, create: bool) -> Result<Option<Connection>, CoreError> {
     if !store.is_in_place() {
         return Err(CoreError::GoingBack);
     }
-    let path = store.dir().join(NAME);
+    open_at(store.dir(), create)
+}
+
+pub(crate) fn after_backup(dir: &std::path::Path) -> Result<(), CoreError> {
+    if let Some(mut db) = open_at(dir, false)? {
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch("DELETE FROM places; DELETE FROM numbers; DELETE FROM models;")?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+fn open_at(dir: &std::path::Path, create: bool) -> Result<Option<Connection>, CoreError> {
+    let path = dir.join(NAME);
     for file in [
         NAME,
         "finding.db-journal",
         "finding.db-wal",
         "finding.db-shm",
     ] {
-        match fs::symlink_metadata(store.dir().join(file)) {
+        match fs::symlink_metadata(dir.join(file)) {
             Ok(m) if m.is_file() && m.nlink() == 1 && m.mode() & 0o077 == 0 => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             _ => return Err(problem()),
@@ -155,9 +199,7 @@ fn reconcile(
             let Ok(bytes) = <[u8; WIDTH]>::try_from(row.get::<_, Vec<u8>>(3)?) else {
                 continue;
             };
-            if bytes.iter().all(|n| *n == 0) {
-                continue;
-            }
+            // An all-zero row remembers a rejected passage, never a match.
             known.insert(
                 (row.get::<_, String>(0)?, row.get::<_, i64>(1)?, print),
                 Arc::new(Numbers(bytes.map(u8::cast_signed))),
@@ -191,7 +233,7 @@ fn place(db: &Connection, at: Ref, print: &[u8; 32]) -> Result<(), CoreError> {
 }
 
 impl Store {
-    pub fn use_pdf_reader(&self, read: fn(fs::File) -> Option<String>) {
+    pub fn use_pdf_reader(&self, read: Reader) {
         let _ = self.pdfs.reader.set(read);
     }
 
@@ -204,6 +246,14 @@ impl Store {
             .unwrap_or_else(PoisonError::into_inner);
         *round = round.wrapping_add(1);
         Cache(*round)
+    }
+
+    pub fn current_round(&self, cache: &Cache) -> bool {
+        *self
+            .finding_round
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            == cache.0
     }
 
     pub fn prepared_passages(

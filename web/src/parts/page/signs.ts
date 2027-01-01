@@ -332,7 +332,7 @@ export function placeSlots(state: EditorState, all: readonly Placed[], source: M
   const starts: number[] = []
   const blocks = source?.blocks?.length === source?.doc.childCount ? source?.blocks : undefined
   state.doc.forEach((node, pos) => { if (node.type.name !== 'paragraph' || node.childCount > 0) starts.push(pos) })
-  const set = all.map(({ key, line, now, dom }) => {
+  const set = all.flatMap(({ key, line, now, dom }) => {
     let at = before?.find(undefined, undefined, (spec: { key?: string }) => spec.key === key)[0]?.from ?? 0
     // As long as something waits at the cursor, a block can be missing here. Then nobody knows which.
     if (blocks?.length === starts.length) {
@@ -341,10 +341,17 @@ export function placeSlots(state: EditorState, all: readonly Placed[], source: M
       const pos = starts[found]
       if (pos === undefined) at = state.doc.content.size
       else {
+        // A search marks the containing block, including a later list item
+        // or table row. Keep the mark on the node across editor redraws.
+        if (key === 'search') {
+          const size = state.doc.nodeAt(pos)?.nodeSize
+          return size ? [Decoration.node(pos, pos + size, { 'data-found-passage': '' })] : []
+        }
         const isAbove = now === null && (blocks[found]?.from ?? 0) >= offset
         at = isAbove ? pos : pos + (state.doc.nodeAt(pos)?.nodeSize ?? 0)
       }
     }
+    if (key === 'search') return []
     // What is pressed or written in it is none of the editor's business.
     return Decoration.widget(at, dom, { key, side: -1, ignoreSelection: true, stopEvent: () => true })
   })

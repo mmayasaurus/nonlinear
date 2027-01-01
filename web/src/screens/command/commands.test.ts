@@ -221,9 +221,9 @@ test('the guide is always in Anywhere, and “From the guide” stands last and 
   const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, otherName: true, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
   expect(elsewhere?.right).toBe('Called “sprint” in other apps')
   expect(elsewhere?.note).toBeUndefined()
-  // At most 4 articles stand in “From the guide”.
+  // The menu scrolls through all the articles that match.
   const many = Array.from({ length: 6 }, (_, i) => ({ article: { id: `art-${String(i)}`, title: `Article ${String(i)}` }, why: 'In the title' }))
-  expect(fromTheGuide(many, openArticle)).toHaveLength(4)
+  expect(fromTheGuide(many, openArticle)).toHaveLength(many.length)
 })
 
 test('an onlyEmpty group such as Lately stands first when nothing is typed, deduplicates Go to, and hides once typing begins', () => {

@@ -57,9 +57,14 @@ fn a_private_parent_takes_its_pages_and_files_out_of_every_count() {
         .unwrap();
     assert_eq!(answer(), before);
     // The reader gets the attachment, never the name or a path to open.
-    s.use_pdf_reader(|file| {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static READS: AtomicUsize = AtomicUsize::new(0);
+    s.use_pdf_reader(|file, _| {
+        if READS.fetch_add(1, Ordering::Relaxed) == 0 {
+            return None; // The first attempt ran out of time.
+        }
         assert_eq!(std::io::read_to_string(file).unwrap(), "%PDF-content");
-        Some("Machinery receipts".into())
+        Some(Some("Machinery receipts".into()))
     });
     let access = |private| {
         s.change_page(
@@ -86,6 +91,7 @@ fn a_private_parent_takes_its_pages_and_files_out_of_every_count() {
     assert_eq!(found.hit.id, page.to_string());
     assert_eq!(found.hit.place, "page_file");
     assert_eq!(hits(&b, &agent, "machinery")[0].hit.file, Some(pdf.id));
+    assert_eq!(READS.load(Ordering::Relaxed), 2);
     access(true);
     assert!(hits(&b, &agent, "machinery").is_empty());
     assert_eq!(answer(), before);
@@ -376,6 +382,7 @@ fn ten_searches_a_second_with_50000_passages() {
 
     let b = Bench::quick();
     let owner = owner_ctx();
+    let agent = b.agent("agent-a", "one").ctx();
     for page in 0..500 {
         let mut body = String::new();
         for part in 0..100 {
@@ -391,35 +398,39 @@ fn ten_searches_a_second_with_50000_passages() {
                 &owner_ctx(),
                 &NewPage {
                     name: format!("Delivery {page}"),
+                    private: page % 2 == 0,
                     text: body,
                     ..Default::default()
                 },
             )
             .unwrap();
     }
-    let measure = |words: &str| {
+    let measure = |who: &Ctx, words: &str| {
         let start = Instant::now();
-        let found = b.store.find(&owner, words, 200, How::Words, true).unwrap();
+        let found = b.store.find(who, words, 200, How::Words, true).unwrap();
         let elapsed = start.elapsed();
         assert!(!found.hits.is_empty(), "{words}");
         println!("{words}: {elapsed:?}");
         elapsed
     };
-    measure("receipt0");
+    measure(&owner, "receipt0");
     let mut slowest = Duration::ZERO;
-    for words in [
+    for (i, words) in [
         "receipt100",
         "shelf45",
         "delivery 7",
         "receipt31281 shelf81",
         "shelf14 returns",
         "receipt30912",
-        "package 1234",
+        "package 1334",
         "receipt1234",
         "shelf11",
         "receipt49999",
-    ] {
-        slowest = slowest.max(measure(words));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        slowest = slowest.max(measure(if i % 2 == 0 { &agent } else { &owner }, words));
     }
     assert!(slowest <= Duration::from_millis(100), "{slowest:?}");
 }

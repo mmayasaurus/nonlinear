@@ -41,9 +41,12 @@ pub(super) fn readers(c: &Connection, page: i64, now: i64) -> Result<Vec<PageRea
 }
 
 /// The first words of a page that are no title, without the signs around them.
-pub(crate) fn first_sentence(text: &str) -> String {
+pub(crate) fn first_sentence(text: &str) -> (String, std::ops::Range<usize>) {
     let mut in_code = false;
-    for line in text.lines() {
+    let mut next = 0;
+    for line in text.split_inclusive('\n') {
+        let start = next;
+        next += line.len();
         let line = line.trim();
         if line.starts_with("```") || line.starts_with("~~~") {
             in_code = !in_code;
@@ -73,10 +76,10 @@ pub(crate) fn first_sentence(text: &str) -> String {
             .unwrap_or(plain.len());
         let short: String = plain[..end].chars().take(200).collect();
         if !short.trim().is_empty() {
-            return short.trim().to_owned();
+            return (short.trim().to_owned(), start..next);
         }
     }
-    String::new()
+    (String::new(), 0..0)
 }
 
 /// Index the texts that already exist when the table is added, including those in the trash.
@@ -217,7 +220,7 @@ impl Store {
             let rows = q.query_map([project], |r| {
                 Ok(PageOnMap {
                     id: r.get(0)?,
-                    begins: first_sentence(&r.get::<_, String>(1)?),
+                    begins: first_sentence(&r.get::<_, String>(1)?).0,
                     links: r.get(2)?,
                 })
             })?;

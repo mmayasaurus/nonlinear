@@ -25,7 +25,8 @@ import { findArticles, wordsOf } from '../guide/search.ts'
 import { About } from '../said/about.tsx'
 import { flagsOf } from '../issues/flags.ts'
 import { FlagWords } from '../issues/words.tsx'
-import { aboutFile, countOf, hitChoices, inGroups, leads, MOST, nameOf, reasons, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
+import { ShortList } from './short-list.tsx'
+import { aboutFile, countOf, hitChoices, inGroups, leads, nameOf, reasons, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import { ByWords, CheckedHere, Closest, Preview } from './preview.tsx'
 import './search.css'
 
@@ -39,6 +40,7 @@ export interface SearchProps {
   found: FoundHits
   /** Why there is no answer for `words`, in one sentence. */
   problem?: string | undefined
+  pending?: boolean
   /** The key of the hit that is marked, for whoever comes back to it. Without `onMark` nobody
       keeps it. */
   marked?: string | undefined
@@ -71,15 +73,19 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   const groups = inGroups(hits, choice)
   const withGuide = props.onGuide !== undefined
   const articlesHere = useMemo(() => withGuide && typed ? findArticles(articles, typed) : [], [typed, withGuide])
-  const guide = choice === 'all' ? articlesHere : []
-  const total = hits.length + articlesHere.length
+  // The guide comes after all workspace hits, never briefly in their place.
+  const guide = choice === 'all' && !isSearching && !isMore ? articlesHere : []
+  const total = (answer?.total ?? hits.length) + articlesHere.length
+  const busy = isSearching || props.pending === true
   const results = groups.flatMap((group) => group.hits)
   const selected = results.find((one) => one.key === marked) ?? results[0]
   const highlighted = guide.find(({ article }) => `guide ${article.id}` === marked)
   const current = highlighted ? undefined : selected?.hit
   const reading = highlighted ?? (!current ? guide[0] : undefined)
   const by = answer?.more_from ?? []
-  const filled = results.length > 0 || guide.length > 0
+  const visible = results.length + guide.length
+  const filled = visible > 0
+  const count = choice === 'all' ? total : visible
   const ranked = props.onShowMore !== undefined
   const keys = [...results.map(({ key }) => key), ...guide.map(({ article }) => `guide ${article.id}`)]
   const choices = ranked ? hitChoices.filter(({ id }) => id === 'all' || id === choice || countOf(hits, id) > 0)
@@ -89,6 +95,30 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   const [comesBack] = useState(marked)
   const isBack = useRef(false)
   const lines = useVirtualLines(`${choice}\n${words}`, keys, !isSearching)
+  const implicit = reading ? `guide ${reading.article.id}` : selected?.key
+  useLayoutEffect(() => { if (ranked) lines.cameTo(implicit ?? null) }, [lines, implicit, ranked])
+
+  const list = useRef<HTMLDivElement>(null)
+  const load = props.onShowMore
+  useLayoutEffect(() => {
+    if (!load || !isMore || busy || problem !== undefined) return
+    const box = list.current
+    let requested = false
+    const nearEnd = () => {
+      if (requested || (box && box.scrollHeight - box.scrollTop - box.clientHeight > 600)) return
+      requested = true
+      load()
+    }
+    nearEnd()
+    if (!box) return
+    const resize = new ResizeObserver(nearEnd)
+    resize.observe(box)
+    box.addEventListener('scroll', nearEnd)
+    return () => {
+      resize.disconnect()
+      box.removeEventListener('scroll', nearEnd)
+    }
+  }, [busy, isMore, load, problem, visible])
   return (
     <div
       className="search"
@@ -135,13 +165,12 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
           <Keys press={['Esc']} />
         </SearchField>
         {answer && <ByWords answer={answer} settings={props.settings} />}
-        {typed !== '' && (!isNothing || articlesHere.length > 0) && (
+        {typed !== '' && !isNothing && choices.length > 1 && (
           <div className="search-kinds">
             <Segments
               label="Result types"
               size="medium"
-              // With more than it shows, the count of all is only where it begins.
-              choices={choices.map(({ id, name }) => ({ id, name: `${name} ${String(id === 'all' ? total : countOf(hits, id))}${isMore && id === 'all' ? '+' : ''}` }))}
+              choices={choices.map(({ id, name }) => ({ id, name: `${name} ${String(id === 'all' ? total : countOf(hits, id))}${isMore && id !== 'all' ? '+' : ''}` }))}
               value={choice}
               onChange={setChoice}
             />
@@ -150,12 +179,43 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
             )}
           </div>
         )}
-        <p className={isSearching ? 'search-looking' : 'unseen'} role="status">
-          {isSearching ? (problem === undefined ? 'Searching…' : <Words>{problem}</Words>) : total > 0 && `${isMore ? 'More than ' : ''}${String(total)} found`}
+        <p className={busy || problem !== undefined || (isNothing && filled) ? 'search-looking' : 'unseen'} role="status">
+          {problem !== undefined ? <Words>{problem}</Words> : busy ? 'Searching…' : typed && (count === 0 ? 'No results' : `${String(count)} found`)}
         </p>
+        {(!filled || isNothing) && (
+          <div className="search-nothing" data-guide={filled || undefined}>
+            {isNothing ? (
+              <Empty
+                icon="search"
+                title={filled ? 'Nothing fits in this workspace.' : ranked ? 'Nothing fits.' : `Nothing found for “${typed}”`}
+                actions={
+                  onNewIssue && (
+                    <Button
+                      icon="write"
+                      onPress={() => {
+                        onNewIssue(typed)
+                      }}
+                    >
+                      <Words>{`New issue called “${typed}”`}</Words>
+                    </Button>
+                  )
+                }
+              >
+                {ranked ? (
+                  <>
+                    {!filled && <Words>{`No results for “${typed}”.`}</Words>}
+                    {answer?.closest && <Closest match={answer.closest} words={typed} today={today} onOpen={onOpen} />}
+                  </>
+                ) : <>Check the spelling or try fewer words. {PLACES} Search skips file contents and Trash.</>}
+              </Empty>
+            ) : (
+              <p>{typed === '' ? ranked ? 'Search issues, comments, pages, files, code notes, chats, the shared brain, and the guide.' : PLACES : isSearching ? null : 'No matches in this category.'}</p>
+            )}
+          </div>
+        )}
         {filled && (
           <div className="search-split">
-            <ListBox aria-label="Search results" className="search-hits" data-place="found" shouldFocusWrap>
+            <ListBox ref={list} aria-label="Search results" className="search-hits" data-place="found" shouldFocusWrap>
               {groups.map(({ id, name, hits: some }) => (
                 <ListBoxSection key={id} id={id}>
                   <Header className={ranked ? 'unseen' : 'search-group'}>
@@ -222,42 +282,8 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
       </Autocomplete>
       {by.length > 0 && props.onExpand && (
         <div className="search-more">
-          {by.map(([author, n]) => <span key={author}><Words>{`${String(n)} more from ${nameOf(author)}`}</Words></span>)}
-          <Button look="text" onPress={props.onExpand}>Show them</Button>
-        </div>
-      )}
-      {isMore && (props.onShowMore
-        ? <div className="search-more"><Button look="text" again onPress={props.onShowMore}>Show more results</Button></div>
-        : groups.length > 0 && <p className="search-more">These are the first {MOST}. Add a word to find the others.</p>)}
-      {!filled && (
-        <div className="search-nothing">
-          {isNothing ? (
-            <Empty
-              icon="search"
-              title={ranked ? 'Nothing fits.' : `Nothing found for “${typed}”`}
-              actions={
-                onNewIssue && (
-                  <Button
-                    icon="write"
-                    onPress={() => {
-                      onNewIssue(typed)
-                    }}
-                  >
-                    <Words>{`New issue called “${typed}”`}</Words>
-                  </Button>
-                )
-              }
-            >
-              {ranked ? (
-                <>
-                  <Words>{`No results for “${typed}”.`}</Words>
-                  {answer?.closest && <Closest match={answer.closest} words={typed} today={today} onOpen={onOpen} />}
-                </>
-              ) : <>Check the spelling or try fewer words. {PLACES} Search skips file contents and Trash.</>}
-            </Empty>
-          ) : (
-            <p>{typed === '' ? ranked ? 'Search issues, comments, pages, files, code notes, chats, the shared brain, and the guide.' : PLACES : isSearching ? null : 'No matches in this category.'}</p>
-          )}
+          <ShortList items={by}>{([author, n]) => <div key={author}><Words>{`${String(n)} more from ${nameOf(author)}`}</Words></div>}</ShortList>
+          <Button look="text" isPending={busy} onPress={props.onExpand}>Show them</Button>
         </div>
       )}
     </div>
@@ -287,7 +313,7 @@ function Line({ hit, words, crew, today, lineKey, isBackRef }: LineProps) {
   }, [isBackRef, manager, lineKey])
   const { kind, row, where, snippet, at, outside, reported } = hit
   const { match } = hit
-  const who = match ? hit.authors.length ? hit.authors.map(nameOf).join(', ') : nameOf(hit.by) : whoOf(hit)
+  const who = match ? hit.authors.length ? hit.authors.map(nameOf).join(', ') : kind === 'page' ? undefined : nameOf(hit.by) : whoOf(hit)
   const said = where ?? saidBy(hit)
   const flag = kind === 'issue' && row ? flagsOf(row, today)[0] : undefined
   return (
@@ -303,7 +329,7 @@ function Line({ hit, words, crew, today, lineKey, isBackRef }: LineProps) {
         </span>
         {(snippet !== '' || reported) && (
           <span className="search-where">
-            {said !== undefined && `${said}: `}
+            {said !== undefined && <Words>{`${said}: `}</Words>}
             {kind === 'file' ? <Words>{aboutFile(hit)}</Words> : <Found words={words}>{match ? `“${snippet}”` : snippet}</Found>}
             {reported && ' An agent relayed this answer. You haven’t confirmed it yet.'}
           </span>

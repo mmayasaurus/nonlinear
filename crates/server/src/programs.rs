@@ -719,17 +719,21 @@ fn ask_until(
 
 /// A document reader has a whole attachment on standard input. Never use
 /// the larger allowance for answers about the owner's programs.
-pub(crate) fn read_document(command: Command, file: std::fs::File) -> Option<String> {
+pub(crate) fn read_document(
+    command: Command,
+    file: std::fs::File,
+    stop: &AtomicBool,
+) -> Option<Option<String>> {
     let said = ask_up_to(
         command,
         Duration::from_secs(2),
-        &AtomicBool::new(false),
+        stop,
         Stdio::from(file),
         nonlinear_wire::MAX_TEXT,
         |_, _| Ok(false),
     )
     .ok()?;
-    (said.code == Some(0) && !said.out.trim().is_empty()).then_some(said.out)
+    Some((said.code == Some(0) && !said.out.trim().is_empty()).then_some(said.out))
 }
 
 fn ask_up_to(

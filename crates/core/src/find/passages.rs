@@ -10,6 +10,7 @@ use crate::pages::{PieceKind, is_blank, pieces_for_passages};
 pub struct Passage {
     pub at: Ref,
     pub heading: Arc<[Arc<str>]>,
+    pub(crate) heading_offsets: Vec<usize>,
     pub text: String,
     pub print: [u8; 32],
 }
@@ -23,6 +24,18 @@ pub fn for_numbers(name: &str, passage: &Passage) -> String {
 /// continues to point to the original, uncut passage.
 pub(super) fn model_inputs(name: &str, passage: &Passage) -> Vec<String> {
     let head = prefix(name, passage);
+    // Even a byte per token fits the model, including in unbroken code.
+    let add = |mut piece: &str, parts: &mut Vec<String>| {
+        let room = 2000 - head.len();
+        while piece.len() > room {
+            let end = piece.floor_char_boundary(room);
+            parts.push(format!("{head}{}", &piece[..end]));
+            piece = &piece[end..];
+        }
+        if !piece.is_empty() || parts.is_empty() {
+            parts.push(format!("{head}{piece}"));
+        }
+    };
     let mut parts = Vec::new();
     let text = &passage.text;
     let limit = if text
@@ -36,25 +49,37 @@ pub(super) fn model_inputs(name: &str, passage: &Passage) -> Vec<String> {
     let mut start = 0;
     split_words(text, limit, |end| {
         if end > start {
-            parts.push(format!("{head}{}", &text[start..end]));
+            add(&text[start..end], &mut parts);
         }
         start = end;
     });
-    parts.push(format!("{head}{}", &text[start..]));
+    add(&text[start..], &mut parts);
     parts
 }
 
 fn prefix(name: &str, passage: &Passage) -> String {
-    let title = std::iter::once(name)
+    let mut title = String::new();
+    for part in std::iter::once(name)
         .chain(passage.heading.iter().map(AsRef::as_ref))
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let title = if title.is_empty() { "none" } else { &title };
+        .filter(|s| !s.is_empty())
+    {
+        if !title.is_empty() {
+            title.push(' ');
+        }
+        let take = part.floor_char_boundary(480 - title.len());
+        title.push_str(&part[..take]);
+        if take < part.len() || title.len() == 480 {
+            break;
+        }
+    }
+    if title.is_empty() {
+        title.push_str("none");
+    }
     format!("title: {title} | text: ")
 }
 
 struct Heading {
+    from: usize,
     level: u8,
     quote: usize,
     through: usize,
@@ -199,6 +224,7 @@ pub(super) fn including_names(
                 to: to as u32,
             },
             heading: titles.clone(),
+            heading_offsets: heads.iter().map(|h| h.from).collect(),
             text: body.to_owned(),
             print: hash.finalize().into(),
         });
@@ -242,6 +268,7 @@ pub(super) fn including_names(
                 let title = heading(part, quote);
                 let print = Sha256::digest(title.as_bytes()).into();
                 heads.push(Heading {
+                    from: piece.from,
                     level,
                     quote,
                     through,

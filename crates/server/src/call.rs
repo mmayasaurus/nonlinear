@@ -1461,7 +1461,7 @@ impl Asked<'_> {
                     && prefs.meaning
                     && prefs.brief_pages == "fit"
                 {
-                    let title = store.view_issue_for(ctx, &id)?.title;
+                    let title = store.issue_title(&id)?;
                     if let Ok(answer) =
                         self.app
                             .finder

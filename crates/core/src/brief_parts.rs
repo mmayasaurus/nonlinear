@@ -41,6 +41,7 @@ const RESOLUTIONS: i64 = 3;
 /// What the parts are made from.
 pub(crate) struct About<'a> {
     pub conn: &'a Connection,
+    store: &'a crate::Store,
     pub ctx: &'a Ctx,
     now: Ms,
     gap: Ms,
@@ -54,7 +55,7 @@ pub(crate) struct About<'a> {
 pub(crate) fn parts(
     conn: &Connection,
     ctx: &Ctx,
-    now: Ms,
+    store: &crate::Store,
     gap: Ms,
     (issue, view): (&Found, &IssueView),
     only: Option<&str>,
@@ -64,7 +65,9 @@ pub(crate) fn parts(
         Actor::Crew(_) => Some(name_key(&shown(conn, ctx.actor.author()?)?)),
         _ => None,
     };
+    let now = store.now();
     let about = About {
+        store,
         me,
         conn,
         ctx,
@@ -188,7 +191,7 @@ impl About<'_> {
                 self.ctx,
                 self.now,
                 Some(&ids),
-                |page, version, body, outside| {
+                |page, version, body, outside, _, writers| {
                     if entries.len() < limit && seen.insert(page.id) {
                         let state = show.checked(&page.checked);
                         let title = quoted_from(&page.name, outside);
@@ -203,14 +206,29 @@ impl About<'_> {
                             settings.words,
                         );
                         if let Some(first) = passages.first() {
+                            let begins = if settings.brief_text {
+                                crate::search::cut(first.text.trim_end(), 320)
+                            } else {
+                                String::new()
+                            };
+                            let start = first.at.from as usize;
+                            let end = start + begins.trim_end_matches('…').len();
+                            let by = crate::find::sources::page_writers(
+                                self.conn,
+                                body,
+                                writers,
+                                start..end,
+                                &first.heading_offsets,
+                            )?;
+                            if !by.is_empty() || !begins.is_empty() {
+                                text.push_str(&format!(
+                                    "\n{}",
+                                    show.excerpt(&begins, outside, &by)
+                                ));
+                            }
                             if !first.heading.is_empty() {
                                 let heading = field("Under", &first.heading.join(" / "), outside);
                                 text.push_str(&format!("\n{heading}"));
-                            }
-                            if settings.brief_text {
-                                let begins = crate::search::cut(first.text.trim(), 320);
-                                let by = self.another(&page.writer);
-                                text.push_str(&format!("\n{}", quoted_by(&begins, outside, by)));
                             }
                         }
                         entries.push(Entry::shared(Share::Page, text));
@@ -223,15 +241,12 @@ impl About<'_> {
             let hits = crate::find::brief_pages(
                 self.conn,
                 self.ctx,
-                self.now,
+                self.store,
                 &self.view.title,
                 if settings.meaning { meaning } else { None },
             )?;
-            for mut found in hits {
+            for found in hits {
                 if seen.insert(found.at.id) {
-                    if !settings.brief_text {
-                        found.hit.snippet.clear();
-                    }
                     entries.push(Entry::shared(Share::Page, show.find_hit(&found)));
                     if entries.len() == limit {
                         break;

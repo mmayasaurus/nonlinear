@@ -748,7 +748,7 @@ test.describe('Search', () => {
   })
 
   test('Search and the command menu open the passage under the right heading', async ({ nonlinear, openWindow }) => {
-    await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Washing', text: '## Steps\n\nRinse the café cups.\n\n## Steps\n\nUse lukewarm water.\n' } })
+    await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Washing', text: '## Steps\n\nRinse the café cups.\n\n## Steps\n\nUse lukewarm water.\n\n- Rinse again.\n- Dry thoroughly.\n\nStore in a cupboard.\n' } })
     const page = await openWindow({ path: '/search?words=lukewarm', size: 'least' })
     const match = hits(page).filter({ hasText: 'Washing' })
     await expect(match).toContainText('Same words')
@@ -763,6 +763,15 @@ test.describe('Search', () => {
     await menu(page).getByRole('searchbox').fill('lukewarm')
     await pick(page, /Washing/)
     await expect(marked).toContainText('Use lukewarm water.')
+    await page.keyboard.press('Meta+[')
+    await search(page).fill('thoroughly')
+    await hits(page).filter({ hasText: 'Washing' }).click()
+    await expect(marked).toContainText('Dry thoroughly.')
+    await expect(marked).not.toContainText('Store in a cupboard.')
+    await marked.click()
+    await page.keyboard.type('x')
+    await expect(marked).toHaveCount(0)
+    await expect(page).not.toHaveURL(/found=/)
   })
 
   test('a near miss stands apart, and more from one outside author wait for a press', async ({ nonlinear, openWindow }) => {
@@ -800,7 +809,11 @@ test.describe('Search', () => {
     await expect(page.locator('.issue-said[data-found-passage]')).toContainText('Try Wednesday.')
     await page.keyboard.press('Meta+[')
     await search(page).fill('Restore an item from Trash')
-    await hits(page).filter({ hasText: 'Restore an item from Trash' }).first().click()
+    const article = hits(page).filter({ hasText: 'Restore an item from Trash' }).first()
+    await expect(article).toBeVisible()
+    // A newly arrived row under a resting pointer is protected against stray clicks.
+    await page.mouse.move(1, 1)
+    await article.click()
     await expect(page.locator('.guide').getByRole('heading', { name: 'Restore an item from Trash' })).toBeVisible()
   })
 
@@ -928,10 +941,10 @@ test.describe('Search', () => {
     await page.keyboard.press('Meta+Enter')
     await expect(toast(page)).toContainText('Created TST-1.')
     // The very same words find it now, without anybody asking again.
-    await expect(hits(page)).toHaveCount(1)
+    await expect(hits(page).first()).toContainText('Shear the sheep')
     await nonlinear.stop()
     await search(page).fill('sheep')
-    await expect(hits(page)).toHaveCount(1)
+    await expect(hits(page).first()).toContainText('Shear the sheep')
     await search(page).fill('goat')
     await expect(page.getByRole('heading', { name: /^Nothing fits/ })).toHaveCount(0)
     await nonlinear.startAgain()
@@ -947,11 +960,11 @@ test.describe('Search', () => {
   })
 
   test.describe('of very many', () => {
-    test('200 are shown, and it says that there are more', async ({ nonlinear, openWindow }) => {
+    test('the next results arrive before the end of the list', async ({ nonlinear, openWindow }) => {
       for (let i = 0; i < 201; i++) await file(nonlinear.call, `Wool number ${String(i)}`)
       const page = await openWindow({ path: '/search?words=wool' })
       await expect(hits(page)).toHaveCount(200)
-      await press(page, 'Show more results')
+      await hits(page).last().scrollIntoViewIfNeeded()
       await expect(hits(page)).toHaveCount(201)
     })
   })

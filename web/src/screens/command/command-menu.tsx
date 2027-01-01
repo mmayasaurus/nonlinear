@@ -40,7 +40,7 @@ export interface CommandMenuProps {
   onSearch: (typed: string) => void
   /** The issues that were found, and for which words. Those for other words are shown only
       as far as they fit what is typed now. */
-  found: { words: string; issues: readonly IssueRow[]; matches?: readonly Command[] | undefined; byWordsOnly?: string | null | undefined }
+  found: { words: string; issues: readonly IssueRow[]; total?: number | undefined; matches?: readonly Command[] | undefined; byWordsOnly?: string | null | undefined }
   crew: readonly CrewView[]
   onOpenIssue: (id: string) => void
   /** Without one of these two the menu doesn't offer that. */
@@ -161,7 +161,10 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
       : [
           ...(onSearchEverything ? [{
             id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search' as const,
-            note: found.words.trim() === words && found.byWordsOnly ? `By words only. ${found.byWordsOnly}` : undefined,
+            note: found.words.trim() === words ? [
+              found.total !== undefined && `See all ${String(found.total)} results.`,
+              found.byWordsOnly && `By words only. ${found.byWordsOnly}`,
+            ].filter(Boolean).join(' ') || undefined : undefined,
             onDo: () => {
               onSearchEverything(words)
             },

@@ -18,17 +18,25 @@ impl Store {
                 ));
             }
             let mut lines = Vec::new();
-            pages::visit(conn, ctx, self.now(), |page, _, text, outside| {
-                lines.push(MapLine {
-                    page,
-                    begins: pages::first_sentence(text),
-                    links: 0,
-                    depth: 0,
-                    more: 0,
-                    outside,
-                });
-                Ok(())
-            })?;
+            pages::visit(
+                conn,
+                ctx,
+                self.now(),
+                |page, _, text, outside, _, writers| {
+                    let (begins, range) = pages::first_sentence(text);
+                    let authors = super::sources::page_writers(conn, text, writers, range, &[])?;
+                    lines.push(MapLine {
+                        page,
+                        begins,
+                        authors,
+                        links: 0,
+                        depth: 0,
+                        more: 0,
+                        outside,
+                    });
+                    Ok(())
+                },
+            )?;
             let index: HashMap<_, _> = lines
                 .iter()
                 .enumerate()

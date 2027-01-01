@@ -1,3 +1,11 @@
+import { use, useRef, useState, type ComponentProps } from 'react'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
+import type { DocsPlace } from '../../wire/DocsPlace.ts'
+import { ShortList } from '../find/short-list.tsx'
+import { WhileBusy } from '../find/look.ts'
+import { progressOf, failures } from '../find/progress.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { inNumbers, readNumber } from '../../parts/number.ts'
@@ -6,22 +14,23 @@ import { Segments } from '../../parts/segments.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { useAnswer, useDrafts, useNotNow, usePref, useStore } from '../../store/hooks.tsx'
 import type { FindingAction } from '../../wire/FindingAction.ts'
-import { askAgain, useAskedEvery, useAskedOnReturn } from '../crew/live-asks.ts'
+import { askAgain, useAskedOnReturn } from '../crew/live-asks.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { About } from '../said/about.tsx'
 import { MoreOptions } from '../team/step.tsx'
-import { PreferencesColumn, PreferencesHead, Setting } from './head.tsx'
+import { PreferencesColumn, PreferencesHead, Setting, type Saving, type Written } from './head.tsx'
 import './finding.css'
 
 const status = { window: 'finding' } as const
 const warning = 'It answers on this Mac. Nonlinear can’t see whether it asks somebody else.'
 
-export function Finding() {
+export function Finding({ saving, written }: { saving: Saving | undefined; written: Written | undefined }) {
+  const model = useRef<HTMLDivElement>(null)
+  const returnTo = () => model.current
   const store = useStore()
   const { drafts } = useDrafts('owner')
   const { answer, problem } = useAnswer(status, { parts: ['prefs'] })
   useAskedOnReturn(status)
-  useAskedEvery(status, 10_000)
   const { send, stateOf } = useSending()
   const sending = stateOf('finding')
   const off = useNotNow() ?? (sending.isSending ? 'Wait for the last change.' : undefined)
@@ -33,19 +42,20 @@ export function Finding() {
   const change = (action: FindingAction) => {
     send('finding', () => store.call({ window: { change_finding: action } }).then(() => undefined), () => { askAgain(store, status) })
   }
-  const active = enabled && meaning
+  const active = enabled && meaning && (answer?.installed || engine !== null)
   const progress = answer?.progress
   const main = answer?.files[0]
   return (
-    <div className="prefs finding">
-      <PreferencesHead on="finding" />
+    <div className="prefs finding" aria-busy={(answer === undefined && problem === undefined) || undefined}>
+      {(answer?.getting || (active && !answer?.trouble && progress?.reading)) && <WhileBusy />}
+      <PreferencesHead on="finding" saving={sending.isSending ? 'saving' : saving} written={written} />
       <PreferencesColumn label="Preferences, Finding" place="preferences-finding">
         <Setting name="Finding" hint="With this off, search goes by words. The map and suggestions for briefings are off.">
           <Switch label="Finding" isSelected={enabled} onChange={enable} off={answer?.getting ? 'Stop the download first.' : off} />
         </Setting>
         <Problem>{problem ?? sending.problem}</Problem>
         {answer && (
-          <div className="finding-model" data-setting="find-by-meaning" tabIndex={-1}>
+          <div ref={model} className="finding-model" data-setting="find-by-meaning" tabIndex={-1}>
             <div className="finding-row">
               <h2>Find by meaning</h2>
               {(answer.installed || engine !== null) && (
@@ -67,14 +77,12 @@ export function Finding() {
                       ))}
                     </ul>
                     <div className="finding-row">
-                      {answer.getting ? (
-                        <><p role="status">Getting the two files…</p><Button off={off} onPress={() => { change('stop') }}>Stop</Button></>
-                      ) : (
-                        <Button look="primary" off={off ?? (!enabled ? 'Turn on Finding first.' : !answer.supported ? 'Use the Mac app on Apple silicon with your usual data.' : undefined)}
-                          onPress={() => { change('get_ready') }}>
-                          {answer.trouble ? 'Try again' : 'Get it ready'} · {answer.files.map((f) => f.size).join(' + ')}
-                        </Button>
-                      )}
+                      {answer.getting && <p role="status">Getting the two files…</p>}
+                      <Action key="download" returnTo={returnTo} look={answer.getting ? 'quiet' : 'primary'}
+                        off={off ?? (answer.getting ? undefined : !enabled ? 'Turn on Finding first.' : !answer.supported ? 'Use the Mac app on Apple silicon with your usual data.' : undefined)}
+                        onPress={() => { change(answer.getting ? 'stop' : 'get_ready') }}>
+                        {answer.getting ? 'Stop' : `Get it ready · ${answer.files.map((f) => f.size).join(' + ')}`}
+                      </Action>
                       <p>Until then, search goes by words.</p>
                     </div>
                   </>
@@ -84,26 +92,42 @@ export function Finding() {
             <Problem>{answer.trouble ?? undefined}</Problem>
             {active && (
               <div className="finding-row">
-                <p role="status">{progress ? `${inNumbers(progress.done)} of ${inNumbers(progress.total)} pages read` : 'Search goes by words until the model answers.'}</p>
+                <p role="status">{progress ? progressOf(progress) : 'Search goes by words until the model answers.'}</p>
+                {progress && progress.failed > 0 && <p role="status">{failures(progress.failed)}</p>}
                 {(when === 'manual' || answer.trouble) && (
-                  <Button off={off} onPress={() => { change('read_new') }}>{answer.trouble ? 'Try again' : 'Read new texts'}</Button>
+                  <Action returnTo={returnTo} off={off} onPress={() => { change('read_new') }}>{answer.trouble ? 'Try again' : 'Read new texts'}</Action>
                 )}
-                <Button off={off} onPress={() => { change('make_anew') }}>Make it all anew</Button>
+                <Button off={off} onPress={() => { change('make_anew') }}>Read everything again</Button>
               </div>
             )}
             {answer.installed && (
-              <Button look="text" off={off} onPress={() => { change('remove_downloads') }}>Remove both downloads</Button>
+              <Action returnTo={returnTo} look="text" off={off} onPress={() => { change('remove_downloads') }}>Remove both downloads</Action>
             )}
           </div>
         )}
-        {folders?.map(({ id, name }) => <Folder key={id} id={id} name={name} />)}
+        {folders && <AllOff value={off}><Folders folders={folders} /></AllOff>}
         <MoreOptions isBegun={Object.keys(drafts).some((key) => key.startsWith('finding.'))} count={18} about="The model, search results, the map and briefings">
           <Engine name={main?.name} engine={engine} choose={choose} off={answer?.getting ? 'Stop the download first.' : off} />
-          <Options />
+          <AllOff value={off}><Options /></AllOff>
         </MoreOptions>
       </PreferencesColumn>
     </div>
   )
+}
+
+function Action({ returnTo, ...props }: Extract<ComponentProps<typeof Button>, { href?: undefined }> & { returnTo: ReturnTo }) {
+  const ref = useGoesAway<HTMLButtonElement>(returnTo)
+  return <Button {...props} ref={ref} />
+}
+
+function Folders({ folders }: { folders: DocsPlace[] }) {
+  const store = useStore()
+  // Give changed settings the first places on entry. Flipping a switch
+  // must not move it out from under the pointer or keyboard focus.
+  const [changed] = useState(() => new Set(folders.filter(({ id }) => store.pref(`finding.folder.${String(id)}`) === false).map(({ id }) => id)))
+  const rank = (folder: DocsPlace) => changed.has(folder.id) ? 0 : folder.agents ? 1 : 2
+  const ordered = [...folders].sort((a, b) => rank(a) - rank(b))
+  return <ShortList items={ordered}>{({ id, name }) => <Folder key={id} id={id} name={name} />}</ShortList>
 }
 
 function Folder({ id, name }: { id: number; name: string }) {
@@ -121,18 +145,19 @@ function useModels() {
 
 function Chosen({ engine }: { engine: number }) {
   const { answer } = useModels()
-  const model = answer?.models.find(({ id }) => engine === id)
-  return <><p>{model ? `${model.name} · ${model.line}` : 'Check the model in More options.'}</p><p>{warning}</p></>
+  const model = answer?.models.find(({ id, is_away }) => engine === id && !is_away)
+  return <><p>{model ? <Words>{`${model.name} · ${model.line}`}</Words> : 'Check the model in More options.'}</p><p>{warning}</p></>
 }
 
 function Engine({ engine, name, choose, off }: { engine: number | null; name: string | undefined; choose: (id: number | null) => void; off: string | undefined }) {
   const { answer, problem } = useModels()
+  const models = answer?.models.filter((m) => !m.is_away) ?? []
   return (
     <Setting name="Who reads the texts">
       <p className="prefs-hint">To use a program you already have, add {name ?? 'the search model'} to it and start it on this Mac. Choose it here to let it read your texts and searches.</p>
       <p className="prefs-hint">{warning}</p>
-      <Picker label="Search model" none="Choose a model" look="field" size="medium" off={off} value={engine ?? 0}
-        choices={[{ id: 0, name: 'The two downloads' }, ...(answer?.models ?? []).filter((m) => !m.is_away).map((m) => ({ id: m.id, name: `${m.name} · ${m.line}` }))]}
+      <Picker search={models.length >= 12 ? 'Find a model' : undefined} label="Search model" none="Choose a model" look="field" size="medium" off={off} value={engine ?? 0}
+        choices={[{ id: 0, name: 'The two downloads' }, ...models.map((m) => ({ id: m.id, name: `${m.name} · ${m.line}` }))]}
         onChange={(id) => { choose(id === 0 ? null : id) }} />
       <Problem>{problem}</Problem>
     </Setting>
@@ -176,6 +201,8 @@ function Options() {
 function Amount({ field, name, usual, zero, fraction, hint, about }: {
   field: string; name: string; usual: number; zero?: string; fraction?: boolean; hint?: string; about?: string
 }) {
+  const off = use(AllOff)
+  const input = useRef<HTMLInputElement>(null)
   const key = `finding.${field}`
   const [value, set] = usePref<number>(key, usual)
   const { drafts, write, putAway, throwAway } = useDrafts('owner')
@@ -185,21 +212,23 @@ function Amount({ field, name, usual, zero, fraction, hint, about }: {
   const error = 'wrong' in read ? read.wrong : fraction ? (read.value < 0 || read.value > 1 ? 'Write a number from 0 to 1.' : undefined)
     : !Number.isSafeInteger(read.value) || read.value < (zero ? 0 : 1) ? `Write a whole number of at least ${zero ? '0' : '1'}.` : undefined
   const save = () => {
-    if (error || !drafts[key] || !('value' in read)) return
+    if (off !== undefined || error || !drafts[key] || !('value' in read)) return
     if (read.value !== value) set(read.value)
     putAway(key, text, inNumbers(read.value))
   }
   return (
     <Setting name={name} hint={hint} about={about && <About what={`What “${name}” means`}>{about}</About>}>
       <div className="finding-amount">
-        <Field label={name} hideLabel look="medium" width={114} value={text} error={error}
+        <Field inputRef={input} off={off} label={name} hideLabel look="medium" width={114} value={text} error={error}
           onChange={(v) => { write(key, v, shown) }} onBlur={save}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') save()
-            if (event.key === 'Escape') { event.stopPropagation(); throwAway(key) }
+            const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+            if (off === undefined && plain && event.key === 'Enter') save()
+            else if (off === undefined && plain && event.key === 'Escape' && drafts[key]) throwAway(key)
+            else event.continuePropagation()
           }} />
         {zero && <Button look="text" onPress={() => { throwAway(key); set(0) }}>{zero}</Button>}
-        {value !== usual && <Button look="quiet" onPress={() => { throwAway(key); set(usual) }}>Use {inNumbers(usual)}</Button>}
+        {value !== usual && <Action returnTo={() => input.current} look="quiet" onPress={() => { throwAway(key); set(usual) }}>Use {inNumbers(usual)}</Action>}
       </div>
     </Setting>
   )

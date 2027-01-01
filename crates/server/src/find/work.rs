@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak, mpsc};
 use std::time::{Duration, Instant};
 
+use nonlinear_core::CoreError;
 use nonlinear_core::find::{Cache, Cached, Finding, Kind, Meaning, Numbers, Prepared, Work};
 use nonlinear_wire::FindingProgress;
 
@@ -12,7 +13,11 @@ use super::{FAILED, Start, engine::Engine};
 use crate::App;
 
 pub(super) enum Request {
-    Question(String, mpsc::SyncSender<Meaning>, Option<Instant>),
+    Question(
+        String,
+        mpsc::SyncSender<Result<Meaning, String>>,
+        Option<Instant>,
+    ),
     Refresh,
 }
 
@@ -24,6 +29,7 @@ struct Library {
     left: VecDeque<Work>,
     progress: FindingProgress,
     pages: HashMap<i64, usize>,
+    batch: Batch,
 }
 
 impl Library {
@@ -33,10 +39,17 @@ impl Library {
         prefs: &Finding,
         stop: &AtomicBool,
         anew: bool,
-    ) -> Result<(), &'static str> {
+    ) -> Result<bool, &'static str> {
+        if self
+            .cache
+            .as_ref()
+            .is_some_and(|cache| !app.store.current_round(cache))
+        {
+            self.at = None;
+        }
         let event = app.store.newest().map_err(|_| FAILED)?.event;
         if self.at == Some(event) {
-            return Ok(());
+            return Ok(true);
         }
         if let Some(at) = self.at {
             use nonlinear_wire::Part;
@@ -57,22 +70,34 @@ impl Library {
                 })
             {
                 self.at = Some(changes.at);
-                return Ok(());
+                return Ok(true);
             }
         }
         let cache = app.store.finding_round();
-        let work = app.store.finding_work(prefs.words).map_err(|_| FAILED)?;
-        let ready = app
+        let work = app
+            .store
+            .finding_work_until(prefs.words, stop)
+            .map_err(|_| FAILED)?;
+        let ready = match app
             .store
             .prepared_passages(&cache, &work, prefs.engine, anew, stop)
-            .map_err(|_| FAILED)?;
+        {
+            Ok(ready) => ready,
+            Err(CoreError::Stopping) => {
+                self.at = None;
+                return Ok(false);
+            }
+            Err(_) => return Err(FAILED),
+        };
         self.ready = Arc::new(ready);
         self.cache = Some(cache);
         self.replace(event, work);
-        Ok(())
+        Ok(true)
     }
 
     fn replace(&mut self, event: i64, work: Vec<Work>) {
+        self.batch = Batch::default();
+        self.progress.failed = self.ready.values().filter(|(_, row)| row.failed()).count();
         self.pages.clear();
         self.left.clear();
         for piece in work {
@@ -100,6 +125,7 @@ impl Library {
                 break;
             };
             let piece = piece.passage;
+            self.progress.failed += usize::from(row.failed());
             ready.insert(piece.at, (piece.print, row));
             self.progress.remaining = self.left.len();
             if piece.at.kind == Kind::Page
@@ -121,6 +147,85 @@ impl Library {
     }
 }
 
+#[derive(Default)]
+struct Batch {
+    // Only one passage can straddle two batches.
+    rest: VecDeque<String>,
+    previous: Vec<Vec<f32>>,
+    retry: Option<usize>,
+}
+
+impl Batch {
+    fn next(
+        &mut self,
+        left: &VecDeque<Work>,
+        size: usize,
+        engine: &Engine,
+        stop: &AtomicBool,
+    ) -> Result<Vec<Cached>, &'static str> {
+        let size = self.retry.unwrap_or(size).min(size);
+        let mut texts = Vec::new();
+        let mut pieces = Vec::new();
+        for work in left.iter().take(size) {
+            if !self.rest.is_empty() {
+                let count = size.min(self.rest.len());
+                texts.extend(self.rest.drain(..count));
+                pieces.push((&work.passage, count + self.previous.len()));
+                break;
+            }
+            let inputs = work.texts();
+            if !texts.is_empty() && texts.len() + inputs.len() > size {
+                break;
+            }
+            let mut inputs = inputs.into_iter();
+            let count = inputs.len().min(size);
+            texts.extend(inputs.by_ref().take(count));
+            pieces.push((&work.passage, count + self.previous.len()));
+            if inputs.len() > 0 {
+                self.rest.extend(inputs);
+                break;
+            }
+            if texts.len() == size || !self.previous.is_empty() {
+                break;
+            }
+        }
+        let vectors = match engine.numbers(&texts, stop) {
+            Ok(values) => values,
+            Err(super::engine::REJECTED) if texts.len() > 1 => {
+                // Try fewer at once. A bad input must not condemn its neighbors.
+                self.retry = Some(texts.len() / 2);
+                if pieces.len() == 1 {
+                    for text in texts.into_iter().rev() {
+                        self.rest.push_front(text);
+                    }
+                }
+                return Ok(Vec::new());
+            }
+            Err(super::engine::REJECTED) => {
+                *self = Self::default();
+                let piece = &left.front().ok_or(FAILED)?.passage;
+                return Ok(vec![(piece.at, piece.print, Arc::new(Numbers::FAILED))]);
+            }
+            Err(why) => return Err(why),
+        };
+        self.retry = None;
+        self.previous.extend(vectors);
+        if !self.rest.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut rows = Vec::new();
+        let mut vectors = self.previous.as_slice();
+        for (piece, count) in pieces {
+            let (these, rest) = vectors.split_at_checked(count).ok_or(FAILED)?;
+            let row = Numbers::average(these).unwrap_or(Numbers::FAILED);
+            rows.push((piece.at, piece.print, Arc::new(row)));
+            vectors = rest;
+        }
+        self.previous.clear();
+        Ok(rows)
+    }
+}
+
 pub(super) fn run(
     app: &Weak<App>,
     prefs: &Finding,
@@ -131,9 +236,11 @@ pub(super) fn run(
     let mut library = Library::default();
     let mut model = None;
     let mut last = Instant::now();
+    let mut searched: Option<Instant> = None;
     #[cfg(target_os = "macos")]
     let mut measured = None;
     let mut refresh = true;
+    let mut retry_question = None;
     let mut anew = start == Start::MakeAnew;
     let manual = prefs.when == "manual";
     let mut one_run = manual && start != Start::Refresh;
@@ -145,9 +252,11 @@ pub(super) fn run(
             let Some(app) = app.upgrade() else {
                 break;
             };
-            library.refresh(&app, prefs, stop, anew)?;
+            if !library.refresh(&app, prefs, stop, anew)? {
+                model = None;
+                continue;
+            }
             anew = false;
-            library.publish(&app, stop);
             refresh = false;
         }
         if one_run && library.left.is_empty() {
@@ -161,12 +270,19 @@ pub(super) fn run(
             resting = !super::engine::can_read(&prefs.when, stop);
             checked = Some(Instant::now());
         }
+        library.progress.reading = !library.left.is_empty() && !resting;
+        if let Some(app) = app.upgrade() {
+            library.publish(&app, stop);
+        }
         let wait = if library.left.is_empty() || resting {
             Duration::from_secs(1)
         } else {
             Duration::ZERO
         };
-        let request = match recv.recv_timeout(wait) {
+        let request = match retry_question
+            .take()
+            .map_or_else(|| recv.recv_timeout(wait), Ok)
+        {
             Ok(Request::Refresh) => {
                 refresh = !one_run;
                 continue;
@@ -196,14 +312,18 @@ pub(super) fn run(
             if model.is_none() {
                 let (opened, probe) = Engine::open(&app, prefs.engine, stop)?;
                 let cache = library.cache.as_ref().ok_or(FAILED)?;
-                if !app
-                    .store
-                    .same_reader(cache, &probe, stop)
-                    .map_err(|_| FAILED)?
-                {
-                    library.at = None;
-                    library.refresh(&app, prefs, stop, false)?;
-                    library.publish(&app, stop);
+                match app.store.same_reader(cache, &probe, stop) {
+                    Ok(true) => (),
+                    Ok(false) | Err(CoreError::Stopping) => {
+                        // The cache changed while this model was asleep. Keep
+                        // the question and its original deadline across refresh.
+                        retry_question = request
+                            .map(|(words, give, until)| Request::Question(words, give, until));
+                        library.at = None;
+                        refresh = true;
+                        continue;
+                    }
+                    Err(_) => return Err(FAILED),
                 }
                 model = Some(opened);
             } else if let Some(id) = prefs.engine
@@ -221,41 +341,37 @@ pub(super) fn run(
             measured = Some(Instant::now());
         }
         if let Some((words, give, until)) = request {
+            searched = Some(Instant::now());
             if until.is_some_and(|at| Instant::now() >= at) {
                 continue;
             }
             let query = [format!("task: search result | query: {words}")];
-            let question = Numbers::average(&engine.numbers(&query, stop)?).ok_or(FAILED)?;
+            let answer = match engine.numbers(&query, stop) {
+                Ok(answer) => answer,
+                Err(super::engine::REJECTED) => {
+                    let _ = give.send(Err(super::engine::REJECTED.into()));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let question = Numbers::average(&answer).ok_or(FAILED)?;
             if !stop.load(Ordering::Acquire) {
-                let _ = give.send(Meaning {
+                let _ = give.send(Ok(Meaning {
                     question,
                     prepared: library.ready.clone(),
                     progress: library.progress.clone(),
-                });
+                }));
             }
         } else {
-            let mut texts = Vec::new();
-            let mut pieces = Vec::new();
-            let batch = prefs.batch.max(1);
-            for work in library.left.iter().take(batch) {
-                let inputs = work.texts();
-                if !texts.is_empty() && texts.len() + inputs.len() > batch {
-                    break;
-                }
-                pieces.push((&work.passage, inputs.len()));
-                texts.extend(inputs);
+            // Yield to the channel between *every* two model calls, including
+            // parts of one long passage and retries of a rejected batch.
+            let mut size = prefs.batch.max(1);
+            if searched.is_some_and(|at| at.elapsed() < Duration::from_secs(10)) {
+                size = size.min(4);
             }
-            let mut vectors = Vec::new();
-            for group in texts.chunks(batch) {
-                vectors.extend(engine.numbers(group, stop)?);
-            }
-            let mut vectors = vectors.as_slice();
-            let mut rows = Vec::new();
-            for (piece, n) in pieces {
-                let (these, rest) = vectors.split_at_checked(n).ok_or(FAILED)?;
-                let row = Numbers::average(these).ok_or(FAILED)?;
-                rows.push((piece.at, piece.print, Arc::new(row)));
-                vectors = rest;
+            let rows = library.batch.next(&library.left, size, engine, stop)?;
+            if rows.is_empty() {
+                continue;
             }
             if stop.load(Ordering::Acquire) {
                 break;
@@ -275,7 +391,6 @@ pub(super) fn run(
                 continue;
             }
             library.accept(rows);
-            library.publish(&app, stop);
         }
         last = Instant::now();
     }

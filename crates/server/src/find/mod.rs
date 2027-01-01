@@ -31,7 +31,20 @@ enum Start {
 }
 
 #[derive(Default)]
-pub(crate) struct Finder(Mutex<State>);
+pub(crate) struct Finder {
+    pub(crate) notes: crate::docs_folders::Notes,
+    state: Mutex<State>,
+    // Only callers take this lock. The retiring thread can still publish or
+    // finish a download without waiting for the caller that is joining it.
+    control: Mutex<Control>,
+    program: Arc<Mutex<Option<crate::programs::Asked>>>,
+}
+
+#[derive(Default)]
+struct Control {
+    thread: Option<std::thread::JoinHandle<()>>,
+    paused: bool,
+}
 
 #[derive(Default)]
 struct State {
@@ -46,6 +59,14 @@ struct State {
 }
 
 impl State {
+    fn started(&mut self, settings: Finding, send: mpsc::Sender<work::Request>) {
+        self.active = Some((settings, send));
+        self.progress = Some(FindingProgress {
+            reading: true,
+            ..Default::default()
+        });
+    }
+
     fn retire(&mut self) {
         self.stop.store(true, Ordering::Release);
         *self = Self::default();
@@ -54,22 +75,62 @@ impl State {
 
 impl Finder {
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn stop(&self) {
+    fn control(&self) -> MutexGuard<'_, Control> {
+        self.control.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn retire(&self, control: &mut Control) -> bool {
         self.lock().retire();
+        let Some(thread) = control.thread.take() else {
+            return true;
+        };
+        let began = Instant::now();
+        while !thread.is_finished() {
+            if began.elapsed() >= Duration::from_secs(5) {
+                // Drop Asked, which owns and ends the entire group. Never
+                // signal a PID from a previous run or an owner's own model.
+                self.program
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+                control.thread = Some(thread);
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        thread.join().is_ok()
+    }
+
+    pub fn stop(&self) -> bool {
+        let mut control = self.control();
+        control.paused = true;
+        self.retire(&mut control)
+    }
+
+    pub fn resume(&self, app: &Arc<App>) {
+        let mut control = self.control();
+        control.paused = false;
+        if control.thread.is_none() {
+            drop(control);
+            self.refresh(app);
+        }
     }
 
     pub fn state(&self, app: &App) -> FindingState {
         let installed = downloads::present(app);
+        let restored = app.store.finding_after_backup().unwrap_or(false);
         let state = self.lock();
         FindingState {
             files: downloads::details(),
             installed,
             getting: state.getting,
             progress: state.progress.clone(),
-            trouble: state.trouble.clone(),
+            trouble: state.trouble.clone().or_else(|| {
+                (restored && !state.getting).then(|| nonlinear_core::find::AFTER_BACKUP.into())
+            }),
             supported: downloads::supported(app),
         }
     }
@@ -80,6 +141,10 @@ impl Finder {
             return Err(Refusal::forbidden(
                 "Open Finding in your usual window to change this.",
             ));
+        }
+        let mut control = self.control();
+        if control.paused || app.asked.is_over() {
+            return Err(Refusal::invalid(WAITING));
         }
         match action {
             FindingAction::GetReady => {
@@ -94,117 +159,134 @@ impl Finder {
                         "Turn on Finding and choose the two downloads first.",
                     ));
                 }
-                let mut state = self.lock();
-                if state.getting {
+                if self.lock().getting {
                     return Ok(());
                 }
-                state.retire();
-                state.getting = true;
-                let stop = state.stop.clone();
-                let app = Arc::downgrade(app);
-                let ctx = ctx.clone();
-                if std::thread::Builder::new()
-                    .name("finding-download".into())
-                    .spawn(move || {
-                        let got = downloads::get(&app, &stop);
-                        let Some(app) = app.upgrade() else { return; };
-                        let mut state = app.finder.lock();
-                        if stop.load(Ordering::Acquire) {
-                            return;
-                        }
-                        state.getting = false;
-                        let enabled = got.and_then(|()| {
-                            let prefs = app.store.finding().map_err(|_| FAILED)?;
-                            if !prefs.enabled || prefs.engine.is_some() {
-                                return Err("Your choice changed during the download. Check Finding before turning on search by meaning.");
-                            }
-                            app.store
-                                .set_pref(&ctx, "finding.meaning", true.into())
-                                .map_err(|_| FAILED)
-                        });
-                        if let Err(reason) = enabled {
-                            state.trouble = Some(reason.into());
-                        } else {
-                            drop(state);
-                            app.finder.begin(&app, Start::ReadNew);
-                        }
-                    })
-                    .is_err()
-                {
-                    state.retire();
-                    return Err(Refusal::invalid(FAILED));
-                }
+                self.start(app, &mut control, prefs, Start::ReadNew, Some(ctx.clone()))?;
             }
             FindingAction::Stop | FindingAction::RemoveDownloads => {
-                let mut state = self.lock();
-                state.retire();
+                let ended = self.retire(&mut control);
                 app.store.set_pref(ctx, "finding.meaning", false.into())?;
-                drop(state);
+                if !ended {
+                    return Err(Refusal::invalid(WAITING));
+                }
                 if action == FindingAction::RemoveDownloads {
                     downloads::remove(app).map_err(Refusal::invalid)?;
                 }
             }
-            FindingAction::ReadNew => self.begin(app, Start::ReadNew),
-            FindingAction::MakeAnew => self.begin(app, Start::MakeAnew),
+            FindingAction::ReadNew | FindingAction::MakeAnew => {
+                let start = if action == FindingAction::ReadNew {
+                    Start::ReadNew
+                } else {
+                    Start::MakeAnew
+                };
+                self.begin(app, &mut control, start)?;
+            }
         }
         Ok(())
     }
 
     pub fn refresh(&self, app: &Arc<App>) {
-        self.begin(app, Start::Refresh);
+        let mut control = self.control();
+        if let Err(error) = self.begin(app, &mut control, Start::Refresh) {
+            self.lock().trouble = Some(error.message);
+        }
     }
 
-    fn begin(&self, app: &Arc<App>, start: Start) {
-        if app.is_only_looked_at() || app.is_practice() {
-            return;
+    fn begin(&self, app: &Arc<App>, control: &mut Control, start: Start) -> Result<(), Refusal> {
+        if control.paused || app.asked.is_over() || app.is_only_looked_at() || app.is_practice() {
+            return Ok(());
         }
-        let Ok(settings) = app.store.finding() else {
-            self.stop();
-            return;
-        };
-        let mut state = self.lock();
-        if state.getting {
-            if !settings.enabled || settings.engine.is_some() {
-                state.retire();
-            } else {
-                return;
-            }
+        let settings = app.store.finding().inspect_err(|_| {
+            self.retire(control);
+        })?;
+        let state = self.lock();
+        if state.getting && settings.enabled && settings.engine.is_none() {
+            return Ok(());
         }
         if !settings.enabled || !settings.meaning {
-            if state.active.is_some() || state.progress.is_some() || state.retry.is_some() {
-                state.retire();
+            let active = state.getting
+                || state.active.is_some()
+                || state.progress.is_some()
+                || state.retry.is_some();
+            drop(state);
+            if active {
+                self.retire(control);
             }
-            return;
+            return Ok(());
+        }
+        if settings.engine.is_none() && !downloads::present(app) {
+            drop(state);
+            self.retire(control);
+            self.lock().trouble = Some(downloads::MISSING.into());
+            return Ok(());
         }
         if start == Start::Refresh
             && let Some((previous, after)) = &state.retry
             && previous == &settings
             && after.is_none_or(|time| Instant::now() < time)
         {
-            return;
+            return Ok(());
         }
         if start == Start::Refresh
             && let Some((old, send)) = &state.active
             && old == &settings
             && send.send(work::Request::Refresh).is_ok()
         {
-            return;
+            return Ok(());
         }
-        state.retire();
+        drop(state);
+        self.start(app, control, settings, start, None)
+    }
+
+    fn start(
+        &self,
+        app: &Arc<App>,
+        control: &mut Control,
+        mut settings: Finding,
+        start: Start,
+        download: Option<Ctx>,
+    ) -> Result<(), Refusal> {
+        if !self.retire(control) {
+            return Err(Refusal::invalid(WAITING));
+        }
+        let mut state = self.lock();
         let stop = state.stop.clone();
         let (send, received) = mpsc::channel();
-        state.active = Some((settings.clone(), send));
+        state.getting = download.is_some();
+        if !state.getting {
+            state.started(settings.clone(), send.clone());
+        }
         let app = Arc::downgrade(app);
-        if std::thread::Builder::new()
-            .name("finder".into())
+        let task = std::thread::Builder::new()
+            .name(if state.getting { "finding-download" } else { "finder" }.into())
             .spawn(move || {
-                let result = work::run(&app, &settings, &stop, received, start);
-                if let Err(reason) = result
-                    && let Some(app) = app.upgrade()
-                {
+                if let Some(ctx) = download {
+                    let got = downloads::get(&app, &stop);
+                    let Some(app) = app.upgrade() else { return };
+                    let mut state = app.finder.lock();
+                    if stop.load(Ordering::Acquire) { return; }
+                    state.getting = false;
+                    let enabled = got.and_then(|()| {
+                        settings = app.store.finding().map_err(|_| FAILED)?;
+                        if !settings.enabled || settings.engine.is_some() {
+                            return Err("Your choice changed during the download. Check Finding before turning on search by meaning.");
+                        }
+                        app.store.set_pref(&ctx, "finding.meaning", true.into()).map_err(|_| FAILED)
+                    });
+                    if let Err(reason) = enabled {
+                        state.trouble = Some(reason.into());
+                        return;
+                    }
+                    settings.meaning = true;
+                    state.started(settings.clone(), send);
+                }
+                if let Err(reason) = work::run(&app, &settings, &stop, received, start)
+                    && let Some(app) = app.upgrade() {
                     let mut state = app.finder.lock();
                     if !stop.load(Ordering::Acquire) {
                         state.trouble = Some(reason.into());
+                        if let Some(progress) = &mut state.progress { progress.reading = false; }
                         let after = Some(Instant::now() + Duration::from_secs(60));
                         #[cfg(target_os = "macos")]
                         let after = if reason == MEMORY { None } else { after };
@@ -212,12 +294,12 @@ impl Finder {
                         state.active = None;
                     }
                 }
-            })
-            .is_err()
-        {
-            state.active = None;
-            state.trouble = Some(FAILED.into());
-        }
+            }).map_err(|_| {
+                state.retire();
+                Refusal::invalid(FAILED)
+            })?;
+        control.thread = Some(task);
+        Ok(())
     }
 
     /// A cold start can outlast the first search. Let the window ask again
@@ -227,10 +309,8 @@ impl Finder {
             return None;
         }
         let state = self.lock();
-        state
-            .active
-            .as_ref()
-            .map(|_| state.progress.clone().unwrap_or_default())
+        state.active.as_ref()?;
+        state.progress.clone()
     }
 
     pub fn question(&self, settings: &Finding, how: How, words: &str) -> Result<Meaning, String> {
@@ -258,10 +338,10 @@ impl Finder {
                 .map_err(|_| FAILED)?;
         }
         if settings.wait_ms == 0 {
-            take.recv().map_err(|_| FAILED.into())
+            take.recv().map_err(|_| FAILED.to_owned())?
         } else {
             take.recv_timeout(Duration::from_millis(settings.wait_ms))
-                .map_err(|_| WAITING.into())
+                .map_err(|_| WAITING.to_owned())?
         }
     }
 }
@@ -276,6 +356,7 @@ pub fn add_folders(
 ) -> Result<(), Refusal> {
     let files = crate::docs_folders::matching(app, ctx, window, words)?;
     if !files.is_empty() {
+        found.total += files.len();
         found.closest = None;
         let exact = found.hits.first().is_some_and(|h| h.hit.place == "id");
         let files = files

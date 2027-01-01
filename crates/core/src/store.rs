@@ -124,7 +124,7 @@ pub struct Store {
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
-    stopping: AtomicBool,
+    pub(crate) stopping: AtomicBool,
     /// Nonlinear is going back to a backup, and takes no changes but its own. Looked at by
     /// whoever has just got the writer, too.
     no_changes: Arc<AtomicBool>,

@@ -1,8 +1,9 @@
 //! The Mac chooses the root. Nothing from a caller is ever joined to an absolute path.
+use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::sync::PoisonError;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -561,6 +562,41 @@ pub(crate) fn search(
     Ok(())
 }
 
+// Only reuse words after opening the same file through the current fence.
+// A renamed file, replacement or edit changes its identity or timestamps.
+type NoteTexts = HashMap<String, (String, Option<Arc<str>>)>;
+
+#[derive(Default)]
+pub(crate) struct Notes(Mutex<HashMap<(i64, i64), Arc<NoteTexts>>>);
+
+fn note_words(
+    root: &Fenced,
+    path: &str,
+    before: &NoteTexts,
+    next: &mut NoteTexts,
+) -> Option<Arc<str>> {
+    let file = root.file(path).ok()?;
+    let stamp = modified(&fstat(&file).ok()?);
+    let body = if let Some((_, body)) = before.get(path).filter(|(old, _)| *old == stamp) {
+        body.clone()
+    } else {
+        let mut bytes = Vec::new();
+        (&file).take(TEXT + 1).read_to_end(&mut bytes).ok()?;
+        if modified(&fstat(&file).ok()?) != stamp {
+            return None;
+        }
+        if bytes.len() as u64 > TEXT || bytes.contains(&0) || holds_passwords(path, &bytes) {
+            None
+        } else {
+            std::str::from_utf8(&bytes)
+                .ok()
+                .map(|text| Arc::from(name_key(text)))
+        }
+    };
+    next.insert(path.to_owned(), (stamp, body.clone()));
+    body
+}
+
 /// A folder is live. Recheck it even if a slow disk finished after it was closed.
 pub(crate) fn matching(
     app: &App,
@@ -574,18 +610,34 @@ pub(crate) fn matching(
     let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
     let mut found = Vec::new();
     let until = Instant::now() + Duration::from_secs(2);
-    for folder in places(app, ctx)?.into_iter().filter(|f| window || f.agents) {
-        if Instant::now() >= until || found.len() >= PAGE {
+    let folders = places(app, ctx)?;
+    let notes = &app.finder.notes.0;
+    if window {
+        notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|key, _| folders.iter().any(|f| (f.id, f.revision) == *key));
+    }
+    for folder in folders.into_iter().filter(|f| window || f.agents) {
+        if Instant::now() >= until {
             break;
         }
+        let id = (folder.id, folder.revision);
         let key = format!("finding.folder.{}", folder.id);
         if app.store.pref(&key)? == Some(Value::Bool(false)) {
             continue;
         }
+        let before = notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
         let here = folder.clone();
         let terms = terms.clone();
         let add = ask_disk(Path::new(&folder.path), move || {
             let mut matches = Vec::new();
+            let mut next = NoteTexts::new();
             if let Ok(root) = here.open() {
                 walk(&root, here.hidden, |e| {
                     if Instant::now() >= until {
@@ -594,23 +646,10 @@ pub(crate) fn matching(
                     if e.kind != DocsKind::Note {
                         return true;
                     }
-                    let mut bytes = Vec::new();
-                    let Ok(file) = root.file(&e.path) else {
-                        return true;
-                    };
-                    if file.take(TEXT + 1).read_to_end(&mut bytes).is_err()
-                        || holds_passwords(&e.path, &bytes)
-                    {
-                        return true;
-                    }
-                    if bytes.len() as u64 > TEXT || bytes.contains(&0) {
-                        return true;
-                    }
-                    let Ok(text) = std::str::from_utf8(&bytes) else {
+                    let Some(body) = note_words(&root, &e.path, &before, &mut next) else {
                         return true;
                     };
                     let title = name_key(&e.name);
-                    let body = name_key(text);
                     if terms
                         .iter()
                         .all(|term| title.contains(term) || body.contains(term))
@@ -633,15 +672,19 @@ pub(crate) fn matching(
                             versions: None,
                         });
                     }
-                    matches.len() < PAGE
+                    true
                 });
             }
-            matches
+            (matches, next)
         });
-        if let Some(add) = add
+        if let Some((add, next)) = add
             && places(app, ctx)?.contains(&folder)
             && app.store.pref(&key)? != Some(Value::Bool(false))
         {
+            notes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(id, Arc::new(next));
             found.extend(add)
         }
     }

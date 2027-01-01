@@ -157,6 +157,17 @@ impl Store {
                     params![key, text, tx.now],
                 )?;
             }
+            if key == crate::find::MEANING_PREF && value == true {
+                let retry: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value='retry')",
+                    [], |r| r.get(0),
+                )?;
+                if retry {
+                    crate::find::after_backup(self.dir())?;
+                }
+                tx.conn
+                    .execute("DELETE FROM settings WHERE key='finding.after_backup'", [])?;
+            }
             // Only which one. A text that somebody is writing is saved again and again,
             // and the history would keep every one of them for good.
             let kind = if key.starts_with(DRAFT) {

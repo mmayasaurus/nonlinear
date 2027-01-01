@@ -943,6 +943,24 @@ impl Show {
         }
     }
 
+    /// Credit every writer of the displayed passage, even after another save.
+    pub fn excerpt(&self, text: &str, outside: bool, writers: &[String]) -> String {
+        let mut lines = Vec::new();
+        for name in writers {
+            if outside && name.ends_with(" (from outside)") {
+                lines.push(format!("Written by {name}."));
+            } else if let Some(agent) = self.another(name) {
+                lines.push(crate::by_an_agent(agent));
+            } else {
+                lines.push(format!("Written by {}.", self.who(name)));
+            }
+        }
+        if !text.is_empty() {
+            lines.push(quoted_from(text, outside));
+        }
+        lines.join("\n")
+    }
+
     /// The same text is measured by the store and printed by the command.
     pub fn map_line(&self, line: &MapLine) -> String {
         let page = &line.page;
@@ -966,7 +984,7 @@ impl Show {
             &line.begins
         };
         let words = format!("{} | {begins}", page.name);
-        let words = quoted_by(&words, line.outside, self.another(&page.writer));
+        let words = self.excerpt(&words, line.outside, &line.authors);
         format!("{indent}Page {id}. {state} {links}{more}\n{words}")
     }
 
@@ -1018,7 +1036,16 @@ impl Show {
                 format!("Note{number} on code for {id}, by {by}. The issue is called")
             }
             "chat" => format!("Chat {id}, by {by}"),
-            "page" => format!("Page {id}, last edited by {by}"),
+            "page" => {
+                let mut lines = format!("Page {id}:\n{}", quoted_from(&hit.title, hit.outside));
+                if !hit.snippet.is_empty() || found.is_some_and(|f| !f.heading.is_empty()) {
+                    lines.push_str(&format!(
+                        "\n{}",
+                        self.excerpt(&hit.snippet, hit.outside, &hit.authors)
+                    ));
+                }
+                return lines;
+            }
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
             "file" => {

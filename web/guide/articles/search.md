@@ -15,7 +15,7 @@ Press `key:search` to look across issues, comments, pages, decisions, facts, cha
 ## Good to know
 
 - Each result says why it fits. Move through the list with the arrow keys to preview a passage. Press Enter to open it.
-- Choose a type under the search box to narrow the list. After the first 200 matches, press `button:Show more results` to keep looking.
+- Choose a type under the search box to narrow the list. Scroll down to see more matches.
 - Search looks inside text attachments and, in the Mac app, PDFs with readable text. A file can still match by name if its text can’t be read.
 - Chats are private and searched by words. Nothing in `screen:/trash` appears here.
 - When nothing fits, you may still see a close match by words. Articles **From the guide** come last.

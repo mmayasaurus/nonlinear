@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -154,7 +154,7 @@ export function Article(props: ArticleProps) {
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
   const found = useMemo(() => page.found && passageOf(page.text, page.found), [page.found, page.text])
   if (found && canMark) {
-    inText.push({ key: 'search', line: found.line, now: null, show: <Here key={found.line} /> })
+    inText.push({ key: 'search', line: found.line, now: null, show: <Here key={found.line} around={around} /> })
   }
   useEffect(() => {
     if (!found || !isAsText || text.value !== page.text) return
@@ -337,7 +337,7 @@ export function Article(props: ArticleProps) {
                 ))}
               </dl>
             )}
-            {(found === null || (found && text.value !== page.text)) && <p role="status">This page has changed since the search.</p>}
+            {found === null && <p role="status">This page has changed since the search.</p>}
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
             <div ref={around}>
@@ -592,13 +592,30 @@ function More({ page, inside, places, onDuplicate, onInside, onExport, onTrash, 
   )
 }
 
-/** Both the editor and the reader put this slot before the paragraph. */
-function Here() {
+/** The editor places its own decoration after mounting. Markdown puts a
+    slot just before the block. Wait for either in this page alone. */
+function Here({ around }: { around: RefObject<HTMLDivElement | null> }) {
   const mark = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    let block = mark.current?.closest('.markdown-slot')?.nextElementSibling
-    while (block?.matches('.markdown-slot')) block = block.nextElementSibling
-    return markResult(block)
-  }, [])
+    const root = around.current
+    if (!root) return
+    let clear: (() => void) | undefined
+    const find = () => {
+      const decorated = root.querySelector('[data-found-passage]')
+      let block = mark.current?.closest('.markdown-slot')?.nextElementSibling
+      while (block?.matches('.markdown-slot')) block = block.nextElementSibling
+      if (!decorated && !block) return
+      observer.disconnect()
+      if (decorated) decorated.scrollIntoView({ block: 'center' })
+      else clear = markResult(block)
+    }
+    const observer = new MutationObserver(find)
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['data-found-passage'] })
+    find()
+    return () => {
+      observer.disconnect()
+      clear?.()
+    }
+  }, [around])
   return <span ref={mark} className="unseen">Search result</span>
 }

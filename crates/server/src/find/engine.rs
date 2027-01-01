@@ -26,6 +26,7 @@ use crate::{App, Secret};
 
 const START: &str = "The search model couldn’t start in isolation. Try again in Finding.";
 pub(super) const CHOOSE: &str = "Start the selected local model or choose another one in Finding.";
+pub(super) const REJECTED: &str = "The model couldn’t read the text. Try fewer words.";
 const WRONG: &str =
     "The model didn’t return the expected numbers. Check the model in Finding and try again.";
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -38,9 +39,18 @@ pub struct Engine {
 
 // Drop the program and its group before giving up the lock and the files.
 struct Started {
-    _program: Asked,
+    program: Arc<std::sync::Mutex<Option<Asked>>>,
     _note: run::Note,
     _files: TempDir,
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        self.program
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
 }
 
 impl Engine {
@@ -51,7 +61,13 @@ impl Engine {
             && self
                 ._started
                 .as_ref()
-                .and_then(|ours| nonlinear_wire::Process::resident_bytes(&ours._program.program))
+                .and_then(|ours| {
+                    ours.program
+                        .lock()
+                        .ok()?
+                        .as_ref()
+                        .and_then(|p| nonlinear_wire::Process::resident_bytes(&p.program))
+                })
                 .is_some_and(|bytes| bytes > mb.saturating_mul(1024 * 1024))
     }
 
@@ -61,9 +77,13 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Result<(Self, Numbers), &'static str> {
         let engine = match model {
-            None => Self::start(app, stop)?,
+            None => Self::start(app, &downloads::installed(app)?, stop)?,
             Some(id) => Self::existing(app, id)?,
         };
+        Self::probe(engine, stop)
+    }
+
+    fn probe(engine: Self, stop: &AtomicBool) -> Result<(Self, Numbers), &'static str> {
         let probe = ["task: search result | query: test".to_owned()];
         if engine._started.is_some() {
             let no_key = Reach {
@@ -86,6 +106,11 @@ impl Engine {
         let engine = app.own.engine(&model.engine).ok_or(CHOOSE)?;
         let name = match &model.model {
             ModelAt::Named(name) => name.clone(),
+            ModelAt::File(_) | ModelAt::Folder(_)
+                if engine.kind() == nonlinear_wire::EngineKind::Splash =>
+            {
+                crate::talk::splash::named(&model.model).map_err(|_| CHOOSE)?
+            }
             ModelAt::File(path) | ModelAt::Folder(path) => path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -117,9 +142,19 @@ impl Engine {
         })
     }
 
-    fn start(app: &App, stop: &AtomicBool) -> Result<Self, &'static str> {
-        let files = downloads::verified(app, stop)?;
+    fn start(app: &App, source: &Path, stop: &AtomicBool) -> Result<Self, &'static str> {
+        use std::os::unix::fs::PermissionsExt;
+        let files = tempfile::Builder::new()
+            .prefix(run::FINDING_FOLDER)
+            .rand_bytes(run::FINDING_RANDOM)
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .map_err(|_| START)?;
         let dir = files.path().canonicalize().map_err(|_| START)?;
+        // Record the private directory before copying or unpacking anything.
+        let (note, locked) =
+            run::Note::begin(&app.store.dir().join(ENGINES), -1, &dir).map_err(|_| START)?;
+        downloads::verified(source, &dir, stop)?;
         let binary = unpack(&dir, stop)?;
         let port = run::a_free_number().map_err(|_| START)?;
         let key = Arc::new(Secret::new(new_key("").map_err(|_| START)?.into_bytes()));
@@ -129,8 +164,6 @@ impl Engine {
             key: Some(key.clone()),
             only: Some(only.clone()),
         };
-        let (note, locked) =
-            run::Note::begin(&app.store.dir().join(ENGINES), -1, &dir).map_err(|_| START)?;
         // As in talk/run, do not exec until the process has been recorded.
         // Keep the lock on fd 3 and leave fd 0 for the key. The shell reads
         // only a fixed command. All variable arguments are separate words.
@@ -165,6 +198,14 @@ impl Engine {
             ])
             .arg(dir.join(downloads::MODEL))
             .args([
+                "-c",
+                "8192",
+                "-b",
+                "2048",
+                "-ub",
+                "2048",
+                "--parallel",
+                "1",
                 "--pooling",
                 "mean",
                 "--device",
@@ -180,20 +221,46 @@ impl Engine {
                 "--threads",
                 "4",
             ]);
+        if stop.load(Ordering::Acquire) {
+            return Err(START);
+        }
         let mut program =
             Asked::start(launch, Stdio::piped(), Stdio::from(locked)).map_err(|_| START)?;
         note.record(&program).map_err(|_| START)?;
+        // Before this point the shell can only wait for us. Register the
+        // process before giving it the word to start the model.
+        let started = Started {
+            program: app.finder.program.clone(),
+            _note: note,
+            _files: files,
+        };
         {
+            let mut running = started
+                .program
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if stop.load(Ordering::Acquire) {
+                return Err(START);
+            }
             let mut input = program.program.stdin.take().ok_or(START)?;
             input
                 .write_all(b"go\n")
                 .and_then(|()| input.write_all(key.open()))
                 .and_then(|()| input.write_all(b"\n"))
                 .map_err(|_| START)?;
+            only.set(program.program.id().cast_signed());
+            *running = Some(program);
         }
-        only.set(program.program.id().cast_signed());
         let began = Instant::now();
-        while !stop.load(Ordering::Acquire) && !program.has_ended() && began.elapsed() < PATIENCE {
+        while !stop.load(Ordering::Acquire)
+            && started
+                .program
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_mut()
+                .is_some_and(|p| !p.has_ended())
+            && began.elapsed() < PATIENCE
+        {
             let patience = Duration::from_secs(2);
             if reach::ready(&reach, "/health", patience, patience, || {
                 stop.load(Ordering::Acquire)
@@ -202,11 +269,7 @@ impl Engine {
                 return Ok(Self {
                     reach,
                     name: "finding".into(),
-                    _started: Some(Started {
-                        _program: program,
-                        _note: note,
-                        _files: files,
-                    }),
+                    _started: Some(started),
                 });
             }
             std::thread::sleep(Duration::from_millis(80));
@@ -250,14 +313,17 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Result<Vec<Vec<f32>>, &'static str> {
         let (code, bytes) = self.request(&self.reach, texts, stop)?;
+        if matches!(code, 400 | 413 | 422) {
+            return Err(REJECTED);
+        }
         if code != 200 {
             return Err(WRONG);
         }
-        read(&bytes, texts.len(), &self.name).ok_or(WRONG)
+        read(&bytes, texts.len(), &self.name)
     }
 }
 
-fn read(bytes: &[u8], length: usize, name: &str) -> Option<Vec<Vec<f32>>> {
+fn read(bytes: &[u8], length: usize, name: &str) -> Result<Vec<Vec<f32>>, &'static str> {
     #[derive(Deserialize)]
     struct Reply {
         model: String,
@@ -266,13 +332,14 @@ fn read(bytes: &[u8], length: usize, name: &str) -> Option<Vec<Vec<f32>>> {
     #[derive(Deserialize)]
     struct Row {
         index: usize,
+        #[serde(default)]
         embedding: Vec<f32>,
         #[serde(default)]
         truncated: bool,
     }
-    let mut reply: Reply = serde_json::from_slice(bytes).ok()?;
+    let mut reply: Reply = serde_json::from_slice(bytes).map_err(|_| WRONG)?;
     if reply.data.len() != length || reply.model != name {
-        return None;
+        return Err(WRONG);
     }
     reply.data.sort_unstable_by_key(|row| row.index);
     reply
@@ -280,16 +347,17 @@ fn read(bytes: &[u8], length: usize, name: &str) -> Option<Vec<Vec<f32>>> {
         .into_iter()
         .enumerate()
         .map(|(i, row)| {
-            if row.index != i || row.truncated {
-                return None;
+            if row.index != i {
+                return Err(WRONG);
             }
-            if row.embedding.len() != WIDTH
+            if row.truncated
+                || row.embedding.len() != WIDTH
                 || !row.embedding.iter().all(|n| n.is_finite())
                 || !row.embedding.iter().any(|n| *n != 0.0)
             {
-                return None;
+                return Err(REJECTED);
             }
-            Some(row.embedding)
+            Ok(row.embedding)
         })
         .collect()
 }
@@ -347,8 +415,12 @@ fn unpack(dir: &Path, stop: &AtomicBool) -> Result<PathBuf, &'static str> {
 
 /// Only the Mac app installs this reader. The child enters its PDF-only
 /// mode before any app startup. It receives no file name, home or key.
-pub fn read_pdf(file: std::fs::File) -> Option<String> {
-    let app = std::env::current_exe().ok()?.canonicalize().ok()?;
+pub fn read_pdf(file: std::fs::File, stop: &AtomicBool) -> Option<Option<String>> {
+    pdf_with(&std::env::current_exe().ok()?, file, stop)
+}
+
+fn pdf_with(app: &Path, file: std::fs::File, stop: &AtomicBool) -> Option<Option<String>> {
+    let app = app.canonicalize().ok()?;
     let mut command = Command::new("/usr/bin/sandbox-exec");
     command
         .env_clear()
@@ -367,7 +439,7 @@ pub fn read_pdf(file: std::fs::File) -> Option<String> {
         )
         .arg(app)
         .arg("--read-pdf");
-    crate::programs::read_document(command, file)
+    crate::programs::read_document(command, file, stop)
 }
 
 fn profile(port: u16) -> String {
@@ -387,6 +459,27 @@ fn profile(port: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Owner only, with already downloaded files and a text PDF of their choice.
+    /// Uses the production profiles and a disposable store. Never fetches a file.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "owner only, outside a command sandbox"]
+    #[allow(clippy::unwrap_used)]
+    fn real_finding_sandboxes() {
+        let models = std::env::var_os("FINDING_MODELS").unwrap();
+        let stop = AtomicBool::new(false);
+        let app = PathBuf::from(std::env::var_os("FINDING_APP").unwrap());
+        let sample = std::fs::File::open(std::env::var_os("FINDING_PDF").unwrap()).unwrap();
+        assert!(
+            pdf_with(&app, sample, &stop).flatten().is_some(),
+            "No text from the PDF reader"
+        );
+        let bench = nonlinear_core::testing::Bench::new();
+        let app = App::new(Arc::new(bench.store), 0, crate::Settings::default()).unwrap();
+        let engine = Engine::start(&app, Path::new(&models), &stop).unwrap();
+        let _ = Engine::probe(engine, &stop).unwrap();
+    }
+
     #[test]
     fn a_wrong_model_or_incomplete_batch_gives_no_numbers() {
         let values = vec![0.25; nonlinear_core::find::WIDTH];
@@ -395,10 +488,10 @@ mod tests {
             "model": "example", "data": [{"index":i,"embedding":row},{"index":0,"embedding":values}]
         })).unwrap_or_default()
         };
-        assert!(read(&batch(1, &values), 2, "example").is_some());
-        assert!(read(&batch(0, &values), 2, "example").is_none());
-        assert!(read(&batch(1, &values), 2, "other").is_none());
-        assert!(read(&batch(1, &values[1..]), 2, "example").is_none());
-        assert!(read(&batch(1, &values), 3, "example").is_none());
+        assert!(read(&batch(1, &values), 2, "example").is_ok());
+        assert!(read(&batch(0, &values), 2, "example").is_err());
+        assert!(read(&batch(1, &values), 2, "other").is_err());
+        assert!(read(&batch(1, &values[1..]), 2, "example").is_err());
+        assert!(read(&batch(1, &values), 3, "example").is_err());
     }
 }

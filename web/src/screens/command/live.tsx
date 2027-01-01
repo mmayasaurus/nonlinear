@@ -13,7 +13,7 @@ import { copyLater } from '../copying.ts'
 import { plainName } from '../files/kinds.ts'
 import { useFind, useLook, useSettled, stillReading, WhileReading } from '../find/look.ts'
 import { FactInFull } from '../find/fact.tsx'
-import { keyOf, kindOf, leads, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
+import { aboutFile, keyOf, kindOf, leads, reasons, titleOf, withPlace, type SearchHit } from '../find/hits.ts'
 import { isFact, leadsTo, pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
@@ -241,8 +241,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   }, [isSettingUp, isOpen, lately, offered, basics, store, asked, fileAnswers, pageAnswers, folders, off, go, reach, docs])
 
   const isChosen = about !== undefined && ('selected' in about || about.inList === true)
+  const canOpen = !isSettingUp && isBuilt('/issue/:issue')
+  const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
+  const instant = new Set(issues.map(({ id }) => id))
   const matches = results?.hits.flatMap((match): Command[] => {
     const hit = withPlace(match)
+    if (hit.kind === 'issue' && instant.has(hit.id)) return []
     const href = leadsTo(hit, isBuilt)
     if (!href && !isFact(hit)) return []
     const row = hit.kind === 'issue' ? rowOf(hit.id) : undefined
@@ -252,7 +256,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       words: titleOf(hit),
       row,
       icon: row ? <StatusMark kind={row.status_kind} size={17} /> : leads[hit.kind] ?? 'brain',
-      note: hit.snippet && !['title', 'id'].includes(hit.place) ? `“${hit.snippet}”` : undefined,
+      note: hit.kind === 'file' && match.heading.length === 0 ? aboutFile(hit) : hit.snippet && !['title', 'id'].includes(hit.place) ? `“${hit.snippet}”` : undefined,
       right: why,
       onDo: () => {
         if (href) go.to(href)
@@ -260,9 +264,6 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       },
     }]
   })
-  const canOpen = !isSettingUp && isBuilt('/issue/:issue')
-  // Keep instant title matches while the search is on its way, including while offline.
-  const issues = useMemo(() => (isOpen && canOpen && !results ? findIn(all, typed) : []), [isOpen, canOpen, results, all, typed])
   return (
     <>
       {stillReading(results) && <WhileReading words={words} limit={MOST} expand={false} answer={results} />}
@@ -295,7 +296,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues, matches, byWordsOnly: results?.by_words_only }}
+        found={{ words: results ? settled : '', issues, matches, total: results && (results.more > 0 || results.more_from.length > 0) ? results.total : undefined, byWordsOnly: results?.by_words_only }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

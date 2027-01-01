@@ -54,6 +54,7 @@ pub(super) struct Part {
 }
 
 pub(super) struct Section {
+    pub heading_offsets: Vec<usize>,
     pub headings: Arc<[Arc<str>]>,
     pub titles: Vec<Column>,
     pub parts: Vec<Part>,
@@ -82,6 +83,7 @@ impl Document {
                 sections.push(Section {
                     titles: p.heading.iter().map(|h| Column::new(h)).collect(),
                     headings: p.heading,
+                    heading_offsets: p.heading_offsets,
                     parts: vec![part],
                 });
             }
@@ -108,6 +110,7 @@ impl Index {
         &self,
         load: impl FnOnce() -> Result<Vec<Source>, crate::CoreError>,
         size: usize,
+        full: bool,
     ) -> Result<Vec<(Source, Arc<Document>)>, crate::CoreError> {
         let before = self
             .0
@@ -115,7 +118,13 @@ impl Index {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         let sources = load()?;
-        let mut next = Documents::with_capacity(sources.len());
+        // Visibility belongs to this snapshot alone. A narrower read must not
+        // evict everything only the other readers can see.
+        let mut next = if full {
+            Documents::with_capacity(sources.len())
+        } else {
+            (*before).clone()
+        };
         let mut visible = Vec::with_capacity(sources.len());
         for source in sources {
             // A version alone isn't enough. A custom field or file availability
@@ -125,7 +134,7 @@ impl Index {
                 .chain_update(source.version.to_le_bytes())
                 .chain_update(source.name.len().to_le_bytes())
                 .chain_update(&source.name)
-                .chain_update(&source.body)
+                .chain_update(source.file_hash.as_deref().unwrap_or(&source.body))
                 .finalize()
                 .into();
             let doc = before

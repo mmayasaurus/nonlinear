@@ -813,6 +813,9 @@ fn asked_again<T>(ask: impl FnMut() -> Option<T>) -> Option<T> {
     iter::repeat_with(ask).take(ASKS).flatten().next()
 }
 
+pub(crate) const FINDING_FOLDER: &str = "nonlinear-finding-";
+pub(crate) const FINDING_RANDOM: usize = 32;
+
 fn end_leftover(
     path: &Path,
     mut find: impl FnMut(&[u32]) -> Option<Vec<Process>>,
@@ -857,6 +860,26 @@ fn end_leftover(
         } else if !is_free_soon(&file)? {
             return Err(ErrorKind::InvalidData.into());
         }
+    }
+    // Only the search worker records a private scratch directory here.
+    // Never follow a note to a user folder or a symlink.
+    if path.file_name().is_some_and(|name| name == "-1")
+        && let Some(dir) = &folder
+        && dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix(FINDING_FOLDER))
+            .is_some_and(|random| {
+                random.len() == FINDING_RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+        && dir.parent().is_some_and(|p| {
+            std::env::temp_dir()
+                .canonicalize()
+                .is_ok_and(|temp| temp == p)
+        })
+        && dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+    {
+        fs::remove_dir_all(dir)?;
     }
     if let Some(folder) = folder.filter(|folder| is_a_socket_folder(folder)) {
         for name in [SOCKET_NAME.to_owned(), format!("{SOCKET_NAME}.lock")] {

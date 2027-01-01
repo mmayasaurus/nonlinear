@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { AnswerTo, Look } from '../../store/calls.ts'
 import { useStore } from '../../store/hooks.tsx'
 import type { Answered, GoesBy } from '../../store/store.ts'
@@ -43,24 +43,35 @@ export function useFind(words: string, limit: number, expand = false) {
   })
 }
 
-export const stillReading = (answer?: Finds): answer is Finds => !!answer?.progress && (answer.progress.remaining > 0 || !!answer.by_words_only)
+export const stillReading = (answer?: Finds): answer is Finds => answer?.progress?.reading === true
 
 const status = { window: 'finding' } as const
 
-/** Retry a cold question. Once it has an answer, checking progress alone lets
-    the model go to sleep when reading is paused or set to “When I ask”. */
+/** A new Find answer is not a new progress report. Remember even a report
+    that already agreed with the answer when it arrived. */
+export function shouldAsk(last: { current: string | undefined }, remaining: number | undefined, trouble: string | null | undefined, answer: Finds, reading = true) {
+  const report = JSON.stringify([remaining, trouble, reading])
+  if (report === last.current) return false
+  last.current = report
+  return !reading || !!trouble || (remaining !== undefined && (remaining !== answer.progress?.remaining || !!answer.by_words_only))
+}
+
 export function WhileReading({ words, limit, expand, answer }: { words: string; limit: number; expand: boolean; answer: Finds }) {
   const store = useStore()
-  const cold = !!answer.by_words_only
-  const state = useLook(cold ? undefined : status, { parts: ['prefs'] })?.answer
-  useAskedEvery(cold ? { find: { words, limit, expand, how: 'best' } } : status, 10_000)
-  const remaining = state?.progress?.remaining
-  const before = answer.progress?.remaining
-  const trouble = state?.trouble
+  const last = useRef<string>(undefined)
+  const state = useLook(status, { parts: ['prefs'] })?.answer
+  // Only mounted for a live result which says it is reading. The cached
+  // status can still belong to a previous run.
+  useAskedEvery(status, 10_000)
   useEffect(() => {
-    if (trouble || (remaining !== undefined && remaining !== before)) {
+    if (state && shouldAsk(last, state.progress?.remaining, state.trouble, answer, state.progress?.reading === true)) {
       askAgain(store, { find: { words, limit, expand, how: 'best' } })
     }
-  }, [store, words, limit, expand, remaining, before, trouble])
+  }, [store, words, limit, expand, state, answer])
+  return null
+}
+
+export function WhileBusy() {
+  useAskedEvery(status, 10_000)
   return null
 }

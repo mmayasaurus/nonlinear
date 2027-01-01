@@ -230,6 +230,24 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
         let why = json!({"error":{"code":"context_length_exceeded"}});
         return (StatusCode::BAD_REQUEST, why.to_string()).into_response();
     }
+    if path == "/v1/embeddings" && played.has("timed") {
+        let inputs = body["input"].as_array().unwrap();
+        if !inputs[0].as_str().unwrap().starts_with("task:") {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            if inputs
+                .iter()
+                .any(|text| text.as_str().unwrap().contains("unreadable"))
+            {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+        }
+        let data = (0..inputs.len())
+            .map(|i| json!({"index":i,"embedding":vec![0.5;768]}))
+            .collect::<Vec<_>>();
+        return json!({"model":body["model"],"data":data})
+            .to_string()
+            .into_response();
+    }
     if played.has("answer") {
         let answer = played.read("answer");
         let (status, body) = answer.split_once('\n').unwrap();

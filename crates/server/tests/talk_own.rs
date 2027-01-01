@@ -1120,10 +1120,31 @@ fn a_second_program_that_is_started_gets_what_was_picked_for_it() {
 }
 
 #[test]
-fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
+fn finding_uses_the_served_name_of_a_splash_folder() {
     let b = bench();
-    let name = "local/embeddinggemma-2";
-    let id = b.add(name, 2);
+    let name = "local/embeddinggemma-2-small";
+    let folder = b.home.path().join("embeddinggemma-2 small");
+    fs::create_dir(&folder).unwrap();
+    let id =
+        b.s.store
+            .mac_model_add(
+                &owner_ctx(),
+                &NewMacModel {
+                    engine: 1,
+                    name: "Embedding".into(),
+                    model: ModelAt::Folder(folder),
+                    helper: None,
+                    start: Tuning::default(),
+                    opens: Vec::new(),
+                },
+            )
+            .unwrap();
+    b.ask(json!({"mac_start":{"model":id}}));
+    common::open::until_it_answers("the model to start", || {
+        let state = &b.model(id)["state"];
+        assert!(state.get("failed").is_none(), "{state}");
+        state == "running" || state.get("running").is_some()
+    });
     let page =
         b.s.store
             .new_page(
@@ -1160,6 +1181,7 @@ fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
         state["progress"]["done"] == 1
     });
     let asked = b.played.asked();
+    assert_eq!(asked[0]["body"]["model"], name);
     assert_eq!(
         asked[0]["body"]["input"],
         json!(["task: search result | query: test"])
@@ -1178,4 +1200,72 @@ fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
     set("meaning", json!(false));
     assert_eq!(search("best")["hits"], json!([]));
     assert_eq!(b.played.asked().len(), asked.len() + 1);
+}
+
+#[test]
+fn finding_asks_only_the_chosen_engine_and_words_never_wait_for_it() {
+    let b = bench();
+    let id = b.add("local/embeddinggemma-2", 2);
+    let mut body = (0..40)
+        .map(|n| format!("## Box {n}\n\nPut the cover on.\n\n"))
+        .collect::<String>();
+    body.push_str(&format!(
+        "## Dense\n\n{}\n\n## Later\n\nStill readable.\n",
+        "unreadable".repeat(500)
+    ));
+    b.s.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Covers".into(),
+                text: body,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    b.played.set("timed", "");
+    for (key, value) in [
+        ("engine", json!(id)),
+        ("when", json!("manual")),
+        ("wait_ms", json!(5000)),
+        ("meaning", json!(true)),
+    ] {
+        b.s.asks(&json!({"set_pref":{"key":format!("finding.{key}"),"value":value}}))
+            .ok();
+    }
+    b.s.asks(&json!({"change_finding":"read_new"})).ok();
+    common::open::until_it_answers("a batch to begin", || {
+        let state = b.s.asks(&json!("finding")).ok();
+        assert!(state["trouble"].is_null(), "{}", state["trouble"]);
+        b.played.asked().len() >= 2
+    });
+    let search = |how: &str| {
+        b.s.window(&json!({"find":{"words":"lid","how":how,"limit":1,"expand":false}}))
+            .ok()
+    };
+    assert_eq!(search("words")["hits"], json!([]));
+    let began = Instant::now();
+    let found = search("best");
+    let elapsed = began.elapsed();
+    assert_eq!(found["hits"][0]["why"], "meaning", "{found}");
+    common::open::until_it_answers("the reader to finish", || {
+        let state = b.s.asks(&json!("finding")).ok();
+        assert!(state["trouble"].is_null(), "{state}");
+        state["progress"]["remaining"] == 0 && state["progress"]["failed"] == 1
+    });
+    let calls = b.played.asked();
+    let query = calls
+        .iter()
+        .position(|r| r["body"]["input"][0] == "task: search result | query: lid")
+        .unwrap();
+    let size = calls[query + 1]["body"]["input"].as_array().unwrap().len();
+    println!("Search during an 80 ms batch: {elapsed:?}. Next batch: {size} inputs.");
+    assert!(size <= 4);
+    let inputs = calls
+        .iter()
+        .flat_map(|call| call["body"]["input"].as_array().unwrap())
+        .map(|text| text.as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(inputs.iter().all(|text| text.len() <= 2000));
+    assert!(inputs.iter().any(|text| text.contains("Still readable.")));
 }

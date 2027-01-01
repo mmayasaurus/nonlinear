@@ -13,6 +13,13 @@ pub const WIDTH: usize = 768;
 pub struct Numbers(pub [i8; WIDTH]);
 
 impl Numbers {
+    // Real rows are normalized and always have a nonzero component.
+    pub const FAILED: Self = Self([0; WIDTH]);
+
+    pub fn failed(&self) -> bool {
+        self.0 == Self::FAILED.0
+    }
+
     /// Each piece gets one vote, even if its row happened to be longer.
     pub fn average(rows: &[Vec<f32>]) -> Option<Self> {
         let mut sum = [0.0; WIDTH];
@@ -73,19 +80,27 @@ pub struct Meaning {
 impl Meaning {
     pub(super) fn score(&self, passage: &super::index::Part) -> Option<f32> {
         let (print, numbers) = self.prepared.get(&passage.at)?;
-        (*print == passage.print).then(|| self.question.likeness(numbers))
+        (*print == passage.print && !numbers.failed()).then(|| self.question.likeness(numbers))
     }
 }
 
 impl Store {
     /// Take a snapshot, then release the reader before any model is asked.
     pub fn finding_work(&self, words: usize) -> Result<Vec<Work>, CoreError> {
+        self.finding_work_until(words, &self.stopping)
+    }
+
+    pub fn finding_work_until(
+        &self,
+        words: usize,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Work>, CoreError> {
         let owner = Ctx {
             actor: Actor::Owner,
             session: None,
             request_id: None,
         };
-        let mut texts = sources::sources(self, &owner, false)?;
+        let mut texts = sources::sources(self, &owner, false, stop)?;
         texts.sort_by_key(|source| std::cmp::Reverse(source.hit.at));
         // Alternate the most recently changed texts with pages read by
         // the most shifts. A page that belongs to both keeps its earlier turn.

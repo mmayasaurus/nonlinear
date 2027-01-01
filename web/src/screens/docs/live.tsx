@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Segments } from '../../parts/segments.tsx'
 import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -35,7 +35,7 @@ const HOME = 'home'
 const pageNumber = /^[1-9]\d{0,15}$/
 
 function usePage(page: number, needsAbout: boolean): OpenPage {
-  const [found] = useWords('found')
+  const [found, setFound] = useWords('found')
   const at = useMemo(() => readPlace(found), [found])
   const { answer, isGone, problem } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
@@ -52,7 +52,13 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   return {
     ...fields,
-    text: { ...fields.text, onGo: go.to, pageNames: names, issues: rows },
+    text: {
+      ...fields.text, onGo: go.to, pageNames: names, issues: rows,
+      onChange: (words) => {
+        if (found && words !== fields.text.value) setFound('')
+        fields.text.onChange(words)
+      },
+    },
     pageFiles: files,
     blocks,
     linked: all && ((name) => href(name, targets.get(name))),
@@ -129,6 +135,10 @@ export function ProjectPages({ project, newFromHome }: { project: number | null 
   const data = useWhichData()
   const { entry } = useAddress()
   const [chosen, select] = useWords('doc')
+  const [found, setFound] = useWords('found')
+  useEffect(() => {
+    if (found && readPlace(found)?.id !== Number(chosen)) setFound('')
+  }, [found, chosen, setFound])
   const [isAboutOpen, onAbout] = useState(false)
   const [isVersionsOpen, onVersions] = useState(false)
   const undoing = useUndoing()

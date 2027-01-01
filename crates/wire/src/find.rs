@@ -48,6 +48,10 @@ pub struct FindingProgress {
     // Unread passages, including those in documents other than pages.
     #[serde(default)]
     pub remaining: usize,
+    #[serde(default)]
+    pub failed: usize,
+    #[serde(default)]
+    pub reading: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -58,6 +62,8 @@ pub struct Finds {
     pub closest: Option<FindHit>,
     pub more_from: Vec<(String, u32)>,
     pub more: usize,
+    #[serde(default)]
+    pub total: usize,
     pub progress: Option<FindingProgress>,
 }
 
@@ -73,6 +79,8 @@ pub struct PageMap {
 pub struct MapLine {
     pub page: PageLine,
     pub begins: String,
+    #[serde(default)]
+    pub authors: Vec<String>,
     pub links: u32,
     pub depth: u32,
     pub more: u32,

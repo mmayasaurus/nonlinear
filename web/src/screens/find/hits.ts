@@ -87,7 +87,7 @@ export interface Found {
   answer?: Finds
 }
 
-/** So many are shown at most. A list of thousands is slow, and nobody reads it. */
+/** How many more results to ask for as the list scrolls. */
 export const MOST = 200
 
 /** What the page shows for the typed words. While the answer for them isn't there, what was
@@ -97,10 +97,10 @@ export function whatShows(found: Found, words: string) {
   const isNow = found.words.trim() === typed
   const fit = typed === '' ? [] : isNow ? found.hits : found.hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, typed))
   return {
-    hits: found.answer ? fit : fit.slice(0, MOST),
+    hits: fit,
     isSearching: typed !== '' && !isNow,
     isNothing: typed !== '' && isNow && fit.length === 0,
-    isMore: isNow && (found.more === true || (!found.answer && fit.length > MOST)),
+    isMore: isNow && found.more === true,
   }
 }
 

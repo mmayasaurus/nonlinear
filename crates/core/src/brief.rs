@@ -287,8 +287,7 @@ impl Store {
             let gap = self.limits().gap;
             let meaning =
                 meaning.and_then(|(title, answer)| (title == view.title).then_some(answer));
-            let parts =
-                brief_parts::parts(conn, ctx, self.now(), gap, (&issue, &view), part, meaning)?;
+            let parts = brief_parts::parts(conn, ctx, self, gap, (&issue, &view), part, meaning)?;
             let (text, held) = if let Some(name) = part {
                 let Some(one) = parts.iter().find(|part| part.name == name) else {
                     let names: Vec<&str> = parts.iter().map(|part| part.name).collect();

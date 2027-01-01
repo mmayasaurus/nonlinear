@@ -85,6 +85,15 @@ fn results(show: &Show, asked: &str, found: &Finds) -> String {
     if let Some(why) = &found.by_words_only {
         parts.push(format!("By words only. {why}"));
     }
+    if let Some(progress) = &found.progress
+        && progress.failed > 0
+    {
+        let passages = nonlinear_wire::counted(progress.failed, "passage");
+        let object = if progress.failed == 1 { "it" } else { "them" };
+        parts.push(format!(
+            "{passages} couldn’t be read by meaning. Words still find {object}."
+        ));
+    }
     let count = found.hits.len();
     if count == 0 {
         parts.push("Nothing fits. Try fewer or different words.".into());
@@ -92,6 +101,7 @@ fn results(show: &Show, asked: &str, found: &Finds) -> String {
             parts.push(format!("Closest by words\n{}", show.find_hit(closest)));
         }
     } else {
+        let count = found.total.max(count);
         let verb = if count == 1 { "fits" } else { "fit" };
         parts.push(format!("{count} {verb}.\n{}", quoted("Search for ", asked)));
         for (i, hit) in found.hits.iter().enumerate() {
@@ -114,6 +124,7 @@ pub(crate) fn as_json(document: &mut Value) {
         return;
     }
     let mut answer = document["ok"].take();
+    document["total"] = serde_json::json!(answer["total"]);
     let mut hits = answer["hits"].take();
     if let Some(hits) = hits.as_array_mut() {
         for found in hits {

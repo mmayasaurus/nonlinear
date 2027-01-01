@@ -102,7 +102,7 @@ fn briefs_give_linked_pages_first_and_keep_each_one_once() {
     let b = Bench::new();
     let reader = b.agent("agent-a", "other").ctx();
     let linked = page(&b, "Receipts", None, "Delivery", false);
-    page(&b, "Shipping", None, "# Dispatch\n\nDelivery", false);
+    let shipping = page(&b, "Shipping", None, "# Dispatch\n\nDelivery", false);
     page(&b, "Private", None, "Delivery", true);
     let mut issue = common::new_issue("Delivery");
     issue.description = "See [[Receipts]] and [[Private]].".into();
@@ -128,6 +128,34 @@ fn briefs_give_linked_pages_first_and_keep_each_one_once() {
     assert!(pages().contains("> Delivery") && !pages().contains("Shipping"));
     common::keep(&b, "finding.brief_count", json!(0)).unwrap();
     assert!(pages().contains("Shipping"));
+    b.agent("agent-b", "other");
+    // Both pages were last saved by the owner. The heading is the owner's too.
+    common::seed(
+        &b,
+        "seed",
+        &format!(
+            "UPDATE page_versions SET writers=CASE WHEN page_id={linked}
+        THEN json_array('crew:'||(SELECT id FROM crew WHERE name='agent-b'))
+        ELSE json_array('owner','crew:'||(SELECT id FROM crew WHERE name='agent-b')) END
+        WHERE page_id IN ({linked},{shipping})"
+        ),
+    );
+    let mark = nonlinear_wire::by_an_agent("agent-b");
+    let show = Show::new(Some("agent-a"));
+    let map = b.store.page_map(&reader, None, true).unwrap();
+    assert_eq!(show.page_map(&map).matches(&mark).count(), 2);
+    assert_eq!(pages().matches(&mark).count(), 2);
+    let hits = b
+        .store
+        .find(&reader, "Delivery", 0, nonlinear_wire::How::Words, false)
+        .unwrap();
+    assert_eq!(
+        hits.hits
+            .iter()
+            .filter(|hit| show.find_hit(hit).contains(&mark))
+            .count(),
+        2
+    );
     common::keep(&b, "finding.brief_pages", json!("linked")).unwrap();
     assert!(pages().contains("Receipts") && !pages().contains("Shipping"));
     common::keep(&b, "finding.brief_pages", json!("none")).unwrap();

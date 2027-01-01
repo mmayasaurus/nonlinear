@@ -40,6 +40,18 @@ impl Store {
         self.read(|conn| self.view_in(conn, id, None))
     }
 
+    /// Looking up words for a briefing does not show the issue to the reader.
+    pub fn issue_title(&self, id: &str) -> Result<String, CoreError> {
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?;
+            Ok(
+                conn.query_row("SELECT title FROM issues WHERE id=?1", [issue.id], |r| {
+                    r.get(0)
+                })?,
+            )
+        })
+    }
+
     /// The agent's view shows both the issue and every line of Done means.
     pub fn view_issue_for(&self, ctx: &Ctx, id: &str) -> Result<IssueView, CoreError> {
         self.read(|conn| self.view_in(conn, id, Some(ctx)))

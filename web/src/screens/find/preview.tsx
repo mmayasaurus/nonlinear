@@ -4,7 +4,8 @@ import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { dayInWords, When } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
-import { Found, pieces } from '../../parts/found.tsx'
+import { plain } from '../../parts/plain.ts'
+import { Found } from '../../parts/found.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -12,20 +13,23 @@ import type { FindHit } from '../../wire/FindHit.ts'
 import type { Finds } from '../../wire/Finds.ts'
 import { stateOf } from '../docs/words.ts'
 import { counted } from '../said/said.ts'
-import { kindOf, nameOf, reasons, titleOf, withPlace, type SearchHit } from './hits.ts'
+import { ShortList } from './short-list.tsx'
+import { progressOf, failures } from './progress.ts'
+import { aboutFile, kindOf, nameOf, reasons, titleOf, withPlace, type SearchHit } from './hits.ts'
 import { useLook } from './look.ts'
 import { passageOf } from './passage.ts'
 
 export function ByWords({ answer, settings }: { answer: Finds; settings: string | undefined }) {
   const progress = answer.progress
   const reading = progress !== null && progress.done < progress.total
-  if (!answer.by_words_only && !reading) return null
+  if (!answer.by_words_only && !progress?.remaining && !progress?.failed) return null
   return (
     <div className="search-by">
       <Icon name="away" color="mut" />
       <span role="status">
         {answer.by_words_only && <><strong>By words only.</strong> <Words>{answer.by_words_only}</Words> </>}
-        {reading && `${String(progress.done)} of ${counted(progress.total, 'page')} ${progress.total === 1 ? 'is' : 'are'} read.`}
+        {!!progress?.remaining && progressOf(progress)}
+        {!!progress?.failed && ` ${failures(progress.failed)}`}
       </span>
       {reading && (
         <ProgressBar className="going-bar" aria-label="Pages read" value={progress.done} maxValue={progress.total}>
@@ -66,11 +70,12 @@ export function Preview({ hit, match, project, words, today, onOpen }: {
   const same = source?.version === match.at.version
   const part = useMemo(() => source && same ? passageOf(source.text, match.at) : undefined, [source, same, match.at])
   const where = match.heading.at(-1)
-  const context = part?.text || (kind === 'issue' && hit.place !== 'done_means' ? issue?.answer?.description : undefined)
+  const context = part?.text || (kind === 'issue' && hit.place === 'description' ? issue?.answer?.description : undefined)
     || issue?.answer?.comments.find((one) => one.id === hit.comment)?.body
-  const text = context && context.length <= 3000 ? context : match.hit.snippet
+  const fileNameOnly = kind === 'file' && match.heading.length === 0
+  const text = fileNameOnly ? '' : kind === 'issue' && ['title', 'id'].includes(hit.place) ? '' : context && context.length <= 3000 ? context : hit.snippet
   const after = source && part ? source.text.slice(part.end, part.end + 500).trimStart().split(/\n\s*\n/)[0] : undefined
-  const who = authors.length ? authors : [by]
+  const who = authors.length || kind === 'page' ? authors : [by]
   const action = kind === 'comment' ? 'Open comment' : `Open ${name.toLowerCase()}`
   return (
     <section className="search-preview" aria-label="Preview">
@@ -91,6 +96,7 @@ export function Preview({ hit, match, project, words, today, onOpen }: {
         </div>
         {source && !same && <p role="status">This page has changed since the search.</p>}
         {where && kind !== 'file' && <h3><Words>{where}</Words></h3>}
+        {fileNameOnly && <p><Words>{aboutFile(hit)}</Words></p>}
         {text && (
           <blockquote className="search-quote">
             <strong>{reasons[match.why]}</strong>
@@ -102,7 +108,9 @@ export function Preview({ hit, match, project, words, today, onOpen }: {
         {issue?.answer && issue.answer.done_means.length > 0 && (
           <>
             <h3>Done means</h3>
-            {issue.answer.done_means.map((line) => <p key={line.id}><Words>{line.text}</Words></p>)}
+            <ShortList items={[...issue.answer.done_means].sort((a, b) => Number(a.met_at !== null) - Number(b.met_at !== null))}>
+              {(line) => <p key={line.id}><Words>{line.text}</Words></p>}
+            </ShortList>
           </>
         )}
       </div>
@@ -119,8 +127,9 @@ export function Closest({ match, words, today, onOpen }: {
 }) {
   const hit = withPlace(match)
   const name = titleOf(hit)
-  const seen = pieces(`${name} ${hit.snippet}`, words).filter((_, i) => i % 2 === 1)
-  const count = new Set(seen.map((word) => word.toLowerCase())).size
+  const tokens = (text: string) => new Set(plain(text).match(/[\p{L}\p{N}]+/gu))
+  const seen = tokens(`${name} ${hit.snippet}`)
+  const count = [...tokens(words)].filter((word) => seen.has(word)).length
   return (
     <div className="search-closest">
       <h3>Closest by words</h3>
@@ -128,7 +137,9 @@ export function Closest({ match, words, today, onOpen }: {
         <span className="search-words">
           <strong><Found words={words}>{name}</Found></strong>
           {hit.outside && <FromOutside />}
-          <span className="search-where">“<Found words={words}>{hit.snippet}</Found>”</span>
+          {hit.kind === 'file' && !match.heading.length
+            ? <span className="search-where"><Words>{aboutFile(hit)}</Words></span>
+            : hit.snippet && <span className="search-where">“<Found words={words}>{hit.snippet}</Found>”</span>}
           <span className="search-explains">
             {count > 0 && `Only ${counted(count, 'word')} matched`}
             <CheckedHere {...{ match, today }} />

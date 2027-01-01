@@ -222,6 +222,12 @@
 }
 
 @layer screens {
+  .search-nothing[data-guide] {
+    flex: 0 1 auto;
+    max-height: 42%;
+    padding: 12px 18px;
+  }
+
   .search-split {
     flex: 1;
     min-height: 0;
@@ -271,6 +277,8 @@
       overflow: auto;
       border-top: 1px solid var(--line);
       overflow-wrap: anywhere;
+
+      .finding-lines { max-height: 12vh; }
     }
     .search-hits {
       min-width: 0;

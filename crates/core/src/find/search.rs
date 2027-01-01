@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::index::{Column, Document, Index, surrounded};
+use super::index::{Column, Document, surrounded};
 
 use super::sources::{self, Source};
 use super::{Counted, Finding, Kind, Meaning, Passage, Ref, Size, Why, by_words, join, settings};
 use crate::search::{all_typed, any_of, cut, words};
-use crate::{CoreError, Ctx, Ms, Store, issues, sizes};
+use crate::{CoreError, Ctx, Store, issues, sizes};
 
 pub(super) fn cut_source(source: &Source, size: usize) -> Vec<Passage> {
     super::passages::including_names(
@@ -110,6 +110,7 @@ struct Match<'a> {
     source: &'a Source,
     at: Ref,
     headings: &'a [Arc<str>],
+    heading_offsets: &'a [usize],
     by_title: bool,
     repeats_name: bool,
     exact: Option<u8>,
@@ -163,12 +164,17 @@ impl Match<'_> {
     }
 }
 
+enum Reader<'a> {
+    Store(&'a Store),
+    Brief(&'a Connection),
+}
+
 fn ranked(
     texts: &[(Source, Arc<Document>)],
     q: &Question,
     prefs: &Finding,
     meaning: Option<&Meaning>,
-    store: Option<&Store>,
+    reader: Reader<'_>,
     limit: usize,
     expand: bool,
 ) -> Result<Finds, CoreError> {
@@ -225,6 +231,7 @@ fn ranked(
                         source,
                         at,
                         headings: &section.headings,
+                        heading_offsets: &section.heading_offsets,
                         by_title,
                         repeats_name: !first && by_title && !heading && !body,
                         exact,
@@ -262,7 +269,7 @@ fn ranked(
     {
         let m = &matches[&first.at];
         answer.closest = Some(m.show(q, Why::SomeWords)?);
-        shown.push(m.source);
+        shown.push(m);
     }
     let mut outside = BTreeMap::new();
     for found in joined {
@@ -283,45 +290,61 @@ fn ranked(
             answer.more += 1;
         } else {
             answer.hits.push(m.show(q, found.why)?);
-            shown.push(m.source);
+            shown.push(m);
         }
     }
     // The excerpts are already cut. Read their writers at one moment,
     // with one transaction even when there are hundreds of matches.
-    if let Some(store) = store
-        && !shown.is_empty()
-    {
-        store.read(|conn| {
+    if !shown.is_empty() {
+        let credit = |conn: &Connection| {
             let excerpts = answer.closest.iter_mut().chain(&mut answer.hits);
-            for (source, found) in shown.into_iter().zip(excerpts) {
-                sources::authors(conn, source, &mut found.hit, &q.typed)?;
+            for (m, found) in shown.into_iter().zip(excerpts) {
+                if matches!(reader, Reader::Brief(_)) && !prefs.brief_text {
+                    found.hit.snippet.clear();
+                }
+                sources::authors(conn, m.source, found, &q.typed, m.heading_offsets)?;
             }
             Ok(())
-        })?;
+        };
+        match reader {
+            Reader::Store(store) => store.read(credit)?,
+            Reader::Brief(conn) => credit(conn)?,
+        }
     }
     answer.more_from = outside
         .into_iter()
         .filter(|(_, n)| *n > prefs.outside)
         .map(|(by, n)| (by.clone(), (n - prefs.outside) as u32))
         .collect();
+    answer.total = answer.hits.len()
+        + answer.more
+        + answer
+            .more_from
+            .iter()
+            .map(|(_, n)| *n as usize)
+            .sum::<usize>();
     Ok(answer)
 }
 
 pub(crate) fn brief_pages(
     conn: &Connection,
     ctx: &Ctx,
-    now: Ms,
+    store: &Store,
     words: &str,
     meaning: Option<&Meaning>,
 ) -> Result<Vec<FindHit>, CoreError> {
     let prefs = settings(conn)?;
-    let pages = Index::default().read(|| sources::page_sources(conn, ctx, now), prefs.words)?;
+    let pages = store.word_index.read(
+        || sources::page_sources(conn, ctx, store.now()),
+        prefs.words,
+        false,
+    )?;
     Ok(ranked(
         &pages,
         &Question::new(words, None),
         &prefs,
         meaning,
-        None,
+        Reader::Brief(conn),
         0,
         false,
     )?
@@ -384,11 +407,15 @@ impl Store {
         if q.terms.is_empty() && id.is_none() {
             return Ok(Finds::default());
         }
-        let texts = self
-            .word_index
-            .read(|| sources::sources(self, ctx, private), prefs.words)?;
+        let texts = self.word_index.read(
+            || sources::sources(self, ctx, private, &self.stopping),
+            prefs.words,
+            private && ctx.actor == crate::Actor::Owner,
+        )?;
         let meaning = if how == How::Words {
             Err("You asked to search by words.")
+        } else if !prefs.meaning && self.finding_after_backup()? {
+            Err(super::AFTER_BACKUP)
         } else if !prefs.enabled || !prefs.meaning {
             Err("Search by meaning is off. Turn it on in Preferences, under Finding.")
         } else {
@@ -399,7 +426,7 @@ impl Store {
             &q,
             &prefs,
             meaning.ok(),
-            Some(self),
+            Reader::Store(self),
             limit.unwrap_or(prefs.agent_hits),
             expand,
         )?;

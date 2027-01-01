@@ -1,3 +1,4 @@
+import { shouldAsk } from './look.ts'
 import { expect, test } from 'vitest'
 import { aboutFile, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
@@ -58,11 +59,11 @@ test('while the answer for the typed words isn’t there, only what fits them st
   expect(whatShows(found, '  ')).toMatchObject({ hits: [], isSearching: false, isNothing: false })
 })
 
-test('at most 200 are shown, and it is said that there are more', () => {
+test('only the server knows whether another part follows the results already here', () => {
   const many = Array.from({ length: MOST + 50 }, (_, i) => hit('issue', `TST-${String(i)}`))
   const shown = whatShows({ words: 'marker', hits: many }, 'marker')
-  expect(shown.hits).toHaveLength(200)
-  expect(shown.isMore).toBe(true)
+  expect(shown.hits).toHaveLength(many.length)
+  expect(shown.isMore).toBe(false)
   expect(whatShows({ words: 'marker', hits: many.slice(0, 200) }, 'marker').isMore).toBe(false)
   // The server sent 200 and says that it has more.
   expect(whatShows({ words: 'marker', hits: many.slice(0, 200), more: true }, 'marker').isMore).toBe(true)
@@ -74,4 +75,17 @@ test('an issue shows who has it now, and everything else who wrote it', () => {
   expect(whoOf(hit('issue', 'TST-21', { by: 'owner', row }))).toBe('agent-b')
   expect(whoOf(hit('issue', 'TST-21', { by: 'owner' }))).toBeUndefined()
   expect(whoOf(hit('comment', 'TST-21', { by: 'owner', row }))).toBe('owner')
+})
+
+test('WhileReading asks once for a new report, even if each search sees another batch', () => {
+  const last = { current: undefined }
+  const ask = (remaining: number, before: number) => shouldAsk(last, remaining, null, {
+    hits: [], closest: null, by_words_only: null, total: 0, more: 0, more_from: [],
+    progress: { done: 0, remaining: before, total: 1, reading: true, failed: 0 },
+  })
+  expect(ask(768, 800)).toBe(true)
+  expect(ask(768, 736)).toBe(false)
+  expect(ask(704, 704)).toBe(false)
+  expect(ask(704, 672)).toBe(false)
+  expect(ask(640, 672)).toBe(true)
 })

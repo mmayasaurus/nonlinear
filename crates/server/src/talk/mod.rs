@@ -16,7 +16,7 @@ pub(crate) mod own;
 pub(crate) mod own_calls;
 pub(crate) mod reach;
 pub(crate) mod run;
-mod splash;
+pub(crate) mod splash;
 mod splash_options;
 mod splash_script;
 mod stand_in;

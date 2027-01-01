@@ -65,17 +65,21 @@ export function LiveSearch() {
       <Search
         onShowMore={() => { setShow({ words, limit: limit + MOST, expand }) }}
         onExpand={() => { setShow({ words, limit, expand: true }) }}
-        onGuide={guide?.open}
+        onGuide={guide?.open && ((id) => {
+          flush()
+          guide.open?.(id)
+        })}
+        pending={words !== '' && !said?.answer}
         projects={projects}
         settings={isBuilt('/preferences/:page?', 'finding') ? '/preferences/finding' : undefined}
         words={typed}
-        onWords={onType}
+        onWords={(now) => { setMarked(undefined); onType(now) }}
         found={found}
         problem={said?.problem}
         marked={marked}
         onMark={setMarked}
         choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
-        onChoice={setChoice}
+        onChoice={(now) => { setMarked(undefined); setChoice(now) }}
         crew={crew}
         onOpen={(hit) => {
           const address = leadsTo(hit, isBuilt)

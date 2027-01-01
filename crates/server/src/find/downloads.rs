@@ -2,21 +2,23 @@
 //! workspace text goes into a request. A partial file is never executable.
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use nonlinear_wire::{FindingFile, hex};
 use sha2::{Digest, Sha256};
-use tempfile::{NamedTempFile, TempDir};
+use tempfile::NamedTempFile;
 
 use crate::App;
 
 pub const MODEL: &str = "embeddinggemma-2-Q8_0.gguf";
 pub const ARCHIVE: &str = "llama-b13852-bin-macos-arm64.tar.gz";
 pub const WRONG: &str = "The search files don’t match the published copies. Check the files in the models folder and try again.";
-const DISK: &str = "The search files couldn’t be saved. Check the space on this Mac and try again.";
+pub const MISSING: &str = "The search files are missing. Get them again in Finding.";
+const DISK: &str =
+    "Nonlinear couldn’t save the search files. Check the models folder and try again.";
 const CONNECTION: &str = "The download stopped. Check your connection and try again.";
 const STOPPED: &str = "The download stopped. Choose Get it ready to try again.";
 
@@ -77,6 +79,13 @@ fn folder(app: &App, create: bool) -> Result<PathBuf, &'static str> {
         && e.kind() != std::io::ErrorKind::AlreadyExists
     {
         return Err(DISK);
+    }
+    if !create
+        && dir
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Err(MISSING);
     }
     if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         return Err(DISK);
@@ -181,20 +190,19 @@ pub fn get(app: &Weak<App>, stop: &AtomicBool) -> Result<(), &'static str> {
 
 /// Check fresh copies before each start. Nothing extracted by an earlier run,
 /// and no subsequent change to either download, can affect this run.
-pub fn verified(app: &App, stop: &AtomicBool) -> Result<TempDir, &'static str> {
+pub fn installed(app: &App) -> Result<PathBuf, &'static str> {
     if !supported(app) {
         return Err(WRONG);
     }
-    let dir = folder(app, false)?;
-    let here = tempfile::Builder::new()
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .map_err(|_| DISK)?;
+    folder(app, false)
+}
+
+pub fn verified(dir: &Path, here: &Path, stop: &AtomicBool) -> Result<(), &'static str> {
     for f in &FILES {
-        let to = File::create(here.path().join(f.file)).map_err(|_| DISK)?;
+        let to = File::create(here.join(f.file)).map_err(|_| DISK)?;
         checked_copy(f, open(&dir.join(f.file))?, to, stop)?;
     }
-    Ok(here)
+    Ok(())
 }
 
 pub fn remove(app: &App) -> Result<(), &'static str> {
