@@ -347,6 +347,19 @@ test('the_editing_bar_counts_from_the_start_and_stays_until_saved', async ({ non
   await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('My words. Again.')
   await expect.poll(async () => (await nonlinear.call(read(id))).text).toContain('Their words.')
   await expect(bar).toHaveCount(0)
+
+  // The plain field keeps the draft on screen while another writer changes the page.
+  await page.getByRole('button', { name: 'More about this page' }).click()
+  await page.getByRole('menuitem', { name: 'Show as text' }).click()
+  const plain = page.getByRole('textbox', { name: 'Notes, as text' })
+  refuse = true
+  const draft = 'A new line.\n' + await plain.inputValue()
+  await plain.fill(draft)
+  await write((text) => text.replace('Their words.', 'Another sentence.'))
+  await bar.getByRole('button', { name: 'agent-a edited “Later”' }).click()
+  await expect(plain).toHaveValue(draft)
+  await expect(plain).toBeFocused()
+  expect(await plain.evaluate((field: HTMLTextAreaElement) => field.selectionStart)).toBe(draft.indexOf('Second paragraph.'))
 })
 
 test('a rename opens from the time below the title and puts back only the name', async ({ nonlinear, openWindow }) => {
@@ -364,7 +377,7 @@ test('a rename opens from the time below the title and puts back only the name',
 })
 
 test('the last line stays above the editing bar at phone width', async ({ nonlinear, openWindow }) => {
-  const id = await make(nonlinear, 'A paragraph.\n\n'.repeat(45) + 'Last line.\n')
+  const id = await make(nonlinear, '## **Earlier section**\n\nOld **text**.\n\n' + 'A paragraph.\n\n'.repeat(43) + 'Last line.\n')
   const page = await openWindow({ path: `/docs?doc=${String(id)}` })
   await page.setViewportSize({ width: 375, height: 612 })
   await field(page).getByText('Last line.').click()
@@ -377,9 +390,19 @@ test('the last line stays above the editing bar at phone width', async ({ nonlin
     const caret = window.getSelection()?.getRangeAt(0).getBoundingClientRect()
     return !!caret && caret.height > 0 && caret.top >= 0 && caret.bottom <= foot.getBoundingClientRect().top
   })).toBe(true)
+  await expect.poll(() => bar.evaluate((foot) => {
+    const offset = getComputedStyle(document.documentElement).getPropertyValue('--toasts-above')
+    return window.innerHeight - 20 - Number.parseFloat(offset) <= foot.getBoundingClientRect().top + 1
+  })).toBe(true)
+  await bar.getByRole('button', { name: /Compare changes/ }).click()
+  const comparison = page.getByRole('dialog', { name: 'Changes since you started editing' })
+  await expect(comparison.locator('[data-changed]')).toHaveCount(2)
+  await expect(comparison.locator('[data-changed]').last()).toContainText('Here.')
+  await page.keyboard.press('Escape')
   await bar.getByRole('button', { name: '93 words' }).click()
   await expect(page.getByRole('dialog', { name: 'Word count' })).toContainText('tokens')
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await bar.click({ button: 'right' })
   const setting = 'Word count while editing'
   await page.getByText(setting, { exact: true }).click()
@@ -389,4 +412,10 @@ test('the last line stays above the editing bar at phone width', async ({ nonlin
   await expect(count).not.toBeChecked()
   await count.press('Space')
   await expect(bar.getByRole('button', { name: '93 words' })).toBeVisible()
+  const write = await agentIn(nonlinear, id)
+  await write((text) => text.replace('Old **text**.', 'Updated **text**.'))
+  const changed = field(page).locator('p').filter({ hasText: 'Updated text.' })
+  await expect(changed).not.toBeInViewport()
+  await bar.getByRole('button', { name: 'agent-a edited “Earlier section”' }).click()
+  await expect(changed).toBeInViewport()
 })

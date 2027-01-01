@@ -15,7 +15,8 @@ function selection(here: HTMLElement | null) {
 }
 
 /** No parsing on the input path. Send the latest text at most ten times a
-    second, with at most one count in flight. Only a comparison needs a copy back. */
+    second, with at most one count in flight. Keep the last acknowledged edit
+    until the next count succeeds. */
 export function useCount(session: Editing, root: RefObject<HTMLElement | null>, shown: string, on: boolean) {
   const [numbers, setNumbers] = useState<Numbers>()
   const [compare, setCompare] = useState<string>()
@@ -25,38 +26,67 @@ export function useCount(session: Editing, root: RefObject<HTMLElement | null>, 
   useEffect(() => {
     let worker: Worker | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
-    let busy = false
+    let busy: Asked | undefined
+    let mine: string | null = session.start
+    let retry: Asked['updates'] = []
     let waiting = false
     let comparing = false
+    const discard = () => {
+      if (!worker) return
+      worker.onmessage = worker.onerror = worker.onmessageerror = null
+      worker.terminate()
+      worker = undefined
+    }
+    const broken = () => {
+      discard()
+      if (busy) retry = busy.updates
+      busy = undefined
+      setNumbers(undefined)
+      setCompare(undefined)
+      fail(true)
+      if (waiting) schedule()
+    }
     const send = () => {
       timer = undefined
       const { shown: text, on: active } = latest()
       if (!active) return
+      waiting = false
       const selected = selection(root.current)
       const first = !worker
       if (!worker) {
         try {
           worker = new Worker(new URL('./count.worker.ts', import.meta.url), { type: 'module' })
         } catch {
-          fail(true)
+          broken()
           return
         }
         worker.onmessage = ({ data }: MessageEvent<Numbers>) => {
-          busy = false
-          setNumbers(data)
-          if (data.mine !== undefined) setCompare(data.mine)
+          if (!busy) return
+          const sent = busy
+          busy = undefined
+          if (sent.updates.length) mine = data.lost ? null : data.mine ?? sent.text
+          if (sent.text === latest().shown) {
+            fail(false)
+            setNumbers(data)
+            if (sent.compare) setCompare(data.mine)
+          } else if (sent.compare) comparing = true
           if (waiting) schedule()
         }
-        worker.onerror = () => { fail(true) }
+        worker.onerror = worker.onmessageerror = broken
       }
-      busy = true
-      waiting = false
-      worker.postMessage({
+      busy = {
         ...(first && { start: session.start }),
-        updates: session.take(), text, compare: comparing,
+        ...(first && mine !== session.start && { resume: mine }),
+        updates: retry.concat(session.take()), text, compare: comparing,
         ...(selected !== undefined && { selection: selected }),
-      } satisfies Asked)
+      }
+      retry = []
       comparing = false
+      try {
+        worker.postMessage(busy)
+      } catch {
+        broken()
+      }
     }
     const schedule = () => {
       waiting = true
@@ -71,7 +101,7 @@ export function useCount(session: Editing, root: RefObject<HTMLElement | null>, 
       document.removeEventListener('selectionchange', schedule, true)
       ask.current = null
       clearTimeout(timer)
-      worker?.terminate()
+      discard()
     }
   }, [root, session])
   useEffect(() => {

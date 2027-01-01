@@ -1,9 +1,9 @@
-import type { Change } from 'diff'
+import type { ChangeObject } from 'diff'
 
 /** `was` from..to stands where `is` from..to does. */
 export interface Hunk { a0: number; a1: number; b0: number; b1: number }
 
-export function hunksOf(changes: readonly Change[], a = 0, b = 0): Hunk[] {
+export function hunksOf(changes: readonly ChangeObject<string | string[]>[], a = 0, b = 0): Hunk[] {
   const out: Hunk[] = []
   let open: Hunk | undefined
   for (const { value, added, removed } of changes) {

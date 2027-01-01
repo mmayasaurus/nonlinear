@@ -248,6 +248,18 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
             by,
         ));
     }
+    if let Some(change) = view
+        .changes
+        .iter()
+        .rev()
+        .find(|c| c.by == "owner" && c.say.starts_with("Changed by hand on #"))
+    {
+        text.push_str(&format!(
+            "\nOwner’s edits in change {}:\n{}",
+            change.n,
+            quoted_by(&change.say, view.canvas.outside, None)
+        ));
+    }
     let shapes = view.things.iter().map(|thing| {
         let b = &thing.body;
         let size = |key: &str| {
@@ -573,6 +585,14 @@ impl Ready {
                     if !parts.is_empty() {
                         words.push(format!("Named parts: {}", parts.join(", ")));
                     }
+                    for part in &view.parts {
+                        if let (Some(name), Some(fields)) = (&part.name, &part.hand) {
+                            words.push(format!(
+                                "The owner edited these properties of {name} directly: {}. Keep their values.",
+                                fields.join(", ")
+                            ));
+                        }
+                    }
                     if to.is_none() {
                         words.push(view.html);
                     }
@@ -825,13 +845,13 @@ impl Ready {
             .into_iter()
             .find(|note| note.id == id)
             .ok_or_else(|| Failed::new("This note isn't available. Check the list of notes."))?;
-        // Without a drawing over it there is only one.
-        let picture = if plain {
-            note.plain.or(note.picture)
-        } else {
-            note.picture
-        };
+        let picture = if plain { note.plain } else { note.picture };
         let sha = picture.ok_or_else(|| {
+            if plain {
+                return Failed::new(
+                    "No unmarked picture is available. Omit --plain to request the marked picture.",
+                );
+            }
             Failed::new(format!(
                 "This note has no picture. Read its text with {} notes.",
                 self.show.non

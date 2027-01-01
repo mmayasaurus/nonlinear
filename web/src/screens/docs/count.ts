@@ -7,7 +7,7 @@ export const wordCount = (text: string) => words(text).length
 const characters = (text: string) => text.length - (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0)
 
 /** Skip unchanged ends in chunks. A key near the end of a book shouldn't tokenize the book. */
-function edges(a: string, b: string, toWords = true) {
+function edges(a: string, b: string) {
   const n = Math.min(a.length, b.length)
   let start = 0
   let end = 0
@@ -16,8 +16,8 @@ function edges(a: string, b: string, toWords = true) {
     while (end + size <= n - start && a.slice(a.length - end - size, a.length - end) === b.slice(b.length - end - size, b.length - end)) end += size
   }
   // An insertion can join two words, or divide one in two.
-  while (toWords && start && !/\s/.test(a.charAt(start - 1))) start--
-  while (toWords && end && !/\s/.test(a.charAt(a.length - end))) end--
+  while (start && !/\s/.test(a.charAt(start - 1))) start--
+  while (end && !/\s/.test(a.charAt(a.length - end))) end--
   return { start, end, was: a.slice(start, a.length - end), now: b.slice(start, b.length - end) }
 }
 
@@ -39,8 +39,9 @@ function delta(was: string, now: string) {
     changes. Locate this edit in our copy by walking the matching text on both sides. */
 function ours(mine: string, shown: string, typed: string) {
   if (mine === shown) return typed
-  const edit = edges(shown, typed, false)
-  const other = edges(shown, mine, false)
+  // Compare whole words on both sides, even when the replacements share letters.
+  const edit = edges(shown, typed)
+  const other = edges(shown, mine)
   if (edit.start + edit.was.length <= other.start) return mine.slice(0, edit.start) + edit.now + mine.slice(edit.start + edit.was.length)
   if (edit.start >= shown.length - other.end) return mine.slice(0, mine.length - edit.end - edit.was.length) + edit.now + mine.slice(mine.length - edit.end)
   // A batch can contain two changes with a passage from another writer
@@ -53,7 +54,8 @@ function ours(mine: string, shown: string, typed: string) {
     let shift = 0
     for (const { a0, a1, b0, b1 } of offsets) {
       if (a0 > at || (a0 === at && end)) break
-      if (a1 > at) return b0
+      // Inside another writer's replacement there is no matching boundary in ours.
+      if (a1 > at) return at === a0 ? b0 : undefined
       shift = b1 - a1
     }
     return at + shift
@@ -61,6 +63,7 @@ function ours(mine: string, shown: string, typed: string) {
   for (const { a0, a1, b0, b1 } of hunksOf(local, edit.start, edit.start).reverse()) {
     const at = position(a0, false)
     const end = a0 === a1 ? at : position(a1, true)
+    if (at === undefined || end === undefined) return undefined
     mine = mine.slice(0, at) + typed.slice(b0, b1) + mine.slice(end)
   }
   return mine
@@ -73,6 +76,7 @@ export interface Update {
 
 export interface Asked {
   start?: string
+  resume?: string | null
   updates: Update[]
   text: string
   selection?: string
@@ -85,12 +89,13 @@ export class Counter {
   private counted?: { text: string; total: number; chars: number }
   private changes: ReturnType<typeof delta> = { added: 0, removed: 0 }
 
-  constructor(start: string) {
-    this.start = this.mine = start
+  constructor(start: string, resume: string | null = start) {
+    this.start = start
+    this.mine = resume ?? undefined
   }
 
   count(text: string, updates: Update[] = []) {
-    if (updates.length) {
+    if (updates.length || (!this.counted && this.mine !== this.start)) {
       for (const { shown, typed } of updates) {
         if (this.mine === undefined) break
         this.mine = ours(this.mine, shown, typed)

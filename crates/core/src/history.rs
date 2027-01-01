@@ -993,7 +993,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "vote.told" | "code.heard" | "crew.key" => crew()?,
+        | "vote.told" | "canvas.heard" | "code.heard" | "crew.key" => crew()?,
         // Who was asked and who has voted, never what anybody said.
         "vote.ask" => people(conn, &side["asked"])?,
         "vote.say" => side["again"].as_bool().map(|again| {
@@ -1142,9 +1142,8 @@ fn words(
         "canvas.new" | "canvas.change" | "canvas.issue" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
-        "note.add" | "note.answer" | "note.issue" | "note.place" | "note.settle" | "note.seen" => {
-            number("note").map(|id| format!("Note {id}"))
-        }
+        "note.add" | "note.answer" | "note.issue" | "note.pin" | "note.place" | "note.settle"
+        | "note.seen" => number("note").map(|id| format!("Note {id}")),
         "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
         | "chat.offer_choice" | "chat.took_offer" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {

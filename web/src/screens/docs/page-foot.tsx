@@ -1,10 +1,13 @@
 import { use, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { plainWords } from '../../parts/changed.ts'
+import { useBelowToasts } from '../../parts/toast.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { StillWrites } from '../../parts/off.tsx'
 import { Popup, useHeld } from '../../parts/popup.tsx'
+import { draftOffset } from '../folders/written-lines.ts'
 import { About } from '../said/about.tsx'
 import { counted } from '../said/said.ts'
 import { useCount } from './use-count.ts'
@@ -28,7 +31,7 @@ function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'>
   const count = (selected === undefined ? '' : `${number(selected)} of `) + counted(total, 'word')
   return (
     <>
-      <span className="foot-wide">
+      <span className="foot-compare">
         {numbers.lost ? <span>Can’t tell which changes are yours.</span> : (
           <Button look="quiet" onPress={open}>
             {added === undefined || removed === undefined ? 'Compare changes' : (
@@ -67,9 +70,9 @@ function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'>
 
 /** A reader may just be reading. Only point to a change that arrived
     while the page was open, and only while its writer is still here. */
-function OtherWriter({ page, root }: { page: PageView; root: Edit['root'] }) {
+function OtherWriter({ page, root, blockAt }: { page: PageView } & Pick<Edit, 'root' | 'blockAt'>) {
   const [before, remember] = useState(page.text)
-  const [last, changed] = useState<{ writer: string; heading: string; at: number }>()
+  const [last, changed] = useState<{ writer: string; heading: string; at: number; source: string }>()
   if (before !== page.text) {
     remember(page.text)
     if (page.writer !== 'owner' && page.here.some(({ name }) => name === page.writer)) {
@@ -78,35 +81,38 @@ function OtherWriter({ page, root }: { page: PageView; root: Edit['root'] }) {
       let at = 0
       for (const [line, text] of page.text.split('\n').entries()) {
         const title = /^ {0,3}#{1,6}\s+(.+)/.exec(text)?.[1]
-        if (title) heading = title.trim()
+        if (title) heading = title
         if (lines[line] !== text) break
         at += text.length + 1
       }
-      changed({ writer: page.writer, heading, at })
+      changed({ writer: page.writer, heading: plainWords(heading), at, source: page.text })
     }
   }
   if (!last || !page.here.some(({ name }) => name === last.writer)) return null
   const go = () => {
-    const box = root.current
-    const field = box?.querySelector('textarea')
-    if (field) {
-      const at = last.heading ? field.value.indexOf(last.heading) : -1
+    const field = root.current?.querySelector('.page-plain textarea')
+    if (field instanceof HTMLTextAreaElement) {
+      const at = draftOffset(last.source, last.at, field.value)
       field.focus()
-      field.setSelectionRange(at < 0 ? last.at : at, at < 0 ? last.at : at)
+      field.setSelectionRange(at, at)
       return
     }
-    const title = box && [...box.querySelectorAll('h1,h2,h3,h4,h5,h6')].find((one) => one.textContent === last.heading)
-    const line = page.text.slice(last.at).split('\n', 1)[0]
-    const paragraph = box && [...box.querySelectorAll('p,li')].find((one) => one.textContent === line)
-    const destination = title ?? paragraph ?? box
-    destination?.scrollIntoView({ block: 'center' })
+    blockAt.current?.(last.at)?.scrollIntoView({ block: 'center' })
   }
-  return <span className="foot-wide foot-other">
+  return <span className="foot-other">
     <Button look="quiet" onPress={go}><Words>{`${last.writer} edited ${last.heading ? `“${last.heading}”` : 'this page'}`}</Words></Button>
   </span>
 }
 
-export function PageFoot({ edit: { session, root, shown, foot }, children, page }: { edit: Edit; children: ReactNode; page?: PageView | undefined }) {
+interface BarProps { edit: Edit; children: ReactNode; page?: PageView | undefined }
+
+export function PageFoot(props: BarProps) {
+  useBelowToasts(props.edit.foot)
+  return <EditingBar {...props} />
+}
+
+/** An issue uses the same controls inline, above its own bottom bar. */
+export function EditingBar({ edit: { session, root, shown, foot, blockAt }, children, page }: BarProps) {
   const local = useState(true)
   const [on, set] = use(WordCountChoice) ?? local
   const [menu, open] = useState(false)
@@ -133,6 +139,8 @@ export function PageFoot({ edit: { session, root, shown, foot }, children, page 
   }, [foot, root])
   return (
     <section aria-label="Editing" className="page-foot" ref={foot} style={{ height }} onPointerDownCapture={hold}
+      // Or the browser gives the focus to the page around it, and that ends the editing.
+      onMouseDown={(event) => { event.preventDefault() }}
       onContextMenu={(event) => { event.preventDefault(); open(true) }}
       onKeyDown={(event) => {
         if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
@@ -143,13 +151,14 @@ export function PageFoot({ edit: { session, root, shown, foot }, children, page 
       <div className="page-foot-line" ref={around}>
         <StillWrites>
           {session && <Counts session={session} page={!!page && !page.private} root={root} shown={shown} on={on} />}
-          {page && <OtherWriter page={page} root={root} />}
+          {page && <OtherWriter page={page} root={root} blockAt={blockAt} />}
         </StillWrites>
         <div className="foot-saved">{children}</div>
       </div>
       {menu && (
-        <Menu label="Editing" anchor={around} side="top start" isOpen onOpenChange={open}>
-          <MenuSection several label="Editing" value={on ? ['words'] : []} onChange={(keys: string[]) => { set(keys.includes('words')) }}>
+        <Menu label="Editing" anchor={around} side="top start" isOpen onOpenChange={open}
+          returnTo={() => root.current?.querySelector<HTMLElement>('[contenteditable=true], textarea')}>
+          <MenuSection several label="Editing" value={on ? ['words'] : []} onChange={(keys: string[]) => { set(keys.includes('words')); open(false) }}>
             <MenuItem id="words">{WORD_COUNT}</MenuItem>
           </MenuSection>
         </Menu>

@@ -10,7 +10,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use nonlinear_core::{
     Ctx, ask_disk,
     code::{Fenced, holds_passwords},
-    docs_folders::{DocsFolder, TEXT, inside},
+    docs_folders::{DocsFolder, NoteEdit, TEXT, inside},
     linked_names, new_key,
 };
 use nonlinear_wire::{
@@ -332,8 +332,12 @@ fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, R
     let here = folder.clone();
     let window = look.window;
     let path = look.path.clone();
-    let mut answer =
-        ask_disk(Path::new(&folder.path), move || look.at(&here)).unwrap_or(Ok(DocsRead::Away))?;
+    let (mut answer, identity) = ask_disk(Path::new(&folder.path), move || {
+        let mut identity = None;
+        look.at(&here, &mut identity)
+            .map(|answer| (answer, identity))
+    })
+    .unwrap_or(Ok((DocsRead::Away, None)))?;
     // Permission may have been withdrawn while the disk was answering.
     if !places(app, ctx)?.contains(&folder)
         || (!window
@@ -373,9 +377,13 @@ fn read(app: &App, ctx: &Ctx, folder: DocsFolder, look: Look) -> Result<Value, R
             text: Some(text),
             ..
         } = &mut answer
-        && let Some((at, writer, change)) = app.store.note_edit(ctx, &folder, &path, text)?
+        && let Some(identity) = identity
     {
-        *edit = (at, writer, Some(change));
+        match app.store.note_edit(ctx, &folder, &path, text, identity)? {
+            NoteEdit::Outside => {}
+            NoteEdit::Unknown => edit.1 = None,
+            NoteEdit::Written { at, writer, change } => *edit = (at, Some(writer), Some(change)),
+        }
     }
     Ok(json!(answer))
 }
@@ -510,7 +518,11 @@ fn can_read(root: &Fenced, path: &str) -> bool {
 }
 
 impl Look {
-    fn at(&self, folder: &DocsFolder) -> Result<DocsRead, Refusal> {
+    fn at(
+        &self,
+        folder: &DocsFolder,
+        identity: &mut Option<(u64, u64)>,
+    ) -> Result<DocsRead, Refusal> {
         let path = self.path.as_str();
         if !path.is_empty()
             && (!inside(path) || (!folder.hidden && path.split('/').any(|p| p.starts_with('.'))))
@@ -649,9 +661,10 @@ impl Look {
             }
             (text, None)
         };
+        *identity = Some((i128::from(meta.st_dev) as u64, meta.st_ino));
         Ok(DocsRead::File {
             edited: (self.window && kind == DocsKind::Note)
-                .then(|| (changed_at(&meta), "outside".into(), None)),
+                .then(|| (changed_at(&meta), Some("outside".into()), None)),
             kind,
             size,
             text,

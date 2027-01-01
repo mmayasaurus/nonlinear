@@ -11,19 +11,19 @@ function editedAt(at: number, now: number) {
   return calendarDate(at, now)
 }
 
-export function Edited({ at, writer, onVersions, folder = false }: { at: number; writer: string; onVersions: () => void; folder?: boolean }) {
+export function Edited({ at, writer, onVersions, folder = false }: { at: number; writer: string | null; onVersions: () => void; folder?: boolean }) {
   const date = useClock((now) => editedAt(at, now))
   const exact = useClock(() => exactTime(at))
   const links = useLinks()
   const owner = writer === 'owner'
-  const href = owner ? addressOf('/preferences/:page?', { page: 'general' }) : links?.agent?.(writer)
-  const who = <Words>{owner ? 'you' : writer}</Words>
+  const href = owner ? addressOf('/preferences/:page?', { page: 'general' }) : writer === null ? undefined : links?.agent?.(writer)
+  const who = writer !== null && <Words>{owner ? 'you' : writer}</Words>
   return (
     <span className="docs-edited">
       Edited <Button size="small" look="quiet" label={`${date}, ${exact}. ${folder ? 'Show Changes by Nonlinear' : 'Show versions'}`} onPress={onVersions}>
         <time dateTime={new Date(at).toISOString()} title={exact}>{date}</time>
       </Button>
-      {writer === 'outside' ? ' outside Nonlinear' : <> by {href ? <TextLink href={href}>{who}</TextLink> : who}</>}
+      {writer === null ? null : writer === 'outside' ? ' outside Nonlinear' : <> by {href ? <TextLink href={href}>{who}</TextLink> : who}</>}
     </span>
   )
 }

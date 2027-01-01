@@ -87,6 +87,18 @@ pub(crate) fn check(
                 CoreError::Invalid(format!("#{} isn’t a screen with parts.", item.n))
             })?;
             let mut part = screens::meant(&parts, said)?.clone();
+            if on.html.is_some_and(|saved| html != saved)
+                || said
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| part.name.as_ref() != Some(name))
+                || match &part.name {
+                    Some(name) => !screens::unique(conn, html, &parts, name)?,
+                    None => false,
+                }
+            {
+                return Err(CoreError::Invalid("This screen changed or the part’s name isn’t unique. Check where the note belongs and try again.".into()));
+            }
             part.at = said.at.clone();
             (on.part, on.html) = (Some(part), Some(html));
         }
@@ -116,7 +128,21 @@ pub(crate) fn locate(conn: &Connection, id: i64, spot: &mut Spot) -> Result<Foun
             match screens::parts_now(conn, &item)? {
                 Some((html, _)) if on.html == Some(html) => (),
                 Some((html, parts)) => {
-                    let (place, sure) = super::find_again(part, &parts);
+                    // A renamed or duplicated button must never inherit a note by position.
+                    let (place, sure) = if let Some(name) = &part.name {
+                        let mut matches = parts
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, p)| p.name.as_ref() == Some(name));
+                        match (matches.next(), matches.next()) {
+                            (Some((i, _)), None) if screens::unique(conn, html, &parts, name)? => {
+                                (Some(i), Found::Sure)
+                            }
+                            _ => (None, Found::Lost),
+                        }
+                    } else {
+                        super::find_again(part, &parts)
+                    };
                     found = worse(found, sure);
                     // One that is lost keeps its words, so that everybody still knows what was meant.
                     if let Some(now) = place.and_then(|place| parts.get(place)) {

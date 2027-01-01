@@ -470,6 +470,64 @@ impl Store {
         })
     }
 
+    /// Only the anchor changes. Pictures, replies and the words stay on this thread.
+    pub fn pin_note(
+        &self,
+        ctx: &Ctx,
+        note: i64,
+        id: i64,
+        from: &nonlinear_wire::Spot,
+        to: &nonlinear_wire::Spot,
+    ) -> Result<(), CoreError> {
+        self.write(ctx, "place_note", &(note, id, from, to), |tx| {
+            if ctx.actor != Actor::Owner {
+                return Err(CoreError::Forbidden(
+                    "Only the owner can move a note.".into(),
+                ));
+            }
+            let place = place_of(tx.conn, ctx.actor, note)?;
+            let Place::Canvas(canvas) = &place else {
+                return Err(missing());
+            };
+            if canvas.row.id != id {
+                return Err(missing());
+            }
+            let was: String =
+                tx.conn
+                    .query_row("SELECT pin FROM notes WHERE id=?1", [note], |r| r.get(0))?;
+            let PinnedTo::Canvas { mut spot, .. } = serde_json::from_str(&was)? else {
+                return Err(missing());
+            };
+            let original = spot.clone();
+            canvas::spots::locate(tx.conn, id, &mut spot)?;
+            if spot != *from {
+                return Err(CoreError::Invalid(
+                    "This note moved. Check its new position and try again.".into(),
+                ));
+            }
+            let mut spot = to.clone();
+            canvas::spots::check(tx.conn, canvas, &mut spot)?;
+            if !original.on.is_empty()
+                && !spot.on.is_empty()
+                && matches!(original.mark, nonlinear_wire::CanvasMark::Strokes(_))
+            {
+                spot.mark = original.mark.clone();
+            }
+            let now = place.event(json!({"note":note, "spot":spot}));
+            let pin = PinnedTo::Canvas { canvas: id, spot };
+            tx.conn.execute(
+                "UPDATE notes SET pin=?1 WHERE id=?2",
+                params![serde_json::to_string(&pin)?, note],
+            )?;
+            tx.event(
+                "note.pin",
+                place.issue(),
+                place.event(json!({"note":note, "spot":original})),
+                now,
+            )
+        })
+    }
+
     pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError> {
         let hashes: Vec<_> = [&new.picture, &new.plain]
             .into_iter()
