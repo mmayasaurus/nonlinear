@@ -94,7 +94,7 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
             ));
         }
         body.push_str(&format!(
-            "\n\nThe owner chose to go ahead without completing the review of {commit}."
+            "\n\nThe owner skipped the remaining reviews for commit {commit}."
         ));
     }
     let uncommitted = git.uncommitted()?;
@@ -117,7 +117,7 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         || (allowed.is_some() && (git.branch()? != branch || git.commit()? != commit))
     {
         return Err(Failed::new(
-            "The branch was pushed, then the review or commit changed. Check the issue before opening the pull request.",
+            "The branch was pushed. The review, branch or commit changed. Check the issue before opening or updating the pull request.",
         ));
     }
     let published = match old {
@@ -195,6 +195,6 @@ fn permission(
         )?;
     }
     Err(Failed::new(format!(
-        "This commit still needs review. Read the next step with non review {id}. Only the owner can go ahead without it."
+        "This commit still needs review. Read the next step with non review {id}. Only the owner can skip the remaining reviews."
     )))
 }

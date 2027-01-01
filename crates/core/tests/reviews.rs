@@ -568,7 +568,7 @@ fn one_without_allowance_is_skipped_and_named() {
     let waiting = b.store.reviews(&a.ctx(), &id).unwrap();
     assert_eq!(waiting.state, nonlinear_wire::ReviewState::Waiting);
     assert!(
-        waiting.skipped[0].contains("no allowance"),
+        waiting.skipped[0].contains("reached the plan limit"),
         "{:?}",
         waiting.skipped
     );

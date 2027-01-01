@@ -21,7 +21,7 @@ type Projects = readonly Pick<ProjectView, 'id' | 'name' | 'color'>[]
 
 export interface ProofProps extends Pick<FromStore, 'edit'> {
   team: TeamView
-  reviewers?: ReactNode
+  reviewers?: (pulls: ReactNode) => ReactNode
   triage?: ReactNode
   /** A project can still have a line after an import took this team off it. */
   projects?: Projects
@@ -153,6 +153,21 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
     if (place.project === null) return typeName(place.type ?? OTHERS)
     return place.type === null ? project : `${typeName(place.type)} in ${project}`
   }
+  const pulls = (
+    <>
+      <div className="who-checks-pulls">
+        <strong>Pull requests</strong>
+        <Segments<WhoChecks | 'same'>
+          label="Who checks pull requests"
+          choices={pullChoices}
+          value={own.pulls ?? 'same'}
+          off={off}
+          onChange={(to) => { set(own, own.issues, to === 'same' ? null : to) }}
+        />
+      </div>
+      <p className="who-checks-note">Nonlinear saves this choice. It doesn’t start a review.</p>
+    </>
+  )
   return (
     <section className="who-checks" aria-labelledby={head}>
       <div className="who-checks-head">
@@ -165,18 +180,7 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
           ? '“Done” then only means that an agent said so.'
           : 'By default, an agent using a different kind of model reviews the work. If none is on shift, any other agent can review it. With “No review”, “Done” means only that an agent marked the work complete.'}
       </p>
-      {reviewers}
-      <div className="who-checks-pulls">
-        <strong>Pull requests</strong>
-        <Segments<WhoChecks | 'same'>
-          label="Who checks pull requests"
-          choices={pullChoices}
-          value={own.pulls ?? 'same'}
-          off={off}
-          onChange={(to) => { set(own, own.issues, to === 'same' ? null : to) }}
-        />
-      </div>
-      <p className="who-checks-note">Nonlinear saves this choice. It doesn’t start a review.</p>
+      {reviewers ? reviewers(pulls) : pulls}
       <div className="who-checks-head who-checks-else">
         <div>
           <h2 id={more}>{ELSE}</h2>

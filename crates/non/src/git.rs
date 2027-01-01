@@ -103,7 +103,7 @@ impl Git {
         }
         String::from_utf8(diff.stdout).map_err(|_| {
             Failed::new(
-                "Git found text outside UTF-8. Check the changed files before asking for a review.",
+                "Git found text that isn’t valid UTF-8. Check the changed files before requesting a review.",
             )
         })
     }

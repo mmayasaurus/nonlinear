@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { restKeys, useSentIt } from '../../parts/hanging.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { Button } from '../../parts/button.tsx'
+import { copyText } from '../../parts/copy-button.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Ask } from '../../parts/popup.tsx'
@@ -18,26 +19,33 @@ const status = {
   mending: 'Waiting for the writer’s answers',
   checking: 'Checking the writer’s answers',
   open: 'Findings still open',
-  passed: 'All reviews are in',
-  bypassed: 'You chose to go ahead without finishing the review',
+  passed: 'Review passed',
+  bypassed: 'You skipped the remaining reviews',
 }
 
 const weight = { must: 'Must fix', should: 'Should fix', think: 'For consideration' }
 
-function result(verdict: ReviewVerdict | undefined) {
-  if (!verdict) return 'Awaiting a decision'
+function Commit({ hash }: { hash: string }) {
+  return <Button look="text" label={`Copy commit ${hash}`} onPress={() => { copyText(hash) }}><code title={hash}>{hash.slice(0, 10)}</code></Button>
+}
+
+function Target({ target }: { target: ReviewRound['target'] }) {
+  return <p><Words>{target.repo}</Words> · <Words>{target.branch}</Words> · <Commit hash={target.commit} /></p>
+}
+
+function result(verdict: ReviewVerdict) {
   if (verdict === 'mended') return 'Fixed'
   if (verdict === 'still_there') return 'Still open'
   return <>Doesn’t apply · <Words>{verdict.doesnt_apply}</Words></>
 }
 
-function Round({ round }: { round: ReviewRound }) {
+function Round({ round, current }: { round: ReviewRound; current: string | undefined }) {
   const rows = round.findings.map((finding, id) => ({ id, finding, answer: round.answers[id], verdict: round.verdicts[id] }))
   const open = rows.filter(({ verdict }) => verdict === 'still_there').length
   return (
     <div className="commit-round">
       <strong>Review {round.number} · <Words>{round.by}</Words></strong>{open > 0 && <> · {open} still open</>}
-      <p><Words>{round.target.repo}</Words> · <Words>{round.target.branch}</Words> · <code>{round.target.commit}</code></p>
+      {round.target.commit !== current && <Target target={round.target} />}
       {rows.length ? <LongList label="Findings" rows={rows} active={(row) => !row.verdict || row.verdict === 'still_there'}>
         {(shown) => shown.map(({ id, finding, answer, verdict }) => (
           <div className="commit-finding" key={id} data-key={id}>
@@ -46,11 +54,11 @@ function Round({ round }: { round: ReviewRound }) {
             <p><Words>{finding.why}</Words></p>
             {finding.example && <p>Example · <Words>{finding.example}</Words></p>}
             {answer && <p>Writer’s answer · <Words>{answer}</Words></p>}
-            <p><strong>{result(verdict)}</strong></p>
+            {verdict ? <p><strong>{result(verdict)}</strong></p> : <p className="review-unanswered">Not answered yet</p>}
           </div>
         ))}
       </LongList> : <p>No findings</p>}
-      {round.checked && <p>{round.verdicts.length ? 'Checked' : 'Sent back'} at <code>{round.checked.commit}</code></p>}
+      {round.checked && <p>{round.verdicts.length ? 'Checked' : 'Sent back'} at <Commit hash={round.checked.commit} /></p>}
     </div>
   )
 }
@@ -82,14 +90,14 @@ export function CommitReviews({ id }: { id: string }) {
         <h3 tabIndex={-1}>Review before pull requests</h3>
         {target && <>
           <header><strong>{status[state]}</strong> {required > 0 && <span>Review {number} of {required}</span>} {by && (state === 'reading' || state === 'checking') && <Words>{by}</Words>}</header>
-          <p><Words>{target.repo}</Words> · <Words>{target.branch}</Words> · <code>{target.commit}</code></p>
-          {waiting && <p>The pull request is waiting for review.</p>}
+          <Target target={target} />
+          {waiting && <p>The writer can’t open or update the pull request until the review passes or you skip it.</p>}
         </>}
         {!!skipped.length && <LongList label="Unavailable reviewers" rows={skipped.map((line, id) => ({ line, id }))}>
           {(shown) => shown.map((row) => <p key={row.id} data-key={row.id}><Words>{row.line}</Words></p>)}
         </LongList>}
         {!!history.length && <LongList label="Review history" rows={history}>
-          {(shown) => shown.map((row) => <div key={row.id} data-key={row.id}><Round round={row.round} /></div>)}
+          {(shown) => shown.map((row) => <div key={row.id} data-key={row.id}><Round round={row.round} current={target?.commit} /></div>)}
         </LongList>}
         {retry && <WhileHere isOwn={sent.isOwn} returnTo={(area) => area.querySelector('h3')}>
           <Button size="small" off={off} onPress={() => {
@@ -98,17 +106,17 @@ export function CommitReviews({ id }: { id: string }) {
           }}>Ask again</Button>
         </WhileHere>}
         {waiting && <WhileHere className="pull-reason" isOwn={sent.isOwn} returnTo={(area) => area.querySelector('h3')}>
-          <span ref={anchor}><Button size="small" off={off} onPress={ask}>Go ahead without</Button></span>
-          <Ask title="Go ahead without finishing the review?" about={id} anchor={anchor} width={420} isOpen={open} onClose={close}
+          <span ref={anchor}><Button size="small" off={off} onPress={ask}>Skip remaining reviews…</Button></span>
+          <Ask title="Skip the remaining reviews for this commit?" about={id} anchor={anchor} width={420} isOpen={open} onClose={close}
             answers={<>
               <Button onPress={close}>Cancel</Button>
               <Button look="primary" off={off} onPress={() => {
                 close()
                 sent.sent()
                 change({ review: { id, change: { bypass: { target, revision } } } }, sent.taken)
-              }}>Go ahead without</Button>
+              }}>Skip remaining reviews</Button>
             </>}>
-            <p>This applies only to <code><Words>{target.commit}</Words></code>. The pull request will say you skipped the review. Nothing is sent to GitHub now.</p>
+            <p>This applies only to commit <Commit hash={target.commit} />. The pull request will say you skipped the remaining reviews. Nothing will be sent to GitHub now.</p>
           </Ask>
         </WhileHere>}
         <Problem>{refused}</Problem>

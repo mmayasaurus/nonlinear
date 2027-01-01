@@ -308,7 +308,7 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects, c
       const where = project === null ? 'Whole team' : projects.find(({ id }) => id === project)?.name ?? `Project ${String(project)}`
       const names = order.map((who) => 'agent' in who ? [...crew, ...retired].find(({ id }) => id === who.agent)?.name ?? 'Removed agent'
         : 'model' in who ? who.model.name : who.account.id === null ? 'Usual account' : `Account ${String(who.account.id)}`)
-      return on ? [where, count === 1 ? '1 review' : `${String(count)} reviews`, ...names, take_next ? 'Take the next' : 'Wait'].join(' · ') : `${where} · off`
+      return on ? [where, count === 1 ? '1 review' : `${String(count)} reviews`, ...names, take_next ? 'Ask the next reviewer' : 'Wait for the selected reviewer'].join(' · ') : `${where} · off`
     }).join(' / ')
   }
   if (field === 'who_checks') {

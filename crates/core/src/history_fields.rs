@@ -122,7 +122,7 @@ pub(crate) fn field_words(
                             .map_or_else(|| "Team".to_string(), |id| format!("Project {id}"));
                         if rule.on {
                             format!(
-                                "{scope} · {} to do, {} on the list",
+                                "{scope} · Reviews required: {} · Reviewers listed: {}",
                                 rule.count,
                                 rule.order.len()
                             )

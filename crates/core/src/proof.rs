@@ -820,7 +820,7 @@ pub(crate) fn may_review(conn: &Connection, issue: &Found, crew: i64) -> Result<
         || same_place(conn, issue.id, checker)?.0.is_some()
     {
         return Err(own_work(format!(
-            "You worked on {}, so somebody else has to review it.",
+            "You worked on {}, so another reviewer must check it.",
             issue.name
         )));
     }

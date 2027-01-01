@@ -246,9 +246,9 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
-    /// Read or answer a review before a pull request
+    /// Request, read or answer a review before a pull request
     #[command(
-        after_help = "Use --request in the issue’s worktree. Read the review to see the form of the answer.\n\nExample:\n  non review ABC-12 --file answer.json"
+        after_help = "Run --request in the issue’s worktree. Read the review to see the expected JSON format.\n\nExample:\n  non review ABC-12 --file answer.json"
     )]
     Review {
         /// Issue ID
@@ -262,7 +262,7 @@ pub(crate) enum Command {
         /// JSON in the form shown in the review
         #[arg(long, conflicts_with = "stop")]
         answer: Option<String>,
-        /// Give this review back to the writer
+        /// Stop reviewing this change
         #[arg(long)]
         stop: bool,
     },

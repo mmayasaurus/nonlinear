@@ -56,8 +56,8 @@ pub(crate) fn status(page: ReviewPage) -> String {
         ReviewState::Mending => "The writer is answering findings.",
         ReviewState::Checking => "The reviewer is checking the answers.",
         ReviewState::Open => "Findings are still open. Ask the owner to look at the issue.",
-        ReviewState::Passed => "The reviews are in.",
-        ReviewState::Bypassed => "The owner chose to go ahead without review.",
+        ReviewState::Passed => "The review passed.",
+        ReviewState::Bypassed => "The owner skipped the remaining reviews.",
     };
     let mut lines = vec![state.to_owned()];
     if let Some(target) = page.target {
@@ -80,7 +80,7 @@ pub(crate) fn status(page: ReviewPage) -> String {
                 Some(ReviewVerdict::Mended) => "Fixed".into(),
                 Some(ReviewVerdict::StillThere) => "Still open".into(),
                 Some(ReviewVerdict::DoesntApply(why)) => format!("Doesn’t apply · {why}"),
-                None => "Awaiting a decision".into(),
+                None => "Not answered yet".into(),
             };
             let weight = match one.weight {
                 ReviewWeight::Must => "Must fix",
@@ -196,7 +196,7 @@ pub(crate) fn run(ready: &mut Ready, command: &Command) -> Result<Done, Failed> 
     } else if let Some(words) = answer {
         let bad = || {
             Failed::new(
-                "Check the JSON against the form shown by non review for this issue. Your answer wasn’t saved.",
+                "Your answer wasn’t saved. Check that the JSON matches the format shown by non review for this issue.",
             )
         };
         if let Ok(explanation) = serde_json::from_str::<Explanation>(words) {
@@ -216,7 +216,7 @@ pub(crate) fn run(ready: &mut Ready, command: &Command) -> Result<Done, Failed> 
                 let how = if page.task.is_none() {
                     String::new()
                 } else if tool {
-                    "\nUse the review tool with answer set to the JSON text.".into()
+                    "\nFor review findings or verdicts, set answer to the JSON text in the review tool. Send the writer’s answers from the worktree with non review.".into()
                 } else {
                     format!("\nSend the JSON with non review {id} --file answer.json")
                 };

@@ -561,7 +561,7 @@ fn the_pull_request_waits_for_the_last_review() {
     let words = reply.to_string();
     assert!(
         here.fails(2, &["review", "TST-1", "--answer", &words])
-            .contains("somebody else")
+            .contains("another reviewer must check it")
     );
     fs::write(other.folder.join("answer.json"), &words).unwrap();
     for _ in 0..2 {
@@ -612,7 +612,7 @@ fn the_pull_request_waits_for_the_last_review() {
     here.does(&["pr", "--title", "Work"]);
     let body = fs::read_to_string(tools.join("body")).unwrap();
     assert!(
-        body.contains("go ahead without")
+        body.contains("skipped the remaining reviews")
             && body.contains(git(&tree, &["rev-parse", "HEAD"]).trim())
     );
     let newer = git(&tree, &["rev-parse", "HEAD^"]);
