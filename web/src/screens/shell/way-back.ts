@@ -69,6 +69,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   trash: 'goes back',
   put_back: 'goes back',
   call_owner: 'goes back',
+  follow: 'goes back',
+  view_bell: 'goes back',
   save_view: 'goes back',
   set_favorites: 'goes back',
   snooze: 'goes back',

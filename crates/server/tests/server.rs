@@ -617,6 +617,11 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::AddCrew(crew),
         OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::Follow {
+            what: nonlinear_wire::BellTarget::Project(1),
+            level: nonlinear_wire::Bell::Everything,
+        },
+        OwnerOp::ViewBell { view: 1, begins: true, finished: false },
         OwnerOp::SaveView(nonlinear_wire::SavedView {
             id: 0,
             revision: 0,
@@ -3957,6 +3962,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Numbers
         | WindowOp::MacNotices
         | WindowOp::Basics
+        | WindowOp::Bell(_)
         | WindowOp::SavedViews
         | WindowOp::Favorites
         | WindowOp::AutomationRuns { .. }

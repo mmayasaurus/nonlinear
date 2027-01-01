@@ -963,11 +963,7 @@ fn insert_issue(
     // there is no issue, and its number is the next one's.
     if waiting.is_some() {
         // Urgent findings have their own line. The daily count names no issue.
-        let about = if priority == 1 {
-            crate::inbox::About::issue(issue.id)
-        } else {
-            crate::inbox::About::default()
-        };
+        let about = crate::inbox::About::issue(issue.id).daily(priority != 1);
         crate::inbox::tell(tx, crate::InboxKind::Triage, about)?;
     }
     from_the_start(tx, &issue, new, status, waiting.is_some())?;

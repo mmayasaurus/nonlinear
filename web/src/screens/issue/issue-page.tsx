@@ -150,6 +150,7 @@ function OneIssue(props: IssuePageProps) {
                 {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
                 <AllOff value={undefined}>{props.ask}</AllOff>
                 {use(Around)?.favorite}
+                {props.bell}
                 <span ref={more} className="issue-head-menu">
                   <IssueMenu
                     id={issue.id}

@@ -989,6 +989,8 @@ fn empty(
 /// The row stays, with its number, who made it and when. A test goes through every column of
 /// the database that has text in it, so nobody can add one and forget it here.
 const BLANK: &[(TrashKind, &str)] = &[
+    (TrashKind::View, "DELETE FROM inbox WHERE bell_view IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Project, "DELETE FROM inbox WHERE bell_project IN (SELECT value FROM json_each(:these))"),
     (TrashKind::OwnField, "UPDATE issue_fields SET value=NULL WHERE field_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Issue, "UPDATE issue_fields SET value=NULL WHERE issue_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Comment, "UPDATE reactions SET emoji='',taken_back_at=:now WHERE comment_id IN (SELECT value FROM json_each(:these))"),
@@ -1001,7 +1003,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::View,
-        "UPDATE saved_views SET name='', icon='', view='{}', columns='{}', emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
+        "UPDATE saved_views SET name='', icon='', view='{}', columns='{}', bell=NULL,
+             bell_matches=NULL, bell_day=NULL, bell_due=NULL, emptied_at=:now, trashed_at=coalesce(trashed_at,:now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -1036,7 +1039,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
-        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL,
+        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL, bell = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
              starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
@@ -1151,7 +1154,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Project,
-        "UPDATE projects SET name = '', goal = '', color = NULL, starts_on = NULL, due_on = NULL,
+        "UPDATE projects SET name = '', goal = '', bell = NULL, color = NULL, starts_on = NULL, due_on = NULL,
              health = NULL, agreement = '', look = NULL, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",

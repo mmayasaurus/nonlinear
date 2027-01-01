@@ -84,6 +84,7 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0028_updates.sql")),
     TableFile::new(include_str!("migrations/0029_cycles.sql")),
     TableFile::new(include_str!("migrations/0030_orchestrator.sql")),
+    TableFile::new(include_str!("migrations/0040_bells.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -1170,6 +1171,7 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
         crate::cycles::advance(tx, None)?;
     }
     crate::snooze::wake_due(tx)?;
+    crate::bells::clock(tx)?;
     claims::catch_up(tx)?;
     match pending {
         Some(None) => Ok(()),
@@ -1226,7 +1228,7 @@ pub(crate) fn follow(tx: &Tx, history: i64) -> Result<(), CoreError> {
             "Automations couldn’t run. Your change was saved. Check your team’s automations.",
         )?;
     }
-    Ok(())
+    crate::bells::after_change(tx, history)
 }
 
 /// Runs the change, checks it left history, and remembers the reply.

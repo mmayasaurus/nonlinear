@@ -2383,3 +2383,176 @@ fn an_issue_with_two_waits_stands_there_once_whatever_is_taken_back_first() {
         assert_eq!((open(), notices()), (first, 1), "{rule_first}");
     }
 }
+
+#[test]
+fn one_event_tells_once_whatever_has_a_bell() {
+    use nonlinear_wire::{Bell, BellTarget};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let mut new = new_issue("In the project");
+    new.project = Some(project);
+    let id = create(&b, new);
+    let here = BellTarget::Issue(id.clone());
+    let all = BellTarget::Project(project);
+    assert!(b.store.set_bell(&a.ctx(), &all, Bell::Everything).is_err());
+    b.store
+        .set_bell(&owner_ctx(), &all, Bell::Everything)
+        .unwrap();
+    b.store.comment(&a.ctx(), &id, "One").unwrap();
+    assert_eq!(lines(&b, HAPPENED)[0].reason.as_deref(), Some("In P"));
+    let quiet = b
+        .store
+        .set_bell(&owner_ctx(), &here, Bell::Nothing)
+        .unwrap();
+    b.store.comment(&a.ctx(), &id, "Two").unwrap();
+    assert_eq!(numbers(&b), (0, 1));
+    b.store.undo(&owner_ctx(), quiet[0], None).unwrap();
+    assert_eq!(b.store.bell(&here).unwrap(), Bell::Default);
+    b.store
+        .set_bell(&owner_ctx(), &here, Bell::Everything)
+        .unwrap();
+    let view = watch(&b);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    assert_eq!(numbers(&b), (0, 2));
+    assert_eq!(
+        lines(&b, HAPPENED)[1].reason.as_deref(),
+        Some(&*format!("On {id}"))
+    );
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 2);
+    trash(&b, TrashKind::View, view);
+    assert_eq!(numbers(&b), (0, 2));
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let ids = [id];
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    let to = &moved.issues[0].to;
+    assert_eq!(
+        b.store.bell(&BellTarget::Issue(to.clone())).unwrap(),
+        Bell::Everything
+    );
+    b.store.comment(&a.ctx(), to, "After the move").unwrap();
+    assert_eq!(
+        lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
+        Some(&*format!("On {to}"))
+    );
+}
+
+#[test]
+fn a_question_arrives_from_a_quiet_project() {
+    use nonlinear_wire::{Bell, BellTarget};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let mut new = new_issue("In the project");
+    new.project = Some(project);
+    let id = create(&b, new);
+    b.store
+        .set_bell(&owner_ctx(), &BellTarget::Project(project), Bell::Nothing)
+        .unwrap();
+    seed(
+        &b,
+        "seed",
+        "UPDATE statuses SET hidden=0 WHERE kind='triage'",
+    );
+    let mut finding = new_issue("Another finding");
+    finding.project = Some(project);
+    b.store.create_issue(&a.ctx(), finding, true).unwrap();
+    stuck(&b, &a, &id, "Why.");
+    let ask = asks(&b, &a, &id, "Which one?");
+    assert_eq!(numbers(&b), (1, 0));
+    assert_eq!(lines(&b, EVERYTHING)[0].ask, Some(ask));
+    assert_eq!(
+        b.store.worth_a_notice(0, 10).unwrap()[0].kind,
+        InboxKind::Asked
+    );
+}
+
+fn watch(b: &Bench) -> i64 {
+    use nonlinear_wire::{Bell, BellTarget, SavedView};
+    let (view, _) = b.store.save_view(&owner_ctx(), SavedView {
+        id: 0, revision: 0, team: None, project: None, name: "Claimed".into(), icon: "list".into(),
+        view: json!({"v":2,"layout":"list","filter":[{"by":"who","is":false,"any":[null]}]}),
+        table: json!({}),
+    }).unwrap();
+    b.store
+        .set_bell(
+            &owner_ctx(),
+            &BellTarget::View(view),
+            Bell::View {
+                begins: true,
+                finished: true,
+            },
+        )
+        .unwrap();
+    view
+}
+
+#[test]
+fn a_view_tells_only_what_begins_to_fit() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let old = b.issue("Already there");
+    b.store.claim(&a.ctx(), &old, false, &[]).unwrap();
+    let view = watch(&b);
+    let id = b.issue("New here");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.clock.advance(MINUTE - 1);
+    b.store.tick().unwrap();
+    assert!(lines(&b, HAPPENED).is_empty());
+    b.clock.advance(1);
+    b.store.tick().unwrap();
+    let news = lines(&b, HAPPENED);
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0].issue.as_ref(), Some(&id));
+    assert_eq!(news[0].reason.as_deref(), Some("New in Claimed"));
+    trash(&b, TrashKind::View, view);
+    assert_eq!(numbers(&b), (0, 0));
+    put_back(&b, TrashKind::View, view);
+    assert_eq!(numbers(&b), (0, 1));
+
+    let brief = b.issue("Briefly in the view");
+    b.store.claim(&a.ctx(), &brief, false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &brief, None).unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    let matches = || {
+        lines(&b, HAPPENED)
+            .into_iter()
+            .filter(|line| line.kind == InboxKind::InView)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(matches().len(), 1);
+    let mut saved = b.store.saved_views().unwrap().remove(0);
+    saved.view["filter"] = json!([]);
+    b.store.save_view(&owner_ctx(), saved).unwrap();
+    b.issue("Mine");
+    b.store
+        .create_many(
+            &a.ctx(),
+            vec![new_issue("First"), new_issue("Second")],
+            vec![None, None],
+            true,
+        )
+        .unwrap();
+    b.clock.advance(MINUTE);
+    b.store.tick().unwrap();
+    let news = matches();
+    assert_eq!(news.len(), 2);
+    assert_eq!(news[1].count, 2);
+    assert_eq!(news[1].reason.as_deref(), Some("New in Claimed"));
+
+    let z = b.agent("agent-b", "one");
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Checked.").unwrap();
+    assert_eq!(
+        lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
+        Some("Finished in Claimed")
+    );
+}

@@ -187,7 +187,9 @@ impl Told {
             }
             // Whoever wants to hear of another kind from now on means what comes, and not all
             // that is there already.
-            let is_new_kind = |kinds: &BTreeSet<InboxKind>| !kinds.contains(&one.kind);
+            let is_new_kind = |kinds: &BTreeSet<InboxKind>| {
+                now.kinds.contains(&one.kind) && !kinds.contains(&one.kind)
+            };
             // While the owner is setting Nonlinear up, all that can come is about Nonlinear itself,
             // such as that there is no second backup folder yet. The next question there asks for
             // one, and it waits under "Waiting on you" in any case.

@@ -848,6 +848,21 @@ fn words(
         "owner.favorites" => side
             .as_array()
             .map(|items| nonlinear_wire::counted(items.len(), "favorite")),
+        "bell.set" => match side["bell"].as_str() {
+            Some("default") => Some("Use the default".into()),
+            Some("everything") => Some("Everything".into()),
+            Some("needs_me") => Some("When it needs me".into()),
+            Some("nothing") => Some("Nothing".into()),
+            _ => match &side["bell"]["view"] {
+                view if view["begins"] == true && view["finished"] == true => {
+                    Some("New matches and completed issues".into())
+                }
+                view if view["begins"] == true => Some("New matches".into()),
+                view if view["finished"] == true => Some("Completed issues".into()),
+                _ => None,
+            },
+        },
+        "bell.arrived" => number("count").map(|count| format!("{count} new in a saved view")),
         "view.save" => side["saved"]["name"].as_str().map(str::to_owned),
         "label.create" => text("name").map(|name| in_group(text("group").as_deref(), &name)),
         "team.add" => text("name").zip(text("prefix")).map(|(name, prefix)| {

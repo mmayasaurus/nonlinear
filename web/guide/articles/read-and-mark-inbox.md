@@ -1,10 +1,10 @@
 ---
 title: Read what happened and mark it as read
 chapter: Working with agents
-words: [inbox, unread, mark read, catch up, updates]
-files: [web/src/screens/inbox/live.tsx, web/src/screens/inbox/inbox.tsx, web/src/screens/inbox/lines.ts]
+words: [inbox, unread, mark read, catch up, updates, bell, notifications]
+files: [web/src/screens/inbox/live.tsx, web/src/screens/inbox/inbox.tsx, web/src/screens/inbox/lines.ts, web/src/screens/yours/bell.tsx, crates/core/src/bells.rs]
 gallery: [Inbox, InboxEmpty]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-31 c7b4928d4d
 tried: not yet
 ---
 Your `screen:/inbox` keeps a running list of finished work, stuck issues, merged `word:pull request|pull requests`, and hand-backs, with a dot marking each unread line. You can read them one by one or clear the whole list at once.
@@ -19,6 +19,8 @@ Your `screen:/inbox` keeps a running list of finished work, stuck issues, merged
 
 ## Good to know
 
+- Open an issue or project and click the bell at the top. Choose **Everything**, **When it needs me**, or **Nothing**. Press `key:bell` to follow everything or go back to the default. An issue’s setting comes first, then its project’s, then **Notices** in Preferences. Questions and anything in **Waiting on you** always come through.
+- On a saved view, click the bell to hear about new matches, finished issues, or both. A new match has to stay in the view for a minute. Issues already there and changes you make yourself don’t count. Several issues that arrive together share one line.
 - The first line opens automatically when you visit `screen:/inbox`, so it stays marked **New** until you press it, move to another line, or press `button:Mark all as read`.
 - Anything that arrives while you press `button:Mark all as read` stays unread so you do not miss it.
 - Marking lines as read cannot be undone, because every item stays in `screen:/inbox` under **Before that**.

@@ -44,11 +44,29 @@ const START: usize = 2000;
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct About {
     issue: Option<i64>,
+    daily: bool,
+    project: Option<i64>,
+    view: Option<i64>,
     ask: Option<i64>,
     comment: Option<i64>,
 }
 
 impl About {
+    pub(crate) fn daily(mut self, daily: bool) -> Self {
+        self.daily = daily;
+        self
+    }
+
+    pub(crate) fn project(mut self, id: i64) -> Self {
+        self.project = Some(id);
+        self
+    }
+
+    pub(crate) fn view(mut self, id: i64) -> Self {
+        self.view = Some(id);
+        self
+    }
+
     pub(crate) fn issue(issue: i64) -> About {
         About {
             issue: Some(issue),
@@ -108,9 +126,24 @@ pub(crate) fn tell_about(
 fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), CoreError> {
     let About {
         issue,
+        project,
+        view,
         ask,
         comment,
+        daily,
     } = about;
+    let Some(reason) = crate::bells::delivery(tx.conn, kind, issue, project, view)? else {
+        return Ok(());
+    };
+    // Check the issue's bell before grouping ordinary findings for the day.
+    let issue = issue.filter(|_| !daily || reason.issue.is_some() || reason.project.is_some());
+    if tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM inbox WHERE whose='owner' AND event_id=?1 AND issue_id IS ?2)",
+        params![event, issue],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
     // It happened again, and the line that says so is still young. One that the owner has
     // read, or whose wait is over, takes nothing new in: what happens after that is
     // something new, with a line and a notice of its own. Neither does one that begins
@@ -127,11 +160,12 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','activity','in_view') AND comment_id IS ?6
+               AND bell_issue IS ?7 AND bell_project IS ?8 AND bell_view IS ?9
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
-            params![issue, ask, kind.name(), after, tx.now, comment],
+            params![issue, ask, kind.name(), after, tx.now, comment, reason.issue, reason.project, reason.view],
             |r| r.get(0),
         )
         .optional()?;
@@ -146,9 +180,19 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     }
     tx.conn.execute(
         "INSERT INTO inbox(whose, at, first_at, kind, issue_id, ask_id, comment_id, event_id,
-             events)
-         VALUES('owner', ?1, ?1, ?2, ?3, ?4, ?5, ?6, json_array(?6))",
-        params![tx.now, kind.name(), issue, ask, comment, event],
+             events, bell_issue, bell_project, bell_view)
+         VALUES('owner', ?1, ?1, ?2, ?3, ?4, ?5, ?6, json_array(?6), ?7, ?8, ?9)",
+        params![
+            tx.now,
+            kind.name(),
+            issue,
+            ask,
+            comment,
+            event,
+            reason.issue,
+            reason.project,
+            reason.view
+        ],
     )?;
     Ok(())
 }
@@ -304,7 +348,8 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
     }
     let mut statement = tx.conn.prepare(
         // Undo leaves a stopped automation off. Its alert still matters.
-        "SELECT id, events, kind='automation' FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))
+        "SELECT id, events, kind='automation' FROM inbox
+         WHERE (issue_id IN (SELECT value FROM json_each(?1)) OR (kind='in_view' AND issue_id IS NULL))
          AND NOT (kind='automation' AND (SELECT kind FROM events WHERE id=event_id)='automation.stop')",
     )?;
     let lines: Vec<(i64, String, bool)> = statement
@@ -332,8 +377,8 @@ pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<()
         let count = i64::try_from(holds.len()).unwrap_or(i64::MAX);
         match holds.last() {
             Some(newest) => tx.conn.execute(
-                "UPDATE inbox SET count = ?1, event_id = ?2,
-                     at = (SELECT at FROM events WHERE id = ?2)
+                "UPDATE inbox SET count = ?1, event_id = iif(kind='in_view',event_id,?2),
+                     at = iif(kind='in_view',at,(SELECT at FROM events WHERE id = ?2))
                  WHERE id = ?3",
                 params![count, newest, line],
             )?,
@@ -476,7 +521,12 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         WHERE e.kind='cycle.end' AND t.trashed_at IS NOT NULL
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN projects p ON p.id=e.after ->> 'project' JOIN teams t ON t.id=p.team_id
-        WHERE l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
+        WHERE l.kind='update_drafted' AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN saved_views v ON v.id=l.bell_view
+        LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
+        WHERE l.bell_view IS NOT NULL AND (v.trashed_at IS NOT NULL OR p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN projects p ON p.id=l.bell_project
+        WHERE p.trashed_at IS NOT NULL";
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
@@ -495,7 +545,12 @@ const LINES: &str = "
         l.kind = 'finished' AND e.op IS 'check',
         room.id, room.project_id, room.crew_a, room.crew_b,
         iif(l.kind = 'update_drafted' AND json_valid(e.after), e.after ->> 'project', NULL),
-        iif(l.kind = 'update_drafted' AND json_valid(e.after), substr(e.after ->> 'text', 1, ?1), NULL)
+        iif(l.kind = 'update_drafted' AND json_valid(e.after), substr(e.after ->> 'text', 1, ?1), NULL),
+        CASE WHEN l.bell_issue IS NOT NULL THEN 'On ' || t.prefix || '-' || i.number
+             WHEN l.bell_project IS NOT NULL THEN 'In ' || (SELECT name FROM projects WHERE id=l.bell_project)
+             WHEN l.bell_view IS NOT NULL THEN
+                 iif(l.kind='finished','Finished in ','New in ') || (SELECT name FROM saved_views WHERE id=l.bell_view)
+        END, e.kind
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -539,6 +594,14 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
         InboxKind::UpdateDrafted => (r.get(25)?, false),
+        InboxKind::InView => (None, false),
+        InboxKind::Activity => match r.get::<_, String>(27)?.as_str() {
+            "comment.add" => (r.get(12)?, r.get(13)?),
+            "handoff.add" => (Some("Added a handoff.".into()), false),
+            "issue.create" => (Some("Created an issue.".into()), false),
+            "claim.start" => (Some("Claimed the issue.".into()), false),
+            _ => (None, false),
+        },
         InboxKind::Reaction => (r.get(10)?, false),
         InboxKind::Woke => (r.get(10)?, false),
         InboxKind::NamedYou
@@ -558,6 +621,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         None
     };
     let line = InboxLine {
+        reason: r.get(26)?,
         room,
         project: r.get(24)?,
         id: r.get(0)?,
@@ -769,6 +833,8 @@ impl Store {
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
                    AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_NOTICES})
+                   AND NOT EXISTS(SELECT 1 FROM events WHERE id>?2 AND kind='view.put_back'
+                       AND after ->> 'view'=inbox.bell_view)
                    AND event_id NOT IN (
                        SELECT n.event_id FROM room_names n JOIN rooms r ON r.id=n.room_id
                        LEFT JOIN projects p ON p.id=r.project_id
@@ -886,9 +952,10 @@ impl Store {
             } else {
                 Vec::new()
             };
+            let view_notices = kinds.contains(&InboxKind::InView);
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND (l.kind IN ({}) OR l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR (?5 AND l.bell_view IS NOT NULL)) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
@@ -902,7 +969,7 @@ impl Store {
             );
             let mut statement = conn.prepare(&sql)?;
             let mut rows =
-                statement.query(params![1, after, limit, serde_json::to_string(&checks)?])?;
+                statement.query(params![1, after, limit, serde_json::to_string(&checks)?,view_notices])?;
             let mut notices = Vec::new();
             while let Some(row) = rows.next()? {
                 let (line, mut title, mut outside) = line(conn, row)?;
@@ -938,11 +1005,15 @@ const TOLD_ON_THE_MAC: &str = "told_on_the_mac";
 pub(crate) fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
     let mut kinds = Vec::new();
     for kind in InboxKind::ALL {
-        let key = format!("mac_notices.{}", kind.name());
-        let chosen = crate::prefs::pref(conn, &key)?.and_then(|value| value.as_bool());
-        if chosen.unwrap_or(kind.notifies_at_first()) {
+        if chosen(conn, kind)? {
             kinds.push(kind);
         }
     }
     Ok(kinds)
+}
+
+pub(crate) fn chosen(conn: &Connection, kind: InboxKind) -> Result<bool, CoreError> {
+    let key = format!("mac_notices.{}", kind.name());
+    let chosen = crate::prefs::pref(conn, &key)?.and_then(|value| value.as_bool());
+    Ok(chosen.unwrap_or(kind.notifies_at_first()))
 }

@@ -593,6 +593,15 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    Follow {
+        what: crate::BellTarget,
+        level: crate::Bell,
+    },
+    ViewBell {
+        view: i64,
+        begins: bool,
+        finished: bool,
+    },
     SaveView(crate::SavedView),
     SetFavorites(crate::SetFavorites),
     Snooze(crate::Snooze),

@@ -1,3 +1,4 @@
+import { Notifications } from '../yours/bell.tsx'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { capsFor, issueViews } from '../../keys.ts'
 import { Keys } from '../../parts/keys.tsx'
@@ -120,7 +121,8 @@ export function SavedIssues({ words }: ScreenProps) {
   const missing = viewFrom(saved.view).filter.some(({ by, any }) => by === 'label' && any.some((id) => id !== null && !labels.some((one) => one.id === id)))
   return (
     <Screen title={saved.name} sub={missing ? 'A label in this view is unavailable. Check Trash or change the filter.' : undefined}
-      right={isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}>
+      right={<><Notifications key={saved.id} what={{ view: saved.id }} name={saved.name} />
+        {isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}</>}>
       <Place key={saved.id} saved={saved} place={`saved-${String(saved.id)}`} label={saved.name} kept="Save to update this view" team={team} project={project} />
     </Screen>
   )

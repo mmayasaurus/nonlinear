@@ -273,7 +273,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
+          <span className="news-about"><Title>{line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -287,6 +287,8 @@ const projectOf = ({ project }: NewsLine, projects: InboxProps['projects']) => p
 
 function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
+    case 'in_view':
+    case 'activity': return <Icon name="bell" size={17} color="acc" />
     case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />

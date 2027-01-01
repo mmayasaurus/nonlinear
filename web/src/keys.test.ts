@@ -145,7 +145,7 @@ test('a keyboard that writes other letters counts by the place of its keys', () 
   expect(readKey({ ...press('⌘л'), code: 'KeyK' }, at('page')).does).toBe('command')
   expect(readKey({ ...press('κ'), code: 'KeyK' }, at('list')).does).toBe('up')
   expect(readKey({ ...press('с'), code: 'KeyC' }, at('page')).does).toBe('new')
-  expect(readKey({ ...press('⇧Ы'), code: 'KeyS' }, at('issue')).does).toBeUndefined()
+  expect(readKey({ ...press('⇧Ы'), code: 'KeyS' }, at('issue')).does).toBe('bell')
   expect(isKeyFor('command', { ...press('⌘λ'), code: 'KeyK' })).toBe(true)
   // Hebrew, Arabic, Persian, Thai and Hindi letters are neither big nor small.
   expect(readKey({ ...press('⌘ל'), code: 'KeyK' }, at('page')).does).toBe('command')

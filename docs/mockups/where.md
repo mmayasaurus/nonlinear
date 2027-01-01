@@ -110,7 +110,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `MapCircle` | Dependency cycle with red boxes and drag-link | built | `/team/:team/issues`, `/project/:project/issues` (map.tsx, box.tsx) | |
 | `MapStates` | Planned days, box/line menus, back from Draw all | built | `/team/:team/issues`, `/project/:project/issues` (map.tsx, note.tsx) | |
 | `ViewsEmpty` | Empty states for table, calendar, timeline, map | built | table/no-issues-yet.tsx, calendar.tsx, timeline.tsx, map.tsx | |
-| `SavedView` | Saved view with unsaved banner and sidebar favorites | begun | issues/screen.tsx, saved-views.tsx, live-favorites.tsx | Unsaved changes appear on a button. The full banner and Discard are missing. |
+| `SavedView` | Saved view with unsaved banner and sidebar favorites | begun | issues/screen.tsx, saved-views.tsx, live-favorites.tsx | Saved view bell built in issues/screen.tsx and yours/bell.tsx. Unsaved changes appear on a button. The full banner and Discard are missing. |
 | `ViewNew` | Save, edit or save a view as new | begun | issues/screen.tsx, saved-views.tsx | The dialog has a name and icon, but no color or folder picker. |
 | `FavoriteFolder` | Dragging a favorite item into another folder | built | shell.tsx, live-favorites.tsx, favorites-list.tsx | |
 | `Tabs`, `TabsSmall` | Multi-tab top bar with pinned tabs and menu | not built | shell.tsx | Back and Forward are live. Window tabs and pinning are missing. |
@@ -845,7 +845,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PhoneUsedUpMore` | Sheet explaining free-allowance pause on phone | page ready | band.tsx, phone.tsx | Gallery only; not connected |
 | `PhonePaste` | Phone pairing by pasting code instead of scanning | page ready | pair.tsx, phone.tsx | Gallery only; not connected |
 | `PhonePasteOld` | Phone pairing error for expired pasted code | page ready | pair.tsx, phone.tsx | Gallery only; not connected |
-| `IssueBell` | Per-issue notification bell popover on Mac | not built | | |
+| `IssueBell` | Per-issue notification bell popover on Mac | built | issue/issue-page.tsx, yours/bell.tsx | |
 | `PhonesQuiet` | Older Mac Phones night-hours dropdown | replaced | | Replaced by `PhonesNow` |
 | `PhonesUsedUp` | Mac Phones view when free allowance ran out | not built | | |
 | `PhonesNow`, `PhonesNowSmall`, `PhonesNowDark` | Updated Mac Preferences Phones with permission levels | not built | | |
@@ -855,7 +855,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PhonesNoKey` | Recovery states for copied Mac or missing Keychain key | not built | | |
 | `PhonesFilesWrong`, `PhonesFilesWrongDark` | Integrity mismatch alert stopping phone sync | not built | | |
 | `MailWaits` | Mac Inbox cards for mismatched or 30-day phone mail | not built | | |
-| `ProjectBell` | Per-project three-level notification bell menu | not built | | |
+| `ProjectBell` | Per-project three-level notification bell menu | built | project/top.tsx, yours/bell.tsx | |
 | `PhoneListNow`, `PhoneListSmall` | Updated phone Issues list with Stuck and queued note | page ready | issues.tsx, phone.tsx | Gallery only; not connected |
 | `PhoneSettingsNow` | Updated phone settings with answer wait, Guide, More | page ready | settings.tsx, phone.tsx | Gallery only; `Answer waits` and `More options` sit inside `What stays on this phone` sheet instead of top-level rows; no `Guide` row |
 | `PhonePairTrouble` | Camera refused, unknown box, Mac put back states | begun | pair.tsx, phone.tsx | Gallery only; camera-refused and unknown-box built, Mac-put-back state missing |

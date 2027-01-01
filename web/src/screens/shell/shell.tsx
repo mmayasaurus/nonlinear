@@ -452,6 +452,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
+    if (does === 'bell' && !isInGuide()) {
+      const bell = main.current?.querySelector<HTMLButtonElement>('[data-bell]')
+      bell?.dispatchEvent(new Event('nonlinear:follow'))
+      return !!bell
+    }
     if (does === 'guide') {
       actGuide(false)
       return true

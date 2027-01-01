@@ -180,6 +180,8 @@ const calls: Record<string, (id: string) => string> = {
   add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
+  follow: () => 'Notifications',
+  view_bell: () => 'Saved view notifications',
   save_view: () => 'Saved view',
   set_favorites: () => 'Favorites',
   snooze: () => 'Snooze an issue',

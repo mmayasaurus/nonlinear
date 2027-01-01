@@ -538,6 +538,13 @@ impl Binned {
             table(self.kind)
         );
         tx.conn.execute(&sql, params![since, self.id])?;
+        if self.kind == TrashKind::View {
+            // On return, start with what fits then. Nothing waits in the trash.
+            tx.conn.execute(
+                "UPDATE saved_views SET bell_matches=NULL,bell_due=NULL,bell_day=NULL WHERE id=?1",
+                [self.id],
+            )?;
+        }
         if self.kind == TrashKind::OwnField {
             crate::own_fields::refresh(tx.conn, self.id)?;
         }

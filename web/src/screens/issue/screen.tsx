@@ -1,3 +1,4 @@
+import { Notifications } from '../yours/bell.tsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -97,6 +98,7 @@ function OneIssue({ id, name }: { id: string; name: string }) {
             <span className="issue-id">{now.id}</span>
             <h1 className="issue-head-title"><Words>{now.title}</Words></h1>
             <IssueTabs id={now.id} code />
+            <Notifications what={{ issue: now.id }} name={now.id} />
           </header>
           <Suspense fallback={<p className="issue-quiet">Loading files…</p>}><Code id={now.id} /></Suspense>
         </div>
@@ -403,6 +405,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
       <PagesAround value={pageOf}>
       <IssuePage
         ask={<Ask project={issue.project} issue={id} />}
+        bell={<Notifications what={{ issue: id }} name={id} inProject={issue.project !== null} />}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
         filePicture={(file) => filePictureUrl(String(file.id))}

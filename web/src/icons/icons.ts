@@ -28,6 +28,10 @@ export const heavy: ReadonlySet<string> = new Set(['more', 'pause'])
 export const filled: ReadonlySet<string> = new Set(['play'])
 
 export const icons = {
+  bell: {
+    body: ['M6.2 16.8c1-1.6 1.2-3.2 1.2-5.6.1-3.1 1.8-5.2 4.7-5.2 2.8 0 4.5 2.1 4.6 5.2 0 2.4.3 4 1.3 5.6-3.9.3-7.9.3-11.8 0z'],
+    line: ['M12.1 6V4.2', 'M10.2 19.5c1 1 2.8 1 3.8 0'],
+  },
   // The sign from docs/mockups/guide.py.
   help: {
     body: ['M12.3 3.9c4.7-.1 8.1 3.6 8 8.2-.1 4.7-3.7 8.2-8.3 8.1-4.6-.1-8.1-3.5-8-8.2.1-4.6 3.6-8 8.3-8.1z'],

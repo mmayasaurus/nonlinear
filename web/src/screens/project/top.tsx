@@ -28,6 +28,7 @@ export interface ProjectScreenProps {
   onNew?: (() => void) | undefined
   /** Another button in the place of "New issue", on a page that adds something else. */
   action?: ReactNode
+  bell?: ReactNode
   /** Something else on the screen is what to press first. */
   isQuiet?: boolean
   off?: string | undefined
@@ -63,6 +64,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={24} />)}
           </span>
+          {props.bell}
           {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>)}
           {extra}
         </PageHead>
