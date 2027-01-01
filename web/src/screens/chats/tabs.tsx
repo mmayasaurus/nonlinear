@@ -1,7 +1,7 @@
 import { useStore } from '../../store/hooks.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatState } from '../../wire/ChatState.ts'
-import { openChat } from './props.ts'
+import { openChat } from './list.ts'
 import { MovePane } from '../tabs/panes.tsx'
 import { chatHref } from './chat.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
@@ -316,7 +316,7 @@ export function saysOf(state: ChatState, isAsking: boolean, isNew: boolean): Tab
 /** Reuse the conversation's answer. A tab alone never opens a server watch. */
 export function ChatTabLabel({ id, pinned, fallback }: { id: number; pinned: boolean; fallback: string }) {
   const store = useStore()
-  const page = useSyncExternalStore(store.subscribe, () => store.answered(openChat(id)).answer) as ChatPage | undefined
+  const page = useSyncExternalStore(store.subscribe, () => store.answered(openChat(id)).answer) as ChatPage | null | undefined
   const row = page?.chat
   const name = row ? chatName(row) : fallback
   return <>
