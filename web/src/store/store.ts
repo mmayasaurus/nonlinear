@@ -347,6 +347,7 @@ export class Store {
   #loads = 0
   #loading: Promise<boolean> | undefined
   #refreshed = Date.now()
+  #rowsChecked = this.#refreshed
 
   /** What the screens see. */
   #seen: Seen = nothingSeen
@@ -376,7 +377,8 @@ export class Store {
   #wordAgain: ReturnType<typeof setTimeout> | undefined
   #wordEnd: ReturnType<typeof setTimeout> | undefined
   #wordBusy = new Set<number>()
-  #lastWordsHeard = performance.now()
+  #lastWordsHeard = Date.now()
+  #lastWordBeat = performance.now()
 
   /** The carrier comes from outside, and has to: the phone brings another one (stage 2), and so
       do the tests. */
@@ -612,12 +614,14 @@ export class Store {
     const stream = new AbortController()
     this.#wordStream = stream
     this.#wordBusy = new Set(ids)
-    this.#lastWordsHeard = performance.now()
+    this.#lastWordsHeard = Date.now()
+    this.#lastWordBeat = performance.now()
     let gotAny = false
     follow(
       ids,
       (said) => {
-        this.#lastWordsHeard = performance.now()
+        this.#lastWordsHeard = Date.now()
+        this.#lastWordBeat = performance.now()
         gotAny = true
         if (!said || stream.signal.aborted) return
         // If the server restarted, wait for `#listen` to settle the new life and restart us.
@@ -685,15 +689,18 @@ export class Store {
   readonly #onClock = () => {
     const now = Date.now()
     const elapsed = performance.now()
-    if (elapsed - this.#lastBeat > this.#patience.silence) this.#stream?.abort()
-    if (this.#wordStream && elapsed - this.#lastWordsHeard > this.#patience.silence) this.#syncWords(true)
-    const wentBack = now < this.#refreshed
+    // The Mac's clock can go back, and WebKit's elapsed time can stand still during sleep.
+    const silent = (heard: number, beat: number) => Math.max(now - heard, elapsed - beat) > this.#patience.silence
+    if (silent(this.#lastHeard, this.#lastBeat)) this.#stream?.abort()
+    if (this.#wordStream && silent(this.#lastWordsHeard, this.#lastWordBeat)) this.#syncWords(true)
+    const wentBack = this.#rowsChecked - now > A_MOMENT
     if ((!wentBack && now - this.#refreshed < REFRESH) || this.#standing.is !== 'here') return
     // Nobody sees this window. It is told once it is seen again, and then this comes at once.
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
     // A finished row that aged out may be current again, and we no longer have its ID.
     this.#old.rows ||= wentBack
     this.#refreshed = now
+    this.#rowsChecked = now
     for (const row of this.#rows.values()) {
       if (row.claim) this.#isOld({ issues: [row.id], clock: true })
       if (isCurrent(row, now)) continue
@@ -1090,6 +1097,8 @@ export class Store {
       asked for go first. */
   #take({ rows }: RowsPage, names: readonly string[] | undefined) {
     const now = Date.now()
+    // A reply can age a row out between ticks. Only the clock resets the refresh schedule.
+    this.#rowsChecked = Math.max(this.#rowsChecked, now)
     const next = new Map(names ? this.#rows : [])
     for (const id of names ?? []) next.delete(id)
     for (const row of rows) {

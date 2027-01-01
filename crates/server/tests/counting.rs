@@ -275,6 +275,9 @@ esac"#,
             .count()
     };
     assert_eq!(asked(), 1);
+    w.s.clock.advance(-1);
+    assert_eq!(read(), windows);
+    w.s.clock.advance(1);
     say(
         0,
         &format!("Current session: 30% used\nCurrent week: 80% available\n{SECRET}"),

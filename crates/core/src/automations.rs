@@ -588,7 +588,7 @@ fn flooded(tx: &Tx, rule: &Automation, issue: i64) -> Result<bool, CoreError> {
         if let Some(n) = limit
             && tx.conn.query_row(
                 "SELECT count(*)>=?1 FROM automation_runs WHERE automation=?2 AND at>?3 AND at<=?4 AND (?5=0 OR issue=?6) AND failed=0",
-                params![n, rule.id, tx.now.saturating_sub(span), tx.now, one, issue],
+                params![n, rule.id, tx.now.saturating_sub(span), tx.now.saturating_add(crate::clock::SMALL_CORRECTION), one, issue],
                 |r| r.get::<_, bool>(0),
             )?
         {

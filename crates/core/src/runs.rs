@@ -876,9 +876,7 @@ fn at_work(
         if nobody_yet && !same_program {
             return Some(Shows::Program);
         }
-        let over = session
-            .run_ended_at
-            .is_some_and(|at| at > now || now - at > UNDER_WAY);
+        let over = session.run_ended_at.is_some_and(|at| now - at > UNDER_WAY);
         let goes_on = over && same_program && session.program().is_some();
         goes_on.then_some(Shows::GoesOn)
     };

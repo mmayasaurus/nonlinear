@@ -1372,7 +1372,7 @@ function onAClock() {
 }
 const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 
-test('a connection that has died without a word is noticed by the clock', async () => {
+test.each(['sleep', 'a clock correction'])('a connection that has died without a word is noticed after %s', async (after) => {
   const pass = onAClock()
   const server = one()
   const store = await open(server)
@@ -1398,8 +1398,16 @@ test('a connection that has died without a word is noticed by the clock', async 
   expect(heard).toHaveBeenCalledWith({ chat: 1, state: 'writes' })
   const words = vi.spyOn(server, 'words')
   server.beat()
-  vi.setSystemTime(Date.now() - 3_600_000)
-  pass(60_000)
+  if (after === 'sleep') {
+    vi.setSystemTime(Date.now() + 3_600_000)
+    pass(10_000)
+  } else {
+    vi.setSystemTime(Date.now() - 3_600_000)
+    pass(10_000)
+    expect(words).not.toHaveBeenCalled()
+    expect(asked).toBe(0)
+    pass(50_000)
+  }
   // Check words before the changes stream can restart both.
   expect.soft(words).toHaveBeenCalled()
   await settled()
@@ -1411,7 +1419,10 @@ test('when an agent was last heard comes without an event, once a minute', async
   const pass = onAClock()
   const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
   const server = new Listed([row('TST-1', { claim }), row('TST-2')])
-  const store = await open(server)
+  // The first rows arrive after the clock was set back. The minute must still come.
+  const opening = open(server)
+  vi.setSystemTime(Date.now() - 3_600_000)
+  const store = await opening
   server.rows.set('TST-1', row('TST-1', { claim: { ...claim, last_heard: 2 } }))
   for (let i = 0; i < 5; i++) {
     server.beat()
@@ -1497,18 +1508,24 @@ test('an agent whose session ran out leaves shift without an event, once a minut
   expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore + 1)
 })
 
-test('a finished issue returns when the clock goes back across the cutoff', async () => {
+test.each(['a refresh', 'an edit'])('a finished issue returns when the clock goes back across the cutoff after %s', async (after) => {
   const pass = onAClock()
   const now = Date.now()
-  const finished_at = now - 14 * 86_400_000 + 30 * 60_000
+  const finished_at = now - 14 * 86_400_000 + 30_000
   const server = new Listed([row('TST-1', { finished_at, status_kind: 'done' })])
   const store = await open(server)
   expect(store.rows()).toHaveLength(1)
-  vi.setSystemTime(now + 3_600_000)
-  server.beat()
-  pass(10_000)
+  if (after === 'a refresh') {
+    vi.setSystemTime(now + 3_600_000)
+    server.beat()
+    pass(10_000)
+  } else {
+    pass(40_000)
+    server.change('TST-1', { title: 'Later' })
+    await settled()
+  }
   expect(store.rows()).toHaveLength(0)
-  vi.setSystemTime(now + 60_000)
+  vi.setSystemTime(now + 5_000)
   server.beat()
   pass(10_000)
   const fresh = await open(server)
@@ -1521,6 +1538,8 @@ test('without a crew nothing is asked each minute', async () => {
   const store = await open(server)
   expect(store.basics()?.crew).toEqual([])
   const asked = server.sent.length
+  vi.setSystemTime(Date.now() - 12_000)
+  pass(10_000)
   for (let i = 0; i < 9; i++) {
     server.beat()
     pass(15_000)

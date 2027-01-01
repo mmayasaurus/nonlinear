@@ -318,7 +318,7 @@ impl Session {
     /// Whether its conversation was cleared just now, and nobody went on with it yet.
     pub(crate) fn was_cleared(&self, now: Ms) -> bool {
         self.cleared_at
-            .is_some_and(|at| at <= now && now - at <= CLEARED)
+            .is_some_and(|at| (-crate::clock::SMALL_CORRECTION..=CLEARED).contains(&(now - at)))
     }
 
     /// Whether a conversation that goes on there after it was cleared can be this one's.

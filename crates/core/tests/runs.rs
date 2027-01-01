@@ -1628,7 +1628,11 @@ fn a_program_that_has_ended_says_nothing_more() {
 fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
     // With a command of its agent in between or without, and also if the server was closed
     // until the program had started, and all it ever heard of the wrapper is its end.
-    for (says_something, signs_on) in [(false, true), (true, true), (false, false)] {
+    for (says_something, signs_on, delay) in [
+        (true, true, -1),
+        (false, true, -60 * MINUTE),
+        (false, false, 1500),
+    ] {
         let b = Bench::quick();
         let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
         let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
@@ -1648,10 +1652,10 @@ fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
             .unwrap();
         assert!(wrapper.known(Report::Ended));
         // One that was under way when everything ended shows nothing.
-        b.clock.advance(1500);
+        b.clock.advance(delay);
         assert!(!program.known(Report::Working));
-        b.pass(MINUTE);
-        if !says_something && signs_on {
+        b.pass(6000);
+        if delay > 0 {
             b.clock.advance(-60 * MINUTE);
         }
         // It goes on, so nobody takes its place just by working here.
@@ -1660,6 +1664,7 @@ fn a_program_that_outlives_its_wrapper_keeps_its_claims() {
         if says_something {
             assert_eq!(program.session().unwrap().as_ref(), Some(&session));
         }
+        assert!(program.known(Report::Working));
         for _ in 0..QUIET / MINUTE + 10 {
             b.pass(MINUTE);
             assert!(program.known(Report::Working));
@@ -1847,6 +1852,7 @@ fn a_clear_that_nobody_announced_is_a_plain_start() {
     // The run that was cleared comes back under its own name.
     assert!(run.known(START));
     assert!(run.known(Report::Cleared));
+    b.clock.advance(-1);
     assert!(run.named("run-3").known(CLEAR_START));
 }
 

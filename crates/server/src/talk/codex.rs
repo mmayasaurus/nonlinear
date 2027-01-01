@@ -48,6 +48,22 @@ pub(super) struct Servers {
     no_length: Arc<NoLength>,
 }
 
+#[test]
+fn failed_starts_dont_keep_a_slot_for_each_account() {
+    let home = tempfile::tempdir().unwrap();
+    let places = Places::under(home.path());
+    let servers = Servers::default();
+    let mut account = Account::usual(nonlinear_wire::AiProgram::Codex);
+    for id in 1..=2 {
+        account.id = Some(id);
+        assert!(matches!(
+            servers.server(&places, &account, &AtomicBool::new(false), false),
+            Err(TalkError::NoProgram)
+        ));
+    }
+    assert!(servers.running.lock().unwrap().len() <= 1);
+}
+
 fn version() -> TalkError {
     TalkError::Says(VERSION.into())
 }
@@ -146,10 +162,20 @@ impl Servers {
         stop: &AtomicBool,
         works: bool,
     ) -> Result<Arc<Process>, TalkError> {
-        let slot = super::while_running(&self.running, stop)?
-            .entry(account.id)
-            .or_default()
-            .clone();
+        let slot = {
+            let mut slots = super::while_running(&self.running, stop)?;
+            // Keep a slot while anyone is starting or waiting, or the program still lives.
+            slots.retain(|_, slot| {
+                Arc::get_mut(slot).is_none_or(|running| {
+                    running
+                        .get_mut()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .strong_count()
+                        != 0
+                })
+            });
+            slots.entry(account.id).or_default().clone()
+        };
         let mut running = super::while_running(&slot, stop)?;
         if let Some(server) = running.upgrade()
             && !server.ended()
