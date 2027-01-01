@@ -81,6 +81,7 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
     ['cycle', '/team/TST/cycles', '.cycle .page-head[data-actions]', '[data-action-button]'],
     ['project', '/projects', '.projects-columns[data-project-id]', '', '.project-actions button'],
     ['milestone', path, '.step[data-actions]'],
+    ['Docs table', '/docs', '.docs-table tr[data-actions]', '.docs-table-name'],
     ['page', path + '/pages', '.docs-line[data-actions][data-tab-href]'],
     ['room', '/rooms', '.rooms-list li[data-actions]', 'a'],
     ['agent', '/crew', '.crew-row[data-actions]', '.crew-line'],

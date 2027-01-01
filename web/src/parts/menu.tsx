@@ -117,14 +117,21 @@ export function Menu({
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return
       const layers = document.querySelectorAll(':is(.veil, .pop):not([data-exiting])')
-      if (layers[layers.length - 1]?.getAttribute('data-pop') !== pop['data-pop']) return
+      const top = layers[layers.length - 1]
+      if (top?.getAttribute('data-pop') !== pop['data-pop']) return
+      if (event.target instanceof HTMLInputElement && event.target.value !== '' && event.target.closest('.pop') === top) return
       event.preventDefault()
       event.stopPropagation()
       open.onOpenChange(false)
+      // Escape here bypasses the menu's own key handler. Give focus back as soon
+      // as the overlay leaves, before the next frame can take it elsewhere.
+      if (returnTo) queueMicrotask(() => {
+        if (document.activeElement === document.body) pop.restoreFocus({ defaultTarget: null })?.focus({ preventScroll: true })
+      })
     }
     window.addEventListener('keydown', escape, true)
     return () => { window.removeEventListener('keydown', escape, true) }
-  }, [open, anchor, pop])
+  }, [open, anchor, pop, returnTo])
   return (
     <MenuTrigger {...open}>
       {'button' in of ? (

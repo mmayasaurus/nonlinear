@@ -1,3 +1,4 @@
+import { Refused } from '../../store/carrier.ts'
 import type { Store } from '../../store/store.ts'
 import { useNotNow, useStore } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
@@ -112,7 +113,9 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
       size: [image.naturalWidth || 300, image.naturalHeight || 200], seen: null, note: null, say: '',
     } }, created)
     undoing.sent(answer)
-    await answer
+    await answer.catch((why: unknown) => {
+      if (!(why instanceof Refused)) throw why // NotSaved reports refusals.
+    })
   }
   const onCanvas = () => {
     const asked = requests(store)

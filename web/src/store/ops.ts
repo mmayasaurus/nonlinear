@@ -497,6 +497,7 @@ export function writtenIn(op: Op): Written[] {
   // The editor already kept the whole draft, including anything typed after this send.
   if (typeof op === 'object') {
     if ('write_page' in op) return []
+    if ('canvas_picture' in op) return textsIn('say', op.canvas_picture.say, picked)
     // The lines of a file or the spot on a canvas were marked, and only the note was written.
     if ('add_note' in op) return textsIn('body', op.add_note.body, picked)
     if ('owner' in op && typeof op.owner === 'object') {

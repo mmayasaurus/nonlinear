@@ -330,6 +330,17 @@ fn the_first_picture_and_its_canvas_are_one_change() {
     assert!(list().is_empty());
     s.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!(list()[0].things, 1);
+
+    let (more, event) = add(&image).unwrap().created.unwrap();
+    let a = b.agent("agent-a", "test");
+    let shape = json!([{"add":{"type":"rectangle","name":"Box","x":1,"y":2}}]);
+    s.draw(&a.ctx(), drawing(more, 1, shape)).unwrap();
+    let Err(CoreError::ChangedSince { shown, .. }) = s.undo(&owner_ctx(), event, None) else {
+        panic!("Undo should ask before moving the new drawing to Trash")
+    };
+    assert_eq!(list().len(), 2);
+    s.undo(&owner_ctx(), event, Some(&shown)).unwrap();
+    assert_eq!(list().len(), 1);
 }
 
 #[test]

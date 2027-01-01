@@ -19,7 +19,9 @@
       opacity: 0;
     }
   }
+}
 
+@layer screens {
   .side-group [data-actions],
   .rooms-list [data-actions],
   .cycle-past [data-actions],
@@ -29,14 +31,26 @@
   }
 
   :is(.side-group, .rooms-list, .cycle-past) [data-actions] > .row-actions,
+  .favorite[data-actions] .row-actions,
   :is(.calendar-day, .pane-item)[data-actions] > .row-actions {
     position: absolute;
     top: 2px;
     right: 3px;
   }
 
-  :is(.side-group, .rooms-list, .cycle-past) [data-actions]:is(:hover, :focus-within) > a {
-    padding-right: 32px;
+  :is(.side-group, .rooms-list, .cycle-past, .set-side-list) [data-actions],
+  .set-side-other-wrap[data-actions] {
+    &:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+      > a, &.favorite {
+        padding-right: 32px;
+      }
+    }
+
+    @media (hover: none) {
+      > a, &.favorite {
+        padding-right: 32px;
+      }
+    }
   }
 
   :is(.set-side-list, .files-there, .files-proofs) [data-actions],
@@ -47,12 +61,6 @@
       position: absolute;
       top: 2px;
       right: 2px;
-    }
-  }
-
-  @media (hover: none) {
-    :is(.side-group, .rooms-list, .cycle-past, .set-side-list) [data-actions] > a {
-      padding-right: 32px;
     }
   }
 
@@ -79,6 +87,10 @@
     > .docs-wiki-name {
       max-width: calc(100% - 26px);
     }
+  }
+
+  .docs-wiki-page {
+    min-width: 0;
   }
 
   .wiki-links {
