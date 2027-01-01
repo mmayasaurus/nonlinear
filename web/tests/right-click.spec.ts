@@ -80,6 +80,13 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
   await expect(page.getByRole('menu')).toHaveCount(0)
   const tab = page.locator('[data-window-tab]').first()
   await compare(tab, tab, tab.locator('.tab-more'))
+  // Text that somebody chose keeps the Mac's own menu.
+  const words = page.locator('.side-group li[data-actions] a').nth(1)
+  await words.evaluate((at) => window.getSelection()?.selectAllChildren(at))
+  await words.click({ button: 'right' })
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBeTruthy()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.evaluate(() => window.getSelection()?.removeAllRanges())
   for (const [kind, address, selector, key, more, first] of [
     ['sidebar', '', '.side-group li[data-actions]', 'a'],
     ['saved view', '', '.saved-links [data-actions]', 'a'],
