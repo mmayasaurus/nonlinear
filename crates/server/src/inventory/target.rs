@@ -86,6 +86,8 @@ fn is_from_here(part: &str) -> bool {
     let value = part.split_once('=').map_or(part, |(_, value)| value);
     part.contains("${")
         || value.starts_with('.')
+        // As in `file:./data.db`.
+        || value.contains("./")
         || (!value.starts_with(['/', '~', '-', '@'])
             && !value.contains("://")
             && Path::new(value)
@@ -386,6 +388,7 @@ impl<'de> Deserialize<'de> for Filled {
 #[derive(Default)]
 pub(super) struct Env {
     is_filled: bool,
+    is_from_here: bool,
     marks: Vec<String>,
 }
 
@@ -420,6 +423,7 @@ impl Env {
             None if secret(value) || !keys_only(value).is_empty() => return,
             None => mark(&["env", name, value]),
         };
+        self.is_from_here |= is_from_here(value) || (names_a_place(name) && is_relative(value));
         self.marks.push(place);
     }
 }
@@ -454,6 +458,8 @@ pub(super) struct Tool {
     pub url: Option<Address>,
     pub command: Option<Command>,
     pub args: Arguments,
+    /// The folder it is started in.
+    cwd: Option<String>,
     pub enabled: Option<bool>,
     pub disabled: bool,
     #[serde(alias = "http_headers")]
@@ -495,13 +501,17 @@ impl Tool {
                 let args = hex(&hash.finalize());
                 let mut marks = vec![command.mark.as_str(), args.as_str()];
                 marks.extend(self.env.marks.iter().map(String::as_str));
+                let folder = self.cwd.as_deref().map(|one| mark(&["cwd", one]));
+                marks.extend(folder.as_deref());
                 Target {
                     mark: mark(&marks),
-                    is_from_here: if package.is_some() {
-                        self.args.rest_is_from_here
-                    } else {
-                        command.is_from_here || self.args.is_from_here
-                    },
+                    is_from_here: self.env.is_from_here
+                        || self.cwd.as_deref().is_some_and(is_relative)
+                        || if package.is_some() {
+                            self.args.rest_is_from_here
+                        } else {
+                            command.is_from_here || self.args.is_from_here
+                        },
                     package,
                     secret: self.args.secret || matches!(at, SeenWhere::NotSaid),
                     at,

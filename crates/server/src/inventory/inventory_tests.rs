@@ -205,6 +205,20 @@ fn versions_and_keys_do_not_change_a_destination_but_arguments_and_projects_do()
         r#"{"command":"npx","args":["-y","@tools/db","--root","/all","--url=https://a.test/b"]}"#,
     );
     assert!(!a.is_from_here && !far.is_from_here);
+    for more in [
+        r#""env":{"DB_PATH":"./data.db"}"#,
+        r#""env":{"DATABASE_URL":"file:./data.db"}"#,
+        r#""env":{"DATA_DIR":"fixtures"}"#,
+        r#""cwd":"server""#,
+    ] {
+        let one = read(&format!(
+            r#"{{"command":"npx","args":["@tools/db"],{more}}}"#
+        ));
+        assert!(one.is_from_here, "{more}");
+    }
+    let started_in = |folder: &str| read(&format!(r#"{{"command":"db","cwd":"{folder}"}}"#));
+    assert_ne!(started_in("/a").mark, started_in("/b").mark);
+    assert!(!started_in("/a").is_from_here);
     assert_eq!(a.mark, b.mark);
     assert_ne!(a.version, b.version);
     assert_eq!(a.package, c.package);
