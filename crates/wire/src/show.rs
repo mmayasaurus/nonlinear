@@ -185,7 +185,7 @@ impl Show {
         self.times.at(ms)
     }
 
-    fn is_me(&self, name: &str) -> bool {
+    pub fn is_me(&self, name: &str) -> bool {
         self.me.as_ref() == Some(&name_key(name))
     }
 

@@ -64,7 +64,7 @@ Find and work on issues:
   templates    List issue templates for non create --template NAME
   create       File a new issue
 Canvases and notes:
-  canvas       List, read, create or edit canvases
+  canvas       List, read, create or edit canvases, look at screens and check them
   notes        Read notes on canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change

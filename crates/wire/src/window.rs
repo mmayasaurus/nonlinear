@@ -149,6 +149,15 @@ pub enum WindowOp {
     WhoWaits {
         canvas: i64,
     },
+    /// What agents want to see of a canvas right now, as a list of `CanvasAsk`. Ask again when
+    /// `Part::CanvasAsks` changes.
+    CanvasAsks,
+    /// Answers whether this was the first answer. Only that one counts.
+    AnswerCanvasAsk {
+        ask: uuid::Uuid,
+        answer: crate::CanvasAnswer,
+    },
+    PointAt(crate::PointAt),
     FinishShapes {
         canvas: i64,
         seen: i64,
