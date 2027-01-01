@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Drafting } from '../parts/drafts.ts'
+import * as notifications from '../parts/toast.tsx'
 import { CODE_QUOTES_DRAFT, readQuotesDraft } from '../parts/side-tabs/code-quote.ts'
+import { Drafts } from '../screens/code/drafts.ts'
 import { noteOnFile } from '../screens/code/use-notes.tsx'
 import { writeRuleWords, WORDS } from '../screens/house-rules/composer.tsx'
 import { ruleScope, WHOM } from '../screens/house-rules/who.tsx'
@@ -2933,6 +2935,44 @@ test('whoever closes the window is asked first: the line goes on in its order, a
   held(server).answer()
   await until('all of it to be saved', () => store.leave('ask') === 'done')
   expect(server.rows.get('TST-1')?.title).toBe('Second')
+})
+
+test('a file save outlives the Code tab and a late refusal keeps the window and the draft open', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('code_draft')
+  server.byHand.add('code_save')
+  const book = Drafts.forIssue(store, 'TST-1')
+  const draft = {
+    key: 'one', revision: 'first', folder: 'work', path: 'file', place: 0, interrupted: false,
+    edit: { stamp: 'branch', from: 'before', to: 'mine' },
+  }
+  const opened = book.open(draft.key, null)
+  book.write(opened, draft)
+  book.flushAll()
+  await until('the draft', () => server.held.length > 0)
+  held(server).answer(null)
+  await until('only the file remains to be saved', () => !store.hasUnsaved())
+
+  const notice = vi.spyOn(notifications, 'toast').mockReturnValue(() => undefined)
+  try {
+    let here = true
+    const reply = book.save(opened, draft.folder, draft.path, draft.edit, () => here)
+    here = false
+    expect(store.leave()).toBe('saving')
+    expect(book.list()).toEqual([draft])
+    await until('the file', () => server.held.length > 0)
+    held(server).refuse(400, 'The disk is full.')
+    await expect(reply).rejects.toThrow('The disk is full.')
+    expect(store.leave('ask')).toBe('needs_you')
+    expect(book.list()).toEqual([draft])
+    expect(notice.mock.calls[0]?.[0]).toMatchObject({
+      note: 'The disk is full.', stays: true, action: { name: 'Copy draft' },
+    })
+    expect(store.leave()).toBe('done')
+  } finally {
+    notice.mockRestore()
+  }
 })
 
 test('what waits beside the line counts like the rest: the window stays for it, and hears of a no', async () => {

@@ -789,7 +789,7 @@ function Bands({ week: { bands, lanes, isCut } }: { week: { bands: readonly Band
       })}
       {others > 0 && <li className="calendar-band-more" style={{ gridRow: most + 1 }}>
         <Menu label="More projects" width={386} search={others > 12 ? 'Find a project' : undefined}
-          button={<Button look="text" size="small" again>{others} more {others === 1 ? 'project' : 'projects'}</Button>}>
+          button={<Button look="text" size="small" again>Show {others} more {others === 1 ? 'project' : 'projects'}</Button>}>
           {hidden.map(({ project }) => <MenuItem key={project.id} text={project.name} icon={<ProjectMark color={project.color} size={14} />}
             href={addressOf('/project/:project/:page?', { project: project.id })}><Words>{project.name}</Words></MenuItem>)}
         </Menu>

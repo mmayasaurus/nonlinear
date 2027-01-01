@@ -40,7 +40,7 @@ export interface BecomeProps {
   saving: Sending
   /** Something else shall become of it, with the words as they are now. */
   onKind?: (kind: Kind, words: string) => void
-  onSave: (becomes: Becomes, then: () => void) => void
+  onSave: (becomes: Becomes, then: (now: Pick<Drafting, 'drafts'>) => void) => void
   onClose: () => void
   returnTo: ReturnTo
   off?: string | undefined
@@ -83,25 +83,24 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
   const blocked = missing ? 'Choose a project that’s still here.' : off
   const [again, setAgain] = useState<number>(3)
   const [instead, setInstead] = useState(ALL)
-  /** What stands here when the answer comes. Nothing once this is closed. */
-  const latest = useRef<{ kind: typeof kind; words: string; forProject: number } | null>(null)
+  const latest = useRef<{ kind: typeof kind; draft: string } | null>(null)
   useLayoutEffect(() => {
-    latest.current = { kind, words, forProject }
+    latest.current = { kind, draft }
     return () => { latest.current = null }
   })
   const isGoing = saving.isSaving
   const send = () => {
     if (!source || words.trim() === '' || isGoing || blocked !== undefined) return
     const one = { text: words.trim(), from: said.id, project: forProject === ALL ? null : forProject }
-    const then = () => {
+    const then = (current: Pick<Drafting, 'drafts'>) => {
       const there = latest.current
-      // It is about to become something else as well, with these words.
-      if (there && (there.kind !== kind || there.forProject !== forProject || there.words !== words)) return
+      if (there?.draft === draft && there.kind !== kind) return
+      // The dialog may have reopened. Check both fields before putting either one away.
+      if (current.drafts[draft]?.text !== writing.drafts[draft]?.text ||
+          current.drafts[scope]?.text !== writing.drafts[scope]?.text) return
       writing.putAway(scope, String(forProject))
       writing.putAway(draft, words)
-      // Whoever has written on meanwhile still has that before them, and another question may be
-      // open by now.
-      if (there?.words === words) onClose()
+      if (there?.draft === draft) onClose()
     }
     if (kind === 'decision') onSave({ decision: { ...one, instead_of: instead === ALL ? null : instead } }, then)
     else onSave({ fact: { ...one, check_again_on: again === 0 ? null : later(dayAt(now), { months: again }) } }, then)

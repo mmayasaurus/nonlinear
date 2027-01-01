@@ -1,4 +1,4 @@
-import { history, undo } from '@codemirror/commands'
+import { history, redo, undo } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
 import { expect, test } from 'vitest'
 import { Lost, Refused } from '../../store/carrier.ts'
@@ -6,7 +6,7 @@ import type { Store } from '../../store/store.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
 import { chosen } from './Both.tsx'
 import { Drafts } from './drafts.ts'
-import { showText, withChanges } from './editor.ts'
+import { fileHistory, fileText, showText } from './editor.ts'
 
 test('undo follows my typing when another writer inserts lines before it', () => {
   let state = EditorState.create({ doc: 'first\nsecond\n', extensions: [history()] })
@@ -17,9 +17,56 @@ test('undo follows my typing when another writer inserts lines before it', () =>
   expect(state.doc.toString()).toBe('new\nfirst\nsecond\n')
 })
 
+test('undo and redo restore each line ending, also after a save joins another writer’s lines', () => {
+  let state = EditorState.create({ doc: 'a\nb', extensions: fileHistory('a\r\nb') })
+  const run = (command: typeof undo) => {
+    expect(command({ state, dispatch: (tr) => { state = tr.state } })).toBe(true)
+  }
+  state = state.update({ changes: { from: 1, to: 2 } }).state
+  expect(fileText(state)).toBe('ab')
+  run(undo)
+  expect(fileText(state)).toBe('a\r\nb')
+
+  state = EditorState.create({ doc: 'a\nb\nc', extensions: fileHistory('a\rb\nc') })
+  state = state.update({ changes: { from: 2, to: 3 } }).state
+  run(undo)
+  expect(fileText(state)).toBe('a\rb\nc')
+
+  const original = '\uFEFFa\r\nb\nc\rd'
+  state = EditorState.create({ doc: 'a\nb\nc\nd', extensions: fileHistory(original) })
+  state = state.update({ changes: [{ from: 1, to: 2 }, { from: 5, to: 6 }] }).state
+  run(undo)
+  expect(fileText(state)).toBe(original)
+  run(redo)
+  expect(fileText(state)).toBe('\uFEFFab\ncd')
+  state = state.update(showText(state.doc.toString(), '\uFEFFfirst\nab\ncd', false)).state
+  run(undo)
+  expect(fileText(state)).toBe('\uFEFFfirst\na\r\nb\nc\rd')
+  state = state.update({ changes: { from: state.doc.length, insert: '\n' } }).state
+  expect(fileText(state)).toBe('\uFEFFfirst\na\r\nb\nc\rd\r')
+})
+
+test('a version put back that differs only in its line ends and its mark is undone like any other', () => {
+  let state = EditorState.create({ doc: 'a\nb', extensions: fileHistory('\uFEFFa\r\nb') })
+  const run = (command: typeof undo) => {
+    expect(command({ state, dispatch: (tr) => { state = tr.state } })).toBe(true)
+  }
+  state = state.update(showText(state.doc.toString(), 'a\nb', true)).state
+  expect(fileText(state)).toBe('a\nb')
+  run(undo)
+  expect(fileText(state)).toBe('\uFEFFa\r\nb')
+  run(redo)
+  expect(fileText(state)).toBe('a\nb')
+  // Another writer adds a line. Undo leaves that one as it is.
+  state = state.update(showText(state.doc.toString(), 'new\na\nb', false)).state
+  run(undo)
+  expect(fileText(state)).toBe('new\na\nb')
+})
+
 test('several carets leave the byte order mark and other line ends alone', () => {
-  expect(withChanges('\uFEFFone\r\ntwo\nthree', [{ from: 2, to: 3, insert: 'E\n' }, { from: 8, to: 13, insert: 'last' }])).toBe('\uFEFFonE\r\n\r\ntwo\nlast')
-  expect(withChanges('a\r\nb', [{ from: 1, to: 2, insert: '' }])).toBe('ab')
+  const state = EditorState.create({ doc: 'one\ntwo\nthree', extensions: fileHistory('\uFEFFone\r\ntwo\nthree') })
+  const changed = state.update({ changes: [{ from: 2, to: 3, insert: 'E\n' }, { from: 8, to: 13, insert: 'last' }] }).state
+  expect(fileText(changed)).toBe('\uFEFFonE\r\n\r\ntwo\nlast')
 })
 
 test('typing after a lost draft reply waits for that exact revision to be confirmed', async () => {

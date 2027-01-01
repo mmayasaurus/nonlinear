@@ -294,9 +294,9 @@ function IssueChangesBody({
   const { answer, problem } = useCodeFolders(issueId)
   const [chosenFolder, setChosenFolder] = useState<string | undefined>(undefined)
   const [against, setAgainst] = useState<Against>(tab?.against ?? 'start')
-  const [opened, setOpened] = useState(tab?.lines)
-  if (opened !== tab?.lines) {
-    setOpened(tab?.lines)
+  const [opened, setOpened] = useState(tab)
+  if (opened?.lines !== tab?.lines || opened?.against !== tab?.against) {
+    setOpened(tab)
     setAgainst(tab?.against ?? 'start')
   }
   const folders = agentName === undefined ? answer : answer?.filter(({ crew }) => crew.includes(agentName))

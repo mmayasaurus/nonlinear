@@ -327,7 +327,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       onSave={(what, then) => {
         if ('decision' in what) {
           const { text, from, project } = what.decision
-          saving.send({ window: { decide_from: { room, text, from, project } } }, then)
+          saving.send({ window: { decide_from: { room, text, from, project } } }, () => { then(store.drafts(key)) })
         }
       }}
     />

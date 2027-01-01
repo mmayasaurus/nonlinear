@@ -875,8 +875,8 @@ fn untold(
 /// changed: a notice is marked by that.
 fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>, CoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT news.id, iif(news.closed_at IS NULL, news.reopened_at, news.answered_at),
-             t.prefix || '-' || i.number, news.closed_at IS NULL, news.reporter,
+        "SELECT one.id, iif(one.closed_at IS NULL, one.reopened_at, one.answered_at),
+             t.prefix || '-' || i.number, one.closed_at IS NULL, one.reporter,
              s.shift, s.folder, s.worktree, s.run, s.program
          FROM (
              SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at, 0 AS reporter
@@ -890,13 +890,13 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
              UNION ALL
              SELECT id, issue_id, crew_id, NULL, NULL, reopened_at, NULL, 1
              FROM asks WHERE tell_reporter = ?1 AND closed_at IS NULL
-         ) news
-         LEFT JOIN {SHIFTS} s ON s.id = news.session_id
-         JOIN issues i ON i.id = news.issue_id
+         ) one
+         LEFT JOIN {SHIFTS} s ON s.id = one.session_id
+         JOIN issues i ON i.id = one.issue_id
          JOIN teams t ON t.id = i.team_id
-         WHERE iif(news.closed_at IS NULL, news.reopened_at, news.answered_at) IS NOT NULL
+         WHERE iif(one.closed_at IS NULL, one.reopened_at, one.answered_at) IS NOT NULL
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-         ORDER BY news.id"
+         ORDER BY one.id"
     ))?;
     let mut news = Vec::new();
     let mut rows = statement.query([crew])?;
