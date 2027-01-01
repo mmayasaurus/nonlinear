@@ -1,6 +1,10 @@
 import { beforeAll, expect, test, vi } from 'vitest'
+import type { Store } from '../../store/store.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { CanvasWants } from '../../wire/CanvasWants.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { answerTo } from './for-agents.tsx'
+import { inFrame } from './frames.ts'
 import { Sync, type Shape } from './sync.ts'
 import { partsOf } from './take.tsx'
 import { insideOf, nameOf } from './said.ts'
@@ -8,16 +12,17 @@ import { insideOf, nameOf } from './said.ts'
 // With the real Excalidraw, and only as much of a page as it asks for while it is loaded.
 
 let toWhole: typeof import('./excalidraw.ts').toWhole
+let near: typeof import('./excalidraw.ts').near
 beforeAll(async () => {
   const letters = { font: '', measureText: (text: string) => ({ width: text.length * 10 }) }
   const one = (): unknown => new Proxy(() => undefined, { get: (_, name) => (name === 'getContext' ? () => letters : name === Symbol.toPrimitive ? () => '' : one()), apply: one, construct: () => ({}) })
   vi.stubGlobal('window', globalThis)
-  vi.stubGlobal('document', { createElement: one, documentElement: {}, addEventListener: () => undefined, fonts: new Set(), querySelector: () => null })
+  vi.stubGlobal('document', { body: one(), createElement: one, documentElement: {}, addEventListener: () => undefined, fonts: new Set(), querySelector: () => null })
   vi.stubGlobal('location', new URL('http://127.0.0.1/'))
   vi.stubGlobal('devicePixelRatio', 1)
   for (const name of ['FontFace', 'Element', 'HTMLElement']) vi.stubGlobal(name, function () { /* only its name is asked for */ })
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined }))
-  ;({ toWhole } = await import('./excalidraw.ts'))
+  ;({ near, toWhole } = await import('./excalidraw.ts'))
 }, 30_000)
 
 const thing = (n: number, body: { id: string } & Record<string, JsonValue>, more: Partial<CanvasThing> = {}): CanvasThing => ({ id: body.id, n, name: '', body, whole: false, by: 'agent-a', change: 1, gone: false, ...more })
@@ -37,6 +42,19 @@ test('what an agent wrote in short becomes whole shapes, with words and arrows',
   expect(by(all, 'd')).toMatchObject({ name: 'All', width: 500, customData: { screen: { id: 7, version: 2 } } })
   // The same each time: else a shape would look another way in each window.
   expect(by(toWhole(things, [], things), 'a')['seed']).toBe(by(all, 'a')['seed'])
+})
+
+test('an area has all that lies in it, whichever way it was drawn', () => {
+  const things = [
+    thing(1, { id: 'left', type: 'arrow', x: 600, y: 200, width: 400, height: 0, points: [[0, 0], [-400, 0]] }),
+    thing(2, { id: 'turned', type: 'rectangle', x: 0, y: 0, width: 100, height: 20, angle: Math.PI / 2 }),
+  ]
+  const all = toWhole(things, [], things)
+  const inside = (x: number, y: number, w: number, h: number) => near(all, { x, y, w, h }).map(({ id }) => id)
+  expect(inside(250, 150, 200, 100)).toEqual(['left'])
+  expect(inside(700, 150, 200, 100)).toEqual([])
+  expect(inside(250, 200, 200, 100)).toEqual(['left'])
+  expect(inside(45, 50, 10, 5)).toEqual(['turned'])
 })
 
 test('an agent moves a box that was drawn by hand: its words go along, also after a new start', () => {
@@ -121,4 +139,33 @@ test('a screen takes its parts along, and a deleted one leaves them on the canva
   expect(by(all, 'box')['frameId']).toBeNull()
   takeAway(api, 'box')
   expect(all.map(({ isDeleted }) => isDeleted)).toEqual([true, true, true, false, false])
+})
+
+test('a question that nobody waits for anymore stops its work and lets the next one in', async () => {
+  const things = [1, 2].map((n) => thing(n, { id: `s${String(n)}`, type: 'frame', x: n * 500, y: 0, width: 390, height: 844 }, { screen: { version: 1, html: n, parts: 0, by: 'agent-a', waits_for: null } as unknown as NonNullable<CanvasThing['screen']> }))
+  // None of these frames ever loads, as with a screen that takes very long.
+  const questions: CanvasWants[] = [{ picture: { thing: null, area: null, large: false } }, { check: { thing: 1, after: 0 } }]
+  for (const wants of questions) {
+    const pages: unknown[] = []
+    const call = (op: object) => {
+      if ('canvas' in op) return Promise.resolve({ canvas: { change: 1 }, things, changes: [] })
+      pages.push(op)
+      return Promise.resolve({ html: '<p>Slow</p>', version: 1, parts: [], versions: [] })
+    }
+    const over = new AbortController()
+    const answer = answerTo({ call } as unknown as Store, { id: 'a', canvas: 1, wants, look: null }, over.signal)
+    await vi.waitFor(() => { expect(pages).toHaveLength(1) })
+    await new Promise((done) => { setTimeout(done, 20) })
+    over.abort()
+    await expect(answer).rejects.toThrow()
+    // The second screen of the picture isn't even asked for.
+    expect(pages).toHaveLength(1)
+    const next = new AbortController()
+    const began = vi.spyOn(document, 'createElement')
+    const after = inFrame('', '', false, 1, 1, next.signal, () => undefined)
+    await vi.waitFor(() => { expect(began).toHaveBeenCalledWith('iframe') })
+    next.abort()
+    await expect(after).rejects.toThrow()
+    began.mockRestore()
+  }
 })

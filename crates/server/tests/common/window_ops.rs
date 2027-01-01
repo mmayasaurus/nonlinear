@@ -115,6 +115,16 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             since: 0,
         },
         WindowOp::WhoWaits { canvas: 0 },
+        WindowOp::CanvasAsks,
+        WindowOp::AnswerCanvasAsk {
+            ask: uuid::Uuid::nil(),
+            answer: nonlinear_wire::CanvasAnswer::No(word.into()),
+        },
+        WindowOp::PointAt(nonlinear_wire::PointAt {
+            canvas: 0,
+            window: uuid::Uuid::nil(),
+            on: vec![],
+        }),
         WindowOp::FinishShapes {
             canvas: 0,
             seen: 0,

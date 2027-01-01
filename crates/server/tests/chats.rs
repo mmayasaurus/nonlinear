@@ -727,6 +727,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::CanvasHtml { .. }
             | Op::CanvasPicture(_)
             | Op::CanvasLook(_)
+            | Op::CanvasShot(_)
+            | Op::CanvasCheck(_)
             | Op::Notes(_)
             | Op::AddNote(_)
             | Op::AnswerNote { .. }
@@ -870,6 +872,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HouseRuleVersions { .. }
                 | WindowOp::RulesOf { .. }
                 | WindowOp::CanvasSince { .. }
+                | WindowOp::CanvasAsks
+                | WindowOp::AnswerCanvasAsk { .. }
+                | WindowOp::PointAt(_)
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::FinishShapes { .. }
                 | WindowOp::RoomPage { .. }
