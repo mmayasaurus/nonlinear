@@ -127,6 +127,9 @@ impl Request {
         let id = self.turn.id;
         let to = &self.said.answer;
         let app = to.app.upgrade().ok_or(http::AWAY)?;
+        if app.store.work_stopped() {
+            return Ok(super::STOPPED);
+        }
         let key = app.store.company_key(id).map_err(|e| e.to_string())?;
         let settings = &key.row.settings;
         let seen = key.row.changed_at;
@@ -206,6 +209,9 @@ impl Request {
             let mut waited = Duration::ZERO;
             loop {
                 let app = to.app.upgrade().ok_or(http::AWAY)?;
+                if app.store.work_stopped() {
+                    return Ok(super::STOPPED);
+                }
                 let current = app.store.company_key(id).map_err(|e| e.to_string())?.row;
                 if current.state != KeyState::Saved || current.changed_at != seen {
                     return Err("The key settings changed. Review them and try again.".into());
@@ -224,6 +230,9 @@ impl Request {
                 }
                 if !to.send(Heard::Now(ChatState::Writes)) {
                     return Ok(Heard::TurnEnded);
+                }
+                if to.stopped() {
+                    return Ok(super::STOPPED);
                 }
                 let bytes = serde_json::to_vec(&body).map_err(|_| http::BROKEN)?;
                 let mut response =

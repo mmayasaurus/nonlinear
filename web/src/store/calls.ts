@@ -1,3 +1,4 @@
+import type { WorkStop } from '../wire/WorkStop.ts'
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
 import type { CodeHits } from '../wire/CodeHits.ts'
@@ -413,6 +414,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   crew_talk: CrewTalkView
   set_crew_talk: number[]
   pauses: PauseView[]
+  work_stop: WorkStop
+  stop_all: null
+  resume_all: null
   preview_undo: UndoAll
   can_go_back: CanGoBack
   history_texts: HistoryLine
@@ -836,6 +840,9 @@ const windowKinds = {
   crew_talk: 'looks',
   set_crew_talk: 'changes',
   pauses: 'looks',
+  work_stop: 'looks',
+  stop_all: 'once',
+  resume_all: 'once',
   preview_undo: 'looks',
   can_go_back: 'looks',
   history_texts: 'looks',
