@@ -12,6 +12,7 @@ The approved look, and the scripts that draw it.
 - `accounts_more.py`: several accounts: renaming and removing one, which account an agent gets and how much of each is used, moving agents to another one by hand, by a suggestion or by itself, tokens by account
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
+- `page_foot.py` (set `foot31`) shows word counts and save status while editing.
 - `other_halves.py` (set `ends31`) shows access requests, project offers, long jobs, an expired permission and a changed code quote.
 - Docs headings show the last edit with links to Versions and the writer’s profile. Folder notes can show an outside edit. Imported chats start private. The project setting and import screen share one switch.
 - `at_api_prices.py` (set `prices31`) shares the periods, totals and units with `usage.py`, `keys.py` and `token_use.py`.
@@ -194,10 +195,10 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | Review a trial on three issues and manage jobs under Automations | `LongJobNew`, `LongJobs` |
 | The hour ends and quoted code changes | `ChatTimeUp`, `QuoteGone` |
 | **Usage and stats** | |
-| AI plans; tokens by issue; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| AI plans; tokens and API prices by issue for the same 30 days; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
 | At API prices by agent, with tokens, API cost and an editable monthly price per account | `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` |
 | Optional monthly plan price and last month by model with a missing price | `UsageAtPricesPlan`, `UsageAtPricesMonth` |
-| Paid with keys, by day and by issue, with counted and estimated amounts | `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall`, `UsageDollarsTable` |
+| Spent with keys, by day and by issue, with counted and estimated amounts | `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall`, `UsageDollarsTable` |
 | A Claude account is nearly used up, and who could move; the question before they do; what a move by itself leaves in the Inbox; tokens by account | `UsageFull`, `AccountMove`, `AccountMoved`, `UsageAccounts`, `UsageFullDark` |
 | Work | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` |
 | **The rest** | |
@@ -753,7 +754,7 @@ Find more takes the place of the suggestions and Registry search in `ToolsUpdate
 | Stage 6d, Task 49, add a reviewer and follow reviews on an issue | `ReviewersAdd`, `ReviewRunning` |
 | Stage 7, Tasks 6 and 9b and Stage 9f, Task 11b, Share… | `PageShareAgents`, `PageShareAgentsSmall` |
 
-`Reviewers` updates `WhoChecks` and keeps the differences table. Proof is the only place to set the order before a pull request. `ReviewRunning` shows two reviews selected from a list of three. `PageShareAgents` shows what each agent can do and who will get a link.
+`Reviewers` updates `WhoChecks` and keeps the differences table. Proof is the only place to set the order before a pull request. The team asks for one review. Claims and status asks for two, as shown in `ReviewRunning`. Quick includes your reviews when Proof is on. `PageShareAgents` shows what each agent can do and who will get a link.
 
 ### Set `tokens31` · Token use
 
@@ -762,8 +763,17 @@ Find more takes the place of the suggestions and Registry search in `ToolsUpdate
 | Stage 9i, Task 7b, Preferences > Token use | `TokenUse`, `TokenUseDark`, `TokenUseSmall` |
 | Preview the changes from Balanced to Use less | `TokenUseLess` |
 | One project with a custom setting | `TokenUseCustom` |
+| The same seven days at API prices, excluding one unpriced source | `TokenUseAtPrices` |
 
 Token use shares its bars and the Tokens / At API prices switch with Usage and stats. The link opens that page. Effort uses the count for Thinking and answers. Use less lowers effort by one step. Each control changes the same setting as on its own page. The project shows the average for 12 finished issues and a way to reset how many tools are described at the start.
+
+### Set `foot31` · Word count while editing
+
+| Stage 7, Task 7 | Drawings |
+| --- | --- |
+| Changes, words, characters, another editor and save status | `PageFoot`, `PageFootDark`, `PageFootSmall` |
+| Selected words, reading time and approximate tokens for the whole page | `PageFootWords` |
+| A hint when agents see headings first | `PageFootLong` |
 
 ### Set `suggest31` · Suggestions on a page
 

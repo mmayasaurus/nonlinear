@@ -1173,7 +1173,7 @@ def UsageDollars(small=False, as_table=False, mode="Light"):
     )
     change = comparison(TOTAL_30_CENTS / 100, 100)
     paid = (f'<section aria-label="Dollars spent">'
-            f'{usg.head("Paid", d_cents(TOTAL_30_CENTS), period(p, small=small))}'
+            f'{usg.head("Spent with keys", d_cents(TOTAL_30_CENTS), period(p, small=small))}'
             f'<p style="margin: 6px 0 0; {MUT}">November 19 – December 18 · {change} · '
             f'{d_cents(COUNTED_CENTS)} counted, {d_cents(EST_CENTS)} estimated</p>{both}'
             f'<p style="margin: 10px 0 0; {SMALL}; line-height: 1.5; {MUT}">'

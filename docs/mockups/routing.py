@@ -210,7 +210,7 @@ def HandedOn():
 
 # ------------------------------------------------ Ways of working
 # name, which issues go that way, its steps in a few words, how many runs it adds
-WAYS = [("Quick", "Docs and chores", ["Build", "Your commands", "Pull request", "Merge"], "Nothing extra"),
+WAYS = [("Quick", "Docs and chores", ["Build", "Your commands and your reviews", "Pull request", "Merge"], "About 1 more run"),
         ("Usual", "Bugs, and everything else", ["Build", "Your commands", "1 review", "Pull request", "Check that it works", "Merge"], "About 1 more run"),
         ("Careful", "Features, and anything marked “Look closer” or “Be careful”", ["Plan", "Build", "Your commands", "3 reviews", "Second opinion", "5 more steps"], "About 4 more runs")]
 RULES = [("At most 400 changed lines in a pull request", True), ("At most 4 agents at once", True), ("Ask me before you add a package", False), ("Write so that somebody new understands it", False)]

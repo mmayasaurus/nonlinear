@@ -12549,6 +12549,16 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "TokenUseAtPrices.dc.html": {
+   "x": 3040,
+   "y": 254290,
+   "w": 1440,
+   "h": 900,
+   "title": "The same project at API prices",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PageSuggest.dc.html": {
    "x": 0,
    "y": 255650,
@@ -12733,6 +12743,55 @@
    "w": 1440,
    "h": 900,
    "title": "The original quote beside the current file",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageFoot.dc.html": {
+   "x": 0,
+   "y": 265610,
+   "w": 1440,
+   "h": 900,
+   "title": "Word count while editing",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageFootDark.dc.html": {
+   "x": 1520,
+   "y": 265610,
+   "w": 1440,
+   "h": 900,
+   "title": "Word count while editing, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "PageFootSmall.dc.html": {
+   "x": 3040,
+   "y": 265610,
+   "w": 960,
+   "h": 640,
+   "title": "Word count in a narrow window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageFootWords.dc.html": {
+   "x": 0,
+   "y": 266740,
+   "w": 1440,
+   "h": 900,
+   "title": "Selected words and reading time",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PageFootLong.dc.html": {
+   "x": 1520,
+   "y": 266740,
+   "w": 1440,
+   "h": 900,
+   "title": "When agents see headings first",
    "page": "later",
    "expand": "fill",
    "is_interactive": true
@@ -14819,6 +14878,7 @@
   "TokenUseSmall.dc.html",
   "TokenUseLess.dc.html",
   "TokenUseCustom.dc.html",
+  "TokenUseAtPrices.dc.html",
   "PageSuggest.dc.html",
   "PageSuggestDark.dc.html",
   "PageSuggestSmall.dc.html",
@@ -14838,6 +14898,11 @@
   "LongJobs.dc.html",
   "ChatTimeUp.dc.html",
   "QuoteGone.dc.html",
+  "PageFoot.dc.html",
+  "PageFootDark.dc.html",
+  "PageFootSmall.dc.html",
+  "PageFootWords.dc.html",
+  "PageFootLong.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

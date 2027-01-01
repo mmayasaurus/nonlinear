@@ -72,11 +72,12 @@ def units(p, prices=False, small=False):
 
 def summary(month=False):
     # Keep the two totals separate even when they refer to the same dates.
-    paid = 60 if month else keys.TOTAL_30_CENTS / 100
+    spent = "$60" if month else (f"{keys.d_cents(keys.TOTAL_30_CENTS)}, "
+                                  f"{keys.d_cents(keys.EST_CENTS)} of it estimated")
     expected = sum(NOV_COST if month else COST)
     missing = " (excluding Haiku)" if month else ""
     return (f'<span style="font-size: 14px; white-space: nowrap">At API prices: <strong>{dollars(expected)}</strong>{missing}. '
-            f'Paid with keys: <strong>{dollars(paid)}</strong>.</span>')
+            f'Spent with keys: <strong>{spent}</strong>.</span>')
 
 
 def heading(tab, small=False, month=False):
@@ -106,7 +107,7 @@ def account_lines(rows, month, asking, small):
                   ("Your plan", "254px" if small else "286px", 0)], lines, 26)
 
 
-def chart(prices, month, small):
+def chart(prices, month, small, tip=None):
     values = (NOV_COST if month else COST) if prices else TOKENS
     start = date(2026, 11, 1 if month else 19)
     def day(i, long=False):
@@ -120,15 +121,16 @@ def chart(prices, month, small):
     for i, value in enumerate(values):
         label = f"{day(i, True)}: {unit(value)}"
         bar = usage.bar(value, 7 * scale, BAR, label,
-                        said=unit(value) if i in (values.index(max(values)), 29) else "", last=i == 29,
+                        on=i == tip, said=unit(value) if tip is None and i in (values.index(max(values)), 29) else "", last=i == 29,
                         clear=values[i - 1] if i == 29 and prices else 0)
         bars.append(bar.replace('<span title=', f'<span role="img" tabindex="0" aria-label="{label}" title=', 1))
+    over = usage.day_tip(left, tip, unit(values[tip]), day(tip, True), prices) if tip is not None else ""
     caption = "At API prices, each day" if prices else "Read and written, each day"
     return (f'<figure style="margin: 0"><figcaption style="display: flex; align-items: center; '
             f'justify-content: space-between; height: 30px; margin-bottom: 8px; font-size: 13px">'
             f'<span style="font-weight: 600">{caption}</span><button style="{LINK}">Show as a table</button></figcaption>'
             f'<div style="position: relative; height: {124 if small else 206}px">{usage.ticks(axis, 7 * scale, left)}'
-            f'<div style="position: absolute; inset: 0 0 0 {left}px; display: flex">{"".join(bars)}</div></div>'
+            f'<div style="position: absolute; inset: 0 0 0 {left}px; display: flex">{"".join(bars)}</div>{over}</div>'
             f'{usage.dates(left, day, "Nov 30" if month else "Today")}</figure>')
 
 
@@ -136,9 +138,12 @@ def millions(n):
     return f"{n}M"
 
 
-def breakdown(p, rows, prices, month):
-    ways = keys.rad(p, "Group by", "By model" if month else "By agent",
+def breakdown(p, rows, prices, month, by_issue=False):
+    ways = keys.rad(p, "Group by", "By issue" if by_issue else "By model" if month else "By agent",
                     "By agent", "By program", "By account", "By model", "By issue", pad=8)
+    if by_issue:
+        return (f'<div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{ways}</div>'
+                + usage.byissue(p, rows))
     heads = [("Model" if month else "Agent", "auto", 0)]
     if not month:
         heads.append(("Model", "64px", 0))
@@ -183,7 +188,7 @@ def price_tip():
         del INFO["At API prices"]
 
 
-def UsageAtPrices(small=False, mode="Light", asking=False, month=False, prices=True, down=False):
+def UsageAtPrices(small=False, mode="Light", asking=False, month=False, prices=True, down=False, by_issue=False, tip=None):
     p = Page()
     rows = NOVEMBER if month else RECENT
     tokens, amount = totals(rows)
@@ -201,8 +206,8 @@ def UsageAtPrices(small=False, mode="Light", asking=False, month=False, prices=T
              f'<strong style="font-size: 17px">{number}</strong><span style="{MUT}">{dates} · {change}{excluded}</span>'
              f'<span style="margin-left: auto; font-size: 13px; {MUT}">Included in your plan</span></div>')
     both = (f'<div style="display: flex; {"flex-direction: column; gap: 9px" if small else "gap: 36px"}; margin-top: 10px">'
-            f'<div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart(prices, month, small)}</div>'
-            f'<div style="flex: {"none" if small else "0 0 640px"}; min-width: 0">{breakdown(p, rows, prices, month)}</div></div>')
+            f'<div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart(prices, month, small, tip)}</div>'
+            f'<div style="flex: {"none" if small else "0 0 640px"}; min-width: 0">{breakdown(p, rows, prices, month, by_issue)}</div></div>')
     source = ("Anthropic, November 1 · GPT by OpenRouter's list, November 1" if month
               else "Anthropic and OpenAI, November 19")
     foot = (f'<p style="margin: 8px 0 0; font-size: 13px; line-height: 1.45; {MUT}">'

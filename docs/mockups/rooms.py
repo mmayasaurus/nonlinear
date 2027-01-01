@@ -293,7 +293,6 @@ def GoalRun(rests=False):
     p = Page()
     right_ = f'<span style="display: flex; gap: 8px"><button style="{SEC}">{p.ic("write", 16)}Change it</button><button style="{SEC}">{p.ic("pause", 16)}Pause</button><a href="StopAll.dc.html" style="{SEC}; box-sizing: border-box">{stopmark()}Stop everything…</a></span>'
     bar_ = f'<div style="display: flex; align-items: center; gap: 14px; margin-top: -3px"><span style="flex: 1">{goalbar(1, 6)}</span><span style="{SMALL}; {MUT}">1 of 6 proven, since 1:05 PM</span></div>'
-    blocked = lambda t: dict(mark=p.ic("blocked", 15, MUT), said_=t)
     left = f"""<div style="flex: 1; min-width: 0; overflow: hidden; padding: 22px 28px 0; display: flex; flex-direction: column; gap: 19px">
 {goalhead(p, f"{LEAD} leads this", GOAL, right_)}{bar_}
 {group("Working now", "3 agents, each in its own copy of the code", piece(p, 21, "stuck", "Weld", "second try", "Asked its room for help", "--stuck", True), piece(p, 33, "review" if rests else "progress", "Bobbin", "", "Working, 6 min"), piece(p, 34, "progress", "Niddy", "", "Working, 14 min"))}

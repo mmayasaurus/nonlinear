@@ -44,7 +44,7 @@ def review_settings(p, small, adding):
     label = "Review before pull requests"
     count = "Number of reviews"
     skip = "Skip the AI that wrote it"
-    number = rad(p, count, "2", "1", "2", "3", "Custom…", pad=8)
+    number = rad(p, count, "1", "1", "2", "3", "Custom…", pad=8)
     line = "display: flex; align-items: center; gap: 12px"
     rows = [
         ("Gemini", "Default", openrouter.formatModelPrice("plan")),
@@ -123,8 +123,8 @@ def ReviewersAdd():
 def ReviewRunning():
     p = Page()
     body = ways_more.issue38_body(p)
-    steps = [name for name in routing.SHORT if name != "Second opinion"]
-    progress = routing.waybar(p, steps=steps, who={**routing.WHO, "Build": "Merino", "Review": "1 of 2"})
+    steps = ["Build", "Commands", "Review", "Pull request", "Check", "Merge"]
+    progress = routing.waybar(p, at=steps.index("Review"), steps=steps, who={**routing.WHO, "Build": "Merino", "Review": "1 of 2"})
     body = swap(body, routing.waybar(p), progress)
     first = routing.review_line(p, "progress", "<strong>Gemini found 3 problems, Merino is fixing them</strong>",
                                 "An issue opened today shows “0 days” instead of “Today”.", "6 min")
@@ -135,8 +135,9 @@ def ReviewRunning():
               f'<ol style="{UL}">{first}{waiting}</ol>'
               f'<p style="margin: 0; padding-top: 8px; border-top: 1px solid var(--line)">The pull request opens after this</p></div>')
     body = swap(body, routing.rounds(p), review)
-    body = swap(body, "Step 4 of 10", f"Step 4 of {len(steps)}")
-    body = swap(body, "Its way: Careful", "Careful")
+    body = swap(body, "Step 4 of 10", f"Step {steps.index('Review') + 1} of {len(steps)}")
+    body = swap(body, "Its way: Careful", "Its way: Usual")
+    body = swap(body, ">Careful<", ">Usual<")
     body = swap(body, "No pull request yet. Nonlinear opens it after the second opinion.", "Waiting for both reviews before opening the pull request.")
     body = swap(body, "Only the plan", "Plan first, then key")
     body = swap(body, "You gave it to Madder, on Codex", "You assigned it to Merino on Claude")

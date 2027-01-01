@@ -213,7 +213,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `UsageAtPrices`, `UsageAtPricesDark`, `UsageAtPricesSmall` | AI plans at API prices | not built | `/usage` | Daily costs and the account table with tokens, API cost and editable monthly prices, separate from paid key charges. Small shows the usage section scrolled into view. |
 | `UsageAtPricesPlan` | Enter a monthly plan price | not built | `/usage` | Optional, asked once per account. |
 | `UsageAtPricesMonth` | Last month by model | not built | `/usage` | Known subtotal, missing Haiku price and a rate from OpenRouter. |
-| `UsageIssues` | Usage tokens by issue with day tooltip | built | `/usage`, tokens.tsx | |
+| `UsageIssues` | Usage by issue with day tooltip, the same 30-day total, units and price column as By agent | built | `/usage`, tokens.tsx | |
 | `UsageTrouble` | Usage when account didn't answer or paid | built | `/usage`, plans.tsx | Missing inline per-account `Ask again` button on the `Didn't answer` row |
 | `UsageEmpty` | Usage before token counting is turned on | built | `/usage`, tokens.tsx | |
 | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` | Usage Work tab: throughput, waits, checks, tables | built | `/usage/work`, work.tsx | |
@@ -309,7 +309,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `AgentOnKey` | Agent form running on an API key | not built | | |
 | `RunOnKey` | Agent run with spend and an unreported model price | begun | `/chats`, chat-spend.tsx | Built for talk chats (spend line + per-reply bill); missing agent issue-run header, tool-step costs, and sidebar dollar counts |
 | `RunStopped` | Stopped API-key run with spend and an unreported model price | begun | `/chats`, trouble.tsx | Talk chats show basic `Stopped here`; missing run spend breakdown card, right-hand spend summary, and `Go on on my plan` |
-| `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall` | Usage and stats: API keys dollar chart | not built | | Paid with keys and At API prices stay separate for the selected period. |
+| `UsageDollars`, `UsageDollarsDark`, `UsageDollarsSmall` | Usage and stats: API keys dollar chart | not built | | Spent with keys includes the estimated part. It and At API prices stay separate for the selected period. |
 | `UsageDollarsTable` | Usage and stats: API keys table view | not built | | |
 | `SettingCareful`, `SettingCarefulDark` | Careful default setting before changing | not built | | |
 | `SettingCarefulChanged` | Careful setting after owner changed it | not built | | |
@@ -354,7 +354,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `HandedOn` | Main agent handing work on in chat | not built | | |
 | `HandedWhy` | Explanation why main agent chose an agent | not built | | |
 | `ChatAutomatic` | Chat picking its own model automatically | not built | | |
-| `Ways` | Crew: Ways of working workflow list | not built | | |
+| `Ways` | Crew: Ways of working workflow list | not built | | Quick includes the reviews set in Proof. |
 | `Way`, `WayDark`, `WaySmall` | One way of working opened with steps | not built | | |
 | `WayMore` | Way of working with all options open | replaced | Replaced by `WayMoreNow` | |
 | `WayStep` | Dialog adding a step to a way | not built | | |
@@ -384,9 +384,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `RevisePane` | Native pane confirming Revise it / Use mine | not built | | |
 | `IssueRunsOnNow` | Issue runs-on with wait-for-plan toggle | not built | | |
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |
-| `WayMoreNow` | Way of working with review round options | not built | | |
+| `WayMoreNow` | Way of working with review round options | not built | | The last review covers the commit sent to GitHub, even if only one line changed. |
 | `IssueStepsNow`, `IssueStepsNowSmall` | Issue steps with joined agent and switch | not built | | |
-| `ReviewRunning` | Reviews before a pull request | not built | Issue steps | Merino is fixing three problems Gemini found. The next reviewer waits for the fixes. |
+| `ReviewRunning` | Reviews before a pull request | not built | Issue steps | The project asks for two reviews even on Usual. Merino is fixing three problems Gemini found. The next reviewer waits for the fixes. |
 | `ReviewLastRound` | Question after last review round (4 buttons) | not built | | |
 | `OpenedEarly` | Notice when PR opened before review rounds | not built | | |
 | `CommandsPane` | Native pane approving owner's own commands | not built | | |
@@ -398,7 +398,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `LiveKeyHeld` | Typing notice holding back suspected secret key | not built | | |
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
 | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/proof`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. |
-| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | not built | proof.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The differences table stays. Reviewers show rates and the average cost after ten reviews. |
+| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | not built | proof.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The team asks for one review and Claims and status asks for two. Reviewers show rates and the average cost after ten reviews. |
 | `ReviewersAdd` | Add reviewer | not built | Team settings > Proof | Search accounts, models and agents. The highlighted model shows its price in pages and a link to OpenRouter. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
 | `InboxSuggested`, `InboxSuggestedSmall`, `InboxSuggestedDark` | Review a passage in Inbox > Suggested | not built | | One notice for two changes by Shetland. Accept, Edit or Decline each passage here or on the page. |
@@ -441,6 +441,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `ChatTimeUp` | Go ahead expired | not built | `/chats` | This chat now asks. The owner can return to the project setting. |
 | `TokenUse`, `TokenUseDark`, `TokenUseSmall` | Preferences, Token use | not built | Preferences | Switch between Tokens and At API prices or open Usage and stats. The total is exact. Parts are approximate. The first day shows when counting began. Each setting links to its other location. |
 | `TokenUseLess` | Use less | not built | Preferences | Compare five changes including one step less effort and up to five tools described at the start. |
+| `TokenUseAtPrices` | The same project at API prices | not built | Preferences | Seven days, 12 finished issues. Room messages have no price and stay out of the sum and shares. |
 | `TokenUseCustom` | Token use for one project | not built | Preferences | Tokens per finished issue and Reset for the project’s tool setting. |
 | `AgentsMay`, `AgentsMayDark`, `AgentsMaySmall` | Preferences, Permissions | not built | Preferences | By AI links to the group on this page when more than one AI is connected. “All chats” sets the default. Each AI, project, chat, team and agent can override it. |
 | `AgentsMayMatch` | When a project and an AI don’t match | not built | Preferences | Three choices, and an example that says what will happen. |
@@ -611,6 +612,9 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CanvasIssue` | Canvases section on an issue page | `built` | `/issue/:issue`, all.tsx, screen.tsx | |
 | `CanvasNoAnswer`, `CanvasNoAnswerDark` | Offline canvas editing and unsaved state | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | New note field and "Add note" are disabled offline instead of queueing locally; missing on-canvas "Not saved yet" pill, header "Nothing new since…", and Changes-tab "This still works / This waits" block plus local unsaved rows. |
 | `CanvasNoAnswerClose` | Window close warning listing unsaved canvas work | `begun` | leaving.rs, quit.rs, live.tsx | Generic app quit/close check instead of in-window sheet listing the specific unsaved strokes and notes with "Close it anyway" / "Keep it open". |
+| `PageFoot`, `PageFootDark`, `PageFootSmall` | Word count while editing | not built | Docs, Stage 7 Task 7 | Compare changes since editing began or go to another editor’s section. Only words and save status in narrow windows. |
+| `PageFootWords` | Word count window | not built | Docs, Stage 7 Task 7 | Selection, reading time and about how many tokens the whole page takes. |
+| `PageFootLong` | Long page | not built | Docs, Stage 7 Task 7 | A one-time hint when agents get headings first. |
 | `PageWrite`, `PageWriteDark`, `PageWriteSmall` | Project page tree and rich block editor | `built` | `/project/:project/pages`, pages.tsx, article.tsx, page-tree.tsx | The edit time opens Versions. The writer links to a profile. This line, Mockups and New mockup are missing in the app. |
 | `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagrams and mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |

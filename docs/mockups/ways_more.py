@@ -727,7 +727,7 @@ def WaysMoreNow(small=False, mode="Light"):
 # ------------------------------------------------ 7. WayMoreNow (Stage 6d)
 def WayMoreNow():
     """Updated WayMore: Review has 'The builder may close a finding' in sight (off at first),
-    More options OPEN with the 3 other round settings (alone first, something to check, again from 100 lines / Other… / Never),
+    More options OPEN with the 2 other round settings (alone first, something to check),
     and Check that it works shows the 3 proof levels, Who checks (with Nobody has to check), and Different here."""
     p = Page()
     crumb_ = _crumb(
@@ -792,18 +792,11 @@ def WayMoreNow():
         f'style="box-sizing: border-box; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; '
         f'background: var(--card); {SMALL}; line-height: 19px">Words that only programmers know</div></li>'
     )
-    again_block = (
-        f'<div style="margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line)">'
-        f'<span style="display: block; margin-bottom: 5px; font-size: 14px; {B}">Look again after the last round</span>'
-        f'{rad(p, "Look again after the last round", "From 100 lines", "From 100 lines", "Other…", "Never", pad=8)}'
-        f'<span style="display: block; margin-top: 4px; {SMALL}; {MUT}; line-height: 1.38">'
-        f'Also if a change raises risk. With “Never”, nobody looks at what changed last.</span></div>'
-    )
     right_col = (
         f'<div style="flex: 1; min-width: 0">'
         f'<h3 style="margin: 0 0 2px; {SMALL}; font-weight: 500; {MUT}">{named("What they look for")}</h3>'
         f'<ul style="{UL}">{ck_row("Security")}{ck_row("Lost data")}{ck_row("What a beginner would trip over")}{own_field}</ul>'
-        f'{again_block}</div>'
+        f'</div>'
     )
     bot_r = lambda name, inner_r, about="": (
         f'<div style="display: flex; align-items: center; gap: 10px; min-height: 36px; border-top: 1px solid var(--line)">'
@@ -818,7 +811,7 @@ def WayMoreNow():
         f'{does_btn}{stepper("Rounds", 3)}</div>'
         f'{builder_close}'
         f'<div style="margin: 0 -14px; border-top: 1px solid var(--line)">'
-        f'{fold(p, "More options", 7, "Round settings and what counts.", end=changed(1), open_=True, pad=14).replace("min-height: 43px", "min-height: 36px")}</div>'
+        f'{fold(p, "More options", 6, "Round settings and what counts.", end=changed(1), open_=True, pad=14).replace("min-height: 43px", "min-height: 36px")}</div>'
         f'<div style="display: flex; gap: 26px; margin: 2px 0 7px">{left_col}{right_col}</div>'
         f'{bot_r("What counts", radios(p, "What counts", "Only what is important", "Only what is important", "Everything"), "What counts")}'
         f'{bot_r("Still something important after round 3?", radios(p, "After the last round", "Ask me", "Ask me", "One more builder", "Go on, and write it down"), "The last round")}'

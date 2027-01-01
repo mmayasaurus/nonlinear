@@ -713,12 +713,12 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/18b
 
 - For: The owner sees how much of each AI plan is left before it runs out.
-- Done: Tokens and At API prices switch the total, daily bars, daily table and breakdown together. Both views show API prices by agent, program, account, model and issue.
+- Done: Tokens and At API prices switch the total, daily bars, daily table and breakdown together. Agent, program, account, model and issue show prices and match the same totals and dates.
 - Done: The account table shows tokens, API cost and an optional monthly plan price. Press a price to edit it. Show the multiple for the period without printing a prorated dollar amount.
 - Done: All seven periods, including custom dates, survive pinning and reopening. Each compares the preceding period of equal length.
 - Done: Each group uses rates for the day, including the cheaper Read again rate. Show dated company prices for Anthropic, OpenAI, Google, xAI, Moonshot, DeepSeek, Z.ai and Meta, or mark the OpenRouter fallback.
 - Done: No price known keeps the tokens and names the missing model at the sum. Readable Claude and Codex files and direct key reports count once. Other programs say Not counted and why.
-- Done: Paid, Included in your plan and At API prices stay distinct. The two totals never add together. The i explains that the comparison was not paid, with no savings claim.
+- Done: Spent with keys names the estimated part. Included in your plan and At API prices stay distinct. The two totals never add together. The i explains that the comparison was not paid, with no savings claim.
 - Done: The page shows each allowance of Claude, Codex and Antigravity by itself: five hours, a week, one model alone, and paid credits.
 - Done: More than 100 percent used shows as used up, and a limit that is new to Nonlinear shows with the name it came with.
 - Done: A company that never tells what is left is named so, instead of a number.
@@ -2164,17 +2164,19 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The next step of a piece never depends on what an agent remembers.
 - Done: A piece that goes the way "Careful" is led through each step from start to end.
-- Done: The number of review rounds is as the way says.
+- Done: Schedule the higher of the way’s review count and the count in Proof, including when there is no way.
 - Done: Without "stop early" all rounds happen, also if one finds nothing.
 - Done: What is still open after the last round is named.
 - Done: A piece can go back only as often as the way says, and then the try counts as failed.
-- Done: A way can ask for less proof than the team only where the owner chose "Different here".
+- Done: "Different here" can lower the check on finished work, never the required review count.
 - Done: If a change turns out riskier than was thought, the piece goes the stricter way from there.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 6d/49
 
 - For: Mistakes are found by somebody who tries to prove the work wrong, before a pull request is opened.
+- Done: A review too large for one pass groups related files by folder and calls and says how many parts it read. Above 2,500 lines or 100 files the agent gets one hint to consider splitting the work. Neither limit blocks work. Proof accepts any number or "Never" for each.
+- Done: Only the reviewed commit goes to GitHub. Any later change gets a review of the difference. If nobody is left or the owner won’t wait, "Open anyway" marks that commit "Changed after the review" in both the pull request and history.
 - Done: Team settings > Proof has "Review before pull requests" with an on/off switch. Each project can have its own settings. The differences table stays.
 - Done: "Number of reviews" offers 1 by default, 2, 3 or "Custom…", with "Each review uses the reviewer’s plan or key." beside it.
 - Done: The owner can reorder Reviewers by dragging or using the keyboard. Ways of working set the count and use this same list.
@@ -2184,14 +2186,14 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Only for changes over … lines" and "Not for documents" are under More options.
 - Done: The reviewer looks by itself first, before it reads what others found.
 - Done: An important finding needs something that can be checked.
-- Done: If a finding says that a test fails, that test is run once.
+- Done: Only a test the project’s own test command knows runs, as one argument in the same worktree with the owner’s limits. An unknown name or one containing a command runs nothing and says why.
 - Done: The step is called "Review". After the build and the owner's commands, each review goes to the next eligible entry in the project's or team's list in Proof.
 - Done: Every connected account, key, service model, local model and crew member can be added without a fixed list of names.
 - Done: "Skip the AI that wrote it" starts on and uses the model's maker across accounts and services, including Claude through OpenRouter.
 - Done: Removing an account leaves its line off and marked "Not connected". The issue names each reviewer skipped and why, including a missing sign-in or exhausted allowance.
-- Done: If no reviewer is available, Nonlinear asks by default. The owner can choose to wait or continue without review.
+- Done: If no reviewer is available for the first review, Nonlinear asks by default. The owner can choose to wait or continue without review.
 - Done: Adding a paid reviewer approves charges for its reviews only up to the key’s limit. Show the price and, after ten reviews, the average cost per review.
-- Done: Every reviewer can read the change. Only those with folder access can run tests. Nonlinear tries a test named by a reviewer marked "Reads only".
+- Done: Every reviewer can read the change. Only those with folder access can run tests. The same checks apply to test names from reviewers marked "Reads only".
 - Done: The next reviewer sees the builder's fixes. Reviews stop early by default when nothing important is found.
 - Done: The pull request waits until reviews finish. Agents the owner opened only get a reminder unless "Also for agents that I open myself" is on.
 - Done: The public pull request names reviewers and reports problems found and fixed only if the owner turns this on. It starts off.
@@ -2215,6 +2217,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/51
 
 - For: In a goal every piece really goes through the steps that the owner chose for it.
+- Done: Proof sets the minimum with Quick, a custom way without review, no way, or a way with reviews. A way can ask for more. Quick says "and your reviews" when enabled.
 - Done: A pull request that can't be opened yet is remembered and opened later.
 - Done: With "plan first" no line of code is written before the plan is there.
 - Done: With "show me" a piece needs a picture, a link or a reason why there is none.
@@ -2229,7 +2232,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Agents that the owner opened themselves know which steps are missing, and aren't held back unless the owner wants that.
 - Done: An agent that asks for its next step is told what is done and what is missing.
 - Done: When it opens a pull request, it hears in one line which steps are missing.
-- Done: `non pr` opens the pull request all the same.
+- Done: In reminder mode `non pr` opens the pull request. With reviews enforced it waits for them.
 - Done: The issue's card says that steps are missing, and the pull request isn't called clean.
 - Done: Only what Nonlinear saw itself counts as done.
 - Done: A review round can be asked for and done by an agent that is on shift.
@@ -2239,7 +2242,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/53
 
 - For: The owner knows before saving a way of working what it will cost and whether it can be done.
-- Done: The page says how many reviews each way takes: none for "Quick", one for "Usual" and four for "Careful".
+- Done: With reviews off in Proof, Quick has no reviews, Usual has one, and Careful has three plus a second opinion.
 - Done: From five finished issues on it uses the owner's own numbers.
 - Done: Whatever can't be done here has a sentence and a way out.
 - Done: A piece that can't go on waits at that step, and says so once.
@@ -2358,6 +2361,10 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/7
 
 - For: The owner writes a page as easily as in the notes apps that they know.
+- Done: Word count while editing starts on. Preferences > Docs and the bar’s context menu change the same setting. Typing stays smooth at 100,000 words and VoiceOver reads counts only on request.
+- Done: Pressing the count shows reading time and approximate whole-page tokens at four characters each. Only a page whose headings go first gets the one-time hint and its explanation.
+- Done: The word changes open the comparison since editing began. The bar counts words, selected words and characters and links to the other editor’s section. Narrow windows show only words and save state.
+- Done: While editing a page, a large issue description or a Mac note, the bar stays below the text until saved. It shows the save state once, with a way to retry. Readers see no bar.
 - Done: Every page and folder note shows its last text or title edit beside the owner, wrapping as needed. The time gives the exact date and opens Versions. The author links to their profile unless gone. Accepted suggestions credit the author. Outside edits say "outside Nonlinear".
 - Done: Every page that is only opened is saved exactly as it was.
 - Done: Changing one word changes only the piece in which it stands.
@@ -4488,6 +4495,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/13c
 
 - For: Two people think along in one conversation with a model.
+- Done: Write alone allows neither action. WriteInChat on that chat allows queued messages, and only steers allows interruption or stopping. Revocation blocks both and cancels queued sends.
 - Done: A guest's message waits in line, and a guest can't stop the answer, also with a changed app.
 - Done: With the right for it they can, in this chat only.
 - Done: That right is off, and a sentence beside it says what it does.
@@ -5168,7 +5176,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7b
 
 - For: The owner can see what used tokens on this Mac and decide what to change.
-- Done: Tokens and At API prices match Usage and stats for the same scope and days, including source shares, bars, per-issue and per-setting numbers. Unknown prices and paid charges stay separate. A link opens Usage and stats.
+- Done: Tokens and At API prices match Usage and stats for the same scope and days, including source shares, bars, per-issue and per-setting numbers. Unpriced sources keep their token counts and stay out of dollar amounts and shares. Key charges stay separate. A link opens Usage and stats.
 - Done: Token use follows By AI or, with one AI, Permissions. It explains tokens, says "about" for parts, "Counted since …" on day one and "Not known" for gaps. Seven days of bars, counts and shares run largest first, with Thinking and answers for Effort.
 - Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
 - Done: The eight controls share values with their original pages and show approximate use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
@@ -7010,7 +7018,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### keys/9
 
 - For: The owner puts in a key, says how much it may cost, and sees each day what it did cost.
-- Done: UsageDollars shows Paid with keys separately from At API prices for the same saved period and comparison. Counted and estimated charges add up. A key chat counts once and plan comparisons never affect bills, bars or limits.
+- Done: UsageDollars shows Spent with keys and the estimated part separately from At API prices for the same saved period and comparison. Counted and estimated charges add up. A key chat counts once and plan comparisons never affect bills, bars or limits.
 - Done: Each company has a guide, and each step that can go wrong says what to do.
 - Done: Without a key there is one line about it on the page of the accounts, and nothing anywhere else.
 - Done: "Put the key in…" opens the app's own field, and the page has none.
@@ -7123,7 +7131,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A star stays if a model gets another name, and one that is gone says so.
 - Done: Chat, agent and orchestrator forms, reviewers, Who does what, ways of working and helpers share one price component and `formatModelPrice` for every service and key. The list shows its date and refreshes prices with it.
 - Done: A single heading explains prices per million tokens. Rows show input and output prices on the right, including “from” for OpenRouter. The highlighted model shows the cost in pages, even for very small prices. After ten reviews the average cost appears.
-- Done: Free, included, router and unreported prices are distinct. Missing details say so. Unknown prices and routers never count as free.
+- Done: Positive rates below one cent show their exact value, such as $0.0001. Free, included, router and unreported prices are distinct. Missing details say so. Unknown prices and routers never count as free.
 - Done: One model link follows the list and appears on right-click and in the full list’s row menus. Tab reaches it, arrows skip it and the browser opens without choosing, closing, scrolling or changing the search or highlight.
 - Done: OpenRouter links encode each segment of a listed ID, including model suffixes. Typed names and services without known model pages have no link.
 - Done: All other tests that the plan names for this task pass, too.

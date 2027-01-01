@@ -445,6 +445,21 @@ Checked until 2027-01-23.
 - The data is there: `PageLine.writer` and `PageLine.at`. No new operation.
 - In a narrow window the line breaks; nothing of it is cut.
 
+**A quiet bar at the foot of a page that is being edited** *(the owner, on 2026-12-31: "while a doc page is being edited, can we maybe have at the bottom of the screen a little bottom bar that shows the plus/minus for text added/removed, plus the total number of characters on the page? And maybe like what it would cost a model to read in tokens? Although that maybe wouldn't be accurate because of the various ways that agents can read docs, so maybe nix that part" The answer below, with the tokens one press away, was approved: "I really like your pick for the tokens too!")*
+
+- **Only while somebody edits** (and until the text is saved after that). Whoever reads sees no bar. Small, quiet, at the foot of the page's own area, never over the text.
+- **From left to right:** what changed since this editing began, "+120 −34 words", a press opens the comparison that "Versions" has · "1,240 words · 7,310 characters" · at the right "Saved" / "Saving…" / "Not saved yet" with what to do.
+- **Something is marked:** the middle says "34 of 1,240 words".
+- **Somebody else is in the page:** "Merino is editing “When it ends”", a press goes there.
+- **A press on the number of words** opens a small window: words, characters, about how long to read, and one line for agents: "An agent that reads the whole page: about 1,900 tokens. Most get only the part they need." Counted at about four characters a token, and it says "about". Not in the bar itself.
+- **A hint only when it helps:** once a page is so long that agents get its headings first, the bar says so once, "Long page: agents see the headings first", with the little "i".
+- Preferences > Docs: "Word count while editing": on at first. A right-click on the bar has the same.
+- The same bar for an issue's description when it is opened large, and for notes in folders of the Mac.
+- One place for "Saved": where the head of the page says it today, it moves here while editing.
+- Narrow windows: only the words and "Saved". A screen reader hears the numbers when it asks for them, never by itself while somebody types. Counting costs nothing that one could feel, also with 100,000 words.
+
+Drawings: `PageFoot` (also Dark and Small), `PageFootWords` and `PageFootLong`. Test `the_editing_bar_counts_from_the_start_and_stays_until_saved`, including a selection, another editor, a failed save and a retry. Try typing on a page of 100,000 words with VoiceOver on.
+
 **Live implementation (2026-12-30).** `PageText` fetches the editor (`parts/page/editor.tsx`) for a page that can be written, and shows the Markdown until it is there. `milkdown.ts` opens it, `markdown.ts` has our rules, `keep.ts` puts a change into the old text, `carry.ts` brings in what others write, `commands.ts` says what can be done to a block, and `signs.ts` draws boxes, issues, links and callouts. The text lives in the store as before: `usePageWriting`. So `openPage` has no `text`, `chosen` or `undo`: `onText` gives the text after each change, and `show` gives back what the editor has then, which is what the next save starts from. `openPage` runs only where the store can say so (`text.enter`), so notes in folders are still read, and written as text. Files of a page are attachments without an issue, and `page_files` says which pages show them (`crates/core/src/pages/files.rs`, `uploads.ts`, `pictures.ts`). A part that folds is in `folds.ts`, and the grips of a table are in `table-grips.tsx`.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*

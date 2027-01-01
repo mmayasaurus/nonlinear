@@ -44,6 +44,9 @@ def bar(v, most, color, tell, up=True, said="", on=False, last=False, clear=0):
 
 # Tokens read and written on each day, in thousands.
 SHAPE = [62, 18, 9, 58, 71, 66, 80, 74, 22, 14, 69, 88, 77, 92, 85, 31, 20, 79, 96, 104, 90, 83, 35, 41, 88, 112, 95, 46, 70, 78]
+def day_tip(left, tip, value, date, prices=False):
+    return f'<div role="status" style="{POP}; position: absolute; z-index: 2; left: calc({left}px + (100% - {left}px) * {(tip + 1.4) / DAYS:.4f}); top: 4px; padding: 8px 12px; white-space: nowrap; line-height: 1.4"><strong style="font-size: 15px">{value}</strong>{"" if prices else " tokens"}<br><span style="font-size: 13px; {MUT}">{date}</span></div>'
+
 def tokens(p, h, tip=None):
     total = sum(a[2] + a[3] for a in AGENTS)
     vals = [round(s * total / sum(SHAPE)) for s in SHAPE]
@@ -51,7 +54,7 @@ def tokens(p, h, tip=None):
     left = 46
     def one(i, v):
         return bar(v, most, BAR, f"{day(i, True)}: {big(v)}", said=big(v) if i in (top_, DAYS - 1) and tip is None else "", on=i == tip, last=i == DAYS - 1)
-    over = f'<div role="status" style="{POP}; position: absolute; z-index: 2; left: calc({left}px + (100% - {left}px) * {(tip + 1.4) / DAYS:.4f}); top: 4px; padding: 8px 12px; white-space: nowrap; line-height: 1.4"><strong style="font-size: 15px">{big(vals[tip])}</strong> tokens<br><span style="font-size: 13px; {MUT}">{day(tip, True)}</span></div>' if tip is not None else ""
+    over = day_tip(left, tip, big(vals[tip]), day(tip, True)) if tip is not None else ""
     return f'<figure style="margin: 0"><figcaption style="display: flex; align-items: center; justify-content: space-between; height: 30px; margin-bottom: 8px; font-size: 13px"><span style="font-weight: 600">Read and written, each day</span><button style="{LINK}">Show as a table</button></figcaption><div style="position: relative; height: {h}px">{ticks([(0, "0"), (500_000, "500K"), (1_000_000, "1M")], most, left)}<div style="position: absolute; inset: 0 0 0 {left}px; display: flex">{"".join(one(i, v) for i, v in enumerate(vals))}</div>{over}</div>{dates(left)}</figure>'
 
 # ------------------------------------------------ AI plans: how full they are
@@ -93,11 +96,6 @@ AGENTS = [("Distaff", "Opus", 2900*K, 520*K, 38*M, 22), ("Merino", "Opus", 3600*
 UNCOUNTED = ["Niddy", "Bobbin"]  # only the session files of Claude and Codex are read
 TOKENS = sum(a[2] + a[3] for a in AGENTS)
 SESSIONS = sum(a[5] for a in AGENTS)
-# issue, who had it, tokens, sessions
-ISSUES = [(14, "Merino", 2100*K, 6), (32, "Shetland", 1500*K, 9), (21, "Weld", 1400*K, 7), (6, "Merino", 1200*K, 5), (15, "Jacob", 900*K, 4), (28, "Madder", 800*K, 4), (12, "Shetland", 700*K, 3)]
-REST = [("37 other issues", 6000*K, 72), ("Not on an issue", 1980*K, 28)]
-assert sum(i[2] for i in ISSUES) + sum(r[1] for r in REST) == TOKENS == 16_580_000, f"By issue and by agent have to come to the same tokens, and to the 16.6 million in the sentence at the top of Tokens. By agent it is {TOKENS:,}. Look at AGENTS, ISSUES and REST."
-assert sum(i[3] for i in ISSUES) + sum(r[2] for r in REST) == SESSIONS, f"By issue and by agent have to come to the same sessions. By agent it is {SESSIONS}. Look at AGENTS, ISSUES and REST."
 def table(heads, rows, high=28):
     """`heads`: (name, width, is it a number). The last cell of a row that is too short goes on to the end."""
     pad = lambda i: "0 0 0 10px" if i else "0"
@@ -109,15 +107,39 @@ def byagent(p):
     return table([("Agent", "auto", 0), ("Model", "88px", 0), ("Read", "62px", 1), ("Written", "68px", 1), ("Read again", "88px", 1), ("Sessions", "72px", 1)], [(person(p, n), m, big(r), big(w), big(c), s) for n, m, r, w, c, s in AGENTS] + [(person(p, n), f'<span style="{MUT}">Not counted</span>') for n in UNCOUNTED], 26)
 def token_bar(v, most, c=BAR, width=38, number=None):
     return f'<span style="display: flex; align-items: center; gap: 9px"><span style="flex: 1; height: 8px"><span style="display: block; width: {v / most * 100 if c else 0:.1f}%; height: 100%; border-radius: 0 4px 4px 0; background: {c}"></span></span><span style="width: {width}px; text-align: right">{big(v) if number is None else number}</span></span>'
-def byissue(p):
-    most = max(i[2] for i in ISSUES)
-    def much(v, c=BAR): return token_bar(v, most, c)
-    name = lambda n: f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>'
-    rows = [(name(n), f'<span style="display: flex">{p.av(w, 20)}</span>', much(v), s) for n, w, v, s in ISSUES] + [(f'<span style="{MUT}">{t}</span>', "", much(v, ""), s) for t, v, s in REST]
-    return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0), ("Sessions", "62px", 1)], rows, 26)
+def byissue(p, rows):
+    from at_api_prices import dollars, totals
+    # Divide each agent's sessions between their issues. The remaining sessions
+    # belong to other issues or work outside an issue.
+    issues = {"Merino": [14, 6], "Shetland": [32, 12], "Weld": [21], "Jacob": [15],
+              "Madder": [28], "Distaff": ["37 other issues"], "Romney": ["Not on an issue"]}
+    parts = []
+    for row in rows:
+        who = row[1]
+        group = issues[who]
+        assert all(n % len(group) == 0 for n in row[3:])
+        part = (*row[:3], *(n // len(group) for n in row[3:]))
+        parts.extend((issue, part) for issue in group)
+    assert totals([r for _, r in parts]) == totals(rows)
+    assert sum(r[6] for _, r in parts) == sum(r[6] for r in rows)
+    most = max(r[3] + r[4] for _, r in parts)
+    lines = []
+    for n, r in sorted(parts, key=lambda pair: (not isinstance(pair[0], int), -sum(pair[1][3:5]))):
+        if isinstance(n, int):
+            label = (f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}'
+                     f'<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; '
+                     f'overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>')
+        else:
+            label = f'<span style="{MUT}">{n}</span>'
+        count, amount = totals([r])
+        lines.append((label, p.av(r[1], 20), token_bar(count * M, most * M), r[6], dollars(amount)))
+    return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0),
+                  ("Sessions", "62px", 1), ("At API prices", "99px", 1)], lines, 26)
+
+
 def spent(p, small, by="By agent", tip=None, trouble=False, accounts=None):
     """`accounts`: the table by account. If it is given, "By account" is one of the choices."""
-    chart, tab = tokens(p, 124 if small else 206, tip), byissue(p) if by == "By issue" else accounts if by == "By account" else byagent(p)
+    chart, tab = tokens(p, 124 if small else 206, tip), accounts if by == "By account" else byagent(p)
     ways = ["By agent", "By program", *(["By account"] if accounts is not None else []), "By model", "By issue"]
     both = f'<div style="display: flex; {"flex-direction: column; gap: 9px" if small else "gap: 36px"}; margin-top: 10px"><div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart}</div><div style="flex: {"none" if small else "0 0 590px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{seg(p, by, *ways)}</div>{tab}<p style="margin: 4px 0 0; font-size: 13px; line-height: 18px; {MUT}">Not counted: only the files of Claude and Codex are read. {"Gemini" if by == "By account" else "Niddy"}’s plan is shown above.</p></div></div>'
     foot = f'<p style="margin: 8px 0 0; font-size: 13px; line-height: 1.45; {MUT}">Read again is text kept from a moment before. The days leave it out. At the prices for paid keys this would have been $198. {"Only Codex is paid for that way now. The rest is in your plans." if trouble else "You didn’t pay that: it is in your plans."}</p>'
@@ -126,10 +148,10 @@ def screen(p, tab, body, small, title, **more):
     return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small, **more)
 def Usage(small=False, trouble=False, by="By agent", tip=None, down=False, mode="Light"):
     """`down`: the small window, scrolled down to the tokens."""
-    if not trouble and by == "By agent" and tip is None:
+    if not trouble and by in ("By agent", "By issue"):
         from at_api_prices import UsageAtPrices
         from routing import told
-        return told(lambda: UsageAtPrices(small, mode, prices=False, down=down))()
+        return told(lambda: UsageAtPrices(small, mode, prices=False, down=down, by_issue=by == "By issue", tip=tip))()
     p = Page()
     return screen(p, "plans", ("" if down else plans(p, small, trouble)) + spent(p, small, by, tip, trouble), small, "Usage and stats: AI plans")
 def UsageEmpty():

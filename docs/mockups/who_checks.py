@@ -145,6 +145,9 @@ def proof_body(p, small, review_row=""):
             "Only me", "Another kind of model",
         ),
     ]
+    if review_row:
+        diff_rows.insert(2, diff_row(wave("--prog", 16), "Claims and status", "Project",
+                                     "The same", "2 reviews"))
     diff_card = card(diff_rows, "Differences by project or type of work")
 
     # Folded More options: Proof levels and Before a card moves

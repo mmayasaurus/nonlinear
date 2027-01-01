@@ -1,4 +1,6 @@
 """OpenRouter, a list of models that one can search, an agent made of a model, and any other service by its address and a key."""
+from decimal import Decimal
+
 from kit import *
 import tools  # its texts for the little i are numbered before the ones of this file
 import profiles  # and so are those of the profiles
@@ -40,8 +42,14 @@ def formatModelPrice(price, pages=False, starting=True):
         text = words(*price)
         return "From " + text[0].lower() + text[1:] if starting else text
     def money(rate):
+        if 0 < rate < .01:
+            return "$" + format(Decimal(str(rate)), "f")
         return f"${rate:.2f}" if rate % 1 else f"${rate:.0f}"
     return ("from " if starting else "") + f"{money(price[0])} in · {money(price[1])} out"
+
+
+assert formatModelPrice((.0001, .01)) == "from $0.0001 in · $0.01 out"
+assert formatModelPrice("free") == "Free" and formatModelPrice(None) == "Price not reported"
 
 
 def price_head():
