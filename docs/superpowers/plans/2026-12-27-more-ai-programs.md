@@ -688,6 +688,39 @@ OwnerOp::SmallQuestions { account: i64, on: bool, seen: Option<Ms> }
 - [ ] **Step 2: All programs beside each other,** with stand-ins: the accounts page answers within 4 seconds when three of them hang.
 - [ ] **Step 3 (owner):** one page: which were tried with a real account and when, which weren't ("Not tried yet" stands beside those), what isn't known of each. Then yes or no to this part of Nonlinear. What wasn't tried stays usable, with its sentence. `docs/linear-parity.md` and the guide get the new names. **Commit:** `git commit -m "docs: record which AI programs were tried and how"`
 
+### Task 10: Tell me before an account runs low
+
+*(Asked by the owner on 2027-01-01: a notice when an account they pick has used up, or still has, a share or an amount they pick, for every kind of account that can be connected. They left it open whether and how.)*
+
+**What is there already:** every plan, key and credit comes as an `Allowance` (1b/18b) with what is left, in percent or in money, and when it starts anew. The Crew page shows a card "nearly used up" from 90 percent (`TalkNumbers.nearly`) and who could take over. Nothing rings, and the number stands under "Talk between agents", where nobody looks for it.
+
+**How it works**
+
+1. **The list of accounts is the list of rows.** At AI accounts, each account and each key has one quiet line, "Tell me at 90% used". A press opens a small window for that account. Above the list stands the same line for "All accounts". There is no second list of accounts with a plus sign, because every account would stand there twice.
+2. **In the small window,** one line for each notice, with a number to type and "Add another":
+   - For a plan: "**90** % is used", of any allowance or of one of them ("Week", "5 hours", and whatever names the program gives).
+   - For a key or a credit: "**$5.00** or less is left", if the company reports what is left. "**$20.00** was spent this month", by our own count. "**80** % of my limit is used", if there is a limit.
+   - For both: "It's full again". "**30** % or more is left, **1 day** before it starts anew", for whoever wants to use up what is paid for.
+3. **At first:** 90 percent, for all accounts, of allowances that last a day or longer. A 5-hour allowance would ring several times a day, so it is off until it is chosen. At a key with a limit, 80 percent of the limit. The last two are off. "Default" at an account follows "All accounts" and says what that is.
+4. **Money stays in the currency in which the company reports it.** There is no choice of a currency: an exchange rate changes every day, and a limit by a guessed rate would be wrong in both directions.
+5. **What isn't known never rings.** Where a program doesn't report how much is left, the window says so in place of the field. Where only our own count is known, it says "Nonlinear counts only what goes through it."
+6. **Each number rings once** until its allowance starts anew. If several are passed between two readings, one notice names the furthest. A restart, a second window or a backup that is put back rings nothing again. A reading from before the allowance started anew isn't used.
+7. **Where it rings:** one line in the Inbox, and a Mac notification of the new kind "AI account running low", on at first, which can be turned off with the others. It names the account, what is left and when it starts anew, and a press opens the account. If another account could take over, the notice offers what the card on the Crew page offers.
+8. **The agents' own warning is a number of the owner's, too:** at a key's limits, "Tell the agent to save its work at **80** % of a limit", or "Don't tell it". (Until now a fixed number in the [plan for API keys](2026-12-27-api-keys-and-cloud-agents.md).)
+9. **`nearly` moves here** and is called "Nearly used up at". It stays one number for all accounts: from there on agents take something small and hear only the owner.
+
+**Files:** Create: `crates/core/src/account_notices.rs`, `web/src/screens/crew/account-notices.tsx`. Modify: `crates/core/src/{usage,inbox,bells,prefs}.rs`, `crates/wire/src/{usage,inbox}.rs`, `web/src/screens/crew/accounts-page.tsx`, `web/src/screens/keys/keys-section.tsx`, the page of the Mac's notifications. Test: `crates/core/tests/usage.rs`, `web/tests/accounts.spec.ts`
+
+**Interfaces:**
+- Consumes: `Allowance`, `AllowanceLeft`, the readings of 1b/18b, the month and the limits of a key (keys/4).
+- Produces: `enum TellAt { Used { percent: u8, allowance: Option<String> }, Left { amount: Money }, Spent { amount: Money }, OfLimit { percent: u8 }, FullAgain, MuchLeft { percent: u8, before: Ms } }`; `OwnerOp::TellAt { account: Option<String>, at: Option<Vec<TellAt>> }` (no account: for all; no list: Default); `InboxKind::AccountLow`.
+
+- [ ] **Step 1: Draw** the line at an account and above the list, the small window for a plan, for a key whose company reports a balance and for a program that reports nothing, light and dark, and in a narrow window.
+- [ ] **Step 2: Write the failing tests:** `each_number_rings_once_until_the_allowance_starts_anew`, `two_numbers_passed_at_once_are_one_notice`, `a_restart_a_second_window_and_a_backup_ring_nothing_again`, `what_is_not_known_never_rings`, `a_five_hour_allowance_rings_only_if_it_was_chosen`, `money_is_compared_in_the_currency_it_was_reported_in`, `no_agent_changes_these_numbers`.
+- [ ] **Step 3: Implement,** check each reading where it is saved and nowhere else, so that no second clock is needed.
+- [ ] **Step 4: The window,** with the keyboard alone, beside the drawings. The search of the settings finds it by "notification", "alert", "usage", "limit", "credit" and "balance".
+- [ ] **Step 5: Try** one real account each of Claude, Codex and Antigravity with a number just above what is used, and write down what came and when. **Commit:** `git commit -m "feat: a notice before an AI account runs low, at a number of your own"`
+
 ---
 
 ## What this plan leaves for later

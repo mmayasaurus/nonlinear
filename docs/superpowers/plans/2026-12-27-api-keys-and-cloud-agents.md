@@ -113,7 +113,7 @@ For a run on a key:
 | An address of the company that the meter doesn't know | It is let through, and never without a word. If the answer names its tokens, it counts as an estimate. If not, it is numbered, and the key says once: "Claude Code used an address that Nonlinear can't count. Your limit doesn't hold for it", with "Not this address" | It is stopped, and "Waiting on you" asks once: "Keep it out" (first) or "Let it through, uncounted" |
 | How far it can go over | By what the requests under way cost more than usual, so about one request for each agent at work. A job in a batch or code that runs at the company can cost much more than a request, and the page says that | Not at all, by our count |
 
-- **At 80 percent** the agent is told once to commit and to leave a note.
+- **At 80 percent,** or at the owner's own number, the agent is told once to commit and to leave a note.
 - **At the limit** the next request isn't sent, and the program ends its turn. Nonlinear writes the handoff itself, because the agent can't think any more, and keeps the worktree. Four buttons: **"Allow more…", "No limit from now on", "Go on on my plan", "Leave it".** By itself the work goes on with the next month.
 - **It counts only what goes through Nonlinear.** If you use the same key or the same credit elsewhere, it can't see that. Three companies tell it to the key itself: OpenRouter, Moonshot and DeepSeek. There the page shows that number too, with its age. xAI tells it only to a second kind of key, which can also make keys and buy credit, so Nonlinear doesn't ask for one.
 
@@ -125,7 +125,7 @@ For a run on a key:
 
 | Number | At first |
 |---|---|
-| When the agent is told that a limit is near | 80 percent |
+| When the agent is told that a limit is near | 80 percent. *(Since 2027-01-01 a number of the owner's, beside their own notices: [Task 10 of the AI programs](2026-12-27-more-ai-programs.md).)* |
 | What counts as unusual | 5 times what runs of its kind cost, or $20 in an hour. Each can be "Never say it" |
 | Longest answer with "Hold it exactly" | 16,000 tokens |
 | How far below what is left the company's budget is set in the cloud | 10 percent, at least 50 cents |

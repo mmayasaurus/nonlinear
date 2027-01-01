@@ -513,6 +513,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | programs/7 | GLM: work in Codex too, and tell its two kinds of key apart | programs/3 |
 | programs/8 | DeepSeek: work on a key, in one of three programs | programs/3, keys/10 |
 | programs/9 | Attack the new AI programs, and try each with a real account | programs/4 to 8 |
+| programs/10 | | 1b/18b |
 | runs/1b | Open lines and rooms for phones and people, also at Cloudflare | runs/1 |
 | runs/2 | A page that says what hangs on the makers of Nonlinear | nothing |
 | runs/3 | Try how the ways to the phone behave: Supabase, Tailscale and a second place | runs/1 |
@@ -7489,6 +7490,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: With three programs that hang, the page of the accounts still answers within 4 seconds.
 - Done: The owner has read one page that says which programs were tried with a real account, and when.
 - Done: What wasn't tried says "Not tried yet" and can be used.
+
+### programs/10
+
+- For: The owner hears in time that an AI account or a key runs low, and not only once the work stops.
+- Done: At each account and key, and for all of them, the owner sets at which share or amount they are told. More than one number is possible.
+- Done: A plan goes by percent, a key or credit by what is left, by what was spent this month or by its limit, in the currency that the company reports.
+- Done: Each number rings once until the allowance starts anew, also after a restart, in the Inbox and as a Mac notification that can be turned off.
+- Done: If wanted, a notice comes when an account is full again, or when much is left shortly before it starts anew.
+- Done: What a program doesn't report never rings, and the window says so.
+- Done: The share of a limit at which an agent is told to save its work is a number of the owner's.
 
 ### runs/1b
 
