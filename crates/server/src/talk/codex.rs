@@ -38,13 +38,30 @@ const OFF: &str =
     skills.include_instructions tools.experimental_request_user_input.enabled
     tools.update_plan.enabled features.sleep_tool";
 
+type Slot = Arc<Mutex<Weak<Process>>>;
 type NoLength = Mutex<BTreeSet<(Option<i64>, String)>>;
 
 #[derive(Default)]
 pub(super) struct Servers {
     // Looking at the picker alone mustn't keep a program alive.
-    running: Mutex<BTreeMap<Option<i64>, Weak<Process>>>,
+    running: Mutex<BTreeMap<Option<i64>, Slot>>,
     no_length: Arc<NoLength>,
+}
+
+#[test]
+fn failed_starts_dont_keep_a_slot_for_each_account() {
+    let home = tempfile::tempdir().unwrap();
+    let places = Places::under(home.path());
+    let servers = Servers::default();
+    let mut account = Account::usual(nonlinear_wire::AiProgram::Codex);
+    for id in 1..=2 {
+        account.id = Some(id);
+        assert!(matches!(
+            servers.server(&places, &account, &AtomicBool::new(false), false),
+            Err(TalkError::NoProgram)
+        ));
+    }
+    assert!(servers.running.lock().unwrap().len() <= 1);
 }
 
 fn version() -> TalkError {
@@ -145,8 +162,22 @@ impl Servers {
         stop: &AtomicBool,
         works: bool,
     ) -> Result<Arc<Process>, TalkError> {
-        let mut running = super::while_running(&self.running, stop)?;
-        if let Some(server) = running.get(&account.id).and_then(Weak::upgrade)
+        let slot = {
+            let mut slots = super::while_running(&self.running, stop)?;
+            // Keep a slot while anyone is starting or waiting, or the program still lives.
+            slots.retain(|_, slot| {
+                Arc::get_mut(slot).is_none_or(|running| {
+                    running
+                        .get_mut()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .strong_count()
+                        != 0
+                })
+            });
+            slots.entry(account.id).or_default().clone()
+        };
+        let mut running = super::while_running(&slot, stop)?;
+        if let Some(server) = running.upgrade()
             && !server.ended()
         {
             return Ok(server);
@@ -167,7 +198,7 @@ impl Servers {
         server
             .link
             .send(json!({"method":"initialized","params":{}}))?;
-        running.insert(account.id, Arc::downgrade(&server));
+        *running = Arc::downgrade(&server);
         Ok(server)
     }
 

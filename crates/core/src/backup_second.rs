@@ -15,7 +15,7 @@ use crate::backup_make::random_ending;
 use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
 use crate::before_start::{TEXT, TEXT_NAME, take_away_unfinished, unfinished_while};
 use crate::crew::not_text;
-use crate::disk_look::ask_disk_to;
+use crate::disk_look::{ask_disk, ask_disk_to};
 use crate::error::about_path;
 use crate::home::{is_inside, is_same, outside, real_data_folder};
 use crate::sizes::SECOND_FOLDER;
@@ -134,7 +134,7 @@ impl Store {
         // Refused, or a repeat of an earlier request: the folder made for it is
         // nobody's. This only takes one that is empty.
         if let Some(own) = own.filter(|_| !used || set.is_err()) {
-            let _ = fs::remove_dir(own);
+            let _ = ask_disk(&own.clone(), move || fs::remove_dir(own));
         }
         set
     }

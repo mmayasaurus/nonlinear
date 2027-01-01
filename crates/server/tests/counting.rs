@@ -275,6 +275,9 @@ esac"#,
             .count()
     };
     assert_eq!(asked(), 1);
+    w.s.clock.advance(-1);
+    assert_eq!(read(), windows);
+    w.s.clock.advance(1);
     say(
         0,
         &format!("Current session: 30% used\nCurrent week: 80% available\n{SECRET}"),
@@ -294,6 +297,12 @@ esac"#,
     let rows = read();
     assert_eq!(rows[0]["left"]["percent"], 70.0);
     assert!(rows[1]["left"]["not_known"]["no_answer"].is_string());
+    say(0, "Current session: 40% used");
+    w.s.clock.advance(-2 * 3_600_000);
+    until_it_answers("a reading after the clock went back", || {
+        read()[0]["left"]["percent"] == 60.0
+    });
+    assert_eq!(asked(), 3);
     // A long introduction and a long error must not hide the model turn.
     let init = json!({"type":"system","data":SECRET.repeat(10_000)});
     fs::write(w.home.path().join("init"), format!("{init}\n")).unwrap();
@@ -305,7 +314,7 @@ esac"#,
     w.s.clock.advance(600_000);
     assert_eq!(read()[0]["left"]["not_known"], "used_model");
     std::thread::sleep(SOON * 5);
-    assert_eq!(asked(), 3);
+    assert_eq!(asked(), 4);
     assert!(
         w.s.store
             .stopped_asking(AiProgram::Claude)
