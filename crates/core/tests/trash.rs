@@ -2534,7 +2534,20 @@ fn every_column_with_a_text_is_thought_of() {
     trash(&b, TrashKind::DocsFolder, folder);
     empty(&b, &[(TrashKind::DocsFolder, &folder)]);
     trash(&b, TrashKind::Team, "TST");
-    empty(&b, &[(TrashKind::Team, &"TST")]);
+    let these = shown(&b.store, &these(&[(TrashKind::Team, &"TST")]));
+    let CoreError::Unsent { shown: anyway, .. } =
+        b.store.empty_trash(&owner_ctx(), &these).unwrap_err()
+    else {
+        panic!()
+    };
+    let emptied = b
+        .store
+        .empty_trash_as_shown(
+            &owner_ctx(),
+            &nonlinear_wire::EmptyTrash::Confirmed { these, anyway },
+        )
+        .unwrap();
+    assert!(emptied.finished);
     trash(&b, TrashKind::Chat, chat);
     empty(&b, &[(TrashKind::Chat, &chat)]);
     trash(&b, TrashKind::Look, look);

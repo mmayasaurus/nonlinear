@@ -244,6 +244,12 @@ pub enum Step {
     Copied,
     /// Every claim in the copy is ended, and the copy is closed.
     Ready,
+    /// The note and the held folder have been checked.
+    #[cfg(feature = "testing")]
+    Checked,
+    /// Just before the disk exchanges the two names.
+    #[cfg(feature = "testing")]
+    Exchanging,
     /// The copy is in the place of the data folder.
     InPlace,
     /// The folder from before has its name.
@@ -1027,18 +1033,46 @@ fn go_back_in_steps(
     let Some(above) = ready.data.parent() else {
         return Err(unchanged("Nonlinear's data folder is a whole disk."));
     };
+    let moved = || {
+        unchanged(
+            "The data folder, or the copy of the backup beside it, isn't where it was any more.",
+        )
+    };
+    let (Ok(parent), Some(data), Some(copy), Some(prepared)) = (
+        File::open(above),
+        ready.data.file_name(),
+        ready.copy.file_name(),
+        which_folder(&ready.copy),
+    ) else {
+        return Err(moved());
+    };
     // The folder that is held has to be the one at that path, and the copy the one that was
     // made for it.
     let is_the_one = is_same(&home.dir, &ready.data) && home.is_the_folder_at(&ready.data);
-    let note = own_note(&ready.copy).filter(|note| note.ending == ready.ending);
+    let note = own_note(&ready.copy).filter(|note| {
+        note.ending == ready.ending
+            && note.original.is_some()
+            && note.original == which_folder(&home.dir)
+    });
     let (true, Some(mut note)) = (is_the_one, note) else {
-        return Err(unchanged(
-            "The data folder, or the copy of the backup beside it, isn't where it was any more.",
-        ));
+        return Err(moved());
     };
-    if let Err(error) = exchange(&ready.copy, &ready.data) {
-        let why = match Errno::from_io_error(&error) {
-            Some(Errno::NOTSUP | Errno::XDEV | Errno::INVAL) => {
+    if !note.made.unchanged(&ready.copy, &ready.copy.join(DATABASE)) {
+        return Err(unchanged(
+            "The prepared copy of the backup changed after Nonlinear checked it.",
+        ));
+    }
+    #[cfg(feature = "testing")]
+    at(Step::Checked);
+    // Resolve both names in the very directory that the disk will use for the exchange.
+    if folder_at(&parent, copy) != Some(prepared) || folder_at(&parent, data) != note.original {
+        return Err(moved());
+    }
+    #[cfg(feature = "testing")]
+    at(Step::Exchanging);
+    if let Err(error) = renameat_with(&parent, copy, &parent, data, RenameFlags::EXCHANGE) {
+        let why = match error {
+            Errno::NOTSUP | Errno::XDEV | Errno::INVAL => {
                 "The disk that Nonlinear's data folder is on can't put one folder in the place \
                  of another in one step, and Nonlinear doesn't go back in any other way."
                     .to_owned()
@@ -1049,6 +1083,17 @@ fn go_back_in_steps(
             ),
         };
         return Err(unchanged(&why));
+    }
+    // The disk swaps names, with no condition on their identities. If a name changed
+    // in that last instant, don't write a note or rename an unrecognized folder.
+    if folder_at(&parent, copy) != note.original || which_folder(&ready.data) != Some(prepared) {
+        let _ = crate::disk::wait_for_the_disk(&parent);
+        return Err(CoreError::Internal(about_path(
+            "The folders changed during the restore. Nonlinear exchanged them but couldn't verify \
+             which folder it moved aside. Keep both folders. The Finder hides the name used for \
+             the folder moved aside. Look for it here.",
+            &ready.copy,
+        )));
     }
     // A stop before this is saved leaves the first dated look to set the time.
     if let Ok(last) = ready.github.lock()
@@ -1076,9 +1121,11 @@ fn go_back_in_steps(
     })
 }
 
-/// Changes the places of two folders in one step. The disk does all of it or nothing.
-fn exchange(one: &Path, other: &Path) -> io::Result<()> {
-    Ok(renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?)
+fn folder_at(parent: &File, name: &std::ffi::OsStr) -> Option<(u64, u64)> {
+    use rustix::fs::{Mode, OFlags, openat};
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let folder = File::from(openat(parent, name, flags, Mode::empty()).ok()?);
+    Some(crate::home::number(&folder.metadata().ok()?))
 }
 
 fn is_original(waiting: &Path, note: &Note) -> bool {

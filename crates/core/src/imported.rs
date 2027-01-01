@@ -974,10 +974,10 @@ impl Copying<'_> {
             let prefix = teams::clean_prefix(&t.prefix)?;
             let name = crate::crew::readable_name(&t.name)?;
             let renamed = if let Some(id) = old {
-                let old_prefix: String = self.tx.conn.query_row(
-                    "SELECT prefix FROM teams WHERE id=?1",
+                let (old_prefix, next_number): (String, i64) = self.tx.conn.query_row(
+                    "SELECT prefix, next_number FROM teams WHERE id=?1",
                     [id],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
                 if old_prefix != prefix {
                     let mut statement = self.tx.conn.prepare(
@@ -996,6 +996,7 @@ impl Copying<'_> {
                             ));
                         }
                     }
+                    crate::put_back::keep_number(self.tx, &old_prefix, next_number)?;
                     Some((old_prefix, issues))
                 } else {
                     None
@@ -1003,6 +1004,10 @@ impl Copying<'_> {
             } else {
                 None
             };
+            let mut first = next(t.highest)?;
+            if old.is_none() || renamed.is_some() {
+                first = first.max(crate::put_back::first_number(self.tx, &prefix)?);
+            }
             let id: i64 = self.tx.conn.query_row(
                 "INSERT INTO teams(id,prefix,name,next_number,proof_rules,estimates) VALUES(?1,?2,?3,?4,?5,coalesce(?6,?7))
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,
@@ -1014,7 +1019,7 @@ impl Copying<'_> {
                     old,
                     prefix,
                     name,
-                    next(t.highest)?,
+                    first,
                     teams::PROOF_RULES,
                     t.estimates.as_ref().map(|one| json!(one).to_string()),
                     json!(nonlinear_wire::Estimates::default()).to_string()

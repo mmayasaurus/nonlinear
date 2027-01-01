@@ -408,7 +408,9 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         .unwrap();
     says(
         &|| {
-            b.store.discard_update(&owner_ctx(), 1, draft).unwrap();
+            b.store
+                .discard_update(&owner_ctx(), 1, draft, None)
+                .unwrap();
         },
         &[],
     );
