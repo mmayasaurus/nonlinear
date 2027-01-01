@@ -102,6 +102,10 @@ pub enum DocsRead {
     Listing {
         stamp: String,
         entries: Vec<DocsEntry>,
+        /// Only the window may count names hidden from agents.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        total: Option<usize>,
         next: Option<u32>,
     },
     File {

@@ -230,6 +230,11 @@ fn resume_and_replace_an_open_copy() {
     let look = s.asks(&json!("practice_look")).ok();
     assert_eq!(look["teams"][0]["name"], "Test");
     let since = &look["since"];
+    let link = json!({"practice_issue_url":{"id":"TST-1","since":since}});
+    assert_eq!(
+        s.asks(&link).ok(),
+        "https://linear.app/test/issue/TST-1/test"
+    );
     s.desk.prepare(Answers {
         folder: Some(s.dir.path().into()),
         ..Answers::default()
@@ -290,6 +295,7 @@ fn resume_and_replace_an_open_copy() {
     let current = s.asks(&json!("practice_look")).ok();
     assert_eq!(current["agents"], false);
     assert_eq!(current["comments"], 0);
+    assert_eq!(s.asks(&link).ok(), Value::Null);
     let since = &current["since"];
     let discard = json!({"practice_throw_away":{"since":since}});
     s.asks(&discard).refused(502);

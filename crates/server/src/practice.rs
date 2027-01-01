@@ -184,9 +184,9 @@ fn trash(desk: &Arc<dyn Desk>, folder: &Path) -> Result<(), Refusal> {
 }
 
 pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Result<Value, Refusal> {
-    if let WindowOp::PracticeIssueUrl { id } = op {
+    if let WindowOp::PracticeIssueUrl { id, since } = op {
         app.in_place()?;
-        return report::issue_url(app, &id);
+        return report::issue_url(app, &id, since);
     }
     if app.linear_keys().is_none() {
         return Err(everyday_only());
