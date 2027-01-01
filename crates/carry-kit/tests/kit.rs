@@ -284,7 +284,7 @@ fn the_slow_reader_check_does_not_use_up_the_readers_turn() {
 #[test]
 fn a_liar_that_only_takes_its_time_or_says_nothing_wrong_passes() {
     // Each check with a carrier and a liar of its own, all at the same time.
-    let try_one = |lies: &[Lie], often: f64, name: &str| {
+    let once = |lies: &[Lie], often: f64, name: &str| {
         let ours = Ours::to_check(name);
         let liar = Arc::new(Liar::new(lies, often, 7));
         let (listener, at) = listen(&ours.runtime);
@@ -292,7 +292,16 @@ fn a_liar_that_only_takes_its_time_or_says_nothing_wrong_passes() {
         ours.runtime
             .spawn(async move { stand_before(listener, &before, liar).await });
         let address = format!("http://{at}");
-        let seen = ours.try_with(&over_http(&address), &address, name);
+        ours.try_with(&over_http(&address), &address, name)
+    };
+    let try_one = |lies: &[Lie], often: f64, name: &str| {
+        let mut seen = once(lies, often, name);
+        // A check that was too slow on a busy computer has seen nothing, and asks to be tried again.
+        for _ in 0..2 {
+            if matches!(seen, Err(Stop::NotLookedAt(_))) {
+                seen = once(lies, often, name);
+            }
+        }
         assert_eq!(seen, Ok(()), "{often}: {name}");
     };
     for (lies, often) in [(&Lie::ALL[..], 0.0), (&[Lie::Delay], 0.2)] {

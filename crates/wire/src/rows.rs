@@ -219,10 +219,12 @@ pub enum Part {
     Pulls,
     /// What agents have to follow.
     Rules,
+    /// What agents want to see of a canvas.
+    CanvasAsks,
 }
 
 impl Part {
-    pub const ALL: [Part; 26] = [
+    pub const ALL: [Part; 27] = [
         Part::Canvases,
         Part::Notes,
         Part::Teams,
@@ -249,6 +251,7 @@ impl Part {
         Part::Looks,
         Part::Pulls,
         Part::Rules,
+        Part::CanvasAsks,
     ];
 }
 
@@ -620,7 +623,7 @@ pub struct HistoryLine {
     pub undo_reason: Option<UndoReason>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more_text: bool,
-    // Only HistoryTexts needs the title or name beside the two versions.
+    // The title for a comparison, or the project or view named in a notification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
 }

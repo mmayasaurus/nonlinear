@@ -2299,6 +2299,21 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             }
         });
     }
+    let view = nonlinear_wire::BellTarget::View(1);
+    let on = nonlinear_wire::Bell::View {
+        begins: true,
+        finished: false,
+    };
+    record(&|| drop(b.store.set_bell(&owner(), &view, on).unwrap()));
+    record(&|| {
+        drop(
+            b.store
+                .create_issue(&agent, new_issue("After the bell"), true)
+                .unwrap(),
+        )
+    });
+    b.clock.advance(60_000);
+    record(&|| b.store.tick().unwrap());
     let mut visible = all_kinds();
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");

@@ -2123,7 +2123,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("reactions", "author"),
         ("own_fields", "kind"),
         ("issue_fields", "author"),
-        ("saved_views", "whose"),
+        // A bell keeps only fixed choices, dates, and issue and event numbers.
+        ("saved_views", "whose bell bell_day bell_matches"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -2167,11 +2168,11 @@ fn every_column_with_a_text_is_thought_of() {
         ("handoffs", "author quotes"),
         // The IDs that an issue had: they still mean it.
         ("issue_aliases", "old"),
-        ("issues", "created_by proof_level"),
+        ("issues", "created_by proof_level bell"),
         // Which of a few known ones it is.
         ("issue_pulls", "by kind"),
         ("pull_requests", "state"),
-        ("projects", "state"),
+        ("projects", "state bell"),
         ("project_roles", "role"),
         // How a due date is said, as one of a few known words.
         ("milestones", "due_by"),

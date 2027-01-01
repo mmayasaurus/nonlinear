@@ -220,6 +220,7 @@ export interface StatusTimes {
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   tabs?: ReactNode
+  bell?: ReactNode
   issue: IssueView
   /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
   name?: string

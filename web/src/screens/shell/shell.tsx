@@ -1,6 +1,7 @@
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ForAgents } from '../canvas/for-agents.tsx'
 import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
@@ -79,6 +80,7 @@ export function Shell(props: ShellProps) {
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
               <LiveVotes><Window {...props} /></LiveVotes>
+              <ForAgents />
             </UndoingProvider>
           )}
         </Router>
@@ -487,6 +489,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
+    if (does === 'bell' && !isInGuide()) {
+      const bell = main.current?.querySelector<HTMLButtonElement>('[data-bell]')
+      bell?.dispatchEvent(new Event('nonlinear:follow'))
+      return !!bell
+    }
     if (does === 'guide') {
       actGuide(false)
       return true

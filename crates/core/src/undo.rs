@@ -381,6 +381,7 @@ pub(crate) fn reverse(
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::Bell => said.also.push((None, crate::bells::take_back(tx, &event)?)),
             Way::View => said
                 .also
                 .push((None, crate::views_saved::take_back(tx, &event)?)),

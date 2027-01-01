@@ -190,7 +190,7 @@ docs/notes/stage-9a-results.md
 ### Task 2: Core and `non`: estimates on a scale, and projects that hold their work back
 **Files:** Create: `crates/core/src/estimates.rs`, `NNNN_work_held.sql`. Modify: `next.rs`, `claims.rs`, `edit_rules.rs`, `projects.rs`, `team_settings.rs`, `brief_warnings.rs`, `crates/wire/src/{edit,rows}.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/{estimates,held}.rs`. **Waits for:** 1b's Task 20
 
-**Estimates are built (#0).** The table file is `0034_estimates_and_votes.sql`. The setting is JSON with `scale`, `longer`, `zero` and `split_above`. `IssueRow.estimate` is empty while the team’s scale is off. Undo, a move to another team and an import keep any number. Drafted and paused projects are still to do.
+**Estimates are built (#0).** The table file is `0035_estimates_and_votes.sql`. The setting is JSON with `scale`, `longer`, `zero` and `split_above`. `IssueRow.estimate` is empty while the team’s scale is off. Undo, a move to another team and an import keep any number. Drafted and paused projects are still to do.
 
 **Interfaces. Produces:**
 ```rust
