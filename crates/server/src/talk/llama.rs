@@ -112,8 +112,11 @@ fn options(start: &Tuning) -> Result<Options, String> {
 }
 
 pub(super) fn context_limit(start: &Tuning) -> Option<usize> {
-    let tokens = options(start).ok()?.context;
-    (tokens > 0).then_some(tokens as usize)
+    // llama-server divides its context among the chats that it answers at once.
+    let Options {
+        context, parallel, ..
+    } = options(start).ok()?;
+    (context > 0).then_some((context / parallel.max(1)) as usize)
 }
 
 impl Started for Llama {
@@ -141,7 +144,7 @@ impl Started for Llama {
             number(
                 "context",
                 "Context length",
-                "In tokens. Use 0 for the model’s own length.",
+                "In tokens, divided among the chats at once. Use 0 for the model’s own length.",
                 0.,
                 max,
                 0.,

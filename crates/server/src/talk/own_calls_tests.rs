@@ -252,7 +252,7 @@ fn a_llama_project_uses_the_context_chosen_at_startup() {
                 name: "model-a".into(),
                 model: ModelAt::File(app.store.dir().join("model.gguf")),
                 helper: None,
-                start: serde_json::from_value(json!({"context":2048})).unwrap(),
+                start: serde_json::from_value(json!({"context":4096,"parallel":2})).unwrap(),
                 opens: Vec::new(),
             },
         )
