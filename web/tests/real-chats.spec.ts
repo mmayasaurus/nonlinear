@@ -129,6 +129,9 @@ async function installStandInModel(nonlinear: Nonlinear, replies: readonly strin
   }
 }
 
+// A reload breaks off whatever the window is still asking.
+const BROKEN_OFF = [/^failed: \/v1\/(changes|call|words)$/]
+
 test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and stays after reloading', async ({ nonlinear, openWindow }) => {
   const standIn = await installStandInModel(nonlinear)
   const page = await openWindow({ path: '/chats', mayComplain: true })
@@ -246,7 +249,7 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
 
 test('two windows share a long chat reminder and keep one line per crossing', async ({ nonlinear, openWindow }) => {
   await installStandInModel(nonlinear)
-  const prefs = await openWindow({ path: '/preferences/chats' })
+  const prefs = await openWindow({ causes: BROKEN_OFF, path: '/preferences/chats' })
   const at = prefs.getByRole('textbox', { name: 'At', exact: true })
   await expect(at).toHaveValue('80')
   await button(prefs, /Measure by/).click()
@@ -263,7 +266,7 @@ test('two windows share a long chat reminder and keep one line per crossing', as
   const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
   if (!id) throw new Error('The chat number is missing.')
   // /chat/:id is the detached window. A docked chat stays in the main view.
-  const other = await openWindow({ path: `/chats?chat=${id}` })
+  const other = await openWindow({ causes: BROKEN_OFF, path: `/chats?chat=${id}` })
   await expect(other.locator('.chat[data-chat]')).toHaveAttribute('data-chat', id)
   for (const words of ['First question', 'Second question']) {
     await field(page).fill(words)
@@ -614,7 +617,7 @@ test('automatic refresh previews one handoff in two windows and continues in pla
   await button(page, /^model-1\b/).click()
   const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
   if (!id) throw new Error('The chat number is missing.')
-  const other = await openWindow({ path: `/chats?chat=${id}` })
+  const other = await openWindow({ causes: BROKEN_OFF, path: `/chats?chat=${id}` })
   await expect(other.locator('.chat[data-chat]')).toHaveAttribute('data-chat', id)
   await field(page).fill('measure')
   await button(page, 'Send').click()
