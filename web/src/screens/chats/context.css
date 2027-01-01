@@ -1,0 +1,34 @@
+@layer screens {
+  .chat-context {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 480px;
+    min-width: 0;
+    font-size: 14px;
+
+    h3 {
+      margin: 8px 0 0;
+      font-size: inherit;
+    }
+
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .context-setting {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+  }
+
+  .crew-context {
+    margin-top: 18px;
+    border-top: 1px solid var(--line);
+    padding-top: 16px;
+  }
+}

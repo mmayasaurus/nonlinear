@@ -7,6 +7,7 @@ export interface AgentMenuProps {
   href: string
   room: string
   give?: (() => void) | string | undefined
+  onContext?: (() => void) | undefined
   rulesHref?: string | undefined
   onChange: () => void
   onShowSignOn: () => void

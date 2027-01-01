@@ -164,6 +164,11 @@ pub fn begin(
     *held.store.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&store);
     let window = Window::new(desk(store.dir()), given.data.kind())?;
     let places = given.data.places();
+    let github = asks_github(places.as_ref());
+    #[cfg(feature = "trial")]
+    let trial = crate::trial::chat_program().map_err(failed)?;
+    #[cfg(feature = "trial")]
+    let places = trial.as_ref().map(|(_, places)| places.clone()).or(places);
     let runtime = Runtime::new().map_err(failed)?;
     let listener = runtime.block_on(find_a_port(given.port))?;
     let port = listener.local_addr().map_err(failed)?.port();
@@ -185,13 +190,15 @@ pub fn begin(
     let settings = Settings {
         log,
         window: Some(window),
-        github: asks_github(places.as_ref()),
+        github,
         talk_with: places.as_ref().map(nonlinear_server::talk::on_accounts),
         places,
         ..Settings::default()
     };
     let mine = Arc::clone(&store);
     let work = move || {
+        #[cfg(feature = "trial")]
+        let _trial = trial;
         let (served, was_up) = runtime.block_on(async {
             let stopping = async {
                 // Also when nobody is there any more who could say it.

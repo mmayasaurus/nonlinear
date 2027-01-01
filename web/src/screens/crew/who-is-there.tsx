@@ -134,6 +134,7 @@ export function WhoIsThere(props: WhoIsThereProps) {
                 props.onBringBack(one)
               }}
             />
+            {props.contextSettings}
           </div>
         </section>
         {beside && <div className="crew-beside">{beside}</div>}

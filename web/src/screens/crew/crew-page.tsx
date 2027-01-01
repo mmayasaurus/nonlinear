@@ -48,6 +48,8 @@ export interface CrewPageProps {
   chosen?: number | null
   /** That work: a `WorkStrip`. */
   beside?: ReactNode
+  contextSettings?: ReactNode
+  onContext?: (crew: CrewView) => void
   /** The drafts of the page: what somebody wrote in the form about an agent and didn't save. */
   writing: Drafting
   /** What the page's `useThrowAway` gave, if a form over it throws words away too. */
@@ -161,6 +163,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                       <AgentMenu give={links.give?.(member.crew)} href={links.agent(member.crew.id)} room={roomHref({ one: member.crew.id })}
                         rulesHref={links.rules?.(member.crew.id)}
                         name={member.crew.name}
+                        onContext={does.onContext && (() => { does.onContext?.(member.crew) })}
                         off={off}
                         isWriting={isWritingAbout(writing.drafts, member.crew.id)}
                         returnTo={() => list.current}
@@ -185,6 +188,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
               does.onBringBack(one)
             }}
           />
+          {does.contextSettings}
           {folders && <FoldersCard {...folders} />}
           </div>
           {selected.length > 0 && (

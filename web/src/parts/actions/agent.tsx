@@ -4,7 +4,7 @@ import type { AgentMenuProps } from '../../screens/crew/agent-menu.tsx'
 import { MenuItem, MenuRule, MenuSection } from './offer.tsx'
 import { Destinations } from './actions.tsx'
 
-export function AgentLines({ name, href, room, give, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off }: AgentMenuProps) {
+export function AgentLines({ name, href, room, give, onContext, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off }: AgentMenuProps) {
   const message = `Message ${name}`
   const issue = `New issue for ${name}…`
   return <>
@@ -15,6 +15,7 @@ export function AgentLines({ name, href, room, give, rulesHref, onChange, onShow
     <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
       {isWriting ? 'Resume draft' : 'Edit'}
     </MenuItem>
+    {onContext && <MenuItem icon="brain" off={off} onAction={onContext}>Memory and rules…</MenuItem>}
     <MenuItem icon="send" onAction={onShowSignOn}>
       Sign-on instructions
     </MenuItem>

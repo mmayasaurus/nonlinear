@@ -338,18 +338,18 @@ impl App {
     /// `value` is what came back, and `error` why nothing did.
     fn ask(&self, window: &str, op: &Value) -> Value {
         self.key(window);
-        let op = op.to_string();
-        self.js_later(
-            window,
-            &format!(
-                "const answer = await fetch('/v1/call', {{
+        self.js_later(window, &Self::call_code(op))
+    }
+
+    fn call_code(op: &Value) -> String {
+        format!(
+            "const answer = await fetch('/v1/call', {{
                     method: 'POST',
                     headers: {{ Authorization: 'Bearer ' + window.keptKey,
                                'Content-Type': 'application/json' }},
                     body: JSON.stringify({{ request_id: crypto.randomUUID(),
                         place: {{ program: 'window', folder: '/' }}, op: {op} }}) }});
                   return {{ status: answer.status, body: await answer.json() }}"
-            ),
         )
     }
 
@@ -3353,6 +3353,86 @@ fn more_windows_open_and_each_has_its_own_connections() {
         app.windows().get("more-3").is_none().then_some(())
     });
     assert_eq!(new("/")["status"], 200);
+}
+
+#[test]
+fn working_chats_take_only_a_button_in_the_mac_question() {
+    let mac = Mac::new();
+    let mut project = 0;
+    mac.fill(|bench| {
+        project = bench
+            .store
+            .add_project(
+                &owner_ctx(),
+                serde_json::from_value(json!({"team":"TST","name":"Test"})).unwrap(),
+            )
+            .unwrap();
+    });
+    let tree = nonlinear_core::testing::linked_worktree(mac.dir.path());
+    let mut command = mac.command();
+    command.env("NONLINEAR_TRIAL_CHAT", "1");
+    let app = App::start(command);
+    let page = app.page();
+    app.send(json!({"answers":{"choose_folder":tree}}));
+    let op = |what: Value| json!({"window":{"chats":what}});
+    let chats = |what: Value| app.call(&page, &op(what))["body"]["ok"].clone();
+    let model = until("the stand-in", || {
+        let models = chats(json!("models"));
+        models
+            .as_array()?
+            .iter()
+            .find(|m| m["place"]["account"]["program"] == "claude")
+            .and_then(|m| m["id"].as_u64())
+    });
+    let chat = chats(json!({"new":{"model":model}}));
+    assert!(chat.is_number());
+    let open = || chats(json!({"open":{"chat":chat,"before":null}}))["chat"].clone();
+    until("a quiet chat", || {
+        (open()["state"] == "quiet").then_some(())
+    });
+    let pane = |project: Option<i64>, button: Option<&str>| {
+        let code = App::call_code(&op(json!({"work_pane":{"chat":chat,"project":project}})));
+        app.js(
+            &page,
+            &format!(
+                "window.workAnswer = null; (async () => {{ {code} }})().then(
+                answer => window.workAnswer = answer.status,
+                () => window.workAnswer = 0); 1"
+            ),
+        );
+        let alert = until("the permission pane", || {
+            Some(app.does("alert")).filter(Value::is_object)
+        });
+        assert!(
+            alert["return_presses"].is_null() || alert["return_presses"] == "Cancel",
+            "{alert}"
+        );
+        thread::sleep(A_MOMENT);
+        if let Some(button) = button {
+            app.press(button);
+        } else {
+            app.does("return");
+            if app.does("alert").is_object() {
+                app.does("close_alert");
+            }
+        }
+        let status = until("the answer", || app.js(&page, "window.workAnswer").as_u64());
+        assert_eq!(status, 200);
+    };
+    pane(Some(project), None);
+    assert!(open().get("work").is_none());
+    pane(Some(project), Some("Work in this folder"));
+    assert_eq!(open()["work"]["folder"], "work");
+    chats(json!({"say":{"chat":chat,"words":"Allow once","files":[]}}));
+    until("a pending command", || {
+        (open()["work"]["asking"] == true).then_some(())
+    });
+    pane(None, None);
+    assert_eq!(open()["work"]["asking"], true);
+    pane(None, Some("Don’t allow"));
+    until("a stopped question", || {
+        (open()["work"]["asking"] == false).then_some(())
+    });
 }
 
 /// A chat stands in one place only, and its window is small, also after it was out of sight.

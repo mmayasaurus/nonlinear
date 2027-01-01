@@ -60,6 +60,8 @@ mod window;
 mod words;
 mod work;
 
+pub use chats::runner::{WorkAnswer, WorkChoice, WorkPane};
+
 use std::fs;
 use std::future::{Future, IntoFuture};
 use std::io;

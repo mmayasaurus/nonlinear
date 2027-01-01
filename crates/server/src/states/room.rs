@@ -33,8 +33,10 @@ pub fn room(store: &Store, folder: &Path) -> Result<StateRoom, CantKeep> {
             }
         }
     }
-    let (_, bytes) =
-        store.state_files(sizes.iter().map(|(sha, size)| (sha.as_str(), *size)), None)?;
+    let (_, bytes) = store.state_files(
+        sizes.iter().map(|(sha, size)| (sha.as_str(), *size)),
+        Default::default(),
+    )?;
     Ok(StateRoom {
         states: u32::try_from(numbers.len()).unwrap_or(u32::MAX),
         bytes,

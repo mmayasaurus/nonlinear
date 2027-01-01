@@ -41,6 +41,18 @@ pub enum NotTyped {
 /// for ever. An error is a sentence for the owner: what happened, and what to do next.
 /// Nothing in here may be given to a shell.
 pub trait Desk: Send + Sync {
+    /// Only an app with a trusted, independently drawn pane can offer project work.
+    fn has_work_pane(&self) -> bool {
+        false
+    }
+
+    fn show_pane(
+        &self,
+        _pane: &crate::WorkPane,
+    ) -> Result<Option<crate::WorkAnswer>, &'static str> {
+        Err("Open this chat in the Mac app and try again.")
+    }
+
     /// Only the Mac's password field sees what the owner types.
     fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped>;
 
@@ -348,6 +360,7 @@ impl Drop for AtIt {
 #[derive(Default)]
 pub struct StandIn {
     asked: Mutex<Vec<AskedOfMac>>,
+    work: Option<Box<WorkAnswerer>>,
     /// What the server tells by itself, whatever a page does.
     told: Mutex<Vec<AskedOfMac>>,
     answers: Mutex<Answers>,
@@ -483,7 +496,19 @@ pub enum AskedOfMac {
     },
 }
 
+type WorkAnswerer = dyn Fn(&crate::WorkPane) -> Option<crate::WorkAnswer> + Send + Sync;
+
 impl StandIn {
+    /// Stand-in for the native pane. Never set by the test window over the wire.
+    pub fn with_work_pane(
+        answer: impl Fn(&crate::WorkPane) -> Option<crate::WorkAnswer> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            work: Some(Box::new(answer)),
+            ..Self::default()
+        }
+    }
+
     /// One that also hands on each thing as soon as it is asked.
     pub fn heard_by(hear: impl Fn(&AskedOfMac) + Send + Sync + 'static) -> StandIn {
         StandIn {
@@ -566,6 +591,14 @@ impl StandIn {
 }
 
 impl Desk for StandIn {
+    fn has_work_pane(&self) -> bool {
+        self.work.is_some()
+    }
+
+    fn show_pane(&self, pane: &crate::WorkPane) -> Result<Option<crate::WorkAnswer>, &'static str> {
+        Ok(self.work.as_ref().and_then(|show| show(pane)))
+    }
+
     fn ask_secret(&self, _: &AskFor) -> Result<Secret, NotTyped> {
         let typed = self
             .typed

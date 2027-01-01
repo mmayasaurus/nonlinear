@@ -223,22 +223,24 @@ fn read_file(dir: &Path) -> Vec<String> {
 /// Writes the file beside its place first and renames it in one step, so readers always see
 /// the whole old file or the whole new one.
 pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), Refusal> {
-    let write_failed = |error| write_failed(name, error);
+    write_local(dir, name, &crate::keyring::unfinished(name), bytes)
+        .map_err(|error| write_failed(name, error))
+}
+
+/// Local to this Mac. The old file remains in place until the new one is complete.
+pub(crate) fn write_local(dir: &Path, name: &str, prefix: &str, bytes: &[u8]) -> io::Result<()> {
     let mut file = tempfile::Builder::new()
-        .prefix(&crate::keyring::unfinished(name))
+        .prefix(prefix)
         .rand_bytes(RANDOM)
         .permissions(Permissions::from_mode(0o600))
-        .tempfile_in(dir)
-        .map_err(write_failed)?;
+        .tempfile_in(dir)?;
     // Said again, because the umask has a say in what a new file gets.
     file.as_file()
-        .set_permissions(Permissions::from_mode(0o600))
-        .map_err(write_failed)?;
-    file.write_all(bytes).map_err(write_failed)?;
-    wait_for_the_disk(file.as_file()).map_err(write_failed)?;
-    file.persist(dir.join(name))
-        .map_err(|error| write_failed(error.error))?;
-    wait_for_the_disk(&File::open(dir).map_err(write_failed)?).map_err(write_failed)?;
+        .set_permissions(Permissions::from_mode(0o600))?;
+    file.write_all(bytes)?;
+    wait_for_the_disk(file.as_file())?;
+    file.persist(dir.join(name)).map_err(|error| error.error)?;
+    wait_for_the_disk(&File::open(dir)?)?;
     Ok(())
 }
 

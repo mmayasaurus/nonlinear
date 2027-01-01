@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -81,6 +82,22 @@ fn missing() -> CoreError {
     CoreError::NotFound("This copy is missing. Look in the data folder from before.".into())
 }
 
+/// Shared by the work folder scan, the previous copy check and the writer.
+#[derive(Clone, Copy, Default)]
+pub struct SaveLimit<'a> {
+    pub until: Option<Instant>,
+    pub stop: Option<&'a AtomicBool>,
+}
+
+impl SaveLimit<'_> {
+    pub fn check(self) -> Result<(), CoreError> {
+        if self.stop.is_some_and(|stop| stop.load(Ordering::SeqCst)) {
+            return Err(CoreError::Stopping);
+        }
+        in_time(self.until)
+    }
+}
+
 pub fn in_time(until: Option<Instant>) -> Result<(), CoreError> {
     if until.is_some_and(|t| Instant::now() >= t) {
         return Err(CoreError::Invalid(
@@ -105,13 +122,17 @@ pub struct StateSave<'a> {
 
 impl Store {
     pub fn start_state(&self, until: Option<Instant>) -> StateSave<'_> {
+        self.start_state_with(SaveLimit { until, stop: None })
+    }
+
+    pub fn start_state_with<'a>(&'a self, limit: SaveLimit<'a>) -> StateSave<'a> {
         let active = self.before_pause();
         let check = move || {
             active()?;
             if self.is_stopping() {
                 return Err(CoreError::Stopping);
             }
-            in_time(until)?;
+            limit.check()?;
             self.may_go_on().then_some(()).ok_or(CoreError::Stopping)
         };
         StateSave {
@@ -169,11 +190,11 @@ impl Store {
     }
 
     pub fn file_state(&self, id: i64) -> Result<FileState, CoreError> {
-        self.state_until(id, None)
+        self.state_until(id, SaveLimit::default())
     }
 
-    pub fn state_for_keep(&self, id: i64, until: Option<Instant>) -> Result<FileState, CoreError> {
-        let mut state = self.state_until(id, until)?;
+    pub fn state_for_keep(&self, id: i64, limit: SaveLimit<'_>) -> Result<FileState, CoreError> {
+        let mut state = self.state_until(id, limit)?;
         let changed = self
             .refreshed_marks
             .lock()
@@ -190,9 +211,9 @@ impl Store {
         Ok(state)
     }
 
-    fn state_until(&self, id: i64, until: Option<Instant>) -> Result<FileState, CoreError> {
+    fn state_until(&self, id: i64, limit: SaveLimit<'_>) -> Result<FileState, CoreError> {
         let mut state = self.read_state(id)?;
-        in_time(until)?;
+        limit.check()?;
         let files = state
             .list
             .paths
@@ -202,7 +223,7 @@ impl Store {
                 _ => None,
             });
         if state.whole {
-            state.whole = self.state_files(files, until)?.0;
+            state.whole = self.state_files(files, limit)?.0;
         }
         Ok(state)
     }
@@ -212,15 +233,15 @@ impl Store {
     pub fn state_files<'a>(
         &self,
         files: impl Iterator<Item = (&'a str, u64)>,
-        until: Option<Instant>,
+        limit: SaveLimit<'_>,
     ) -> Result<(bool, u64), CoreError> {
         let mut bytes = 0;
         let mut missing =
-            files::missing_from(&self.dir().join("states"), files, &mut bytes, until)?;
+            files::missing_from(&self.dir().join("states"), files, &mut bytes, limit)?;
         if !missing.is_empty() {
-            in_time(until)?;
+            limit.check()?;
             for dir in self.earlier_states()? {
-                missing = files::missing_from(&dir, missing.into_iter(), &mut bytes, until)?;
+                missing = files::missing_from(&dir, missing.into_iter(), &mut bytes, limit)?;
                 if missing.is_empty() {
                     break;
                 }

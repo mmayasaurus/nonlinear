@@ -315,6 +315,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   mac_stop: null
   mac_before: MacWarning[]
   mac_key: string
+  work_pane: null
   plan: number | null
   lead: number
   offers: ChatOffer[]
@@ -690,6 +691,7 @@ const windowKinds = {
     mac_stop: 'once',
     mac_before: 'looks',
     mac_key: 'looks',
+    work_pane: 'once',
     plan: 'looks',
     lead: 'changes',
     offers: 'looks',
@@ -868,7 +870,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'show_docs_item', 'pick_docs_folder', 'code_save',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'link_non', 'work_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
