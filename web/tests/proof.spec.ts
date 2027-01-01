@@ -103,7 +103,9 @@ test('“Waiting on you” asks for no more after many answers than after the fi
 
 /** Goes on with Tab until this has the focus, as somebody does who has no mouse. */
 async function tabTo(page: Page, to: Locator, key: 'Tab' | 'Shift+Tab' = 'Tab') {
-  const most = 45
+  // WebKit on Linux starts at the very top, also if the page itself had the focus: past the tabs and the
+  // whole sidebar that is about 47 presses. On a Mac it is about 18.
+  const most = 60
   await expect(to).toBeVisible()
   for (let i = 0; i < most; i++) {
     await page.keyboard.press(key)

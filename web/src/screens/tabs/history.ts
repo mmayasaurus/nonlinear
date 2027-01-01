@@ -5,8 +5,10 @@ import type { WindowTabs } from '../../wire/WindowTabs.ts'
 export const MOST = 100
 
 export type Revision = NonNullable<WindowTabs['revision']>
+export type ResumeTab = WindowTab | { id: number; pinned: boolean; at: number; href: string }
 export interface Resume {
   tab: WindowTab
+  tabs?: ResumeTab[]
   revision: Revision
 }
 
@@ -30,15 +32,28 @@ export type Step = { open: string } | { select: number } | { close: number } | {
 
 export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): Row {
   let { active, tabs } = kept ?? { active: 1, tabs: [{ id: 1, entries: [href], at: 0, pinned: false }] }
-  // A reload can beat the write behind the one still on its way. Only this tab
-  // belongs to the browser entry. Keep the other tabs from the server.
+  // A reload can beat a queued save. The browser knows which tabs were still open.
   if (resume && !(kept?.revision && later(kept.revision, resume.revision))) {
     const { tab } = resume
     const here = { ...tab, entries: tab.entries.with(tab.at, href) }
-    const index = tabs.findIndex(({ id }) => id === tab.id)
-    tabs = !kept ? [here] : index < 0 ? [...tabs, here] : tabs.with(index, here)
-    tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned))
     active = tab.id
+    if (resume.tabs) {
+      const previous = new Map(tabs.map((one) => [one.id, one]))
+      tabs = resume.tabs.map((one) => {
+        if (one.id === active) return here
+        if ('entries' in one) return one
+        const { id, pinned, at, href } = one
+        const entries = previous.get(id)?.entries
+        if (entries?.[at] === href) return { id, pinned, at, entries }
+        const before = entries?.slice(0, at) ?? []
+        return { id, pinned, at: before.length, entries: [...before, href] }
+      })
+    } else {
+      // Older browser entries only kept the tab in front.
+      const index = tabs.findIndex(({ id }) => id === tab.id)
+      tabs = !kept ? [here] : index < 0 ? [...tabs, here] : tabs.with(index, here)
+      tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned))
+    }
   }
   return {
     active, closed: [], next: tabs.reduce((n, { id }) => Math.max(n, id + 1), 1),
@@ -53,6 +68,22 @@ export function begin(href: string, kept?: WindowTabs | null, resume?: Resume): 
 
 export function saved({ active, tabs }: Row): WindowTabs {
   return { active, tabs: tabs.map(({ id, entries, at, pinned }) => ({ id, entries, at, pinned })) }
+}
+
+/** Keep every tab's place and order. Limit the extra history copied into each
+    browser entry, since many long histories together can fill up WebKit's space. */
+export function snapshot(row: Row, revision: Revision): Resume {
+  let left = 16_384
+  const { id, at, pinned, entries } = current(row)
+  const tab = { id, at, pinned, entries }
+  const tabs = row.tabs.map((one) => {
+    if (one.id === id) return tab
+    const size = one.entries.reduce((n, url) => n + url.length, 0)
+    if (size > left) return { id: one.id, at: one.at, pinned: one.pinned, href: addressOfTab(one) }
+    left -= size
+    return { id: one.id, at: one.at, pinned: one.pinned, entries: one.entries }
+  })
+  return { tab, tabs, revision }
 }
 
 export function current(row: Row): Tab {

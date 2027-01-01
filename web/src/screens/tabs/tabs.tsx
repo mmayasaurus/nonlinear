@@ -5,6 +5,7 @@ import { Icon } from '../../icons/icon.tsx'
 import '../../parts/after-drag.ts'
 import { IconButton } from '../../parts/button.tsx'
 import { Menu } from '../../parts/menu.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useStore } from '../../store/hooks.tsx'
 import { splitAddress } from '../command/lately.ts'
@@ -132,7 +133,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
               }}
               onDragEnd={() => { dragging.current = undefined }}>
               <FavoriteMark favorite={page} />
-              {pinned ? <span className="unseen">{page.name}, pinned</span> : <Title lines={1}>{page.name}</Title>}
+              {pinned ? <span className="unseen"><Words>{page.name}</Words>, pinned</span> : <Title lines={1}>{page.name}</Title>}
               {waits && <Icon name="waiting" size={14} color="ask" label="Waiting on you" />}
               {path === '/waiting' && <NumberWaiting count={waiting} />}
               {count && <Broke key={path} as="piece" name={`The number beside “${page.name}”`}><Waiting useCount={count} /></Broke>}

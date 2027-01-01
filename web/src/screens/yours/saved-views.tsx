@@ -19,7 +19,7 @@ import { copyLater } from '../copying.ts'
 import { newerView, viewFrom } from '../issues/kept-view.ts'
 import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
-import { useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { TableChoice } from '../table/order.ts'
@@ -75,6 +75,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const missingFolder = typeof folder === 'number' && !favorites?.folders.some(({ id }) => id === folder)
   const folderOff = missingFolder ? 'Choose another folder or Top level.' : undefined
   const go = useGo()
+  const { entry } = useAddress()
   const undoing = useUndoing()
   const sending = useSend(undoing.sent)
   const off = useNotNow()
@@ -121,14 +122,14 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       if (folder !== 'skip') favorites?.putIn(viewAddress(id), folder === 'top' ? null : folder)
       setFolder('skip')
       if (old) setBase({ ...next, revision: next.revision + 1 })
-      else go.to(viewAddress(id))
+      else if (entryNow() === entry) go.to(viewAddress(id))
     })
   }
   const trash = (id: number) => {
     sending.send({ owner: { trash: [{ kind: 'view', id: String(id) }] } }, (events) => {
       undoing.changed('Moved the view to Trash.', events ?? [], [])
       setSaving(false)
-      go.to('/')
+      if (entryNow() === entry) go.to('/')
     })
   }
   return (

@@ -11,7 +11,7 @@ import { asPicture } from '../../screens/canvas/picture/kind.ts'
 import { copyLater } from '../../screens/copying.ts'
 import { isDamaged } from '../../screens/files/content.ts'
 import { endingOf, opensOnMac } from '../../screens/files/kinds.ts'
-import { useGo } from '../../screens/shell/router.tsx'
+import { entryNow, useGo } from '../../screens/shell/router.tsx'
 import { useUndoing } from '../../screens/shell/undoing.tsx'
 import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
@@ -89,7 +89,7 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
   const [issue] = changes
   const add = async () => {
     if (!issue) return
-    const from = window.location.href
+    const from = entryNow()
     const data = store.whichData()
     const picture = await asPicture((await store.fetchFile(sha)).blob)
     if (!picture.type) throw new Error('Choose a picture file.')
@@ -106,7 +106,7 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
       if (!drawn?.created || data !== store.whichData()) return
       const [canvas, event] = drawn.created
       undoing.noted([event], [store.calledNow(issue)])
-      if (window.location.href === from) go.to(canvasHref(canvas))
+      if (entryNow() === from) go.to(canvasHref(canvas))
     }
     const { answer } = store.send({ canvas_picture: {
       canvas: { issue: store.calledNow(issue) }, name, sha,

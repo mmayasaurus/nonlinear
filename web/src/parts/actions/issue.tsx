@@ -5,7 +5,7 @@ import { priorities } from '../../icons/marks.tsx'
 import { useStore } from '../../store/hooks.tsx'
 import { newIssuesOf } from '../../screens/new/filing.ts'
 import { Around } from '../../screens/shell/around.ts'
-import { useGo } from '../../screens/shell/router.tsx'
+import { entryNow, useGo } from '../../screens/shell/router.tsx'
 import { toast } from '../toast.tsx'
 import { issueCopies } from '../../screens/copying.ts'
 import type { IssueMenuProps } from '../../screens/issue/menu.tsx'
@@ -77,9 +77,9 @@ function Duplicate({ id, off }: { id: string; off: string | undefined }) {
   const go = useGo()
   return <MenuItem icon="plus" off={off} note="Copy the title and description into a new draft" onAction={() => {
     const data = store.whichData()
-    const from = window.location.href
+    const from = entryNow()
     store.call({ view: { id } }).then((issue) => {
-      if (data !== store.whichData() || window.location.href !== from) return
+      if (data !== store.whichData() || entryNow() !== from) return
       const priority = priorities.find((level) => level === issue.priority) ?? 0
       const { team, project, parent } = issue
       newIssuesOf(store).begin(issue.title, { team, project, parent, priority }, issue.description)

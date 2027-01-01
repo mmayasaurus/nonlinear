@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { addressOfTab, begin, change, current, mirror, saved, type Resume } from './history.ts'
+import { addressOfTab, begin, change, current, mirror, saved, snapshot } from './history.ts'
 
 test('browser Back and Forward return to the visits on either side of a tab switch', () => {
   const browser = mirror(0)
@@ -55,15 +55,31 @@ test('every address can have its own history and the last twenty closed tabs com
   expect(current(row).at).toBe(99)
 })
 
-test('a reload keeps the active tab ahead of a slow save without replacing a newer layout', () => {
+test('a reload keeps the whole tab row ahead of a slow save without replacing a newer layout', () => {
   const board = '/team/TST/issues?view=board'
   const old = change(begin('/inbox'), { open: board })
   let row = old
   for (const push of ['/preferences', '/preferences/look', '/crew/hooks']) row = change(row, { push })
-  const entry: Resume = { tab: current(row), revision: [1, 4] }
+  const active = row.active
+  row = change(row, { open: '/waiting' })
+  const pin = row.active
+  row = change(row, { open: '/crew' })
+  row = change(row, { move: row.active, to: 0 })
+  row = change(row, { select: active })
+  row = change(row, { close: 1 })
+  row = change(row, { pin })
+  const entry = snapshot(row, [1, 10])
   const loaded = begin('/crew/hooks', { ...saved(old), revision: [1, 1] }, entry)
   expect(saved(loaded)).toEqual(saved(row))
   expect(addressOfTab(current(change(loaded, { by: -3 })))).toBe(board)
-  const newer = change(row, { push: '/waiting' })
+  // Long background histories can stay on disk. The pin and its place still come from the entry.
+  const long = change(row, { select: pin })
+  let many = change(long, { pin })
+  for (let i = 0; i < 30; i++) many = change(many, { push: '/docs?q=' + 'a'.repeat(1000) })
+  const moved = change(change(many, { select: active }), { pin })
+  const small = snapshot(moved, [1, 43])
+  expect(JSON.stringify(small).length).toBeLessThan(5000)
+  expect(saved(begin('/crew/hooks', saved(many), small))).toEqual(saved(moved))
+  const newer = change(old, { push: '/waiting' })
   expect(saved(begin('/crew/hooks', { ...saved(newer), revision: [2, 1] }, entry))).toEqual(saved(newer))
 })

@@ -19,6 +19,7 @@ import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { MenuItem } from '../../parts/actions/offer.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { counted } from '../said/said.ts'
@@ -138,7 +139,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
       },
     },
     renderDropIndicator: (target) => <DropIndicator target={target} className="favorite-between" />,
-    renderDragPreview: (items) => <span className="favorite-held">{items[0]?.['text/plain']}</span>,
+    renderDragPreview: (items) => <span className="favorite-held"><Words>{items[0]?.['text/plain'] ?? ''}</Words></span>,
   })
   return (
     <section className="side-group favorites" aria-labelledby="side-favorites">
@@ -198,7 +199,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
           )
         }}
       </GridList>
-      <p role="status" className="unseen">{says}</p>
+      <p role="status" className="unseen"><Words>{says}</Words></p>
     </section>
   )
 }
@@ -247,7 +248,7 @@ function Line({ id, line, unpin, editor, folderMenu, isHere, canMove, portraitOf
           {count !== undefined && <span className="side-count">{count}</span>}
           {canMove && folderMenu}
           {line.is === 'favorite' && <Actions name={name} href={line.favorite.href} pin={unpin} />}
-          {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “{name}”</span>}
+          {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “<Words>{name}</Words>”</span>}
         </>
       )}
     </GridListItem>

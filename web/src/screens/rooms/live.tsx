@@ -33,7 +33,7 @@ import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { ProjectPlace } from '../project/place.tsx'
-import { useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
@@ -345,7 +345,8 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       listing.send({ window: { seen_room: { room, upto: newest.id } } }, () => { mark(numberOf(newest)) })
     } : undefined,
     onHide: id ? () => {
-      listing.send({ window: { list_room: { issue: id, hide: true } } }, () => { go.to(addressOf('/rooms')) })
+      const entry = entryNow()
+      listing.send({ window: { list_room: { issue: id, hide: true } } }, () => { if (entryNow() === entry) go.to(addressOf('/rooms')) })
     } : undefined,
   }
   const props: RoomProps = {
@@ -454,7 +455,10 @@ export function LiveRooms() {
     statusOf: (id) => store.row(id)?.status_kind,
     found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),
     onSearch: setSearch,
-    onListRoom: (issue) => listing.send({ window: { list_room: { issue, hide: false } } }, () => { go.to(roomHref({ issue })) }),
+    onListRoom: (issue) => {
+      const entry = entryNow()
+      return listing.send({ window: { list_room: { issue, hide: false } } }, () => { if (entryNow() === entry) go.to(roomHref({ issue })) })
+    },
   }
   if (!current) return <>
     <Problem>{listing.refused ?? older.problem ?? (older.isLoading ? undefined : 'This room is unavailable. Choose another room or check Trash.')}</Problem>

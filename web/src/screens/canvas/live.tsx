@@ -18,7 +18,7 @@ import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { useSettled } from '../find/look.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { useChoice, useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
@@ -212,8 +212,9 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       throw alike.length === 0 ? why : new LooksFiled(`This looks like ${alike.slice(0, 3).map(({ id: one }) => one).join(', ')}. To create a separate issue, press Create again.`)
     })
   }
+  const { entry } = useAddress()
   const trash = useTrashCanvas(canvas, () => {
-    if (window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
+    if (entryNow() === entry && window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
   })
   const [panel, clear] = useWords('panel')
   useEffect(() => { if (panel) clear('') }, [panel, clear])
@@ -292,7 +293,11 @@ function useOpenNotes(): ReadonlyMap<number, number> {
 function useAdd(of: CanvasOf) {
   const say = useSaidHere(true)
   const go = useGo()
-  return async (title: string) => { go.to(hrefOf(await say({ canvas_new: { of, title } }))) }
+  return async (title: string) => {
+    const entry = entryNow()
+    const id = await say({ canvas_new: { of, title } })
+    if (entryNow() === entry) go.to(hrefOf(id))
+  }
 }
 
 /** What the small pictures and the faces of a list need. */

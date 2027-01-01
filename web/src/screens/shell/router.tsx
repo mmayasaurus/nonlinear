@@ -6,7 +6,7 @@ import { whereTo } from '../../parts/link.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useStore } from '../../store/hooks.tsx'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
-import { addressOfTab, begin, change, current, entryOfTab, later, mirror, MOST, type Resume, type Revision, type Row, type Step } from '../tabs/history.ts'
+import { addressOfTab, begin, change, current, entryOfTab, later, mirror, MOST, snapshot, type Resume, type ResumeTab, type Revision, type Row, type Step } from '../tabs/history.ts'
 import { writer } from '../tabs/keep.ts'
 import { addressOf, type Built } from './screen.ts'
 
@@ -31,15 +31,24 @@ const hrefOf = (to: To) => typeof to === 'string' ? to : createPath(to)
 const isRevision = (value: unknown): value is Revision =>
   Array.isArray(value) && value.length === 2 && value.every(Number.isSafeInteger)
 
+function validTab(tab: ResumeTab | null): boolean {
+  if (!tab || !Number.isSafeInteger(tab.id) || typeof tab.pinned !== 'boolean' ||
+    !Number.isInteger(tab.at) || tab.at < 0 || tab.at >= MOST) return false
+  if (!('entries' in tab)) return typeof tab.href === 'string' && !!whereTo(tab.href).page
+  return Array.isArray(tab.entries) && tab.entries.length <= MOST && !!tab.entries[tab.at] &&
+    tab.entries.every((url) => typeof url === 'string' && whereTo(url).page)
+}
+
 function onReload(): Resume | undefined {
   const raw = readEntry('resume')
   if (!raw || typeof raw !== 'object') return
-  const { tab, revision } = raw as Partial<Resume>
-  if (!tab || !isRevision(revision)) return
-  if (!Number.isSafeInteger(tab.id) || typeof tab.pinned !== 'boolean' || !Array.isArray(tab.entries) ||
-    tab.entries.length > MOST || !Number.isInteger(tab.at) || !tab.entries[tab.at] ||
-    !tab.entries.every((url) => typeof url === 'string' && whereTo(url).page)) return
-  return { tab, revision }
+  const { tab, tabs, revision } = raw as Partial<Resume>
+  if (!tab || !validTab(tab) || !Array.isArray(tab.entries) || !isRevision(revision)) return
+  if (tabs === undefined) return { tab, revision }
+  if (!Array.isArray(tabs) || !tabs.every(validTab)) return
+  const ids = new Set(tabs.map((one) => one.id))
+  if (!ids.has(tab.id) || ids.size !== tabs.length) return
+  return { tab, tabs, revision }
 }
 
 /** One React Router for the visible page. Its navigator reads and writes the selected
@@ -76,10 +85,6 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         row = change(row, { open: href })
       }
       const save = keep ? writer(store, id) : undefined
-      const snapshot = () => {
-        const { id, at, entries, pinned } = current(row)
-        return { tab: { id, at, entries, pinned }, revision }
-      }
       const old = readEntry('physical')
       const browser = mirror(typeof old === 'number' ? old : 0)
       const show = (type: NavigationType, focusTab?: number, initial = false) => {
@@ -89,7 +94,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         const write = !initial || requested || recovered || (!layout && url !== '/')
         if (write) revision = [page, ++writes]
         const physical = browser.show(tab, type === NavigationType.Push)
-        const state = { windowNumber: id, key, idx: tab.at, physical, inTabs: !preview, resume: preview ? undefined : snapshot() }
+        const state = { windowNumber: id, key, idx: tab.at, physical, inTabs: !preview, resume: preview ? undefined : snapshot(row, revision) }
         if (type === NavigationType.Push) {
           window.history.pushState(state, '', url)
         } else {
@@ -110,7 +115,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
         if (same && entryOfTab(current(before)) === entryOfTab(current(row))) {
           setNavigation((now) => now && { ...now, row, focusTab: focus })
           revision = [page, ++writes]
-          if (!preview) keepInEntry('resume', snapshot())
+          if (!preview) keepInEntry('resume', snapshot(row, revision))
           save?.(row, revision)
           return
         }
