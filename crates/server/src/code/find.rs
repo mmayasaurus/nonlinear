@@ -210,8 +210,16 @@ impl Search {
             } else {
                 None
             };
-            let Ok(file) = self.root.file(&path) else {
-                continue;
+            let file = match self.root.file(&path) {
+                Ok(file) => file,
+                Err(e) if e.kind() == ErrorKind::TooManyLinks => {
+                    // Only the name, so the owner can choose another app.
+                    if let Some(hit) = hit {
+                        self.add(hit);
+                    }
+                    continue;
+                }
+                Err(_) => continue,
             };
             if !name && !file.metadata().is_ok_and(|info| info.len() <= SEARCH_BYTES) {
                 continue;

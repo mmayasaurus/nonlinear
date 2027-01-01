@@ -146,27 +146,56 @@ impl Store {
     pub fn code_drafts(
         &self,
         id: &str,
-        offset: usize,
+        after: Option<Uuid>,
     ) -> Result<nonlinear_wire::CodeDrafts, CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
-            let total = conn.query_row("SELECT count(*) FROM code_drafts WHERE issue_id=?1", [issue.id], |row| row.get::<_, u32>(0))? as usize;
+            let total = conn.query_row(
+                "SELECT count(*) FROM code_drafts WHERE issue_id=?1",
+                [issue.id],
+                |row| row.get::<_, u32>(0),
+            )? as usize;
+            // Only the key stays put while other windows save and remove drafts.
             let mut list = conn.prepare(
-                "SELECT draft, kept IS NOT NULL FROM code_drafts WHERE issue_id=?1
-                 ORDER BY (kept IS NOT NULL OR coalesce(draft ->> '$.interrupted', 0)) DESC, at DESC, key LIMIT 15 OFFSET ?2"
+                "SELECT draft, kept, at FROM code_drafts WHERE issue_id=?1 AND key>?2
+                 ORDER BY key LIMIT 16",
             )?;
-            let rows = list.query_map(params![issue.id, i64::try_from(offset).unwrap_or(i64::MAX)], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))?;
+            let mut rows = list.query(params![
+                issue.id,
+                after.map(|key| key.to_string()).unwrap_or_default()
+            ])?;
             let mut pending = Vec::new();
-            let drafts = rows.map(|row| {
-                let (text, kept) = row?;
-                let mut draft: CodeDraft = serde_json::from_str(&text)?;
-                if kept {
+            let mut drafts = Vec::new();
+            let mut at = Vec::new();
+            while drafts.len() < 15 {
+                let Some(row) = rows.next()? else { break };
+                let mut draft: CodeDraft = serde_json::from_str(&row.get::<_, String>(0)?)?;
+                if let Some(kept) = row.get::<_, Option<String>>(1)? {
                     draft.interrupted = true;
-                    pending.push(draft.key);
+                    let name = format!(".non-save-{}", draft.key);
+                    let mut fields = kept.splitn(8, ':');
+                    let path = fields
+                        .nth(1)
+                        .filter(|part| *part == name)
+                        .and_then(|_| fields.nth(5))
+                        .map(|dir| format!("{dir}/{name}"));
+                    pending.push((draft.key, path));
                 }
-                Ok(draft)
-            }).collect::<Result<_, CoreError>>()?;
-            Ok(nonlinear_wire::CodeDrafts { drafts, total, pending })
+                at.push(row.get(2)?);
+                drafts.push(draft);
+            }
+            let next = if rows.next()?.is_some() {
+                drafts.last().map(|d| d.key)
+            } else {
+                None
+            };
+            Ok(nonlinear_wire::CodeDrafts {
+                drafts,
+                total,
+                pending,
+                at,
+                next,
+            })
         })
     }
 
@@ -444,6 +473,25 @@ mod tests {
                 .code_draft(&ctx, &id, key, Some(seen), None, None)
                 .is_err()
         );
-        assert_eq!(opened.code_drafts(&id, 0).unwrap().drafts, vec![draft]);
+        assert_eq!(
+            opened.code_drafts(&id, None).unwrap().drafts,
+            [draft.clone()]
+        );
+
+        // Another window finishes a draft between pages.
+        for _ in 0..15 {
+            draft.key = Uuid::new_v4();
+            opened
+                .code_draft(&ctx, &id, draft.key, None, Some(&draft), None)
+                .unwrap();
+        }
+        let first = opened.code_drafts(&id, None).unwrap();
+        let done = &first.drafts[0];
+        opened
+            .code_draft(&ctx, &id, done.key, Some(done.revision), None, None)
+            .unwrap();
+        let last = opened.code_drafts(&id, first.next).unwrap();
+        assert_eq!(last.drafts.len(), 1);
+        assert!(!first.drafts.contains(&last.drafts[0]));
     }
 }

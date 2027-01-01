@@ -41,7 +41,7 @@ export class Drafts {
   readonly #id: string
   readonly #pending = new Map<string, Pending>()
   readonly #discarded = new Map<string, CodeDraft>()
-  #recovering = new Set<string>()
+  #recovering = new Map<string, string | null>()
   readonly #listeners = new Set<() => void>()
   #shown: readonly CodeDraft[] = []
   #loading: Set<string> | undefined
@@ -77,12 +77,14 @@ export class Drafts {
 
   get problem() { return this.#problem }
 
-  #read(offset = 0, all = new Map<string, CodeDraft>(), recovering?: Set<string>): Promise<CodeDraft[]> {
-    return this.#store.call({ window: { code_drafts: { id: this.#id, offset } } }).then(({ drafts, total, pending }) => {
-      if (recovering) for (const key of pending) recovering.add(key)
-      for (const draft of drafts) all.set(draft.key, draft)
-      const next = offset + drafts.length
-      return drafts.length && next < total && this.#data === this.#store.whichData() ? this.#read(next, all, recovering) : [...all.values()]
+  copyOf(draft: CodeDraft) { return this.#recovering.get(draft.key) }
+
+  #read(after: string | null = null, all: { draft: CodeDraft; at: number }[] = [], recovering?: Map<string, string | null>): Promise<CodeDraft[]> {
+    return this.#store.call({ window: { code_drafts: { id: this.#id, after } } }).then(({ drafts, at, next, pending }) => {
+      if (recovering) for (const [key, path] of pending) recovering.set(key, path)
+      for (const [i, draft] of drafts.entries()) all.push({ draft, at: at[i] ?? 0 })
+      if (next && this.#data === this.#store.whichData()) return this.#read(next, all, recovering)
+      return all.sort((a, b) => Number(b.draft.interrupted) - Number(a.draft.interrupted) || b.at - a.at).map(({ draft }) => draft)
     })
   }
 
@@ -91,8 +93,8 @@ export class Drafts {
     // those keys, while still picking up other drafts from before the restart.
     const changed = new Set(this.#pending.keys())
     this.#loading = changed
-    const recovering = new Set<string>()
-    void this.#read(0, undefined, recovering).then((drafts) => {
+    const recovering = new Map<string, string | null>()
+    void this.#read(null, undefined, recovering).then((drafts) => {
       if (this.#loading !== changed) return
       this.#loading = undefined
       this.#problem = undefined

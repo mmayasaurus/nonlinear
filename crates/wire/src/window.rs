@@ -609,6 +609,7 @@ pub enum WindowOp {
     OpenTool {
         id: String,
         folder: String,
+        path: Option<String>,
     },
 
     // ---- Folders in Docs ----
@@ -779,8 +780,7 @@ pub enum WindowOp {
     },
     CodeDrafts {
         id: String,
-        #[serde(default)]
-        offset: usize,
+        after: Option<Uuid>,
     },
     CodeDraft {
         id: String,

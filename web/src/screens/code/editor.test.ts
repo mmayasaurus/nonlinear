@@ -65,7 +65,7 @@ test('two windows resuming the same draft keep both revisions, including after a
     subscribe: () => () => undefined,
     keepsBeside: () => ({ is: () => undefined }),
     call: ({ window }: { window: { code_draft?: typeof sent[number] } }) => {
-      if (!window.code_draft) return Promise.resolve({ drafts: [draft('theirs')], total: 1 })
+      if (!window.code_draft) return Promise.resolve({ drafts: [draft('theirs')], total: 1, at: [1], pending: [], next: null })
       sent.push(window.code_draft)
       return sent.length === 1
         ? Promise.reject(new Refused(400, { message: 'Changed', detail: null, life: null }))
@@ -102,4 +102,6 @@ test('resolving several places preserves everything between and after them', () 
   }
   expect(chosen(buffer, { 0: 'yours' })).toBeUndefined()
   expect(chosen(buffer, { 0: 'yours', 1: 'both' })).toBe('first\r\nin between\r\ntheirs\r\nmine')
+  const first = { line: 1, above: '', theirs: 'disk', yours: '\uFEFFmine' }
+  expect(chosen({ ...buffer, places: [first] }, { 0: 'both' })).toBe('\uFEFFdisk\r\nmine')
 })

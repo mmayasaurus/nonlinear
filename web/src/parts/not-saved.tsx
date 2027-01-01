@@ -95,7 +95,7 @@ export function NotSavedList({
                 <InParts key={text} label={`${what}: ${name}`} text={text} className="not-saved-text" />
               </div>
             ))}
-            {(onBoth ?? onAgain ?? onDrop) && (
+            {(onBoth ?? onAgain ?? onDrop ?? onCopy) && (
               <div className="not-saved-answers">
                 {onCopy && <Button onPress={onCopy}>Copy draft</Button>}
                 {onDrop && (

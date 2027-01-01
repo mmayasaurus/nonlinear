@@ -232,6 +232,16 @@ impl Fenced {
     /// Open each name from the directory we already hold. A link put in
     /// after the list was drawn cannot take the next read elsewhere.
     pub fn file(&self, path: &str) -> io::Result<File> {
+        let file = self.file_for_app(path)?;
+        if file.metadata()?.nlink() != 1 {
+            return Err(io::ErrorKind::TooManyLinks.into());
+        }
+        Ok(file)
+    }
+
+    /// A worktree file with another name can be handed to the app the
+    /// owner chooses. Never read its contents into Nonlinear.
+    pub fn file_for_app(&self, path: &str) -> io::Result<File> {
         self.below(path, false)
     }
 
@@ -274,7 +284,7 @@ impl Fenced {
             dir = File::from(openat(dir, name, flags, Mode::empty())?);
         }
         let info = dir.metadata()?;
-        if (!directory && (!info.is_file() || info.nlink() != 1))
+        if (!directory && (!info.is_file() || (!self.repository && info.nlink() != 1)))
             || (!self.repository && info.dev() != self.dir.metadata()?.dev())
         {
             return Err(io::ErrorKind::PermissionDenied.into());

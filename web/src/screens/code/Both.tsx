@@ -1,3 +1,4 @@
+import { InParts } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { CodeBuffer } from '../../wire/CodeBuffer.ts'
 
@@ -11,10 +12,15 @@ export function chosen(buffer: CodeBuffer, choices: Choices) {
     if (!choice) return
     text += part.above
     if (choice === 'both') {
-      text += part.theirs
-      if (part.theirs && part.yours && !/[\r\n]$/.test(part.theirs)) text += /\r\n?|\n/.exec(buffer.text)?.[0] ?? '\n'
-      // Both first lines can carry the file's byte order mark.
-      text += part.line === 1 && part.theirs.startsWith('\uFEFF') ? part.yours.replace(/^\uFEFF/, '') : part.yours
+      let { theirs, yours } = part
+      if (!text && (theirs.startsWith('\uFEFF') || yours.startsWith('\uFEFF'))) {
+        text = '\uFEFF'
+        theirs = theirs.replace(/^\uFEFF+/, '')
+        yours = yours.replace(/^\uFEFF+/, '')
+      }
+      text += theirs
+      if (theirs && yours && !/[\r\n]$/.test(theirs)) text += /\r\n?|\n/.exec(buffer.text)?.[0] ?? '\n'
+      text += yours
     } else text += part[choice]
   }
   return text + buffer.tail
@@ -39,8 +45,8 @@ export function Both({ buffer, choices, onChoose }: {
           ))}
         </div>
         <div className="code-each">
-          <div><strong>On disk</strong><pre>{theirs || <em>Removed</em>}</pre></div>
-          <div><strong>Yours</strong><pre>{yours || <em>Removed</em>}</pre></div>
+          <div><strong>On disk</strong>{theirs ? <InParts key={theirs} label="On disk" text={theirs} className="code-conflict-text" /> : <div><em>Removed</em></div>}</div>
+          <div><strong>Yours</strong>{yours ? <InParts key={yours} label="Yours" text={yours} className="code-conflict-text" /> : <div><em>Removed</em></div>}</div>
         </div>
       </section>
     ))}

@@ -321,7 +321,7 @@ export interface OpenFileProps extends Details {
   change: CodeChange
   /** Nothing until the first answer. */
   file: CodeFile | undefined
-  problem: string | undefined
+  problem: ReactNode
   isShowing: boolean
   notes?: NotesHere | undefined
   side: Side

@@ -6,7 +6,7 @@ import { restKeys, useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useNotNow, useStore } from '../../store/hooks.tsx'
+import { useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import type { CodeBuffer } from '../../wire/CodeBuffer.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
@@ -14,7 +14,7 @@ import type { CodeEdit } from '../../wire/CodeEdit.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import { copyLater } from '../copying.ts'
 import { noteCodeSave } from '../shell/undoing.tsx'
-import { AsNamed } from '../said/folder-name.tsx'
+import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { Both, chosen, type Choices } from './Both.tsx'
 import { Changes, type Side } from './changes.tsx'
 import { linesOf } from './compare.ts'
@@ -57,6 +57,17 @@ interface Review {
 
 type Discard = ReturnType<typeof useCodeDrafts>['discard']
 
+export function OpenIn({ id, folder, path = null }: { id: string; folder: string; path?: string | null }) {
+  const off = useNotNow()
+  const { send, isSaving, refused } = useSend()
+  return (
+    <>
+      {refused !== undefined && <span role="alert">{refused}</span>}
+      <Button size="snug" off={off} isPending={isSaving} onPress={() => { send({ window: { open_tool: { id, folder, path } } }) }}>{path ? 'Open in another app' : 'Open in…'}</Button>
+    </>
+  )
+}
+
 export function RecoveryActions({ draft, book, discard, close }: {
   draft: CodeDraft
   book: Drafts
@@ -67,9 +78,11 @@ export function RecoveryActions({ draft, book, discard, close }: {
   const [asking, ask] = useState(false)
   const off = useNotNow()
   const cancel = () => { ask(false) }
+  const copy = book.copyOf(draft)
   return <>
     <Button size="snug" look="quiet" onPress={() => { copyLater('the draft', Promise.resolve(draft.edit.to)) }}>Copy draft</Button>
     <Button size="snug" look="quiet" onPress={() => { copyLater('the version before', Promise.resolve(draft.edit.from)) }}>Copy the version before</Button>
+    {copy && <div className="code-copy-path">Check the other file here.<FolderPath>{copy}</FolderPath></div>}
     {book.canDiscard(draft) && <>
       <Button size="snug" look="quiet" icon="trash" ref={anchor} off={off} onPress={() => { ask(true) }}>Discard draft…</Button>
       <Ask anchor={anchor} isOpen={asking} onClose={cancel} title="Discard this recovery draft?" about={draft.path}
@@ -187,6 +200,8 @@ export function Editor({ id, writing, book, discard, look, close, saveRef }: {
     }
     tell(undefined)
     showBuffer(answer)
+    // A hard link has no contents we can safely read. Keep any local text intact.
+    if (answer.read_only && !answer.text) return
     if (answer.places.length) {
       if (conflict?.text !== answer.text) resolve(answer)
       return
@@ -299,7 +314,9 @@ export function Editor({ id, writing, book, discard, look, close, saveRef }: {
     const ticket = ++request.current
     void store.call({ window: { code_open: { id, folder, path, older: null, edit: restore } } }).then((answer) => {
       if (ticket !== request.current || current.current !== edit) return
-      if (answer.places.length) {
+      if (answer.read_only) {
+        showBuffer(answer)
+      } else if (answer.places.length) {
         resolve(answer)
       } else {
         view.current?.show(answer.tail, true)
@@ -337,6 +354,7 @@ export function Editor({ id, writing, book, discard, look, close, saveRef }: {
     })
   }
   const away = !!(review || versions || conflict)
+  const location = problem?.indexOf('\n/') ?? -1
   return <section className="code-file" aria-label="Edit file" ref={section} tabIndex={-1}>
     <div className="code-name">
       <div className="code-title"><h2><AsNamed>{path}</AsNamed></h2></div>
@@ -358,9 +376,15 @@ export function Editor({ id, writing, book, discard, look, close, saveRef }: {
       {interrupted}
       <Button size="snug" onPress={() => { stay(); recover(false) }}>Continue editing</Button>
     </div>}
-    {problem && <div role="alert" className="code-message">{problem} <Button size="snug" onPress={() => { stay(); again((n) => n + 1) }}>Check again</Button></div>}
-    {buffer?.read_only && <p className="code-message">{buffer.read_only}</p>}
-    {!edit && !problem && <p className="code-message" role="status">Opening file…</p>}
+    {problem && <div role="alert" className="code-message">
+      {location < 0 ? <Words>{problem}</Words> : <>
+        <Words>{problem.slice(0, location)}</Words>
+        <div className="code-copy-path"><FolderPath>{problem.slice(location + 1)}</FolderPath></div>
+      </>}{' '}
+      <Button size="snug" onPress={() => { stay(); again((n) => n + 1) }}>Check again</Button>
+    </div>}
+    {buffer?.read_only && <div className="code-message">{buffer.read_only} <OpenIn {...{ id, folder, path }} /></div>}
+    {!edit && !buffer && !problem && <p className="code-message" role="status">Opening file…</p>}
     {edit && !enabled && <div className="code-message">This file is over 1 MB. This can get slow. <Button onPress={() => { allow(true) }}>Open anyway</Button></div>}
     {enabled && !away && joined && <div className="code-notice" role="status">
       Someone else changed this file. We joined the changes.

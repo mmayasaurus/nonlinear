@@ -122,7 +122,9 @@ pub struct CodeDrafts {
     pub drafts: Vec<CodeDraft>,
     pub total: usize,
     // These drafts still name a private copy needed for recovery.
-    pub pending: Vec<uuid::Uuid>,
+    pub pending: Vec<(uuid::Uuid, Option<String>)>,
+    pub at: Vec<crate::Ms>,
+    pub next: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Serialize)]

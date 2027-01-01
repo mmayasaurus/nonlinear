@@ -23,6 +23,12 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NONBLOCK)
     .union(OFlags::NOFOLLOW);
 
+pub(crate) fn declined() -> Refusal {
+    Refusal::invalid(
+        "The file wasn’t saved. Copy your changes or reopen Nonlinear to decide again.",
+    )
+}
+
 fn moved() -> Refusal {
     Refusal::invalid(
         "The branch or work folder changed. Switch back to save here, or copy your changes.",
@@ -37,7 +43,7 @@ fn protected() -> Refusal {
     Refusal::forbidden("This file may hold passwords. Open it in the list of changes to read it.")
 }
 
-pub(crate) fn asks(path: &str) -> bool {
+fn asks(path: &str) -> bool {
     let mut parts = path.split('/').map(nonlinear_wire::name_key);
     let name = parts.next_back().unwrap_or_default();
     let parent = parts.next_back().unwrap_or_default();
@@ -83,10 +89,14 @@ pub(crate) fn asks(path: &str) -> bool {
                     | "PRE-COMMIT-HOOKS"
             )
         )
+        || crate::programs::project_settings(path)
         || (parent == ".VSCODE" && name == "TASKS.JSON")
-        || parts
-            .chain([parent])
-            .any(|part| matches!(part.as_str(), ".GIT" | ".HUSKY" | ".LEFTHOOK" | "LEFTHOOK"))
+        || parts.chain([parent]).any(|part| {
+            matches!(
+                part.as_str(),
+                ".GIT" | ".GITHOOKS" | ".HUSKY" | ".LEFTHOOK" | "LEFTHOOK"
+            )
+        })
 }
 
 fn fits(app: &App, text: &str) -> bool {
@@ -175,10 +185,26 @@ impl Place {
             .map_err(|_| moved())?;
         if !self.branch.starts_with("refs/heads/")
             || head.trim_end().strip_prefix("ref: ") != Some(&self.branch)
-            || statat(&self.git, "index.lock", AtFlags::SYMLINK_NOFOLLOW).err()
-                != Some(rustix::io::Errno::NOENT)
         {
             return Err(moved());
+        }
+        Ok(())
+    }
+
+    // Git can still take the lock after this check. It isn't a branch
+    // change, and once we exchange the names we must never swap back.
+    fn locked(&self) -> bool {
+        statat(&self.git, "index.lock", AtFlags::SYMLINK_NOFOLLOW).err()
+            != Some(rustix::io::Errno::NOENT)
+    }
+
+    fn wait_for_git(&self, until: Instant) -> Result<(), Refusal> {
+        while self.locked() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Refusal::invalid("Git is busy in this folder. Try again."));
+            }
+            std::thread::sleep(left.min(Duration::from_millis(20)));
         }
         Ok(())
     }
@@ -194,21 +220,39 @@ fn writable(info: &std::fs::Metadata) -> bool {
         && info.mode() & 0o7000 == 0
 }
 
-fn copy_attributes(old: &File, next: &File) -> io::Result<()> {
-    let info = old.metadata()?;
-    let made = next.metadata()?;
+fn copy_attributes(old: &File, next: &File) -> Result<(), Refusal> {
+    let info = old.metadata().map_err(cannot_save)?;
+    let made = next.metadata().map_err(cannot_save)?;
     if !writable(&info) || made.uid() != info.uid() {
-        return Err(io::ErrorKind::PermissionDenied.into());
+        return Err(cannot_save(io::ErrorKind::PermissionDenied));
     }
     if made.gid() != info.gid()
-        && let Err(why) =
-            rustix::fs::fchown(next, None, Some(rustix::fs::Gid::from_raw(info.gid())))
-        && why != rustix::io::Errno::PERM
+        && (rustix::fs::fchown(next, None, Some(rustix::fs::Gid::from_raw(info.gid()))).is_err()
+            || next.metadata().map_err(cannot_save)?.gid() != info.gid())
     {
-        return Err(why.into());
+        return Err(Refusal::invalid(
+            "Couldn’t keep the file’s group. Check its permissions or save it in another app.",
+        ));
     }
-    nonlinear_core::file_attributes::copy(old, next)?;
+    nonlinear_core::file_attributes::copy(old, next).map_err(cannot_save)?;
     next.set_permissions(Permissions::from_mode(info.mode() & 0o777))
+        .map_err(cannot_save)
+}
+
+fn sync_exchange(dir: &File, parent: Option<&File>) -> Result<(), Refusal> {
+    let failed = |_| {
+        Refusal::invalid(
+            "The file changed, but the disk couldn’t confirm the save. Check the file and the recovery draft.",
+        )
+    };
+    let sync = |folder: &File| nonlinear_core::wait_for_the_disk(folder).map_err(failed);
+    sync(dir)?;
+    if let Some(parent) = parent
+        && !std::ptr::eq(parent, dir)
+    {
+        sync(parent)?;
+    }
+    Ok(())
 }
 
 // Only a recorded private name and identity can be used after a stop.
@@ -445,6 +489,39 @@ fn late(work: &Work<'_>, at: &Copies<'_>, buffer: &mut CodeBuffer, startup: bool
     }
 }
 
+fn listed(here: &Folder<'_>, path: &str) -> Result<(), Refusal> {
+    let names = here.names(&["--cached", "--others", "--", path])?;
+    if !paths(&names).any(|name| name == path) {
+        return Err(missing());
+    }
+    let base = here.base(Against::Start)?.0;
+    let mut said = Said::default();
+    if here
+        .changes(&base, &[path], &mut said)?
+        .hidden
+        .contains(path)
+    {
+        return Err(protected());
+    }
+    Ok(())
+}
+
+pub(crate) fn for_tool(app: &App, root: &Fenced, path: &str) -> Result<File, Refusal> {
+    if !inside(path) || !can_count(Path::new(path)) || holds_passwords(path, &[]) {
+        return Err(protected());
+    }
+    listed(&Folder::at(app, root)?, path)?;
+    let file = root.file_for_app(path).map_err(|_| missing())?;
+    if file.metadata().map_err(|_| missing())?.nlink() == 1 {
+        text(&file, path)?;
+    }
+    Ok(file)
+}
+
+// Bind a decision to the displayed absolute name and the actual folder
+// containing it. A save itself changes the file's inode.
+pub(crate) type Target = (PathBuf, (u64, u64));
+
 pub(crate) struct Work<'a> {
     pub app: &'a App,
     pub id: &'a str,
@@ -453,7 +530,11 @@ pub(crate) struct Work<'a> {
 }
 
 impl Work<'_> {
-    pub(crate) fn save(&self, edit: &CodeEdit, ctx: &Ctx) -> Result<CodeBuffer, Refusal> {
+    pub(crate) fn save(
+        &self,
+        edit: &CodeEdit,
+        ctx: &Ctx,
+    ) -> Result<(CodeBuffer, Option<Target>), Refusal> {
         for _ in 0..5 {
             match self.buffer(Some(edit), Some(ctx)) {
                 Err(e) if e.status == axum::http::StatusCode::CONFLICT => continue,
@@ -461,9 +542,9 @@ impl Work<'_> {
             }
         }
         // On a busy file, show both edits without making a sixth write.
-        let answer = self.buffer(Some(edit), None)?;
+        let (answer, _) = self.buffer(Some(edit), None)?;
         if !answer.places.is_empty() {
-            Ok(answer)
+            Ok((answer, None))
         } else {
             Err(changed())
         }
@@ -488,15 +569,21 @@ impl Work<'_> {
             .chain(drafts.iter().map(|(_, k)| k))
             .any(|k| !k.is_empty() && k.splitn(8, ':').count() < 8);
         drop(drafts);
-        let root = legacy.then(|| folder(app, id, n).ok()).flatten();
+        let root = (legacy || recovering)
+            .then(|| folder(app, id, n).ok())
+            .flatten();
         let place = root
             .as_ref()
+            .filter(|_| legacy)
             .and_then(|r| Place::at(&Folder::at(app, r).ok()?, path).ok())
             .filter(|p| p.stamp == stamp);
-        let parent = root.as_ref().filter(|_| place.is_some()).and_then(|r| {
-            r.directory(path.rsplit_once('/').map_or("", |(above, _)| above))
-                .ok()
-        });
+        let parent = root
+            .as_ref()
+            .filter(|_| !legacy || place.is_some())
+            .and_then(|r| {
+                r.directory(path.rsplit_once('/').map_or("", |(above, _)| above))
+                    .ok()
+            });
         let at = Copies {
             stamp,
             git: place.as_ref().map(|p| &p.git),
@@ -559,6 +646,9 @@ impl Work<'_> {
                     .code_draft(&ctx, id, draft.key, Some(seen), Some(&draft), Some(&kept))?;
                 continue;
             }
+            if let CopyAt::Original(dir, _) = &copy {
+                sync_exchange(dir, at.parent)?;
+            }
             let save = CodeSave {
                 id,
                 folder: n,
@@ -580,7 +670,7 @@ impl Work<'_> {
         &self,
         edit: Option<&CodeEdit>,
         saving: Option<&Ctx>,
-    ) -> Result<CodeBuffer, Refusal> {
+    ) -> Result<(CodeBuffer, Option<Target>), Refusal> {
         let Self { app, id, n, path } = *self;
         if !inside(path) || !can_count(Path::new(path)) || holds_passwords(path, &[]) {
             return Err(protected());
@@ -604,20 +694,24 @@ impl Work<'_> {
         }
         drop(turn);
         let parent = parent.as_ref().ok_or_else(missing)?;
-        let names = here.names(&["--cached", "--others", "--", path])?;
-        if !paths(&names).any(|name| name == path) {
-            return Err(missing());
-        }
-        let base = here.base(Against::Start)?.0;
-        let mut said = Said::default();
-        if here
-            .changes(&base, &[path], &mut said)?
-            .hidden
-            .contains(path)
-        {
-            return Err(protected());
-        }
-        let old = root.file(path).map_err(|_| missing())?;
+        listed(&here, path)?;
+        let old = match root.file(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::TooManyLinks => {
+                if saving.is_some() {
+                    return Err(Refusal::forbidden(LINKED));
+                }
+                return Ok((
+                    CodeBuffer {
+                        stamp: place.stamp,
+                        read_only: Some(LINKED.into()),
+                        ..Default::default()
+                    },
+                    None,
+                ));
+            }
+            Err(_) => return Err(missing()),
+        };
         let disk = text(&old, path)?;
         let (version_count, versions) = app.store.code_versions(id, n, path, &place.stamp, None)?;
         let mut buffer = CodeBuffer {
@@ -677,6 +771,25 @@ impl Work<'_> {
                     ));
                 }
                 place.check()?;
+                let target = (root.path().join(path), number(parent).map_err(cannot_save)?);
+                if asks(path)
+                    || here
+                        .git
+                        .in_hooks(&target.0, here.until)
+                        .ok_or_else(|| here.no_answer())?
+                {
+                    app.store.takes_changes()?;
+                    match app
+                        .code_answers
+                        .lock()
+                        .map_err(|_| Refusal::crashed())?
+                        .get(&target)
+                    {
+                        Some(true) => {}
+                        Some(false) => return Err(declined()),
+                        None => return Ok((buffer, Some(target))),
+                    }
+                }
                 let hashes = app.store.keep_code(ctx, &buffer.text, &buffer.tail)?;
                 let key = Uuid::new_v4();
                 let draft = CodeDraft {
@@ -765,28 +878,38 @@ impl Work<'_> {
                 let mut prepare = || -> Result<_, Refusal> {
                     next.write_all(buffer.tail.as_bytes())
                         .map_err(cannot_save)?;
-                    copy_attributes(&old, &next).map_err(cannot_save)?;
+                    copy_attributes(&old, &next)?;
                     next.sync_all().map_err(cannot_save)?;
-                    let check = root.file(path).map_err(|_| missing())?;
-                    let latest = check.metadata().map_err(cannot_save)?;
-                    let staged = File::from(
-                        openat(dir, scratch.as_str(), READ, Mode::empty()).map_err(cannot_save)?,
-                    );
-                    if !same()?
-                        || number(&check).map_err(cannot_save)?
-                            != number(&old).map_err(cannot_save)?
-                        || (latest.ctime(), latest.ctime_nsec())
-                            != (info.ctime(), info.ctime_nsec())
-                        || text(&check, path)? != buffer.text
-                        || number(&staged).map_err(cannot_save)?
-                            != number(&next).map_err(cannot_save)?
-                        || staged.metadata().map_err(cannot_save)?.nlink() != 1
-                        || text(&staged, path)? != buffer.tail
-                    {
-                        return Err(changed());
-                    }
+                    let until = Instant::now() + Duration::from_millis(500);
+                    loop {
+                        place.wait_for_git(until)?;
+                        let check = root.file(path).map_err(|_| missing())?;
+                        let latest = check.metadata().map_err(cannot_save)?;
+                        let staged = File::from(
+                            openat(dir, scratch.as_str(), READ, Mode::empty())
+                                .map_err(cannot_save)?,
+                        );
+                        if latest.nlink() != 1
+                            || !same()?
+                            || number(&check).map_err(cannot_save)?
+                                != number(&old).map_err(cannot_save)?
+                            || (latest.ctime(), latest.ctime_nsec())
+                                != (info.ctime(), info.ctime_nsec())
+                            || text(&check, path)? != buffer.text
+                            || number(&staged).map_err(cannot_save)?
+                                != number(&next).map_err(cannot_save)?
+                            || staged.metadata().map_err(cannot_save)?.nlink() != 1
+                            || text(&staged, path)? != buffer.tail
+                        {
+                            return Err(changed());
+                        }
 
-                    place.check()?;
+                        place.check()?;
+                        if !place.locked() {
+                            break;
+                        }
+                        // If we wait, recheck both files before exchanging them.
+                    }
                     let exchange = app.busy.with(EXCHANGE)?;
                     app.store.takes_changes()?;
                     swap()?;
@@ -799,6 +922,7 @@ impl Work<'_> {
                         return Err(why);
                     }
                 };
+                let synced = sync_exchange(dir, Some(parent));
                 let found = || -> Result<bool, Refusal> {
                     let out = File::from(
                         openat(dir, scratch.as_str(), READ, Mode::empty()).map_err(cannot_save)?,
@@ -814,10 +938,12 @@ impl Work<'_> {
                 {
                     // Never swap back. Another writer can replace or change the
                     // new file between any check and a second exchange.
-                    return Err(Refusal::invalid(
-                        "The file changed during the save. Check the file and the recovery draft before trying again.",
-                    ));
+                    return Err(Refusal::invalid(format!(
+                        "The file changed during the save. Check the recovery draft and look for the other file here.\n{}",
+                        directory.join(&scratch).display()
+                    )));
                 }
+                synced?;
                 let save = CodeSave {
                     id,
                     folder: n,
@@ -840,7 +966,7 @@ impl Work<'_> {
         }
         late(self, &at, &mut buffer, false);
         buffer.versions.truncate(15);
-        Ok(buffer)
+        Ok((buffer, None))
     }
 }
 

@@ -474,7 +474,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::CodeDrafts {
             id: "TST-1".into(),
-            offset: 0,
+            after: None,
         },
         WindowOp::CodeDraft {
             id: "TST-1".into(),
@@ -502,6 +502,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenTool {
             id: "TST-1".into(),
             folder: word.into(),
+            path: None,
         },
         WindowOp::Fit {
             folder: format!("/{word}").into(),

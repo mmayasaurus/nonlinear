@@ -228,7 +228,7 @@ pub struct App {
     /// Which pages the owner opened lately, in `lately.json`.
     pub(crate) lately: crate::lately::Lately,
     pub(crate) find_code: crate::code::find::Searches,
-    pub(crate) code_answers: Mutex<BTreeMap<(String, String), bool>>,
+    pub(crate) code_answers: Mutex<BTreeMap<crate::code::save::Target, bool>>,
 }
 
 /// What the log and the notice need to know about a request.

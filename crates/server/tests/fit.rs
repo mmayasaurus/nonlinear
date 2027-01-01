@@ -1344,24 +1344,43 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     assert_eq!(opened["text"], original);
     assert_eq!(opened["read_only"], Value::Null);
     // The window cannot grant itself permission for a file which runs code.
-    fs::write(work.join(".envrc"), original).unwrap();
-    let startup = code
+    git(&work, &["config", "core.hooksPath", "custom"]);
+    fs::create_dir(work.join("custom")).unwrap();
+    let settings = format!(
+        "{}/settings.json",
+        nonlinear_wire::AiProgram::ALL[0].facts().home
+    );
+    fs::create_dir_all(work.join(&settings).parent().unwrap()).unwrap();
+    for name in [".envrc", "custom/post-checkout", &settings, ".mcp.json"] {
+        fs::write(work.join(name), original).unwrap();
+        let startup = code
+            .s
+            .call(&code.window, op("code_open", json!({"path":name})))
+            .await
+            .ok();
+        let refused = op(
+            "code_save",
+            json!({"path":name,"edit":{"from":original,"to":"other","stamp":startup["stamp"]}}),
+        );
+        assert!(
+            code.s
+                .call(&code.window, refused)
+                .await
+                .refused(400)
+                .contains("wasn’t saved"),
+            "{name}"
+        );
+        assert_eq!(fs::read_to_string(work.join(name)).unwrap(), original);
+    }
+    fs::hard_link(work.join("lines"), work.join("linked-lines")).unwrap();
+    let linked = code
         .s
-        .call(&code.window, op("code_open", json!({"path":".envrc"})))
+        .call(&code.window, op("code_open", json!({})))
         .await
         .ok();
-    let refused = op(
-        "code_save",
-        json!({"path":".envrc","edit":{"from":original,"to":"other","stamp":startup["stamp"]}}),
-    );
-    assert!(
-        code.s
-            .call(&code.window, refused)
-            .await
-            .refused(400)
-            .contains("wasn’t saved")
-    );
-    assert_eq!(fs::read_to_string(work.join(".envrc")).unwrap(), original);
+    assert!(linked["read_only"].is_string());
+    assert_eq!(linked["text"], "");
+    fs::remove_file(work.join("linked-lines")).unwrap();
     let edit =
         json!({"from":original,"to":original.replace("first","mine"),"stamp":opened["stamp"]});
     let save = op("code_save", json!({"edit":edit}));
@@ -1379,6 +1398,15 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
         original.replace("first", "someone else")
     );
     let git_dir = git(&work, &["rev-parse", "--absolute-git-dir"]);
+    let lock = Path::new(&git_dir).join("index.lock");
+    fs::write(&path, original).unwrap();
+    fs::write(&lock, "").unwrap();
+    assert_eq!(
+        code.s.call(&code.window, save.clone()).await.refused(400),
+        "Git is busy in this folder. Try again."
+    );
+    fs::remove_file(lock).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
     let scratch = || {
         [&work, Path::new(&git_dir)]
             .into_iter()
@@ -1494,7 +1522,7 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), draft.edit.from);
     assert_eq!(
-        store.code_drafts(&code.id, 0).unwrap().drafts,
+        store.code_drafts(&code.id, None).unwrap().drafts,
         std::slice::from_ref(&draft)
     );
     assert_eq!(scratch(), kept_copies);
@@ -1527,7 +1555,7 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     assert_ne!(failed.status, 200);
     assert_eq!(fs::read_to_string(&path).unwrap(), draft.edit.to);
     assert_eq!(
-        store.code_drafts(&code.id, 0).unwrap().drafts[0].edit,
+        store.code_drafts(&code.id, None).unwrap().drafts[0].edit,
         draft.edit
     );
     assert_eq!(store.pending_code().unwrap().len(), 1);
@@ -1542,7 +1570,7 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     assert!(
         code.s
             .store
-            .code_drafts(&code.id, 0)
+            .code_drafts(&code.id, None)
             .unwrap()
             .drafts
             .is_empty()
@@ -1563,18 +1591,24 @@ async fn worktree_saves_join_without_overwriting_and_remember_both_versions() {
     let [(copy, _)] = recovery.as_slice() else {
         panic!("expected one interrupted save")
     };
-    fs::rename(
-        Path::new(&git_dir).join(format!(".non-save-{}", copy.key)),
-        work.join("moved-copy"),
-    )
-    .unwrap();
+    let private = Path::new(&git_dir).join(format!(".non-save-{}", copy.key));
+    fs::rename(&private, work.join("moved-copy")).unwrap();
+    // A different inode at the private name might be another writer's file.
+    fs::write(&private, "other writer").unwrap();
+    read().await.ok();
+    assert_eq!(fs::read_to_string(&private).unwrap(), "other writer");
+    assert_eq!(
+        store.code_drafts(&code.id, None).unwrap().pending,
+        vec![(copy.key, Some(private.display().to_string()))]
+    );
+    fs::rename(private, work.join("other-copy")).unwrap();
     fs::write(&path, "another edit").unwrap();
     read().await.ok();
     let drafts = code
         .s
         .call(
             &code.window,
-            json!({"window":{"code_drafts":{"id":code.id,"offset":0}}}),
+            json!({"window":{"code_drafts":{"id":code.id,"after":null}}}),
         )
         .await
         .ok();

@@ -3,7 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useDrafts, useIssue, useLast, useNotNow, usePref, useSameIssue, useSend, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useIssue, useLast, usePref, useSameIssue, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Against } from '../../wire/Against.ts'
 import type { CodeDraft } from '../../wire/CodeDraft.ts'
 import type { CodeFile } from '../../wire/CodeFile.ts'
@@ -13,7 +13,7 @@ import { Picker } from '../../parts/picker.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
 import { asOneLine } from '../said/folders.ts'
 import { copyLater } from '../copying.ts'
-import { Editor, RecoveryActions, type Writing } from './writing.tsx'
+import { Editor, OpenIn, RecoveryActions, type Writing } from './writing.tsx'
 import { Find } from './Find.tsx'
 import { interrupted, useCodeDrafts } from './drafts.ts'
 import { useKept, useScreenKeys } from '../shell/around.ts'
@@ -165,16 +165,7 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
   )
 }
 
-export function OpenIn({ id, folder }: { id: string; folder: string }) {
-  const off = useNotNow()
-  const { send, isSaving, refused } = useSend()
-  return (
-    <>
-      {refused !== undefined && <span role="alert">{refused}</span>}
-      <Button size="snug" off={off} isPending={isSaving} onPress={() => { send({ window: { open_tool: { id, folder } } }) }}>Open in…</Button>
-    </>
-  )
-}
+export { OpenIn }
 
 const say = (why: unknown) => why instanceof Error ? why.message : String(why)
 
@@ -295,15 +286,17 @@ const isAsBefore = (was: CodeFile, now: CodeFile) => was.now === now.now && was.
 export function ReadFile({ id, folder, against, change, look, side, onSide, tries, notesOf, ...details }: ReadProps) {
   const { path, was } = change
   const store = useStore()
-  const [{ file, error }, set] = useState<{ file?: CodeFile; error?: { tries: number; message: string } }>({})
-  const problem = error?.tries === tries ? error.message : undefined
+  const [{ file, error }, set] = useState<{ file?: CodeFile; error?: { tries: number; message: string; linked: boolean } }>({})
+  const problem = error?.tries === tries ? <>
+    {error.message} {error.linked && <OpenIn {...{ id, folder, path }} />}
+  </> : undefined
   // A note that somebody adds has no place until the file is read again.
   const { answer: noted } = useAnswer(notesOf && { notes: { issue: id } }, { parts: ['notes', 'names', 'trash'] })
   useEffect(() => {
     let here = true
     store.call({ window: { code_file: { id, folder, against, path, was, anyway: tries > 0 } } }).then(
       (answer) => { if (here) set((last) => ({ file: last.file && isAsBefore(last.file, answer) ? last.file : answer })) },
-      (why: unknown) => { if (here) set((last) => ({ ...last, error: { tries, message: say(why) } })) },
+      (why: unknown) => { if (here) set((last) => ({ ...last, error: { tries, message: say(why), linked: why instanceof Refused && why.detail === 'multiple_links' } })) },
     )
     return () => { here = false }
   }, [store, id, folder, against, path, was, tries, look, noted])

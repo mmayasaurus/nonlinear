@@ -28,6 +28,7 @@
     --ko: var(--soft);
   }
   .code-both {
+    container-type: inline-size;
     padding: 14px;
     font-size: 13px;
     section {
@@ -41,11 +42,25 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     > div { padding: 12px; }
     > div + div { border-left: 1px solid var(--line); }
-    pre {
+    .code-conflict-text {
+      max-height: 40vh;
+      overflow: auto;
       font-family: var(--font-code);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       margin-top: 8px;
     }
+  }
+  @container (width <= 560px) {
+    .code-each {
+      grid-template-columns: minmax(0, 1fr);
+      > div + div { border-left: 0; border-top: 1px solid var(--line); }
+    }
+  }
+  .code-copy-path {
+    flex-basis: 100%;
+    min-width: 0;
+    max-height: 6em;
+    overflow: auto;
   }
 }
