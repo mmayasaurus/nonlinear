@@ -110,6 +110,7 @@ def project(p, on, inner, small=False, mode="Light"):
 
 
 def ProjectWho(small=False, mode="Light"):
+    from agent_choices import choice
     p = Page()
     # Each takes in the one before it: the owner, Tomas and Emeka by name, then the four of Design.
     choices = [("Only me", 1), ("The people on it", 3), ("Its team", 7),
@@ -137,7 +138,8 @@ def ProjectWho(small=False, mode="Light"):
             f'{rad(p, f"Access for {name}", right, "Can read", "Can suggest", "Can write")}'
         )
         rows.append(teams.row(text, 42 if small else 54, not rows))
-    rows.append(teams.adding(p, "Add a team or person"))
+    rows.append(teams.row(choice(p, "Add a team…", target="AgentsPickTeams") +
+                          f'<button style="{LINK}">Add a person…</button>', 38 if small else 48))
     members = people._sec_title("On this project", top_m=12 if small else 24) + card(rows, "On this project")
     private = (
         f'<label style="display: flex; gap: 9px; align-items: center; margin-top: {12 if small else 20}px; '
@@ -148,6 +150,7 @@ def ProjectWho(small=False, mode="Light"):
 
 
 def TeamBothKinds():
+    from agent_choices import choice
     p = Page()
     head = people._team_people_tabs(p).replace("Settings of Nonlinear", "Settings of Docs")
     head = head.replace("</header>", pin_menu(p) + "</header>")
@@ -160,11 +163,14 @@ def TeamBothKinds():
         access = ('<strong>Owner</strong>' if right == "Owner" else
                   rad(p, f"Access for {name}", right, "Can read", "Can suggest", "Can write"))
         text = (
-            f'{face}<strong style="width: 165px">{name}</strong><span style="flex: 1; {SMALL}; {MUT}">{where}</span>'
+            f'{face}<strong style="width: 165px">{"Captain" if right == "Owner" else name}</strong><span style="flex: 1; {SMALL}; {MUT}">{where}</span>'
             f'{access}'
         )
         rows.append(teams.row(text, 54, not rows))
     body = people._sec_title("People in Docs", "5 people", 0) + card(rows, "People in Docs")
+    body += people._sec_title("Agents in Docs", "3 agents", 20) + card([
+        teams.row(choice(p, "Merino, Madder and Niddy") +
+                  f'<span style="{MUT}">New members get this team’s access to Docs.</span>', 54, True)], "Agents in Docs")
     return window("People in Docs", p, sidebar(p, ""),
                   [(p.ic("crew", 17), "Docs", True)], head + column(body, wide=860))
 

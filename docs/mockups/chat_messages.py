@@ -1,4 +1,5 @@
 """At a message and around the text field. Stages 12 and 14, December 18, 2026."""
+from agent_choices import choice as agent_choice
 import re
 
 import chats
@@ -255,13 +256,13 @@ def ChatForked():
     return window(p, "New chat from here", swap(talk, browser, ""), opened=opened)
 
 
-def panel(p, label, inner, width):
+def panel(p, label, inner, width, other_tabs=("Merino’s work",)):
     return (f'<aside aria-label="Beside the chat" style="flex: 0 0 {width}px; min-height: 0; display: flex; flex-direction: column; '
             f'border-left: 1px solid var(--line)"><div style="display: flex; align-items: center; height: 42px; padding: 0 10px; '
             f'border-bottom: 1px solid var(--line)"><div role="tablist" aria-label="Panel" style="display: flex; gap: 4px; flex: 1">'
             + "".join(f'<button role="tab" aria-selected="{str(active).lower()}" tabindex="{0 if active else -1}" '
                       f'style="{QUIET}; height: 30px; {("background: var(--sel); color: var(--ink); font-weight: 600" if active else "")}">'
-                      f'{name}</button>' for name, active in [("Merino’s work", False), (label, True)])
+                      f'{name}</button>' for name, active in [*((tab, False) for tab in other_tabs), (label, True)])
             + f'</div>{tool(p, "close", "Close panel")}</div><div role="tabpanel" aria-label="{label}" '
               f'style="flex: 1; min-height: 0; display: flex; flex-direction: column">{inner}</div></aside>')
 
@@ -351,12 +352,7 @@ def settings_group(heading, names):
 def ChatAroundSet():
     from agents_may import value
     p = Page()
-    you, rows = settings_list.PREF_GROUPS[0]
-    groups = [(you, rows + [("chats", "Chats", "ChatAroundSet.dc.html")]), *settings_list.PREF_GROUPS[1:]]
-    cross = ("crew", "Crew and accounts", "CrewList.dc.html")
-    side = swap(settings_list.settings_side(p, "prefs", "chats"),
-                settings_list._group_list_html(p, settings_list.PREF_GROUPS, "chats", cross),
-                settings_list._group_list_html(p, groups, "chats", cross))
+    side = settings_list.settings_side(p, "prefs", "chats")
     preview = field(p, work_line(), suggestions(p) + running(p, True))
     body = (f'<div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px">'
             f'<strong>When to suggest a new chat</strong>{value(p, "Suggest a new chat at", "80% context used")}</div>'
@@ -413,6 +409,7 @@ def ChatGoAhead(mode="Light", duration="1 hour"):
     small = duration == "Custom…"
     scopes = ("This chat", "All chats")
     scope = rad(p, "Chats", scopes[1] if all_chats else scopes[0], *scopes)
+    if all_chats: scope += agent_choice(p)
     label = "What your agents can do" if all_chats else "What Merino can do"
     choices = radios(label, "Go ahead", MAY, heading=False)
     how_long = rad(p, "Duration", duration, "1 hour", "Custom…", "Always")

@@ -142,6 +142,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 6d/49 | Choose reviewers in Proof and review changes before opening a pull request | |
 | 6d/50 | Run a command of your own as a step of the work | |
 | 6d/54 | Ways of working in the window, and how each rule is kept | |
+| 6d/54a | Choose agents once, and save the choice as a team | 6c/34 |
 | 6d/54b | One box for every wish: "What should be different?" | |
 | 6d/55 | Attack ways of working, prove them, and ask the owner | 6d/54b |
 | 6d/57 | Send a way of working as a file, and keep one in a repository | 6d/56 |
@@ -173,22 +174,24 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 8/3 | Put screens and notes on a canvas | 8/2 |
 | 8/4 | | 8/3 |
 | 8/5 | Let the window and agents reach a canvas | 8/2 |
-| 8/6 | | 8/5 |
+| 8/6 | Let agents see, check and read the selected part of a canvas | 8/5 |
 | 8/7 | Draw on a canvas in the window | 8/5 |
-| 8/8 | Working screens on a canvas, which you can try | 8/3, 8/7 |
+| 8/8 | Play through screens and see three widths together | 8/3, 8/7, 8/15 |
+| 8/8a | Check a screen and ask for a fix | 8/8, 8/6 |
 | 8/9 | Mark a spot on the canvas, and write a note there | 8/3, 8/7 |
-| 8/10 | | 8/8, 8/9 |
+| 8/10 | Compare versions and keep the design that was picked | 8/8a, 8/9 |
 | 8/11 | Prove that the canvas loses nothing | 8/4, 8/6, 8/10 |
 | 8/12 | | 8/11, 5/2 to 6 |
-| 8/13 | | 8/12, 6/7 |
+| 8/13 | Use the same chat beside a canvas and in Chats | 8/12, 8/19, 6/7, 12/15c |
 | 8/14 | Agents put pictures and screens on a canvas, and make pictures | 8/3, 8/5, 8/6, 8/8 |
-| 8/15 | Click a section of a screen, and say or draw what should change | 8/9, 8/14 |
-| 8/16 | A look for each project, and opinions from several agents | 8/14 |
+| 8/15 | Change several parts by hand and save one version | 8/6, 8/9 |
+| 8/16 | Bring in the project’s real look and ask for opinions | 8/13 |
+| 8/16a | Start a canvas with a sentence and guide the alternatives | 8/16, 6d/54a |
 | 8/17 | Touch up a picture: background, filters, crop, brush | 8/7 |
 | 8/18 | Save a canvas as a file, and send it to chats, rooms, issues and pages | 8/2, 8/5 |
-| 8/19 | Use a design in Docs, in issues and for building | 8/10, 8/18, 7/7, 7/11 |
+| 8/19 | Build from the picked version and compare what comes back | 8/10, 7/7, 7/11 |
 | 8/20 | Bring a running page onto a canvas | 8/14, watching/4 |
-| 8/21 | Take one real screen the whole way, from idea to built | 8/15 to 19 |
+| 8/21 | Take one real screen the whole way, from idea to built | 8/16a, 8/17, 8/18, 8/19 |
 | 9a/1 | Draw the rest of planning: the small and the dark pages | nothing |
 | 9a/2 | Estimates on a scale, and projects that hold their work back | |
 | 9a/4 | Automations that act when an issue comes in | |
@@ -215,7 +218,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9b/14 | Hours and reports in the window | |
 | 9b/16 | Draft the "What is new" of a release from finished work | |
 | 9b/18 | A hill chart: what is still being worked out, and what is only left to do | |
-| 9b/19 | | 9b/6, 6/23, 12/16 |
+| 9b/19 | Start a way of working or ask an agent within the limits of an automation | 9b/6, 6/23, 12/16, 6d/50, 6d/51, 6d/53, 6d/54a |
 | 9b/20 | Prove automation and reports | 9b/6, 9b/8, 9b/11, 9b/14, 9b/17, 9b/18 |
 | 9b/21 | Targets, releases and dashboards for more than one person | 9b/20, 9f/13 |
 | 9c/1 | Draw code review, and try what a reviewing agent can do | nothing |
@@ -340,6 +343,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 9i/1 | Bring the plan for what other apps do well up to date, and draw it | nothing |
 | 9i/2 | Keep the files of a folder before each turn, and show what changed | |
 | 9i/7 | How full a chat is | 12/3, 12/6, 9h/17 |
+| 9i/6d | Choose which agents a limit covers | 6d/54a, 6/15 |
 | 9i/7b | See what uses tokens and change the settings that matter most | 9i/7 |
 | 9i/8 | | 12/6, 7/12, 8/8 |
 | 9i/11 | | 12/12, 8/6, 9h/12 |
@@ -583,6 +587,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/7
 
 - For: The app on the Mac survives what happens to it on an ordinary day: closing, sleep, and a disk that is pulled out.
+- Done: The link for `non` has one fixed place, `~/.local/bin/non`. Keep the line to copy for another shell. No location picker is offered.
 - Done: Opened, closed and opened again from the Dock, the menu bar and Spotlight, it comes up each time.
 - Done: ⌘Q, signing out and in, and ten minutes of sleep lose nothing.
 - Done: A disk with the data folder is pulled out, and the window says so and goes on after "Try again".
@@ -605,6 +610,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/10
 
 - For: The owner reads and changes everything about one issue on one page, and nothing they wrote is lost there.
+- Done: The shared “Who does it” picker is used for giving an issue to an agent.
 - Done: When two people have edited the description, both texts are shown, and neither is lost.
 - Done: An open question stands on top and is answered right there, and an issue that waits for the owner's check has "Accept" and "Send back".
 - Done: A stuck issue says why, and "It isn't stuck any more" can be undone.
@@ -641,6 +647,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/13
 
 - For: The owner sets up teams and projects in the window, and sees what all agents share as knowledge.
+- Done: The shared “Who does it” picker is used for choosing the one agent who leads a project.
 - Done: A team's statuses can be renamed, added, hidden and put in order, and one that can't be hidden says why.
 - Done: Labels and their groups can be made, colored, joined and thrown away, and each says how many issues wear it.
 - Done: A project can be made, changed and thrown away. Each change is saved at once, and the trash lists what goes along.
@@ -677,6 +684,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 1b/16
 
 - For: The owner sees which agents there are and on which AI account each works, and hooks go in without breaking anything.
+- Done: The shared “For” picker is used for crew settings that apply to agents.
 - Done: Each AI account shows whether it is signed in, signed out or not there. One that doesn't answer within 3 seconds is "Unknown".
 - Done: The e-mail address in a program's answer is never passed on, logged or kept.
 - Done: A program that `non run` starts for a crew member uses that member's account.
@@ -744,6 +752,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Nonlinear follows the work on itself, and from here on an upgrade never loses anything.
 - Done: Cut off at any moment, an upgrade leaves the old version or the new one, and one copy from before it.
+- Done: With an agent as the reviewer, the shared “Who does it” picker chooses only among agents eligible under “Who checks an agent’s work”.
 - Done: "Who checks an agent's work" has its four choices, for a team, a project and a type of work, and the nearest one counts.
 - Done: An older app refuses a newer database in plain words.
 - Done: The owner has opened the release app on their Mac, chosen a second backup folder off the Mac, and added the crew.
@@ -1367,6 +1376,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 4/15
 
 - For: The owner sees what waits for them without opening the window.
+- Done: “Show in the menu bar” switches the entire item on or off. Beside the icon choose “How many wait for you” (first setting), “The issue in work” (the unfinished issue most recently changed by an agent across all windows, icon alone if none) or “Nothing” (icon alone).
 - Done: The menu shows up to 10 things that wait, the oldest first, then up to 5 unread ones, then "And 4 more…".
 - Done: A title is cut after 60 characters, and never inside an emoji.
 - Done: The sign & in a title is shown.
@@ -1430,6 +1440,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/3
 
 - For: Agents hear what is meant for them, and two of them can't keep each other busy for ever.
+- Done: The shared “For” picker is used for room notices.
 - Done: An agent that is named in a message hears of it with its next command, and the message is marked as heard.
 - Done: The line that it hears has no word of the message in it.
 - Done: Three messages make one line and count once.
@@ -1512,6 +1523,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/9
 
 - For: The owner can say "no new work for now" without stopping anybody.
+- Done: The shared “For” picker is used for pauses on new work.
 - Done: A pause for everybody, a project, an account or one agent stops new claims and nothing else.
 - Done: What an agent has stays its own, and it can claim that again.
 - Done: `non next` leaves out what is paused, and says so if nothing is left.
@@ -1536,6 +1548,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/11
 
 - For: The owner reads and writes in rooms, and sees whom a message reached.
+- Done: The shared “For” picker is used for agents invited into a room.
 - Done: The list of rooms shows what is new in each.
 - Done: A project's room is the same behind its tab "Room".
 - Done: A question in a room can be answered there and is then gone from "Waiting on you".
@@ -1571,6 +1584,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 5/13
 
 - For: The owner sees who can work and whose plan runs low, and hands work over in time.
+- Done: The shared “Who does it” picker is used for giving a waiting issue to another agent.
 - Done: The page groups agents into on shift, resting, out of plan and not on shift, each in words and with a sign, never by color alone.
 - Done: An issue of an agent that is out of plan has "Give it to…".
 - Done: Each account shows every allowance as a line of its own, the one with the least left first, and "Not known" where the company doesn't tell.
@@ -1634,6 +1648,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/2
 
 - For: A project gets somebody who keeps its issues in order, and the owner decides who and how far.
+- Done: The shared “Who does it” picker is used for choosing the one agent who leads a project.
 - Done: A project has no orchestrator until the owner picks one.
 - Done: Its name, face and model belong to this project alone.
 - Done: One of the owner's own models can be it only if the owner allowed that model to lead.
@@ -1670,6 +1685,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/5
 
 - For: The owner says in plain words what they want and sees each change that comes of it.
+- Done: The shared “Who does it” picker is used for choosing a project’s lead in the window.
 - Done: A project without an orchestrator says what one does, and "Give this project an orchestrator" asks for somebody, a name, a face and a model with its effort.
 - Done: Without a name it is called "your orchestrator" in every sentence.
 - Done: The chat opens as a panel on every page by the keyboard, and says which project it is about.
@@ -1771,6 +1787,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/14
 
 - For: A plan goes on by itself, piece after piece, and nothing runs twice or is forgotten.
+- Done: The shared “Who does it” picker is used for giving a piece of a goal to a worker.
 - Done: A plan with 20 pieces is carried out in the right order.
 - Done: A piece that waits for another starts when that one is done.
 - Done: Two goals share the four places fairly.
@@ -1788,6 +1805,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/15
 
 - For: Agents stop before an AI plan is empty, and nobody pays without having said so.
+- Done: The shared “For” picker is used for limits on work that starts by itself.
 - Done: A run starts only if every allowance that covers its model has enough left: five hours, a week, and a single model each by itself.
 - Done: One used-up allowance on an account doesn't stop work that another one covers.
 - Done: No run starts on a number that is older than 10 minutes.
@@ -1800,6 +1818,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/16
 
 - For: A goal doesn't get stuck without anybody noticing, and doesn't try the same thing for ever.
+- Done: The shared “Who does it” picker chooses another agent to try a failed piece of a goal.
 - Done: After ten quiet minutes an agent is asked, and after two more it is ended.
 - Done: A build that takes 29 minutes isn't taken for a hang.
 - Done: The clock stands still while the Mac sleeps and while an agent waits for a limit, an answer or a yes.
@@ -1824,6 +1843,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/18
 
 - For: No agent calls its own work good.
+- Done: The shared “Who does it” picker is used for asking another agent for a check or a second opinion.
 - Done: Somebody who never worked on the piece checks it, from another family of models if the yes has one.
 - Done: If only the same family is there, the check says so. If nobody is, the owner checks.
 - Done: The orchestrator never checks, nor does whoever planned it, helped or gave the opinion.
@@ -1834,6 +1854,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/19
 
 - For: Finished work gets into the main branch by itself only where the owner said so, and never half checked.
+- Done: After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it.
+- Done: “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given.
 - Done: A pull request that isn't clean, or whose lines of "Done means" aren't proven, isn't merged, and the page says why.
 - Done: An agent answers a review thread only on its own pull request and only if a program began it, and closes it only after a new commit or with a reason.
 - Done: Whoever checks sees each thread that was closed without a commit.
@@ -1880,6 +1902,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6/22
 
 - For: The owner sees at a glance how far a goal is, what it waits for, and why something was decided.
+- Done: After a failure on main, “Allow merges again” resumes the whole queue in order. Check each head separately and stop at the next failure, naming it.
+- Done: “Merge anyway…” names the failure and applies only to the displayed commit of one pull request. A new commit cancels it. The queue stays stopped. Neither action bypasses GitHub protection. Show GitHub’s refusal as given.
+- Done: The shared “Who does it” picker is used for picking workers in the plan of a goal.
 - Done: The goal stands at the top, below it "Working now", "Next" and "Done", each piece with who does it.
 - Done: A press on a running piece opens its chat.
 - Done: Every state has words and a mark, and never color alone.
@@ -1910,6 +1935,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6c/26
 
 - For: The owner says once who does which kind of work, and agents keep to it.
+- Done: The shared “Who does it” picker is used for assigning a kind of work.
 - Done: The page begins with ten jobs, and nobody is named for any.
 - Done: A job can be renamed, added and hidden, and none is ever removed.
 - Done: The setting at first is "I choose", and it changes nothing about how work is done today.
@@ -1943,6 +1969,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6c/29
 
 - For: What agents have to follow is written once, in one place, and it is clear who will be told.
+- Done: The shared “For” picker is used for rules and their exceptions.
 - Done: Every line that agents have to follow is kept in one place, whether it goes for every agent, a team, a project, an account, a job, one goal or one conversation.
 - Done: An agent gets the lines that go for it, from the widest to the nearest, and each of them once.
 - Done: Nonlinear's own part comes last, unless the owner left it out.
@@ -1998,6 +2025,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6c/34
 
 - For: The owner finds all that agents have to follow on one page, and sees each word that an agent is told.
+- Done: The shared “For” picker is used for rules and custom instructions.
 - Done: "How to work here", the rules in the shared brain and the instructions of each chat stand on the page "Rules" now, word for word, and nowhere twice.
 - Done: The page has "For every agent" and "For some agents", and one box on top to write in.
 - Done: A line can go for several at once, and one that counts in place of a wider one says so.
@@ -2042,6 +2070,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6c/37
 
 - For: One agent that the owner trusts leads every project that has no orchestrator of its own.
+- Done: The shared “Who does it” picker is used for choosing a single main agent or its replacement.
 - Done: Nobody leads until the owner has chosen.
 - Done: The main agent leads every project that has none of its own.
 - Done: Agents that can't lead are listed with the reason.
@@ -2054,6 +2083,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6c/38
 
 - For: The owner approves a circle of agents once, and Nonlinear picks among them without asking each time.
+- Done: The shared “For” picker is used for the circle of agents allowed to take work.
 - Done: The pane for the yes names every account and model that may come.
 - Done: An account that was added after the yes isn't covered by it.
 - Done: If somebody else than planned does a piece, it is one from the list, and the reason is written down.
@@ -2090,6 +2120,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6c/41
 
 - For: All of who does what stands on one page that can be understood without a manual.
+- Done: The shared “Who does it” picker is used for choosing agents on Who does what.
 - Done: The page says in one sentence what it is for, and shows only what is needed at first.
 - Done: The main agent is one card, and every account is in the list.
 - Done: Only an account that isn't signed in, or an own model that may not lead yet, is gray, with the reason and a way to change it.
@@ -2119,6 +2150,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/44
 
 - For: The owner decides which steps a piece of work goes through, and a later change doesn't upset what is running.
+- Done: A way for work without code keeps instructions, agents, inputs, results and bounded returns in order.
 - Done: The ways "Quick", "Usual" and "Careful" are there, and no issue uses one until the owner says so.
 - Done: The three have the steps that the plan names.
 - Done: A way with steps in an order that can't work is refused, and every reason is named at once.
@@ -2131,6 +2163,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/45
 
 - For: What the owner always or never wants is kept once and held everywhere.
+- Done: The shared “For” picker is used for protections and rules for a kind of work.
 - Done: If two rules speak about the same thing, the nearer one counts, and the page says so.
 - Done: A piece of work keeps the rules with which it began.
 - Done: A rule that can be checked stops work at the start, before the pull request or before the merge.
@@ -2163,6 +2196,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/48
 
 - For: The next step of a piece never depends on what an agent remembers.
+- Done: An agent receives the selected outputs, and a failed check goes back only to the chosen step and only as often as allowed.
 - Done: A piece that goes the way "Careful" is led through each step from start to end.
 - Done: Schedule the higher of the way’s review count and the count in Proof, including when there is no way.
 - Done: Without "stop early" all rounds happen, also if one finds nothing.
@@ -2175,6 +2209,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/49
 
 - For: Mistakes are found by somebody who tries to prove the work wrong, before a pull request is opened.
+- Done: The shared “Who does it” picker is used for adding an agent as a reviewer, with the same exclusions as other reviews.
 - Done: A review too large for one pass groups related files by folder and calls and says how many parts it read. Above 2,500 lines or 100 files the agent gets one hint to consider splitting the work. Neither limit blocks work. Proof accepts any number or "Never" for each.
 - Done: Only the reviewed commit goes to GitHub. Any later change gets a review of the difference. If nobody is left or the owner won’t wait, "Open anyway" marks that commit "Changed after the review" in both the pull request and history.
 - Done: Team settings > Proof has "Review before pull requests" with an on/off switch. Each project can have its own settings. The differences table stays.
@@ -2217,6 +2252,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/51
 
 - For: In a goal every piece really goes through the steps that the owner chose for it.
+- Done: One run without an issue creates exactly one issue with its steps, files, usage and history, even after a restart.
 - Done: Proof sets the minimum with Quick, a custom way without review, no way, or a way with reviews. A way can ask for more. Quick says "and your reviews" when enabled.
 - Done: A pull request that can't be opened yet is remembered and opened later.
 - Done: With "plan first" no line of code is written before the plan is there.
@@ -2252,6 +2288,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/54
 
 - For: The owner reads each way of working at a glance and changes it without writing anything technical.
+- Done: The owner can edit an “Ask an agent” step and follow research, writing and checking on the run issue.
+- Done: All thirteen links open “What agents may change in Nonlinear” in Permissions with the right scope selected in the shared “For” picker. Each change shows the effective choice, source, Default and Reset. Only the owner can grant rights or answer a Mac window.
+- Done: Whatever would give an agent more rights waits for the owner, also a change of its team, project, kind of work or AI.
 - Done: The page shows only what is needed at first, and the rest is folded.
 - Done: Each of the three ways is a row with its steps in one short line and which issues go it.
 - Done: The number of rounds can be set from 1 upward, and from 4 on a sentence says that more rounds bring more false alarms.
@@ -2261,9 +2300,20 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "What protects you" is in plain sight there, each switch with its sentence.
 - Done: All other tests that the plan names for this task pass, too.
 
+### 6d/54a
+
+- For: The owner can use one choice wherever agents are picked.
+- Done: The shared picker shows who counts now, lets the owner search and exclude single agents, and keeps groups when agents join or leave a project or team.
+- Done: New team and Save as a team return with the team chosen. A setting says which members it affects.
+- Done: A team in the Trash gives nobody more: what it allowed ends, and its rules stay for those who were in it until the owner chooses again.
+- Done: “For” shows the nearest setting and its source. “Who does it” offers whoever is free, named agents in turn or each of them, with the number of runs and likely plan use before saving.
+- Done: Work with nobody free waits inside the choice and reaches Waiting on you after the set time.
+- Done: The window, non and the orchestrator use the same words and return the same choices and counts.
+
 ### 6d/54b
 
 - For: The owner says what bothers them in their own words, and Nonlinear finds the setting for it.
+- Done: The shared “Who does it” picker is used for giving a kind of work to agents from the wish box.
 - Done: Nothing is saved without a press.
 - Done: "Do it" does exactly what the same setting on its page would do.
 - Done: The main agent can't add a word or a name that the owner didn't write.
@@ -2336,6 +2386,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/5
 
 - For: The owner finds a page again by its place, its links and its date, and knows whether it still holds.
+- Done: The shared “For” picker is used for access to pages and folders.
 - Done: A page can't lie inside itself.
 - Done: Links to a page still work after it got another name.
 - Done: A link to a page that isn't there says so and can make one.
@@ -2348,7 +2399,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/6
 
 - For: An agent works on a page with the same few commands as on an issue, and can't write over somebody's words.
-- Done: A named agent takes precedence over its current AI. With neither right it sees nothing. Changes take effect everywhere at once without erasing authorship.
+- Done: In the shared “For” picker an individual page right takes precedence over a group, including an AI. Without a matching right an agent sees nothing. Changes take effect everywhere at once without erasing authorship.
 - Done: Agents get Markdown with headings, lists and tables. Picture names and numbers replace image data, visual details such as column widths stay out, and each long address appears once at the end of its section.
 - Done: Above about 2,000 words, the agent gets headings with sizes and the requested section first. "all" gives the full page. Reading with `--raw` returns the exact Markdown. Writing back preserves the page's formatting.
 - Done: An agent that read a page can write it without naming a version. Two sessions of one agent don't mix up what each has read.
@@ -2401,12 +2452,13 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/9b
 
 - For: The owner decides at a page, a project or a chat whether their agents see it and may write in it.
+- Done: The shared “For” picker is used for page access for agents, including “Only some…”, and the agents who get a link.
 - Done: What was chosen at the thing itself counts, else what its folder says, else its project.
 - Done: What agents can't see is in no list, search, brief or log of theirs, and nothing there is offered to them.
 - Done: An agent that may only read is refused each change in one sentence.
 - Done: Chats never inherit general project access. The owner must share the chat or, if it was imported, tick it for the agents of its project.
 - Done: "Share…" stands at the head of each thing and in ⌘K, and in words beside it stands what holds, such as "Agents can read it".
-- Done: "Only some…" lets the owner pick agents and AIs. Unselected agents cannot find or access the page anywhere, including search and the shared brain.
+- Done: "Only some…" lets the owner pick agents and groups, including AIs. Unselected agents cannot find or access the page anywhere, including search and the shared brain.
 - Done: "Send to…" sends the owner's line and a link to an agent, chat or room. The link opens the latest version of the page.
 - Done: When the agent lacks access, the window says so and offers to change it. Sending the link alone never changes access.
 - Done: Giving more rights asks one question.
@@ -2643,7 +2695,9 @@ Each task has a heading of its own. The first answer is the pick.
 
 ### 8/6
 
-- For: An agent works on a canvas with words alone, without having to see it.
+- For: An agent checks a screen it made and knows what the owner is pointing at.
+- Done: The current selection, measurements, look, short guide and next command are available to the agent.
+- Done: A closed window reports the missing picture and measurements. The tools need no local file.
 - Done: The text of a canvas says what is on it in under 1,500 words, and what it left out.
 - Done: Every text that somebody wrote is quoted.
 - Done: A change that comes too late says what stands there now, and which number to use next.
@@ -2680,9 +2734,17 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The map of a screen has every button, field, link and heading that can be seen, and nothing hidden.
 - Done: Scripts, frames and addresses from elsewhere are taken out of a screen.
 - Done: Nothing in the frame runs, and it asks nothing of the internet.
-- Done: An agent that didn't build "Try it" has attacked it, and nothing got out.
-- Done: The owner has said yes to "Try it". Without it, that button isn't there.
+- Done: Play follows only local screen links and Exit restores the prior view. “Try it” stays separate.
+- Done: Three widths keep their notes on the correct part, and a screen link returns to that screen.
+- Done: The small window, distant controls, tidy rows and reopening were checked with thirty screens.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 8/8a
+
+- For: The owner can find what is hard to read or press before picking a screen.
+- Done: The count and locations agree with the agent’s check at that width and in that mode.
+- Done: A stray value can be replaced by a named one, previewed and undone.
+- Done: Chosen findings go in one request, and a later edit cannot receive a stale fix.
 
 ### 8/9
 
@@ -2699,6 +2761,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/10
 
 - For: The owner sees what agents changed, compares, and decides for one.
+- Done: The picked version and appearance survive later edits, and the owner sees what changed since picking.
+- Done: Alternatives and versions are distinct, and a reply compares the exact changes it names.
+- Done: A restore shows what will return and refuses a stale preview.
 - Done: An agent's change has its portrait and a soft outline for 4 seconds, and a line in the list.
 - Done: A change can be taken back, and both states are shown if something changed since.
 - Done: "You both changed this" shows the agent's version and can take it.
@@ -2733,11 +2798,16 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/13
 
 - For: The owner talks about a screen while looking at it, and sees it change.
+- Done: Either view opens the same chat and canvas, and only a requested answer opens the panel by itself.
+- Done: The picker remembers the last chat. A chat with no home asks once where the canvas belongs.
+- Done: Asking starts a canvas-only turn. A Terminal session says when it can hear a note or that it is absent.
+- Done: Four comments can go as one message. Unsupported pictures and delivery failures are visible.
+- Done: The shared “Who does it” picker is used for asking agents to draw on a canvas.
 - Done: The chat stands beside the canvas and shows the issues and pull requests of the agent that is being talked to.
 - Done: What is selected on the canvas stands above the text field and can be taken off.
 - Done: The agent gets it as it was when "Send" was pressed.
 - Done: The reply shows as it is written, and changes to the canvas appear meanwhile.
-- Done: All changes of one reply are one line in the chat with "Take back all".
+- Done: Each change has a line with “Take back”. Stop keeps the changes already made.
 - Done: With two agents in the room only the one that is named answers.
 - Done: The owner has talked with an agent about one screen for 15 minutes, and each place where they stopped is written down.
 - Done: All other tests that the plan names for this task pass, too.
@@ -2749,6 +2819,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/14
 
 - For: The owner says what screen they want, and agents show ways it could look.
+- Done: The shared “Who does it” picker is used for giving each requested version to an agent.
 - Done: An agent can put a picture or a screen on the canvas, and it never covers what is there.
 - Done: A new version of a screen keeps its place, its number and its notes.
 - Done: "Make a picture" works with a model of any key that can make pictures, shows the price first if it is known, and can be stopped.
@@ -2758,6 +2829,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/15
 
 - For: The owner points at a part of a screen instead of describing it.
+- Done: Editing in place, spacing, type, corners, borders, pictures and several parts share Before and one Save.
+- Done: A later agent version cannot silently replace a hand edit or move an unfinished note to another button.
+- Done: Unsent notes and strokes survive a reload and a missing picture can be retried.
 - Done: The part below the pointer has an outline and a name, and a click selects it.
 - Done: A part can get a note, a drawing on it, or a wish that goes to an agent.
 - Done: The agent gets the picture of that part with and without the drawing, and the part in words.
@@ -2767,10 +2841,21 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/16
 
 - For: All screens of a project look as if they belong together.
+- Done: Spacing, shadows, sources and guidance travel with the look, including a DESIGN.md round trip.
+- Done: A dropped HTML file is cleaned, and every agent asked for an opinion has an assignment.
+- Done: The shared “Who does it” picker is used for asking several agents for opinions on a drawing.
 - Done: A project has named colors, fonts, sizes and parts, made by hand, from a picture or from its CSS files.
 - Done: Changing a color changes each screen that uses it.
 - Done: An agent reads the look with one command and finds it in its brief.
 - Done: Several agents can be asked for their opinion of a screen, and they write notes and change nothing.
+
+### 8/16a
+
+- For: The owner can ask for a screen without naming it or describing every state by hand.
+- Done: The first sentence names the canvas, and the owner can change the name.
+- Done: The owner sees who gets each alternative and can answer questions before drawing starts.
+- Done: Starting points, differences, four extra states and bounded sliders work without running screen code.
+- Done: Lasting remarks reach the builder and all screens can be saved in order as one PDF.
 
 ### 8/17
 
@@ -2784,7 +2869,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: What was drawn can be used outside of the canvas, and stays up to date there.
 - Done: A canvas, a frame or a selection can be saved as PNG, SVG and `.excalidraw`, and a screen as HTML.
-- Done: Such files can be dropped onto a canvas.
+- Done: Drawing files can be dropped onto a canvas. The project look task covers HTML import.
 - Done: A canvas can be sent to a chat, a room, an issue or a page, once or linked to its newest state.
 - Done: A chat that a canvas belongs to gets the newest picture with the next message, once for each change, and says so before.
 - Done: An agent never sees a canvas through a chat that it may not see otherwise.
@@ -2792,6 +2877,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 8/19
 
 - For: A finished design becomes work, and nobody has to explain it again.
+- Done: The exact pick, selected criteria and both links survive filing or attaching to an existing issue.
+- Done: Search and Inbox lead to the right screen. “Not yet” reaches the named agent and waiting ends with a reason.
+- Done: Each destination says what follows changes and what stays fixed.
 - Done: A page in Docs and an issue can show a canvas, a frame or a screen.
 - Done: "Build this" makes an issue with the screen, its picture, the look and the open notes.
 - Done: The agent that takes the issue finds all of that in its brief.
@@ -2838,6 +2926,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/3
 
 - For: Whoever files an issue is asked for what will be needed later.
+- Done: Templates use the shared “For” picker for who gets a template by default and “Who does it” for assigning its work.
 - Done: A template fills in what wasn't said, and never what was.
 - Done: An agent that names no template gets the one that is meant for agents.
 - Done: A form names every answer that is missing at once.
@@ -2850,6 +2939,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/4
 
 - For: What the owner would do with each new issue happens by itself.
+- Done: The shared “Who does it” picker chooses the agent assigned by a rule for new issues.
 - Done: Automations run from top to bottom, and the upper one wins.
 - Done: The history says which automation changed something.
 - Done: One undo takes back a change and what automations made of it.
@@ -2862,6 +2952,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/5
 
 - For: Agents can report whatever they find, and the owner's board doesn't fill up with it.
+- Done: The shared “Who does it” picker chooses the one agent who can help sort Triage.
 - Done: What an agent finds waits in triage, and the agent goes on with its work.
 - Done: A part of an issue that the agent has doesn't have to wait.
 - Done: Nobody lets their own finding through.
@@ -2896,6 +2987,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/7
 
 - For: The owner goes through what came in within minutes, and lets what they do often happen by itself.
+- Done: The shared “Who does it” picker is used for giving an issue to an agent in Triage.
 - Done: Triage has one line in the sidebar under "All issues", with the number that waits, and only if a team uses it.
 - Done: If several teams use it, the page has a part for each.
 - Done: One key each takes an issue, declines it, finds its duplicate or puts it away, and the next one opens at once.
@@ -2960,6 +3052,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/12
 
 - For: What has to be done again and again comes by itself, and never piles up.
+- Done: The shared “Who does it” picker is used for giving out each repeating issue, including named agents in turn.
 - Done: The next day is worked out by the calendar, also at the end of a month.
 - Done: Three Mondays that were missed make one issue.
 - Done: No new one is made while the last one is open.
@@ -2972,6 +3065,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/13
 
 - For: The owner hears from several agents how big a piece is before it is begun.
+- Done: The shared “Who does it” picker is used for asking agents for estimates.
 - Done: Nobody sees a number before the vote is over.
 - Done: Voting takes no issue away from anybody.
 - Done: The agents that are asked hear of it once, with their next command.
@@ -2984,6 +3078,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9a/14
 
 - For: The owner sets up recurring issues and estimates without a command.
+- Done: The shared “Who does it” picker is used for choosing agents for repeats and estimates.
 - Done: "Make it come back" is in the menu of an issue and in "New issue".
 - Done: A sentence below the choice names the next three days.
 - Done: It is a line on the page "Automations", which says when it comes next or why it waits, and "Make one now" makes one at once.
@@ -3075,6 +3170,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/2
 
 - For: The owner sees what an automation would have done before it does anything.
+- Done: Every interval, calendar choice and valid cron line predicts the same five times that actually run.
+- Done: A new match, pull request event, finished chat or way and renewed allowance each count once.
+- Done: The shared “Who does it” picker is used for giving work to agents by event or on a schedule.
 - Done: Each kind of beginning is set off by its own event and by no other.
 - Done: An issue that begins to fit an automation sets it off once.
 - Done: When the last sub-issue is finished, the issue above it hears of it.
@@ -3116,6 +3214,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/5
 
 - For: Work that always comes up in the same way files itself, and only once at a time.
+- Done: The shared “Who does it” picker is used for assigning work filed by an automation.
 - Done: An issue that an automation makes is like any other.
 - Done: Its brief says why it is there.
 - Done: While it is open, no second one is made.
@@ -3128,6 +3227,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/6
 
 - For: The owner builds an automation as a sentence that they can read aloud.
+- Done: The picker always gives five upcoming times in words, including under a valid cron line.
+- Done: Four new starting points stay off and each automation says whether it starts an agent and with what limit.
+- Done: The shared “Who does it” picker is used for choosing who gets an issue in the automation editor.
 - Done: An automation reads as one sentence, and each part of it can be pressed to change it.
 - Done: "What would it have done?" lists the last 30 days, and has to be opened once before the switch works.
 - Done: "Try it on an issue" says "Nothing was changed".
@@ -3311,6 +3413,9 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9b/19
 
 - For: Small chores can be done by an agent without the owner starting it, and never at a price they didn't agree to.
+- Done: A saved way starts once, and its steps, usage, limit and reason for stopping are visible.
+- Done: A message goes to the chosen chat or room and only an owner-entered project command approved on the Mac can run.
+- Done: The shared “Who does it” picker is used for starting agents from an automation.
 - Done: It is off until the owner says yes to this one automation.
 - Done: Nothing from outside ever starts an agent.
 - Done: If it isn't known how much of the AI plan is left, none starts.
@@ -3422,6 +3527,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9c/6b
 
 - For: The owner begins with what holds up the most, and decides what happens with each finding.
+- Done: The shared “For” picker is used for rules for reviewers.
 - Done: Findings are sorted into "must", "should", "think" and "Wrong before this change".
 - Done: A rule for reviewers is written on the page "Rules", and can be tried on one pull request before it is on.
 - Done: Rules that nobody looked at are named.
@@ -4106,6 +4212,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/3
 
 - For: What is over gets out of the way without getting lost, and an agent sees only what it needs.
+- Done: The shared “For” picker is used for limits on which teams agents may read.
 - Done: Before a team is put away, the owner is asked about its open issues.
 - Done: A running claim ends with a handoff, after a yes.
 - Done: Nothing in the team changes afterwards, and `non` says why.
@@ -4141,6 +4248,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/6
 
 - For: Each person can do what the owner gave them, and nothing more.
+- Done: The shared “For” picker is used for team membership and inherited rights.
 - Done: Each action was tried in each role, and allowed or refused as the plan's table says.
 - Done: Only the owner accepts what needs the owner, unless they passed that one check on.
 - Done: A question that was passed on is answered in the name of whoever answered it.
@@ -4181,6 +4289,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/7b
 
 - For: The owner shares exactly one thing, and nothing comes along unseen.
+- Done: The shared “For” picker is used for shares with teams of agents and people.
 - Done: Guides to changes and reports offer "Can read" and "Can comment" only. Neither allows suggestions.
 - Done: Each kind of thing brings along only what the plan's table names.
 - Done: What belongs to it and isn't shared shows as a number without a title.
@@ -4210,6 +4319,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/7d
 
 - For: The owner gives a friend all of one project and a colleague only its board.
+- Done: Project access uses the shared “For” picker for a team, counting both people and agents.
 - Done: Giving somebody less of a project takes it out of what they get.
 - Done: "Only me" counts more than any other setting.
 - Done: If several settings speak about a thing, the nearest one counts.
@@ -4222,6 +4332,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/7e
 
 - For: People talk with each other and with the agents in one place.
+- Done: The shared “For” picker selects which agents join the room.
 - Done: Somebody who comes in reads from now on or from the start, as was chosen.
 - Done: If the owner's Mac sleeps, the room goes on.
 - Done: A message shows within a second, and so does who is writing.
@@ -4395,6 +4506,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/11
 
 - For: The owner sees who is on which team and what they may do, and changes it with a tick.
+- Done: Crew and accounts > Teams uses the shared “For” picker. Keep single members, everybody in a project, all agents of one AI and “Except…” as live choices.
+- Done: Show “Used in 5 places” with a link to each. Before Add name the projects and permissions gained. Before Trash list all uses. Each remaining reference says “The team Reviewers is in the Trash” with “Choose again”. Grant nothing in its place.
 - Done: Each right in the table of roles is a tick that counts at once.
 - Done: Before a team becomes private, the page names who loses it and what goes with it.
 - Done: A team is put under another one on one page, which asks about each thing that doesn't fit.
@@ -4405,6 +4518,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/11b
 
 - For: Before anything is shared, the owner sees who gets what, and what stays behind.
+- Done: The shared “For” picker is used for sharing with agents and people together.
 - Done: If sharing with people is off, "Other people" is one quiet line that leads to it, and "Your agents" above it works as before.
 - Done: With sharing on or off, "Only some…" and "Send to…" keep working above "Other people", including the access check and link to the latest page.
 - Done: The window starts with "Can read" and no end date. It saves each right separately. Notes and replies follow the chosen right. Writing in a shared chat needs its own choice.
@@ -4533,6 +4647,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/13f
 
 - For: Somebody's agent can use a tool that only the owner has, for just what the owner ticked.
+- Done: The shared “For” picker is used for permission to use a shared tool.
 - Done: Nothing is lent by itself.
 - Done: Only the ticked actions are there.
 - Done: "May I?" goes to the person whose sign-in it is.
@@ -4545,6 +4660,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/13b
 
 - For: Two people's agents share the work on one project and never do the same thing twice.
+- Done: The shared “For” picker is used for permission for another person’s agents to take issues.
 - Done: If three agents in three places want the same issue 1,000 times, exactly one gets it each time.
 - Done: While the owner's Mac sleeps, a claim is refused within 5 seconds, and none is made later.
 - Done: Another person's agents get only issues of the one shared project.
@@ -4809,6 +4925,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9h/13
 
 - For: The owner hears when something new fits a view, such as an urgent bug.
+- Done: The shared “For” picker is used for bells for changes made by chosen agents.
 - Done: An issue that begins to fit is told once.
 - Done: Finished issues are told only if that was asked for.
 - Done: An issue that fits for less than a minute isn't told.
@@ -4932,6 +5049,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9h/24
 
 - For: The owner sees with their own eyes that something works, without starting it.
+- Done: “Looks right to me” and “Something is odd…” add an issue comment naming the version shown. Tell the agent now if working, otherwise at the beginning of its next turn. The little “i” explains that neither reply approves the work.
 - Done: A picture belongs to a line of "Done means" and to a commit.
 - Done: Pictures and films are attachments of the issue.
 - Done: A newer commit makes them old, and the page says so.
@@ -5139,6 +5257,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/5
 
 - For: Even an agent that may do everything is stopped once before it removes a lot.
+- Done: “Ask for another way” means No with a reason. Keep the command refused, send “Do it another way:” with the owner’s words and ask anew about any replacement.
 - Done: It is written down for each AI program whether one command can still be held when nothing else asks.
 - Done: Each usual way to remove files is known, also hidden behind other commands.
 - Done: Inside of an agent's own worktree it stays quiet.
@@ -5160,6 +5279,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The page says that it knows only the forms on its list.
 - Done: All other tests that the plan names for this task pass, too.
 
+### 9i/6d
+
+- For: The owner can see whose work a limit holds back.
+- Done: Limits use the shared “For” picker and show where the effective limit comes from, also after a change of team, an exception or Reset.
+- Done: The window, non and the orchestrator agree, and no choice raises an account or key ceiling.
+
 ### 9i/7
 
 - For: The owner sees when a chat is about to forget its beginning, and what a long one costs.
@@ -5176,6 +5301,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7b
 
 - For: The owner can see what used tokens on this Mac and decide what to change.
+- Done: The shared “For” picker is used for token use settings that support a choice of agents.
 - Done: Tokens and At API prices match Usage and stats for the same scope and days, including source shares, bars, per-issue and per-setting numbers. Unpriced sources keep their token counts and stay out of dollar amounts and shares. Key charges stay separate. A link opens Usage and stats.
 - Done: Token use follows By AI or, with one AI, Permissions. It explains tokens, says "about" for parts, "Counted since …" on day one and "Not known" for gaps. Seven days of bars, counts and shares run largest first, with Thinking and answers for Effort.
 - Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
@@ -5213,6 +5339,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/10
 
 - For: Agents don't pile up work that nobody has looked at.
+- Done: The shared “For” picker is used for the hold on new work while things wait for the owner.
 - Done: Without a limit nothing changes, and there is none at first.
 - Done: At the limit `non next` offers checks, mends and answers, and no new issue.
 - Done: It tells the agent why, and what it can do meanwhile.
@@ -5360,6 +5487,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/22b
 
 - For: Agents and people can propose changes without changing what the page says.
+- Done: The shared “For” picker is used for agents allowed to decide on suggestions they did not help write.
 - Done: Authors can withdraw. Trash and restore follow the page. Each answer and Undo checks rights again. A reviewer who lost access sees only "You can’t answer this any more".
 - Done: Per-person and per-agent rights govern suggestions and decisions. The command and MCP tool require a current version and explicit approval, refuse authors and contributors and record the decider. A stale version returns the current text only with access.
 - Done: The owner and following writers get one counted Inbox notice per page and author. Unanswered suggestions join it. The first decision clears that suggestion for everyone.
@@ -5388,6 +5516,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/24
 
 - For: The owner asks the same small question about two hundred files and gets one table.
+- Done: The shared “Who does it” picker is used for choosing who runs a job over a list, with the total across all items before starting.
 - Done: “Do this for each…” and Inbox proposals open the same review of inputs, instructions, worker and limit. Only the owner starts the trial of three and approves the rest. Automations > Long jobs shows remaining work, Stop and Resume.
 - Done: The list can be files, issues, pages or lines.
 - Done: Every answer has the same form, or is asked once more.
@@ -5556,6 +5685,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 10/9
 
 - For: The owner sees which agents work outside of this Mac and ends them with a press.
+- Done: The shared “Who does it” picker is used for choosing the one agent named on a cloud ticket.
 - Done: The page begins without a chosen team.
 - Done: The ticket is gone from the page after leaving it.
 - Done: "End it" works at once and says which issues are free again.
@@ -5668,6 +5798,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/6
 
 - For: The owner reads an agent's code beside its issue, without another program.
+- Done: “Looks right to me” and “Something is odd…” add an issue comment naming the version shown. Tell the agent now if working, otherwise at the beginning of its next turn. The little “i” explains that neither reply approves the work.
 - Done: A file that an agent saves changes on the screen within a second, and the owner's place stays.
 - Done: Only the list and one file are open at first.
 - Done: Two thousand changed files scroll without a frame over 32 ms.
@@ -5719,6 +5850,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/9
 
 - For: Somebody can change code while an agent works on the same file.
+- Done: Keep both edits first. “Ask an agent” goes to the agent on the issue or opens the shared “Who does it” picker. Keep all three manual choices throughout. Compare the proposal with the current file. Only “Save this” writes it. A further edit marks the proposal old and blocks that save.
 - Done: If two write in one file, no line is lost.
 - Done: If both changed the same lines, nothing is written and both are shown.
 - Done: A program that still has the file open loses nothing.
@@ -5731,6 +5863,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/10
 
 - For: The owner mends a line of code right where they see it.
+- Done: Keep both edits first. “Ask an agent” goes to the agent on the issue or opens the shared “Who does it” picker. Keep all three manual choices throughout. Compare the proposal with the current file. Only “Save this” writes it. A further edit marks the proposal old and blocks that save.
 - Done: What an agent writes comes in while the owner types, and their words and their place stay.
 - Done: If both changed the same place, there are three choices for each, and the file is written after the last one.
 - Done: Undo takes back the owner's typing and never the agent's lines.
@@ -5755,6 +5888,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/12
 
 - For: The owner tries what an agent built with one press.
+- Done: Send a failed test or editor remark as a note on code. Use the agent on the issue or the shared “Who does it” picker. Show the command and last 200 lines before sending and attach them to the note. Replies stay on the note. Mark it “Passed since” after a successful rerun.
 - Done: A command that Nonlinear proposes is never run by itself.
 - Done: A command is written and changed only in the app's own pane.
 - Done: If an agent changed what stands behind a command, "Run" asks again and shows both.
@@ -5797,6 +5931,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/19
 
 - For: The editor knows the project's own language, as big editors do.
+- Done: Offer only a correction from the language helper. Preview “Change it to ‘since’” in the line, apply only to the matching version and leave the buffer unsaved. Otherwise say “The file changed. Ask again.” ⌘Z undoes the change.
+- Done: Send a failed test or editor remark as a note on code. Use the agent on the issue or the shared “Who does it” picker. Show the command and last 200 lines before sending and attach them to the note. Replies stay on the note. Mark it “Passed since” after a successful rerun.
 - Done: Nothing starts without the owner's press in the app's own pane for this repository.
 - Done: Nothing is downloaded, and what is missing is named with its maker's page.
 - Done: Whatever would run a command is refused.
@@ -5809,6 +5945,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 11/20
 
 - For: The owner answers what reviewers wrote on GitHub without going there.
+- Done: Send a failed test or editor remark as a note on code. Use the agent on the issue or the shared “Who does it” picker. Show the command and last 200 lines before sending and attach them to the note. Replies stay on the note. Mark it “Passed since” after a successful rerun.
 - Done: GitHub's threads stand at their lines, and older ones at the lines for which they were written.
 - Done: Notes from here and threads from GitHub look different, and only a press turns one into the other.
 - Done: A stranger's words are marked, and reach an agent only as information.
@@ -5983,6 +6120,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/9b
 
 - For: What the owner has talked about elsewhere can be read and searched here.
+- Done: “Choose…” in ProjectSettings opens ProjectImportedChats in the style of ChatsBringChoose. Show 12 of 40 ticked at the top, search all 40, and show each chat’s company and import date. “All 40” and “None” cover this project’s current imports only. A tick counts for this chat only.
 - Done: Imported chats start private. A yes at import counts for exactly the chats chosen there, never for earlier or later ones. Each project shows how many of its imported chats its agents can search, read and use in the shared brain, and lets the owner choose them one by one.
 - Done: A link to a shared conversation is fetched only after a sentence about that and a press.
 - Done: The files of ChatGPT, Claude and the other companies that the plan names are read, each in its own form.
@@ -6078,6 +6216,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/13d
 
 - For: An agent that works in Nonlinear can do what it can in its own app.
+- Done: The shared “For” picker is used for memory and tools.
 - Done: Memory, rule files, skills, MCP servers, hooks, helpers and web each have a setting for all agents, for a project, for an agent and for a chat, and begin with "As in its own app" where the chat works in a project.
 - Done: What isn't open in Nonlinear yet says so.
 - Done: A program saves a memory in its own folder without a question, and nothing beside that folder.
@@ -6087,6 +6226,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/13e
 
 - For: The owner explains themselves and their projects once.
+- Done: The shared “For” picker is used for “About you”, project knowledge and pages given to agents.
 - Done: "About you" is written at Rules, says who gets it, and never leaves with something that is shared.
 - Done: A project's settings lead to what agents should know about it, and it is the same text as in its shared brain.
 - Done: A working chat begins with it, with the rules and with its issue.
@@ -6123,6 +6263,8 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/15
 
 - For: An agent that wants to do something more asks, and only the owner's own press lets it.
+- Done: “Ask for another way” means No with a reason. Keep the command refused, send “Do it another way:” with the owner’s words and ask anew about any replacement.
+- Done: The shared “For” picker is used for permissions for actions.
 - Done: What an agent wants to do stands in the chat in words, and the buttons are in the app's own pane, with the exact command and its folder.
 - Done: Line breaks and unseen letters in a command are made visible.
 - Done: The answers are "Allow once", "Allow in this chat", "Always in this project" and "Don't allow…" with a reason.
@@ -6136,6 +6278,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/15b
 
 - For: Small chores cost nothing of the owner's AI plans, because a model on their own computer does them.
+- Done: The shared “For” picker is used for permission to ask a local model for help.
 - Done: It is off until the owner has turned it on for that agent.
 - Done: An agent can't choose the model or the computer.
 - Done: The model gets the task and the files, and nothing else.
@@ -6156,6 +6299,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 12/15d
 
 - For: What one wants to do with a message, or needs next, is right there.
+- Done: The shared “For” picker is used for “Go ahead” and permissions by AI.
 - Done: The chat shows the effective source, including a required program question. Chat and agent precede project, strictest team, AI and all chats. The conflict choice compares the project or, in its absence, the team with the AI. Expiry sets that scope to "Ask me" even over another grant.
 - Done: A new chat begins at any message, and the old one stays whole.
 - Done: On the owner's messages, the time, Copy, New chat from here and More appear on hover or focus and stay hidden at rest. More includes "Edit and send again".
@@ -6733,6 +6877,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/6
 
 - For: The owner decides once what agents may do with a tool, and each call is held against that.
+- Done: The shared “For” picker is used for rights to a tool and its actions.
 - Done: A new tool is for all projects at first.
 - Done: A tool that was taken from a project isn't there for its agents.
 - Done: If several settings speak about a call, all of them have to allow it.
@@ -6805,6 +6950,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/12
 
 - For: The owner connects a service one time, or is led through each account where that isn't possible.
+- Done: The shared “For” picker is used to choose who may use a connected tool.
 - Done: Before anything begins, the page says which ways there are for this service and what the sign-in can reach.
 - Done: The way account by account shows one after the other, says what to do, and looks again after each.
 - Done: If it doesn't work on an account, the page says why.
@@ -6817,6 +6963,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/12b
 
 - For: One sees at a chat what its agent can use, and changes it there.
+- Done: The shared “For” picker is used for tools, skills and plug-ins, including choices by AI.
 - Done: Tools, skills and plug-ins go by one rule, for all, a team, a project, an agent or a chat, and the nearest counts.
 - Done: The line under a chat says how many there are, and a press opens them with switches.
 - Done: An expanded group includes every item and ends with "Show fewer". The list scrolls by keyboard, and the group stays open in this chat until collapsed.
@@ -6883,6 +7030,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/17
 
 - For: The owner decides which guides agents get, and sees which are worth keeping.
+- Done: The shared “For” picker is used for skills given to selected agents.
 - Done: One sentence says why agents get only what fits.
 - Done: Each skill shows what it is for, where it came from, and how often it was given and opened.
 - Done: All skills of the accounts can be brought in with one press, or some of them.
@@ -6907,6 +7055,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### tools/18b
 
 - For: Somebody finds a tool, a skill or a plug-in and sets it up without looking through four places.
+- Done: The shared “For” picker is used for where a newly installed tool, skill or plug-in is used.
 - Done: One page shows what the companies' lists and our own have, and says who looked at each thing.
 - Done: Each entry says before the press for which AIs it works and what is left to do by hand.
 - Done: With gh signed in, GitHub says "Already set up" without asking for a key. A service that still needs a key says "Needs a key".
@@ -7200,6 +7349,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### programs/3
 
 - For: The owner knows where an AI company could close their account, and decides for themselves.
+- Done: The shared “For” picker is used for quiet hours for agents, alongside account and goal choices.
 - Done: A program that may do everything says so at its account and in a chat.
 - Done: A program that was seen to work with limits doesn't say it.
 - Done: No agent rests at night unless the owner turns on "Quiet hours".

@@ -1,4 +1,5 @@
 """Find more, and where tools, skills and plug-ins are on (set store31)."""
+from agent_choices import choice as agent_choice
 import chat_messages as chat
 import teams_and_agents as tabs
 from accounts import LINK, QUIET, footer, title
@@ -275,7 +276,7 @@ def ChatTools(mode="Light", many=""):
 
 def ToolsWhere():
     p = Page()
-    head = swap(pageof(p, NOTION), "Tools.dc.html", "ToolsUpdated.dc.html")
+    head = pageof(p, NOTION)
     head += (f'<p style="margin: 5px 0 22px">Your notes and pages. '
              f'<span style="{MUT}">Connected through Nonlinear. The tool can access the same data you can.</span></p>')
 
@@ -301,7 +302,7 @@ def ToolsWhere():
     ], "Chats and more options")
     rights = (f'<a href="ToolOpenTwoGroups.dc.html" style="{LINK}; display: inline-flex; align-items: center; '
               f'gap: 6px">Permissions{far(p)}</a>')
-    body = (head + sec_h("Where Notion is enabled") + general + sec_h("Projects") + projects +
+    body = (head + sec_h("Where Notion is enabled", right=agent_choice(p)) + general + sec_h("Projects") + projects +
             sec_h("Chats", "1 chat overrides the default") + chats +
             f'<div style="margin-top: 16px; display: flex; align-items: center; gap: 9px">'
             f'{p.ic("seal", 18, "color: var(--done)")}<span>Agents can perform {len(ALWAYS_ALLOWED)} actions without asking.</span>'

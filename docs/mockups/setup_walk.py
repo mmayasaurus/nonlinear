@@ -714,7 +714,7 @@ def SetupChapterMissing():
         f'<strong style="display: block; font-size: 15px">Set up GitHub</strong>'
         f'<span style="display: block; {SMALL}; {MUT}">1. Install gh · 2. Sign in at GitHub · 3. Pick a repository. Same steps as Team settings.</span>'
         f'</div>'
-        f'<a href="WalkBefore.dc.html" style="{PRIM}; height: 34px; padding: 0 15px">Set up GitHub…</a>'
+        f'<a href="TeamGitHub.dc.html" style="{PRIM}; height: 34px; padding: 0 15px">Set up GitHub…</a>'
         f'</div>'
         f'<div style="display: flex; align-items: center; gap: 12px; margin-top: 12px">'
         f'<button style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">I installed it, look again</button>'
@@ -1506,7 +1506,7 @@ def SetupEnd(small=False):
         + f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: {8 if small else 10}px">'
         + next_card("board", "Open your board", "Start in Claims and status or write your first issue.", "FlagsBoard.dc.html")
         + next_card("start", "Open Practice", "Try made-up issues in Practice without using your AI plans.", "PracticeBoard.dc.html")
-        + next_card("check", "How am I set up?", "See every account and connection live in one list.", "SettingsGeneral.dc.html")
+        + next_card("check", "How am I set up?", "See every account and connection live in one list.", "HowSetUp.dc.html")
         + '</div>'
     )
 

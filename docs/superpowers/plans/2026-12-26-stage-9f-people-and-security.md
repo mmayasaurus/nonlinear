@@ -563,6 +563,8 @@ The tasks stand in the order of their numbers. The order of building is in the p
 - [ ] **Step 2:** An agent of another model family reads only this file and the short design, and names what is missing. Each point is answered in the file. **Commit:** `git commit -m "docs: write down who could attack a shared board and how"`
 
 ### Task 6: Core: people, roles and rights
+
+Crew and accounts > Teams uses the shared “For” picker. Keep single members, everybody in a project, all agents of one AI and “Except…” as live choices. Show “Used in 5 places” with a link to each. Before Add name the projects and permissions gained. Before Trash list all uses. Each remaining reference says “The team Reviewers is in the Trash” with “Choose again”. Grant nothing in its place.
 **Files:** Create: `crates/core/src/{people,roles}.rs`, `people.sql`. Modify: `events.rs` (`Actor::Person(i64)`, written `person:<id>`), `crates/wire/src/phone.rs`, `issue_owners` in its table, `asks.rs`. `people.rs` is there today with another meaning ("the owner and the crew as an edit names them"): it becomes `named.rs` first. Test: `crates/core/tests/{people,roles}.rs`. **Interfaces, produces:** tables `persons(id, name, name_key UNIQUE, picture, role, own_nonlinear, made_at, paused_at, suspended_at)`, whose numbers begin above the highest one of `people` and come from the same count: each person gets a row in `people` too. `person:<id>` already stands at what somebody from Linear wrote, and a later import adds more of those, so one number must never mean two people, `may_ask(person_id, place, what)` with `what` as `nothing`, `answer` or `work`, `team_people(team_id, person_id, owns, PRIMARY KEY)`; `asks.to_person`, `asks.answered_by`; and `issue_owners` with `person_id`. **Today a row without `crew_id` is the owner,** and the index `one_owner_row` allows one such row for each issue. So in the same file that index is made anew for rows without `crew_id` *and* without `person_id`, a second one keeps each person once for each issue (`issue_id, person_id`, where there is a person), and a `CHECK` allows only one of the two numbers in a row. The rows from before stay as they are: owner or crew. Every place in the code that reads "no `crew_id`" as the owner asks one function from then on (Task 7b names them).
 ```rust
 pub enum PersonRole { Admin, Member, Guest }           // somebody with a Nonlinear of their own is a guest without a team
@@ -882,6 +884,8 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 - [ ] **Step 2: Run, implement, run.** Expected: 7 passed. **Commit:** `git commit -m "core, web: bring what others share to one's phone"`
 
 ### Task 11: The screens for people *(second half)*
+
+Crew and accounts > Teams uses the shared “For” picker. Keep single members, everybody in a project, all agents of one AI and “Except…” as live choices. Show “Used in 5 places” with a link to each. Before Add name the projects and permissions gained. Before Trash list all uses. Each remaining reference says “The team Reviewers is in the Trash” with “Choose again”. Grant nothing in its place.
 **Files:** Create: `web/src/screens/people/`. Modify: `web/src/screens/{team,issue,security}/`. Test: `web/tests/people.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes: people, inviting, one person; a team's people and who may do what; making a team private, with all that it reaches; a team going under another one, with what doesn't fit; "Lower teams, too"; a team's page.

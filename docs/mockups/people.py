@@ -200,7 +200,8 @@ INVITE_STEPS = [
  "First things go over",
 ]
 
-def InviteWalk(small=False, mode="Light"):
+def InviteWalk(small=False, mode="Light", ask=False):
+    from choices_more import invite
     """Guided way 'invite', Step 5 active: six digits on both sides, Yes that's them,
     Other digits failure action, invitation text & QR summary, and multi-person options."""
     p = Page()
@@ -314,13 +315,13 @@ def InviteWalk(small=False, mode="Light"):
         f'<a href="PeopleAllowance.dc.html" style="{SEC}; height: {30 if small else 34}px">Later</a>'
         f'<button style="{QUIET}; height: {30 if small else 34}px">Back</button></div>',
         "Each person has their own Nonlinear and hosts for themselves.",
-        f'<a href="WalkAsk.dc.html" style="{SEC}; height: {30 if small else 34}px">Ask an agent</a>',
+        f'<a href="InviteAsk.dc.html" style="{SEC}; height: {30 if small else 34}px">Ask an agent</a>',
         wide=wide, small=small,
     )
     return page(
         "Inviting somebody with the six digits",
         p,
-        walk_shell(rail, top_row + hero_card + lower + more, foot, wide=wide, pad=pad, small=small),
+        walk_shell(rail, top_row + hero_card + lower + more, foot, wide=wide, pad=pad, small=small) + (invite(p) if ask else ""),
         small, mode=mode,
     )
 
@@ -334,7 +335,8 @@ TAKE_STEPS = [
  "Open first thing",
 ]
 
-def TakeInvitation():
+def TakeInvitation(ask=False):
+    from choices_more import invite
     """Guided way 'take-invitation': pasted invitation, whole address before calling,
     private-address 'Use it anyway' warning, username taken + team prefix clash, and six digits."""
     p = Page()
@@ -402,7 +404,7 @@ def TakeInvitation():
         f'{p.av("Fred", 38)}'
         f'<div style="flex: 1; min-width: 0; line-height: 1.35">'
         f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">What Nora’s home sees of you at first</h2>'
-        f'<span style="{SMALL}; {MUT}">Picture, name (Fred) and username. Everything else stays Only me until you turn it on.</span></div>'
+        f'<span style="{SMALL}; {MUT}">Picture, name (Captain) and username. Everything else stays Only me until you turn it on.</span></div>'
         f'<a href="ProfileMine.dc.html" style="{LINK}; {SMALL}">Edit profile…</a></div>'
         f'{user_box}{prefix_box}</section>'
     )
@@ -422,14 +424,14 @@ def TakeInvitation():
     foot = walk_footer(
         f'<a href="SharedWithMe.dc.html" style="{SEC}; height: 34px">Cancel</a>',
         "Nothing is added to your own board, search, briefs or backups.",
-        f'<div style="display: flex; gap: 8px"><a href="WalkAsk.dc.html" style="{SEC}; height: 34px">Ask an agent</a>'
+        f'<div style="display: flex; gap: 8px"><a href="TakeInvitationAsk.dc.html" style="{SEC}; height: 34px">Ask an agent</a>'
         f'<button style="{PRIM}; height: 34px; padding: 0 16px">Continue to step 4</button></div>',
         wide=860,
     )
     return page(
         "Taking an invitation",
         p,
-        walk_shell(rail, top_row + addr_row + profile_card + digits_next, foot, wide=860, pad="24px 36px 0"),
+        walk_shell(rail, top_row + addr_row + profile_card + digits_next, foot, wide=860, pad="24px 36px 0") + (invite(p, True) if ask else ""),
     )
 
 # ------------------------------------------------ 3. LeaveWalk (Leave this + Sharing ended)
@@ -1634,7 +1636,7 @@ def TeamPage():
     bar_ = top(
         "Nonlinear",
         "NON · Open team · 25 people · 9 agents · 2 sub-teams",
-        f'<div style="display: flex; gap: 8px"><a href="TeamPeopleRoles.dc.html" style="{SEC}">Settings…</a>'
+        f'<div style="display: flex; gap: 8px"><a href="TeamUses.dc.html" style="{SEC}">Teams and their uses</a><a href="TeamPeopleRoles.dc.html" style="{SEC}">Settings…</a>'
         f'<a href="InviteWalk.dc.html" style="{PRIM}">{p.ic("plus", 15)}Invite</a></div>',
     )
 

@@ -23,12 +23,12 @@ def side(p, active, small=False, stopped=False):
     s = sidebar(p, active, small)
     if kit.NEWEST: chats_ = ""
     else: chats_ = re.search(r'<a href="Chats\.dc\.html".*?</a>', sidebar(p, "", small, chats=1), re.S)[0]
-    if chats_: s = s.replace('<a href="Rooms.dc.html"', chats_ + '\n<a href="RoomAll.dc.html"')
+    if chats_: s = s.replace('<a href="RoomAll.dc.html"', chats_ + '\n<a href="RoomAll.dc.html"')
     if small and chats_: s = re.sub(r'<a href="CrewWork\.dc\.html" style="[^"]*">(?:(?!</a>).)*?Shetland.*?</a>', "", s, count=1, flags=re.S)  # one line more above, so one less below
     if stopped: s = s.replace(">Working<", ">Stopped<", 1).replace(">Stuck<", ">Stopped<").replace("color: var(--stuck); font-weight: 600", "color: var(--mut)")
     return s
 def head_(p, tab, small=False):
-    return projhead(p, tab, small).replace("Rooms.dc.html", "RoomProject.dc.html").replace('"Plan.dc.html', '"GoalRun.dc.html')
+    return projhead(p, tab, small).replace("ProjectPlan.dc.html", "GoalRun.dc.html")
 def at(n): return f'<span style="padding: 1px 5px; border-radius: 5px; background: var(--soft); color: var(--acc); font-weight: 600">@{n}</span>'
 def stopmark(size=10, c="--stuck"): return f'<span aria-hidden="true" style="flex: none; width: {size}px; height: {size}px; border-radius: 2px; background: var({c})"></span>'
 def note(p, ic, t, right="", c="--mut", mark=""):
@@ -180,7 +180,7 @@ def Shift(stopped=False, over=None):
         list_ = (g("On shift, 6", "",
             r(LEAD, "Leads the move from Linear", "", "Claude, account 2", "1 min ago"), r("Merino", "Working on NON-14", "", "Claude, account 1", "20 sec ago"), r("Shetland", "Working on NON-12", "", "Claude, account 2", "1 min ago"), r("Madder", "Checking NON-28", "", "Codex", "1 min ago"), r("Weld", "Stuck on NON-21", "--stuck", "Codex", "2 min ago"), r("Jacob", "Waiting on you", "--ask", "Claude, account 1", "8 min ago"), mark=p.ic("sun", 17, "color: var(--prog)"))
           + g("Resting, 1", "Its 5 hours are used up. It keeps its issue and comes back by itself.", r("Bobbin", "Has NON-33, half done", "", "GLM", "<strong>Back at 4:10 PM</strong>"), mark=p.ic("away", 17, MUT))
-          + g("Out of plan, 1", "The week is used up. Its issue can wait, or go to somebody else.", r("Niddy", f'Had NON-34 <button style="{LINK}; margin-left: 8px">Give it to…</button>', "", "Gemini, in Antigravity", "<strong>Back Tuesday, 7:00 PM</strong>"), mark=p.ic("blocked", 17, "color: var(--stuck)"))
+          + g("Out of plan, 1", "The week is used up. Its issue can wait, or go to somebody else.", r("Niddy", f'Had NON-34 <a href="AgentsPickWork.dc.html" aria-label="Who does it" style="{LINK}; margin-left: 8px">Give it to…</a>', "", "Gemini, in Antigravity", "<strong>Back Tuesday, 7:00 PM</strong>"), mark=p.ic("blocked", 17, "color: var(--stuck)"))
           + g("Not on shift, 1", "", r("Romney", "Nothing to do", "", "Claude, account 2", "Since 12:35 PM"), mark=p.ic("moon", 17, MUT)))
     def acc(n, h, w, when, first=False):
         lim = lambda t, v: f'<span style="display: flex; align-items: center; gap: 9px; {SMALL}"><span style="width: 50px; {MUT}">{t}</span>{bar(v)}<span style="width: 36px; text-align: right; font-variant-numeric: tabular-nums; {B}">{v}%</span></span>'
@@ -265,12 +265,13 @@ GOAL = "Move everything out of Linear, with nothing lost"
 def GoalPlan(small=False):
     """What it proposes. There are no issues yet, so the lines have no numbers of issues."""
     p = Page()
+    from agent_choices import choice as agent_choice
     i = 0; out = []
     for t, sub, rows in STEPS:
         ls = ""
         for name, who, proof in rows:
             i += 1
-            person_ = f'<button aria-label="{who} does it. Change" style="flex: none; display: flex; align-items: center; gap: 8px; width: {118 if small else 150}px; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-align: left">{p.av(who, 22)}<span style="flex: 1; {B}">{who}</span>{DOWN(p, 11)}</button>'
+            person_ = agent_choice(p, who, work=True)
             tl = f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: {14 if small else 15}px; font-weight: 600">{name}</span><br><span style="{SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span></span>'
             ls += f'<li style="display: flex; align-items: center; gap: 13px; min-height: {48 if small else 56}px; padding: 0 {8 if small else 10}px 0 14px; {"border-top: 1px solid var(--line)" if ls else ""}"><span style="flex: none; width: 16px; text-align: right; font-weight: 600; {MUT}">{i}</span>{tl}{person_}{"" if small else tool(p, "more", "More")}</li>'
         out.append(f'<section><h3 style="margin: 0 0 {4 if small else 6}px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3><ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
@@ -357,7 +358,7 @@ def StopAll():
     def over(p):
         red = f'{BTN}; border: 0; background: var(--stuck); color: var(--panel); --ko: var(--stuck)'
         rows = row(stopmark(14), "3 agents stop", "Nonlinear started them, so it can end them. What they wrote so far stays in their folders.", f(p, LEAD, "Weld", "Madder"), True) + row(p.ic("away", 19, MUT), "3 are asked to stop", "They run in the Claude app. Nonlinear tells them at their next step. To be sure, close them there.", f(p, "Merino", "Shetland", "Jacob")) + row(p.ic("pause", 19, MUT), "Nothing new starts", "No agent starts and none can claim an issue, until you say so.") + row(p.ic("check", 19, "color: var(--done)"), "Nothing is lost", "Everybody keeps their issue. The plan, the rooms and your answers stay as they are.")
-        foot = f'<div style="display: flex; align-items: center; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--line)"><button style="{QUIETER}">Cancel</button><span style="flex: 1"></span><button style="{SEC}">Let them finish their step first</button><a href="StopDone.dc.html" style="{red}">Stop everything now</a></div>'
+        foot = f'<div style="display: flex; align-items: center; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--line)"><button style="{QUIETER}">Cancel</button><span style="flex: 1"></span><button style="{SEC}">Let them finish their step first</button><a href="LeadStopped.dc.html" style="{red}">Stop everything now</a></div>'
         return veil(dialog("Stop everything?", 600, title("Stop everything?") + f'<ul style="{UL}; padding: 6px 20px 8px">{rows}</ul>' + foot), 150)
     return Shift(over=over)
 QUIETER = f"{BTN}; border: 0; background: none; font-weight: 500; padding: 0 8px; {MUT}"

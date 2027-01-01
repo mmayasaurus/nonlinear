@@ -150,8 +150,8 @@ def nora(p, narrow=False):
 def people_side(p, on=True):
     """The sidebar once there is more than one person: "People" stands under Rooms."""
     s = sidebar(p, "")
-    row = re.search(r'<a href="Rooms\.dc\.html".*?</a>', s, re.S)[0]
-    mine = re.sub(r'<svg.*?</svg>', lambda m: p.ic("crew"), row, count=1, flags=re.S).replace("Rooms.dc.html", "PeopleList.dc.html").replace(">Rooms<", ">People<")
+    row = re.search(r'<a href="RoomAll\.dc\.html".*?</a>', s, re.S)[0]
+    mine = re.sub(r'<svg.*?</svg>', lambda m: p.ic("crew"), row, count=1, flags=re.S).replace("RoomAll.dc.html", "PeopleList.dc.html").replace(">Rooms<", ">People<")
     mine = re.sub(r'<span style="font-size: 13px; color: var\(--mut\)">\d+</span>', f'<span style="font-size: 13px; color: var(--mut)">{len(EVERYBODY)}</span>', mine)
     if on: mine = mine.replace('style="display: flex', 'aria-current="page" style="background: var(--sel); --ko: var(--sel); font-weight: 600; display: flex', 1).replace("font-weight: 500", "", 1)
     assert ">People<" in mine
@@ -201,7 +201,7 @@ def ProfileCard():
 def ProfilePhone():
     p = Page()
     body = profile(p, nora(p, True), narrow=True).replace(f'<button style="{PRIM}">', f'<button style="{PRIM}; min-height: 44px">').replace(f'<button style="{SEC}">', f'<button style="{SEC}; min-height: 44px">')
-    return phone.screen("The page of a person", p, phone.back(p, "People", "", "PhoneList") + phone.goes_on(body, pad="6px 0 0"))
+    return phone.screen("The page of a person", p, phone.back(p, "Issues", "", "PhoneListNow") + phone.goes_on(body, pad="6px 0 0"))
 
 # ------------------------------------------------ Everybody in an organization
 def PeopleList():

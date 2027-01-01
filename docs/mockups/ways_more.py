@@ -9,6 +9,7 @@ ones with a `Now` suffix:
 - Tools and skills (remaining after tools_more.py): ToolChangedPane, SkillsNow
 - Stage 9g (At the same time): LiveMany, CardHeld (+ Dark), LiveKeyHeld, LiveFirstLetter
 """
+from agent_choices import choice as agent_choice
 import re
 from kit import *
 import settings_list  # registers prior INFO keys and icons in order
@@ -141,7 +142,7 @@ def JobWhoNow():
     kinds = radiogroup(
         "Who does it",
         purpose(False, f"{LEAD} picks", "Whoever suits, each time anew"),
-        purpose(False, "Somebody of the crew", "One of your agents, with their name and what they have learned"),
+        purpose(False, "Somebody of the crew", agent_choice(p, "Whoever is free", work=True)),
         purpose(True, "An account and a model", "The second one takes over when the first one rests, or built the work itself", two),
     )
     firmly = radiogroup(
@@ -655,7 +656,7 @@ def WaysMoreNow(small=False, mode="Light"):
         f'<span style="{MUT}">Also protects your work:</span>'
         f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
         f'<span aria-hidden="true" style="{MUT}">·</span>'
-        f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
+        f'<a href="AgentsChange.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
     ]
     prot_head = (
         f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: {8 if small else 9}px 0 5px">'
