@@ -7,6 +7,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { statusesOf, words } from '../issues/arrange.ts'
 import { choicesFor, labelChoices, NONE, projectChoices, type Choice } from '../issues/choices.tsx'
+import { addsUp, scaleOf } from '../estimates/scale.ts'
 import { onAndOff, pickedLabels, toEstimate, toPriority, toProject, toStatus } from '../issues/edits.ts'
 import type { Known } from '../issues/view.ts'
 import { CountCell, DayCell, DoneCell, EstimateCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WaitedCell, WhenCell, WhoCell } from './cells.tsx'
@@ -41,6 +42,8 @@ export type Changes =
       /** The `id` of its choice. */
       value: (row: IssueRow, known: Known) => string | null
       edits: (rows: readonly IssueRow[], to: Choice, known: Known) => Edit[]
+      /** Why none can be chosen for these. */
+      off?: (rows: readonly IssueRow[], known: Known) => string | undefined
       /** Another choice can be made there. */
       canAdd?: true
     }
@@ -77,6 +80,8 @@ export interface Column {
   change?: Changes
   /** What the head of a group adds up. */
   sum?: (row: IssueRow) => number | null
+  /** Without it all of them can be added up. */
+  addsUp?: (known: Known, rows: readonly IssueRow[]) => boolean
   own?: OwnField
 }
 
@@ -194,15 +199,23 @@ const builtIn: readonly Column[] = [
   { id: 'type', name: 'Type', sign: 'shape', width: 104, Cell: TextCell, compare: by(({ type }) => type), change: oneOfTexts('type', 'No type') },
   { id: 'area', name: 'Area', sign: 'folder', width: 104, Cell: TextCell, compare: by(({ area }) => area), change: oneOfTexts('area', 'No area') },
   {
-    // With any number the choices are those in use. A new one comes from the issue's menu or its page.
+    // With any number the choices are those that the team uses. A new one comes from the issue's menu or its page.
     id: 'estimate', name: 'Estimate', sign: 'number', width: 92, side: 'right', Cell: EstimateCell, compare: by(({ estimate }) => estimate ?? null),
     change: {
       as: 'one',
-      choices: (rows, known, all) => choicesFor('estimate', all, { ...known, teams: known.teams.filter(({ prefix }) => rows.some(({ team }) => team === prefix)) }),
+      off: ([first, ...others], known) => {
+        if (others.some(({ team }) => team !== first?.team)) return 'Select issues from one team to change their estimates.'
+        return scaleOf(known, first?.team) ? undefined : 'This team doesn’t use estimates. Choose a scale in its settings.'
+      },
+      choices: ([first], known, all) => {
+        const scale = scaleOf(known, first?.team)
+        const used = scale?.scale === 'any' ? all.filter(({ team }) => team === first?.team) : []
+        return choicesFor('estimate', used, { ...known, teams: known.teams.filter(({ prefix }) => prefix === first?.team) })
+      },
       value: ({ estimate }) => (estimate == null ? NONE : String(estimate)),
       edits: (rows, { values: [to = null] }) => toEstimate(rows, to === null ? null : Number(to)),
     },
-    sum: ({ estimate }) => estimate ?? null,
+    sum: ({ estimate }) => estimate ?? null, addsUp,
   },
   { id: 'parent', name: 'Part of', sign: 'link', width: 92, Cell: TextCell, compare: by(({ parent }) => parent) },
   { id: 'done_means', name: 'Done means', sign: 'check', width: 108, side: 'right', Cell: DoneCell, compare: by(({ done_means: [met, of] }) => (of === 0 ? null : met / of)) },

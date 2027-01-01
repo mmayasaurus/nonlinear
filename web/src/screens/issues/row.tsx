@@ -145,7 +145,7 @@ export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: 
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments),
     pulls[0] ? [pulls[0].number, pulls_in_all, pulls[0].state, pulls[0].status?.verdict, pulls[0].status?.total, pulls[0].status?.reasons] : null, outside, flags,
-    movedWords(movedOn?.get(row.id)), shown('owner', row.owners), asleep?.get(row.id),
+    movedWords(movedOn?.get(row.id)), shown('owner', row.owners), asleep?.get(row.id), scaleOf(known, row.team) && row.estimate,
   ])
 }
 
@@ -159,7 +159,9 @@ export function CardInside({ row, isChosen }: InsideProps) {
   const { show, isChoosing, onMore, known, showsProject, snoozing, off } = use(Look)
   const snoozed = snoozing?.of.get(row.id)
   const project = showsProject ? known.projects.find(({ id }) => id === row.project) : undefined
-  const details = show.includes('number') || show.includes('priority') || show.includes('in_status')
+  const scale = scaleOf(known, row.team)
+  const size = scale && row.estimate != null ? <Size value={row.estimate} estimates={scale} /> : null
+  const details = show.includes('number') || show.includes('priority') || show.includes('in_status') || size !== null
   const title = <span className="issue-card-title"><TitleOf row={row} lines={3} /></span>
   return (
     <>
@@ -172,6 +174,7 @@ export function CardInside({ row, isChosen }: InsideProps) {
               {show.includes('in_status') && <Waited row={row} />}
             </span>
           ) : title}
+          {size}
           {show.includes('priority') && <PriorityMark level={row.priority} />}
           {onMore && <More id={row.id} onMore={onMore} />}
         </span>

@@ -146,7 +146,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   await open(page, { rows: '5000', all: '' })
   const drawn = page.getByRole('row')
   await expect(page.locator('[data-issue]').first()).toBeVisible()
-  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '29')
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '30')
   const took = await page.evaluate(async () => {
     const { table } = window as unknown as Page_
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))

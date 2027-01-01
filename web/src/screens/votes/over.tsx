@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { When } from '../../parts/ago.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
@@ -10,6 +11,7 @@ import { sizeName } from '../estimates/scale.ts'
 import { estimateButton } from '../estimates/size.tsx'
 import { OWNER, whoName } from '../issues/words.tsx'
 import type { Estimates } from '../../wire/Estimates.ts'
+import type { EndedVote } from '../../wire/EndedVote.ts'
 import type { VoteResult } from '../../wire/VoteResult.ts'
 import type { VoteSaid } from '../../wire/VoteSaid.ts'
 import type { VoteSkipped } from '../../wire/VoteSkipped.ts'
@@ -25,15 +27,17 @@ export interface VoteOverProps {
   onTake: (size: number) => Promise<unknown>
   /** The estimate stays as it is, and this goes. */
   onLeave: () => Promise<unknown>
-  /** Opens the text of the issue to change it, and asks anew after that. */
-  onAskAgain: () => void
+  /** Opens the text of the issue to change it, and asks anew after that. Without it nobody is left to ask. */
+  onAskAgain: (() => void) | undefined
+  /** The rounds before this one. */
+  earlier?: ReactNode
   off?: string | undefined
 }
 
 const words = ['', 'One', 'Both', 'All three', 'All four', 'All five', 'All six', 'All seven', 'All eight', 'All nine', 'All ten']
 
 /** How a vote on an estimate ended. It never says an average, and sets nothing by itself. */
-export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeave, onAskAgain, off }: VoteOverProps) {
+export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeave, onAskAgain, earlier, off }: VoteOverProps) {
   const [going, setGoing] = useState<number | 'leave' | null>(null)
   const sentIt = useSentIt(going !== null)
   const box = useGoesAway<HTMLElement>(estimateButton, sentIt.isOwn)
@@ -62,17 +66,7 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
   const leave = <Button off={off} isPending={going === 'leave'} onPress={send('leave', onLeave)}>Leave it open</Button>
   const no = <Refused what={refused?.how === 'take' ? 'Not set.' : 'That didn’t work.'}>{refused?.why}</Refused>
   const face = (who: string, size: number) => <Portrait key={who} name={whoName(who)} face={crew.find((one) => one.name === who)?.portrait} owner={who === OWNER} size={size} silent />
-  const others = (said: readonly VoteSaid[]) => (
-    <ul className="vote-others">
-      {said.map(({ who, size }) => <li key={who}>{face(who, 20)}<span><Words>{whoName(who)}</Words> {who === OWNER ? 'say' : 'says'} <strong>{name(size)}</strong></span></li>)}
-    </ul>
-  )
-  const without = skipped.length > 0 && (
-    <ul className="vote-others">
-      {skipped.map(({ who, why }) => <li key={who}>{face(who, 20)}<span><Words>{whoName(who)}</Words> can’t say{why.trim() === '' ? '.' : <>: <Words>{`“${why}”`}</Words></>}</span></li>)}
-    </ul>
-  )
-  const around = (label: string, children: ReactNode) => <section ref={box} tabIndex={-1} data-vote-over aria-label={label} className="vote-over">{children}{without}</section>
+  const around = (label: string, children: ReactNode) => <section ref={box} tabIndex={-1} data-vote-over aria-label={label} className="vote-over">{children}<EachSaid said={[]} {...{ skipped, estimates, crew }} />{earlier}</section>
 
   if ('all_say' in result) {
     const { size, said } = result.all_say
@@ -102,11 +96,12 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
   }
   if ('too_few' in result) {
     const { said, of } = result.too_few
+    const voted = said.filter(({ who }) => who !== OWNER).length
     return around('Voting ended with too few votes', (
       <>
-        <h2>{said.length === 0 ? 'No votes yet' : `Only ${number(said.length)} of ${number(of)} ${said.length === 1 ? 'has' : 'have'} voted`}</h2>
-        {others(said)}
-        <div className="vote-ways"><Button look="primary" off={off} onPress={onAskAgain}>Vote again</Button>{leave}</div>
+        <h2>{said.length === 0 ? 'Nobody voted' : voted === 0 ? 'No agent voted' : `Only ${number(voted)} of ${number(of)} ${voted === 1 ? 'has' : 'have'} voted`}</h2>
+        <EachSaid {...{ said, estimates, crew }} />
+        <div className="vote-ways">{onAskAgain && <Button look="primary" off={off} onPress={onAskAgain}>Vote again</Button>}{leave}</div>
         {no}
       </>
     ))
@@ -132,11 +127,69 @@ export function VoteOver({ result, skipped = [], estimates, crew, onTake, onLeav
         ))}
       </div>
       {no}
-      {rest.length > 0 && others(rest)}
+      <EachSaid said={rest} {...{ estimates, crew }} />
       <div className="vote-again">
-        <Button look="primary" off={off} onPress={onAskAgain}>Edit description and vote again</Button>
+        {onAskAgain && <Button look="primary" off={off} onPress={onAskAgain}>Edit description and vote again</Button>}
+        {leave}
         <span className="plan-quiet">The first round is saved.</span>
       </div>
     </>
   ))
+}
+
+type People = Pick<VoteOverProps, 'estimates' | 'crew'>
+
+/** One line for each: what they said and why, or that they couldn't say. */
+function EachSaid({ said, skipped = [], estimates, crew }: People & { said: readonly VoteSaid[]; skipped?: readonly VoteSkipped[] }) {
+  if (said.length + skipped.length === 0) return null
+  const line = (who: string, what: ReactNode, why: string) => (
+    <li key={who}>
+      <Portrait name={whoName(who)} face={crew.find((one) => one.name === who)?.portrait} owner={who === OWNER} size={20} silent />
+      <span><Words>{whoName(who)}</Words> {what}{why.trim() !== '' && <>: <Words>{`“${why}”`}</Words></>}</span>
+    </li>
+  )
+  return (
+    <ul className="vote-others">
+      {said.map(({ who, size, why }) => line(who, <>{who === OWNER ? 'say' : 'says'} <strong>{sizeName(size, estimates)}</strong></>, why))}
+      {skipped.map(({ who, why }) => line(who, 'can’t say', why))}
+    </ul>
+  )
+}
+
+/** So many more rounds with one press. */
+const MORE = 100
+
+interface EarlierVotesProps extends People {
+  /** Those that are here, the newest first. */
+  rounds: readonly EndedVote[]
+  /** How many there are. */
+  all: number
+  /** So many of them are wanted here. */
+  onWant: (many: number) => void
+}
+
+/** The rounds before the one above. */
+export function EarlierVotes({ rounds, all, onWant, ...people }: EarlierVotesProps) {
+  const [many, setMany] = useState(0)
+  const next = Math.min(MORE, all - Math.min(many, all))
+  const show = (to: number) => {
+    setMany(to)
+    onWant(to)
+  }
+  if (all === 0) return null
+  return (
+    <div className="vote-earlier">
+      {rounds.slice(0, many).map(({ id, ended_at, result, skipped }) => (
+        <section key={id} aria-label="Earlier vote">
+          <p className="plan-quiet"><When at={ended_at} form="at" /></p>
+          {'too_few' in result && result.too_few.said.length === 0 && <p>Nobody voted</p>}
+          <EachSaid said={'all_say' in result ? result.all_say.said : 'apart' in result ? [result.apart.low, result.apart.high, ...result.apart.others] : result.too_few.said} skipped={skipped} {...people} />
+        </section>
+      ))}
+      <div className="vote-ways">
+        {next > 0 && <Button look="quiet" size="small" onPress={() => { show(many + next) }}>{`Show ${number(next)} more ${next === 1 ? 'vote' : 'votes'}`}</Button>}
+        {many > 0 && <Button look="quiet" size="small" onPress={() => { show(0) }}>Show fewer</Button>}
+      </div>
+    </div>
+  )
 }

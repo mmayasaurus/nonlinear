@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Boxes } from '../../parts/boxes.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
@@ -19,12 +19,16 @@ interface StepsProps extends CanBeOff {
   /** `null`: nothing is chosen. */
   value: number | null
   onChange: (value: number) => void
+  /** 0 is no answer here. */
+  isAboveZero?: boolean
+  /** For a part with a button of its own: each letter goes there, and the field has none. */
+  typing?: { text: string; onType: (text: string) => void } | undefined
 }
 
 /** The steps of a team's scale to choose from, or a field if it takes any number. */
-export function Steps({ label, estimates, value, onChange, off }: StepsProps) {
+export function Steps({ label, estimates, value, onChange, isAboveZero, typing, off }: StepsProps) {
   const steps = stepsOf(estimates)
-  if (steps.length === 0) return <AnyNumber label={label} value={value} onChange={onChange} off={off} />
+  if (steps.length === 0) return <AnyNumber {...{ label, value, onChange, isAboveZero, typing, off }} />
   return (
     <Boxes
       label={label}
@@ -36,12 +40,23 @@ export function Steps({ label, estimates, value, onChange, off }: StepsProps) {
   )
 }
 
-function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'>) {
+/** The number that somebody typed. Nothing as long as it is none. */
+export const typedSize = (text: string): number | null => (/^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(text) ? Number(text.replace(',', '.')) : null)
+
+function AnyNumber({ label, value, onChange, isAboveZero = false, typing, off }: Omit<StepsProps, 'estimates'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   const [writing, setWriting] = useState<string | null>(null)
-  const typed = writing ?? (value === null ? '' : String(value))
-  const given = /^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(typed) ? Number(typed.replace(',', '.')) : null
+  const typed = typing?.text ?? writing ?? (value === null ? '' : String(value))
+  const size = typedSize(typed)
+  const given = isAboveZero && size === 0 ? null : size
+  const field = (
+    <Field
+      label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={typing?.onType ?? setWriting}
+      error={typed.trim() === '' || given !== null ? undefined : isAboveZero ? 'Enter a number above 0, such as 8.' : 'Enter a number, such as 3 or 0.5.'}
+    />
+  )
+  if (typing) return field
   const accept = () => {
     if (isOff || given === null) return
     if (writing !== null) setWriting(null)
@@ -57,7 +72,7 @@ function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'
         accept()
       }}
     >
-      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setWriting} error={typed.trim() !== '' && given === null ? 'Enter a number, such as 3 or 0.5.' : undefined} />
+      {field}
       <Button off={off} isDisabled={given === null} onPress={accept}>Set estimate</Button>
     </div>
   )
@@ -87,7 +102,10 @@ export const runningVote = () => document.querySelector<HTMLElement>('[data-vote
 function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
-  const button = useGoesAway<HTMLButtonElement>(runningVote)
+  /** The owner has just started the vote that takes the place of this button. */
+  const started = useRef(false)
+  const next = () => runningVote() ?? document.querySelector<HTMLElement>('[data-fact=status] button')
+  const button = useGoesAway<HTMLButtonElement>(next, () => started.current || undefined)
   const { now, sent } = useGoesOn(value)
   /** What stands in the small window, and what stood there when it opened. */
   const [chosen, setChosen] = useState<{ step: 'size' | 'ask'; from: number | null } | null>(null)
@@ -108,7 +126,7 @@ function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...vot
     <Popup
       label={open?.step === 'ask' ? 'Ask agents to vote' : 'Estimate size'}
       side="left top"
-      returnTo={() => button.current ?? runningVote()}
+      returnTo={() => button.current ?? next()}
       width={open?.step === 'ask' ? 340 : 300}
       isOpen={open !== null}
       onOpenChange={(isOpen) => { setOpen(isOpen ? { step: 'size', from: now } : null) }}
@@ -119,9 +137,9 @@ function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...vot
       }
     >
       {open?.step === 'ask' ? (
-        <AskVote key="ask" {...voting} issues={1} onDone={() => { setOpen(null) }} off={off} />
+        <AskVote key="ask" {...voting} issues={1} onDone={() => { started.current = true; setOpen(null) }} off={off} />
       ) : (
-        <SizeChoices key="size" value={now} estimates={estimates} onPick={pick} onAsk={() => { setChosen((one) => one && { ...one, step: 'ask' }) }} />
+        <SizeChoices key="size" value={now} estimates={estimates} onPick={pick} onAsk={voting.crew.length === 0 ? undefined : () => { setChosen((one) => one && { ...one, step: 'ask' }) }} />
       )}
     </Popup>
   )

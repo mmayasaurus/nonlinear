@@ -1,4 +1,4 @@
-import { use, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -399,6 +399,8 @@ interface TextProps {
   outside: boolean
   writing: Writing
   onSave: (from: string, to: string, then: () => void) => void
+  /** Its field has closed, after `onSave` if something was written. */
+  onClosed?: (() => void) | undefined
   /** What it says while there is no text. */
   none?: string
   /** What stands in its foot while somebody writes. */
@@ -413,7 +415,7 @@ export const writeDescription = () => {
   document.querySelector<HTMLElement>('[data-text=description] > .issue-text-tools button, [data-text=description] > button')?.click()
 }
 
-export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
+export function TextInPlace({ place, label, text, outside, writing, onSave, onClosed, none, foot, comment }: TextProps) {
   const off = use(AllOff)
   const [isPreview, setPreview] = useState(false)
   const { back, field, ...it } = useInPlace(place, text, writing, false, ({ from, text: now }, then) => {
@@ -427,6 +429,9 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
     setPreview(false)
   })
   const { begin, onFocus } = useAfterMenu(menu.start, menu.typed, back)
+  const { isWriting } = it
+  const closed = useEffectEvent(() => { onClosed?.() })
+  useEffect(() => (isWriting ? () => { closed() } : undefined), [isWriting])
   // "Write on" leads back into the field, where the text ended.
   const wasPreview = useRef(false)
   useEffect(() => {

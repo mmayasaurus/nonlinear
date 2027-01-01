@@ -915,9 +915,10 @@ impl Ready {
                         .join("\n")
                 },
             ),
-            Command::Votes { id } => {
+            Command::Votes { id, all } => {
                 let one = id.is_some();
-                self.look(command, Op::Votes { id: id.clone() }, |show, all: Vec<IssueVotes>| {
+                let rounds = all.then_some(u32::MAX);
+                self.look(command, Op::Votes { id: id.clone(), rounds }, |show, all: Vec<IssueVotes>| {
                     if all.is_empty() {
                         return "No issue needs your vote.".into();
                     }

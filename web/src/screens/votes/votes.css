@@ -51,6 +51,13 @@
     gap: 7px;
     margin-top: 9px;
   }
+  .vote-earlier {
+    margin-top: 12px;
+
+    > section {
+      margin-top: 10px;
+    }
+  }
   .vote-note {
     margin-top: 11px;
     line-height: 1.5;

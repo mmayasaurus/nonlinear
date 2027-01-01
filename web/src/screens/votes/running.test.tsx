@@ -7,7 +7,7 @@ import { VoteRuns } from './running.tsx'
 const estimates: Estimates = { scale: 'fibonacci', longer: false, zero: false, split_above: 8 }
 const crew = [{ name: 'agent-a', portrait: 'sheep-white' }, { name: 'agent-b', portrait: 'sheep-gray' }, { name: 'agent-c', portrait: 'skein-yellow' }]
 const writing = { drafts: {}, write: () => undefined, putAway: () => undefined }
-const noop = () => Promise.resolve()
+const noop = () => Promise.resolve(undefined)
 
 const vote: RunningVote = {
   id: 3,

@@ -1,16 +1,18 @@
-import { useMemo, useState, type ReactNode } from 'react'
-import { useAnswer, useBasics, useNotNow, usePref } from '../../store/hooks.tsx'
-import type { Drafting } from '../../parts/drafts.ts'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useAnswer, useBasics, useLast, useNotNow, usePref } from '../../store/hooks.tsx'
+import { Refused } from '../../parts/refused.tsx'
+import type { Change } from '../../wire/Change.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { useToday } from '../brain/today.ts'
 import { scaleOf } from '../estimates/scale.ts'
 import { EstimatePick, TooBig } from '../estimates/size.tsx'
-import type { PlanningOfIssue } from '../issue/props.ts'
+import type { PlanningOfIssue, Writing } from '../issue/props.ts'
+import { SavingNote } from '../issue/saving.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { endOf, suggested, Votes, votersOf, type AsksVotes } from './asking.ts'
-import { VoteOver } from './over.tsx'
+import { EarlierVotes, VoteOver } from './over.tsx'
 import { VoteRuns } from './running.tsx'
 
 /** Asks for votes from wherever issues are changed. */
@@ -34,14 +36,20 @@ const NONE_KEPT = -1
 
 interface SizeOfIssueProps {
   issue: IssueView
-  writing: Pick<Drafting, 'drafts' | 'write' | 'putAway'>
+  writing: Writing
+  /** Sends it as the page sends every field, so the page says beside it if it is refused. */
+  onEstimate: (change: Change) => Promise<unknown>
   onAddSubIssue: (() => void) | undefined
   /** Opens the description to write in it. */
   onDescription: () => void
 }
 
 /** How big this issue is, and the votes on it, for the places that its page has for that. */
-export function useSizeOfIssue({ issue, writing, onAddSubIssue, onDescription }: SizeOfIssueProps): Omit<PlanningOfIssue, 'facts'> & { estimate?: ReactNode } {
+export function useSizeOfIssue({ issue, writing, onEstimate, onAddSubIssue, onDescription }: SizeOfIssueProps): Omit<PlanningOfIssue, 'facts'> & {
+  estimate?: ReactNode
+  estimateSaid?: ReactNode
+  described: (then: () => void) => () => void
+} {
   const { id } = issue
   const basics = useBasics()
   const estimates = scaleOf(basics, issue.team)
@@ -50,47 +58,66 @@ export function useSizeOfIssue({ issue, writing, onAddSubIssue, onDescription }:
   const say = useSaidHere(true)
   const asking = useAsksVotes()
   const crew = useMemo(() => votersOf(asking.crew, issue.team), [asking.crew, issue.team])
-  const { answer } = useAnswer(estimates && { votes: { id } }, { issues: [id], parts: ['teams', 'crew'] })
+  /** So many earlier rounds are wanted. The server gives ten without being asked. */
+  const [earlier, setEarlier] = useState(0)
+  const read = useAnswer(estimates && { votes: { id, rounds: earlier < 10 ? null : earlier + 1 } }, { issues: [id], parts: ['teams', 'crew'] })
+  const votes = useLast(read.answer, id)?.[0]
   const [kept, setKept] = usePref<number>(`estimate.kept.${id}`, NONE_KEPT, isNumber)
-  const [asks, setAsks] = useState(false)
-  /** The description as it was when somebody went to change it, and the round that was about. */
-  const [changes, setChanges] = useState<{ round: number; from: string }>()
-  const running = answer?.[0]?.running ?? null
-  const last = answer?.[0]?.ended[0]
+  /** The round after which the agents are asked anew. `changes`: while its description is being changed for that. */
+  const [asks, setAsks] = useState<number | null>(null)
+  const changes = useRef<number | null>(null)
+  const running = votes?.running ?? null
+  const last = votes?.ended[0]
   const over = running === null && last?.settled === false ? last : undefined
-  if (changes && changes.from !== issue.description) {
-    setChanges(undefined)
-    if (over?.id === changes.round) setAsks(true)
+  if (asks !== null && (off !== undefined || asks !== over?.id)) setAsks(null)
+  const description = {
+    onDescriptionClosed: () => { changes.current = null },
+    /** For the `then` of a change that the owner made to the description: now the agents can be asked again. */
+    described: (then: () => void) => {
+      const round = changes.current
+      changes.current = null
+      return () => {
+        then()
+        if (round !== null) setAsks(round)
+      }
+    },
   }
-  if (!estimates) return {}
+  if (!estimates) return { ...description, vote: null }
 
   const value = issue.estimate ?? null
-  const estimate = async (to: number | null, from: number | null) => {
-    const sent = say({ edit: [{ what: { issue: id }, changes: [{ field: 'estimate', from, to }] }] }, (events) => {
-      if (events) undoing.noted(events, [id])
-    })
+  const change = (to: number | null, from: number | null): Change => ({ field: 'estimate', from, to })
+  const noted = (events: readonly number[] | undefined) => { if (events) undoing.noted(events, [id]) }
+  const settle = (vote: number) => {
+    const sent = say({ owner: { settle_vote: { vote } } }, noted)
     undoing.sent(sent)
     return sent
   }
-  const settle = (vote: number) => {
-    const sent = say({ owner: { settle_vote: { vote } } }, (events) => {
-      if (events) undoing.noted(events, [id])
-    })
+  const take = (size: number) => {
+    // The same number is no change, and still the vote is settled by it.
+    const sent = size === value && over ? settle(over.id) : say({ edit: [{ what: { issue: id }, changes: [change(size, value)] }] }, noted)
     undoing.sent(sent)
     return sent
   }
   return {
-    vote: running?.id ?? null,
+    ...description,
+    vote: votes === undefined ? undefined : running?.id ?? null,
     estimate: (
       <EstimatePick
-        {...{ value, estimates, off, crew, asks }}
+        {...{ value, estimates, off, crew }}
+        asks={asks !== null}
         isVotedOn={running !== null}
         suggested={suggested(crew)}
         today={asking.today}
-        onAsked={() => { setAsks(false) }}
+        onAsked={() => { setAsks(null) }}
         onAsk={(vote) => asking.onAsk([id], vote)}
-        onEstimate={estimate}
+        onEstimate={(to, from) => onEstimate(change(to, from))}
       />
+    ),
+    estimateSaid: (
+      <>
+        <SavingNote place="estimate" writing={writing} />
+        {votes === undefined && read.problem !== undefined && <Refused what="Couldn’t load the votes.">{read.problem}</Refused>}
+      </>
     ),
     beside: running && (
       <VoteRuns
@@ -106,17 +133,15 @@ export function useSizeOfIssue({ issue, writing, onAddSubIssue, onDescription }:
         {...{ estimates, crew: basics.crew, off }}
         result={over.result}
         skipped={over.skipped}
-        // The same number is no change, and still the vote is settled by it.
-        onTake={(size) => (size === value ? settle(over.id) : estimate(size, value))}
+        onTake={take}
         onLeave={() => settle(over.id)}
-        onAskAgain={() => {
-          if (!('apart' in over.result)) {
-            setAsks(true)
-            return
-          }
-          setChanges({ round: over.id, from: issue.description })
-          onDescription()
+        onAskAgain={crew.length === 0 ? undefined : () => {
+          if ('apart' in over.result) {
+            changes.current = over.id
+            onDescription()
+          } else setAsks(over.id)
         }}
+        earlier={<EarlierVotes {...{ estimates, crew: basics.crew }} rounds={votes?.ended.slice(1) ?? []} all={(votes?.rounds ?? 1) - 1} onWant={setEarlier} />}
       />
     ) : value !== null && running === null && estimates.split_above !== null && value > estimates.split_above && value !== kept && onAddSubIssue ? (
       <TooBig {...{ value, estimates, off, onAddSubIssue }} onLeave={() => { setKept(value) }} />

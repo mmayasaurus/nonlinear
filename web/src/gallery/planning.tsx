@@ -371,7 +371,7 @@ function Sized(first: Partial<SizedGiven>) {
           <VoteRuns
             {...{ vote, estimates, crew, writing }}
             off={away}
-            onVote={(id, mine, why) => { called('onVote', id, mine, why); return answer(() => { change({ vote: { ...vote, mine: { size: mine, why } } }) }) }}
+            onVote={(id, mine, why) => { called('onVote', id, mine, why); return answer(() => { change({ vote: { ...vote, mine: { size: mine, why } } }) }).then(() => undefined) }}
             onEnd={(id) => { called('onEnd', id); return answer(() => { change({ vote: null, result: { too_few: { said: [], of: 3 } } }) }) }}
           />
         ),

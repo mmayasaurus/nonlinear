@@ -193,9 +193,12 @@ pub enum Op {
     },
     Roadmap,
     /// The votes on an issue. Without one those that wait for the caller, and for the owner all
-    /// that run or that nothing was made of yet. Answers a list of `IssueVotes`.
+    /// that run or that nothing was made of yet. `rounds`: at most so many that are over, and ten
+    /// without it. Answers a list of `IssueVotes`.
     Votes {
         id: Option<String>,
+        #[serde(default)]
+        rounds: Option<u32>,
     },
     /// Says how big an issue is, in the vote that runs on it. Without a size the caller can't
     /// say. It needs no claim, and a second one takes the place of the first. Answers

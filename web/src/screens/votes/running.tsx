@@ -13,7 +13,7 @@ import { Refused } from '../../parts/refused.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
-import { Steps } from '../estimates/size.tsx'
+import { Steps, typedSize } from '../estimates/size.tsx'
 import type { Estimates } from '../../wire/Estimates.ts'
 import type { RunningVote } from '../../wire/RunningVote.ts'
 import { sizeDraft, whyDraft } from './drafts.ts'
@@ -25,8 +25,8 @@ export interface VoteRunsProps {
   crew: readonly Pick<CrewView, 'name' | 'portrait'>[]
   /** The owner's own vote is a draft until the server has it. */
   writing: Pick<Drafting, 'drafts' | 'write' | 'putAway'>
-  /** Both give back what ends with the server's answer. */
-  onVote: (vote: number, size: number, why: string) => Promise<unknown>
+  /** Both give back what ends with the server's answer. That to a vote says whether it was the last one. */
+  onVote: (vote: number, size: number, why: string) => Promise<{ ended: boolean } | undefined>
   onEnd: (vote: number) => Promise<unknown>
   off?: string | undefined
 }
@@ -47,10 +47,14 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
   const voted = asked.filter(({ has_voted }) => has_voted).length
   const chosen = writing.drafts[sizeDraft(id)]?.text
   /** What was chosen here. Nothing is, before somebody does. */
-  const size = chosen === undefined ? (mine?.size ?? null) : Number(chosen)
+  const size = chosen === undefined ? (mine?.size ?? null) : typedSize(chosen)
   const why = textOf(writing, whyDraft(id), mine?.why ?? '')
+  const choose = (to: string) => {
+    sentIt.typed()
+    writing.write(sizeDraft(id), to)
+  }
   const isSame = mine !== null && mine.size === size && mine.why === why
-  const send = (how: 'vote' | 'end', by: () => Promise<unknown>, then?: () => void) => {
+  const send = (how: 'vote' | 'end', by: () => Promise<{ ended: boolean } | undefined>, then?: () => void) => {
     if (going !== null) return
     setRefused(null)
     setGoing(how)
@@ -58,9 +62,8 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
     const over = () => { setGoing(null) }
     Promise.resolve()
       .then(by)
-      .then(() => {
-        // A vote that was taken ends nothing. If it was the last one, that comes along with the answer.
-        if (how === 'end') sentIt.taken()
+      .then((said) => {
+        if (how === 'end' || said?.ended) sentIt.taken()
         then?.()
         over()
       }, (wrong: unknown) => {
@@ -86,7 +89,7 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
       <div className="vote-mine">
         <h3>Your estimate</h3>
         <WhileHere key={String(estimates.scale === 'any')} returnTo={() => box.current}>
-          <Steps label="Your estimate" estimates={estimates} value={size} off={off} onChange={(to) => { sentIt.typed(); writing.write(sizeDraft(id), String(to)) }} />
+          <Steps label="Your estimate" estimates={estimates} value={size} off={off} onChange={(to) => { choose(String(to)) }} typing={{ text: chosen ?? String(mine?.size ?? ''), onType: choose }} />
         </WhileHere>
         <Field label="Why?" hideLabel look="medium" placeholder="Reason (optional)" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
         <div className="vote-ways">
@@ -98,14 +101,14 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
             onPress={() => {
               if (size === null) return
               send('vote', () => onVote(id, size, why), () => {
-                writing.putAway(sizeDraft(id), String(size))
+                writing.putAway(sizeDraft(id), chosen ?? String(size))
                 writing.putAway(whyDraft(id), why)
               })
             }}
           >
             {size === null ? 'Vote' : `Vote ${sizeName(size, estimates)}`}
           </Button>
-          <Button look="quiet" off={off} isPending={going === 'end'} onPress={() => { send('end', () => onEnd(id)) }}>End vote</Button>
+          <Button look="quiet" off={off} isPending={going === 'end'} onPress={() => { send('end', () => onEnd(id).then(() => undefined)) }}>End vote</Button>
         </div>
         <Refused what={refused?.how === 'end' ? 'Not ended.' : 'Not sent.'} isKept={refused?.how === 'vote' && why.trim() !== ''}>{refused?.why}</Refused>
       </div>

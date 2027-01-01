@@ -251,6 +251,7 @@ function OneIssue(props: IssuePageProps) {
                       onSave={(from, now, then) => {
                         onEdit({ field: 'description', from, to: now }, then)
                       }}
+                      onClosed={planning?.onDescriptionClosed}
                     />
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {issue.pulls.filter(({ state }) => state === 'open' || state === 'draft').map((pull) => <PullPanel key={pull.url} pull={pull} />)}

@@ -314,7 +314,6 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     newIssues.opens(id, { team: issue.team, project: issue.project })
     go.to(`/new?parent=${id}`)
   } : undefined
-  const { estimate: size, ...sized } = useSizeOfIssue({ issue, writing, onAddSubIssue: addSubIssue, onDescription: writeDescription })
 
   const pending = useRef(new Set<string>())
   const once = (place: string, start: () => Promise<unknown>) => {
@@ -337,6 +336,14 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const edit = (change: Change, then: () => void) => {
     undoing.sent(send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then)).answer)
   }
+  const { estimate: size, estimateSaid, described, ...sized } = useSizeOfIssue({
+    issue, writing, onAddSubIssue: addSubIssue, onDescription: writeDescription,
+    onEstimate: (change) => {
+      const { answer } = send('estimate', null, { edit: [{ what: { issue: id }, changes: [change] }] }, saved(nothing))
+      undoing.sent(answer)
+      return answer
+    },
+  })
   const had = hadOf(issue.claim)
   /** Whose claim it was when the owner was asked. Of somebody else the server hears a time that
       never was, and says no. */
@@ -505,7 +512,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
-        planning={{ ...sized, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} cycle={cycleTeam?.cycles && {
+        planning={{ ...sized, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
           value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
           onChange: (to, from) => {
             const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })
@@ -513,7 +520,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             return answer
           },
         }} /> }}
-        onEdit={edit}
+        onEdit={(change, then) => { edit(change, change.field === 'description' ? described(then) : then) }}
         onMeans={(change, then) => {
           changeMeans({ store, issue: id, shown: issue.done_means, attach, sent: undoing.sent }, change, saved(then))
         }}

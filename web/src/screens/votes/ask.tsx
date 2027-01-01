@@ -13,6 +13,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { MANY } from '../issues/choices.tsx'
 import type { VoteAsked, VoteUntil } from './asking.ts'
 import './votes.css'
 
@@ -75,7 +76,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
       </ul>
       {rest.length > 0 && (
         <WhileHere returnTo={() => box.current}>{(back) => (
-          <Menu label="Somebody else" returnTo={back} width={230} button={<Button look="quiet" size="small" icon="plus">Somebody else</Button>}>
+          <Menu label="Somebody else" returnTo={back} width={230} search={rest.length >= MANY ? 'Agent' : undefined} button={<Button look="quiet" size="small" icon="plus">Somebody else</Button>}>
             {rest.map(({ name, portrait, family }) => (
               <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setTicked([...ticked, name]) }}>
                 <Words>{name}</Words>

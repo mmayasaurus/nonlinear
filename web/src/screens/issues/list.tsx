@@ -9,7 +9,7 @@ import { toast } from '../../parts/toast.tsx'
 import '../../parts/after-drag.ts'
 import type { Place } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { scaleOf, sizeName, summedUp } from '../estimates/scale.ts'
+import { addsUp, scaleOf, sizeName, summedUp } from '../estimates/scale.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { placeIn } from './carry.ts'
 import { statusesOf, type Group } from './arrange.ts'
@@ -131,13 +131,13 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
   )
 }
 
-function sizeSaid({ estimate, team }: IssueRow, known: Known): string {
+export function sizeSaid({ estimate, team }: IssueRow, known: Known): string {
   const scale = scaleOf(known, team)
   return estimate == null || !scale ? '' : `, estimate ${sizeName(estimate, scale)}`
 }
 
-/** What a group comes to, of those issues whose team shows estimates. */
-const sumOf = ({ rows }: Group, known: Known) => summedUp(rows.flatMap(({ team, estimate }) => (scaleOf(known, team) ? [estimate] : [])))
+/** What a group comes to, of those issues whose team shows estimates. Nothing if their teams count in different ways. */
+const sumOf = ({ rows }: Group, known: Known) => summedUp(addsUp(known, rows) ? rows.flatMap(({ team, estimate }) => (scaleOf(known, team) ? [estimate] : [])) : [])
 
 function sumSaid(group: Group, known: Known): string {
   const { points, without } = sumOf(group, known)

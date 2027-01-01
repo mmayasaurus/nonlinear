@@ -884,7 +884,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
-        vote: None,
+        votes: Vec::new(),
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),
@@ -949,7 +949,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             true,
         ),
         (Op::Roadmap, true),
-        (Op::Votes { id: None }, true),
+        (
+            Op::Votes {
+                id: None,
+                rounds: None,
+            },
+            true,
+        ),
         (
             Op::Vote {
                 id: id(),

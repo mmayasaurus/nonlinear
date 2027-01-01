@@ -98,7 +98,12 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
             .to_string()
             .contains("already a vote")
     );
-    let now = || b.store.votes(Actor::Owner, Some(&id)).unwrap().remove(0);
+    let now = || {
+        b.store
+            .votes(Actor::Owner, Some(&id), None)
+            .unwrap()
+            .remove(0)
+    };
 
     // Each hears of it once, with the steps, and needs no claim.
     let hears = |agent: &Agent| {
@@ -192,6 +197,16 @@ fn a_vote_goes_from_the_question_to_an_estimate_that_somebody_sets() {
     assert!(now().ended[0].settled);
     b.store.undo(&owner_ctx(), set[0], None).unwrap();
     assert!(!now().ended[0].settled);
+    // The same for leaving it, and each way says what it did.
+    let mut event = b.store.settle_vote(&owner_ctx(), second).unwrap()[0];
+    for says in [
+        "Restored the result of the vote.",
+        "Left the estimate as it is.",
+    ] {
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(undone.message, says);
+        event = undone.events[0];
+    }
 }
 
 /// Two names of one run would say the same thing twice. And whoever votes goes on with the work
@@ -238,9 +253,130 @@ fn one_run_has_one_vote_and_keeps_its_claim() {
         .unwrap_err()
         .to_string();
     assert!(refused.contains("one run has one vote"), "{refused}");
-    let votes = b.store.votes(Actor::Owner, Some(&id)).unwrap().remove(0);
+    let votes = b
+        .store
+        .votes(Actor::Owner, Some(&id), None)
+        .unwrap()
+        .remove(0);
     let voted = votes.running.unwrap().asked;
     assert_eq!(voted.iter().filter(|one| one.has_voted).count(), 1);
     let claim = b.store.view_issue(&work).unwrap().claim.unwrap();
     assert_eq!(claim.crew, "agent-a");
+
+    // The same inside `non run`: one of the two knows only the name that the wrapper gave.
+    let inner =
+        "UPDATE sessions SET program_run = 'inner', program_heard = last_heard WHERE crew_id = ";
+    for known in &agents {
+        common::seed(
+            &b,
+            "seed",
+            "UPDATE sessions SET program_run = NULL, program_heard = NULL",
+        );
+        common::seed(&b, "seed", &format!("{inner}{}", known.id));
+        let refused = b.store.vote(&two, &id, Some(3.0), "").unwrap_err();
+        assert!(
+            refused.to_string().contains("one run has one vote"),
+            "{refused}"
+        );
+    }
+}
+
+/// Who can vote changes while a vote runs. Nobody is waited for who can't any more, and nobody
+/// votes, hears of it or agrees who isn't there.
+#[test]
+fn a_vote_goes_by_who_can_vote_now() {
+    let b = Bench::quick();
+    let agents = ["agent-a", "agent-b"].map(|name| b.agent(name, name));
+    let [one, _] = agents.each_ref().map(|agent| Ctx {
+        request_id: None,
+        ..agent.ctx()
+    });
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    scale(&b, "TST", json!({ "scale": "any" }));
+    let ask = |title: &str, who: &[&str], until| {
+        let id = b.issue(title);
+        let who: Vec<String> = who.iter().map(|one| (*one).to_owned()).collect();
+        b.store
+            .ask_for_vote(&owner_ctx(), std::slice::from_ref(&id), &who, until)
+            .unwrap();
+        id
+    };
+    let now = |id: &str| {
+        b.store
+            .votes(Actor::Owner, Some(id), None)
+            .unwrap()
+            .remove(0)
+    };
+    let counted = |id: &str| b.store.view_issue(id).unwrap().voted;
+    let works_in = |agent: &Agent, add: &[&str], remove: &[&str]| {
+        let (from, to) = (json!(remove), json!(add));
+        change_it(&b, What::Crew(agent.id), Field::Teams, from, to).unwrap();
+    };
+
+    // One works in another team now. The vote isn't about them any more.
+    let both = ask("Both", &["agent-a", "Agent-A", "agent-b"], None);
+    assert_eq!(counted(&both), Some((0, 2)));
+    works_in(&agents[0], &["OTH"], &[]);
+    assert_eq!(counted(&both), Some((0, 1)));
+    assert!(b.store.vote(&one, &both, Some(1.0), "").is_err());
+    let hears = |agent: &Agent| {
+        b.store
+            .notice_for(agent.id)
+            .unwrap()
+            .map(|n| (n.line.clone(), n))
+    };
+    assert!(hears(&agents[0]).is_none());
+
+    // While the team doesn't estimate, no vote runs, ends or is told.
+    let until = ask("With a time", &["agent-b"], Some(b.clock.now() + 1_000));
+    scale(&b, "TST", json!({ "scale": "off" }));
+    b.clock.advance(1_000);
+    b.store.tick().unwrap();
+    assert!(b.store.vote(&owner_ctx(), &until, Some(1.0), "").is_err());
+    assert!(hears(&agents[1]).is_none() && counted(&both).is_none());
+    let inbox = || {
+        b.store
+            .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+            .unwrap()
+            .lines
+            .len()
+    };
+    assert_eq!(inbox(), 0);
+    // A newer one in a team that does is heard alone. The older ones are still to come.
+    scale(&b, "OTH", json!({ "scale": "any" }));
+    let mut new = new_issue("There");
+    new.team = Some("OTH".into());
+    let there = common::create(&b, new);
+    b.store
+        .ask_for_vote(&owner_ctx(), &[there], &["agent-b".into()], None)
+        .unwrap();
+    let (line, notice) = hears(&agents[1]).unwrap();
+    assert!(line.contains("OTH-1"), "{line}");
+    b.store.told(agents[1].id, &notice).unwrap();
+    scale(&b, "TST", json!({ "scale": "any" }));
+    b.store.tick().unwrap();
+    let (line, _) = hears(&agents[1]).unwrap();
+    assert!(line.contains(&both), "{line}");
+    // Its time was over long ago, and now it ends.
+    assert!(now(&until).running.is_none());
+    assert_eq!(inbox(), 1);
+
+    // The last one who could answer goes. Nobody voted, and nobody agrees with the owner.
+    let left = ask("Left alone", &["agent-b"], None);
+    assert!(
+        !b.store
+            .vote(&owner_ctx(), &left, Some(5.0), "")
+            .unwrap()
+            .ended
+    );
+    common::bin::trash(&b, nonlinear_core::TrashKind::Crew, agents[1].id);
+    b.store.tick().unwrap();
+    for (id, said_by) in [(&both, 0), (&left, 1)] {
+        let over = now(id);
+        assert!(over.running.is_none(), "{id}");
+        let VoteResult::TooFew { said, .. } = &over.ended[0].result else {
+            panic!("{over:?}");
+        };
+        assert_eq!(said.len(), said_by);
+    }
 }

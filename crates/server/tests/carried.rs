@@ -753,7 +753,15 @@ async fn how_big_an_issue_is() {
     };
     let votes: Vec<i64> = ask(&s, &owner, Op::Owner(op)).await;
 
-    let all: Vec<IssueVotes> = ask(&s, &agent, Op::Votes { id: None }).await;
+    let all: Vec<IssueVotes> = ask(
+        &s,
+        &agent,
+        Op::Votes {
+            id: None,
+            rounds: None,
+        },
+    )
+    .await;
     let running = all[0].running.as_ref().unwrap();
     assert_eq!((running.id, running.until), (votes[0], Some(until)));
     let op = Op::Vote {
@@ -776,6 +784,7 @@ async fn how_big_an_issue_is() {
             &owner,
             Op::Votes {
                 id: Some(id.clone()),
+                rounds: Some(1),
             },
         )
         .await;
@@ -1890,7 +1899,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
-        vote: None,
+        votes: Vec::new(),
         pulls: Vec::new(),
         notes: Vec::new(),
         rules: Vec::new(),

@@ -15,6 +15,7 @@ test('an agent’s number stays hidden until the vote is over, and only the owne
   await page.keyboard.press('Shift+E')
   await page.getByRole('button', { name: 'Ask agents to vote…' }).press('Enter')
   const ask = page.getByRole('dialog', { name: 'Ask agents to vote' })
+  await expect(ask).toBeVisible()
   // Whoever is on shift is ticked already.
   const tick = ask.getByRole('checkbox', { name: 'agent-a votes' })
   if (!await tick.isVisible()) {

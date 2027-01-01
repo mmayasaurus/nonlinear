@@ -66,6 +66,10 @@ export function scaleOf({ teams }: Teams, team: string | undefined): Estimates |
 /** The settings of those teams that show estimates. */
 export const scalesOf = (known: Teams) => known.teams.flatMap(({ prefix }) => scaleOf(known, prefix) ?? [])
 
+/** Whether the estimates of these issues can be added up. 5 is something else where a team counts in hours. */
+export const addsUp = (known: Teams, rows: readonly { team: string }[]) =>
+  new Set(rows.flatMap(({ team }) => scaleOf(known, team)?.scale ?? [])).size < 2
+
 /** An estimate where the issues of several teams are together. If they write it in two ways, both are there. */
 export const sizeIn = (known: Teams, size: number) => [...new Set([...scalesOf(known).map((scale) => sizeName(size, scale)), ...(scalesOf(known).length === 0 ? [plain(size)] : [])])].join(' / ')
 

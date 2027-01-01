@@ -78,22 +78,27 @@ beforeEach(() => {
   buttons.clear()
 })
 
-test('Take it uses the latest vote when the number was left alone', () => {
-  const write = vi.fn()
-  const show = (size: number) => draw(
+test('any number is voted as it is typed, and the latest vote stands there while it is left alone', () => {
+  const show = (size: number, typed?: string) => draw(
     <VoteRuns vote={{ ...running, mine: { size, why: '' } }} estimates={{ ...estimates, scale: 'any' }} crew={crew}
-      writing={{ drafts: {}, write, putAway: vi.fn() }} onVote={vi.fn()} onEnd={vi.fn()} />,
+      writing={{ drafts: typed === undefined ? {} : { [sizeDraft(3)]: { from: '', text: typed } }, write: vi.fn(), putAway: vi.fn() }} onVote={vi.fn()} onEnd={vi.fn()} />,
   )
+  const waits = (name: string) => [...buttons.keys()].filter((one) => one.startsWith(name))
   show(5)
-  show(8)
-  press('Set estimate')
-  expect(write).toHaveBeenCalledWith(sizeDraft(3), '8')
+  expect(show(8)).toContain('value="8"')
+  expect(waits('Vote')).toEqual(['Vote 8'])
+  expect(show(8, '2,5')).toContain('value="2,5"')
+  // Nobody has to press anything else first, and a half-typed number never sends the one before it.
+  expect(waits('Vote')).toEqual(['Vote 2.5'])
+  show(8, '2.')
+  expect(waits('Vote')).toEqual(['Vote'])
+  expect(buttons.has('Set estimate')).toBe(false)
 })
 
 test('VoteRuns shows the server’s refusal for Vote and End it now, and clears it on the next try', async () => {
   let rejectVote!: (why: unknown) => void
   let resolveEnd!: () => void
-  const onVote = vi.fn(() => new Promise<void>((_, no) => { rejectVote = no }))
+  const onVote = vi.fn(() => new Promise<undefined>((_, no) => { rejectVote = no }))
   const onEnd = vi.fn<() => Promise<void>>()
     .mockImplementationOnce(() => Promise.reject(new Error('Only the owner may end it.')))
     .mockImplementationOnce(() => new Promise<void>((yes) => { resolveEnd = yes }))

@@ -33,7 +33,10 @@ pub(crate) fn say(show: &Show, votes: &IssueVotes, all: bool) -> String {
         lines.push(result(show, votes, round));
     }
     if all && votes.rounds as usize > shown {
-        lines.push(format!("The last {shown} of {} rounds.", votes.rounds));
+        lines.push(format!(
+            "The last {shown} of {} rounds. Read all: non votes {} --all",
+            votes.rounds, votes.issue
+        ));
     }
     lines.join("\n")
 }
@@ -57,7 +60,11 @@ fn result(show: &Show, votes: &IssueVotes, round: &EndedVote) -> String {
             [low, high].into_iter().chain(others).collect(),
         ),
         VoteResult::TooFew { said, of } => (
-            format!("Too few votes: {} of {of}.", said.len()),
+            match said.iter().filter(|one| one.who != "owner").count() {
+                _ if said.is_empty() => "Nobody voted.".into(),
+                0 => "No agent voted.".into(),
+                voted => format!("Too few votes: {voted} of {of}."),
+            },
             said.iter().collect(),
         ),
     };

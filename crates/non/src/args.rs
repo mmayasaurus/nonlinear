@@ -237,6 +237,9 @@ pub(crate) enum Command {
     Votes {
         /// The issue. Leave it out for all that wait for you
         id: Option<String>,
+        /// Every round, not only the last ten
+        #[arg(long, requires = "id")]
+        all: bool,
     },
     /// Say how big an issue is, if you were asked. You need no claim
     #[command(

@@ -2150,7 +2150,11 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             1
         )
     });
-    let vote = b.store.votes(Actor::Owner, Some(&sized)).unwrap().remove(0);
+    let vote = b
+        .store
+        .votes(Actor::Owner, Some(&sized), None)
+        .unwrap()
+        .remove(0);
     let vote = vote.running.unwrap().id;
     record(&|| b.store.end_vote(&owner(), vote).unwrap());
     record(&|| drop(b.store.settle_vote(&owner(), vote).unwrap()));

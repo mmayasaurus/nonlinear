@@ -46,4 +46,6 @@ test('both the size and the reason of a vote that is over are found', () => {
   expect(goneFrom(issue, null, 'vote 3 why', { vote: null })).toBe('a reason for your size, in a vote that is over')
   expect(goneFrom(issue, null, 'vote 3 size', { vote: null })).toBe('your size, in a vote that is over')
   expect(goneFrom(issue, null, 'vote 3 size', { vote: 4 })).toBe('your size, in a vote that is over')
+  // Nobody knows yet whether it runs.
+  expect(goneFrom(issue, null, 'vote 3 size')).toBeNull()
 })

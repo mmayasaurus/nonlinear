@@ -179,7 +179,7 @@ export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
   const { now, set, no } = useSet(of)
   const { scale, split_above } = now
   // One that isn't a step of this scale stays what it is until somebody chooses another one.
-  const steps = [...new Set([...stepsOf({ ...now, longer: true }).map(({ value }) => value), ...(split_above === null ? [] : [split_above])])].sort((a, b) => a - b)
+  const steps = [...new Set([...stepsOf({ ...now, longer: true, zero: false }).map(({ value }) => value), ...(split_above === null ? [] : [split_above])])].sort((a, b) => a - b)
   return (
     <SettingsLine
       name="Estimates"
@@ -232,7 +232,7 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
         }
         return (
           <div className="team-split">
-            <Steps label="Split it above" estimates={estimates} value={value} onChange={take} />
+            <Steps label="Split it above" estimates={estimates} value={value} isAboveZero onChange={take} />
             <Button look="quiet" size="small" onPress={() => { take(null) }}>Never</Button>
           </div>
         )

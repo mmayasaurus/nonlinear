@@ -321,8 +321,11 @@ export interface PlanningOfIssue {
   beside?: ReactNode
   /** Below the title: how a vote ended, or that the issue is too big. */
   top?: ReactNode
-  /** The number of the vote that runs. What was written for another one is shown as lost. */
-  vote?: number | null
+  /** The number of the vote that runs. What was written for another one is shown as lost.
+      `undefined`: nobody knows yet whether one does. */
+  vote?: number | null | undefined
+  /** The field of the description has closed, with or without a change. */
+  onDescriptionClosed?: (() => void) | undefined
 }
 
 /** The newest version, and who added it. */

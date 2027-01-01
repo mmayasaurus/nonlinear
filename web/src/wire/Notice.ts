@@ -22,9 +22,9 @@ notes?: Array<[number, number]>,
  */
 triage?: Array<number>, 
 /**
- * The newest vote that it asks the agent for. All before it are heard with it.
+ * The votes that it asks the agent for.
  */
-vote?: number, 
+votes?: Array<number>, 
 /**
  * The owner's rules that it tells, each with its version. Zero if the rule doesn't
  * count for the agent any more.

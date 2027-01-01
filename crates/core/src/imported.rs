@@ -1005,7 +1005,10 @@ impl Copying<'_> {
             };
             let id: i64 = self.tx.conn.query_row(
                 "INSERT INTO teams(id,prefix,name,next_number,proof_rules,estimates) VALUES(?1,?2,?3,?4,?5,coalesce(?6,?7))
-                ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,estimates=coalesce(?6,teams.estimates),
+                ON CONFLICT(id) DO UPDATE SET name=excluded.name,prefix=excluded.prefix,
+                -- The scale is the source's only until somebody chooses one here.
+                estimates=iif(EXISTS(SELECT 1 FROM events WHERE kind='team.estimates' AND after ->> 'team'=teams.id),
+                    teams.estimates, coalesce(?6,teams.estimates)),
                 next_number=max(teams.next_number,excluded.next_number) WHERE emptied_at IS NULL RETURNING id",
                 params![
                     old,

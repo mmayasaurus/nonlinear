@@ -232,7 +232,7 @@ fn no_number_gets_out_before_the_vote_is_over() {
         nonlinear_core::Actor::Crew(1),
         nonlinear_core::Actor::ReadOnly,
     ] {
-        let votes = copy.votes(who, Some(&real)).unwrap();
+        let votes = copy.votes(who, Some(&real), None).unwrap();
         in_it.push((format!("votes for {who:?}"), json!(votes).to_string()));
     }
     in_it.push((
