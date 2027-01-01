@@ -112,6 +112,8 @@ test.describe('AI plans', () => {
     // Going back leads to the same place.
     await page.setViewportSize({ width: 960, height: 640 })
     const body = page.locator('[data-place="usage-plans"]')
+    // This line comes last, above the rest. What moves down keeps its place, so the number would be another.
+    await expect(page.getByText('This is a comparison, not a bill.')).toBeVisible()
     await body.evaluate((one) => { one.scrollTop = 90 })
     await page.getByRole('link', { name: 'Work', exact: true }).click()
     await expect(heading(page, 'The last 7 days')).toBeVisible()
