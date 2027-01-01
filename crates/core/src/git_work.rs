@@ -36,7 +36,10 @@ pub struct WorkPull {
     pub issue: Option<String>,
     pub url: String,
     pub open: bool,
-    pub merge_commit: bool,
+    /// A commit proven to be on GitHub’s current default branch.
+    pub in_default: Option<String>,
+    /// Only the result of a direct squash into that branch.
+    pub squash: Option<String>,
 }
 
 fn blocked(why: &str) -> CoreError {
@@ -313,16 +316,17 @@ impl Store {
                 return Err(blocked("Only the agent working on this issue can merge it."));
             };
             let mut q = conn.prepare(
-                "SELECT p.id,p.number,p.commit_id,r.github_id,p.approved IS p.commit_id
+                "SELECT p.id,p.number,p.commit_id,r.github_id,p.approved IS p.commit_id,r.default_branch
                 FROM pull_requests p JOIN repos r ON r.id=p.repo_id
                 WHERE r.id=?1 AND p.branch=?2 AND (?3 IS NULL OR p.number=?3) AND p.state='open'
-                AND p.from_outside=0 AND p.counts_here=1 AND p.into_default=1 AND p.branch<>r.default_branch",
+                AND p.from_outside=0 AND p.counts_here=1 AND p.into_default=1 AND NOT p.stacked AND p.branch<>r.default_branch",
             )?;
             let mut pulls = q.query(params![repo, branch, wanted])?;
             let Some(row) = pulls.next()? else {
                 return Err(blocked("No eligible open pull request matches this branch. Check the issue and GitHub."));
             };
             let (id, number, commit, github, yes): (i64, u32, String, i64, bool) = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
+            let default_branch = row.get(5)?;
             if pulls.next()?.is_some() {
                 return Err(blocked("More than one pull request matches. Give its number to non merge."));
             }
@@ -371,6 +375,7 @@ impl Store {
                 Some(MergeHow::Squash) => "squash",
             };
             Ok(MergeView {
+                default_branch,
                 number,
                 commit,
                 github_id: github,
@@ -421,7 +426,8 @@ impl Store {
                         issue,
                         url: nonlinear_wire::pull_url(&repo, number),
                         open: p.get(3)?,
-                        merge_commit: false,
+                        in_default: None,
+                        squash: None,
                     });
                 }
                 result.push(WorkClone {

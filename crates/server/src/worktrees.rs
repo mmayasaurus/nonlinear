@@ -190,8 +190,31 @@ pub(crate) async fn list(app: Arc<App>) -> Result<Vec<Worktree>, Refusal> {
             let old =
                 blocking(move || earlier(&disk.settings.watching, &saved, &latest.pulls)).await?;
             with_unlinked.pulls.clone_from(&pass.pulls);
-            for pull in old {
-                if app.store.now() <= *until && app.github.still_merged(&app, copy, &pull).await {
+            for mut pull in old {
+                if app.store.now() <= *until
+                    && let Some(result) = app
+                        .github
+                        .still_merged(&app, copy, &pull, &pass.default_branch)
+                        .await
+                {
+                    // REST has no parents. Only the actual commit can
+                    // confirm a one-parent squash from an older request.
+                    let disk = Arc::clone(&app);
+                    let folder = copy.folder.clone();
+                    pull.squash = blocking(move || {
+                        let how = &disk.settings.watching;
+                        let git = git_at(how, &folder);
+                        let data =
+                            git.inspect(Inspect::Commit(&result), Instant::now() + how.patience)?;
+                        let parents = data
+                            .split(|b| *b == b'\n')
+                            .take_while(|line| !line.is_empty())
+                            .filter(|line| line.starts_with(b"parent "))
+                            .count();
+                        (parents == 1).then_some(result)
+                    })
+                    .await?;
+                    pull.in_default.clone_from(&pass.default_tip);
                     with_unlinked.pulls.push(pull);
                 } else {
                     uncertain.insert(pull.branch);

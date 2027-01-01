@@ -4,7 +4,7 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
     databaseId
     nameWithOwner
     isPrivate
-    defaultBranchRef { name }
+    defaultBranchRef { name target { oid } }
     open: pullRequests(first: 30, after: $open, states: OPEN, orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -28,7 +28,7 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
     }
     closed: pullRequests(first: 20, after: $closed, states: [CLOSED, MERGED], orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { ...Pull mergeCommit { oid parents(first: 1) { totalCount } } }
+      nodes { ...Pull mergeCommit { oid parents(first: 2) { totalCount nodes { oid } } } }
     }
   }
 }

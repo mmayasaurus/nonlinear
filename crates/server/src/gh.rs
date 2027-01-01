@@ -126,7 +126,7 @@ impl Question {
             address.push_str(&format!("/files?per_page=100&page={page}"));
             "[.[] | {filename,previous_filename,status}]"
         } else {
-            "{base:.base.sha,base_ref:.base.ref,default_branch:.base.repo.default_branch,head:.head.sha,repo:.base.repo.id,total:.changed_files,number,merged,branch:.head.ref,source:.head.repo.id}"
+            "{base:.base.sha,base_ref:.base.ref,default_branch:.base.repo.default_branch,head:.head.sha,repo:.base.repo.id,total:.changed_files,number,merged,merge_commit_sha,branch:.head.ref,source:.head.repo.id}"
         };
         Some(Self {
             address,

@@ -422,6 +422,7 @@ pub struct PullWork {
     #[cfg_attr(feature = "types", ts(optional))]
     pub told_at: Option<Ms>,
     pub into_default: bool,
+    pub default_branch: String,
     pub waiting: bool,
     pub id: i64,
     pub commit: String,

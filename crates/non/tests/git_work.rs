@@ -355,8 +355,7 @@ fn a_merge_names_the_checked_commit_and_a_lost_reply_only_leads_to_a_read() {
     fs::write(data.join("read.key"), "read").unwrap();
     let github_id: i64 = team.real("TST")[3..].parse().unwrap();
     let sha = "1".repeat(40);
-    let answer =
-        json!({"github_id": github_id, "commit": sha, "how":"merge", "number":7,"checks":1});
+    let answer = json!({"github_id": github_id, "commit": sha, "how":"merge", "default_branch":"main", "number":7,"checks":1});
     let _server = Fake::on(&data, move |seen| {
         let op = &seen.json()["op"]["to_merge"];
         assert_eq!(op["branch"], branch);

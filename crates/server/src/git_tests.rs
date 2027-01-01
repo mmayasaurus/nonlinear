@@ -394,6 +394,7 @@ fn judging_only_asks_read_only_questions() {
         GitDir,
         Stashes,
         Index,
+        Commit(here),
         Ancestor { here, merged },
         Ahead { here, merged },
         Status {
@@ -410,6 +411,7 @@ fn judging_only_asks_read_only_questions() {
             | GitDir
             | Stashes
             | Index
+            | Commit(_)
             | Ancestor { .. }
             | Ahead { .. }
             | Status { .. } => {}

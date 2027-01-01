@@ -836,6 +836,24 @@ fn a_branch_here_and_a_reused_login_do_not_grant_permission_to_move_an_issue() {
     );
     some_more(&gh, 4);
     assert_eq!(counts(), Some(true));
+    gh.prints(
+        &format!("repos/{REPO}/collaborators/agent-a/permission"),
+        1,
+        &answer(404, &[], "{}"),
+    );
+    until("a failed permission check", || {
+        now(&s)["repos"][0]["trouble"].is_string()
+    });
+    let attempts = || {
+        gh.calls()
+            .iter()
+            .filter(|c| c.key.ends_with("/permission"))
+            .count()
+    };
+    let before = attempts();
+    thread::sleep(A_WHILE);
+    assert!(attempts() <= before + 3);
+    assert_eq!(counts(), Some(true));
     grant("2");
     until("the login now belongs to someone else", || {
         counts() == Some(false)

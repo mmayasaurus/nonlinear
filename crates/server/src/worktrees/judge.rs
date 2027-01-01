@@ -161,6 +161,13 @@ impl Look<'_> {
         {
             return None;
         }
+        // Local grafts can invent ancestors. Replacement objects are
+        // already disabled for all inspections.
+        if common.join("info/grafts").try_exists().ok()? {
+            reasons.push(Stay::CantTell(
+                "Git’s local history has grafts. Check the original commit history.".into(),
+            ));
+        }
         unfinished(private, reasons)?;
         if let Some(branch) = row.branch.as_deref() {
             let matches = || self.copy.pulls.iter().filter(|pull| pull.branch == branch);
@@ -172,6 +179,9 @@ impl Look<'_> {
                 row.pull = Some(pull.url.clone());
                 row.issue.clone_from(&pull.issue);
                 seal.update(pull.commit.as_bytes());
+                for oid in [&pull.in_default, &pull.squash].into_iter().flatten() {
+                    seal.update(oid.as_bytes());
+                }
             }
             if !self.fresh {
                 reasons.push(Stay::CantTell(OLD.into()));
@@ -237,15 +247,24 @@ fn merged(
     reasons: &mut Vec<Stay>,
 ) {
     let merged = pull.commit.as_str();
-    if here == merged {
-        return;
-    }
-    if git
-        .inspect(Inspect::Ancestor { here, merged }, until)
-        .is_some()
-    {
-        if !pull.merge_commit {
-            reasons.push(Stay::CantTell("This folder isn’t at the exact commit GitHub merged. Check how the branch was merged.".into()));
+    let ancestor = |here: &str, merged: &str| {
+        here == merged
+            || git
+                .inspect(Inspect::Ancestor { here, merged }, until)
+                .is_some()
+    };
+    if ancestor(here, merged) {
+        // Let Git prove the entire chain by object identity. Squashing
+        // an outer PR cannot vouch for any head that went into it.
+        if !pull.in_default.as_deref().is_some_and(|tip| {
+            ancestor(here, tip)
+                || (here == merged
+                    && pull
+                        .squash
+                        .as_deref()
+                        .is_some_and(|result| ancestor(result, tip)))
+        }) {
+            reasons.push(Stay::CantTell("Git couldn’t confirm this commit on the default branch. Fetch the latest changes and check again.".into()));
         }
         return;
     }

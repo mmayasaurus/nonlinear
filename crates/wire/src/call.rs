@@ -959,6 +959,7 @@ pub enum OwnerOp {
         add: bool,
     },
     MayMerge {
+        default_branch: String,
         pull: i64,
         commit: String,
         yes: bool,

@@ -69,11 +69,8 @@ fn trusted(
 
 // Re-evaluate the same rule even if GitHub is away. A revoked grant never
 // restores an earlier approval when the account is trusted again.
-pub(crate) fn reconsider(
-    conn: &Connection,
-    repo: i64,
-    author: Option<&str>,
-) -> Result<(), CoreError> {
+pub(crate) fn reconsider(tx: &Tx, repo: i64, author: Option<&str>) -> Result<(), CoreError> {
+    let conn = tx.conn;
     let mut q = conn.prepare(
         "SELECT id,viewer,author_id,other_board,counts_here FROM pull_requests
         WHERE repo_id=?1 AND (?2 IS NULL OR author_id=?2)",
@@ -99,6 +96,9 @@ pub(crate) fn reconsider(
             "UPDATE pull_requests SET counts_here=?1,approved=NULL WHERE id=?2",
             params![counts, id],
         )?;
+        if !counts {
+            crate::relations::release_finished_waits(tx, id, true)?;
+        }
     }
     Ok(())
 }

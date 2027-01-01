@@ -78,11 +78,12 @@ impl Bench {
             pulls: vec![WorkPull {
                 number: 1,
                 branch: "tst-1".into(),
+                in_default: Some(commit.clone()),
                 commit,
                 issue: Some("TST-1".into()),
                 url: "https://github.com/a/b/pull/1".into(),
                 open: false,
-                merge_commit: false,
+                squash: None,
             }],
         };
         Self { dir, tree, copy }
@@ -148,6 +149,9 @@ fn a_squashed_merge_with_its_branch_gone_can_go() {
     b.copy.pulls[0].commit = b.git(&["rev-parse", "HEAD"]);
     git(&b.copy.folder, &["merge", "--squash", "tst-1"]);
     git(&b.copy.folder, &["commit", "-qm", "squashed"]);
+    let result = git(&b.copy.folder, &["rev-parse", "HEAD"]);
+    b.copy.pulls[0].in_default = Some(result.clone());
+    b.copy.pulls[0].squash = Some(result);
     let row = b.row();
     assert_eq!(row.verdict, WorktreeVerdict::CanGo);
     assert!(row.size.is_some_and(|bytes| bytes > 0));
@@ -170,13 +174,69 @@ fn the_merged_commit_must_be_known_and_include_this_one() {
     let mut b = Bench::new();
     git(&b.copy.folder, &["commit", "--allow-empty", "-qm", "later"]);
     b.copy.pulls[0].commit = git(&b.copy.folder, &["rev-parse", "HEAD"]);
+    b.copy.pulls[0].in_default = None;
     assert!(matches!(b.row().verdict, WorktreeVerdict::Stays(_)));
-    b.copy.pulls[0].merge_commit = true;
+    b.copy.pulls[0].in_default = Some(b.copy.pulls[0].commit.clone());
     assert_eq!(b.row().verdict, WorktreeVerdict::CanGo);
     b.copy.pulls[0].commit = "b".repeat(40);
     assert!(
         matches!(b.row().verdict, WorktreeVerdict::Stays(reasons) if matches!(&reasons[..], [Stay::CantTell(_)]))
     );
+}
+
+#[test]
+fn a_chain_must_preserve_the_worktrees_commit_or_directly_squash_its_exact_head() {
+    let mut b = Bench::new();
+    let base = b.git(&["rev-parse", "HEAD"]);
+    let tree = b.git(&["rev-parse", "HEAD^{tree}"]);
+    b.git(&["commit", "--allow-empty", "-qm", "one"]);
+    let here = b.git(&["rev-parse", "HEAD"]);
+    let later = b.git(&["commit-tree", &tree, "-p", &here, "-m", "two"]);
+    // Read from the work branch towards the default. A squash has
+    // only the base parent. A missing link supplies no usable object.
+    for (chain, exact, safe) in [
+        ("M", true, true),
+        ("M", false, true),
+        ("S", true, true),
+        ("S", false, false),
+        ("MM", false, true),
+        ("MMM", true, true),
+        ("MS", false, false),
+        ("MS", true, false),
+        ("SM", true, false),
+        ("SM", false, false),
+        ("SS", true, false),
+        ("MSM", false, false),
+        ("M?M", true, false),
+        ("?", true, false),
+    ] {
+        let head = if exact { &here } else { &later };
+        let mut tip = head.clone();
+        for (n, kind) in chain.chars().enumerate() {
+            let name = format!("{chain}-{n}");
+            tip = match kind {
+                'M' => b.git(&["commit-tree", &tree, "-p", &base, "-p", &tip, "-m", &name]),
+                'S' => b.git(&["commit-tree", &tree, "-p", &base, "-m", &name]),
+                _ => {
+                    tip = "f".repeat(40);
+                    break;
+                }
+            };
+        }
+        let pull = &mut b.copy.pulls[0];
+        pull.commit.clone_from(head);
+        pull.squash = (chain == "S").then(|| tip.clone());
+        pull.in_default = Some(tip);
+        let verdict = b.row().verdict;
+        if safe {
+            assert_eq!(verdict, WorktreeVerdict::CanGo, "{chain} exact={exact}");
+        } else {
+            assert!(
+                matches!(&verdict, WorktreeVerdict::Stays(why) if matches!(&why[..], [Stay::CantTell(_)])),
+                "{chain} exact={exact}: {verdict:?}"
+            );
+        }
+    }
 }
 
 #[test]

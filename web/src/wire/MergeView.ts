@@ -4,4 +4,4 @@ import type { BranchReview } from "./BranchReview.ts";
 /**
  * Permission to ask GitHub once, for this head alone.
  */
-export type MergeView = { github_id: number, number: number, commit: string, how: string, checks: number, branch_after: BranchReview | null, };
+export type MergeView = { default_branch: string, github_id: number, number: number, commit: string, how: string, checks: number, branch_after: BranchReview | null, };

@@ -41,7 +41,8 @@ pub(crate) fn merge(
     }
     let gh = GitHub::new(&git.repo)?;
     let repo = gh.repository(Some(allowed.github_id))?;
-    if !gh.matches(&allowed, &branch, &repo.default_branch)?
+    if repo.default_branch != allowed.default_branch
+        || !gh.matches(&allowed, &branch, &repo.default_branch)?
         || git.branch()? != branch
         || ready.before::<MergeView>(command, op)? != allowed
     {

@@ -696,6 +696,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Fact => return brain::trash(tx, None, one.id),
         TrashKind::Project => {
             one.mark(tx, Some(tx.now))?;
+            if one.kind == TrashKind::Team {
+                crate::pulls::forget_unlinked(tx, one.id, None)?;
+            }
             tx.conn.execute(
                 "UPDATE docs_folders SET agents=0 WHERE project_id=?1 AND agents",
                 [one.id],

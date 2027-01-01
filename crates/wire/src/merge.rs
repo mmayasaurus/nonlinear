@@ -21,6 +21,7 @@ pub struct RepoView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct MergeView {
+    pub default_branch: String,
     pub github_id: i64,
     pub number: u32,
     pub commit: String,

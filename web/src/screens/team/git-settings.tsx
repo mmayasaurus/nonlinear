@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -216,10 +217,44 @@ const nameLists = [
 /** Keep spaces in a name. Trimming it could let a different file go. */
 const namesIn = (text: string) => [...new Set(text.split('\n').filter((name) => name.trim() !== ''))]
 
+function SavedNames({ saved, from }: { saved: string; from: string }) {
+  const first = 5
+  const [limit, setLimit] = useState(first)
+  const previous = new Set(namesIn(from))
+  const names = namesIn(saved).sort((a, b) => Number(previous.has(a)) - Number(previous.has(b)))
+  const more = Math.min(100, names.length - limit)
+  const primary = useRef<HTMLButtonElement>(null)
+  const collapse = () => {
+    primary.current?.focus()
+    setLimit(first)
+  }
+  return (
+    <>
+      <div className="git-saved-names">
+        {names.slice(0, limit).map((one) => <FolderPath key={one}>{one}</FolderPath>)}
+      </div>
+      {names.length > first && (
+        <div>
+          {String(names.length)} saved names
+          <Button ref={primary} size="small" look="quiet" again={more > 0} onPress={more > 0 ? () => { setLimit(limit + more) } : collapse}>
+            {more > 0 ? 'Show ' + String(more) + ' more' : 'Show fewer'}
+          </Button>
+          {more > 0 && limit > first && <Button size="small" look="quiet" onPress={collapse}>Show fewer</Button>}
+        </div>
+      )}
+    </>
+  )
+}
+
 function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
   const writing = useDrafts(aboutOf({ team }))
   const discard = useThrowAway(writing)
   const { off, refused, change, changed } = useGitChange()
+  const first = useRef<HTMLTextAreaElement>(null)
+  const actions = useRef<HTMLDivElement>(null)
+  const back = () => {
+    if (actions.current?.contains(document.activeElement)) first.current?.focus()
+  }
   const lists = nameLists.map((list) => {
     const name = `${repo.name.toLowerCase()} ${list.field}`
     return { ...list, name, draft: writing.drafts[name], saved: repo[list.field].join('\n') }
@@ -233,6 +268,7 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
       next[field] = namesIn(draft.text)
     }
     change(setWorkRepo(repo, next), () => {
+      back()
       for (const { name, field, draft } of lists) {
         if (draft) writing.putAway(name, draft.text, next[field].join('\n'))
       }
@@ -242,24 +278,25 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
     <MoreOptions count={lists.length} isBegun={begun} about="Names to ignore">
       <div className="git-rules">
         <p>Enter one name per line, without a path.</p>
-        {lists.map(({ name, label, hint, draft, saved }) => (
+        {lists.map(({ name, label, hint, draft, saved }, index) => (
           <div key={name}>
             {draft && draft.from !== saved && (
               <div role="status">
                 <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
-                {saved ? namesIn(saved).map((one) => <FolderPath key={one}>{one}</FolderPath>) : <p>No names are saved.</p>}
+                {saved ? <SavedNames key={saved} saved={saved} from={draft.from} /> : <p>No names are saved.</p>}
               </div>
             )}
-            <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={off}
-              value={draft?.text ?? saved} onChange={(text) => {
+            <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={whileAway(off)}
+              inputRef={index === 0 ? first : undefined} value={draft?.text ?? saved} onChange={(text) => {
                 writing.write(name, text, saved)
                 changed()
               }} />
           </div>
         ))}
-        <div>
+        <div ref={actions}>
           <Button off={off} isDisabled={!begun} onPress={save}>{conflict ? 'Replace saved names' : 'Save names'}</Button>
           <Button look="quiet" off={off} isDisabled={!begun} onPress={() => {
+            back()
             discard(lists.map(({ name }) => name))
             changed()
           }}>Discard my draft</Button>

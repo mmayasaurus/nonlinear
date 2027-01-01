@@ -1713,6 +1713,11 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await expect(hours).toHaveValue('12')
     await page.getByRole('button', { name: 'Save', exact: true }).press('Space')
     await expect(page.getByRole('radio', { name: '12 hours' })).toBeFocused()
+    await page.getByRole('radio', { name: 'Other…' }).press('Space')
+    await hours.fill('6')
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Space')
+    await expect.poll(async () => (await settings()).rules.wait_hours).toBe(6)
+    await expect(page.getByRole('radio', { name: '6 hours' })).toBeFocused()
     await page.goto(nonlinear.withKey('/team/TST/settings/github'))
     await page.getByRole('link', { name: 'Settings for a/b' }).click()
     await page.getByRole('radio', { name: 'Also the title' }).press('Space')
@@ -1728,6 +1733,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await expect(names).toHaveValue('one.lock')
     await page.getByRole('button', { name: 'Replace saved names' }).press('Space')
     await expect.poll(async () => (await settings()).repos[0]?.lock_files).toEqual(['one.lock'])
+    await expect(page.getByRole('textbox', { name: 'Files and folders tools can make again' })).toBeFocused()
     // The test copy has no local checkout or live check results.
     const place = { branch: 'tst-1', folder: '/test/tst-1', private: false, started: false }
     await page.route('**/v1/call', async (route) => {

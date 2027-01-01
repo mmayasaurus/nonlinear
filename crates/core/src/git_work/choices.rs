@@ -88,10 +88,10 @@ impl Choice {
                 conn.query_row("SELECT trashed_at IS NULL FROM clones WHERE repo_id=?1 AND folder=?2", params![repo, folder], |r| r.get::<_, bool>(0))
                     .optional()?
             ),
-            Self::Approval { pull, commit, .. } => json!(
+            Self::Approval { repo, pull, commit } => json!(
                 conn.query_row(
-                    "SELECT approved IS commit_id FROM pull_requests WHERE id=?1 AND commit_id=?2 AND state='open' AND from_outside=0 AND counts_here",
-                    params![pull, commit],
+                    "SELECT approved IS commit_id FROM pull_requests WHERE id=?1 AND commit_id=?2 AND repo_id=?3 AND state='open' AND into_default AND NOT stacked AND from_outside=0 AND counts_here",
+                    params![pull, commit, repo],
                     |r| r.get::<_, bool>(0)
                 )
                 .optional()?
@@ -207,14 +207,14 @@ impl Choice {
                         params![issue, pull, to[0].as_str(), to[1].as_str()],
                     )?;
                 }
-                crate::relations::release_finished_waits(tx, *pull)?;
+                crate::relations::release_finished_waits(tx, *pull, false)?;
                 on = Some(*issue);
                 "pull.link"
             }
         };
         match self {
-            Self::Trust { repo, author } => crate::merged::reconsider(conn, *repo, Some(author))?,
-            Self::Repo { repo } if was[1] != to[1] => crate::merged::reconsider(conn, *repo, None)?,
+            Self::Trust { repo, author } => crate::merged::reconsider(tx, *repo, Some(author))?,
+            Self::Repo { repo } if was[1] != to[1] => crate::merged::reconsider(tx, *repo, None)?,
             _ => {}
         }
         let side = |v: Value| json!({"choice":self,"value":v,"repo":which,"team":if let Self::Rules{team}=self {Some(*team)} else {None}});
@@ -315,17 +315,20 @@ impl Store {
         ctx: &Ctx,
         pull: i64,
         commit: &str,
+        default_branch: &str,
         yes: bool,
     ) -> Result<Vec<i64>, CoreError> {
         owner(ctx)?;
-        self.write(ctx, "may_merge", &(pull, commit, yes), |tx| {
+        self.write(ctx, "may_merge", &(pull, commit, default_branch, yes), |tx| {
             let repo = tx
                 .conn
                 .query_row(
                     "SELECT p.repo_id FROM pull_requests p JOIN issue_pulls ip ON ip.pull_id=p.id
                 JOIN issues i ON i.id=ip.issue_id JOIN repo_teams rt ON rt.team_id=i.team_id AND rt.repo_id=p.repo_id
-                WHERE p.id=?1 AND ip.kind IN ('part','finishes') AND i.trashed_at IS NULL AND rt.linked_at IS NOT NULL",
-                    [pull],
+                JOIN repos r ON r.id=p.repo_id JOIN teams t ON t.id=i.team_id
+                WHERE p.id=?1 AND ip.kind IN ('part','finishes') AND i.trashed_at IS NULL AND rt.linked_at IS NOT NULL
+                AND t.trashed_at IS NULL AND r.default_branch=?2",
+                    params![pull,default_branch],
                     |r| r.get(0),
                 )
                 .optional()?

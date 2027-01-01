@@ -236,7 +236,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
         side["baseRefName"] = json!("experiment");
         side["closedAt"] = json!(at);
         side["mergedAt"] = json!(at);
-        side["mergeCommit"] = json!({"oid":"f".repeat(40)});
+        side["mergeCommit"] = json!({"oid":"f".repeat(40),"parents":{"totalCount":2}});
         let mut closed = vec![side];
         if into_main {
             let mut final_pull = closed[0].clone();
@@ -244,6 +244,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
             final_pull["headRefName"] = json!("experiment");
             final_pull["headRefOid"] = json!("f".repeat(40));
             final_pull["baseRefName"] = json!("main");
+            final_pull["mergeCommit"] = json!({"oid":"d".repeat(40),"parents":{"totalCount":1}});
             closed.push(final_pull);
         }
         let mut fork = open.clone();
@@ -258,7 +259,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
             vec![]
         };
         let reply = json!({"data":{"repository":{
-            "databaseId":id,"nameWithOwner":"a/b","isPrivate":false,"defaultBranchRef":{"name":"main"},
+            "databaseId":id,"nameWithOwner":"a/b","isPrivate":false,"defaultBranchRef":{"name":"main","target":{"oid":"d".repeat(40)}},
             "open":{"nodes":nodes,"pageInfo":{"hasNextPage":next,"endCursor":"more"}},
             "closed":{"nodes":closed,"pageInfo":{"hasNextPage":false}}
         }}});
@@ -286,7 +287,7 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
     let (pass, until) = github.work_for(&copy, NOW).unwrap();
     assert_eq!(until, NOW + 5 * MINUTE);
     assert!(
-        matches!(&pass.pulls[..], [pull] if pull.branch == "work" && pull.open && pull.issue.is_none())
+        matches!(&pass.pulls[..], [pull,side] if pull.branch == "work" && pull.open && pull.issue.is_none() && side.squash.is_none())
     );
     // An older number or its name alone is never evidence of a merge.
     let mut old = pass.pulls[0].clone();
@@ -312,15 +313,12 @@ fn worktrees_need_every_page_including_open_requests_without_an_issue() {
     see(18, false, true, false);
     assert!(github.work_for(&copy, NOW).is_none());
     see(18, false, false, false);
-    assert!(github.work_for(&copy, NOW).unwrap().0.pulls.is_empty());
+    assert_eq!(github.work_for(&copy, NOW).unwrap().0.pulls.len(), 1);
     see(18, false, false, true);
-    assert!(
-        github
-            .work_for(&copy, NOW)
-            .unwrap()
-            .0
-            .pulls
-            .iter()
-            .any(|p| p.branch == "side")
-    );
+    let (pass, _) = github.work_for(&copy, NOW).unwrap();
+    let side = &pass.pulls[0];
+    assert_eq!(side.branch, "side");
+    assert_eq!(side.in_default, Some("d".repeat(40)));
+    assert_eq!(side.squash, None);
+    assert_eq!(pass.pulls[1].squash, Some("d".repeat(40)));
 }

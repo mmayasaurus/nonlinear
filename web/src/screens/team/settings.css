@@ -342,6 +342,11 @@
     > :first-child { background: var(--acc); }
     > :nth-child(2) { background: var(--mut); }
   }
+  .git-saved-names {
+    max-height: min(16rem, 40vh);
+    overflow: auto;
+  }
+
   .git-rules,
   .git-repository {
     display: grid;

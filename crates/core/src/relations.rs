@@ -30,26 +30,27 @@ impl Store {
                 "Only the owner can choose who goes first.".into(),
             ));
         }
-        self.write(ctx,"goes_first",&(first,then,pull),|tx|{
+        self.write(ctx, "goes_first", &(first, then, pull), |tx| {
             let since = newest_event(tx.conn)?;
-            let tie = Tie::find(tx,first,"blocks",then)?;
-            let previous = waits_for(tx.conn,&tie)?.flatten();
+            let tie = Tie::find(tx, first, "blocks", then)?;
+            let previous = waits_for(tx.conn, &tie)?.flatten();
             if let Some(id) = pull {
-                let repo: Option<String> = tx.conn.query_row(
-                    "SELECT r.name FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
-                     JOIN repos r ON r.id=p.repo_id WHERE ip.issue_id=?1 AND p.id=?2 AND p.counts_here
-                     AND p.state IN ('open','draft') AND ip.kind IN ('part','finishes')",
-                    [tie.from.id,id], |r| r.get(0)).optional()?;
-                let shared = crate::overlaps::conflicts(tx.conn,&tie.from)?;
-                if !shared.iter().any(|s| s.issue == tie.to.name && Some(&s.repo)==repo.as_ref()) {
+                let repo = waiting_repo(tx.conn, tie.from.id, id)?;
+                let shared = crate::overlaps::conflicts(tx.conn, &tie.from)?;
+                if !shared
+                    .iter()
+                    .any(|s| s.issue == tie.to.name && Some(&s.repo) == repo.as_ref())
+                {
                     return Err(order_changed());
                 }
-                if previous.is_some_and(|old|old!=id) {return Err(order_changed())}
-                insert_until(tx,&tie,Some(id))?;
+                if previous.is_some_and(|old| old != id) {
+                    return Err(order_changed());
+                }
+                insert_until(tx, &tie, Some(id))?;
             } else if previous.is_some() {
-                remove_relation(tx,&tie)?;
+                remove_relation(tx, &tie)?;
             }
-            events_of_step(tx.conn,since)
+            events_of_step(tx.conn, since)
         })
     }
 
@@ -180,10 +181,13 @@ impl<'a> Tie<'a> {
     }
 
     /// Both issues changed, and each has it in its history.
-    fn note(&self, tx: &Tx, is_so: bool, until: Option<i64>) -> Result<(), CoreError> {
+    fn note(&self, tx: &Tx, is_so: bool, until: Option<i64>, along: bool) -> Result<(), CoreError> {
         let mut tie = json!({ "from": self.from.name, "kind": self.kind, "to": self.to.name });
         let event = if let Some(pull) = until {
             tie["until_pull"] = json!(pull);
+            if along {
+                tie["with"] = json!(true);
+            }
             if is_so {
                 "issue.wait_pull"
             } else {
@@ -222,13 +226,7 @@ pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<Option<Str
     let until = side["until_pull"].as_i64();
     if is_so {
         if let Some(id) = until
-            && !tx
-                .conn
-                .prepare_cached(
-                    "SELECT 1 FROM pull_requests p JOIN issue_pulls ip ON ip.pull_id=p.id
-                     WHERE p.id=?1 AND ip.issue_id=?2 AND ip.kind IN ('part','finishes') AND p.state IN ('open','draft')",
-                )?
-                .exists([id, tie.from.id])?
+            && waiting_repo(tx.conn, tie.from.id, id)?.is_none()
         {
             return Err(order_changed());
         }
@@ -260,21 +258,36 @@ fn waits_for(conn: &Connection, tie: &Tie) -> Result<Option<Option<i64>>, CoreEr
         .optional()?)
 }
 
-pub(crate) fn release_finished_waits(tx: &Tx, pull: i64) -> Result<(), CoreError> {
-    let mut q = tx.conn.prepare_cached(
-        "SELECT from_id,to_id FROM relations WHERE until_pull=?1 AND NOT EXISTS(
-            SELECT 1 FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
-            WHERE ip.issue_id=relations.from_id AND ip.pull_id=?1 AND ip.kind IN ('part','finishes')
-              AND p.state IN ('open','draft'))",
-    )?;
+// Starting a wait, keeping it and undoing its removal all need the same live link.
+fn waiting_repo(conn: &Connection, issue: i64, pull: i64) -> Result<Option<String>, CoreError> {
+    Ok(conn.query_row(
+        "SELECT r.name FROM issue_pulls ip JOIN pull_requests p ON p.id=ip.pull_id
+         JOIN repos r ON r.id=p.repo_id JOIN issues i ON i.id=ip.issue_id
+         JOIN teams t ON t.id=i.team_id JOIN repo_teams rt ON rt.team_id=t.id AND rt.repo_id=r.id
+         WHERE ip.issue_id=?1 AND p.id=?2 AND p.counts_here AND p.state IN ('open','draft')
+           AND ip.kind IN ('part','finishes') AND rt.linked_at IS NOT NULL AND t.trashed_at IS NULL",
+        [issue,pull], |r| r.get(0)).optional()?)
+}
+
+pub(crate) fn release_finished_waits(tx: &Tx, pull: i64, along: bool) -> Result<(), CoreError> {
+    let mut q = tx
+        .conn
+        .prepare_cached("SELECT from_id,to_id FROM relations WHERE until_pull=?1")?;
     let ties = q
         .query_map([pull], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     for (from, to) in ties {
+        if waiting_repo(tx.conn, from, pull)?.is_some() {
+            continue;
+        }
         let known = |id| known_issue(tx.conn, &issue_name(tx.conn, id)?).map(|(found, _)| found);
-        remove_relation(tx, &Tie::between(known(from)?, "blocks", known(to)?)?)?;
+        remove_tie(
+            tx,
+            &Tie::between(known(from)?, "blocks", known(to)?)?,
+            along,
+        )?;
     }
     Ok(())
 }
@@ -299,10 +312,14 @@ fn insert_until(tx: &Tx, tie: &Tie, until: Option<i64>) -> Result<(), CoreError>
         "INSERT INTO relations(from_id, to_id, kind, until_pull) VALUES(?1, ?2, ?3, ?4)",
         params![from.id, to.id, kind, until],
     )?;
-    tie.note(tx, true, until)
+    tie.note(tx, true, until, false)
 }
 
 fn remove_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
+    remove_tie(tx, tie, false)
+}
+
+fn remove_tie(tx: &Tx, tie: &Tie, along: bool) -> Result<(), CoreError> {
     let until = waits_for(tx.conn, tie)?.flatten();
     if until.is_some() && !matches!(tx.ctx.actor, crate::Actor::Owner | crate::Actor::System) {
         return Err(CoreError::Forbidden(
@@ -316,7 +333,7 @@ fn remove_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
     if removed == 0 {
         return Ok(());
     }
-    tie.note(tx, false, until)
+    tie.note(tx, false, until, along)
 }
 
 /// Only the issue being edited needs permission. It is the one blocked or

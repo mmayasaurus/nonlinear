@@ -190,7 +190,7 @@ pub(crate) fn set_team(
         crate::inbox::rules_changed(tx, Some(team.id), None)?;
     }
     if *field == Field::Repos {
-        forget_unlinked(tx.conn, team.id, &after)?;
+        forget_unlinked(tx, team.id, Some(&after))?;
     }
     let said = team.said().field(*field, before, after);
     said.save(tx, rule.event)

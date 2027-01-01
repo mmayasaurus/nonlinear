@@ -4468,13 +4468,39 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     assert!(merge().is_err());
     assert!(
         b.store
-            .may_merge(&agent.ctx(), work.id, &one.commit, true)
+            .may_merge(&agent.ctx(), work.id, &one.commit, "main", true)
             .is_err()
     );
     b.store
-        .may_merge(&owner_ctx(), work.id, &one.commit, true)
+        .may_merge(&owner_ctx(), work.id, &one.commit, "main", true)
         .unwrap();
     assert_eq!(merge().unwrap().commit, one.commit);
+    let mut retargeted = one.clone();
+    retargeted.base = "experiment".into();
+    look(&b, slice::from_ref(&retargeted));
+    let approve = || {
+        b.store
+            .may_merge(&owner_ctx(), work.id, &one.commit, "main", true)
+    };
+    assert!(approve().is_err());
+    look(&b, slice::from_ref(&one));
+    assert!(merge().is_err());
+    approve().unwrap();
+    let trunk = RepoFacts {
+        default_branch: "experiment".into(),
+        ..self::facts(5, REPO)
+    };
+    b.store
+        .saw_pulls(&seen_as(REPO, Some(trunk)), &[retargeted])
+        .unwrap();
+    assert!(merge().is_err() && approve().is_err());
+    look(&b, slice::from_ref(&one));
+    approve().unwrap();
+    link(&b, "TST", &[REPO], &[]);
+    link(&b, "TST", &[], &[REPO]);
+    look(&b, slice::from_ref(&one));
+    assert!(merge().is_err());
+    approve().unwrap();
     let mut pushed = one.clone();
     pushed.commit = "another".into();
     look(&b, slice::from_ref(&pushed));
@@ -4482,7 +4508,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     assert!(merge().is_err());
     assert!(
         b.store
-            .may_merge(&owner_ctx(), work.id, &one.commit, true)
+            .may_merge(&owner_ctx(), work.id, &one.commit, "main", true)
             .is_err()
     );
     assert!(
@@ -4845,6 +4871,26 @@ fn a_merge_releases_only_the_block_the_owner_made_for_that_pull() {
             assert!(!waiting());
             b.store.undo(&owner_ctx(), events[0], None).unwrap();
             assert!(waiting());
+            let mut outside = one.clone();
+            outside.work.viewer = false;
+            outside.work.login = Some("agent-b".into());
+            look(&b, &[outside]);
+            assert!(!waiting());
+            b.store
+                .trust_author(&owner_ctx(), REPO, "1", Some(id))
+                .unwrap();
+            choose();
+            let revoked = b.store.trust_author(&owner_ctx(), REPO, "1", None).unwrap();
+            assert!(!waiting());
+            b.store.undo(&owner_ctx(), revoked[0], None).unwrap();
+            assert!(!waiting());
+            look(&b, slice::from_ref(&one));
+            choose();
+            link(&b, "TST", &[REPO], &[]);
+            assert!(!waiting());
+            link(&b, "TST", &[], &[REPO]);
+            look(&b, slice::from_ref(&one));
+            choose();
             look(&b, &[now(&one, Closed, later(&b))]);
             assert!(!waiting());
             look(&b, &[now(&one, Open, later(&b))]);

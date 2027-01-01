@@ -27,6 +27,10 @@ fn text(value: &Value) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
+fn oid(value: &Value) -> Option<String> {
+    nonlinear_wire::object_id(value.as_str()?.as_bytes()).map(str::to_owned)
+}
+
 fn next(list: &Value) -> Result<Option<String>, No> {
     let page = &list["pageInfo"];
     match page["hasNextPage"].as_bool() {
@@ -76,7 +80,7 @@ pub(super) fn read(
         comparisons: HashMap::new(),
         work: Some(WorkPass {
             paths: Default::default(),
-            intermediate: Default::default(),
+            default_tip: oid(&repo["defaultBranchRef"]["target"]["oid"]),
             default_branch: default_branch.clone(),
             github_id,
             pulls: Vec::new(),
@@ -124,25 +128,35 @@ pub(super) fn read(
                     .as_ref()
                     .is_some_and(|name| name.eq_ignore_ascii_case(&page.repo.name));
                 if same && let Some(work) = &mut page.work {
-                    let entry = nonlinear_core::WorkPull {
+                    let merge = &node["mergeCommit"];
+                    let result = oid(&merge["oid"]);
+                    let direct = !open && one.base == work.default_branch;
+                    // When the last merge is the current tip, GitHub already
+                    // proves its parents even if the clone hasn't fetched it.
+                    let at_tip = direct && result.is_some() && result == work.default_tip;
+                    let includes_head = at_tip
+                        && one.work.parents == Some(2)
+                        && merge["parents"]["nodes"].as_array().is_some_and(|parents| {
+                            parents.iter().any(|parent| parent["oid"] == one.commit)
+                        });
+                    work.pulls.push(nonlinear_core::WorkPull {
                         number: one.number,
                         branch: one.branch.clone(),
                         commit: one.commit.clone(),
                         issue: None,
                         url: nonlinear_wire::pull_url(&page.repo.name, one.number),
                         open,
-                        merge_commit: one.work.parents.is_some_and(|n| n >= 2),
-                    };
-                    if open || one.base == page.repo.default_branch {
-                        work.pulls.push(entry);
-                    } else if let Some(oid) = text(&node["mergeCommit"]["oid"])
-                        && nonlinear_wire::object_id(oid.as_bytes()).is_some()
-                    {
-                        work.intermediate
-                            .entry((one.base.clone(), oid))
-                            .or_default()
-                            .push(entry);
-                    }
+                        in_default: if includes_head {
+                            Some(one.commit.clone())
+                        } else {
+                            work.default_tip.clone()
+                        },
+                        squash: if direct && one.work.parents == Some(1) {
+                            result
+                        } else {
+                            None
+                        },
+                    });
                 } else if open && node["isCrossRepository"] != true && !same {
                     // An open request of uncertain origin can't prove the
                     // absence of another request on this branch.

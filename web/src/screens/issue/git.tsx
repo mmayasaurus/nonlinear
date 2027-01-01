@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
-import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -146,25 +146,41 @@ function Decisions({ issue, pull, work, clean }: OnPull) {
   )
 }
 
+// A question belongs to what the owner saw when they opened it. An external
+// change closes it for good, even if the other window then chooses Undo.
+function useConfirmation(subject: string | undefined) {
+  // null means it closed from outside. An ordinary close leaves it undefined.
+  const [asking, setAsking] = useState<string | null>()
+  if (typeof asking === 'string' && asking !== subject) setAsking(null)
+  useLayoutEffect(() => {
+    if (asking === null) restKeys()
+  }, [asking])
+  return {
+    open: typeof asking === 'string' && asking === subject,
+    ask: () => { setAsking(subject) },
+    close: () => { setAsking(undefined) },
+  }
+}
+
 function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: string; author: string; login: string; trusted: boolean }) {
   const { off, change, refused } = useGitChange()
-  const [asking, setAsking] = useState<boolean>()
+  const { open, ask, close } = useConfirmation(JSON.stringify([pull, repo, author, trusted]))
   const anchor = useRef<HTMLSpanElement>(null)
   return (
     <div className="pull-decision">
       <span ref={anchor}>
-        <Button size="small" off={off} onPress={() => { setAsking(trusted) }}>
+        <Button size="small" off={off} onPress={ask}>
           {trusted ? `Stop trusting ${login}…` : `Trust ${login}…`}
         </Button>
       </span>
       <Ask
         title={trusted ? 'Stop trusting this author?' : 'Trust this author?'} about={repo} anchor={anchor} width={420}
-        isOpen={asking === trusted} onClose={() => { setAsking(undefined) }}
+        isOpen={open} onClose={close}
         answers={
           <>
-            <Button onPress={() => { setAsking(undefined) }}>Cancel</Button>
+            <Button onPress={close}>Cancel</Button>
             <Button look="primary" off={off} onPress={() => {
-              setAsking(undefined)
+              close()
               change({ trust_author: { repo, author_id: author, pull: trusted ? null : pull } })
             }}>{trusted ? 'Stop trusting' : 'Trust this author'}</Button>
           </>
@@ -181,40 +197,38 @@ function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: str
 
 function Permit({ issue, pull, work, crew }: Omit<OnPull, 'clean'> & { crew: string | undefined }) {
   const { off, change, refused } = useGitChange(issue.id)
-  const [open, setOpen] = useState(false)
+  const { open, ask, close } = useConfirmation(!work.approved && crew
+    ? JSON.stringify([work.id, work.commit, work.default_branch, crew]) : undefined)
   const anchor = useRef<HTMLSpanElement>(null)
   const box = useGoesAway<HTMLDivElement>()
   const decide = (yes: boolean) => {
-    setOpen(false)
-    change({ may_merge: { pull: work.id, commit: work.commit, yes } })
+    close()
+    change({ may_merge: { pull: work.id, commit: work.commit, default_branch: work.default_branch, yes } })
   }
   return (
     <div ref={box} className="pull-decision">
       {work.approved && <span>You approved commit <code><AsNamed>{work.commit}</AsNamed></code>.</span>}
       <span ref={anchor}>
         <Button size={work.approved ? 'small' : 'medium'} look={work.approved ? 'secondary' : 'primary'} off={off}
-          onPress={() => { if (work.approved) decide(false); else setOpen(true) }}>
+          onPress={() => { if (work.approved) decide(false); else ask() }}>
           {work.approved ? 'Withdraw approval' : <>Let {crew} merge it…</>}
         </Button>
       </span>
-      {!work.approved && crew && (
-        <>
-          This team needs your approval for each commit.
-          <Ask
-            title={`Merge pull request ${String(pull.number)}?`} about={pull.repo} anchor={anchor} width={540}
-            isOpen={open} onClose={() => { setOpen(false) }}
-            answers={<>
-              <Button onPress={() => { setOpen(false) }}>Not yet</Button>
-              <Button look="primary" off={off} onPress={() => { decide(true) }}>Yes, merge it</Button>
-            </>}
-          >
-            <p>{crew} can merge this commit into the project. A new commit needs your approval again.</p>
-            <FolderPath>{work.commit}</FolderPath>
-            {issue.proof_level !== 'checks' && <p>{issue.id} still needs a review after the merge.</p>}
-            <p>GitHub records the merge under the account the agent uses. Undo can’t reverse a merge on GitHub.</p>
-          </Ask>
-        </>
-      )}
+      {!work.approved && crew && 'This team needs your approval for each commit.'}
+      <Ask
+        title={`Merge pull request ${String(pull.number)}?`} about={pull.repo} anchor={anchor} width={540}
+        isOpen={open} onClose={close}
+        answers={<>
+          <Button onPress={close}>Not yet</Button>
+          <Button look="primary" off={off} onPress={() => { decide(true) }}>Yes, merge it</Button>
+        </>}
+      >
+        <p>{crew} can merge this commit into the branch below. A different commit or branch needs your approval again.</p>
+        <FolderPath>{work.commit}</FolderPath>
+        <FolderPath>{work.default_branch}</FolderPath>
+        {issue.proof_level !== 'checks' && <p>{issue.id} still needs a review after the merge.</p>}
+        <p>GitHub records the merge under the account the agent uses. Undo can’t reverse a merge on GitHub.</p>
+      </Ask>
       <Problem>{refused}</Problem>
     </div>
   )

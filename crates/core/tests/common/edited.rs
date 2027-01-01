@@ -969,7 +969,13 @@ pub fn git_choices(b: &Bench, repo: &str, mut each: impl FnMut(&dyn Fn())) {
     each(&|| {
         drop(
             b.store
-                .may_merge(&owner_ctx(), work.id, &work.commit, true)
+                .may_merge(
+                    &owner_ctx(),
+                    work.id,
+                    &work.commit,
+                    &work.default_branch,
+                    true,
+                )
                 .unwrap(),
         )
     });

@@ -6,4 +6,4 @@ export type PullWork = {
 /**
  * When the current claimant acknowledged this verdict in this run.
  */
-told_at?: number, into_default: boolean, waiting: boolean, id: number, commit: string, approved: boolean, kind: PullKind, trusted: boolean, who: MergeWho, author_id: string | null, login: string | null, viewer: boolean, counts: boolean, };
+told_at?: number, into_default: boolean, default_branch: string, waiting: boolean, id: number, commit: string, approved: boolean, kind: PullKind, trusted: boolean, who: MergeWho, author_id: string | null, login: string | null, viewer: boolean, counts: boolean, };

@@ -121,6 +121,13 @@ enum No {
     Odd,
 }
 
+impl No {
+    // A refused secondary question says nothing about the repository itself.
+    fn secondary(self) -> Self {
+        if self == Self::Gone { Self::Odd } else { self }
+    }
+}
+
 pub(crate) struct GitHub {
     asking: Asking,
     /// This copy of Nonlinear never asks.
@@ -165,17 +172,13 @@ struct Known {
     /// Unlinked requests have no branch in the database. Keep their branch
     /// and head here only for this pass, never their titles or bodies.
     work: Option<Arc<WorkPass>>,
-    // Keep misses across pages and changes of base until the head moves.
-    too_large: HashSet<(i64, String)>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct WorkPass {
     paths: BTreeMap<(String, String), Option<Arc<Vec<String>>>>,
-    default_branch: String,
-    // Only a merge result that was itself the head of a proven merge can
-    // take an intermediate branch through to the default branch.
-    intermediate: BTreeMap<(String, String), Vec<WorkPull>>,
+    pub(crate) default_branch: String,
+    pub(crate) default_tip: Option<String>,
     github_id: i64,
     pub(crate) pulls: Vec<WorkPull>,
 }
@@ -295,13 +298,11 @@ impl Known {
         } else if let (Some(pass), Some(more)) = (&mut self.work, page.work)
             && pass.github_id == more.github_id
             && pass.default_branch == more.default_branch
+            && pass.default_tip == more.default_tip
         {
             let pass = Arc::make_mut(pass);
             pass.pulls.extend(more.pulls);
             pass.paths.extend(more.paths);
-            for (head, pulls) in more.intermediate {
-                pass.intermediate.entry(head).or_default().extend(pulls);
-            }
         } else {
             self.work = None;
         }
@@ -314,28 +315,6 @@ impl Known {
             self.last_look = None;
         }
         if self.open.is_none() && self.closed.is_none() {
-            if let Some(work) = &mut self.work {
-                let pass = Arc::make_mut(work);
-                let mut i = 0;
-                while i < pass.pulls.len() && !pass.intermediate.is_empty() {
-                    let p = &pass.pulls[i];
-                    if !p.open
-                        && let Some(more) = pass
-                            .intermediate
-                            .remove(&(p.branch.clone(), p.commit.clone()))
-                    {
-                        pass.pulls.extend(more);
-                    }
-                    i += 1;
-                }
-                pass.intermediate.clear();
-                self.too_large = pass
-                    .paths
-                    .iter()
-                    .filter(|(_, paths)| paths.is_none())
-                    .map(|((_, head), _)| (pass.github_id, head.clone()))
-                    .collect();
-            }
             self.last_look = self.pass_began.take();
             if !self.left_out {
                 self.since = self.through;
@@ -399,17 +378,20 @@ impl GitHub {
 
     /// A matching number in the database only tells us what to ask about.
     /// Never send a branch name that may only exist on this Mac.
-    pub(crate) async fn still_merged(&self, app: &App, copy: &WorkClone, pull: &WorkPull) -> bool {
-        let Some(question) = Question::pull_files(&copy.repo, pull.number, None) else {
-            return false;
-        };
-        let Ok((answer, _)) = self.ask(app, &question).await else {
-            return false;
-        };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&answer.body) else {
-            return false;
-        };
-        confirmed_merge(&value, copy.github_id, pull)
+    pub(crate) async fn still_merged(
+        &self,
+        app: &App,
+        copy: &WorkClone,
+        pull: &WorkPull,
+        default: &str,
+    ) -> Option<String> {
+        let question = Question::pull_files(&copy.repo, pull.number, None)?;
+        let (answer, _) = self.ask(app, &question).await.ok()?;
+        let value: serde_json::Value = serde_json::from_str(&answer.body).ok()?;
+        if !confirmed_merge(&value, copy.github_id, pull) || value["default_branch"] != default {
+            return None;
+        }
+        nonlinear_wire::object_id(value["merge_commit_sha"].as_str()?.as_bytes()).map(str::to_owned)
     }
 
     fn has_program(&self) -> bool {
@@ -1026,7 +1008,7 @@ impl GitHub {
                 let question = Question::permission(&page.repo.name, login).ok_or(No::Odd)?;
                 // Refusal of a secondary question says nothing about the
                 // repository or the author's rights. Don't save half a page.
-                let (answer, _) = self.ask(&app, &question).await.map_err(|_| No::Answer)?;
+                let (answer, _) = self.ask(&app, &question).await.map_err(No::secondary)?;
                 let body: serde_json::Value =
                     serde_json::from_str(&answer.body).map_err(|_| No::Odd)?;
                 let account = body["id"].as_str().ok_or(No::Odd)?;
@@ -1044,12 +1026,7 @@ impl GitHub {
                 continue;
             };
             let pair = (base, pull.commit.clone());
-            let paths = if known
-                .too_large
-                .contains(&(page.repo.github_id, pull.commit.clone()))
-            {
-                None
-            } else if let Some(paths) = known
+            let paths = if let Some(paths) = known
                 .work
                 .as_ref()
                 .filter(|w| w.github_id == page.repo.github_id)
@@ -1059,7 +1036,7 @@ impl GitHub {
             } else {
                 self.paths(&app, &page.repo, pull.number, &pair, total)
                     .await
-                    .map_err(|_| No::Answer)?
+                    .map_err(No::secondary)?
                     .map(Arc::new)
             };
             pull.work.files = paths.as_deref().cloned();

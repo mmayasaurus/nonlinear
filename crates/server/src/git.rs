@@ -44,6 +44,7 @@ pub(crate) enum Inspect<'a> {
     GitDir,
     Stashes,
     Index,
+    Commit(&'a str),
     Ancestor {
         here: &'a str,
         merged: &'a str,
@@ -76,6 +77,7 @@ impl Inspect<'_> {
                 "--no-notes",
             ],
             Inspect::Index => vec!["ls-files", "--stage", "-v", "-z"],
+            Inspect::Commit(id) if commit(id) => vec!["cat-file", "commit", id],
             Inspect::Ancestor { here, merged } if commit(here) && commit(merged) => {
                 vec!["merge-base", "--is-ancestor", here, merged]
             }

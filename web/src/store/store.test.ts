@@ -6614,7 +6614,16 @@ test('a creation with a lost reply keeps its request number on a backup', async 
   expect(held(server).call.request_id).toBe(original.request_id)
 })
 
+const mergeRules = { who: 'owner', how: 'merge', no_checks: false, wait_hours: 24, on_pull: { draft: 'leave', open: 'review', merged: 'needs_check' } } as const
+const repoSettings = { public_title: false, trust_push: false, remove_branch: false, quiet_hours: null, disposable: [], lock_files: [] }
 const withExpectations: [string, Op][] = [
+  ['merge_rules', { owner: { merge_rules: { team: 'TST', from: mergeRules, rules: { ...mergeRules, wait_hours: 12 } } } }],
+  ['work_repo', { owner: { work_repo: { repo: 'a/b', was: { ...repoSettings, name: 'a/b', folders: [], trusted: [], suggestions: [] }, ...repoSettings, quiet_hours: 12 } } }],
+  ['work_folder', { owner: { work_folder: { repo: 'a/b', folder: '/test', add: true } } }],
+  ['may_merge', { owner: { may_merge: { pull: 1, commit: 'a'.repeat(40), default_branch: 'main', yes: true } } }],
+  ['trust_author', { owner: { trust_author: { repo: 'a/b', author_id: '1', pull: 1 } } }],
+  ['goes_first', { owner: { goes_first: { first: 'TST-1', then: 'TST-2', pull: 1 } } }],
+  ['link_pull', { owner: { link_pull: { issue: 'TST-1', repo: 'a/b', number: 1, kind: 'part' } } }],
   ['save_milestone', { owner: { save_milestone: { from: milestone, to: { ...milestone, name: 'Second' }, before: null } } }],
   ['save_initiative', { owner: { save_initiative: { from: initiative, to: { ...initiative, goal: 'Next' } } } }],
   ['save_automation', { owner: { save_automation: { from: automation, to: { ...automation, on: false }, before: null } } }],

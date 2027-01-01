@@ -1681,9 +1681,12 @@ impl Asked<'_> {
                 }
                 value(store.work_folder(ctx, &repo, &folder, add))
             }
-            OwnerOp::MayMerge { pull, commit, yes } => {
-                value(store.may_merge(ctx, pull, &commit, yes))
-            }
+            OwnerOp::MayMerge {
+                pull,
+                commit,
+                default_branch,
+                yes,
+            } => value(store.may_merge(ctx, pull, &commit, &default_branch, yes)),
             OwnerOp::TrustAuthor {
                 repo,
                 author_id,
