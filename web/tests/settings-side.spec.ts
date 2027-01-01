@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
 import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
-import { palettes, twoPalettes } from './gallery.ts'
+import { inLooks, palettes, twoPalettes } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -648,7 +648,7 @@ test('without Waiting on you, the last agent hands focus back to the open settin
 
 test('in a low window the agents are one row of faces, with a sign for who waits or is stuck, and names on hover', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
-  for (const mode of ['light', 'dark']) {
+  for (const mode of inLooks(['light', 'dark'])) {
     const said = await openGallery(page, { mode })
     await expectWellMade(page)
     expect(said).toEqual([])

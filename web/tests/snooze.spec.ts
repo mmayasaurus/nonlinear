@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers } from './gallery.ts'
+import { expectNoBarriers, inLooks } from './gallery.ts'
 import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, server, serverIsAway, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
@@ -198,7 +198,7 @@ test('H on a line of the list puts that one away', async ({ page }) => {
   await expectFocusKept(page)
 })
 
-for (const look of [{ mode: 'light' }, { mode: 'dark' }, { theme: 'marigold', mode: 'dark' }, { theme: 'sea-glass', mode: 'light', icons: 'stamp' }] as Record<string, string>[]) {
+for (const look of inLooks([{ mode: 'light' }, { mode: 'dark' }, { theme: 'marigold', mode: 'dark' }, { theme: 'sea-glass', mode: 'light', icons: 'stamp' }] as Record<string, string>[])) {
   test(`all of it can be read: ${Object.values(look).join(', ')}`, async ({ page }) => {
     await openYours(page, 'issue', { of: 'free', snoozed: '1', ...look, theme: look['theme'] ?? 'fleece' })
     await expectNoBarriers(page)
