@@ -263,9 +263,12 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await page.getByRole('option', { name: 'Read only' }).click()
   await expect(memory).toHaveAccessibleName('Read only Memory')
   await expect(context.getByRole('button', { name: / Rule files$/ })).toHaveCount(0)
-  // While the list is still closing, Esc belongs to it.
+  // While the list is still closing, Esc belongs to it, also for a moment after it is gone.
   await expect(page.getByRole('listbox')).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await expect(async () => {
+    await page.keyboard.press('Escape')
+    await expect(context).toHaveCount(0, { timeout: 500 })
+  }).toPass()
   writeFileSync(join(nonlinear.home, 'full'), '')
   await field(page).fill('Another question')
   // "Send" came back under the resting pointer, and takes no press until that has moved.
@@ -305,6 +308,7 @@ test('choosing a project cannot give a chat access without the Mac pane', async 
   await expect(field(page)).toBeVisible()
   const chat = Number(await page.locator('.chat[data-chat]').getAttribute('data-chat'))
   expect((await request).postDataJSON()).toMatchObject({ op: { window: { chats: { work_pane: { chat, project } } } } })
+  await page.unrouteAll({ behavior: 'wait' })
   await expect(page.locator('.chat-nos')).toContainText(/Access unchanged\.\s*This model can only talk here\./)
   await field(page).fill('Hello')
   await button(page, 'Send').click()
