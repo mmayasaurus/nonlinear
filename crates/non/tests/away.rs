@@ -776,6 +776,29 @@ fn nothing_is_asked_for_if_there_is_no_place_for_it() {
     assert_eq!(fs::read(dir.path().join("there")).unwrap(), b"mine");
 }
 
+/// A browser opens the file without the locks of our own frame, so the server looks once more at what
+/// goes into it.
+#[test]
+fn a_screen_goes_into_a_file_only_if_the_server_lets_it() {
+    let dir = data_folder();
+    let _fake = Fake::on(&dir.path().join("data"), |seen| {
+        if seen.json()["op"]["canvas_html"]["to_save"] == true {
+            return Answer::Json(400, refusal("No file of this one."));
+        }
+        Answer::ok(
+            json!({ "thing": 1, "name": "One", "change": 1, "version": 1,
+            "html": "<p>x</p>", "parts": [], "versions": [] }),
+        )
+    });
+    let html = ["canvas", "html", "1", "One"];
+    assert_eq!(says(&dir, &html).code, Some(0));
+    for part in [&[][..], &["--part", "0"]] {
+        let said = says(&dir, &[&html, part, &["--to", "one.html"]].concat());
+        assert!(!dir.path().join("one.html").exists(), "{said:?}");
+        assert!(plain(1, &said).contains("No file of this one."));
+    }
+}
+
 #[test]
 fn an_answer_of_more_than_10_mb_is_shown_whole() {
     let dir = data_folder();

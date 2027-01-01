@@ -678,6 +678,8 @@ fn a_malformed_pace_is_not_a_new_kind() {
         s.write_all(&message(2, bad.len() as u64)).unwrap();
         s.write_all(&bad).unwrap();
         say(&mut s, &News::Looking);
+        // A line that hangs up before the other side has said its own hello would be another refusal.
+        let _ = s.read_to_end(&mut Vec::new());
     });
     let mut line = c.line(&[], None).unwrap();
     assert_eq!(
