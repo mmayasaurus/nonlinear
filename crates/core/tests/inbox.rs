@@ -2525,7 +2525,7 @@ fn a_view_tells_only_what_begins_to_fit() {
     let news = lines(&b, HAPPENED);
     assert_eq!(news.len(), 1);
     assert_eq!(news[0].issue.as_ref(), Some(&id));
-    assert_eq!(news[0].reason.as_deref(), Some("New in Claimed"));
+    assert_eq!(news[0].reason.as_deref(), Some("Added to “Claimed”"));
     trash(&b, TrashKind::View, view);
     assert_eq!(numbers(&b), (0, 0));
     put_back(&b, TrashKind::View, view);
@@ -2560,7 +2560,7 @@ fn a_view_tells_only_what_begins_to_fit() {
     let news = matches();
     assert_eq!(news.len(), 2);
     assert_eq!(news[1].count, 2);
-    assert_eq!(news[1].reason.as_deref(), Some("New in Claimed"));
+    assert_eq!(news[1].reason.as_deref(), Some("Added to “Claimed”"));
 
     let z = b.agent("agent-b", "one");
     b.store.done(&a.ctx(), &id, "Done.").unwrap();
@@ -2568,7 +2568,7 @@ fn a_view_tells_only_what_begins_to_fit() {
     b.store.check(&z.ctx(), &id, true, "Checked.").unwrap();
     assert_eq!(
         lines(&b, HAPPENED).last().unwrap().reason.as_deref(),
-        Some("Finished in Claimed")
+        Some("Completed in “Claimed”")
     );
     let finished = lines(&b, HAPPENED).last().unwrap().id;
     trash(&b, TrashKind::View, view);

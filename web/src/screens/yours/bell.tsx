@@ -12,8 +12,8 @@ import type { BellTarget } from '../../wire/BellTarget.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import './bell.css'
 
-const levels = { everything: 'Everything', needs_me: 'When it needs me', nothing: 'Nothing' }
-const always = 'Questions and anything in Waiting on you always come through.'
+const levels = { everything: 'All activity', needs_me: 'Only when I’m needed', nothing: 'Mute' }
+const always = 'You’ll still see questions and other items in Waiting on you.'
 
 export function Notifications({ what, name, inProject }: { what: BellTarget; name: string; inProject?: boolean }) {
   const { answer: saved, problem } = useAnswer({ window: { bell: what } }, { parts: ['prefs', 'trash'] })
@@ -29,7 +29,7 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
     ? (owner.view_bell.begins || owner.view_bell.finished ? { view: owner.view_bell } : 'default')
     : owner && 'follow' in owner ? owner.follow.level : saved
   const off = away ?? problem ?? (answer === undefined ? 'Loading notifications…' : undefined)
-  const label = `Tell me about ${name}`
+  const label = `Notifications for ${name}`
   const button = (state: string, toggle?: () => void) => (
     <IconButton icon="bell" size={32} iconSize={18} off={off} data-bell="" data-chosen={answer && answer !== 'default' ? '' : undefined}
       label={`${label}, ${state}`} ref={(element) => {
@@ -43,7 +43,7 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
   }
   if ('view' in what) {
     const { begins, finished } = typeof answer === 'object' ? answer.view : { begins: false, finished: false }
-    const state = begins ? (finished ? 'New matches and completed issues' : 'New matches') : finished ? 'Completed issues' : 'Off'
+    const state = begins ? (finished ? 'Issues added to this view and completed issues' : 'Issues added to this view') : finished ? 'Completed issues' : 'Off'
     const change = (next: { begins: boolean; finished: boolean }) => {
       undoing.sent(store.send({ owner: { view_bell: { view: what.view, ...next } } }, noted).answer)
     }
@@ -51,17 +51,17 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
       <Popup label={label} width={370} button={button(state, () => { change({ begins: !begins, finished }) })}>
         <div className="view-bell">
           <strong><Words>{name}</Words></strong>
-          <p>New matches appear in Inbox after a minute. Your own changes don’t count.</p>
-          <Switch label="Tell me when an issue begins to fit" isSelected={begins}
+          <p>You’ll see a notification in your Inbox if an issue stays in this view for a minute. Your own changes won’t trigger notifications.</p>
+          <Switch label="Notify me when an issue appears" isSelected={begins}
             onChange={(on) => { change({ begins: on, finished }) }} />
-          <Switch label="Tell me when an issue is finished" isSelected={finished}
+          <Switch label="Notify me when an issue is completed" isSelected={finished}
             onChange={(on) => { change({ begins, finished: on }) }} />
         </div>
       </Popup>
     )
   }
   const issue = 'issue' in what
-  const inherited = issue && inProject ? 'Use project settings' : 'Use Preferences'
+  const inherited = issue && inProject ? 'Use the project’s notification setting' : 'Use notification defaults'
   const level = typeof answer === 'string' && answer !== 'default' ? answer : null
   const change = (next: Extract<Bell, string>) => {
     undoing.sent(store.send({ owner: { follow: { what, level: next } } }, noted).answer)
@@ -69,10 +69,10 @@ export function Notifications({ what, name, inProject }: { what: BellTarget; nam
   return (
     <Menu label={label} width={issue ? 330 : 344} button={button(level ? levels[level] : inherited, () => { change(level === 'everything' ? 'default' : 'everything') })}
       head={<><Words>{label}</Words><Keys press={capsFor('bell')} /></>}
-      foot={issue ? 'Without a choice here, this issue uses its project’s setting, then Preferences.' : 'An issue’s own setting comes first.'}>
+      foot={issue ? 'By default, this issue uses the project’s notification setting. If none is set, it uses your preferences.' : 'Individual issue settings override this setting.'}>
       <MenuSection<keyof typeof levels> label={label} value={level} onChange={change}>
-        <MenuItem id="everything" note={issue ? 'Each comment, handoff, claim, and completion.' : 'Each new issue, comment, handoff, claim, and completion.'}>{levels.everything}</MenuItem>
-        <MenuItem id="needs_me" note="When someone asks you a question, gets stuck, or needs your review.">{levels.needs_me}</MenuItem>
+        <MenuItem id="everything" note={issue ? 'Comments, handoffs, claims, and completed issues.' : 'New issues, comments, handoffs, claims, and completed issues.'}>{levels.everything}</MenuItem>
+        <MenuItem id="needs_me" note="Questions, stuck agents, and work that needs your review.">{levels.needs_me}</MenuItem>
         <MenuItem id="nothing" note={always}>{levels.nothing}</MenuItem>
       </MenuSection>
       {level && <MenuRule />}

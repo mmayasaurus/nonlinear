@@ -157,7 +157,7 @@ export function Inbox(props: InboxProps) {
         {lost}
         <Quiet>
           <Empty icon="inbox" title="No activity yet" actions={<Button href={props.waitingHref}>Go to Waiting on you</Button>}>
-            See when agents finish work, get stuck, or hand work back. For questions that need an answer, open Waiting on
+            See when agents complete issues, get stuck, or hand work back. For questions that need an answer, open Waiting on
             you.
           </Empty>
         </Quiet>

@@ -48,7 +48,8 @@ fn choice(conn: &Connection, what: &BellTarget) -> Result<(&'static str, i64, Be
         BellTarget::View(id) => {
             if !crate::views_saved::saved(conn)?.iter().any(|v| v.id == *id) {
                 return Err(CoreError::NotFound(
-                    "This view is unavailable. Check Trash.".into(),
+                    "This saved view is unavailable. If it’s in Trash, restore it and try again."
+                        .into(),
                 ));
             }
             ("saved_views", *id)
@@ -75,13 +76,13 @@ fn save(
     let (table, id, old) = choice(tx.conn, what)?;
     if expected.is_some_and(|was| was != old) {
         return Err(CoreError::Invalid(
-            "Notifications changed again. Check the current setting.".into(),
+            "The notification setting has changed since then. Check the current setting before trying again.".into(),
         ));
     }
     let view = matches!(what, BellTarget::View(_));
     if bell != Bell::Default && view != matches!(bell, Bell::View { .. }) {
         return Err(CoreError::Invalid(
-            "Choose when to get notifications.".into(),
+            "This notification option isn’t available here. Choose another option.".into(),
         ));
     }
     let bell = match bell {
@@ -125,7 +126,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         Some("saved_views") => BellTarget::View(id),
         _ => {
             return Err(CoreError::Invalid(
-                "This notification setting is unavailable.".into(),
+                "Nonlinear can’t restore this notification setting. Use the bell to change it manually.".into(),
             ));
         }
     };

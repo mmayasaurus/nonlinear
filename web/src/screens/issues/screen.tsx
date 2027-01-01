@@ -114,7 +114,7 @@ export function SavedIssues({ words }: ScreenProps) {
   const team = teams.find((one) => one.id === saved?.team)
   const onNew = useNewHere(project, team)
   const trash = isBuilt('/trash') && <Button href="/trash">Open Trash</Button>
-  if (!saved) return <Screen title="Saved view"><p>{problem ?? (answer ? 'This view is unavailable. Check Trash.' : 'Opening view…')}</p>{answer && !problem && trash}</Screen>
+  if (!saved) return <Screen title="Saved view"><p>{problem ?? (answer ? 'This saved view is unavailable. If it’s in Trash, restore it and try again.' : 'Opening view…')}</p>{answer && !problem && trash}</Screen>
   if ((saved.team !== null && !team) || (saved.project !== null && !project)) {
     return <Screen title={saved.name}><p>This team or project is unavailable. Check Trash.</p>{trash}</Screen>
   }

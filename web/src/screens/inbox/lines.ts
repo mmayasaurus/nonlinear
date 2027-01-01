@@ -33,7 +33,10 @@ export function sortInbox(lines: readonly NewsLine[], began: number) {
 /** What happened, in words. It is in the past, because it can be over by now. */
 export function sayInbox(line: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'reason'>): string {
   const { reason, kind, count } = line
-  if (kind === 'in_view') return `${reason ?? 'New in a saved view'} · ${String(count)} ${count === 1 ? 'issue' : 'issues'}`
+  if (kind === 'in_view') {
+    const issues = `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
+    return reason ? `${reason} · ${issues}` : `${issues} added to a saved view`
+  }
   const what = activity(line)
   return reason ? `${what} · ${reason}` : what
 }
@@ -55,7 +58,7 @@ function activity({ kind, by, pull, count, checked, circle }: Pick<NewsLine, 'ki
 /** What has become of it since, if that takes the need away. */
 export function sayNow({ kind, by }: Pick<NewsLine, 'kind' | 'by'>, row: IssueRow | undefined): string | null {
   if (!row || !mayNeedALook.includes(kind)) return null
-  if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Finished since' : 'Closed since'
+  if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Completed since' : 'Closed since'
   // Two agents talk about an issue whoever has it.
   if (kind === 'went_in_circles') return null
   return row.claim && row.claim.crew !== by ? `Claimed by ${row.claim.crew}` : null

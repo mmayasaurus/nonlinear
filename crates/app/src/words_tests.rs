@@ -46,7 +46,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "An issue is unclaimed",
             "Nonlinear encountered a problem",
             "agent-a sent work back",
-            "agent-a finished an issue",
+            "agent-a completed an issue",
             "A snoozed issue is back",
             "An agent reacted",
             "A pull request was merged",
@@ -55,6 +55,8 @@ fn a_notice_says_what_happened_and_the_issue() {
             "New in Triage",
             "Automation",
             "agent-a drafted a project update",
+            "agent-a updated an issue",
+            "Issues added to a saved view",
         ]
     );
 }

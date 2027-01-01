@@ -865,15 +865,15 @@ fn words(
             .as_array()
             .map(|items| nonlinear_wire::counted(items.len(), "favorite")),
         "bell.set" => match side["bell"].as_str() {
-            Some("default") => Some("Use the default".into()),
-            Some("everything") => Some("Everything".into()),
-            Some("needs_me") => Some("When it needs me".into()),
-            Some("nothing") => Some("Nothing".into()),
+            Some("default") => Some("Use notification defaults".into()),
+            Some("everything") => Some("All activity".into()),
+            Some("needs_me") => Some("Only when I’m needed".into()),
+            Some("nothing") => Some("Mute".into()),
             _ => match &side["bell"]["view"] {
                 view if view["begins"] == true && view["finished"] == true => {
-                    Some("New matches and completed issues".into())
+                    Some("Issues added to this view and completed issues".into())
                 }
-                view if view["begins"] == true => Some("New matches".into()),
+                view if view["begins"] == true => Some("Issues added to this view".into()),
                 view if view["finished"] == true => Some("Completed issues".into()),
                 _ => None,
             },

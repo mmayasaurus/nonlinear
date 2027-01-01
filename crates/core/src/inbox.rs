@@ -550,9 +550,9 @@ const LINES: &str = "
              WHEN l.bell_project IS NOT NULL THEN 'In ' || (SELECT p.name FROM projects p JOIN teams t ON t.id=p.team_id
                  WHERE p.id=l.bell_project AND p.trashed_at IS NULL AND t.trashed_at IS NULL)
              WHEN l.bell_view IS NOT NULL THEN
-                 iif(l.kind='finished','Finished in ','New in ') || (SELECT v.name FROM saved_views v
+                 iif(l.kind='finished','Completed in “','Added to “') || (SELECT v.name FROM saved_views v
                      LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
-                     WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL)
+                     WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL) || '”'
         END, e.kind, iif(l.kind='in_view', l.bell_view, NULL)
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
