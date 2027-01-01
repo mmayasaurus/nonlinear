@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, MOST, paste, pointAt, sayHeld, twoPalettes, wear } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // Chats with made-up models and no server: `gallery.html?only=chats`. Everything is done with
 // the keys alone, unless a test is about the pointer.
@@ -11,7 +12,7 @@ const SMALL = { width: 960, height: 640 }
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only: 'chats', mode: 'light', ...look })
   // Another place after the # alone wouldn't load it anew.
