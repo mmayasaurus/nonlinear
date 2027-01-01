@@ -239,6 +239,7 @@ const calls: Record<string, (id: string) => string> = {
   link_pull: (id) => `A pull request link on ${id}`,
   trust_author: () => 'People you trust on GitHub',
   same_tool: () => 'How your tools are grouped',
+  set_chat_context: () => 'Memory and rule files',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */

@@ -4134,6 +4134,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
         | WindowOp::CanvasWasSent { .. }
+        | WindowOp::SetChatContext { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }

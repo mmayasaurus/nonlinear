@@ -21,6 +21,11 @@ impl Store {
     /// Keeps what the owner chose. `null` is nothing, so it takes away what was there. Owner
     /// only. Not a draft: see `set_draft`.
     pub fn set_pref(&self, ctx: &Ctx, key: &str, value: Value) -> Result<(), CoreError> {
+        if key.starts_with("chat-context.") {
+            return Err(CoreError::Invalid(
+                "Open Memory and rules, then choose the setting again.".into(),
+            ));
+        }
         if key.starts_with(DRAFT) {
             return Err(CoreError::Invalid(
                 "A draft is kept with `set_draft`, which says what its window believes is \
@@ -169,16 +174,7 @@ impl Store {
                     ));
                 }
             }
-            if value.is_null() {
-                tx.conn.execute("DELETE FROM prefs WHERE key = ?1", [key])?;
-            } else {
-                tx.conn.execute(
-                    "INSERT INTO prefs(key, value, updated_at) VALUES(?1, ?2, ?3)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value,
-                         updated_at = excluded.updated_at",
-                    params![key, text, tx.now],
-                )?;
-            }
+            save_pref(tx.conn, tx.now, key, &text)?;
             if key == crate::find::MEANING_PREF && value == true {
                 let retry: bool = tx.conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM settings WHERE key='finding.after_backup' AND value IN ('retry','silent'))",
@@ -1327,4 +1323,23 @@ pub(crate) fn all_prefs(conn: &Connection) -> Result<Chosen, CoreError> {
         }
     }
     Ok((prefs, unread))
+}
+
+pub(crate) fn save_pref(
+    conn: &Connection,
+    now: crate::Ms,
+    key: &str,
+    text: &str,
+) -> rusqlite::Result<()> {
+    if text == "null" {
+        conn.execute("DELETE FROM prefs WHERE key = ?1", [key])?;
+    } else {
+        conn.execute(
+            "INSERT INTO prefs(key, value, updated_at) VALUES(?1, ?2, ?3)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                         updated_at = excluded.updated_at",
+            params![key, text, now],
+        )?;
+    }
+    Ok(())
 }

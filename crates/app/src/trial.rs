@@ -403,7 +403,8 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
     let with = |window: Option<WebviewWindow>, work: &dyn Fn(WebviewWindow) -> Value| {
         window.map_or(json!({ "error": "no such window" }), work)
     };
-    match word("do").as_str() {
+    let action = word("do");
+    match action.as_str() {
         "windows" => {
             let all = app.webview_windows().into_iter().map(|(label, window)| {
                 let size = window
@@ -532,8 +533,8 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 "gets_keys": gets_keys,
             })
         }),
-        // Return, in the question that is open.
-        "return" => on_main(|app| {
+        // Return or Escape, in the question that is open.
+        "return" | "escape" => on_main(move |app| {
             let Some(window) = app.modalWindow() else {
                 return json!("there is no question");
             };
@@ -541,7 +542,11 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 return json!("the question doesn't get the keys");
             }
             let event = key_event(
-                "Enter",
+                if action == "return" {
+                    "Enter"
+                } else {
+                    "Escape"
+                },
                 NSEventModifierFlags::empty(),
                 window.windowNumber(),
             );

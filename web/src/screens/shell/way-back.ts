@@ -187,6 +187,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   link_pull: 'goes back',
   trust_author: 'goes back',
   same_tool: 'goes back',
+  set_chat_context: 'goes back',
 }
 
 const noWay = (op: Op): NoWay | undefined => {

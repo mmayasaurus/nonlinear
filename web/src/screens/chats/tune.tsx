@@ -21,7 +21,7 @@ import { SmallSetting } from './setting-rows.tsx'
 import type { Tuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { isSameTuning } from './wish.ts'
-import { accountOf, besidesMoney, costsMoney, inSmallWindow, onlyMoney, placeIcon, placeName, plainSetting, saysMoney, tuningWords, valueOf, whatIsLeft, type ChatAccount } from './words.ts'
+import { accountOf, besidesMoney, costsMoney, inSmallWindow, onlyMoney, placeIcon, placeName, plainSetting, saysMoney, tuningWords, valueOf, workMode, whatIsLeft, type ChatAccount } from './words.ts'
 import './settings.css'
 
 const REAL_MONEY = 'This is real money, also on a plan.'
@@ -182,7 +182,7 @@ function Sheet({ page, contextSettings, tuner, model, accounts, companyKeys, mor
         {contextSettings}
         {page.chat.work && (
           <Further icon="folder" onPress={onWork}>
-            Without asking <small>{page.chat.work.mode}…</small>
+            Without asking <small>{workMode(page.chat.work.mode)}</small>
           </Further>
         )}
         <Further icon="write" buttonRef={textButton} onPress={onText}>

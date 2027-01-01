@@ -369,3 +369,8 @@ export function issueFrom({ chat, said }: ChatPage): { title: string; descriptio
   ]
   return { title: chat.name, description: parts.filter(Boolean).join('\n\n') }
 }
+
+/** A mode can end with a full sentence about saving memories. */
+export function workMode(mode: string) {
+  return mode.endsWith('.') ? mode : `${mode}…`
+}
