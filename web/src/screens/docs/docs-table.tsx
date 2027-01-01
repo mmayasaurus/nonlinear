@@ -1,3 +1,4 @@
+import { Actions } from '../../parts/actions/actions.tsx'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -280,7 +281,7 @@ interface CellsProps extends RowProps {
 
 function Row({ line, name, icon, kind, place, owner, isPerson = false, at, checked, href, ownerName, faceOf }: CellsProps) {
   return (
-    <tr data-key={line} tabIndex={-1}>
+    <tr data-key={line} data-actions={!line.startsWith('file ') || undefined} tabIndex={-1}>
       <th scope="row">
         <span>
           <Icon name={icon} size={20} />
@@ -290,6 +291,7 @@ function Row({ line, name, icon, kind, place, owner, isPerson = false, at, check
             </Leads>
             <small>{kind}</small>
           </span>
+          {!line.startsWith('file ') && <Actions href={href} name={name} />}
         </span>
       </th>
       {place !== undefined && <td><Title>{place}</Title></td>}

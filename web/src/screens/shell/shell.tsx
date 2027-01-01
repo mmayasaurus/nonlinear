@@ -22,7 +22,9 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
 import { LiveProjectActions } from '../projects/live-actions.tsx'
-import { useLately } from '../command/lately.ts'
+import { current } from '../tabs/history.ts'
+import { WindowTabs } from '../tabs/tabs.tsx'
+import { splitAddress, useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
@@ -41,9 +43,10 @@ import { Nowhere, titleOf } from './nowhere.tsx'
 import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useListKeys } from './list-keys.ts'
+import { ActionHost } from '../../parts/actions/actions.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
-import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useCanGoForward, useGo } from './router.tsx'
+import { ChoicesBelow, entryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
@@ -65,11 +68,13 @@ export interface ShellProps {
 const isInGuide = () => !!document.activeElement?.closest('.guide')
 
 export function Shell(props: ShellProps) {
-  const [quick] = useState(() => isAt('/quick'))
+  const basics = useBasics()
+  const copy = props.copy ?? basics.copy
+  const [quick] = useState(() => isAt('/quick') && readEntry('inTabs') !== true)
   return (
     <ChosenLook>
       <Broke as="window" name="Nonlinear">
-        <Router>
+        <Router preview={quick || (typeof copy === 'object' && 'backup' in copy)}>
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
               <Window {...props} />
@@ -110,7 +115,7 @@ function whereTo(built: readonly Built[], known: Known, path: string, home: stri
     return { to: 'nowhere', why: 'no team' }
   }
   const found = find(built, path)
-  return found && found.screen.address !== '/quick' ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
+  return found ? lookUp(found.screen, found.parts, known, path) : { to: 'nowhere', why: 'address' }
 }
 
 function Window({ lines, copy: madeUp }: ShellProps) {
@@ -121,7 +126,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const rows = useRows()
   const snoozed = useLoadedSnoozed()
   const address = useAddress()
-  const canForward = useCanGoForward(address)
+  const tabs = useTabs()
+  const tab = tabs && current(tabs.row)
+  const canForward = !!tab && tab.at + 1 < tab.entries.length
+  const focusPage = tabs?.focusTab === undefined
   const go = useGo()
   const built = useMemo(() => lines.filter(isBuilt), [lines])
   const always = useMemo(() => lines.filter(isAlways), [lines])
@@ -151,7 +159,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const isOver = here.to === 'screen' && here.screen.over === true
   // A screen that stands over another one leaves that one where it is.
   // With its own choices, and its own place in the history.
+  const [lastTab, setLastTab] = useState(tab?.id)
+  const switched = lastTab !== tab?.id
+  if (switched) setLastTab(tab?.id)
   const [under, setUnder] = useState(isOver ? { path: '/', choices: '', entry: address.entry, step: address.step } : address)
+  if (isOver && switched) {
+    const at = (tab?.at ?? 0) - 1
+    setUnder({ ...splitAddress(tab?.entries[at] ?? '/'), entry: tab?.keys[at] ?? address.entry, step: Math.max(0, at) })
+  }
   if (!isOver && under !== address) setUnder(address)
   const below = isOver ? under : address
   let shown = isOver ? whereTo(built, basics, under.path, home, start) : here
@@ -168,8 +183,17 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   // Remember the last screen outside of settings, so "Back to app" and Esc lead back there even
   // after looking at several settings pages or reloading.
+  const beforeThisTab = () => {
+    if (!tab) return undefined
+    for (let step = tab.at - 1; step >= 0; step--) {
+      const place = splitAddress(tab.entries[step] ?? '/')
+      const line = find(built, place.path)?.screen
+      if (line && !line.alone && !line.over && !isSettingsScreen(line)) return { ...place, step }
+    }
+    return undefined
+  }
   const [beforeSettings, setBeforeSettings] = useState<ReturnPlace | undefined>(() =>
-    readReturnPlace(readEntry(BEFORE_SETTINGS)),
+    readReturnPlace(readEntry(BEFORE_SETTINGS)) ?? beforeThisTab(),
   )
   if (!isOver && !isSettings && !isAlone && shown.to === 'screen') {
     if (
@@ -179,6 +203,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     ) {
       setBeforeSettings({ path: below.path, choices: below.choices, step: below.step })
     }
+  } else if (switched) {
+    setBeforeSettings(beforeThisTab())
   } else {
     const next = afterNavigation(beforeSettings, address.came, address.step)
     if (next !== beforeSettings) setBeforeSettings(next)
@@ -187,7 +213,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (isSettings && !isOver && beforeSettings !== undefined) keepInEntry(BEFORE_SETTINGS, beforeSettings)
   }, [isSettings, isOver, beforeSettings, address.entry])
   const leaveSettings = () => {
-    const move = settingsTarget(beforeSettings, address.step, home)
+    const move = settingsTarget(beforeSettings, address.step, home, tab?.entries)
     if (!move) return
     if (move.kind === 'by') go.by(move.steps)
     else go.to(move.address)
@@ -258,7 +284,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, list: favorites, hasFavorites, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed)
+  const { star, list: favorites, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs?.row)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -301,11 +327,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       }
     }
     if (document.activeElement?.closest('.guide')) return
-    if (address.came === 'back') return bringBack(frame, address.entry)
+    if (address.came === 'back') return bringBack(frame, address.entry, focusPage)
     // A new screen: the focus goes to where it begins, unless the screen took it itself.
     if (!frame.contains(document.activeElement)) frame.focus()
     return
-  }, [address, below, isOver])
+  }, [address, below, isOver, focusPage])
 
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
     const frame = main.current
@@ -443,12 +469,20 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       window.removeEventListener('keydown', onKey, true)
     }
   }, [])
-  const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
+  const newTab = (href = home ?? '/') => {
+    if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
+    else tabs?.act({ open: href })
+  }
+  const closeTab = (id: number) => {
+    if (!tabs) return
+    if (tabs.row.tabs.length > 1) tabs.act({ close: id })
+    else if (tabs.row.active === id) window.close()
+  }
   const to = (address: string) => {
     if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
     else go.to(address)
   }
-  useOwnKeys({ ...go, to, newWindow })
+  useOwnKeys({ ...go, to, tabs, newTab, closeTab, isSettingUp })
   useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
@@ -501,7 +535,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       )}
       {always.map(({ key, name }) => key === 'command' || key === 'shortcuts' ? (
         <TooltipTrigger key={key} delay={250} closeDelay={0}>
-          <Button look="quiet" size="small" label={name} onPress={() => { press(key) }}>
+          <Button look="quiet" size="small" label={name} preventFocusOnPress={key === 'command'} onPress={() => { press(key) }}>
             <Keys press={capsFor(key)} silent />
           </Button>
           <Tooltip className="off-why" placement="bottom" offset={7}>{name}</Tooltip>
@@ -550,7 +584,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     favorite: star, favoriteFor, favoriteFolders, entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
   }), [star, favoriteFor, favoriteFolders, below.entry, instead, takeKeys, isThere, team, isOpen, toggle])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [address.entry, instead, isThere, team])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ favoriteFor, entry: address.entry, instead, takeKeys: () => () => undefined, isBuilt: isThere, team }), [favoriteFor, address.entry, instead, isThere, team])
   const over = useMemo<AroundAScreen>(() => ({ ...aroundOver, guide: { isOpen, toggle, dialog: true } }), [aroundOver, isOpen, toggle])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
@@ -570,7 +604,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LeadPanel value={lead.controls}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent} onGo={go.to}>
-      <Around value={around}>
+      <Around value={around}><ActionHost>
         <div className="window">
           <div className="unseen skip">
             <Button look="primary" onPress={() => main.current?.focus()}>Skip to the screen</Button>
@@ -585,8 +619,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
             <GitHubBar href={addressOf('/team/:team/settings/:page?', { team: linkedTeam.prefix, page: 'github' })} />
           )}
           <span className="unseen" role="status">{said}</span>
-          <div className="window-body" data-sidebar-hidden={(canToggle && hidden) || undefined}>
-            {!isAlone && tools}
+          <div className="window-body" data-sidebar-hidden={((canToggle && hidden) || isAlone) || undefined}>
+            {!isSettingUp && tools}
+            {!isSettingUp && tabs && <WindowTabs tabs={tabs} beside={((canToggle && hidden) || isAlone) ? 0 : chosen ?? usual} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
@@ -638,14 +673,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               }}
             >
               <ChoicesBelow value={isOver ? under.choices : undefined}>
-                <Shown key={shownName} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} onTurned={onTurned} isUnder={isOver} />
+                <Shown key={`${String(tab?.id)}-${shownName}`} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={shownPath === '/quick' && tab ? () => { closeTab(tab.id) } : close} onGone={setGone} onTurned={onTurned} isUnder={isOver} />
               </ChoicesBelow>
             </ScreenFrame>
           </div>
         </div>
-      </Around>
+      </ActionHost></Around>
       <Around value={over}>
-        {isOver && <Shown key={overName} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
+        {isOver && <Shown key={`${String(tab?.id)}-${overName}`} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
         {isOver && panel && createPortal(panel, document.body)}
       </Around>
       <Around value={aroundOver}>

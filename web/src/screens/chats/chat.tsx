@@ -23,7 +23,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
-import { copyLater } from '../copying.ts'
+import { Destinations } from '../../parts/actions/actions.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
@@ -166,7 +166,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
 
   const talkColumn = (
     <div className="chat-main">
-      <header className="chat-head">
+      <header data-actions className="chat-head">
         <Icon {...placeIcon(chat.place, about?.runs)} size={17} />
         {isNaming ? (
           <Name
@@ -205,7 +205,7 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             width={272}
             button={
               <IconButton
-                ref={menu}
+                data-action-button ref={menu}
                 icon="more"
                 label={`More about ${name}`}
                 size={28}
@@ -213,6 +213,8 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
               />
             }
           >
+            <Destinations href={chatHref(chat.id)} />
+            <MenuRule />
             {moves}
             {moves !== undefined && <MenuRule />}
             <MenuItem icon="write" off={off} onAction={() => {
@@ -221,7 +223,6 @@ function One({ page, contextSettings, projectName, afterMessage, projectFoot, se
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
-            <MenuItem icon="link" onAction={() => { copyLater('the chat link', Promise.resolve(chatHref(chat.id))) }}>Copy link</MenuItem>
             {tools.menu}
             {does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>

@@ -7,7 +7,7 @@ import { rulesPageOf } from '../house-rules/live.tsx'
 import { Ask } from '../plan/panel.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
-import { isAt, useGo } from '../shell/router.tsx'
+import { entryNow, isAt, useAddress, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { PuttingInTrash } from '../trash/putting.tsx'
 import { ProjectScreen } from './top.tsx'
@@ -75,6 +75,7 @@ export function ProjectPlace({ project, page, action, extra, isQuiet = false, ch
 /** Asks before a project goes into the trash. Put it on the page only while that is open. */
 export function TrashingProject({ project, onClose, returnTo }: { project: ProjectView; onClose: () => void; returnTo?: ReturnTo }) {
   const go = useGo()
+  const { entry } = useAddress()
   return (
     <PuttingInTrash
       what={{ kind: 'project', id: String(project.id) }}
@@ -83,7 +84,7 @@ export function TrashingProject({ project, onClose, returnTo }: { project: Proje
       onClose={onClose}
       onGone={() => {
         // Whoever has gone somewhere else by then stays there.
-        if (isAt(`/project/${String(project.id)}`)) go.to('/', { instead: true })
+        if (entryNow() === entry && isAt(`/project/${String(project.id)}`)) go.to('/', { instead: true })
       }}
     />
   )

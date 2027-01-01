@@ -1,3 +1,5 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { NoticeActions } from '../../parts/actions/lines.tsx'
 import { useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
@@ -285,6 +287,9 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
   const ended = said === null ? null : !isTheirs ? said : isOver ? `You: “${said}”` : `“${said}”`
   return {
     key: thing.key,
+    actions: <Actions inside name={what} href={`/waiting?open=${encodeURIComponent(thing.key)}`}>
+      {issue && <NoticeActions issue={`/issue/${issue}`} />}
+    </Actions>,
     said: [from, what, ...(folder ? [asOneLine(folder.name), asOneLine(lastOf(folder.folder))] : [])].join(', '),
     content: (
       <>

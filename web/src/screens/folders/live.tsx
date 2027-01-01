@@ -1,3 +1,5 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -107,18 +109,23 @@ export function DocsFolders({ children }: { children: (folders: ReactNode, empty
       {failure}
       {id && answer && <Refused what="This folder isn’t in Docs.">Choose another folder or check Trash.</Refused>}
       {!answer && !problem && <p aria-busy="true">Loading folders…</p>}
-      {!!answer?.length && <ul className="docs-wikis">
-        {answer.map((one) => (
-          <li key={one.id} className="docs-wiki">
-            <Leads href={folderHref(one.id)} className="docs-wiki-name">
-              <Icon name="folder" size={22} /><Title>{plainName(one.name)}</Title>
-            </Leads>
-            <span className="docs-wiki-goal"><Title>{plainName(one.path ?? '')}</Title></span>
-            <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
-            {one.project !== null && <span className="docs-wiki-goal"><Title>{projects.find(({ id }) => id === one.project)?.name ?? ''}</Title></span>}
-          </li>
-        ))}
-      </ul>}
+      {!!answer?.length && (
+        <LongList label="Folders on this Mac" rows={answer} first={8} chosen={(one) => String(one.id) === id}>
+          {(shown) => <ul className="docs-wikis">
+            {shown.map((one) => (
+              <li key={one.id} data-key={one.id} data-actions className="docs-wiki">
+                <Leads href={folderHref(one.id)} className="docs-wiki-name">
+                  <Icon name="folder" size={22} /><Title>{plainName(one.name)}</Title>
+                </Leads>
+                <Actions href={folderHref(one.id)} name={plainName(one.name)} />
+                <span className="docs-wiki-goal"><Title>{plainName(one.path ?? '')}</Title></span>
+                <span className="docs-wiki-goal">{agentsInWords[access(one)]}</span>
+                {one.project !== null && <span className="docs-wiki-goal"><Title>{projects.find(({ id }) => id === one.project)?.name ?? ''}</Title></span>}
+              </li>
+            ))}
+          </ul>}
+        </LongList>
+      )}
     </section>,
     answer?.length === 0,
   )
@@ -131,13 +138,18 @@ export function ProjectFolders({ project }: { project: number }) {
   const its = answer?.filter((one) => one.project === project) ?? []
   if (its.length === 0) return null
   return (
-    <nav className="docs-ways-bar" aria-label="Folders on this Mac">
-      {its.map((one) => (
-        <Leads key={one.id} href={folderHref(one.id)} className="docs-wiki-page">
-          <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
-        </Leads>
-      ))}
-    </nav>
+    <LongList label="Folders on this Mac" rows={its} first={8}>
+      {(shown) => <nav className="docs-ways-bar" aria-label="Folders on this Mac">
+        {shown.map((one) => (
+          <span key={one.id} data-key={one.id} data-actions className="wiki-link">
+            <Leads href={folderHref(one.id)} className="docs-wiki-page">
+              <Icon name="folder" size={18} /><Title>{plainName(one.name)}</Title>
+            </Leads>
+            <Actions href={folderHref(one.id)} name={plainName(one.name)} />
+          </span>
+        ))}
+      </nav>}
+    </LongList>
   )
 }
 

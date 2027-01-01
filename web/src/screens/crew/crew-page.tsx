@@ -1,3 +1,5 @@
+import { Actions } from '../../parts/actions/actions.tsx'
+import { SeveralAgents } from '../../parts/actions/agent.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -18,6 +20,7 @@ import { bringIntoSight } from '../../parts/scrolled.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
+import { roomHref } from '../rooms/words.ts'
 import { AgentMenu } from './agent-menu.tsx'
 import { FoldersCard, type FoldersCardProps } from './folders-page.tsx'
 import { CrewScreen } from './head.tsx'
@@ -80,9 +83,11 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
   const list = useRef<HTMLElement>(null)
   const { willComeBack } = useFocusInCrew(list, chosen, members)
   const lines = useNextLine()
+  const [choosingAccount, chooseAccount] = useState(false)
   const [checked, setChecked] = useState<number[]>([])
   const [to, setTo] = useState<AccountView | null>(null)
   const selected = members.map(({ crew }) => crew).filter(({ id }) => checked.includes(id))
+  if (choosingAccount && !selected.length) chooseAccount(false)
   const target = accounts.find(({ program, id }) => program === to?.program && id === to.id)
   const moving = selected.filter(({ account }) => account !== target?.label)
   const switches = target && moving.some((one) =>
@@ -91,6 +96,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
     if (list.current?.querySelector('.crew-move')?.contains(document.activeElement)) {
       list.current.querySelector<HTMLElement>('[data-selected] input')?.focus()
     }
+    chooseAccount(false)
     setChecked([])
     setTo(null)
     does.onMoveChanged?.()
@@ -148,8 +154,13 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                     isChosen={member.crew.id === chosen}
                     isPaid={isPaid(member)}
                     isAskedToStop={askedToStop.includes(member.crew.id)}
-                    menu={
-                      <AgentMenu
+                    menu={selected.length > 1 && checked.includes(member.crew.id) ? (
+                      <Actions name={`${String(selected.length)} selected agents`}>
+                        <SeveralAgents count={selected.length} off={does.moving ? 'Moving agents…' : off}
+                          move={() => { requestAnimationFrame(() => { chooseAccount(true) }) }} clear={clear} />
+                      </Actions>
+                    ) : (
+                      <AgentMenu give={links.give?.(member.crew)} href={links.agent(member.crew.id)} room={roomHref({ one: member.crew.id })}
                         rulesHref={links.rules?.(member.crew.id)}
                         name={member.crew.name}
                         onContext={does.onContext && (() => { does.onContext?.(member.crew) })}
@@ -162,7 +173,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
                         onShowSignOn={() => { does.onShowSignOn(member.crew) }}
                         onRetire={() => { does.onRetire(member.crew) }}
                       />
-                    }
+                    )}
                   />
                 ))}
               </ul>
@@ -185,7 +196,7 @@ export function CrewPage({ members, running, total, countsProblem, retired, acco
               <div>
                 <strong role="status">{selected.length} selected</strong>
                 <Picker
-                  label="Move to another account"
+                  label="Move to another account" isOpen={choosingAccount} onOpenChange={chooseAccount}
                   none="Move to another account"
                   caret
                   width={460}
@@ -289,7 +300,7 @@ export function agentLine(id: number): HTMLElement | null {
 }
 
 /** For the `returnTo` of the question before an agent is retired. After a no the agent is still
-    there, and the focus goes back to its menu, which opened the question. After a yes it has
+    there, and the focus goes back to its line. After a yes it has
     left the list: then it is the line that stood after it, else the one before, else the list.
     Ask for it once, when the question opens: it notes who stands where at that moment. */
 export function lineOrNext(id: number): ReturnTo {
@@ -297,7 +308,7 @@ export function lineOrNext(id: number): ReturnTo {
   const at = all.indexOf(id)
   const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
   return () =>
-    document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] :is(.crew-more, .there-more) button`) ??
+    agentLine(id) ??
     others.map(agentLine).find((line) => line !== null) ??
     document.querySelector<HTMLElement>('.crew-list')
 }
@@ -341,7 +352,7 @@ function Member({ selected, moving, onSelect, member: { crew, last_heard, work }
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
   return (
-    <li className="crew-row" data-key={crew.id} data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selected || undefined}>
+    <li className="crew-row" data-key={crew.id} data-actions data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selected || undefined}>
       <Leads href={href} className="crew-line crew-columns" current={isChosen}>
         <span className="crew-who">
           <Portrait name={crew.name} face={crew.portrait} size={38} silent />

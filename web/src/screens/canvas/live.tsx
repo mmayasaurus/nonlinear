@@ -1,9 +1,9 @@
+import { useTrashCanvas } from '../../parts/actions/canvas.tsx'
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { isOnCanvas } from '../../parts/notes/said.ts'
-import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
@@ -18,7 +18,7 @@ import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { useSettled } from '../find/look.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { useChoice, useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas } from './all.tsx'
@@ -212,6 +212,12 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       throw alike.length === 0 ? why : new LooksFiled(`This looks like ${alike.slice(0, 3).map(({ id: one }) => one).join(', ')}. To create a separate issue, press Create again.`)
     })
   }
+  const { entry } = useAddress()
+  const trash = useTrashCanvas(canvas, () => {
+    if (entryNow() === entry && window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
+  })
+  const [panel, clear] = useWords('panel')
+  useEffect(() => { if (panel) clear('') }, [panel, clear])
   const askable = crew
     .filter(({ teams, teams_in_trash }) => teams.length + teams_in_trash.length === 0 || (team !== undefined && teams.includes(team)) || project?.partner_teams?.some((other) => teams.includes(other)) === true)
     .map(({ name, portrait, family, on_shift: isHere }) => {
@@ -264,15 +270,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         return answer
       }}
       onTakeBack={(event) => { undoing.undo(event, 0, undefined, data) }}
-      onTrash={() => {
-        const answer = say({ owner: { trash: [{ kind: 'canvas', id: String(id) }] } }, (events) => {
-          if (events) undoing.changed(`“${canvas.title}” was moved to Trash.`, events, [])
-          // Whoever has gone somewhere else by then stays there.
-          if (window.location.pathname === hrefOf(id)) go.to(parent?.href ?? '/', { instead: true })
-        })
-        undoing.sent(answer)
-        answer.catch((why: unknown) => { toast({ text: 'The canvas wasn’t moved to Trash.', note: why instanceof Error ? why.message : String(why), wrong: true, stays: true }) })
-      }}
+      onTrash={trash}
+      panel={panel}
       onSeenOvertaken={kept.hasSeen}
       off={standing.is === 'here' ? undefined : notNow}
       readOnly={typeof copy === 'object' && 'backup' in copy ? 'You can only view this backup.' : undefined}
@@ -294,7 +293,11 @@ function useOpenNotes(): ReadonlyMap<number, number> {
 function useAdd(of: CanvasOf) {
   const say = useSaidHere(true)
   const go = useGo()
-  return async (title: string) => { go.to(hrefOf(await say({ canvas_new: { of, title } }))) }
+  return async (title: string) => {
+    const entry = entryNow()
+    const id = await say({ canvas_new: { of, title } })
+    if (entryNow() === entry) go.to(hrefOf(id))
+  }
 }
 
 /** What the small pictures and the faces of a list need. */

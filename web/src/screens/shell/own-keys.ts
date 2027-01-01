@@ -1,6 +1,10 @@
 import { useEffect, useEffectEvent } from 'react'
-import { toast, undoNewest } from '../../parts/toast.tsx'
-import type { Going } from './router.tsx'
+import { letterOf, tabDigit } from '../../keys.ts'
+import { undoNewest } from '../../parts/toast.tsx'
+import { current } from '../tabs/history.ts'
+import { pageAddress } from '../../parts/link.tsx'
+import { addressOf } from './screen.ts'
+import type { Going, OpenTabs } from './router.tsx'
 import { lastChange } from './undoing.tsx'
 
 // What the window does with keys and buttons that the list of shortcuts doesn't have, because
@@ -20,18 +24,65 @@ export function writesAt(at: EventTarget | null): boolean {
 
 /** A link of the page itself that was pressed, and where it leads. */
 function ownLink(at: EventTarget | null): string | undefined {
-  const link = at instanceof Element ? at.closest('a[href]') : null
-  if (!(link instanceof HTMLAnchorElement) || link.origin !== window.location.origin) return undefined
-  return link.pathname + link.search
+  if (!(at instanceof Element)) return undefined
+  const link = at.closest('a[href]')
+  if (link instanceof HTMLAnchorElement) return link.origin === window.location.origin ? link.pathname + link.search : undefined
+  if (at.closest('button, input, textarea, [contenteditable]')) return undefined
+  const row = at.closest<HTMLElement>('[data-tab-href], [data-issue], [data-project-id]')?.dataset
+  if (row?.['issue']) return addressOf('/issue/:issue', { issue: row['issue'] })
+  if (row?.['projectId']) return addressOf('/project/:project', { project: row['projectId'] })
+  return row?.['tabHref']
 }
 
 interface Does extends Going {
-  /** Opens another window at an address of the page. It gives a promise that breaks with the
-      server's sentence if no window was opened. */
-  newWindow: (address: string) => Promise<unknown>
+  isSettingUp: boolean
+  tabs: OpenTabs | undefined
+  newTab: (address?: string) => void
+  closeTab: (id: number) => void
 }
 
-export function useOwnKeys({ to, back, forward, newWindow }: Does) {
+const covered = () => document.querySelector('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')
+
+export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettingUp }: Does) {
+  const close = () => {
+    if (tabs && !current(tabs.row).pinned) closeTab(tabs.row.active)
+  }
+  const onTab = useEffectEvent((event: Event) => {
+    if (!(event instanceof CustomEvent)) return
+    if (event.detail !== 'new-tab' && event.detail !== 'close-tab') return
+    if (!covered()) {
+      if (event.detail === 'close-tab') {
+        // Let the Mac close the last window tab just like the red button.
+        if (!tabs || (tabs.row.tabs.length === 1 && !current(tabs.row).pinned)) return
+        close()
+      } else if (!isSettingUp) newTab()
+    }
+    event.preventDefault()
+  })
+  const onTabKey = useEffectEvent((event: KeyboardEvent) => {
+    if ((!event.ctrlKey && !event.metaKey) || !tabs || event.defaultPrevented || event.isComposing || event.altKey || isSettingUp || covered()) return
+    const { row, act } = tabs
+    const app = window.givenWindow !== undefined
+    if (event.ctrlKey && !event.metaKey && (app ? event.key === 'Tab' : event.code === 'Backquote')) {
+      const index = row.tabs.indexOf(current(row))
+      const n = row.tabs.length
+      const next = row.tabs[(index + (event.shiftKey ? -1 : 1) + n) % n]
+      if (next) act({ select: next.id })
+    } else if (app && event.metaKey && !event.ctrlKey) {
+      const letter = letterOf(event)
+      const digit = tabDigit(event)
+      if (event.shiftKey && letter === 'T' && row.closed.length && !document.activeElement?.closest('.stabs-pane')) act('reopen')
+      else if (digit) {
+        const next = digit === '9' ? row.tabs.at(-1) : row.tabs[Number(digit) - 1]
+        if (next) act({ select: next.id })
+      } else if (event.shiftKey) return
+      else if (letter === 'T') newTab()
+      else if (letter === 'W') close()
+      else return
+    } else return
+    event.preventDefault()
+    event.stopPropagation()
+  })
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return
     const writes = writesAt(event.target)
@@ -60,27 +111,29 @@ export function useOwnKeys({ to, back, forward, newWindow }: Does) {
     if (event.button === 3) back()
     else forward()
   })
-  /** A link with ⌘, or with the middle button: the same screen in a second window. The web
-      view would ask the app for a window of its own making, and the app refuses those. */
   const onPress = useEffectEvent((event: MouseEvent) => {
-    const address = (event.metaKey || event.button === 1) && !event.defaultPrevented ? ownLink(event.target) : undefined
+    if (event.defaultPrevented || !(event.button === 1 || (event.metaKey && event.button === 0))) return
+    const address = ownLink(event.target)
     if (address === undefined) return
-    // Only this. If the link never heard of the press, React Aria would press it again by
-    // itself a moment later, without the ⌘.
     event.preventDefault()
-    newWindow(address).catch((why: unknown) => {
-      toast({ text: 'No new window was opened.', note: why instanceof Error ? why.message : String(why), wrong: true })
-    })
+    // React Aria must hear a prevented link press or it synthesizes a second, plain one.
+    if (!(event.target instanceof Element && event.target.closest('a[href]'))) event.stopPropagation()
+    newTab(address)
   })
   /** The app leads the window somewhere: its menu "Waiting on you", or a notice of the Mac
       that was pressed. Without this it would load the whole page anew. */
   const onGo = useEffectEvent((event: Event) => {
-    const address: unknown = event instanceof CustomEvent ? event.detail : undefined
-    if (typeof address !== 'string' || !/^\/(?!\/)/.test(address)) return
+    const address = pageAddress(event)
+    if (!address) return
     event.preventDefault()
     to(address)
   })
   useEffect(() => {
+    // Rows start choosing on pointerdown. Leave the selection alone when opening a tab.
+    const onStart = (event: PointerEvent) => {
+      if (event.metaKey && event.button === 0 && event.target instanceof Element &&
+          !event.target.closest('a[href]') && ownLink(event.target)) event.stopPropagation()
+    }
     const key = (event: KeyboardEvent) => {
       onKey(event)
     }
@@ -93,15 +146,23 @@ export function useOwnKeys({ to, back, forward, newWindow }: Does) {
     const go = (event: Event) => {
       onGo(event)
     }
+    const tab = (event: Event) => { onTab(event) }
+    const tabKey = (event: KeyboardEvent) => { onTabKey(event) }
+    window.addEventListener('nonlinear:tab', tab)
+    window.addEventListener('keydown', tabKey, true)
     window.addEventListener('keydown', key)
     window.addEventListener('mouseup', button)
     // Before the link itself hears of it.
+    window.addEventListener('pointerdown', onStart, true)
     window.addEventListener('click', press, true)
     window.addEventListener('auxclick', press, true)
     window.addEventListener('nonlinear:go', go)
     return () => {
+      window.removeEventListener('nonlinear:tab', tab)
+      window.removeEventListener('keydown', tabKey, true)
       window.removeEventListener('keydown', key)
       window.removeEventListener('mouseup', button)
+      window.removeEventListener('pointerdown', onStart, true)
       window.removeEventListener('click', press, true)
       window.removeEventListener('auxclick', press, true)
       window.removeEventListener('nonlinear:go', go)

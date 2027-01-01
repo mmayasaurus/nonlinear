@@ -1,3 +1,6 @@
+import { LongList } from '../../parts/long-list.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
+import { RoomActions } from '../../parts/actions/lines.tsx'
 import { use, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -36,6 +39,7 @@ export interface CameOut {
 }
 
 export interface RoomProps extends TalkProps {
+  controls?: RoomsProps['controls']
   tools?: ReactNode
   /** "Hide settled" is kept for each room. */
   onHideSettled?: (hides: boolean) => void
@@ -60,7 +64,7 @@ export function Rooms({ list, room: given }: { list: RoomsProps; room: RoomProps
       <div className="rooms-inside" data-chosen={list.open !== null || undefined}>
         {room ? <RoomHead key={roomKey(room.here.room)} {...room} list={hasBoth ? undefined : list} mark={<RoomMark room={room.here.room} {...list} size={20} />} /> : <header className="room-head"><h1>Rooms</h1></header>}
         <div className="rooms-body">
-          <RoomList {...list} open={open} />
+          <RoomList {...list} controls={room?.controls} open={open} />
           {room && <Room {...room} />}
         </div>
       </div>
@@ -183,7 +187,7 @@ function RoomList(props: RoomsProps) {
     some.length > 0 && (
       <section aria-label={title}>
         <h2><Words>{title}</Words></h2>
-        <Lines some={some} {...props} />
+        <Lines label={title} some={some} {...props} />
       </section>
     )
   return (
@@ -206,24 +210,30 @@ function RoomList(props: RoomsProps) {
   )
 }
 
-function Lines({ some, ...props }: RoomsProps & { some: readonly RoomView[] }) {
+function Lines({ label = 'Rooms', some, ...props }: RoomsProps & { label?: string; some: readonly RoomView[] }) {
   return (
-    <ul>
-      {some.map(({ room, name, new: fresh }) => {
-        const key = roomKey(room)
-        const isOpen = props.open !== null && roomKey(props.open) === key
-        const count = fresh
-        return (
-          <li key={key} data-key={key}>
-            <Leads href={props.hrefOf(room)} className="rooms-line" current={isOpen}>
-              <RoomMark room={room} {...props} size={18} />
-              <span className="rooms-name"><Title lines={1}>{name}</Title></span>
-              {count > 0 && <span className="rooms-new">{count}<span className="unseen"> new</span></span>}
-            </Leads>
-          </li>
-        )
-      })}
-    </ul>
+    <LongList label={label} rows={some} first={8} keep={(one) => one.new > 0}
+      chosen={(one) => props.open !== null && roomKey(one.room) === roomKey(props.open)}>
+      {(shown) => <ul>
+        {shown.map(({ room, name, new: fresh }) => {
+          const key = roomKey(room)
+          const isOpen = props.open !== null && roomKey(props.open) === key
+          const controls = isOpen ? props.controls : undefined
+          const count = fresh
+          return (
+            <li key={key} data-key={key} data-actions>
+              <Leads href={props.hrefOf(room)} className="rooms-line" current={isOpen}>
+                <RoomMark room={room} {...props} size={18} />
+                <span className="rooms-name"><Title lines={1}>{name}</Title></span>
+                {count > 0 && <span className="rooms-new">{count}<span className="unseen"> new</span></span>}
+              </Leads>
+              <Actions name={name}><RoomActions href={props.hrefOf(room)} off={props.off}
+                mark={controls?.onMark} settled={controls?.onSettled} hide={controls?.onHide} hides={controls?.hidesSettled} /></Actions>
+            </li>
+          )
+        })}
+      </ul>}
+    </LongList>
   )
 }
 
@@ -270,16 +280,16 @@ function RoomForIssue({ found, onSearch, onListRoom, off }: RoomsProps) {
 
 // ---------- The head and the right side ----------
 
-function RoomHead({ here, mark, page, hidesSettled = false, onHideSettled, issue, sidebar, tools, list }: RoomProps & { mark: ReactNode; list: RoomsProps | undefined }) {
+function RoomHead({ here, mark, controls, page, hidesSettled = false, onHideSettled, issue, sidebar, tools, list }: RoomProps & { mark: ReactNode; list: RoomsProps | undefined }) {
   const { many, makers } = whoIsIn(here.room, here.agents)
   const hasAny = useHasSettled(page)
   const id = typeof here.room === 'object' && 'issue' in here.room ? here.room.issue : undefined
   const known = id === undefined ? undefined : issue(id)
   return (
-    <header className="room-head">
+    <header data-actions className="room-head">
       {list && <Popup label="Rooms" side="bottom start" width={300}
         button={<Button icon="rooms">Rooms <span className="room-next"><Icon name="chevron" size={12} /></span></Button>}>
-        <div className="room-switch"><RoomList {...list} /></div>
+        <div className="room-switch"><RoomList {...list} controls={controls} /></div>
       </Popup>}
       <span className="room-head-mark">{mark}</span>
       <h1><Title lines={1}>{here.name}</Title></h1>

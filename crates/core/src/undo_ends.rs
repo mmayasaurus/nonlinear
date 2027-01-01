@@ -228,7 +228,7 @@ pub(crate) fn is_a_claim(one: &ChangedSince) -> bool {
     one.field.is_none() && one.called == CLAIM
 }
 
-/// What came into a project or a team since this step has put it back. `None` if nothing did.
+/// What came into a project, team or canvas since this step. `None` if nothing did.
 /// It would go into the trash with it, and whoever takes that back can't know. Also gives back
 /// a sentence for afterwards.
 pub(crate) fn came_in_since(
@@ -236,6 +236,38 @@ pub(crate) fn came_in_since(
     one: &Binned,
     step: &[i64],
 ) -> Result<Option<(ChangedSince, String)>, CoreError> {
+    if one.kind == TrashKind::Canvas {
+        // The first picture belongs to the creation step. Count later work so another
+        // change while the question is open asks again.
+        let count: i64 = conn.query_row(
+            "SELECT count(*) FROM events WHERE id > ?1 AND kind IN
+                 ('canvas.change','canvas.link','canvas.issue','canvas.pick','canvas.title',
+                  'note.add','note.answer','note.settle','note.issue')
+             AND after ->> 'canvas' = ?2",
+            (step.iter().max(), one.id),
+            |row| row.get(0),
+        )?;
+        if count == 0 {
+            return Ok(None);
+        }
+        let changes = if count == 1 { "change" } else { "changes" };
+        let since = ChangedSince {
+            what: one.name.clone(),
+            field: None,
+            called: "contents".into(),
+            now: None,
+            back: None,
+            by: None,
+            at: None,
+            also: Some(format!(
+                "Undo will move this canvas and {count} later {changes} to Trash."
+            )),
+        };
+        return Ok(Some((
+            since,
+            format!(" It includes {count} later {changes}."),
+        )));
+    }
     let new = "WITH since AS (SELECT * FROM events
                    WHERE id > (SELECT max(value) FROM json_each(:step)))";
     // The first thing that happened to something says whether it was there: one that went into

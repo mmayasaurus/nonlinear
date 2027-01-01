@@ -59,7 +59,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           tabs={tabs}
           page={tab}
           title={!hasMenu ? project.name : (
-            <ProjectMenu {...{ project, settingsHref, rulesHref, onCopy, onTrash, off }} />
+            <ProjectMenu {...{ project, settingsHref, rulesHref, onCopy, onTrash, onNew, off }} />
           )}
         >
           {crew.length > 5 ? (

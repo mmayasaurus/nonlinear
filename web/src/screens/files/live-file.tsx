@@ -1,19 +1,15 @@
+import { FileLines, useFileActions } from '../../parts/actions/file.tsx'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { MenuItem } from '../../parts/menu.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
-import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useBasics, useIssue, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
-import type { AnswerTo } from '../../store/calls.ts'
+import { useAnswer, useBasics, useIssue, useNotNow, useSend } from '../../store/hooks.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { PageFile } from '../../wire/PageFile.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
-import type { Op } from '../../wire/Op.ts'
-import { copyLater } from '../copying.ts'
 import { pageHref, projectPagesHref } from '../find/leads.ts'
 import { Refused } from '../said/refused.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -53,26 +49,6 @@ export function FileScreen({ issue: id, words }: ScreenProps) {
 /** The lines of "done means" that a version of this file is the proof for. */
 const provesOf = ({ done_means }: IssueView, id: number): Proves[] =>
   done_means.flatMap(({ text, attachment }, i) => (attachment?.id === id ? [{ version: attachment.version, line: i + 1, text }] : []))
-
-const wrong = (text: string) => (why: unknown) => {
-  toast({ text, note: why instanceof Error ? why.message : String(why), wrong: true })
-}
-
-/** Something that only the Mac can do. While it is at it, another press asks for nothing: a second
-    dialog would open. What becomes of it is said at the edge, also when the page has gone. */
-function useAskMac(onDamage: (message: string) => void) {
-  const store = useStore()
-  const [asked] = useState(() => new Set<string>())
-  return <O extends Op>(name: string, op: O, failed: string, then: (answer: AnswerTo<O>) => void = () => undefined) => {
-    if (asked.has(name)) return
-    asked.add(name)
-    store.call(op).then(then, (why: unknown) => {
-      // Files without a preview are first checked when the Mac is asked for a copy.
-      if (isDamaged(why)) onDamage(why.message)
-      wrong(failed)(why)
-    }).finally(() => { asked.delete(name) }).catch(() => undefined)
-  }
-}
 
 /** The page of a file that stands on a page of Docs. */
 export function PageFileScreen({ words }: ScreenProps) {
@@ -140,11 +116,9 @@ interface OneFileProps {
 }
 
 function OneFile({ file, on, project, here, proves, sending, changes, to }: OneFileProps) {
-  const { id, name, versions } = file
-  const store = useStore()
+  const { name, versions } = file
   const basics = useBasics()
   const off = useNotNow()
-  const undoing = useUndoing()
   const goes = useGoesAway<HTMLDivElement>(to)
   // The one that was the newest when the page opened. If somebody adds another one meanwhile, this
   // one stays, and the page says that there is a newer one.
@@ -169,27 +143,11 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
       sending.onAttach([new File([added], name, { type: added.type })])
     },
     going: <GoingFiles {...sending} off={off} />,
-    more: <>
-      <MenuItem icon="link" onAction={() => { copyLater('the file link', Promise.resolve(here)) }}>Copy link</MenuItem>
-      <MenuItem icon="link" onAction={() => { copyLater('the link to this version', Promise.resolve(versionHref(version))) }}>Copy link to this version</MenuItem>
-      <MenuItem
-        icon="trash"
-        off={off}
-        onAction={() => {
-          // What was refused is said by the window, with the server's own words.
-          undoing.sent(store.send({ owner: { trash: [{ kind: 'file', id: String(id) }] } }, (events) => {
-            undoing.changed(`“${name}” is in Trash.`, events ?? [], [...changes])
-          }).answer)
-        }}
-      >
-        Move to Trash
-      </MenuItem>
-    </>,
     off,
   } satisfies FileDetails
   return (
     <div className="file-screen" ref={goes}>
-      <WithContent key={`${shown.sha} ${String(version)}`} name={name} shown={shown} page={page} onIssue={changes.length > 0} />
+      <WithContent key={`${shown.sha} ${String(version)}`} name={name} shown={shown} page={page} href={here} changes={changes} />
     </div>
   )
 }
@@ -197,28 +155,19 @@ function OneFile({ file, on, project, here, proves, sending, changes, to }: OneF
 type FileDetails = Omit<FilePageProps, 'content' | 'onSave' | 'onOpen' | 'onShowInFinder'>
 
 /** By itself, because what was fetched goes with the version that it is of. */
-function WithContent({ name, shown, page, onIssue }: { onIssue: boolean; name: string; shown: VersionView; page: FileDetails }) {
+function WithContent({ name, shown, page, href, changes }: { name: string; shown: VersionView; page: FileDetails; href: string; changes: readonly string[] }) {
   const fetched = useContent(name, shown)
   const [damage, setDamage] = useState<string>()
-  const ask = useAskMac(setDamage)
   const content: FilePageProps['content'] = damage === undefined ? fetched : { state: 'refused', why: damage, damaged: true }
   const { file: { id }, version } = page
-  const copy = { id, version, ...(content.state === 'refused' && content.damaged && { as_it_is: true }) }
-  const actions = {
-    onSave: () => {
-      ask('save', { window: { save_as: copy } }, `“${name}” wasn’t saved.`, (at) => {
-        // Nothing, if the dialog was closed.
-        if (at !== null) toast({ text: `“${name}” is saved.`, note: at })
-      })
-    },
-    onOpen: () => { ask('open', { window: { open_file: { id, version } } }, `“${name}” wasn’t opened.`) },
-    onShowInFinder: () => { ask('show', { window: { show_in_finder: copy } }, `“${name}” can’t be shown in Finder.`) },
-  }
+  const damaged = content.state === 'refused' && content.damaged
+  const actions = useFileActions(name, id, version, damaged, setDamage)
+  const more = <FileLines actions={actions} file={page.file} shown={shown} href={href} changes={changes} damaged={damaged} />
   return (
     <Suspense fallback={<p role="status">Opening the file…</p>}>
-      {onIssue && fileKind(name) === 'text' && content.state === 'text'
-        ? <EditFile {...page} {...actions} content={content} shown={shown} />
-        : <FilePage {...page} {...actions} content={content} />}
+      {changes.length > 0 && fileKind(name) === 'text' && content.state === 'text'
+        ? <EditFile {...page} more={more} {...actions} content={content} shown={shown} />
+        : <FilePage {...page} more={more} {...actions} content={content} />}
     </Suspense>
   )
 }
