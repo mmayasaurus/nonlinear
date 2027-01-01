@@ -403,6 +403,10 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
   }
 }
 
+// “Open beside” leaves the source in sight. Returning focus there would
+// select it again, taking the keys from the page we just opened.
+const inFront = (to: HTMLElement | null) => to?.closest('main[data-background]') ? null : to
+
 /** While a window is open, nothing behind it can take the focus: React Aria sets `inert` there. It
     gives the focus back in the next picture, but takes `inert` away in an effect, and on a slow
     computer that comes later. Then the focus would be nowhere. */
@@ -416,7 +420,7 @@ export function focusOnceFree(to: HTMLElement) {
     if (to.isConnected && to.closest('[inert]')) return
     stop()
     // It may have gone or been hidden meanwhile.
-    ;(ifShown(to) ?? activeMain())?.focus()
+    ;(inFront(ifShown(to)) ?? activeMain())?.focus()
   })
   // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
   // in the place of this one, and knows by itself where the focus goes from there.
@@ -471,7 +475,8 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
     const open = openWindow()
     const next = ifShown(returnTo ? returnTo() : beside)
-    const to = had() ?? (open && next && !open.contains(next) ? null : next) ?? open ?? activeMain()
+    const before = had() ?? (open && next && !open.contains(next) ? null : next)
+    const to = inFront(before) ?? open ?? activeMain()
     // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
     // when it is drawn next, also from another line that somebody has gone to by then. A line that
     // has the focus now loses it as usual when somebody goes on.

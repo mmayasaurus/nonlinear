@@ -900,6 +900,32 @@
       font-size: 13px;
     }
   }
+  .page-notes {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    blockquote {
+      margin: 0;
+      padding-inline-start: 10px;
+      color: var(--mut);
+      border-inline-start: 2px solid var(--line);
+      white-space: pre-wrap;
+    }
+  }
+
+  .page-note-drafts {
+    display: grid;
+    justify-items: start;
+  }
+
+  .page-note-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
   .docs-about-close {
     display: none;
   }

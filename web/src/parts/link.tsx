@@ -1,4 +1,4 @@
-import { createContext, use, useMemo, type ReactNode, type Ref } from 'react'
+import { createContext, use, useMemo, type DOMAttributes, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { AnyWords } from './any-words.tsx'
 import './press.ts'
@@ -9,6 +9,7 @@ export interface LinksAround {
   /** Opens a page of the internet, outside of the window. It is only ever given `http:`
       and `https:`. */
   openLink: (address: string) => void
+  onGo?: ((address: string) => void) | undefined
   agent?: ((name: string) => string | undefined) | undefined
   /** What the window knows about an issue. Nothing if there is no such issue. A text asks this
       for its IDs each time that it is drawn, so it has to be a quick look at what is there. */
@@ -19,8 +20,8 @@ const Around = createContext<LinksAround | undefined>(undefined)
 
 /** Once around the whole window. React Aria's `RouterProvider` belongs there too, so that
     the pages of the window itself open without loading it anew. */
-export function LinksProvider({ children, openLink, issue, agent }: LinksAround & { children: ReactNode }) {
-  return <Around value={useMemo(() => ({ openLink, issue, agent }), [openLink, issue, agent])}>{children}</Around>
+export function LinksProvider({ children, openLink, issue, agent, onGo }: LinksAround & { children: ReactNode }) {
+  return <Around value={useMemo(() => ({ openLink, issue, agent, onGo }), [openLink, issue, agent, onGo])}>{children}</Around>
 }
 
 export function useLinks(): LinksAround | undefined {
@@ -69,7 +70,7 @@ export interface Leading {
   href: string
 }
 
-interface LeadsProps extends Leading {
+interface LeadsProps extends Leading, Pick<DOMAttributes<Element>, 'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'> {
   label?: string | undefined
   className: string
   children: ReactNode
@@ -81,13 +82,13 @@ interface LeadsProps extends Leading {
 }
 
 /** Whatever leads somewhere. If it can't lead there, only its words are left. */
-export function Leads({ href, label, className, children, current = false, ref }: LeadsProps) {
+export function Leads({ href, label, className, children, current = false, ref, ...tip }: LeadsProps) {
   const around = useLinks()
   const { page, outside } = whereTo(href)
   const words = <AnyWords>{children}</AnyWords>
   if (page !== undefined) {
     return (
-      <Link className={className} href={page} aria-label={label} {...(ref && { ref })} {...(current && { 'aria-current': 'page' as const })}>
+      <Link {...tip} className={className} href={page} aria-label={label} {...(ref && { ref })} {...(current && { 'aria-current': 'page' as const })}>
         {words}
       </Link>
     )
@@ -95,6 +96,7 @@ export function Leads({ href, label, className, children, current = false, ref }
   if (!outside || !around) return <span>{words}</span>
   return (
     <Link
+      {...tip}
       className={className}
       aria-label={label}
       onPress={() => {

@@ -412,6 +412,32 @@
     }
   }
 
+  .file-compare pre {
+    margin-top: 10px;
+    max-height: 50vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--font-code);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .file-edit {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .file-markdown {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px;
+    background: var(--card);
+    --ko: var(--card);
+  }
+
   .picture {
     display: grid;
     place-items: center;

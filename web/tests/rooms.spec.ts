@@ -852,6 +852,7 @@ test('attached files go along with a message, stay until answered, and stay in t
   await expect(along).toContainText('notes.txt')
 
   await page.getByRole('link', { name: 'Phone app' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Phone app')
   await page.locator('.room-write input[type=file]').setInputFiles({ name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('other') })
   await expect(along).toContainText('other.txt')
 

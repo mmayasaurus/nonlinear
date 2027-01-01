@@ -63,6 +63,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "New in Triage",
             "Automation",
             "agent-a drafted a project update",
+            "agent-a added a note or reply on a page",
             "Voting ended. Open the issue to review the results.",
             "agent-a updated an issue",
             "Issues added to a saved view",

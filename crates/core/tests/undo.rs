@@ -547,7 +547,7 @@ const STAY: &str = "vote.ask vote.end vote.say vote.told claim.started canvas.ne
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
-    docs_folder.add docs_folder.change page.new page.version page.change page.check page.wrong page.settle
+    docs_folder.add docs_folder.change docs_folder.permission docs_folder.kept docs_folder.written page.new page.version page.change page.check page.wrong page.settle
     chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune chat.took_offer tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open
     code.save code.heard";
@@ -1821,7 +1821,7 @@ fn the_sidebar_changes_as_one_and_only_for_the_owner() {
     let stale = SetFavorites {
         from: now.pins.clone(),
         to: vec![],
-        layout: None,
+        layout: Some((SidebarLayout::default(), SidebarLayout::default())),
     };
     assert!(b.store.set_favorites(&owner_ctx(), stale).is_err());
     assert_eq!(b.store.favorites().unwrap(), now);
@@ -1839,4 +1839,181 @@ fn the_sidebar_changes_as_one_and_only_for_the_owner() {
     restored.start_worked().unwrap();
     restored.after_going_back().unwrap();
     assert_eq!(restored.favorites().unwrap(), now);
+}
+
+#[test]
+fn sidebar_pin_only_changes_and_old_undo_keep_the_current_layout() {
+    use nonlinear_wire::{FavoriteItem, SetFavorites, SidebarLayout};
+    let b = Bench::quick();
+    let pins = SetFavorites {
+        from: vec![],
+        to: vec![FavoriteItem {
+            id: 1,
+            name: String::new(),
+            href: Some("/inbox".into()),
+            folder: None,
+            position: 1,
+        }],
+        layout: None,
+    };
+    let event = b.store.set_favorites(&owner_ctx(), pins.clone()).unwrap()[0];
+    let layout = SidebarLayout {
+        hidden: vec!["/search".into()],
+        ..Default::default()
+    };
+    b.store
+        .set_favorites(
+            &owner_ctx(),
+            SetFavorites {
+                from: pins.to.clone(),
+                to: pins.to.clone(),
+                layout: Some((SidebarLayout::default(), layout.clone())),
+            },
+        )
+        .unwrap();
+    undo(&b, event).unwrap();
+    assert!(b.store.favorites().unwrap().pins.is_empty());
+    b.store.set_favorites(&owner_ctx(), pins.clone()).unwrap();
+    assert!(b.store.set_favorites(&owner_ctx(), pins).is_err());
+    assert_eq!(b.store.favorites().unwrap().layout, layout);
+}
+
+#[test]
+fn sidebar_hidden_and_ordered_addresses_follow_an_issue_and_its_room() {
+    use nonlinear_wire::{FavoriteItem, SetFavorites, SidebarLayout};
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = create(&b, new_issue("A move"));
+    let addresses = |id: &str| {
+        vec![
+            format!("/issue/{id}?page=1"),
+            format!("/rooms?room={id}&tab=2"),
+        ]
+    };
+    let pins = vec![FavoriteItem {
+        id: 1,
+        name: String::new(),
+        href: Some(addresses(&id)[1].clone()),
+        folder: None,
+        position: 1,
+    }];
+    let layout = SidebarLayout {
+        hidden: addresses(&id),
+        places: addresses(&id),
+        ..Default::default()
+    };
+    let event = b
+        .store
+        .set_favorites(
+            &owner_ctx(),
+            SetFavorites {
+                from: vec![],
+                to: pins.clone(),
+                layout: Some((SidebarLayout::default(), layout.clone())),
+            },
+        )
+        .unwrap()[0];
+    let ids = [id.clone()];
+    b.store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    let now = b.store.view_issue(&id).unwrap().id;
+    let saved = b.store.favorites().unwrap();
+    assert_eq!(saved.layout.hidden, addresses(&now));
+    assert_eq!(saved.layout.places, addresses(&now));
+    let mut next = layout.clone();
+    next.hidden.push(addresses(&now)[0].clone());
+    next.places.reverse();
+    let moved = b
+        .store
+        .set_favorites(
+            &owner_ctx(),
+            SetFavorites {
+                from: pins.clone(),
+                to: pins,
+                layout: Some((layout, next)),
+            },
+        )
+        .unwrap()[0];
+    assert_eq!(b.store.favorites().unwrap().layout.hidden, addresses(&now));
+    undo(&b, moved).unwrap();
+    assert_eq!(b.store.favorites().unwrap(), saved);
+    undo(&b, event).unwrap();
+    assert_eq!(
+        b.store.favorites().unwrap().layout,
+        SidebarLayout::default()
+    );
+}
+
+#[test]
+fn sidebar_history_distinguishes_a_reorder_from_hiding_a_place() {
+    use nonlinear_wire::{SetFavorites, SidebarLayout};
+    let b = Bench::quick();
+    let hidden = SidebarLayout {
+        hidden: vec!["/inbox".into()],
+        ..Default::default()
+    };
+    let ordered = SidebarLayout {
+        places: vec!["/search".into(), "/waiting".into()],
+        ..hidden.clone()
+    };
+    for layout in [
+        (SidebarLayout::default(), hidden.clone()),
+        (hidden, ordered),
+    ] {
+        b.store
+            .set_favorites(
+                &owner_ctx(),
+                SetFavorites {
+                    from: vec![],
+                    to: vec![],
+                    layout: Some(layout),
+                },
+            )
+            .unwrap();
+    }
+    let lines = b.store.history(None, None, 2).unwrap();
+    assert_eq!(lines[1].after.as_deref(), Some("1 hidden place"));
+    assert_eq!(lines[0].before, None);
+    assert_eq!(
+        lines[0].after.as_deref(),
+        Some("Changed the order of places")
+    );
+}
+
+#[test]
+fn sidebar_stored_preferences_keep_unfamiliar_fields_and_default_missing_ones() {
+    use nonlinear_wire::SetFavorites;
+    let b = Bench::quick();
+    let c = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    c.execute(
+        "INSERT INTO settings(key,value) VALUES('sidebar.owner',?1)",
+        [r#"{"hidden":["/inbox"],"future":["kept"]}"#],
+    )
+    .unwrap();
+    let layout = b.store.favorites().unwrap().layout;
+    assert_eq!(layout.hidden, ["/inbox"]);
+    let mut next = layout.clone();
+    next.hidden.clear();
+    b.store
+        .set_favorites(
+            &owner_ctx(),
+            SetFavorites {
+                from: vec![],
+                to: vec![],
+                layout: Some((layout, next)),
+            },
+        )
+        .unwrap();
+    let text: String = c
+        .query_row(
+            "SELECT value FROM settings WHERE key='sidebar.owner'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).unwrap()["future"],
+        json!(["kept"])
+    );
 }

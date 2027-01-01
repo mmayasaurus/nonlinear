@@ -18,7 +18,7 @@ Keep the places you use most together in the sidebar.
 
 ## Good to know
 
-**Remove section** puts its places back and unpins its other links. The pages themselves stay. **Reset sidebar** restores the usual order and shows hidden places again. It keeps your sections and pins. Use `key:undo` to undo a change.
+**Remove section** puts a section’s places back where they usually stand. Its other links move to **Pinned** in the same order. Removing **Pinned** itself unpins its loose links. **Reset sidebar** restores the usual order and shows hidden places again. It keeps your sections, their names and your pins. Use `key:undo` to undo a change.
 
 Drag the sidebar’s right edge to the left for icons only. Double-click the edge for the usual width. When the sidebar is hidden, point at the left edge of the window to see it.
 

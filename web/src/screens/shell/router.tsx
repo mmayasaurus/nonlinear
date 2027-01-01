@@ -2,7 +2,7 @@ import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, u
 import { RouterProvider } from 'react-aria-components'
 import { Router as PageRouter, NavigationType, createPath, parsePath, type Navigator, type To, matchRoutes, useHref, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hanging.ts'
-import { whereTo } from '../../parts/link.tsx'
+import { LinksProvider, useLinks, whereTo } from '../../parts/link.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useStore } from '../../store/hooks.tsx'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
@@ -322,7 +322,10 @@ export function InTab({ tab, act, children }: { tab: Tab; act: OpenTabs['act']; 
     }
     return { address: { path: pathname, choices: search, entry, step: at, came }, go }
   }, [act, id, at, href, entry, came, pinned])
-  return <Pane value={pane}><RouterProvider navigate={pane.go.to} useHref={useHref}>{children}</RouterProvider></Pane>
+  const links = useLinks()
+  return <Pane value={pane}><RouterProvider navigate={pane.go.to} useHref={useHref}>
+    {links ? <LinksProvider {...links} onGo={pane.go.to}>{children}</LinksProvider> : children}
+  </RouterProvider></Pane>
 }
 
 function changesDoc(from: string, to: string) {
@@ -383,7 +386,7 @@ function useParameters() {
 /** Words that belong to the address of a screen, such as what is searched for. As a choice they
     are no step of their own. Give them once nobody types for a moment, and not with each letter:
     WebKit takes only so many addresses in a while. */
-export function useWords(name: string): [string, (to: string) => void] {
+export function useWords(name: string, clear?: string): [string, (to: string) => void] {
   const below = use(ChoicesBelow)
   const [inAddress, setAll] = useParameters()
   const words = (below === undefined ? inAddress : new URLSearchParams(below)).get(name) ?? ''
@@ -393,13 +396,14 @@ export function useWords(name: string): [string, (to: string) => void] {
       setAll(
         (before) => {
           const next = new URLSearchParams(before)
+          if (clear) next.delete(clear)
           if (to === '') next.delete(name)
           else next.set(name, to)
           return next
         },
       )
     },
-    [setAll, name, below],
+    [setAll, name, below, clear],
   )
   return [words, set]
 }

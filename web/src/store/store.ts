@@ -5,6 +5,7 @@ import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatNews } from '../wire/ChatNews.ts'
+import type { ChatPage } from '../wire/ChatPage.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
@@ -19,7 +20,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { asksOthers, callName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, callName, changeName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, savedForm, statusSeen, textOf } from './ops.ts'
@@ -274,6 +275,8 @@ export class Store {
       all that they were. Under the old one the server can still get, or give, an earlier half.
       `isOver`: this window has sent or thrown away what became of them. */
   readonly #tookAlong = new Map<string, { texts: ReadonlySet<string>; isOver: boolean }>()
+  /** File drafts still waiting for both copies to be confirmed. */
+  readonly #continued = new Map<string, { to: string; text: string; expected: string | null }>()
   /** Files that are on their way to the server. */
   #files = 0
   /** What isn't saved and isn't in the line, by numbers that no call of the line has. */
@@ -947,6 +950,7 @@ export class Store {
       // The same ID can be another issue there.
       this.#renamed.clear()
       this.#wrote.clear()
+      this.#continued.clear()
       this.#tookAlong.clear()
       this.#unnamed.clear()
       this.#namedAt.clear()
@@ -1087,7 +1091,10 @@ export class Store {
       return failed.some((one) => !(isShown && asksOthers(one.op)) && ((part === 'asks' && isView(one.op)) ||
         goesBy(one, (id) => issues.some((issue) => this.#calledNow(issue) === this.#calledNow(id)), issues, parts)))
     })
-    if (drafts || keys.length > 0) this.#takeAlong()
+    if (drafts || keys.length > 0) {
+      this.#finishContinuations()
+      this.#takeAlong()
+    }
     this.#draw()
     // What was asked beside this is old again if the stream is over. Only the next one asks it.
     return until?.aborted !== true
@@ -1361,10 +1368,10 @@ export class Store {
     const { is } = this.#standing
     if (is === 'away' || is === 'starting') throw new Lost(words.away)
     if (is === 'over') throw new Lost(words.notInThisWindow)
-    const lost = (says: string) => (why: unknown) => {
-      throw why instanceof Lost ? new Lost(says) : why
+    const lost = (says: string, uncertain = false) => (why: unknown) => {
+      throw why instanceof Lost ? new Lost(says, uncertain) : why
     }
-    if (kindOf(op) === 'once') return (await this.#look(op).catch(lost(words.unsureOnce))).ok
+    if (kindOf(op) === 'once') return (await this.#look(op).catch(lost(words.unsureOnce, true))).ok
     // One connection can break by itself. If the second does too, nobody is there.
     const again = (why: unknown) => {
       if (why instanceof Lost) return this.#look(op).catch(lost(words.away))
@@ -1853,6 +1860,41 @@ export class Store {
     this.#setDraft(key, draft)
   }
 
+  /** More was typed while saving a version. Ask the server to check
+      both drafts before it clears the old one, even after a lost reply. */
+  readonly continueDraft = (about: string, name: string, next: string, sent: string) => {
+    const prefix = `${DRAFT}${this.#calledNow(about)}.`
+    const key = prefix + name
+    const to = prefix + next
+    const draft = this.#draftNow(key)
+    if (!draft || draft.text === sent || key === to) {
+      this.putAway(about, name, sent)
+      return true
+    }
+    if (this.#draftNow(to)) return false
+    this.#saveDraft(key)
+    this.#keepDraft(about, next, { from: sent, text: draft.text }, true)
+    this.#continued.set(key, { to, text: draft.text, expected: draft.text })
+    return true
+  }
+
+  // A deletion would displace a queued save of the same key. Wait for
+  // both writes to leave the line and for both copies to be read back.
+  #finishContinuations() {
+    for (const [key, move] of this.#continued) {
+      const { to, text, expected } = move
+      if (this.#typing.has(key) || this.#typing.has(to) ||
+        this.#line.newestOf(key) !== undefined || this.#line.newestOf(to) !== undefined) continue
+      // An absent copy or another window’s words do not confirm this move.
+      if (textOf(this.#saidDraft(key)) !== text || textOf(this.#saidDraft(to)) !== expected) continue
+      this.call({ window: { set_draft: { key, there: text, value: null, ...(expected !== null && { copied_to: [to, expected] }) } } }).then(() => {
+        if (this.#continued.get(key) === move) this.#continued.delete(key)
+      }, () => {
+        // Keep both drafts. A later reload can confirm the copy again.
+      })
+    }
+  }
+
   /** Blur, unmount and window close all flush the same edit. A second write must
       wait until the first has advanced the draft's starting text. */
   readonly savePage = (page: number, shown?: (sent: string, result: { at: number; text: string } | undefined) => void, refused?: (sent: string, why: string) => void) => {
@@ -1953,6 +1995,8 @@ export class Store {
   }
 
   #setDraft(key: string, value: Draft | null) {
+    this.#continued.delete(key)
+    for (const move of this.#continued.values()) if (move.to === key) move.expected = value?.text ?? null
     // Somebody writes there anew, as after the issue went back.
     if (value) this.#tookAlong.delete(key)
     for (const [old, took] of this.#tookAlong) if (this.#isOldOf(old, key)) this.#tookAlong.set(old, { ...took, isOver: value === null })
@@ -2287,6 +2331,12 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     // A text that lost its last mention no longer names this issue on the server.
     if (view?.named_in?.some(({ id }) => touches(id))) return true
     if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
+  }
+  // A lead’s question depends on the current assignment, even without a chat
+  // event. Other conversations don't need refreshing when a project changes.
+  if (parts.some((part) => part === 'projects' || part === 'crew' || part === 'teams') && changeName(op) === 'chat open') {
+    const page = said.answer as unknown as ChatPage | undefined
+    if (!page || page.chat.lead_project !== undefined) return true
   }
   // A listed issue can change its title or leave the list when it closes.
   if (any && op === 'rooms') {

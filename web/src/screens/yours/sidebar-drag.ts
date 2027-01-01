@@ -1,7 +1,8 @@
 import { useRef, type DragEvent } from 'react'
 import '../../parts/after-drag.ts'
 import { same } from '../../store/shown.ts'
-import type { DropTarget, FavoriteLine } from './favorites.ts'
+import { toast } from '../../parts/toast.tsx'
+import { destination, type DropTarget, type FavoriteLine } from './favorites.ts'
 import { FAVORITE, FOLDER } from './favorites-list.tsx'
 import type { OwnSidebar } from './live-favorites.tsx'
 import type { Group } from './sidebar-order.ts'
@@ -11,7 +12,7 @@ interface Places {
   forGroup: (key: string) => Group | undefined
   pinByKey: ReadonlyMap<string, FavoriteLine>
   putIn: (href: string, folder: number | null, to?: DropTarget) => void
-  move: (group: Group, key: string, target: string, side: 'before' | 'after') => void
+  move: (group: Group, key: string, target: string, side: 'before' | 'after', fromPin?: number) => void
   names: ReadonlyMap<string, string>
 }
 
@@ -28,6 +29,15 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
     mark.current?.removeAttribute('data-into')
     mark.current = null
   }
+  // Called only on drop. Keep accepting dragover so a stale drag can be explained.
+  const source = () => {
+    const drag = held.current
+    if (!drag) return undefined
+    if (same(drag.from, own?.sidebar)) return drag.key
+    held.current = undefined
+    toast({ text: 'Your sidebar changed in another window. Try moving the item again.', wrong: true })
+    return undefined
+  }
   const take = (event: DragEvent) => {
     clear()
     const row = lineAt(event)
@@ -39,7 +49,6 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
     if (from && to) return
     const key = from?.is === 'favorite' ? from.favorite.href : drag.key
     const group = forGroup(key)
-    if (!same(drag.from, own.sidebar)) return
     if (from?.is === 'favorite' && target === 'pinned') {
       if (from.inside === null) return
       row.dataset['sideDrop'] = 'on'
@@ -53,21 +62,22 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
     if (forGroup(target) === group) {
       row.dataset['sideDrop'] = side
       mark.current = row
-      return () => { move(group, key, target, side) }
+      return () => { move(group, key, target, side, from?.is === 'favorite' ? from.favorite.id : undefined) }
     }
     if (group === 'sections' || from || (!to && target !== 'pinned')) return
     const on = !to || (to.is === 'folder' && y > 0.2 && y < 0.8)
-    const folder = to?.is === 'folder' ? to.folder.id : to?.inside ?? null
+    const dropPosition = on ? 'on' : side
+    const folder = to ? destination(to, dropPosition) : null
     const into = folder === null ? names.get('pinned') : own.folders.find((one) => one.id === folder)?.name
-    row.dataset['sideDrop'] = on ? 'on' : side
+    row.dataset['sideDrop'] = dropPosition
     if (into) row.dataset['into'] = 'Into “' + into + '”'
     mark.current = row
-    return () => { putIn(key, null, to ? { key: target, dropPosition: on ? 'on' : side } : undefined) }
+    return () => { putIn(key, null, to ? { key: target, dropPosition } : undefined) }
   }
   return {
     grid: {
       start: (key: string) => { if (own) held.current = { key, from: own.sidebar } },
-      source: () => held.current && same(held.current.from, own?.sidebar) ? held.current.key : undefined,
+      source,
       end: () => { held.current = undefined },
       section: (key: string, to: DropTarget | 'end') => {
         if (to === 'end' || to.dropPosition === 'on') return
@@ -99,12 +109,12 @@ export function useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names }: 
         clear()
         const drag = held.current
         if (!drop || !drag) return
-        held.current = undefined
         event.preventDefault()
         event.stopPropagation()
         const pin = pinByKey.get(drag.key)
         const format = pin ? (pin.is === 'folder' ? FOLDER : FAVORITE) : type
-        if (event.dataTransfer.getData(format) === drag.key) drop()
+        if (event.dataTransfer.getData(format) === drag.key && source() === drag.key) drop()
+        held.current = undefined
       },
       onDragEndCapture: () => { clear(); held.current = undefined },
     },

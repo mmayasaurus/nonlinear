@@ -12,6 +12,7 @@ import { Refused } from '../../parts/refused.tsx'
 import { useDrafts } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { Sidebar } from '../../wire/Sidebar.ts'
+import { find } from '../shell/router.tsx'
 import { addressOf, entryOf, type Built } from '../shell/screen.ts'
 import type { SideFold } from '../shell/sidebar.tsx'
 import { keyOf, linesOf, placeOf, siblings, whatOf, type DropTarget, type FavoriteLine } from './favorites.ts'
@@ -24,7 +25,7 @@ import { useSidebarDrag } from './sidebar-drag.ts'
 
 const labels = { pinned: 'Pinned', views: 'Saved views', projects: 'Projects' }
 type Section = keyof typeof labels
-type Editor = { key: string; name: string; href?: string }
+type Editor = { key: string; name: string; source?: { href: string; pin: Favorite | undefined } }
 type Choice = { key: string; name: string; choose: () => void }
 type Picker = { key: string; title: string; at: HTMLElement }
 const projectHref = ({ id }: ProjectView) => addressOf('/project/:project/:page?', { project: id })
@@ -88,28 +89,35 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     const was = layout.folded.includes(key)
     change({ folded: was ? layout.folded.filter((one) => one !== key) : [...layout.folded, key] }, was ? 'Expanded the section.' : 'Collapsed the section.')
   }
-  const move = (group: Group, key: string, target: string, side: 'before' | 'after') => {
+  const move = (group: Group, key: string, target: string, side: 'before' | 'after', fromPin?: number) => {
     if (key === target) return
     const next = moveIn(orders.get(group) ?? [], key, target, side)
-    save({ pins: pins.filter((item) => item.href !== key), layout: { ...layout, [group]: next } }, 'Moved the sidebar entry.')
+    save({ pins: fromPin === undefined ? pins : pins.filter((item) => item.id !== fromPin), layout: { ...layout, [group]: next } }, 'Moved the sidebar entry.')
   }
   const putIn = (href: string, folder: number | null, to?: DropTarget) => {
     if (!own || !names.has(href)) return
     const was = own.favorites.find((item) => item.href === href)
-    if (was) {
-      const move = to && placeOf(linesOf(own.favorites, folders, new Set()), own.favorites, folders, keyOf({ favorite: was.id }), to)
-      own.move(move || { what: { favorite: was.id }, into: folder, before: null })
+    const next = was ? saved : addPin(saved, href, folder)
+    if (!to) {
+      if (was) own.move({ what: { favorite: was.id }, into: folder, before: null })
+      else save(next, 'Moved to a section.')
       return
     }
-    let next = addPin(saved, href, folder)
-    if (to) {
-      const item = next.pins.at(-1)
-      if (!item) return
-      const all: Favorite[] = [...own.favorites, { ...item, href, kind: 'view' }]
-      const move = placeOf(linesOf(all, folders, closed), all, folders, keyOf({ favorite: item.id }), to)
-      if (move) next = movePin({ ...next, layout: { ...next.layout, folded: layout.folded } }, all, folders, move)
+    // The target lines are exactly the ones on screen. The source may be new
+    // or Waiting, shown in Places while its pin is in a folded section.
+    const item = was ?? next.pins.at(-1)
+    if (!item) return
+    const favorite: Favorite = was ?? { ...item, href, kind: 'view' }
+    const all = was ? own.favorites : [...own.favorites, favorite]
+    const key = keyOf({ favorite: item.id })
+    const lines: FavoriteLine[] = [...pinLines, { key, is: 'favorite', favorite, inside: item.folder }]
+    const placement = placeOf(lines, all, folders, key, to)
+    if (was) {
+      if (placement) own.move(placement)
+      return
     }
-    save(next, 'Moved to a section.')
+    const before = { ...next, layout: { ...next.layout, folded: layout.folded } }
+    save(placement ? movePin(before, all, folders, placement) : next, 'Moved to a section.')
   }
   const sectionNames = new Map(folders.map((one) => [String(one.id), one.name]))
   for (const key of Object.keys(labels) as Section[]) sectionNames.set(key, groupName(key))
@@ -157,7 +165,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     const section = group === 'sections' || folder
     const id = folder ? String(folder.id) : key
     const name = sectionNames.get(id) ?? names.get(href) ?? pin?.name ?? ''
-    const near = group ? visible(group) : neighbors.get(pin?.folder ?? null) ?? []
+    const near = group ? visible(group) : together && pin?.folder === null ? roots : neighbors.get(pin?.folder ?? null) ?? []
     const at = near.indexOf(key)
     const step = (by: number) => {
       const target = near[at + by]
@@ -182,7 +190,15 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
       {!section && href !== '/waiting' && <MenuItem icon="close" off={off} onAction={() => { save(hide(saved, href), 'Hidden from the sidebar.') }}>Hide from sidebar</MenuItem>}
       <MenuItem icon="plus" off={off} onAction={newSection}>New section</MenuItem>
       {section && <MenuItem icon="close" off={off} onAction={() => {
-        if (folder || key === 'pinned') save(removeSection(saved, folder?.id ?? null), 'Removed the section and unpinned its links.')
+        if (folder) {
+          const ordinary = new Set(byAddress.keys())
+          for (const { href, folder: parent } of pins) {
+            if (parent !== folder.id || !href || ordinary.has(href)) continue
+            const match = find(places, href)
+            if (match && entryOf(match.screen, match.parts['team']) === href) ordinary.add(href)
+          }
+          save(removeSection(saved, folder.id, ordinary), 'Removed the section. Its links are under Pinned.')
+        } else if (key === 'pinned') save(removeSection(saved, null), 'Removed the section and unpinned its links.')
         else save(hide(saved, key), 'Removed the section from the sidebar.')
       }}>Remove section</MenuItem>}
       <MenuRule />
@@ -195,7 +211,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
   const heading = (key: Section) => <Actions name={groupName(key)}>{menu(key, 'sections')}</Actions>
   const items = (choices: Choice[], href?: string) => <>
     {choices.map(({ key, name, choose }) => <MenuItem key={key} text={name} onAction={choose} off={off}><Words>{name}</Words></MenuItem>)}
-    {href && <MenuItem icon="plus" off={off} onAction={() => { edit({ key: '', name: '', href }) }}>New section</MenuItem>}
+    {href && <MenuItem icon="plus" off={off} onAction={() => { edit({ key: '', name: '', source: { href, pin: own?.favorites.find((one) => one.href === href) } }) }}>New section</MenuItem>}
   </>
   const pinMenu = (line: FavoriteLine) => menu(line.key, line.is === 'folder' ? 'sections' : undefined, line)
   const drag = useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names })
@@ -260,19 +276,22 @@ function SectionName({ editor, names, own, close }: { editor: Editor; names: Map
   const next = text.trim()
   const { pins, layout } = own.sidebar
   const taken = [...names].some(([id, value]) => id !== key && value.trim().toLowerCase() === next.toLowerCase())
-  const changed = key && names.get(key) !== name
-  const off = own.off ?? (changed ? 'The section changed in another window. Check its name and try again.' : undefined)
+  const source = editor.source
+  const pin = source && own.favorites.find((one) => one.href === source.href)
+  const conflict = key && names.get(key) !== name ? 'The section changed in another window. Check its name and try again.'
+    : source && (source.pin?.id !== pin?.id || source.pin?.folder !== pin?.folder)
+      ? 'The link moved in another window. Check its section and try again.' : undefined
+  const off = own.off ?? conflict
   const disabled = !next || next === name || taken
   const send = () => {
     if (off || disabled) return
-    let to = !key ? addPin(own.sidebar, null, null, next)
+    let to = !key ? addPin(own.sidebar, null, null, next, writing.drafts)
       : Object.hasOwn(labels, key) ? { pins, layout: { ...layout, names: { ...layout.names, [key]: next } } }
       : { layout, pins: pins.map((one) => String(one.id) === key ? { ...one, name: next } : one) }
     const folder = to.pins.at(-1)
-    if (editor.href && folder) {
-      const pin = own.favorites.find((one) => one.href === editor.href)
+    if (source && folder) {
       to = pin ? movePin(to, own.favorites, [...own.folders, folder], { what: { favorite: pin.id }, into: folder.id, before: null })
-        : addPin(to, editor.href, folder.id)
+        : addPin(to, source.href, folder.id)
     }
     own.change(to, key ? 'Renamed the section.' : 'Created a section.', () => {
       writing.putAway(field, text)
@@ -289,6 +308,6 @@ function SectionName({ editor, names, own, close }: { editor: Editor; names: Map
         if (event.key === 'Enter' && !isComposing(event)) { event.preventDefault(); send() }
         else event.continuePropagation()
       }} />
-    <Refused what="Not saved." isKept>{own.refused}</Refused>
+    <Refused what="Not saved." isKept>{conflict ?? own.refused}</Refused>
   </Dialog>
 }

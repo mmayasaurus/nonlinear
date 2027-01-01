@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import { PaneSize } from './active.ts'
-import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
 import { restKeys } from '../hanging.ts'
@@ -370,21 +370,38 @@ function extentOf(box: RefObject<HTMLElement | null>, chats: readonly number[], 
 
 /** How big something is, in whole pixels, whenever it is on the page. Give the first one as its
     `ref`. Nothing before the first picture. */
-export function useRoom(): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
+export function useRoom(beside = 0): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
   const [box, setBox] = useState<HTMLElement | null>(null)
-  const [room, setRoom] = useState<Room>()
-  useEffect(() => {
+  // Keep the width including the sidebar. When it moves we can give Dockview
+  // the width left over in the very same render, before the browser tells us.
+  const [total, setTotal] = useState<Room>()
+  const room = useMemo(() => total && { width: Math.max(0, total.width - beside), height: total.height }, [total, beside])
+  const measure = useCallback((node: HTMLElement | null) => {
+    setBox(node)
+    if (!node || !node.clientWidth || !node.clientHeight) return
+    const width = node.clientWidth + beside
+    const height = node.clientHeight
+    setTotal((was) => (was?.width === width && was.height === height ? was : { width, height }))
+  }, [beside])
+  const look = useEffectEvent(() => { measure(box) })
+  useLayoutEffect(() => {
     if (!box) return
-    const look = () => {
-      const [width, height] = [box.clientWidth, box.clientHeight]
-      if (width > 0 && height > 0) setRoom((was) => (was?.width === width && was.height === height ? was : { width, height }))
+    // The window grid is shallower than the sidebar. Observing it directly
+    // would require a second delivery at a depth the browser has already passed.
+    // Dockview’s full-size host is deeper and independent of its panel sizes.
+    const host = box.querySelector(':scope > .chats-places > div') ?? box
+    let frame = 0
+    const sizes = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { look() })
+    })
+    sizes.observe(host)
+    return () => {
+      sizes.disconnect()
+      cancelAnimationFrame(frame)
     }
-    const sizes = new ResizeObserver(look)
-    sizes.observe(box)
-    look()
-    return () => { sizes.disconnect() }
   }, [box])
-  return [setBox, { box, room }]
+  return [measure, { box, room }]
 }
 
 /** Where the chat would land, in words. */

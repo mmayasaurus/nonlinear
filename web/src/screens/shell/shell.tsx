@@ -539,13 +539,15 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
     return true
   }
+  const sideToggle = { button: sideButton, action: sideAction, hidden, onPress: toggleSidebar }
   const tools = (
     <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen === ICONS ? NARROWEST : chosen ?? usual }}>
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
       {canToggle && (
-        <SideButton button={sideButton} action={sideAction} hidden={hidden} onPress={toggleSidebar}
-          useCount={offered.find(({ address }) => address === '/waiting')?.useCount} />
+        <Broke as="piece" name="The sidebar’s waiting count" fallback={<SideButton {...sideToggle} useCount={undefined} />}>
+          <SideButton {...sideToggle} useCount={offered.find(({ address }) => address === '/waiting')?.useCount} />
+        </Broke>
       )}
       {always.map(({ key, name }) => key === 'command' || key === 'shortcuts' ? (
         <TooltipTrigger key={key} delay={250} closeDelay={0}>
@@ -614,11 +616,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     else go.to(under.path === '/' ? (home ?? '/') : under.path + under.choices, { instead: true })
   }
 
+  const beside = (canToggle && hidden) || isAlone ? 0 : chosen ?? usual
   return (
-    <PaneLayout tabs={tabs} names={tabNames} alone={isSettingUp}>
+    <PaneLayout beside={beside} tabs={tabs} names={tabNames} alone={isSettingUp}>
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LeadPanel value={lead.controls}>
-    <LinksProvider openLink={openLink} issue={issue} agent={agent}>
+    <LinksProvider openLink={openLink} issue={issue} agent={agent} onGo={go.to}>
       <Around value={around}><ActionHost>
         <div className="window">
           <div className="unseen skip">
@@ -635,8 +638,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           )}
           <span className="unseen" role="status">{said}</span>
           <div className="window-body" data-sidebar-hidden={((canToggle && hidden) || isAlone) || undefined}>
-            {!isSettingUp && tools}
-            {!isSettingUp && <WindowTabs tabs={tabs} beside={((canToggle && hidden) || isAlone) ? 0 : chosen ?? usual} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />}
+            {!isSettingUp && <div className="window-bar">
+              {tools}
+              <WindowTabs tabs={tabs} beside={beside} names={tabNames} screens={lasting} onNew={newTab} onClose={closeTab} />
+            </div>}
             {canToggle && hidden && <span className="side-reveal" aria-hidden="true" />}
             {!isAlone &&
               (isSettings ? (

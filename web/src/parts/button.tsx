@@ -1,6 +1,5 @@
 import { createContext, use, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Button as Pressed, type ButtonProps as PressedProps } from 'react-aria-components/Button'
-import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
@@ -47,8 +46,8 @@ type ButtonProps = ButtonLook & ((Base & { href?: undefined }) | Leading)
 /** A button that may be off. React Aria's `isPending` does what that needs: it keeps the
     focus and the pointer, and nothing that is pressed gets through, not even to a menu that
     the button opens. */
-export function MayBeOff({ off, again = false, ...rest }: MayBeOffProps) {
-  const { isOff, whileOff, describedBy, why } = useOff(off)
+export function MayBeOff({ off, again = false, caption, ...rest }: MayBeOffProps & { caption?: string | undefined }) {
+  const { isOff, whileOff, describedBy, why } = useOff(off, false, caption)
   return (
     <>
       <Pressed
@@ -92,23 +91,21 @@ export function Button({
   const caption = compact ? <span className="button-caption">{words}</span> : words
   const isAllOff = use(AllOff) !== undefined
   const mark = typeof compactIcon === 'string' ? <span className="button-compact"><Icon name={compactIcon} size={16} /></span> : <Lead icon={icon} />
-  const button = rest.href !== undefined ? (
-    <Leads href={rest.href} label={name} className={className}>
-      {mark}
-      {caption}
-    </Leads>
-  ) : (
-    <MayBeOff {...rest} aria-label={name} className={className}>
+  if (rest.href !== undefined) {
+    const Link = compact ? CompactLink : Leads
+    return <Link href={rest.href} label={name} className={className}>{mark}{caption}</Link>
+  }
+  return (
+    <MayBeOff {...rest} aria-label={name} caption={compact ? name : undefined} className={className}>
       {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : mark}
       {caption}
     </MayBeOff>
   )
-  if (!compact) return button
-  const off = isAllOff || (rest.href === undefined && rest.off !== undefined)
-  return <TooltipTrigger delay={250} closeDelay={0} isDisabled={off}>
-    {button}
-    <Tooltip className="off-why" placement="bottom" offset={7}><AnyWords>{name}</AnyWords></Tooltip>
-  </TooltipTrigger>
+}
+
+function CompactLink(props: Parameters<typeof Leads>[0]) {
+  const { whileOff, why } = useOff(undefined, true, props.label)
+  return <><Leads {...props} {...whileOff} />{why}</>
 }
 
 interface IconButtonProps extends Base {

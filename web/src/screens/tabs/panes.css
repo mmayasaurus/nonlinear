@@ -24,6 +24,13 @@
       }
     }
 
+    /* Dockview positions visible overlays on the next frame. A single pane
+       can follow the grid immediately, even on a large jump in sidebar width. */
+    &:not([data-split]) .dv-render-overlay:has(> * > .window-pane) {
+      max-width: 100%;
+      max-height: 100%;
+    }
+
     &[data-split] .window-pane {
       > .screen-frame > .main {
         border-radius: 6px;

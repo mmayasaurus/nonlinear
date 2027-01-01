@@ -1,4 +1,4 @@
-import { afterMove, keyOf } from './favorites.ts'
+import { afterMove, inOrder, keyOf } from './favorites.ts'
 import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
 import type { Sidebar } from '../../wire/Sidebar.ts'
 import type { SidebarLayout } from '../../wire/SidebarLayout.ts'
@@ -42,26 +42,41 @@ export function hide(sidebar: Sidebar, key: string): Sidebar {
   return { pins, layout: { ...layout, hidden: [...layout.hidden, key] } }
 }
 
-/** Removing Pinned takes only the loose links. Named sections are its peers. */
-export function removeSection({ pins, layout }: Sidebar, id: number | null): Sidebar {
-  const members = new Set(pins.filter((one) => one.folder === id && one.href !== null).map((one) => one.href))
+/** Removing Pinned takes only the loose links. A named section returns its
+    places to their lists and appends its other links to Pinned in order. */
+export function removeSection({ pins, layout }: Sidebar, id: number | null, places: ReadonlySet<string> = new Set()): Sidebar {
+  const members = inOrder(pins.filter((one) => one.folder === id && one.href !== null))
+  const restored = new Set(members.flatMap(({ href }) => href && (id === null || places.has(href)) ? [href] : []))
+  const links = members.filter(({ href }) => href && !restored.has(href))
   const group = id === null ? 'pinned' : keyOf({ folder: id })
+  const after = pins.reduce((last, one) => one.folder === null ? Math.max(last, one.position) : last, 0)
+  const unfold = new Set([id === null ? 'pinned' : String(id)])
+  if (links.length) unfold.add('pinned')
   return {
-    pins: pins.filter((one) => one.id !== id && !members.has(one.href)),
+    pins: [
+      ...pins.filter((one) => one.id !== id && (one.folder !== id || one.href === null)),
+      ...links.map((one, at) => ({ ...one, folder: null, position: after + at + 1 })),
+    ],
     layout: {
-      ...layout, folded: layout.folded.filter((key) => key !== (id === null ? 'pinned' : String(id))),
-      hidden: layout.hidden.filter((key) => !members.has(key)),
+      ...layout, folded: layout.folded.filter((key) => !unfold.has(key)),
+      hidden: layout.hidden.filter((key) => !restored.has(key)),
       sections: layout.sections.filter((key) => key !== group),
     },
   }
 }
 
-export function reset({ pins }: Sidebar, projectsWereClosed = false): Sidebar {
-  return { pins, layout: projectsWereClosed ? { ...firstLayout, folded: ['projects-open'] } : firstLayout }
+export function reset({ pins, layout }: Sidebar, projectsWereClosed = false): Sidebar {
+  return { pins, layout: { ...firstLayout, names: layout.names, folded: projectsWereClosed ? ['projects-open'] : [] } }
 }
 
-export function addPin({ pins, layout }: Sidebar, href: string | null, folder: number | null, name = ''): Sidebar {
-  const id = pins.reduce((next, one) => Math.max(next, one.id + 1), 1)
+export function addPin({ pins, layout }: Sidebar, href: string | null, folder: number | null, name = '', drafts: Readonly<Record<string, unknown>> = {}): Sidebar {
+  let id = pins.reduce((next, one) => Math.max(next, one.id + 1), 1)
+  if (href === null) {
+    // Rename drafts outlive a removed section. Use the first 48 random bits
+    // of a fresh UUID so the section key fits exactly in a JavaScript number.
+    do { id = Number.parseInt(crypto.randomUUID().slice(0, 13).replace('-', ''), 16) }
+    while (!id || Object.hasOwn(drafts, String(id)) || pins.some((one) => one.id === id))
+  }
   const position = pins.reduce((next, one) => one.folder === folder ? Math.max(next, one.position + 1) : next, 1)
   return {
     pins: [...pins, { id, name, href, folder, position }],

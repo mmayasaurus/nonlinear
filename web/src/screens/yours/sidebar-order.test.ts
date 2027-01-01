@@ -1,9 +1,12 @@
-import { createElement } from 'react'
+import { Children, createElement, isValidElement, type DragEvent, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { Sidebar as Navigation } from '../shell/sidebar.tsx'
 import { linesOf } from './favorites.ts'
-import { arrange, firstLayout, hide, moveIn, removeSection, reset, show } from './sidebar-order.ts'
+import { useOwnSidebar } from './own-sidebar.tsx'
+import type { OwnSidebar } from './live-favorites.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { addPin, arrange, firstLayout, hide, moveIn, removeSection, reset, show } from './sidebar-order.ts'
 import type { Sidebar } from '../../wire/Sidebar.ts'
 
 const saved: Sidebar = {
@@ -34,15 +37,28 @@ test('a folder keeps its order and each link stands once, even with the folder c
   expect(show({ ...saved, layout: { ...saved.layout, folded: ['1'] } }, usual)).toEqual(['/waiting'])
 })
 
-test('removing a section returns its places and unpins only its links, reset keeps the sections', () => {
+test('removing a section returns its places and keeps its links in order under Pinned', () => {
   const hidden = hide(saved, '/docs')
   expect(hidden.pins).toEqual(saved.pins)
-  const after = removeSection(hidden, 1)
-  expect(after.pins.map((one) => one.id)).toEqual([4])
+  const extra = { id: 5, name: '', href: '/issue/TST-1', position: 3, folder: 1 }
+  const after = removeSection({ ...hidden, pins: [extra, ...hidden.pins] }, 1, new Set(usual))
+  expect(after.pins.sort((a, b) => a.position - b.position).map(({ id, folder }) => [id, folder])).toEqual([[4, null], [3, null], [5, null]])
   expect(show(after, after.layout.places)).toEqual(['/waiting', '/docs'])
   expect(removeSection(saved, null).pins.map((one) => one.id)).toEqual([1, 2, 3])
+})
+
+test('reset keeps names and pins', () => {
+  const names = { pinned: 'Often', projects: 'Now', views: 'Lists' }
+  expect(reset({ ...saved, layout: { ...saved.layout, names } }).layout.names).toEqual(names)
   expect(reset(saved).pins).toEqual(saved.pins)
   expect(show(reset(saved), usual)).toEqual(['/waiting', '/inbox'])
+})
+
+test('a replacement section never opens the old section’s rename draft', () => {
+  const first = addPin(saved, null, null, 'Another')
+  const id = first.pins.at(-1)?.id
+  if (!id) throw new Error('Missing section')
+  expect(addPin(removeSection(first, id, new Set(usual)), null, null, 'Another').pins.at(-1)?.id).not.toBe(id)
 })
 
 test('waiting stays, even if a saved choice asks to hide it', () => {
@@ -68,4 +84,115 @@ test('waiting stays, even if a saved choice asks to hide it', () => {
   expect(closed).toContain('data-side-key="/waiting"')
   expect(hide(saved, '/waiting')).toBe(saved)
   expect(show({ pins: [], layout: { ...firstLayout, hidden: ['/waiting'] } }, usual)).toEqual(usual)
+})
+
+vi.mock('../../parts/toast.tsx', () => ({ toast: vi.fn() }))
+
+afterEach(() => { vi.unstubAllGlobals() })
+
+// Exercise the actual menu and drag callbacks without mounting a window.
+function navigation(sidebar: Sidebar) {
+  const { pins } = sidebar
+  const change = vi.fn<OwnSidebar['change']>(() => true)
+  const move = vi.fn<OwnSidebar['move']>(() => true)
+  const own: OwnSidebar = {
+    sidebar, fixed: new Set(), here: '/waiting', change, move, remove: () => true,
+    folders: pins.filter((one) => one.href === null),
+    favorites: pins.flatMap((one) => one.href === null ? [] : [{ ...one, name: one.href, href: one.href, kind: 'view' as const }]),
+    views: [], off: undefined, refused: undefined, isSaving: false, changed: vi.fn(), onOpen: vi.fn(),
+  }
+  const places = usual.map((address) => ({ address, name: address, screen: () => null, place: 'news' as const }))
+  let side!: ReturnType<typeof useOwnSidebar>
+  function Read() {
+    side = useOwnSidebar(own, places, [], undefined, [false, vi.fn()], () => null)
+    return null
+  }
+  renderToStaticMarkup(createElement(Read))
+  const down = (key: string) => {
+    const pin = linesOf(own.favorites, own.folders, new Set()).find((line) => line.key === key)
+    const menu: ReactElement<{ children: ReactNode }> | null = side.menu(key, pin ? undefined : 'places', pin)
+    for (const item of Children.toArray(menu?.props.children)) {
+      if (isValidElement<{ children: string; onAction: () => void }>(item) && item.props.children === 'Move down') {
+        item.props.onAction()
+        return
+      }
+    }
+    throw new Error('Missing Move down')
+  }
+  return { own, change, move, down, drag: side.drag }
+}
+
+const withWaiting = { pins: [...saved.pins, { id: 5, position: 3, name: '', href: '/waiting', folder: 1 }], layout: { ...firstLayout, folded: ['1'] } }
+
+test('reordering Waiting while its section is closed leaves its pin alone', () => {
+  const { down, change } = navigation(withWaiting)
+  down('/waiting')
+  expect(change.mock.calls[0]?.[0].pins).toEqual(withWaiting.pins)
+})
+
+test('Move down on a loose pin crosses just the next folder in the original list', () => {
+  const { down, move } = navigation({ ...saved, pins: [...saved.pins, { id: 5, name: '', href: '/search', position: 0, folder: null }] })
+  down('favorite 5')
+  expect(move).toHaveBeenCalledWith({ what: { favorite: 5 }, into: null, before: { favorite: 4 } })
+})
+
+class Row {
+  dataset: Record<string, string>
+  constructor(key: string) { this.dataset = { sideKey: key } }
+  closest() { return this }
+  getBoundingClientRect() { return { top: 0, height: 100 } }
+  removeAttribute() { /* Only the preview before the drop is read. */ }
+}
+
+function dropFrom(sidebar: Sidebar, key: string) {
+  const { drag, ...rest } = navigation(sidebar)
+  const transfer = new Map<string, string>()
+  const event = (target: Row, clientY: number) => ({
+    target, clientY, dataTransfer: { setData: transfer.set.bind(transfer), getData: transfer.get.bind(transfer) },
+    preventDefault: vi.fn(), stopPropagation: vi.fn(),
+  }) as unknown as DragEvent
+  vi.stubGlobal('Element', Row)
+  drag.events.onDragStartCapture(event(new Row(key), 0))
+  return { ...rest, drag, over: (target: string, y: number) => {
+    const row = new Row(target)
+    const at = event(row, y)
+    drag.events.onDragOverCapture(at)
+    return { into: row.dataset['into'], drop: () => { drag.events.onDropCapture(at) } }
+  } }
+}
+
+test('an existing pin dropped after a closed folder stays outside it', () => {
+  const { over, move } = dropFrom(withWaiting, '/waiting')
+  over('folder 1', 95).drop()
+  expect(move).toHaveBeenCalledWith({ what: { favorite: 5 }, into: null, before: { favorite: 4 } })
+})
+
+test('the preview and saved destination agree at both edges and the center of a folder', () => {
+  for (const folded of [[], ['1']]) {
+    for (const y of [5, 50, 95]) {
+      const { over, change } = dropFrom({ ...saved, layout: { ...firstLayout, folded } }, '/inbox')
+      const { into, drop } = over('folder 1', y)
+      const inside = y === 50 || (y === 95 && !folded.length)
+      expect(into).toBe(inside ? 'Into “Daily”' : 'Into “Pinned”')
+      drop()
+      expect(change.mock.calls[0]?.[0].pins.at(-1)?.folder).toBe(inside ? 1 : null)
+    }
+  }
+})
+
+test('a stale place or grid drag reports the conflict just once at drop', () => {
+  const { own, drag, over, change, move } = dropFrom({ ...saved, layout: firstLayout }, '/waiting')
+  vi.mocked(toast).mockClear()
+  own.sidebar = hide(own.sidebar, '/docs')
+  const { drop } = over('/inbox', 95)
+  expect(toast).not.toHaveBeenCalled()
+  drop()
+  expect(toast).toHaveBeenCalledTimes(1)
+  drag.grid.start('favorite 4')
+  own.sidebar = saved
+  expect(drag.grid.source()).toBeUndefined()
+  expect(drag.grid.source()).toBeUndefined()
+  expect(toast).toHaveBeenCalledTimes(2)
+  expect(change).not.toHaveBeenCalled()
+  expect(move).not.toHaveBeenCalled()
 })

@@ -555,13 +555,38 @@ fn lines(
             ],
             None if matches!(
                 what.as_str(),
-                "docs_folder.change" | "page.new" | "page.version" | "page.change" | "page.move"
+                "docs_folder.change"
+                    | "docs_folder.permission"
+                    | "docs_folder.kept"
+                    | "docs_folder.written"
+                    | "page.new"
+                    | "page.version"
+                    | "page.change"
+                    | "page.move"
             ) =>
             {
                 [
                     (None, false),
                     words(conn, event, &what, &after, issue_is_outside)?,
                 ]
+            }
+            None if what == "owner.sidebar"
+                && before["layout"]["hidden"].as_array().map(Vec::len)
+                    == after["layout"]["hidden"].as_array().map(Vec::len) =>
+            {
+                let summary = [
+                    ("hidden", "Changed which places are hidden"),
+                    ("names", "Renamed a section"),
+                    ("sections", "Changed the order of sections"),
+                    ("places", "Changed the order of places"),
+                    ("projects", "Changed the order of projects"),
+                    ("views", "Changed the order of saved views"),
+                    ("folded", "Expanded or collapsed a section"),
+                ]
+                .into_iter()
+                .find(|(key, _)| before["layout"][key] != after["layout"][key])
+                .map_or("Changed sidebar pins or folders", |(_, words)| words);
+                [(None, false), (Some(summary.into()), false)]
             }
             None => [
                 words(conn, event, &what, &before, issue_is_outside)?,
@@ -1027,7 +1052,11 @@ fn words(
             .map(|n| nonlinear_wire::counted(n, "message"))
             .or_else(|| text("upto").map(|id| format!("Through {id}"))),
         "brain.add" => fact(conn, event, number("brain"))?,
-        "docs_folder.add" | "docs_folder.change" => number("docs_folder")
+        "docs_folder.add"
+        | "docs_folder.change"
+        | "docs_folder.permission"
+        | "docs_folder.kept"
+        | "docs_folder.written" => number("docs_folder")
             .map(|id| {
                 one(
                     conn,

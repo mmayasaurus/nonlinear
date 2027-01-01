@@ -18,11 +18,10 @@ export function isNotice(href: string) {
 /** Keep the exact link for opening and copying. A pin leaves out one-time choices. */
 export function destinations(href: string, tabs?: OpenTabs, pin?: FavoriteAction, onCopy?: () => void, existing?: number) {
   const off = !pin?.isOn && !canKeepAddress(href) ? 'This page can’t be pinned to the sidebar' : pin ? pin.off : 'Sidebar pins aren’t available here'
-  const notice = isNotice(href)
   return [
     { id: `tab ${href}`, words: 'Open in new tab', icon: 'plus', off: !tabs ? 'Tabs aren’t available here' : !canKeepAddress(href) ? 'This address isn’t available' : undefined, onDo: () => { tabs?.act({ open: href }) } },
     ...(tabs?.beside ? [{ id: `beside ${href}`, words: 'Open beside', icon: 'beside', off: canKeepAddress(href) ? tabs.beside.off : 'This address isn’t available', onDo: () => { tabs.beside?.open(href, existing) } } as const] : []),
-    ...((notice && !pin?.isOn) ? [] : [{ id: `pin ${href} ${String(pin?.isOn)}`, words: pin?.isOn ? 'Unpin from sidebar' : 'Pin to sidebar', icon: 'pin', off, ...(pin && { changes: true as const }), onDo: () => { pin?.toggle() } } as const]),
+    { id: `pin ${href} ${String(pin?.isOn)}`, words: pin?.isOn ? 'Unpin from sidebar' : 'Pin to sidebar', icon: 'pin', off, ...(pin && { changes: true as const }), onDo: () => { pin?.toggle() } } as const,
     { id: `link ${href}`, words: 'Copy link', icon: 'link', onDo: onCopy ?? (() => { copyLater('the link', Promise.resolve(href)) }) },
   ] as const
 }

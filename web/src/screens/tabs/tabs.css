@@ -1,6 +1,6 @@
 @layer screens {
   .window-tabs {
-    grid-area: 1 / 2;
+    flex: 1;
     display: flex;
     gap: 4px;
     align-items: center;

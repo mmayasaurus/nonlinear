@@ -21,8 +21,8 @@ const noRoom = 'Make the window bigger to put another tab here.'
 const Panes = createContext<ReturnType<typeof useArrangement> | undefined>(undefined)
 export const usePanes = () => use(Panes)
 
-function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alone: boolean) {
-  const [measure, { box, room = LEAST }] = useRoom()
+function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alone: boolean, besideWidth: number) {
+  const [measure, { box, room = LEAST }] = useRoom(besideWidth)
   const strip = useRef<HTMLElement>(null)
   const [chatStrip, setChatStrip] = useState<HTMLElement | null>(null)
   const [saving, setSaving] = useState(false)
@@ -88,10 +88,10 @@ function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alon
   }
 }
 
-export function PaneLayout({ tabs, names, alone, children }: {
-  tabs: OpenTabs; names: readonly Favorite[]; alone: boolean; children: ReactNode
+export function PaneLayout({ tabs, names, alone, beside, children }: {
+  tabs: OpenTabs; names: readonly Favorite[]; alone: boolean; beside: number; children: ReactNode
 }) {
-  const panes = useArrangement(tabs, names, alone)
+  const panes = useArrangement(tabs, names, alone, beside)
   const { moved, carried, view, room, nameOf } = panes
   return (
     <TabsAround value={{ ...tabs, beside: panes.beside }}>

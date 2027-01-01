@@ -16,7 +16,7 @@ import { $prose } from '@milkdown/kit/utils'
 import { webAddress } from '../link.tsx'
 import { localLink } from '../markdown.tsx'
 import { carry } from './carry.ts'
-import { liveBlocks, type LiveBlock } from './live-blocks.ts'
+import { liveBlocks, type LiveBlock, type LiveKinds } from './live-blocks.ts'
 import { indent, isInTable, moveBy, outdent, toggleBox, toggleLook } from './commands.ts'
 import type { FilesHere, Landed } from './files.tsx'
 import { folds, toggleFold } from './folds.ts'
@@ -107,7 +107,7 @@ export interface OpenedPage {
   /** Shows what the page says now. The piece with the cursor waits. Gives back what the editor has
       then: from there on that is what somebody goes on writing from. `isBusy`: a menu or a field of ours
       is open for what is chosen, so that waits, too, although the focus is there. */
-  show: (text: string, isBusy: boolean) => string
+  show: (text: string, isBusy: boolean, isField?: boolean) => string
   /** Looks again at what the text names. */
   lookAgain: () => void
   /** `text`: the one in which their lines count. `null`: another one than is shown. */
@@ -150,6 +150,7 @@ interface Ways {
   /** Files came with a paste or a drop, for this place in the text. Says whether it took them. */
   onFiles: (data: DataTransfer, at: number, isPasted: boolean) => boolean
   /** The blocks that show something of the window, each time that one changed. */
+  live: LiveKinds
   onBlocks: (all: readonly LiveBlock[]) => void
   /** Opens a link: `ours` leads to a page of the window, and the others were written by somebody. */
   onLink: (to: string, isOurs: boolean) => void
@@ -264,7 +265,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   )
   const far: Shown = new Map()
   const draws = new Set<() => void>()
-  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
+  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.live, ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
   for (const one of parts) editor.use(one)
   await editor.create()
   const view = editor.ctx.get(editorViewCtx)
@@ -284,13 +285,15 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   return {
     view,
     ctx: editor.ctx,
-    show(next, isBusy) {
+    show(next, isBusy, isField) {
       if (next === last) return last
       const { state } = view
       const { $from, $to, from, to } = state.selection
       const isHere = isBusy || view.hasFocus() || view.composing || view.dragging !== null
       // What is chosen as a whole, such as a block that is dragged, has no block around it.
-      const own = isHere ? ([$from.depth > 0 ? $from.before() : from, $to.depth > 0 ? $to.after() : to] as const) : undefined
+      // In a short field a changed draft is an acknowledgement (for example a
+      // sent comment), or the user's own Undo. Don't keep the old words at the cursor.
+      const own = isHere && !isField ? ([$from.depth > 0 ? $from.before() : from, $to.depth > 0 ? $to.after() : to] as const) : undefined
       const { tr, waits } = carry(editor.ctx, state, next, own)
       isShowing = true
       try {

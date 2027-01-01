@@ -31,8 +31,6 @@ interface Props {
 
 export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, names, onNew, onClose }: Props) {
   const store = useStore()
-  const useWaiting = screens.find((line) => line.address === '/waiting')?.useCount ?? noCount
-  const waiting = useWaiting()
   const list = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLElement>(null)
   const panes = usePanes()
@@ -83,7 +81,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
           const flags = issue ? store.row(store.calledNow(issue))?.flags : undefined
           const waits = flags?.includes('waiting_on_you') || flags?.includes('needs_your_check')
           const selected = row.active === id
-          const count = selected && path !== '/waiting' && screens.find((line) => line.address === path)?.useCount
+          const count = (selected || path === '/waiting') && screens.find((line) => line.address === path)?.useCount
           const select = () => { act({ select: id }) }
           return (
             <div key={id} role="tab" aria-selected={selected} aria-controls={selected ? 'content' : panes?.view.rects.has(id) ? `pane-${String(id)}` : undefined} tabIndex={selected ? 0 : -1}
@@ -121,7 +119,6 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
                 {pinned ? <span className="unseen"><Words>{page.name}</Words>, pinned</span> : <Title lines={1}>{page.name}</Title>}
               </>}
               {waits && <Icon name="waiting" size={14} color="ask" label="Waiting on you" />}
-              {path === '/waiting' && <NumberWaiting count={waiting} />}
               {count && <Broke key={path} as="piece" name={`The number beside “${page.name}”`}><Waiting useCount={count} /></Broke>}
               {!pinned && <>
                 <span data-takes-press aria-hidden="true" className="tab-more" title="Tab actions"><Icon name="more" size={15} /></span>
@@ -143,12 +140,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
   )
 }
 
-const noCount = () => undefined
-
 function Waiting({ useCount }: { useCount: () => number | undefined }) {
-  return <NumberWaiting count={useCount()} />
-}
-
-function NumberWaiting({ count }: { count: number | undefined }) {
+  const count = useCount()
   return count ? <span className="tab-waiting">{count}<span className="unseen"> waiting</span></span> : null
 }

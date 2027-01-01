@@ -13,6 +13,12 @@
     --dv-floating-border: none;
     --dv-floating-box-shadow: var(--shadow-dialog);
 
+    /* announcements={false} stops the words, but Dockview still mounts both
+       live regions. Only our own descriptions of moves should be heard. */
+    :is(.dv-live-region, .dv-live-region-assertive) {
+      display: none;
+    }
+
     /* The line between two chats: all of the 9 pixels can be pressed, and in its middle is a
        grip. Dockview sets its size and place itself, so what is more goes around it. */
     .dv-sash {

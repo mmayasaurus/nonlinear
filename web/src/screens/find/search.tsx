@@ -14,6 +14,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
@@ -135,6 +136,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   }, [busy, isMore, load, problem, visible])
   const issueResults = results.filter(({ hit }) => hit.kind === 'issue')
   const shown = issueResults.flatMap(({ hit }) => hit.row ?? [])
+  const active = usePaneActive()
   const returnTo = () => field.current
   const menu = useRowMenu({
     ...issues, shown, returnTo, known: issues?.known ?? nothingKnown,
@@ -172,7 +174,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
       >
         <div className="search-line">
           <Icon name="search" size={19} />
-          <SearchField aria-label="Search everything" autoFocus className="search-input">
+          <SearchField aria-label="Search everything" autoFocus={active} className="search-input">
             <Input
               ref={field}
               placeholder="Search everything"
@@ -276,7 +278,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                         textValue={name}
                         onAction={() => { onOpen(hit) }}
                       >
-                        <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
+                        <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={active && key === comesBack ? isBack : undefined} lineKey={key} />
                         {issue ? (
                           <span className="row-actions" data-takes-press onPointerDown={(event) => { event.stopPropagation() }} onClick={(event) => { event.stopPropagation() }}>
                             <ActionDots label={`Actions for ${issue}`} open={menu.onMore} />

@@ -56,12 +56,13 @@ interface Off {
     has the focus, and `why` to put right behind it. The part itself sees to it that nothing
     happens. It has to stay the same element, or the focus would be lost each time. `isOn`: it can
     be used all the same. */
-export function useOff(own: string | undefined, isOn = false): Off {
+export function useOff(own: string | undefined, isOn = false, caption?: string): Off {
   const around = use(AllOff)
   const off = isOn ? undefined : (own ?? around)
   const id = useId()
   const [shown, setShown] = useState<Shown | null>(null)
-  if (off === undefined && shown) setShown(null)
+  const explanation = off ?? caption
+  if (explanation === undefined && shown) setShown(null)
   const hide = () => {
     setShown(null)
   }
@@ -95,13 +96,20 @@ export function useOff(own: string | undefined, isOn = false): Off {
     if (isOff) queueMicrotask(tellWhoeverHasIt)
   }, [isOff])
 
-  if (off === undefined) return nothing
+  if (explanation === undefined) return nothing
+  // A pointer can enter before React Aria sees the first move after a key.
+  // Use the same explicit trigger for an icon’s hidden caption as for a refusal.
+  const needsTip = (at: Element) => {
+    if (isOff) return true
+    const words = at.querySelector('.button-caption')
+    return words && getComputedStyle(words).display === 'none'
+  }
 
   const why: ReactNode = (
     <>
-      <span id={id} hidden>
+      {isOff && <span id={id} hidden>
         <AnyWords>{off}</AnyWords>
-      </span>
+      </span>}
       <TooltipTrigger isOpen={shown !== null}>
         <Tooltip
           className={shown?.by === 'pointer' ? 'off-why off-why-pointed' : 'off-why'}
@@ -115,28 +123,28 @@ export function useOff(own: string | undefined, isOn = false): Off {
           }}
           onPointerLeave={leave}
         >
-          <AnyWords>{off}</AnyWords>
+          <AnyWords>{explanation}</AnyWords>
         </Tooltip>
       </TooltipTrigger>
     </>
   )
   return {
-    isOff: true,
+    isOff,
     whileOff: {
-      'data-off': true,
+      ...(isOff && { 'data-off': true as const }),
       onPointerEnter: ({ currentTarget }: PointerEvent) => {
-        setShown((now) => now ?? { at: currentTarget, by: 'pointer' })
+        if (needsTip(currentTarget)) setShown((now) => now ?? { at: currentTarget, by: 'pointer' })
       },
       onPointerLeave: leave,
-      onFocus: ({ target }: FocusEvent) => {
-        const at = target.closest('[data-off]')
+      onFocus: ({ target, currentTarget }: FocusEvent) => {
+        const at = isOff ? target.closest('[data-off]') : target.matches(':focus-visible') && needsTip(currentTarget) && currentTarget
         // A press shows it already. Without one, the focus came back from something that has
         // closed by itself.
         if (at) setShown((now) => (now && !target.matches(':focus-visible') ? now : { at, by: 'keyboard' }))
       },
       onBlur: hide,
     },
-    describedBy: id,
+    describedBy: isOff ? id : undefined,
     why,
   }
 }
