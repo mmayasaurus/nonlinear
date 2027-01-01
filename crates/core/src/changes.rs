@@ -171,9 +171,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
-        "repo.name" => (&[], Others::OfRepo),
+        "repo.name" | "repo.default_branch" => (&[], Others::OfRepo),
         "team.merging" => (&[Part::Teams], Others::OfTeam),
-        "repo.approve" | "repo.trust" | "repo.work" | "repo.folder" => {
+        "repo.approve" | "repo.merge_approval" | "repo.trust" | "repo.work" | "repo.folder" => {
             (&[Part::Teams], Others::OfRepo)
         }
         "claim.started" | "pull.link" => (&[Part::Teams, Part::Crew], Others::AtWork),
@@ -393,9 +393,11 @@ const SINCE: &str = "
             -- It is about no issue, and all that have a live claim go by it.
             WHEN 'clock.gap' THEN 0
             WHEN 'repo.name' THEN after ->> 'repo'
+            WHEN 'repo.default_branch' THEN after ->> 'repo'
             WHEN 'team.merging' THEN after ->> 'team'
             WHEN 'repo.work' THEN after ->> 'repo'
             WHEN 'repo.approve' THEN after ->> 'repo'
+            WHEN 'repo.merge_approval' THEN after ->> 'repo'
             WHEN 'repo.trust' THEN after ->> 'repo'
             WHEN 'repo.folder' THEN after ->> 'repo'
             ELSE issue_id

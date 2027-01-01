@@ -406,9 +406,9 @@ impl Pull<'_> {
 
     fn approval_expired(&self) -> bool {
         self.was.as_ref().is_some_and(|old| {
-            old.approved.is_some()
-                && (self.default_changed
-                    || old.commit != self.seen.commit
+            !self.default_changed // A change for the whole repository is recorded in Look::save.
+                && old.approved.is_some()
+                && (old.commit != self.seen.commit
                     || !self.now.into_default
                     || self.now.stacked
                     || self.now.from_outside)
@@ -536,10 +536,7 @@ impl<'a> Look<'a> {
             }
             // Only a PR directly targeting the default can be approved. Keep the
             // stack destination for issue transitions even when it targets a lower PR.
-            (_, Some(base)) => (
-                base == &facts.default_branch,
-                seen.state == PullState::Merged || base != &seen.base,
-            ),
+            (_, Some(base)) => (base == &facts.default_branch, true),
             // GitHub may leave the stack out at the merge. The pull request can
             // still name the branch below it, or name the main branch directly.
             (Some(old), None)
@@ -725,11 +722,19 @@ impl<'a> Look<'a> {
         })
     }
 
+    fn new_default(&self) -> Option<(i64, &str, &str)> {
+        let row = self.row.as_ref()?;
+        let old = row.default_branch.as_deref()?;
+        let new = self.repo.facts.as_ref()?.default_branch.as_str();
+        (old != new).then_some((row.id, old, new))
+    }
+
     /// Whether the history gets something to say.
     fn tells(&self) -> bool {
         // Nobody has linked it any more by now.
         !self.teams.is_empty()
-            && (self.new_name().is_some()
+            && (self.new_default().is_some()
+                || self.new_name().is_some()
                 || self.is_linked_by_an_old_name()
                 || self.pulls.iter().any(Pull::tells))
     }
@@ -793,6 +798,7 @@ impl<'a> Look<'a> {
                  ON CONFLICT(team_id, repo_id) DO UPDATE SET linked_at = excluded.linked_at",
                 params![team.team, id, team.since],
             )?;
+            crate::git_work::check_team_links(conn, team.team)?;
         }
         for pull in &self.pulls {
             pull.store(tx, id)?;
@@ -801,6 +807,26 @@ impl<'a> Look<'a> {
     }
 
     fn save(&self, tx: &Tx, store: &Store) -> Result<Vec<Followed>, CoreError> {
+        if let Some((repo, old, new)) = self.new_default() {
+            // This is one repository change, even when GitHub answers in pages.
+            // Report all approvals together, before note invalidates them.
+            let side = |branch: &str| json!({"repo": repo, "branch": branch});
+            tx.event("repo.default_branch", None, side(old), side(new))?;
+            let mut q = tx.conn.prepare(&format!(
+                "SELECT p.id,p.number,p.state,ip.issue_id FROM pull_requests p
+                 LEFT JOIN issue_pulls ip ON ip.pull_id=p.id AND ip.kind<>'not'
+                 WHERE p.repo_id=?1 AND p.state IN ('open','draft') AND {}",
+                crate::git_work::approved("p")
+            ))?;
+            let mut rows = q.query([repo])?;
+            while let Some(row) = rows.next()? {
+                let number: u32 = row.get(1)?;
+                let before = json!({"pull":row.get::<_,i64>(0)?, "repo":repo, "number":number, "state":row.get::<_,String>(2)?});
+                let mut after = before.clone();
+                after["what"] = json!("approval expired");
+                tx.event("pull.change", row.get(3)?, before, after)?;
+            }
+        }
         let repo = self.note(tx)?;
         if let (Some(row), Some(name)) = (&self.row, self.new_name()) {
             tx.event(
@@ -974,7 +1000,7 @@ impl Pull<'_> {
             |r| r.get(0),
         )?;
         conn.execute("UPDATE pull_requests SET author_id=?1,author_login=?2,viewer=?3,other_board=?4,counts_here=?5,
-            checks=?6,changed_files=?7,approved=CASE WHEN approved=commit_id AND state='open' AND into_default AND NOT stacked AND NOT from_outside AND ?5 THEN approved END WHERE id=?8",
+            checks=?6,changed_files=?7 WHERE id=?8",
             params![now.author_id,now.login,now.viewer,now.other_board,now.counts_here,now.checks,now.files,pull])?;
         // Emptying can leave a choice without an earlier commit to compare with.
         if self
@@ -1014,6 +1040,7 @@ impl Pull<'_> {
                 )?;
             }
         }
+        crate::git_work::expire_approval(conn, pull)?;
         Ok(pull)
     }
 
@@ -1440,10 +1467,10 @@ fn linked(
 fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>, CoreError> {
     let row = conn
         .query_row(
-            "SELECT id, title, branch, state, into_default, from_outside, by_a_person,
+            &format!("SELECT id, title, branch, state, into_default, from_outside, by_a_person,
                  commit_id, updated_at, ready_at, merged_at, github_ready, github_merged, stacked,
-                 counts_here,other_board,checks,changed_files,author_id,author_login,viewer,approved
-             FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
+                 counts_here,other_board,checks,changed_files,author_id,author_login,viewer,CASE WHEN {} THEN commit_id END
+             FROM pull_requests WHERE repo_id = ?1 AND number = ?2", crate::git_work::approved("pull_requests")),
             params![repo, number],
             |r| {
                 let state: String = r.get(3)?;
@@ -1500,6 +1527,22 @@ pub(crate) fn state_of(word: &str) -> Result<PullState, CoreError> {
     })
 }
 
+/// A move or trash changes the live links without changing the pull request.
+pub(crate) fn issue_link_changed(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    let mut q = tx.conn.prepare_cached(
+        "SELECT pull_id FROM issue_pulls WHERE issue_id=?1
+        UNION SELECT until_pull FROM relations WHERE from_id=?1 AND until_pull IS NOT NULL",
+    )?;
+    let pulls = q
+        .query_map([issue], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for pull in pulls {
+        crate::git_work::expire_approval(tx.conn, pull)?;
+        crate::relations::release_finished_waits(tx, pull, true)?;
+    }
+    Ok(())
+}
+
 /// The repositories that a team took off its list. The row stays without a time: that is how this
 /// is told from a team that never had it. If it gets one back, what was closed meanwhile doesn't
 /// count. A trashed team keeps its links for restore, but its grants and waits end now.
@@ -1520,17 +1563,15 @@ pub(crate) fn forget_unlinked(tx: &Tx, team: i64, repos: Option<&Value>) -> Resu
                 [team, repo],
             )?;
         }
-        tx.conn.execute(
-            "UPDATE pull_requests SET approved=NULL WHERE repo_id=?1 AND approved IS NOT NULL",
-            [repo],
-        )?;
         let mut waits = tx.conn.prepare_cached(
-            "SELECT DISTINCT until_pull FROM relations JOIN pull_requests p ON p.id=until_pull WHERE p.repo_id=?1",
+            "SELECT until_pull FROM relations JOIN pull_requests p ON p.id=until_pull WHERE p.repo_id=?1
+             UNION SELECT id FROM pull_requests WHERE repo_id=?1 AND approved IS NOT NULL",
         )?;
         let pulls = waits
             .query_map([repo], |r| r.get(0))?
             .collect::<Result<Vec<_>, _>>()?;
         for pull in pulls {
+            crate::git_work::expire_approval(tx.conn, pull)?;
             crate::relations::release_finished_waits(tx, pull, true)?;
         }
     }
@@ -1552,11 +1593,12 @@ pub(crate) const LIVE_REPO: &str = "repos.id IN (
 /// like, so those of the repository itself come first.
 fn shown() -> String {
     use crate::relations::WAITING_FOR_PULL;
+    let approved = crate::git_work::approved("pull_requests");
     format!(
         "
     SELECT issue_pulls.issue_id, repos.name, pull_requests.number, pull_requests.state,
         pull_requests.from_outside, CASE WHEN ?1 IS NULL OR {LIVE_REPO} THEN repos.github_id END,
-        pull_requests.commit_id, pull_requests.title, pull_requests.branch, pull_requests.id, pull_requests.approved IS pull_requests.commit_id,
+        pull_requests.commit_id, pull_requests.title, pull_requests.branch, pull_requests.id, {approved},
         issue_pulls.kind, pull_requests.author_id, pull_requests.author_login, pull_requests.viewer, pull_requests.counts_here,
         EXISTS(SELECT 1 FROM trusted WHERE repo_id=repos.id AND github_id=pull_requests.author_id),
         (SELECT merge_rules FROM teams t JOIN issues i ON i.team_id=t.id WHERE i.id=issue_pulls.issue_id) AS merge_rules,

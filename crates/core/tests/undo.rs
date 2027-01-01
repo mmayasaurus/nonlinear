@@ -442,7 +442,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 }
 
 /// Every kind of event that can be taken back, if somebody made it by hand.
-const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.merging repo.work repo.approve repo.trust pull.link canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
+const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.merging repo.work repo.merge_approval repo.trust pull.link canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     initiative.save cycle.dates issue.cycle team.cycles
     automation.save issue.own issue.snooze_time owner.favorites view.save own_field.save
@@ -471,7 +471,7 @@ const STAY: &str = "claim.started canvas.new canvas.issue note.add note.answer n
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
-    proof.add pull.change pull.new pull.verdict repo.name room.hide room.list room.read room.say room.told
+    proof.add pull.change pull.new pull.verdict repo.name repo.default_branch repo.approve room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished

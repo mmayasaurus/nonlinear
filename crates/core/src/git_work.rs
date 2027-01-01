@@ -42,6 +42,58 @@ pub struct WorkPull {
     pub squash: Option<String>,
 }
 
+/// A yes covers this exact merge and the live links the owner saw. The target
+/// and the default are identical for an eligible PR. A bare SHA from an older
+/// version cannot establish the destination. Only internal table aliases go here.
+pub(crate) fn approval_key(p: &str) -> String {
+    format!(
+        "(SELECT json_array(r.github_id, {p}.commit_id, r.default_branch,
+                    json_group_array(json_array(i.id, t.id, rt.linked_at) ORDER BY i.id))
+        FROM issue_pulls link JOIN issues i ON i.id=link.issue_id
+        JOIN teams t ON t.id=i.team_id JOIN repo_teams rt ON rt.team_id=t.id
+        JOIN repos r ON r.id=rt.repo_id
+        WHERE link.pull_id={p}.id AND r.id={p}.repo_id AND r.github_id IS NOT NULL
+          AND link.kind IN ('part','finishes') AND rt.linked_at IS NOT NULL
+          AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+          AND {p}.state='open' AND {p}.counts_here AND NOT {p}.from_outside
+          AND {p}.into_default AND NOT {p}.stacked AND r.default_branch<>''
+          AND {p}.commit_id<>'' HAVING count(*)>0)"
+    )
+}
+
+pub(crate) fn approved(p: &str) -> String {
+    format!(
+        "CASE WHEN {p}.approved IS NULL THEN 0 ELSE {p}.approved IS {} END",
+        approval_key(p)
+    )
+}
+
+/// Both an approval and the right to undo its withdrawal expire together.
+/// A withdrawal has a leading minus, so it can never match an approval key.
+fn expire(conn: &Connection, which: &str, id: i64) -> Result<(), CoreError> {
+    conn.prepare_cached(&format!(
+        "UPDATE pull_requests AS p SET approved=NULL
+        WHERE {which} AND p.approved IS NOT NULL AND ltrim(p.approved, '-') IS NOT {}",
+        approval_key("p")
+    ))?
+    .execute([id])?;
+    Ok(())
+}
+
+pub(crate) fn expire_approval(conn: &Connection, pull: i64) -> Result<(), CoreError> {
+    expire(conn, "p.id=?1", pull)
+}
+
+/// Restoring a team or a repository can add a link to a PR approved in another team.
+pub(crate) fn check_team_links(conn: &Connection, team: i64) -> Result<(), CoreError> {
+    expire(
+        conn,
+        "p.id IN (SELECT ip.pull_id FROM issue_pulls ip
+        JOIN issues i ON i.id=ip.issue_id WHERE i.team_id=?1)",
+        team,
+    )
+}
+
 fn blocked(why: &str) -> CoreError {
     CoreError::StandDown {
         code: StandDownCode::Blocked,
@@ -315,11 +367,11 @@ impl Store {
             let Some((session, _)) = own_session(conn, ctx, false)? else {
                 return Err(blocked("Only the agent working on this issue can merge it."));
             };
-            let mut q = conn.prepare(
-                "SELECT p.id,p.number,p.commit_id,r.github_id,p.approved IS p.commit_id,r.default_branch
+            let mut q = conn.prepare(&format!(
+                "SELECT p.id,p.number,p.commit_id,r.github_id,{},r.default_branch
                 FROM pull_requests p JOIN repos r ON r.id=p.repo_id
                 WHERE r.id=?1 AND p.branch=?2 AND (?3 IS NULL OR p.number=?3) AND p.state='open'
-                AND p.from_outside=0 AND p.counts_here=1 AND p.into_default=1 AND NOT p.stacked AND p.branch<>r.default_branch",
+                AND p.from_outside=0 AND p.counts_here=1 AND p.into_default=1 AND NOT p.stacked AND p.branch<>r.default_branch", approved("p"))
             )?;
             let mut pulls = q.query(params![repo, branch, wanted])?;
             let Some(row) = pulls.next()? else {

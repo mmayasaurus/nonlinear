@@ -184,7 +184,7 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
 
 // These must check the value, claim or losses the owner saw against the new data.
 const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash',
-  'merge_rules', 'work_repo', 'work_folder', 'may_merge', 'trust_author', 'goes_first', 'link_pull'])
+  'work_folder', 'may_merge', 'trust_author', 'goes_first', 'link_pull'])
 
 /** A pasted list has one number of its own, and goes under no other: by that the server knows it,
     whoever sends it again. A call that was refused has used nothing up. */

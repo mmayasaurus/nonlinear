@@ -307,7 +307,7 @@ pub fn link(b: &Bench, team: &str, repos: &[&str]) {
 }
 
 /// What is told at 2000 by GitHub's clock happened after everything else until now.
-fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
+pub fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
     RepoSeen {
         linked_as: repo.into(),
         answered_at: 1000,

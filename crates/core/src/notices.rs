@@ -406,6 +406,12 @@ fn notice(
             };
             let rule: nonlinear_wire::MergeRules = serde_json::from_str(&row.get::<_, String>(6)?)?;
             let status = one.for_team(when.0, elapsed, rule.no_checks);
+            // Even without a next step, the clean status itself says “Ready to merge”.
+            if status.verdict == nonlinear_wire::PullVerdict::Clean
+                && row.get::<_, bool>("stacked")?
+            {
+                continue;
+            }
             let action = next_action(row, &rule, status.verdict)?;
             if one
                 .heard
@@ -590,11 +596,12 @@ fn next_action(
 fn claimed_pulls() -> String {
     use crate::pulls::LIVE_REPO;
     use crate::relations::WAITING_FOR_PULL;
+    let approved = crate::git_work::approved("p");
     format!(
         "SELECT claims.id, t.prefix || '-' || i.number, repos.github_id, p.number,
-            p.commit_id, p.state, t.merge_rules,p.approved IS p.commit_id,
-            ip.kind IN ('part','finishes') AND p.counts_here AND NOT p.from_outside AND p.into_default
-            AND i.id NOT IN ({WAITING_FOR_PULL}), {CLAIM_SHIFT}
+            p.commit_id, p.state, t.merge_rules,{approved},
+            ip.kind IN ('part','finishes') AND p.counts_here AND NOT p.from_outside AND p.into_default AND NOT p.stacked
+            AND i.id NOT IN ({WAITING_FOR_PULL}), p.stacked, {CLAIM_SHIFT}
          FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
          JOIN issues i ON i.id=claims.issue_id JOIN teams t ON t.id=i.team_id
          JOIN issue_pulls ip ON ip.issue_id=i.id AND ip.kind <> 'not'

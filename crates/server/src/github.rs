@@ -486,7 +486,7 @@ impl GitHub {
             let mut limits = lock(&self.limits);
             limits.note(&answer, now);
             // Refusals also carry the shared allowance, even without a GraphQL body.
-            if question.is_about_one() && answer.status != 200 {
+            if question.is_graphql() && answer.status != 200 {
                 limits.spent(&answer, &serde_json::Value::Null, now);
             }
         }

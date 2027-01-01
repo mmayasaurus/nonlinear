@@ -11,9 +11,6 @@ export function WaitHours({ quiet = false, hours, off, onChoose }: { quiet?: boo
   const [other, setOther] = useState(false)
   const [typed, setTyped] = useState('')
   const valid = /^[1-9]\d*$/.test(typed.trim()) && Number(typed) <= 4_294_967_295
-  const [pending, setPending] = useState<{ from: number | null; to: number }>()
-  if (pending && hours !== pending.from) setPending(undefined)
-  const shown = pending?.to ?? hours
   const isStill = useStillSays(typed)
   const choices = useRef<HTMLDivElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
@@ -29,7 +26,6 @@ export function WaitHours({ quiet = false, hours, off, onChoose }: { quiet?: boo
   }, [other])
   const done = () => {
     if (!isStill()) return
-    if (hours !== Number(typed)) setPending({ from: hours, to: Number(typed) })
     saved.current = saveButton.current === document.activeElement
     setOther(false)
     setTyped('')
@@ -40,7 +36,7 @@ export function WaitHours({ quiet = false, hours, off, onChoose }: { quiet?: boo
   }
   const label = quiet ? 'Wait before a worktree counts as quiet' : 'How long to wait for late checks'
   const values = [{ id: '24', name: '24 hours' }, { id: '168', name: '7 days' }]
-  if (shown !== null && shown !== 24 && shown !== 168) values.push({ id: String(shown), name: counted(shown, 'hour') })
+  if (hours !== null && hours !== 24 && hours !== 168) values.push({ id: String(hours), name: counted(hours, 'hour') })
   return (
     <>
       <strong>{label}</strong>
@@ -48,10 +44,9 @@ export function WaitHours({ quiet = false, hours, off, onChoose }: { quiet?: boo
         : 'If checks are still running after a merge, the issue waits in Needs a check. After this time, a late result won’t finish it.'}</p>
       <div ref={choices}>
         <Segments
-          label={label} off={off} value={other ? 'other' : shown === null ? 'never' : String(shown)}
+          label={label} off={off} value={other ? 'other' : hours === null ? 'never' : String(hours)}
           choices={[...values, { id: 'other', name: 'Other…' }, { id: 'never', name: quiet ? 'Never' : 'Until they finish' }]}
           onChange={(to) => {
-            setPending(undefined)
             setOther(to === 'other')
             if (to !== 'other') onChoose(to === 'never' ? null : Number(to))
           }}

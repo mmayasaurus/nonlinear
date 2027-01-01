@@ -50,7 +50,7 @@ enum Choice {
     Approval {
         repo: i64,
         pull: i64,
-        commit: String,
+        target: String,
     },
     Link {
         repo: i64,
@@ -85,24 +85,40 @@ impl Choice {
                 settings(&r)
             }
             Self::Folder { repo, folder } => json!(
-                conn.query_row("SELECT trashed_at IS NULL FROM clones WHERE repo_id=?1 AND folder=?2", params![repo, folder], |r| r.get::<_, bool>(0))
-                    .optional()?
-            ),
-            Self::Approval { repo, pull, commit } => json!(
                 conn.query_row(
-                    "SELECT approved IS commit_id FROM pull_requests WHERE id=?1 AND commit_id=?2 AND repo_id=?3 AND state='open' AND into_default AND NOT stacked AND from_outside=0 AND counts_here",
-                    params![pull, commit, repo],
+                    "SELECT trashed_at IS NULL FROM clones WHERE repo_id=?1 AND folder=?2",
+                    params![repo, folder],
+                    |r| r.get::<_, bool>(0)
+                )
+                .optional()?
+            ),
+            Self::Approval { repo, pull, target } => json!(
+                conn.query_row(
+                    &format!(
+                        "SELECT p.approved IS ?2 FROM pull_requests p
+                        WHERE p.id=?1 AND p.repo_id=?3 AND {}=?2",
+                        super::approval_key("p")
+                    ),
+                    params![pull, target, repo],
                     |r| r.get::<_, bool>(0)
                 )
                 .optional()?
                 .ok_or_else(changed)?
             ),
-            Self::Trust { repo, author } => json!(conn.query_row("SELECT login FROM trusted WHERE repo_id=?1 AND github_id=?2", params![repo, author], |r| r.get::<_, String>(0)).optional()?),
+            Self::Trust { repo, author } => json!(
+                conn.query_row(
+                    "SELECT login FROM trusted WHERE repo_id=?1 AND github_id=?2",
+                    params![repo, author],
+                    |r| r.get::<_, String>(0)
+                )
+                .optional()?
+            ),
             Self::Link { pull, issue, .. } => json!(
-                conn.query_row("SELECT kind,by FROM issue_pulls WHERE issue_id=?1 AND pull_id=?2", [issue, pull], |r| Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?
-                )))
+                conn.query_row(
+                    "SELECT kind,by FROM issue_pulls WHERE issue_id=?1 AND pull_id=?2",
+                    [issue, pull],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                )
                 .optional()?
             ),
         })
@@ -175,14 +191,18 @@ impl Choice {
                 which = Some(*repo);
                 "repo.folder"
             }
-            Self::Approval { repo, pull, commit } => {
-                let yes = (to == true).then_some(commit);
+            Self::Approval { repo, pull, target } => {
+                let yes = if to == true {
+                    target.clone()
+                } else {
+                    format!("-{target}")
+                };
                 conn.execute(
                     "UPDATE pull_requests SET approved=?1 WHERE id=?2",
                     params![yes, pull],
                 )?;
                 which = Some(*repo);
-                "repo.approve"
+                "repo.merge_approval"
             }
             Self::Link { repo, pull, issue } => {
                 if !conn
@@ -207,6 +227,7 @@ impl Choice {
                         params![issue, pull, to[0].as_str(), to[1].as_str()],
                     )?;
                 }
+                super::expire_approval(conn, *pull)?;
                 crate::relations::release_finished_waits(tx, *pull, false)?;
                 on = Some(*issue);
                 "pull.link"
@@ -226,6 +247,17 @@ impl Choice {
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     owner(tx.ctx)?;
     let choice: Choice = serde_json::from_value(event.after["choice"].clone())?;
+    // Once the target went away, even changing it back doesn't revive a withdrawal.
+    if let Choice::Approval { pull, target, .. } = &choice
+        && event.before["value"] == true
+        && !tx.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE id=?1 AND approved=?2)",
+            params![pull, format!("-{target}")],
+            |row| row.get::<_, bool>(0),
+        )?
+    {
+        return Err(changed());
+    }
     choice.set(
         tx,
         event.after["value"].clone(),
@@ -320,20 +352,12 @@ impl Store {
     ) -> Result<Vec<i64>, CoreError> {
         owner(ctx)?;
         self.write(ctx, "may_merge", &(pull, commit, default_branch, yes), |tx| {
-            let repo = tx
-                .conn
-                .query_row(
-                    "SELECT p.repo_id FROM pull_requests p JOIN issue_pulls ip ON ip.pull_id=p.id
-                JOIN issues i ON i.id=ip.issue_id JOIN repo_teams rt ON rt.team_id=i.team_id AND rt.repo_id=p.repo_id
-                JOIN repos r ON r.id=p.repo_id JOIN teams t ON t.id=i.team_id
-                WHERE p.id=?1 AND ip.kind IN ('part','finishes') AND i.trashed_at IS NULL AND rt.linked_at IS NOT NULL
-                AND t.trashed_at IS NULL AND r.default_branch=?2",
-                    params![pull,default_branch],
-                    |r| r.get(0),
-                )
-                .optional()?
-                .ok_or_else(changed)?;
-            Choice::Approval { repo, pull, commit: commit.into() }.set(tx, json!(!yes), json!(yes))
+            let (repo, target) = tx.conn.query_row(
+                &format!("SELECT p.repo_id,{} FROM pull_requests p JOIN repos r ON r.id=p.repo_id
+                    WHERE p.id=?1 AND p.commit_id=?2 AND r.default_branch=?3", super::approval_key("p")),
+                params![pull,commit,default_branch], |r| Ok((r.get(0)?, r.get::<_,Option<String>>(1)?))
+            ).optional()?.ok_or_else(changed)?;
+            Choice::Approval { repo, pull, target: target.ok_or_else(changed)? }.set(tx, json!(!yes), json!(yes))
         })
     }
 

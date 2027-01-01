@@ -468,7 +468,11 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "owner.pause" => Way::Pause,
-        "team.merging" | "repo.work" | "repo.folder" | "repo.approve" | "repo.trust"
+        "team.merging"
+        | "repo.work"
+        | "repo.folder"
+        | "repo.merge_approval"
+        | "repo.trust"
         | "pull.link" => Way::GitWork,
         "owner.waits_for_me" => Way::WaitsForMe,
         "look.wear" => Way::Wear,
@@ -509,6 +513,8 @@ pub(crate) fn way(kind: &str) -> Way {
         // itself does that.
         "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
         | "label.create" | "note.issue" | "session.end" => Way::None,
+        // The old history has no destination to check before restoring a yes.
+        "repo.approve" => Way::Never,
         _ => Way::Never,
     }
 }

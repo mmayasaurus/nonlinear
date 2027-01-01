@@ -238,6 +238,8 @@ const deeds: Record<string, string> = {
   'pull.verdict': 'checked whether a pull request can merge',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
+  'repo.default_branch': 'saw the default branch change',
+  'repo.merge_approval': 'changed approval for a merge',
   'repo.name': 'detected a repository rename',
   'claim.started': 'started work in a separate folder',
   'pull.link': 'changed a pull request link',

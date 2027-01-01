@@ -835,6 +835,7 @@ fn a_branch_here_and_a_reused_login_do_not_grant_permission_to_move_an_issue() {
         &answer(503, &[], ""),
     );
     some_more(&gh, 4);
+    assert_eq!(now(&s)["gh"], "fine");
     assert_eq!(counts(), Some(true));
     gh.prints(
         &format!("repos/{REPO}/collaborators/agent-a/permission"),

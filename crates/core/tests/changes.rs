@@ -2220,7 +2220,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .started_work(&who.ctx(), &work, "a/c", "tst-1", &place, true)
             .unwrap()
     });
+    record(&|| {
+        let mut repo = common::seen_as(b, "a/c", "a/c");
+        repo.facts.as_mut().unwrap().default_branch = "release".into();
+        b.store.saw_pulls(&repo, &[]).unwrap();
+    });
     let mut visible = all_kinds();
+    visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
 }

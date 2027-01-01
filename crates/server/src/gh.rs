@@ -135,17 +135,21 @@ impl Question {
         })
     }
 
-    pub(crate) fn is_about_one(&self) -> bool {
+    pub(crate) fn is_graphql(&self) -> bool {
         self.input.is_some()
     }
 
+    pub(crate) fn is_about_one(&self) -> bool {
+        self.is_graphql() || self.address.starts_with("repos/")
+    }
+
     fn words(&self) -> Vec<String> {
-        let method = if self.is_about_one() { "POST" } else { "GET" };
+        let method = if self.is_graphql() { "POST" } else { "GET" };
         let mut words: Vec<String> = ["api", "-i", "--method", method, "--hostname", "github.com"]
             .map(Into::into)
             .into();
         words.push(self.address.clone());
-        if self.is_about_one() {
+        if self.is_graphql() {
             words.extend(["--input".into(), "-".into()]);
         }
         if let Some(only) = self.only {
@@ -279,7 +283,7 @@ impl Gate {
             Ok(answer)
                 if answer.status == 200
                     && !ended.success()
-                    && !(question.is_about_one()
+                    && !(question.is_graphql()
                         && serde_json::from_str::<serde_json::Value>(&answer.body).is_ok_and(
                             |body| {
                                 body["errors"]

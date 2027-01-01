@@ -1861,7 +1861,7 @@ fn repositories_of_nobody(conn: &Connection, teams: &str) -> Result<(), CoreErro
     // Every other event has only its number.
     blank(
         conn,
-        "kind IN ('repo.name','repo.trust','repo.approve','repo.work','repo.folder') AND after ->> 'repo' IN (SELECT value FROM json_each(?2))",
+        "kind IN ('repo.name','repo.default_branch','repo.trust','repo.approve','repo.merge_approval','repo.work','repo.folder') AND after ->> 'repo' IN (SELECT value FROM json_each(?2))",
         repos,
     )
 }

@@ -1377,7 +1377,7 @@ fn a_merge_goes_by_the_base_of_the_stack() {
         let repo = seen_as(REPO, Some(release));
         let since = newest_event(&b);
         assert_eq!(b.store.saw_pulls(&repo, &[merged]).unwrap(), []);
-        assert_eq!(newest_event(&b), since);
+        assert_eq!(newest_event(&b), since + 1); // Only the repository’s default branch.
     }
 }
 
@@ -1498,7 +1498,7 @@ fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
     let mut bottom = now(&one, Merged, 3);
     bottom.stack_base = Some(bottom.base.clone());
     assert_eq!(b.store.saw_pulls(&trunk, &[bottom]).unwrap(), []);
-    assert_eq!(newest_event(&b), since);
+    assert_eq!(newest_event(&b), since + 1); // Only the repository’s default branch.
     assert_eq!(status(&b, &id), "review");
     let moved = b.store.saw_pulls(&trunk, &[now(&two, Merged, 4)]).unwrap();
     assert_eq!(moved, [followed(&id, 2, "review", "needs_check")]);
@@ -4486,6 +4486,10 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     look(&b, slice::from_ref(&one));
     assert!(merge().is_err());
     approve().unwrap();
+    let withdrawn = b
+        .store
+        .may_merge(&owner_ctx(), work.id, &one.commit, "main", false)
+        .unwrap();
     let trunk = RepoFacts {
         default_branch: "experiment".into(),
         ..self::facts(5, REPO)
@@ -4494,6 +4498,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
         .saw_pulls(&seen_as(REPO, Some(trunk)), &[retargeted])
         .unwrap();
     assert!(merge().is_err() && approve().is_err());
+    assert!(b.store.undo(&owner_ctx(), withdrawn[0], None).is_err());
     look(&b, slice::from_ref(&one));
     approve().unwrap();
     link(&b, "TST", &[REPO], &[]);
@@ -4842,6 +4847,40 @@ fn a_merge_releases_only_the_block_the_owner_made_for_that_pull() {
                 .goes_first(&owner_ctx(), &first, &second, Some(id))
                 .unwrap()
         };
+        if !replaced {
+            b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+            choose();
+            b.store
+                .may_merge(&owner_ctx(), id, &one.commit, "main", true)
+                .unwrap();
+            trash(&b, TrashKind::Team, "TST");
+            assert_eq!(
+                count(
+                    &b,
+                    "SELECT (SELECT count(*) FROM relations WHERE until_pull IS NOT NULL)+count(*) FROM pull_requests WHERE approved IS NOT NULL"
+                ),
+                0
+            );
+            put_back(&b, TrashKind::Team, "TST");
+            choose();
+            let moved = b
+                .store
+                .move_to_team(
+                    &owner_ctx(),
+                    slice::from_ref(&first),
+                    "OTH",
+                    &BTreeMap::new(),
+                )
+                .unwrap();
+            assert_eq!(
+                count(
+                    &b,
+                    "SELECT count(*) FROM relations WHERE until_pull IS NOT NULL"
+                ),
+                0
+            );
+            b.store.undo(&owner_ctx(), moved.events[0], None).unwrap();
+        }
         claim(&b, &a, &second);
         choose();
         let waiting = || {

@@ -4,12 +4,14 @@ import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Field } from '../../parts/field.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { SettingsLine } from '../../parts/settings.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { useDrafts, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { MergeRules } from '../../wire/MergeRules.ts'
 import type { WorkRepo } from '../../wire/WorkRepo.ts'
@@ -217,7 +219,7 @@ const nameLists = [
 /** Keep spaces in a name. Trimming it could let a different file go. */
 const namesIn = (text: string) => [...new Set(text.split('\n').filter((name) => name.trim() !== ''))]
 
-function SavedNames({ saved, from }: { saved: string; from: string }) {
+function SavedNames({ saved, from, back }: { saved: string; from: string; back: ReturnTo }) {
   const first = 5
   const [limit, setLimit] = useState(first)
   const previous = new Set(namesIn(from))
@@ -234,13 +236,17 @@ function SavedNames({ saved, from }: { saved: string; from: string }) {
         {names.slice(0, limit).map((one) => <FolderPath key={one}>{one}</FolderPath>)}
       </div>
       {names.length > first && (
-        <div>
+        <WhileHere returnTo={back}>
           {String(names.length)} saved names
           <Button ref={primary} size="small" look="quiet" again={more > 0} onPress={more > 0 ? () => { setLimit(limit + more) } : collapse}>
             {more > 0 ? 'Show ' + String(more) + ' more' : 'Show fewer'}
           </Button>
-          {more > 0 && limit > first && <Button size="small" look="quiet" onPress={collapse}>Show fewer</Button>}
-        </div>
+          {more > 0 && limit > first && (
+            <WhileHere className="git-collapse-names" returnTo={() => primary.current ?? back()}>
+              <Button size="small" look="quiet" onPress={collapse}>Show fewer</Button>
+            </WhileHere>
+          )}
+        </WhileHere>
       )}
     </>
   )
@@ -281,10 +287,12 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
         {lists.map(({ name, label, hint, draft, saved }, index) => (
           <div key={name}>
             {draft && draft.from !== saved && (
-              <div role="status">
-                <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
-                {saved ? <SavedNames key={saved} saved={saved} from={draft.from} /> : <p>No names are saved.</p>}
-              </div>
+              <WhileHere role="status" returnTo={(area) => area.querySelector('textarea')}>
+                {(backToField) => <>
+                  <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
+                  {saved ? <SavedNames saved={saved} from={draft.from} back={backToField} /> : <p>No names are saved.</p>}
+                </>}
+              </WhileHere>
             )}
             <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={whileAway(off)}
               inputRef={index === 0 ? first : undefined} value={draft?.text ?? saved} onChange={(text) => {

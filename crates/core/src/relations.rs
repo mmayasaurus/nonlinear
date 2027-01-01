@@ -265,7 +265,7 @@ fn waiting_repo(conn: &Connection, issue: i64, pull: i64) -> Result<Option<Strin
          JOIN repos r ON r.id=p.repo_id JOIN issues i ON i.id=ip.issue_id
          JOIN teams t ON t.id=i.team_id JOIN repo_teams rt ON rt.team_id=t.id AND rt.repo_id=r.id
          WHERE ip.issue_id=?1 AND p.id=?2 AND p.counts_here AND p.state IN ('open','draft')
-           AND ip.kind IN ('part','finishes') AND rt.linked_at IS NOT NULL AND t.trashed_at IS NULL",
+           AND ip.kind IN ('part','finishes') AND rt.linked_at IS NOT NULL AND t.trashed_at IS NULL AND i.trashed_at IS NULL",
         [issue,pull], |r| r.get(0)).optional()?)
 }
 
