@@ -44,7 +44,7 @@ test('the same moves by keys, dots and drag, across windows and after undo', asy
 })
 
 test('hidden places still open, reset keeps the section and waiting is always reachable', async ({ openWindow }) => {
-  const page = await openWindow({ path: '/waiting' })
+  const page = await openWindow({ path: '/waiting', causes: [/^failed: \/v1\/(changes|call)$/] })
   const inbox = place(page, '/inbox')
   const waiting = place(page, '/waiting')
   await waiting.click({ button: 'right' })
@@ -97,6 +97,9 @@ test('a section can pass Projects and its draft, icons and hidden edge stay usab
   const name = page.getByRole('textbox', { name: 'Section name' })
   await name.fill('Daily')
   await page.keyboard.press('Escape')
+  await expect(name).toHaveCount(0)
+  // What comes up under a resting pointer takes no press at first.
+  await page.mouse.move(700, 400)
   await waiting.press('Shift+F10')
   await action(page, 'New section').click()
   await expect(name).toHaveValue('Daily')

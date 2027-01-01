@@ -65,7 +65,11 @@ test('a project’s sidebar and row menus share pins, Trash and Undo', async ({ 
   await row.getByRole('button', { name: 'Actions for First part' }).click()
   await page.getByRole('menuitem', { name: 'Unpin from sidebar' }).click()
   await expect(page.getByRole('region', { name: 'Pinned' })).toHaveCount(0)
-  await row.press('Shift+F10')
+  // The project comes back into its own list, and keys rest for a moment after a line has come.
+  await expect(async () => {
+    await row.press('Shift+F10')
+    await expect(page.getByRole('menuitem', { name: 'Move to Trash…' })).toBeVisible({ timeout: 500 })
+  }).toPass()
   await page.getByRole('menuitem', { name: 'Move to Trash…' }).click()
   const ask = page.getByRole('dialog', { name: 'Move First part to Trash?' })
   await ask.getByRole('button', { name: 'Move to Trash' }).click()

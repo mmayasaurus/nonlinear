@@ -291,6 +291,7 @@ function SectionName({ editor, names, own, close }: { editor: Editor; names: Map
       {...(taken && { error: 'This name is already in use.' })}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && !isComposing(event)) { event.preventDefault(); send() }
+        else event.continuePropagation()
       }} />
     <Refused what="Not saved." isKept>{own.refused}</Refused>
   </Dialog>

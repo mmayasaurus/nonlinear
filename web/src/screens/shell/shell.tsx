@@ -534,7 +534,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   const tools = (
-    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen ?? usual }}>
+    <div className="window-tools" role="region" aria-label="Window" style={{ width: chosen === ICONS ? NARROWEST : chosen ?? usual }}>
       <Arrow back available={(address.step ?? 0) > 0} onPress={go.back} />
       <Arrow available={canForward} onPress={go.forward} />
       {canToggle && (

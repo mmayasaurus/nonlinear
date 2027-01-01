@@ -190,7 +190,8 @@
 
 @layer screens {
   .side-label-line[data-actions] {
-    &:is(:hover, :focus-within, :has(.row-actions[data-open])) {
+    /* A heading with a button of its own always keeps the room, so that nothing moves under the pointer. */
+    &:is(:hover, :focus-within, :has(> .icon-button, .row-actions[data-open])) {
       padding-right: 30px;
     }
     @media (hover: none) {
@@ -199,6 +200,10 @@
 
     .side-label {
       min-width: 0;
+    }
+    /* In line with the button beside it, and clear of the first entry below. */
+    > .row-actions {
+      top: -4px;
     }
     .side-label > .button {
       min-width: 0;
