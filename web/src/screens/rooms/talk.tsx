@@ -1,3 +1,4 @@
+import { useAskOpinions } from '../opinions/asking.ts'
 import { PageLinks } from '../docs/page-links.tsx'
 import { memo, useDeferredValue, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
@@ -540,7 +541,7 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   if (own) {
     const hasBubble = words !== null || parsed.quotes.length > 0
     return (
-      <div className="room-own" data-message data-post={saidKey(said.id)} data-match={props.jump?.key === saidKey(said.id) || undefined}>
+      <div className="room-own" data-actions data-message data-post={saidKey(said.id)} data-match={props.jump?.key === saidKey(said.id) || undefined}>
         <p className="room-own-when">You, <When at={at} form="time" /></p>
         <div className="room-own-line">
           {more}
@@ -561,7 +562,7 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
   }
   const agent = writerOf(said, all)
   return (
-    <div className="room-said" data-message data-post={saidKey(said.id)} data-match={props.jump?.key === saidKey(said.id) || undefined}>
+    <div className="room-said" data-actions data-message data-post={saidKey(said.id)} data-match={props.jump?.key === saidKey(said.id) || undefined}>
       <Portrait name={by} face={agent?.portrait} size={isAnswer ? 28 : 36} silent />
       <div className="room-said-all">
         <SaidHead name={by} family={agent?.family} at={at} outside={outside} />
@@ -599,8 +600,9 @@ function Readers({ agents, read }: { agents: readonly AgentNow[]; read: Map<numb
 }
 
 /** What there is to do with a message. */
-function More({ said, settle, returnTo, toBox, toField, off, writing, remove, onTrash, onMake, onDecide, onCopyLink, onSettle }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
+function More({ here, said, settle, returnTo, toBox, toField, off, writing, remove, onTrash, onMake, onDecide, onCopyLink, onSettle }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
   const anchor = useRef<HTMLButtonElement>(null)
+  const ask = useAskOpinions()
   const isWritten = writing.drafts[becomeDraft(said)] !== undefined
   const whose = isOwn(said) ? 'your message' : `${said.by}’s message`
   const back = () => returnTo?.() ?? toBox()
@@ -611,8 +613,12 @@ function More({ said, settle, returnTo, toBox, toField, off, writing, remove, on
   return (
     <span className="room-more">
       <IconButton icon="undo" label={`Reply to ${whose}`} size={28} onPress={reply} />
-      <Menu label="This message" width={316} returnTo={back} button={<IconButton ref={anchor} icon="more" label={`More about ${whose}`} size={28} />}>
+      <Menu label="This message" width={316} returnTo={back} button={<IconButton data-action-button ref={anchor} icon="more" label={`More about ${whose}`} size={28} />}>
         <MenuItem icon="undo" onAction={reply}>Reply</MenuItem>
+        {ask && <MenuItem icon="comment" off={off} onAction={() => {
+          const { room } = here
+          ask({ idea: said.text, project: typeof room === 'object' && 'project' in room ? room.project : null, source: { room: { room, post: said.id } } })
+        }}>Ask for opinions…</MenuItem>}
         {onDecide && <MenuItem icon="seal" note={isWritten ? 'Resume draft' : undefined} off={off} onAction={() => { onDecide(said) }}>Save as a decision…</MenuItem>}
         {onMake && <MenuSection title="Create from message">
           <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>Create issue…</MenuItem>

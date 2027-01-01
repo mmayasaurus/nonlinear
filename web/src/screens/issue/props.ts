@@ -327,6 +327,8 @@ export interface IssuePageProps {
 
 /** The places of an issue page for estimates, votes, steps and cycles. */
 export interface PlanningOfIssue {
+  opinions?: ReactNode
+  opinionActions?: ReactNode
   /** Lines of the column: `PlanFacts`. */
   facts?: ReactNode
   /** Above everything in the column: a vote that runs, and the rounds that are over. */

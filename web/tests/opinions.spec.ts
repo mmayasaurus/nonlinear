@@ -1,0 +1,102 @@
+import { expect, test, type Nonlinear } from './nonlinear.ts'
+import { file, has, there } from './real-parts.ts'
+
+const options = { code: true, docs: true, brain: true, second: false }
+const answer = { advice: 'do_it' as const, why: 'A second copy can get out of step.', steps: ['Compare the two lists', 'Keep one list'], size: 3, risk: 'An empty list', read: [] }
+
+async function asked(nonlinear: Nonlinear, who = ['agent-a']) {
+  const id = await file(nonlinear.call, 'Compare the lists', { description: 'Keep them in step.' })
+  const round = await nonlinear.call({ owner: { request_opinions: { id, who, until: null, options } } })
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ opinion: { id, round, reply: { answer } } })
+  return { id, round }
+}
+
+test('ask about an idea from the command menu and find it in Triage', async ({ nonlinear, openWindow }) => {
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Lists', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const basics = await nonlinear.call({ window: 'basics' })
+  const status = basics.teams[0]?.statuses.find((one) => one.kind === 'triage')
+  if (!status) throw new Error('Missing Triage status')
+  if (status.hidden) await nonlinear.call({ edit: [{ what: { status: status.id }, changes: [{ field: 'hidden', from: true, to: false }] }] })
+  const page = await openWindow({ path: '/issues' })
+  await page.keyboard.press('Meta+k')
+  const menu = page.getByRole('dialog', { name: 'Command menu' })
+  await expect(menu).toBeVisible()
+  await page.keyboard.type('Ask for opinions on an idea')
+  await menu.getByRole('menuitem', { name: /Ask for opinions on an idea/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ask for opinions on an idea' })
+  await dialog.getByRole('textbox', { name: 'Idea' }).fill('Keep one list')
+  await dialog.getByRole('button', { name: /^Who,/ }).click()
+  await page.getByRole('menuitem', { name: 'Everyone', exact: true }).click()
+  await dialog.getByRole('button', { name: 'More options', exact: false }).click()
+  await expect(dialog.getByRole('checkbox', { name: 'Add a second round' })).not.toBeChecked()
+  await dialog.getByRole('button', { name: 'Ask for opinions', exact: true }).click()
+  await expect(page).toHaveURL(/\/issue\/TST-\d+/)
+  const id = /TST-\d+/.exec(page.url())?.[0] ?? ''
+  await has(nonlinear, id).toBe({ status_kind: 'triage', project, title: 'Keep one list' })
+  expect((await nonlinear.call({ opinions: { id } }))[0]).toMatchObject({ options, until: null })
+})
+
+test('the issue shows progress and keeps an answer folded away until the round ends', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Read in private')
+  const page = await openWindow({ path: '/issue/' + id })
+  await page.getByRole('button', { name: 'More about ' + id }).click()
+  await page.getByRole('menuitem', { name: 'Ask for opinions…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ask for opinions' })
+  await dialog.getByRole('button', { name: /^Who,/ }).click()
+  await page.getByRole('menuitem', { name: 'Everyone', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Ask for opinions', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Opinions' })
+  await expect(card).toContainText('0 of 2 are back')
+  const [round] = await nonlinear.call({ opinions: { id } })
+  if (!round) throw new Error('Missing request')
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ opinion: { id, round: round.round, reply: { answer } } })
+  await expect(card).toContainText('1 of 2 are back')
+  await expect(page.locator('body')).not.toContainText(answer.why)
+  await card.getByRole('button', { name: 'End round' }).click()
+  await expect(card).toContainText(answer.why)
+})
+
+test('read a cited opinion and ask again without losing the first round', async ({ nonlinear, openWindow }) => {
+  const { id, round } = await asked(nonlinear)
+  const page = await openWindow({ path: '/issue/' + id, size: 'least', colorScheme: 'dark' })
+  await page.getByRole('button', { name: 'Choose who sums up…' }).click()
+  await page.getByRole('menuitem', { name: 'agent-b' }).click()
+  const [one] = await nonlinear.call({ opinions: { id } })
+  const crew = one?.opinions[0]?.crew
+  if (!crew) throw new Error('Missing author')
+  const writer = await nonlinear.asAgent('agent-b')
+  await expect(page.getByText(/Waiting for a summary/)).toBeVisible()
+  await writer.call({ opinion: { id, round, reply: { summary: { agree: [{ text: 'Keep a single copy.', by: [crew] }], differ: [], questions: [] } } } })
+  await page.getByRole('button', { name: /agent-a.*Do it/ }).click()
+  await expect(page.getByText(answer.why)).toHaveCount(0)
+  await page.getByRole('button', { name: /Keep a single copy/ }).click()
+  await expect(page.getByText(answer.why)).toBeVisible()
+  await page.getByRole('button', { name: 'Ask again…' }).click()
+  await page.getByRole('textbox', { name: 'Idea' }).fill('Which list should stay?')
+  await page.getByRole('dialog', { name: 'Ask for opinions' }).getByRole('button', { name: 'Ask for opinions' }).click()
+  await page.getByRole('button', { name: 'Earlier opinions' }).click()
+  await expect(page.getByText(answer.why)).toBeVisible()
+})
+
+test('preview and cancel an approach, then save the plan and undo the whole change', async ({ nonlinear, openWindow }) => {
+  const { id } = await asked(nonlinear)
+  const page = await openWindow({ path: '/issue/' + id })
+  const build = page.getByRole('button', { name: 'Build it this way…' })
+  await build.click()
+  const plan = page.getByRole('dialog', { name: 'Build it this way' })
+  await plan.getByRole('textbox', { name: 'Description' }).fill('Use one shared list.')
+  await plan.getByRole('textbox', { name: 'Requirement 1' }).fill('Both views agree.')
+  await plan.getByRole('button', { name: 'Cancel' }).click()
+  expect((await there(nonlinear, id)).description).toBe('Keep them in step.')
+  await build.click()
+  await expect(plan.getByRole('textbox', { name: 'Description' })).toHaveValue('Use one shared list.')
+  await plan.getByRole('button', { name: 'Save plan and create 2 sub-issues' }).click()
+  await has(nonlinear, id).toBe({ description: 'Use one shared list.' })
+  await expect(build).toHaveCount(0)
+  expect((await there(nonlinear, id)).done_means[0]?.text).toBe('Both views agree.')
+  await page.keyboard.press('Meta+z')
+  await has(nonlinear, id).toBe({ description: 'Keep them in step.', done_means: [] })
+  await expect(build).toBeVisible()
+})

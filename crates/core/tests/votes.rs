@@ -432,3 +432,231 @@ fn a_vote_goes_by_who_can_vote_now() {
     let of_votes = asked.iter().filter(|sql| sql.contains("vote_asked"));
     assert_eq!(of_votes.count(), 1);
 }
+
+fn options(second: bool) -> nonlinear_wire::OpinionOptions {
+    nonlinear_wire::OpinionOptions {
+        code: true,
+        docs: true,
+        brain: true,
+        question: None,
+        source: None,
+        second,
+    }
+}
+
+fn opinion(why: &str, size: f64) -> nonlinear_wire::OpinionReply {
+    nonlinear_wire::OpinionReply::Answer(nonlinear_wire::Opinion {
+        advice: nonlinear_wire::Advice::DoItBut,
+        why: why.into(),
+        steps: vec!["Compare versions".into()],
+        risk: "An edit gets lost".into(),
+        size,
+        read: Vec::new(),
+    })
+}
+
+#[test]
+fn an_opinion_reads_and_changes_nothing() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let other = b.agent("agent-b", "two");
+    let id = b.issue("Check this");
+    scale(&b, "TST", json!({"scale":"fibonacci"}));
+    let who = vec!["agent-a".into(), "agent-b".into()];
+    let until = Some(b.clock.now() + 60_000);
+    assert!(
+        b.store
+            .request_opinions(&a.ctx(), &id, &who, until, &options(false))
+            .is_err()
+    );
+    let vote = b
+        .store
+        .ask_for_vote(&owner_ctx(), std::slice::from_ref(&id), &who, until)
+        .unwrap()[0];
+    let round = b
+        .store
+        .request_opinions(&owner_ctx(), &id, &who, until, &options(true))
+        .unwrap();
+    let hears = b.store.notice_for(a.id).unwrap().unwrap();
+    assert!(hears.votes.contains(&vote) && hears.votes.contains(&round));
+    b.store.told(a.id, &hears).unwrap();
+    assert!(b.store.notice_for(a.id).unwrap().is_none());
+    assert!(b.store.end_vote(&owner_ctx(), round).is_err());
+    assert!(b.store.end_opinions(&owner_ctx(), vote).is_err());
+    assert!(
+        b.store
+            .opinion(&a.ctx(), &id, round, &opinion("Not on scale", 4.))
+            .is_err()
+    );
+    b.store
+        .opinion(&a.ctx(), &id, round, &opinion("Original", 3.))
+        .unwrap();
+    b.store
+        .opinion(&other.ctx(), &id, round, &opinion("Another", 5.))
+        .unwrap();
+    let read = || b.store.opinions(Actor::Owner, &id).unwrap().remove(0);
+    let second = read();
+    assert!(second.second && second.ended.is_none() && second.opinions.len() == 2);
+    assert!(
+        b.store
+            .opinion(&a.ctx(), &id, round, &opinion("Stale", 3.))
+            .is_err()
+    );
+    b.store
+        .opinion(&a.ctx(), &id, second.round, &opinion("Changed", 5.))
+        .unwrap();
+    assert!(!json!(read()).to_string().contains("Changed"));
+    b.pass(60_000);
+    let after = read();
+    let mine = after.opinions.iter().find(|one| one.crew == a.id).unwrap();
+    assert_eq!(mine.original.as_ref().unwrap().why, "Original");
+    assert_eq!(mine.answer.why, "Changed");
+    assert_eq!(after.opinions.len(), 2);
+    let issue = b.store.view_issue(&id).unwrap();
+    assert!(issue.claim.is_none() && issue.estimate.is_none() && issue.description.is_empty());
+}
+
+#[test]
+fn the_summary_names_who_said_it() {
+    use nonlinear_wire::{OpinionLine, OpinionReply, OpinionSummary};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let writer = b.agent("agent-b", "two");
+    let id = b.issue("A summary");
+    let round = b
+        .store
+        .request_opinions(
+            &owner_ctx(),
+            &id,
+            &["agent-a".into()],
+            None,
+            &options(false),
+        )
+        .unwrap();
+    let pick = |name| b.store.choose_summary_writer(&owner_ctx(), round, name);
+    assert!(pick("agent-b").is_err());
+    assert!(
+        b.store
+            .opinion(&writer.ctx(), &id, round, &opinion("Not asked", 3.))
+            .is_err()
+    );
+    b.store
+        .opinion(&a.ctx(), &id, round, &opinion("Compare", 3.))
+        .unwrap();
+    assert!(pick("agent-a").is_err());
+    pick("agent-b").unwrap();
+    let send = |agent: &Agent, by, questions| {
+        let line = OpinionLine {
+            text: "Compare".into(),
+            by: vec![by],
+        };
+        b.store.opinion(
+            &agent.ctx(),
+            &id,
+            round,
+            &OpinionReply::Summary(OpinionSummary {
+                agree: vec![line.clone()],
+                differ: vec![],
+                questions: vec![line; questions],
+            }),
+        )
+    };
+    assert!(send(&a, a.id, 1).is_err());
+    assert!(send(&writer, writer.id, 1).is_err());
+    assert!(send(&writer, a.id, 4).is_err());
+    send(&writer, a.id, 3).unwrap();
+    let result = b.store.opinions(Actor::Owner, &id).unwrap().remove(0);
+    assert_eq!(result.writer.as_deref(), Some("agent-b"));
+    assert_eq!(result.summary.unwrap().agree[0].by, vec![a.id]);
+    assert!(send(&writer, a.id, 1).is_err());
+}
+
+#[test]
+fn nothing_is_built_without_the_owner() {
+    use nonlinear_wire::{OpinionIdea, OpinionPlan, OpinionSource};
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("Lists"))
+        .unwrap();
+    let triage = basics(&b).teams[0]
+        .statuses
+        .iter()
+        .find(|s| s.kind == "triage")
+        .unwrap()
+        .id;
+    change_it(
+        &b,
+        What::Status(triage),
+        Field::Hidden,
+        json!(true),
+        json!(false),
+    )
+    .unwrap();
+    let mut ask = OpinionIdea {
+        project,
+        team: "TST".into(),
+        idea: "Compare lists".into(),
+        who: vec![],
+        until: None,
+        options: nonlinear_wire::OpinionOptions {
+            source: Some(OpinionSource::Chat { chat: 1, said: 2 }),
+            ..options(false)
+        },
+    };
+    assert!(b.store.ask_about_idea(&owner_ctx(), &ask).is_err());
+    ask.who.push("agent-a".into());
+    let id = b.store.ask_about_idea(&owner_ctx(), &ask).unwrap();
+    assert_eq!(id, "TST-1");
+    let read = || b.store.opinions(Actor::Owner, &id).unwrap().remove(0);
+    assert!(read().options.source.is_some());
+    let round = read().round;
+    let mut plan = OpinionPlan {
+        id: id.clone(),
+        round,
+        from: ask.idea.clone(),
+        description: "Keep one list".into(),
+        existing: vec![],
+        done_means: vec!["Both views use it".into()],
+        parts: vec!["Update views".into(), "Compare results".into()],
+    };
+    let view = || b.store.view_issue(&id).unwrap();
+    assert_eq!(view().status_kind, "triage");
+    assert!(b.store.build_opinion(&owner_ctx(), &plan).is_err());
+    b.store
+        .opinion(&agent.ctx(), &id, round, &opinion("Compare", 3.))
+        .unwrap();
+    assert!(b.store.build_opinion(&agent.ctx(), &plan).is_err());
+    plan.parts.push(String::new());
+    assert!(b.store.build_opinion(&owner_ctx(), &plan).is_err());
+    plan.parts.pop();
+    let unchanged = || {
+        assert_eq!(view().description, ask.idea);
+        assert!(view().done_means.is_empty());
+        assert!(b.store.view_issue("TST-2").is_err());
+        assert!(b.store.view_issue("TST-3").is_err());
+        assert!(!read().built);
+    };
+    unchanged();
+    let events = b.store.build_opinion(&owner_ctx(), &plan).unwrap();
+    let saved = || {
+        assert!(read().built);
+        assert_eq!(view().description, plan.description);
+        assert_eq!(view().done_means[0].text, plan.done_means[0]);
+        assert_eq!(view().status_kind, "triage");
+        for part in ["TST-2", "TST-3"] {
+            let child = b.store.view_issue(part).unwrap();
+            assert_eq!(child.parent.as_ref(), Some(&id));
+            assert_eq!(child.project, Some(project));
+            assert_eq!(child.status_kind, "backlog");
+            assert!(child.claim.is_none());
+        }
+    };
+    saved();
+    assert!(b.store.build_opinion(&owner_ctx(), &plan).is_err());
+    let back = b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    unchanged();
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    saved();
+}

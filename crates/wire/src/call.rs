@@ -628,6 +628,14 @@ pub enum Op {
         name: Option<String>,
         all: bool,
     },
+    Opinions {
+        id: String,
+    },
+    Opinion {
+        id: String,
+        round: i64,
+        reply: crate::OpinionReply,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -1078,6 +1086,21 @@ pub enum OwnerOp {
         first: String,
         then: String,
         pull: Option<i64>,
+    },
+    BuildOpinion(crate::OpinionPlan),
+    AskAboutIdea(crate::OpinionIdea),
+    RequestOpinions {
+        id: String,
+        who: Vec<String>,
+        until: Option<Ms>,
+        options: crate::OpinionOptions,
+    },
+    EndOpinions {
+        round: i64,
+    },
+    ChooseSummaryWriter {
+        round: i64,
+        name: String,
     },
 }
 

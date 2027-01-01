@@ -274,6 +274,7 @@ function OneIssue(props: IssuePageProps) {
                       }}
                       onClosed={planning?.onDescriptionClosed}
                     />
+                    {planning?.opinions}
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {props.git?.where}
                     {openPulls.length > 0 && <LongList label="Open pull requests" rows={openPulls} keep={needsOwner} active={(pull) => pull.state === 'open'}>
@@ -317,6 +318,7 @@ function OneIssue(props: IssuePageProps) {
                     />
                   </article>
                   <QuoteInComment container={page} field={commentField} disabled={offToWrite(off) !== undefined} onQuote={quoteInComment} />
+                  {planning?.opinionActions && <Foot>{planning.opinionActions}</Foot>}
                   {waitsForYou && (
                     <Foot>
                       <Verdict

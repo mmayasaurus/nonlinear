@@ -378,7 +378,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     // No item in the trash can own these, whatever the stored value looks like.
     if about == "initiative-0"
         || about == "sidebar"
-        || ["welcome", "add-team"].contains(&about)
+        || ["welcome", "add-team", "opinions"].contains(&about)
         || (about == "owner"
             && (matches!(without_copy_number(field), "name" | "waits_for_me")
                 || field.starts_with("finding.")))
@@ -760,6 +760,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",
                 "draft.owner.waits_for_me",
+                "draft.opinions.opinion idea",
                 "draft.welcome.team",
                 "draft.welcome.team-2",
                 "draft.welcome.prefix",

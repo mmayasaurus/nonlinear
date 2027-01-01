@@ -259,7 +259,7 @@ interface SayProps {
 
 /** An answer in words. They are a draft until the server has them: "Cancel" and Esc only close
     the window. */
-function Say({ title, field, name, writing, off, isSaving, hint, act, onSay, ...hung }: SayProps) {
+export function Say({ title, field, name, writing, off, isSaving, hint, act, onSay, ...hung }: SayProps) {
   const sendWith = useSendWith()
   const text = textOf(writing, name)
   const isNothing = text.trim() === ''

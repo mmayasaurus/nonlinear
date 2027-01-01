@@ -1,3 +1,4 @@
+import { useAskOpinions } from '../opinions/asking.ts'
 import { use, useEffect, useMemo, useState } from 'react'
 import { focusedOffer } from '../../parts/actions/keys.ts'
 import { useFocusedCommands } from '../../parts/actions/offer.tsx'
@@ -56,6 +57,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const off = useNotNow()
   const go = useGo()
   const tabs = useTabs()
+  const ask = useAskOpinions()
   const pin = use(Around)?.favoriteFor
   const { path } = useAddress()
   const isBuilt = useIsBuilt()
@@ -323,6 +325,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }] : []),
           ...(chat ? [chat] : []),
           ...conversations,
+          ...(ask && !isSettingUp ? [{ title: 'Opinions', commands: [{
+            id: 'ask-opinions', words: 'Ask for opinions on an idea…', icon: 'comment' as const, off,
+            onDo: () => { ask({ idea: '', project: current }) },
+          }] }] : []),
           ...anywhereAmong({
             makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch), teams,
             sidebar: sidebarAction === undefined ? undefined : {

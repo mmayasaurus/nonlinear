@@ -1,3 +1,6 @@
+import { useAskOpinions } from '../opinions/asking.ts'
+import { Actions } from '../../parts/actions/actions.tsx'
+import { MenuItem } from '../../parts/actions/offer.tsx'
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { When, useClock } from '../../parts/ago.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
@@ -18,6 +21,8 @@ import { ownerInCopy } from './words.ts'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
+  chat?: number
+  project?: number | undefined
   one: ChatSaid
   free?: boolean
   outside?: boolean
@@ -33,8 +38,12 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ chat, project, one, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
+  const ask = useAskOpinions()
+  const actions = chat !== undefined && ask && state !== 'coming' && <Actions name="this message" excludeFromTabOrder={false}>
+    <MenuItem icon="comment" onAction={() => { ask({ idea: words, project, source: { chat: { chat, said: one.id } } }) }}>Ask for opinions…</MenuItem>
+  </Actions>
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
   if (by === 'note') {
@@ -49,7 +58,7 @@ export const Said = memo(function Said({ one, free, outside = false, ended, foun
   if (by === 'owner') {
     const parsed = outside ? { rest: clean(words), quotes: [] } : parseCodeQuotes(words)
     return (
-      <li {...here} className="said-owner">
+      <li {...here} data-actions={!!actions || undefined} className="said-owner">
         {outside ? <span><Words>{ownerInCopy(model)}</Words></span> : <span className="unseen">You:</span>}
         <div className={outside ? 'said-ground outside' : 'said-ground'}>
           {outside && <p className="outside-says">{OUTSIDE}</p>}
@@ -58,17 +67,18 @@ export const Said = memo(function Said({ one, free, outside = false, ended, foun
           <AsWritten text={parsed.rest} found={found} />
         </div>
         {words !== '' && <Copy text={words} label={outside ? 'Copy message' : 'Copy your message'} />}
-        {time}
+        <div className="said-meta">{actions}{time}</div>
         {state === 'waits' && <p className="said-state">{waitsFor}</p>}
       </li>
     )
   }
   const name = one.model ?? model
   return (
-    <li {...here} className="said-model" aria-busy={state === 'coming' || undefined}>
+    <li {...here} data-actions={!!actions || undefined} className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       {outside ? <Markdown text={words} outside /> : <Answer text={words} isComing={state === 'coming'} />}
       <div className="said-meta">
+        {actions}
         <Duration one={one} ended={ended} />
         {time}
       </div>

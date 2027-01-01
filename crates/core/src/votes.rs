@@ -9,6 +9,8 @@
 //! A vote never sets an estimate. That is an edit like any other, and `estimated` notes that
 //! something was made of the result.
 
+mod opinions;
+
 use nonlinear_wire::{
     AskedToVote, EndedVote, IssueVotes, OwnVote, RunningVote, VoteResult, VoteSaid, VoteSkipped,
     VoteTaken, VotesPage,
@@ -47,7 +49,7 @@ const ASKED: &str = "SELECT a.vote_id, a.crew_id, c.name, a.told_at, a.rowid AS 
 /// estimate now, rests: it goes on where it was once that is over.
 const RUNNING: &str = "votes v JOIN issues i ON i.id = v.issue_id JOIN teams t ON t.id = i.team_id
     WHERE v.ended_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-      AND t.estimates ->> 'scale' <> 'off'";
+      AND v.opinions IS NULL AND t.estimates ->> 'scale' <> 'off'";
 
 impl Store {
     /// Asks some of the crew how big these issues are. Owner only. Gives back the numbers of the
@@ -62,24 +64,10 @@ impl Store {
         owners(ctx, "Only the owner can ask for a vote.")?;
         self.write(ctx, "ask_for_vote", &(ids, who, until), |tx| {
             changed_at_once(ids.len())?;
-            changed_at_once(who.len())?;
-            if ids.is_empty() || who.is_empty() {
+            if ids.is_empty() {
                 return Err(invalid("Choose at least one issue and one agent."));
             }
-            if until.is_some_and(|until| until <= tx.now) {
-                return Err(invalid("Choose a time in the future."));
-            }
-            let mut crew = Vec::new();
-            for name in who {
-                at_most(NAME, name, "The name of an agent", SHORTER)?;
-                let id = person(tx.conn, &json!(name))?.can_be_chosen()?.crew;
-                let id = id.ok_or_else(|| {
-                    invalid("You can vote without being asked. Choose agents here.")
-                })?;
-                if !crew.contains(&id) {
-                    crew.push(id);
-                }
-            }
+            let crew = recipients(tx, who, until)?;
             let mut votes = Vec::new();
             for id in ids {
                 let issue = find_issue(tx.conn, id)?;
@@ -95,30 +83,7 @@ impl Store {
                         issue.name
                     )));
                 }
-                tx.conn.execute(
-                    "INSERT INTO votes(issue_id, asked_at, until) VALUES(?1, ?2, ?3)",
-                    params![issue.id, tx.now, until],
-                )?;
-                let vote = tx.conn.last_insert_rowid();
-                for one in &crew {
-                    tx.conn.execute(
-                        "INSERT INTO vote_asked(vote_id, crew_id) VALUES(?1, ?2)",
-                        [vote, *one],
-                    )?;
-                }
-                let cant: Option<String> = tx
-                    .conn
-                    .prepare_cached(&format!(
-                        "SELECT name FROM ({ASKED}) WHERE vote_id = ?1 AND NOT can"
-                    ))?
-                    .query_row([vote], |r| r.get(0))
-                    .optional()?;
-                if let Some(name) = cant {
-                    return Err(CoreError::Invalid(format!(
-                        "“{name}” isn’t on {}’s team. Choose another agent.",
-                        issue.name
-                    )));
-                }
+                let vote = start(tx, &issue, &crew, until, None, None)?;
                 tx.event(
                     "vote.ask",
                     Some(issue.id),
@@ -149,8 +114,6 @@ impl Store {
                     issue.name
                 )));
             };
-            let session = crate::claims::own_session(tx.conn, tx.ctx, false)?.map(|(id, _)| id);
-            let (run, wrapper) = may_vote(tx, vote, &issue.name, session)?;
             if let Some(size) = size {
                 estimates::can_be_chosen(tx.conn, issue.team, size)?;
             }
@@ -159,20 +122,7 @@ impl Store {
             if !why.is_empty() {
                 one_line(why, "The reason")?;
             }
-            let who = tx.ctx.actor.author()?;
-            let values = params![vote, who, session, run, wrapper, size, why, tx.now];
-            let again = tx.conn.execute(
-                "UPDATE vote_said SET session_id = ?3, run = ?4, wrapper = ?5, size = ?6, why = ?7, at = ?8
-                 WHERE vote_id = ?1 AND who = ?2",
-                values,
-            )? > 0;
-            if !again {
-                tx.conn.execute(
-                    "INSERT INTO vote_said(vote_id, who, session_id, run, wrapper, size, why, at)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                    values,
-                )?;
-            }
+            let again = record(tx, &issue, vote, size, why)?;
             tx.event(
                 "vote.say",
                 Some(issue.id),
@@ -238,8 +188,8 @@ impl Store {
                     .prepare(
                         "SELECT i.id, v.id FROM votes v JOIN issues i ON i.id = v.issue_id
                          JOIN teams t ON t.id = i.team_id
-                         WHERE v.settled_by IS NULL AND NOT EXISTS(
-                                 SELECT 1 FROM votes l WHERE l.issue_id = v.issue_id AND l.id > v.id)
+                         WHERE v.opinions IS NULL AND v.settled_by IS NULL AND NOT EXISTS(
+                                 SELECT 1 FROM votes l WHERE l.issue_id = v.issue_id AND l.opinions IS NULL AND l.id > v.id)
                            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
                            AND t.estimates ->> 'scale' <> 'off'
                          ORDER BY v.id",
@@ -262,6 +212,105 @@ impl Store {
             })
         })
     }
+}
+
+fn recipients(tx: &Tx, who: &[String], until: Option<Ms>) -> Result<Vec<i64>, CoreError> {
+    changed_at_once(who.len())?;
+    if who.is_empty() {
+        return Err(invalid("Choose at least one issue and one agent."));
+    }
+    if until.is_some_and(|until| until <= tx.now) {
+        return Err(invalid("Choose a time in the future."));
+    }
+    let mut crew = Vec::new();
+    for name in who {
+        at_most(NAME, name, "The name of an agent", SHORTER)?;
+        let id = person(tx.conn, &json!(name))?.can_be_chosen()?.crew;
+        let id =
+            id.ok_or_else(|| invalid("You can vote without being asked. Choose agents here."))?;
+        if !crew.contains(&id) {
+            crew.push(id);
+        }
+    }
+
+    Ok(crew)
+}
+
+fn start(
+    tx: &Tx,
+    issue: &crate::issues::Found,
+    crew: &[i64],
+    until: Option<Ms>,
+    options: Option<&str>,
+    first: Option<i64>,
+) -> Result<i64, CoreError> {
+    tx.conn.execute(
+        "INSERT INTO votes(issue_id, asked_at, until, opinions, first_round)
+         VALUES(?1, ?2, ?3, ?4, ?5)",
+        params![issue.id, tx.now, until, options, first],
+    )?;
+    let vote = tx.conn.last_insert_rowid();
+    for one in crew {
+        tx.conn.execute(
+            "INSERT INTO vote_asked(vote_id, crew_id) VALUES(?1, ?2)",
+            [vote, *one],
+        )?;
+    }
+    let cant: Option<String> = tx
+        .conn
+        .prepare_cached(&format!(
+            "SELECT name FROM ({ASKED}) WHERE vote_id = ?1 AND NOT can"
+        ))?
+        .query_row([vote], |r| r.get(0))
+        .optional()?;
+    if let Some(name) = cant {
+        return Err(CoreError::Invalid(format!(
+            "“{name}” isn’t on {}’s team. Choose another agent.",
+            issue.name
+        )));
+    }
+
+    Ok(vote)
+}
+
+fn record(
+    tx: &Tx,
+    issue: &crate::issues::Found,
+    vote: i64,
+    size: Option<f64>,
+    why: &str,
+) -> Result<bool, CoreError> {
+    let session = crate::claims::own_session(tx.conn, tx.ctx, false)?.map(|(id, _)| id);
+    let (run, wrapper) = may_vote(tx, vote, &issue.name, session)?;
+    let who = tx.ctx.actor.author()?;
+    let values = params![vote, who, session, run, wrapper, size, why, tx.now];
+    let again = tx.conn.execute(
+        "UPDATE vote_said SET session_id = ?3, run = ?4, wrapper = ?5, size = ?6, why = ?7, at = ?8
+         WHERE vote_id = ?1 AND who = ?2",
+        values,
+    )? > 0;
+    if !again {
+        tx.conn.execute(
+            "INSERT INTO vote_said(vote_id, who, session_id, run, wrapper, size, why, at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            values,
+        )?;
+    }
+    Ok(again)
+}
+
+fn asked(conn: &Connection, id: i64) -> Result<Vec<AskedToVote>, CoreError> {
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT name, has FROM ({ASKED}) WHERE vote_id = ?1 AND (can OR has) ORDER BY place"
+        ))?
+        .query_map([id], |r| {
+            Ok(AskedToVote {
+                crew: r.get(0)?,
+                has_voted: r.get(1)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?)
 }
 
 fn invalid(why: &str) -> CoreError {
@@ -307,7 +356,7 @@ fn there(conn: &Connection, vote: i64) -> Result<(i64, bool), CoreError> {
     conn.query_row(
         "SELECT v.issue_id, v.ended_at IS NOT NULL FROM votes v
          JOIN issues i ON i.id = v.issue_id JOIN teams t ON t.id = i.team_id
-         WHERE v.id = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+         WHERE v.id = ?1 AND v.opinions IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
         [vote],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
@@ -346,7 +395,7 @@ fn said(conn: &Connection, vote: i64) -> Result<Vec<(String, Option<f64>, String
     let mut rows = all.query([vote])?;
     let mut said = Vec::new();
     while let Some(r) = rows.next()? {
-        said.push((shown(conn, r.get(0)?)?, r.get(1)?, r.get(2)?));
+        said.push((r.get(0)?, r.get(1)?, r.get(2)?));
     }
     Ok(said)
 }
@@ -384,7 +433,7 @@ fn of_issue(
         "SELECT id, until, ended_at, settled_by IS NOT NULL,
              (SELECT e.after ->> 'of' FROM events e WHERE e.issue_id = ?1 AND e.kind = 'vote.end'
                   AND e.after ->> 'vote' = votes.id)
-         FROM votes WHERE issue_id = ?1 ORDER BY id DESC",
+         FROM votes WHERE issue_id = ?1 AND opinions IS NULL ORDER BY id DESC",
     )?;
     let mut rows = votes.query([issue])?;
     let (mut runs, mut ended, mut rounds) = (None, Vec::new(), 0);
@@ -397,15 +446,7 @@ fn of_issue(
             runs = Some(RunningVote {
                 id,
                 until: r.get(1)?,
-                asked: conn
-                    .prepare_cached(&format!("SELECT name, has FROM ({ASKED}) WHERE vote_id = ?1 AND (can OR has) ORDER BY place"))?
-                    .query_map([id], |r| {
-                        Ok(AskedToVote {
-                            crew: r.get(0)?,
-                            has_voted: r.get(1)?,
-                        })
-                    })?
-                    .collect::<Result<_, _>>()?,
+                asked: asked(conn, id)?,
                 mine: own(conn, id, actor)?,
             });
             continue;
@@ -441,6 +482,7 @@ fn round(
 ) -> Result<EndedVote, CoreError> {
     let (mut sizes, mut skipped) = (Vec::new(), Vec::new());
     for (who, size, why) in said(conn, id)? {
+        let who = shown(conn, who)?;
         match size {
             Some(size) => sizes.push(VoteSaid { who, size, why }),
             None => skipped.push(VoteSkipped { who, why }),
@@ -556,10 +598,7 @@ fn may_vote(
 }
 
 fn end(tx: &Tx, vote: i64, issue: i64) -> Result<(), CoreError> {
-    tx.conn.execute(
-        "UPDATE votes SET ended_at = ?1 WHERE id = ?2",
-        [tx.now, vote],
-    )?;
+    close(tx, vote)?;
     let (voted, of) = counted(tx.conn, vote)?;
     tx.event(
         "vote.end",
@@ -569,17 +608,26 @@ fn end(tx: &Tx, vote: i64, issue: i64) -> Result<(), CoreError> {
     )
 }
 
+fn close(tx: &Tx, vote: i64) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE votes SET ended_at = ?1 WHERE id = ?2",
+        [tx.now, vote],
+    )?;
+    Ok(())
+}
+
 /// Ends each vote whose time is over or that nobody is left to answer, with those who have voted.
 pub(crate) fn end_due(tx: &Tx) -> Result<(), CoreError> {
     // Upgrade tests write to databases made before there were votes.
     #[cfg(test)]
     if !tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'votes')",
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('votes') WHERE name = 'opinions')",
         [],
         |r| r.get::<_, bool>(0),
     )? {
         return Ok(());
     }
+    opinions::end_due(tx)?;
     let due = format!(
         "SELECT v.id, i.id FROM {RUNNING} AND (v.until <= ?1 OR {})",
         nobody_left()
@@ -600,16 +648,20 @@ pub(crate) fn end_due(tx: &Tx) -> Result<(), CoreError> {
 /// numbers may have been seen since, and nobody is to vote who knows them. `through`: the last
 /// event of that day, so that a vote asked for after the start goes on.
 pub(crate) fn end_after_going_back(tx: &Tx, through: Option<i64>) -> Result<(), CoreError> {
-    let all: Vec<(i64, i64)> = tx
+    let all: Vec<(i64, i64, bool)> = tx
         .conn
         .prepare(
-            "SELECT id, issue_id FROM votes v WHERE ended_at IS NULL AND (?1 IS NULL OR EXISTS(
-                 SELECT 1 FROM events e WHERE e.issue_id = v.issue_id AND e.kind = 'vote.ask'
+            "SELECT id, issue_id, opinions IS NOT NULL FROM votes v WHERE ended_at IS NULL AND (?1 IS NULL OR EXISTS(
+                 SELECT 1 FROM events e WHERE e.issue_id = v.issue_id AND e.kind IN ('vote.ask','opinion.ask')
                      AND e.after ->> 'vote' = v.id AND e.id <= ?1))",
         )?
-        .query_map([through], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([through], |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)))?
         .collect::<Result<_, _>>()?;
-    for (vote, issue) in all {
+    for (vote, issue, opinion) in all {
+        if opinion {
+            opinions::finish(tx, vote, issue, false)?;
+            continue;
+        }
         end(tx, vote, issue)?;
         inbox::tell_anyway(tx, InboxKind::VoteEnded, About::issue(issue))?;
     }
@@ -668,7 +720,7 @@ pub(crate) fn estimated(tx: &Tx, issue: i64, taken_back: Option<i64>) -> Result<
     }
     tx.conn.execute(
         "UPDATE votes SET settled_by = ?2 WHERE settled_by IS NULL
-         AND id = (SELECT max(id) FROM votes WHERE issue_id = ?1 AND ended_at IS NOT NULL)",
+         AND id = (SELECT max(id) FROM votes WHERE issue_id = ?1 AND opinions IS NULL AND ended_at IS NOT NULL)",
         [issue, newest_event(tx.conn)?],
     )?;
     Ok(())
@@ -699,16 +751,26 @@ pub(crate) fn notice(conn: &Connection, crew: i64) -> Result<(Vec<i64>, String),
             "SELECT EXISTS(SELECT 1 FROM vote_asked a JOIN votes v ON v.id = a.vote_id
                  WHERE a.crew_id = ?1 AND a.told_at IS NULL AND v.ended_at IS NULL
                    AND NOT EXISTS(SELECT 1 FROM vote_said s
-                       WHERE s.vote_id = v.id AND s.who = 'crew:' || a.crew_id))",
+                       WHERE s.vote_id = v.id AND s.who = 'crew:' || a.crew_id))
+             OR EXISTS(SELECT 1 FROM votes WHERE summary_by=?1 AND summary_told IS NULL AND summary IS NULL)",
         )?
         .query_row([crew], |r| r.get::<_, bool>(0))?
     {
         return Ok((Vec::new(), String::new()));
     }
+    let (mut ids, mut line) = estimate_notice(conn, crew)?;
+    opinions::notice(conn, crew, &mut ids, &mut line)?;
+    Ok((ids, line))
+}
+
+fn estimate_notice(conn: &Connection, crew: i64) -> Result<(Vec<i64>, String), CoreError> {
     let new: Vec<_> = waiting(conn, crew)?
         .into_iter()
         .filter(|one| !one.2)
         .collect();
+    if new.is_empty() {
+        return Ok((Vec::new(), String::new()));
+    }
     let line = if let [(issue, ..)] = new[..] {
         let (id, team): (String, i64) = conn.query_row(
             "SELECT t.prefix || '-' || i.number, t.id FROM issues i JOIN teams t ON t.id = i.team_id
@@ -738,20 +800,24 @@ pub(crate) fn notice(conn: &Connection, crew: i64) -> Result<(Vec<i64>, String),
 
 /// The agent has heard of these votes.
 pub(crate) fn heard(tx: &Tx, crew: i64, votes: &[i64]) -> Result<(), CoreError> {
-    let told: Vec<(i64, i64)> = tx
+    if votes.is_empty() {
+        return Ok(());
+    }
+    opinions::heard(tx, crew, votes)?;
+    let told: Vec<(i64, i64, bool)> = tx
         .conn
         .prepare(
             "UPDATE vote_asked SET told_at = ?1 WHERE crew_id = ?2 AND told_at IS NULL
                  AND vote_id IN (SELECT value FROM json_each(?3))
-             RETURNING vote_id, (SELECT issue_id FROM votes WHERE id = vote_id)",
+             RETURNING vote_id, (SELECT issue_id FROM votes WHERE id = vote_id), (SELECT opinions IS NOT NULL FROM votes WHERE id = vote_id)",
         )?
         .query_map(params![tx.now, crew, json!(votes).to_string()], |r| {
-            Ok((r.get(0)?, r.get(1)?))
+            Ok((r.get(0)?, r.get(1)?,r.get(2)?))
         })?
         .collect::<Result<_, _>>()?;
-    for (vote, issue) in told {
+    for (vote, issue, opinion) in told {
         tx.event(
-            "vote.told",
+            if opinion { "opinion.told" } else { "vote.told" },
             Some(issue),
             Value::Null,
             json!({ "vote": vote, "crew": crew }),

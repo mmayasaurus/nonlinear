@@ -183,6 +183,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  opinions: import('../wire/OpinionRound.ts').OpinionRound[]
+  opinion: null
   votes: import('../wire/VotesPage.ts').VotesPage
   vote: import('../wire/VoteTaken.ts').VoteTaken
   triage: import('../wire/Triage.ts').Triage
@@ -295,6 +297,11 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   join_labels: number[]
   call_owner: number[]
   cycle_dates: number[]
+  build_opinion: number[]
+  ask_about_idea: string
+  request_opinions: number
+  end_opinions: null
+  choose_summary_writer: null
   ask_for_vote: number[]
   end_vote: null
   settle_vote: number[]
@@ -605,6 +612,8 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  opinions: 'looks',
+  opinion: 'changes',
   votes: 'looks',
   vote: 'changes',
   triage: 'looks',
@@ -713,6 +722,11 @@ const ownerKinds = {
   pick_to_issue: 'changes',
   call_owner: 'changes',
   cycle_dates: 'changes',
+  build_opinion: 'changes',
+  ask_about_idea: 'changes',
+  request_opinions: 'changes',
+  end_opinions: 'changes',
+  choose_summary_writer: 'changes',
   ask_for_vote: 'changes',
   end_vote: 'changes',
   settle_vote: 'changes',

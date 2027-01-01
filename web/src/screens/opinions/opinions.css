@@ -1,0 +1,143 @@
+@layer screens {
+  .opinions {
+    margin: 22px 0;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+
+    h2 {
+      font-size: 15px;
+    }
+    h3 {
+      margin: 12px 0 3px;
+      font-size: 14px;
+    }
+  }
+  .opinion-title, .opinion-actions, .opinion-heading, .opinion-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .opinion-title {
+    margin-bottom: 12px;
+
+    > span:last-child:not(:nth-child(2)) {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+    }
+  }
+  .opinion-line, .opinion-heading {
+    width: 100%;
+    text-align: left;
+
+    &[data-hovered] {
+      background: var(--well);
+    }
+  }
+  .opinion-line {
+    gap: 4px;
+    padding-block: 2px;
+  }
+  .opinion-answer {
+    border-top: 1px solid var(--line);
+
+    &:first-child {
+      margin-top: 16px;
+    }
+  }
+  .opinion-heading {
+    min-height: 40px;
+    font-weight: 600;
+
+    &[aria-expanded='true'] > svg:first-child {
+      transform: rotate(90deg);
+    }
+    strong {
+      flex: 1;
+      min-width: 0;
+    }
+    > span:last-child {
+      padding: 0 6px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      font-size: 13px;
+    }
+  }
+  .opinion-words {
+    margin: 0 0 13px 22px;
+
+    > div {
+      margin-block: 7px;
+    }
+  }
+}
+
+@layer screens {
+  .opinion-ask {
+    h3 {
+      margin: 5px 0 10px;
+    }
+    .folder-fold {
+      margin: 0;
+      border: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+    }
+    .folder-fold-line, .folder-fold-inside {
+      padding-inline: 0;
+    }
+    .folder-fold-inside {
+      > p {
+        padding: 4px 0 0 25px;
+      }
+      .opinion-option {
+        border-top: 0;
+        padding-top: 4px;
+      }
+    }
+    .tick-field {
+      min-height: 28px;
+    }
+  }
+  .opinion-project, .opinion-pick {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .opinion-project {
+    margin-top: 12px;
+  }
+  .opinion-option {
+    display: grid;
+    grid-template-columns: min(32%, 170px) minmax(0, 1fr);
+    border-top: 1px solid var(--line);
+    padding-block: 13px;
+
+    > strong {
+      padding-top: 7px;
+    }
+    &:first-of-type, .field + &, .opinion-project + & {
+      margin-top: 15px;
+    }
+  }
+}
+
+@layer screens {
+  .opinion-plan {
+    display: grid;
+    gap: 18px;
+
+    .opinion-option:first-of-type {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    .new-issue-means li {
+      padding: 6px 12px;
+      border-top: 1px solid var(--line);
+    }
+  }
+}

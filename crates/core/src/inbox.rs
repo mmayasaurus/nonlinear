@@ -621,6 +621,8 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         InboxKind::InView => (None, false),
         InboxKind::Activity => match r.get::<_, String>(27)?.as_str() {
             "comment.add" => (r.get(12)?, r.get(13)?),
+            "opinion.end" => (Some("The opinion round ended.".into()), false),
+            "opinion.summary" => (Some("The summary of opinions is in.".into()), false),
             "handoff.add" => (Some("Added a handoff.".into()), false),
             "issue.create" => (Some("Created an issue.".into()), false),
             "claim.start" => (Some("Claimed the issue.".into()), false),
