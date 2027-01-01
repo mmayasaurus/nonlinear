@@ -101,7 +101,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   const [asks, setAsks] = useState<{ crew: string; since: number; to: string | null } | null>(null)
   const [closed, setClosed] = useState(0)
   const [preview, setPreview] = useState<{ to: string; place: StartPlace }>()
-  if (preview && (claim || start?.branch !== preview.place.branch || start.folder !== preview.place.folder || start.private !== preview.place.private
+  if (preview && (claim !== null || start?.branch !== preview.place.branch || start.folder !== preview.place.folder || start.private !== preview.place.private
     || !people.crew.some(({ name, onShift }) => name === preview.to && onShift) || ['done', 'canceled', 'duplicate', 'needs_check', 'triage'].includes(kind))) {
     setPreview(undefined)
     setClosed(closed + 1)
