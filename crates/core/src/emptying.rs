@@ -891,7 +891,7 @@ fn empty(
     ] {
         for id in going.of(kind) {
             for mode in ["work", "talk"] {
-                for field in ["memory", "rules"] {
+                for field in ["memory", "rules", "ask"] {
                     tx.conn.execute(
                         "DELETE FROM prefs WHERE key=?1",
                         [format!("chat-context.{mode}.{field}.{scope}.{id}")],

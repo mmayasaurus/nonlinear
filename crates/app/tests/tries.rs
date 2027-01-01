@@ -3408,7 +3408,9 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
             "{alert}"
         );
         thread::sleep(A_MOMENT);
-        if let Some(button) = button {
+        if button == Some("Escape") {
+            assert_eq!(app.does("escape"), true);
+        } else if let Some(button) = button {
             app.press(button);
         } else {
             app.does("return");
@@ -3433,6 +3435,25 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
     until("a stopped question", || {
         (open()["work"]["asking"] == false).then_some(())
     });
+    for dismissal in [Some("Escape"), None] {
+        until("the end of the reply", || {
+            (open()["state"] == "quiet").then_some(())
+        });
+        chats(json!({"say":{"chat":chat,"words":"memory","files":[]}}));
+        until("the memory question", || {
+            (open()["work"]["asking"] == true).then_some(())
+        });
+        pane(None, dismissal);
+        until("a refused memory", || {
+            (open()["state"] == "quiet").then_some(())
+        });
+        let page = chats(json!({"open":{"chat":chat,"before":null}}));
+        assert_eq!(
+            page["said"].as_array().unwrap().last().unwrap()["words"],
+            "Didn’t save the memory."
+        );
+        assert!(!page.to_string().contains("A note for later"));
+    }
 }
 
 /// A chat stands in one place only, and its window is small, also after it was out of sight.

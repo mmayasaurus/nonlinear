@@ -149,6 +149,44 @@ async function claimOnPlan(nonlinear: Nonlinear, left: number) {
 }
 
 test.describe('the crew', () => {
+  test('memory settings show where Default comes from and keep both choices when windows disagree', async ({ nonlinear, openWindow }) => {
+    await nonlinear.asAgent('agent-a')
+    const id = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'One', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const all = await openWindow({ path: '/crew', mayComplain: true })
+    const other = await openWindow({ path: '/crew' })
+    const ask = (page: Page) => button(page, /Ask before saving memories, Work in a project$/)
+    await ask(all).click()
+    await ask(other).click()
+    await other.getByRole('option', { name: 'Always', exact: true }).click()
+    await expect(ask(all)).toContainText('Always')
+    await all.getByRole('option', { name: 'Never', exact: true }).click()
+    await expect(all.locator('.crew-context')).toContainText(/Another window changed this setting.*Always.*Never/)
+    const project = await openWindow({ path: `/project/${String(id)}/settings` })
+    await expect(ask(project)).toContainText('Default from all agents · Always')
+    await expect(project.getByText('Codex shares one memory across all projects.')).toBeVisible()
+    await ask(project).click()
+    await project.getByRole('option', { name: 'Follow chat permissions', exact: true }).click()
+    await expect(ask(project)).toContainText('Follow chat permissions')
+    await button(project, 'Undo').click()
+    await expect(ask(project)).toContainText('Default from all agents · Always')
+    await menu(all, 'agent-a', 'Memory and rules…')
+    await expect(all.getByRole('heading', { name: 'Memory and rules', exact: true })).toBeVisible()
+    await expect(ask(all)).toContainText('Default from all agents · Always')
+    await button(all, / Memory, Work in a project$/).click()
+    await all.getByRole('option', { name: 'Off', exact: true }).click()
+    await expect(ask(all)).toContainText('Default from all agents · Always')
+    await ask(all).click()
+    await all.getByRole('option', { name: 'Never', exact: true }).click()
+    await expect(ask(all)).toContainText('Never')
+    await expect(button(all, / Memory, Work in a project$/)).toContainText('Off')
+
+    await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'codex', own_key: true, usual: false } } })
+    await nonlinear.call({ owner: { add_crew: { name: 'agent-c', family: 'GLM', portrait: null, strengths: '', account_label: 'GLM', teams: [] } } })
+    await menu(other, 'agent-c', 'Memory and rules…')
+    await expect(other.getByText('Codex shares one memory across all projects.')).toBeVisible()
+    await expect(ask(other)).toHaveCount(0)
+  })
+
   test('a low allowance proposes a free agent and moves the issue only after confirmation', async ({ nonlinear, openWindow }) => {
     nonlinear.program('claude', `if [ "$2" = "/usage" ]; then
       echo '{"type":"result","num_turns":0,"result":"Current session: 15% used"}'
