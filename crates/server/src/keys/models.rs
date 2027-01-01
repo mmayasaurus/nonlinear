@@ -56,40 +56,10 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                         continue;
                     }
                     let is_from = row.strict_hosts.is_some();
-                    let quoted = |field: &str| {
-                        let value = &model["pricing"][field];
-                        value
-                            .as_f64()
-                            .or_else(|| value.as_str()?.parse::<f64>().ok())
-                    };
-                    let rate = |field: &str| {
-                        quoted(field).filter(|n| *n >= 0. && *n < 9000.).map(|n| {
-                            if n == 0. {
-                                0
-                            } else {
-                                ((n * 1e12).round() as u64).max(1)
-                            }
-                        })
-                    };
-                    let fees: Vec<_> = [
-                        ("request", KeyModelFee::Request),
-                        ("image", KeyModelFee::Image),
-                        ("web_search", KeyModelFee::WebSearch),
-                        ("internal_reasoning", KeyModelFee::InternalReasoning),
-                    ]
-                    .into_iter()
-                    .filter_map(|(field, fee)| {
-                        (is_from && quoted(field).is_some_and(|n| n.is_finite() && n != 0.))
-                            .then_some(fee)
-                    })
-                    .collect();
-                    let price = if is_from {
-                        rate("prompt")
-                            .zip(rate("completion"))
-                            .filter(|rates| *rates != (0, 0) || fees.is_empty())
-                            .map(|(input, output)| ModelPrice { input, output })
+                    let (price, fees, variable_price) = if is_from {
+                        model_price(&model["pricing"])
                     } else {
-                        super::price(&key.row.settings, name)
+                        (super::price(&key.row.settings, name), Vec::new(), false)
                     };
                     models.push(KeyModel {
                         name: name.into(),
@@ -105,8 +75,7 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
                             .map(|a| a.iter().any(|v| v == "tools")),
                         price,
                         fees,
-                        variable_price: is_from
-                            && (quoted("prompt") == Some(-1.) || quoted("completion") == Some(-1.)),
+                        variable_price,
                         is_from: is_from
                             || row.prices.iter().any(|p| p.model == name && p.from > 0),
                     });
@@ -152,4 +121,172 @@ pub(super) fn list(app: &App, id: i64, refresh: bool) -> Result<Value, Refusal> 
         }
     }
     Ok(json!(list))
+}
+
+fn quoted(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_str()?.parse().ok())
+}
+
+fn rate(pricing: &Value, field: &str) -> Option<u64> {
+    quoted(&pricing[field])
+        .filter(|n| *n >= 0. && *n < 9000.)
+        .map(|n| {
+            if n == 0. {
+                0
+            } else {
+                ((n * 1e12).round() as u64).max(1)
+            }
+        })
+}
+
+fn model_price(pricing: &Value) -> (Option<ModelPrice>, Vec<KeyModelFee>, bool) {
+    let fees: Vec<_> = [
+        ("request", KeyModelFee::Request),
+        ("image", KeyModelFee::Image),
+        ("web_search", KeyModelFee::WebSearch),
+        ("internal_reasoning", KeyModelFee::InternalReasoning),
+    ]
+    .into_iter()
+    .filter_map(|(field, fee)| {
+        quoted(&pricing[field])
+            .is_some_and(|n| n.is_finite() && n != 0.)
+            .then_some(fee)
+    })
+    .collect();
+    let price = rate(pricing, "prompt")
+        .zip(rate(pricing, "completion"))
+        .filter(|rates| *rates != (0, 0) || fees.is_empty())
+        .map(|(input, output)| ModelPrice { input, output });
+    let variable =
+        quoted(&pricing["prompt"]) == Some(-1.) || quoted(&pricing["completion"]) == Some(-1.);
+    (price, fees, variable)
+}
+
+/// Always ask for the whole list. Never send a key, a model name or a date.
+pub(crate) fn public_prices(
+    app: &App,
+) -> Result<Vec<nonlinear_core::prices::PublicRate>, &'static str> {
+    let service = http::Service::public_models(app)?;
+    let response = service.get(
+        &http::agent(app.here.port),
+        service.row.list.ok_or(http::BROKEN)?,
+        true,
+    )?;
+    quotes(&response)
+}
+
+fn quotes(response: &Value) -> Result<Vec<nonlinear_core::prices::PublicRate>, &'static str> {
+    use nonlinear_core::prices::PublicRate;
+    let mut rates = Vec::new();
+    let mut aliases = std::collections::BTreeMap::new();
+    let models = response["data"].as_array().ok_or(http::BROKEN)?;
+    if response.get("error").is_some() || models.is_empty() {
+        return Err(http::BROKEN);
+    }
+    'model: for model in models {
+        let name = model["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(http::BROKEN)?;
+        let short = name.split_once('/').map(|(_, short)| short);
+        // A second provider makes the short name ambiguous even if its own price is unusable.
+        let unique = short.filter(|short| aliases.insert(*short, None).is_none());
+        if !nonlinear_core::is_a_models_name(name) {
+            continue;
+        }
+        let pricing = &model["pricing"];
+        if !pricing["overrides"].is_null() && !pricing["overrides"].is_array() {
+            continue;
+        }
+        let (Some(base), _, _) = model_price(pricing) else {
+            continue;
+        };
+        let mut long = Vec::new();
+        if let Some(overrides) = pricing["overrides"].as_array() {
+            for entry in overrides {
+                let price = |field| {
+                    rate(
+                        if entry.get(field).is_some() {
+                            entry
+                        } else {
+                            pricing
+                        },
+                        field,
+                    )
+                };
+                let Some((min, (input, output))) = entry["min_prompt_tokens"]
+                    .as_i64()
+                    .filter(|n| {
+                        *n > 0
+                            && entry.as_object().is_some_and(|fields| {
+                                fields.keys().all(|key| {
+                                    matches!(
+                                        key.as_str(),
+                                        "min_prompt_tokens"
+                                            | "prompt"
+                                            | "completion"
+                                            | "input_cache_read"
+                                            | "input_cache_write"
+                                            | "input_cache_write_1h"
+                                            | "audio"
+                                            | "input_audio_cache"
+                                    )
+                                })
+                            })
+                    })
+                    .zip(price("prompt").zip(price("completion")))
+                else {
+                    // A time or unit condition could also change the shortest request.
+                    continue 'model;
+                };
+                long.push((min, ModelPrice { input, output }, price("input_cache_read")));
+            }
+            long.sort_by_key(|(min, ..)| *min);
+            if long.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+                continue;
+            }
+        }
+        let quote = PublicRate {
+            model: name.into(),
+            rate: base,
+            cached: rate(pricing, "input_cache_read"),
+            long,
+        };
+        if let Some(short) = unique {
+            aliases.insert(short, Some(rates.len()));
+        }
+        rates.push(quote);
+    }
+    for (model, index) in aliases {
+        if let Some(n) = index {
+            let p = &rates[n];
+            rates.push(PublicRate {
+                model: model.into(),
+                rate: p.rate,
+                cached: p.cached,
+                long: p.long.clone(),
+            });
+        }
+    }
+    Ok(rates)
+}
+
+#[test]
+fn only_complete_prompt_schedules_and_unique_short_names_have_prices() {
+    use serde_json::json;
+    let model = |id: &str, overrides: Value| json!({"id":id,"pricing":{"prompt":"0.000001","completion":"0.000002","overrides":overrides}});
+    let prices = quotes(&json!({"data":[
+        model("one/a",json!([{"min_prompt_tokens":32000,"prompt":"0.000003"}])),
+        model("two/a",json!([{"utc_start":"01:00"}])),
+        model("two/b",json!([{"min_prompt_tokens":32000,"min_unit_index":1}])),
+        model("two/c",json!([{"min_prompt_tokens":32000,"utc_days":[1]}])),
+        model("two/d",json!({}))
+    ]}))
+    .unwrap();
+    assert_eq!(
+        prices.iter().map(|p| p.model.as_str()).collect::<Vec<_>>(),
+        ["one/a"]
+    );
+    assert_eq!(prices[0].long[0].1.input, 3_000_000);
+    assert!(quotes(&json!({"data":[{}]})).is_err());
 }
