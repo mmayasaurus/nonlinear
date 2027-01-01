@@ -137,5 +137,14 @@ test('saved layouts match addresses once each and never take over an unrelated t
   expect(addressOfTab(current(restored))).toBe('/issue/TST-1')
   expect(change(restored, { layout }).tabs).toHaveLength(4)
   if (!kept || typeof kept !== 'object' || Array.isArray(kept)) throw new Error('No layout.')
-  expect(readLayout({ ...kept, addresses: ['//bad', '/docs', '/inbox'] })).toBeUndefined()
+  // The last place has no address in this version. Its neighbor takes its room.
+  const partial = readLayout({ ...kept, addresses: ['/docs?doc=1', '/docs?doc=1'] })
+  if (!partial) throw new Error('The two readable panes were lost.')
+  const left = change(other, { layout: partial })
+  expect(left.tabs.map(addressOfTab)).toEqual(['/inbox', '/docs?doc=1', '/docs?doc=1'])
+  expect(left.panes.places).toEqual({ along: 'across', parts: [{ is: 2, share: 0.5 }, { is: 3, share: 0.5 }] })
+  const unsafe = { ...kept, addresses: ['//bad', '/docs', '/inbox'] }
+  expect(readLayout(unsafe, { saving: true })).toBeUndefined()
+  expect(Array.from(readLayout(unsafe)?.at.values() ?? [])).toEqual(['/docs', '/inbox'])
+  expect(readLayout(kept, { available: (href) => href !== '/issue/TST-1' })).toEqual(partial)
 })

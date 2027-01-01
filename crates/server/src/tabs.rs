@@ -49,12 +49,16 @@ fn read_file<T: DeserializeOwned>(store: &Store, name: &str) -> Option<T> {
 
 fn read(store: &Store) -> Option<Windows> {
     let mut rows = read_file::<Windows>(store, TABS_FILE)?;
-    for row in rows.values_mut() {
+    rows.retain(|_, row| {
+        let Some(first) = row.tabs.first() else {
+            return false;
+        };
         row.panes = None;
         if !row.tabs.iter().any(|tab| tab.id == row.active) {
-            row.active = row.tabs.first()?.id;
+            row.active = first.id;
         }
-    }
+        true
+    });
     (!rows.contains_key(&u32::MAX) && rows.values().all(fits)).then_some(rows)
 }
 

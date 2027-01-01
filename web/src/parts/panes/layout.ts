@@ -106,10 +106,15 @@ function split(along: Split['along'], parts: readonly { is: Place; share: number
 
 /** What is left without these. */
 export function without(place: Place | null, isGone: (chat: number) => boolean): Place | null {
+  return mapPlaces(place, (id) => isGone(id) ? null : id)
+}
+
+/** Give surviving panes the space of any that no longer have a tab. */
+export function mapPlaces(place: Place | null, tab: (id: number) => number | null): Place | null {
   if (place === null) return null
-  if (!isSplit(place)) return isGone(place) ? null : place
+  if (!isSplit(place)) return tab(place)
   return split(place.along, place.parts.flatMap(({ is, share }) => {
-    const left = without(is, isGone)
+    const left = mapPlaces(is, tab)
     return left === null ? [] : [{ is: left, share }]
   }))
 }

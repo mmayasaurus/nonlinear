@@ -2104,9 +2104,12 @@ fn each_window_keeps_its_tabs_outside_the_database() {
     newer["keep_tabs"]["layout"]["panes"] = json!({"v": 1, "places": 2});
     s.asks(&newer).ok();
     // Even one unknown field would make an older app reject every window.
-    let file: Value =
+    let mut file: Value =
         serde_json::from_slice(&fs::read(s.store.dir().join("tabs.json")).unwrap()).unwrap();
     assert!(file["0"].get("panes").is_none());
+    // A file from another version may also contain a window with no tabs.
+    file["2"] = json!({"active": 0, "tabs": []});
+    fs::write(s.store.dir().join("tabs.json"), file.to_string()).unwrap();
     let mut late = keep(0, "/preferences");
     late["keep_tabs"]["layout"]["revision"] = json!([1, 4]);
     s.asks(&late).ok();

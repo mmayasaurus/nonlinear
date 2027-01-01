@@ -291,7 +291,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     !isAlone &&
     shown.to === 'screen' &&
     !(shown.at.issue !== undefined && shown.at.issue === gone)
-  const { star, own, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs.row)
+  const { star, own, openLayout, hasFavorites, tabNames, favoriteFor, favoriteFolders } = useFavorites(lasting, views, currentPlace, canKeepLately && !isStill ? name : undefined, rows, snoozed, tabs.row)
   const lately = useLately({ current: currentPlace, canKeep: canKeepLately, isStill })
   useEffect(() => {
     if (name !== undefined) document.title = name
@@ -626,7 +626,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const beside = (canToggle && hidden) || isAlone ? 0 : chosen ?? usual
   return (
-    <PaneLayout beside={beside} tabs={tabs} names={tabNames} alone={isSettingUp}>
+    <PaneLayout openLayout={openLayout} beside={beside} tabs={tabs} names={tabNames} alone={isSettingUp}>
     <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LeadPanel value={lead.controls}>
     <WordCountChoice value={wordCount}>

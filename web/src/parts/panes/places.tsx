@@ -380,7 +380,7 @@ export function useRoom(sidebar?: number): [(box: HTMLElement | null) => void, {
   const room = useMemo(() => total && { width: Math.max(0, total.width - beside), height: total.height }, [total, beside])
   const measure = useCallback((node: HTMLElement | null) => {
     setBox(node)
-    if (!node || !node.clientWidth || !node.clientHeight) return
+    if (!node?.clientWidth || !node.clientHeight) return
     const width = node.clientWidth + beside
     const height = node.clientHeight
     setTotal((was) => (was?.width === width && was.height === height ? was : { width, height }))

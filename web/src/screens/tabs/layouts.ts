@@ -27,19 +27,30 @@ export function keepLayout(row: Row, name: string): JsonValue {
   }
 }
 
-export function readLayout(value: JsonValue | undefined): Layout | undefined {
+// A new save must be complete. On opening an older layout, keep each address
+// paired with its original tab even when a neighboring address is missing.
+export function readLayout(value: JsonValue | undefined, options: {
+  saving?: boolean
+  available?: (href: string) => boolean
+} = {}): Layout | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return
   const { name, addresses } = value
   if (typeof name !== 'string' || !name.trim() || !Array.isArray(addresses)) return
-  const { page, isBroken } = readPage(value['page'])
-  if (isBroken || page.windows.length || page.floats.length || page.fills !== null || !page.places ||
-      page.tabs.length !== addresses.length || leaves(page.places).length !== addresses.length) return
+  const raw = value['page']
+  const { page, isBroken } = readPage(raw)
+  if (isBroken || page.windows.length || page.floats.length || page.fills !== null || !page.places) return
+  // readPage adds tabs for orphaned places. Only the original row has addresses.
+  const tabs = raw && typeof raw === 'object' && !Array.isArray(raw) && raw['tabs']
+  if (!Array.isArray(tabs)) return
+  const standing = new Set(leaves(page.places))
   const at = new Map<number, string>()
   for (const [i, id] of page.tabs.entries()) {
     const href = addresses[i]
-    if (typeof href !== 'string' || !canKeepAddress(href) || layoutKey(href)) return
+    if (tabs[i] !== id || !standing.has(id) || typeof href !== 'string' || !canKeepAddress(href) || layoutKey(href)) continue
+    if (options.available && !options.available(href)) continue
     at.set(id, href)
   }
+  if (!at.size || (options.saving && (at.size !== page.tabs.length || at.size !== addresses.length))) return
   return { name, page, at }
 }
 

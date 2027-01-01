@@ -830,7 +830,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     },
     onChatsKey: (action) => {
       const address = `${addressOf('/chats')}?chat=${action}`
-      if (children || !standing) go.to(address)
+      if (children !== undefined || standing === undefined) go.to(address)
       else store.call({ window: { new_window: { address } } }).catch(() => { toast({ text: 'Couldn’t open Chats. Try again.', wrong: true }) })
     },
     onSay: (words, then) => {

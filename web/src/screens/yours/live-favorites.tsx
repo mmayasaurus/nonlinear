@@ -1,6 +1,5 @@
 import { activeScreen } from '../../parts/panes/active.ts'
 import { layoutKey, readLayout, useLayouts } from '../tabs/layouts.ts'
-import { openLayout } from '../tabs/save-layout.tsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isNotice } from '../../parts/actions/actions.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -298,21 +297,32 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   } : undefined)
   const star = show && name ? <FavoriteStar isOn={favorite.isOn} onChange={favorite.toggle} isGoing={sending.isSaving} off={off} /> : null
   const hasFavorites = from.length > 0
+  const openLayout = (key: string) => {
+    const layout = readLayout(store.pref(key), {
+      available: (href) => {
+        const { path } = splitAddress(href)
+        return path === '/' || matchScreen(built, basics, path) !== undefined
+      },
+    })
+    if (!layout || !tabs) {
+      toast({ text: 'This layout isn’t available. Choose another saved layout.', wrong: true })
+      return
+    }
+    tabs.act({ layout })
+    toast({ text: `Opened layout “${layout.name}”.`, ...(layout.at.size < layout.page.tabs.length && { note: 'Some pages couldn’t be opened.' }) })
+  }
   const own = sidebar && {
     sidebar, favorites, folders, fixed, here, change, move, remove, views,
     off: off ?? (sending.isSaving || folderForm.isSaving ? 'Saving the sidebar…' : undefined),
     isSaving: folderForm.isSaving, refused: folderForm.refused, changed: folderForm.changed,
     onOpen: (href: string) => {
       const key = layoutKey(href)
-      if (key) {
-        const layout = readLayout(store.pref(key))
-        if (layout && tabs) openLayout(tabs.act, layout)
-        else toast({ text: 'This layout isn’t available. Choose another saved layout.', wrong: true })
-      } else if (canKeepAddress(href)) go.to(href)
+      if (key) openLayout(key)
+      else if (canKeepAddress(href)) go.to(href)
       else toast({ text: 'This page is unavailable. Check Trash or try another page.' })
     },
   }
-  return { star, own, hasFavorites, tabNames, favoriteFor, favoriteFolders: answer && { folders, putIn, pinned: layout.names['pinned'] ?? 'Pinned' } }
+  return { star, own, openLayout, hasFavorites, tabNames, favoriteFor, favoriteFolders: answer && { folders, putIn, pinned: layout.names['pinned'] ?? 'Pinned' } }
 }
 
 export type OwnSidebar = NonNullable<ReturnType<typeof useFavorites>['own']>

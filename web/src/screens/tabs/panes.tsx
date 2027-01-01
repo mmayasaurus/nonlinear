@@ -18,7 +18,7 @@ import { splitAddress } from '../command/lately.ts'
 import './panes.css'
 
 const noRoom = 'Enlarge the window to fit another pane.'
-const Panes = createContext<ReturnType<typeof useArrangement> | undefined>(undefined)
+const Panes = createContext<ReturnType<typeof useArrangement> & { openLayout: (key: string) => void } | undefined>(undefined)
 export const usePanes = () => use(Panes)
 
 function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alone: boolean, besideWidth: number) {
@@ -88,14 +88,15 @@ function useArrangement({ row, act }: OpenTabs, names: readonly Favorite[], alon
   }
 }
 
-export function PaneLayout({ tabs, names, alone, beside, children }: {
+export function PaneLayout({ tabs, names, alone, beside, openLayout, children }: {
+  openLayout: (key: string) => void
   tabs: OpenTabs; names: readonly Favorite[]; alone: boolean; beside: number; children: ReactNode
 }) {
   const panes = useArrangement(tabs, names, alone, beside)
   const { moved, carried, view, room, nameOf } = panes
   return (
     <TabsAround value={{ ...tabs, beside: panes.beside }}>
-      <Panes value={panes}>
+      <Panes value={{ ...panes, openLayout }}>
         {children}
         {panes.saving && <SaveLayout editing={panes.saving} row={tabs.row} close={() => { panes.setSaving(false) }} />}
         <span className="unseen" role="status">{panes.said}</span>
@@ -143,8 +144,9 @@ export function ScreenPanes({ children }: { children: (tab: Tab, active: boolean
                 if ((event.key === 'Enter' || event.key === ' ') && panes.chatStrip?.contains(event.target as Node)) select()
               }}
               onKeyDown={(event) => {
-                if (!event.currentTarget.contains(event.target as Node) || document.querySelector('.veil, .pop') ||
-                    (event.target as Element).closest('.canvas-over')) return
+                if (!event.currentTarget.contains(event.target as Node)) return
+                if (document.querySelector('.veil, .pop')) return
+                if ((event.target as Element).closest('.canvas-over')) return
                 if (event.defaultPrevented || !(multiple || panes.fills === id) || !isKeyFor('fill-page', event.nativeEvent)) return
                 event.preventDefault()
                 event.stopPropagation()
@@ -178,7 +180,7 @@ export function PaneLines({ id }: { id: number }) {
   const here = view.rects.has(id)
   const at = row.tabs.findIndex((tab) => tab.id === id)
   return <>
-    <LayoutLines act={panes.act} rename={panes.setSaving} save={leaves(row.panes.places).length > 1 ? () => { panes.setSaving(true) } : undefined}>
+    <LayoutLines open={panes.openLayout} rename={panes.setSaving} save={leaves(row.panes.places).length > 1 ? () => { panes.setSaving(true) } : undefined}>
       {(!here || multiple || fills === id) && <>
         <MovePane id={id} />
         {here && <MenuItem icon="fills" onAction={() => { expand(id) }}>{fills === id ? 'Show the other panes' : 'Fill the page'}</MenuItem>}

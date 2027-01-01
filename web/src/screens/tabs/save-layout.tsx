@@ -11,12 +11,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { Around } from '../shell/around.ts'
 import type { OpenTabs } from '../shell/router.tsx'
-import { keepLayout, layoutPin, useLayouts, prefix, readLayout, type Layout } from './layouts.ts'
-
-export function openLayout(act: OpenTabs['act'], layout: Layout) {
-  act({ layout })
-  toast({ text: `Opened layout “${layout.name}”.` })
-}
+import { keepLayout, layoutPin, useLayouts, prefix, readLayout } from './layouts.ts'
 
 // A preference has no history undo. Keep its old value with the message.
 function useLayoutUndo() {
@@ -46,7 +41,7 @@ function LayoutAction({ text, children, ...props }: ComponentProps<typeof MenuIt
   </MenuItem>
 }
 
-export function LayoutLines({ act, save, rename, children }: { rename: (key: string) => void; act: OpenTabs['act']; save: (() => void) | undefined; children: ReactNode }) {
+export function LayoutLines({ open, save, rename, children }: { rename: (key: string) => void; open: (key: string) => void; save: (() => void) | undefined; children: ReactNode }) {
   const store = useStore()
   const around = use(Around)
   const off = useNotNow()
@@ -73,7 +68,7 @@ export function LayoutLines({ act, save, rename, children }: { rename: (key: str
           store.send({ window: { set_pref: { key, value: null } } }, () => { undo(key, value, null, event) })
         }
         return <SubMenu key={key} label={layout.name} width={230}>
-          <LayoutAction text={`Open layout “${layout.name}”`} onAction={() => { openLayout(act, layout) }}>Open layout</LayoutAction>
+          <LayoutAction text={`Open layout “${layout.name}”`} onAction={() => { open(key) }}>Open layout</LayoutAction>
           {pin && <LayoutAction text={pin.isOn ? `Unpin layout “${layout.name}” from sidebar` : `Pin layout “${layout.name}” to sidebar`} icon="pin" off={pin.off} onAction={pin.toggle}>{action}</LayoutAction>}
           <LayoutAction text={`Rename layout “${layout.name}”…`} icon="write" off={off} onAction={() => { rename(key) }}>Rename…</LayoutAction>
           <LayoutAction text={`Delete layout “${layout.name}”`} icon="trash" off={off ?? pin?.off} onAction={() => {
@@ -105,7 +100,7 @@ export function SaveLayout({ row, close, editing }: { editing: true | string; ro
     if (!label || twice || sending.isSaving || off || changed) return
     const before = original?.value
     const value = before && typeof before === 'object' && !Array.isArray(before) ? { ...before, name: label } : keepLayout(row, label)
-    if (!readLayout(value)) {
+    if (!readLayout(value, { saving: !before })) {
       toast({ text: 'A page in this layout can’t be saved. Hide its pane and try again.', wrong: true })
       return
     }

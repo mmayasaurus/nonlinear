@@ -1,6 +1,6 @@
 import { normalizeAddress } from '../command/lately.ts'
 import type { Layout } from './layouts.ts'
-import { bringUp, closeTab, empty, leaves, putAt, readPage, saves, without, type Change, type Page, type Place, type Target } from '../../parts/panes/layout.ts'
+import { bringUp, closeTab, empty, leaves, mapPlaces, putAt, readPage, saves, without, type Change, type Page, type Target } from '../../parts/panes/layout.ts'
 import { moveTabOrder, nextTabId } from '../../parts/side-tabs/tab-row.ts'
 import type { WindowTab } from '../../wire/WindowTab.ts'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
@@ -174,15 +174,10 @@ function restore(row: Row, layout: Layout): Row {
     ids.set(id, here)
     used.add(here)
   }
-  const map = (place: Place): Place => {
-    if (typeof place !== 'number') return { ...place, parts: place.parts.map(({ is, share }) => ({ is: map(is), share })) }
-    const id = ids.get(place)
-    if (id === undefined) throw new Error('A tab is missing from the saved layout.')
-    return id
-  }
-  const { places, now } = layout.page
+  const { now } = layout.page
+  const places = mapPlaces(layout.page.places, (id) => ids.get(id) ?? null)
   if (places === null) return row
-  return arranged(next, { ...empty, places: map(places) }, now === null ? next.active : ids.get(now) ?? next.active)
+  return arranged(next, { ...empty, places }, now === null ? next.active : ids.get(now) ?? next.active)
 }
 
 function stepInRow(row: Row, step: Exclude<Step, { arrange: Change } | { layout: Layout }>): Row {
