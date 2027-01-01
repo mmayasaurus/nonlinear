@@ -4098,6 +4098,62 @@ fn whatever_happens_in_a_folder_no_shift_is_left_that_nobody_can_go_on_with() {
 }
 
 #[test]
+fn a_report_without_a_reset_ends_on_room_work_or_timeout() {
+    use nonlinear_core::{AiProgram, Limit, WhichAccount};
+    let b = Bench::new();
+    let crew = agent(&b, "agent-a");
+    let program = AiProgram::Claude;
+    b.store
+        .move_crew(&owner_ctx(), &[crew], WhichAccount { program, id: None })
+        .unwrap();
+    let run = Run::plain(&b, crew, &folder(&b, "here"), "run-1").of_claude();
+    assert!(run.known(START));
+    let ctx = run.ctx(run.session().unwrap());
+    let blocked = || {
+        b.store
+            .next_with_hold(&ctx, None, 0)
+            .unwrap()
+            .held
+            .is_some()
+    };
+    let report = || {
+        assert!(run.known(Report::OutOfPlan));
+        assert!(blocked());
+    };
+    report();
+    assert!(run.known(Report::Running));
+    assert!(blocked());
+    // The hook may name the model after it reported the limit.
+    b.store
+        .runs_with(
+            &run.spot(),
+            &nonlinear_wire::RunsWith::said(Some("model-a"), None).unwrap(),
+            nonlinear_core::ToldBy::Hook,
+        )
+        .unwrap();
+    b.store
+        .save_allowances(
+            program,
+            None,
+            &[Limit {
+                name: "Week".into(),
+                used: 10.0,
+                window: None,
+                full_again: None,
+            }
+            .into()],
+        )
+        .unwrap();
+    assert!(!blocked());
+    report();
+    assert!(run.known(Report::Working));
+    assert!(!blocked());
+    report();
+    b.pass(20 * MINUTE);
+    assert!(!blocked());
+}
+
+#[test]
 fn a_reported_limit_waits_for_the_reading_that_names_it() {
     use nonlinear_core::{
         AiProgram, Allowance, AllowanceHolds, AllowanceLeft, ForModels, Limit, ToldBy, WhichAccount,

@@ -101,6 +101,8 @@ mod notes;
 mod notices;
 mod offers;
 mod orchestrator;
+mod other_talks;
+pub use other_talks::{clean_copy, exported_html};
 mod overlaps;
 mod own_fields;
 mod owner_name;

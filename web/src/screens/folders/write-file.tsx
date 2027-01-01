@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -11,6 +11,9 @@ import { useDocsParts } from '../docs/use-docs-parts.ts'
 import type { DocsPlace } from '../../wire/DocsPlace.ts'
 import type { DocsRead } from '../../wire/DocsRead.ts'
 import type { DocsRecovery } from '../../wire/DocsRecovery.ts'
+import { About } from '../said/about.tsx'
+import { useEditing } from '../docs/editing.ts'
+import { PageFoot } from '../docs/page-foot.tsx'
 import { Strip } from '../docs/panel.tsx'
 import { CompareFile } from '../files/compare-file.tsx'
 import { TextView } from '../files/views.tsx'
@@ -30,6 +33,7 @@ interface Props {
   path: string
   name: string
   file: string
+  edited?: ReactNode
   recovery: DocsRecovery | undefined
   changesHref: string
   links: [string, string][]
@@ -40,7 +44,7 @@ interface Props {
 
 const plainText = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
 
-export function WriteFile({ place, path, name, file, links, recovery, changesHref, hrefOf, onOpenIn, onSaved }: Props) {
+export function WriteFile({ place, path, name, file, edited, links, recovery, changesHref, hrefOf, onOpenIn, onSaved }: Props) {
   const { id, revision } = place
   const writing = useDrafts(`folder-${String(id)}`)
   const key = `file ${path}`
@@ -57,6 +61,8 @@ export function WriteFile({ place, path, name, file, links, recovery, changesHre
   const text = draft?.text ?? base
   const different = base !== plainText(file)
   const here = useRef<HTMLDivElement>(null)
+  const note = edited !== undefined
+  const edit = useEditing(here, text, text !== base || isSaving)
   const field = () => here.current?.querySelector<HTMLElement>('textarea, [contenteditable=true], input')
   const save = (from = base) => {
     send({ window: { write_docs_text: { id, revision, edit: { text: { path, base: from, text } } } } }, (saved) => {
@@ -67,19 +73,28 @@ export function WriteFile({ place, path, name, file, links, recovery, changesHre
     })
   }
   const problem = refused ?? (state && 'says' in state ? state.says : undefined)
+  const help = different ? 'This file has changed since you started editing. Compare both versions before saving.' : 'Save updates the file on your Mac. To restore an earlier version, open Changes by Nonlinear.'
+  const draftState = state?.state === 'saving' ? 'Saving draft…' : state?.state === 'saved' ? 'Draft saved' : undefined
   const targets = new Map(links)
   return (
-    <FileFrame name={name} isUnsaved={text !== base} isSaving={isSaving} onSave={save} onOpenIn={onOpenIn}
+    <FileFrame name={name} edited={edited} isUnsaved={text !== base} isSaving={isSaving} onSave={save} onOpenIn={onOpenIn}
       off={off} toField={field} canUndo={!!draft && !isSaving} onUndo={() => { discard(key); changed() }}
+      editing={note && edit.session ? (
+        <PageFoot edit={edit}>
+          {different ? <span>{help}</span> : <About what="Saving this note">{help}</About>}
+          {problem ? <Refused what="Not saved yet.">{problem}</Refused> : isSaving ? 'Saving…' : text !== base ? 'Not saved yet' : 'Saved'}
+          {draftState}
+        </PageFoot>
+      ) : undefined}
       actions={<>
         {different && <Button size="snug" onPress={() => { setCompare(plainText(file)) }}>Compare versions</Button>}
         {/\.(md|markdown|csv|tsv)$/i.test(name) && <Button size="snug" onPress={() => { setPlain(!plain) }}>{plain ? 'Show formatted' : 'Show as text'}</Button>}
         <FileActions {...{ place, path, file }} off={off ?? (draft || isSaving ? 'Save or undo your edits first' : undefined)} />
       </>}
-      foot={different ? 'This file has changed since you started editing. Compare both versions before saving.' : 'Save updates the file on your Mac. To restore an earlier version, open Changes by Nonlinear.'}
-      footRight={state?.state === 'saving' ? 'Saving draft…' : state?.state === 'saved' ? 'Draft saved' : undefined}
+      foot={help}
+      footRight={draftState}
     >
-      {problem && <div className="file-refused"><Refused>{problem}</Refused></div>}
+      {problem && !edit.session && <div className="file-refused"><Refused>{problem}</Refused></div>}
       {recovery && recovery.change !== dismissed && !draft && (
         <Strip lead={<Icon name="same" size={20} />} acts={<>
           {recovery.draft !== null && <Button look="text" off={off} onPress={() => {
@@ -92,11 +107,14 @@ export function WriteFile({ place, path, name, file, links, recovery, changesHre
         </Strip>
       )}
       <div className="file-view" ref={here}>
-        <div className="file-edit">
+        <div className="file-edit" onFocus={(event) => {
+          if (note && event.target.matches('textarea, [contenteditable=true]')) edit.begin()
+        }}>
           <EditText {...{ name, text, plain }} file={base} pages={(title) => {
             const target = targets.get(title)
             return target && hrefOf(target)
           }} onText={(value, held) => {
+            if (note) edit.typed(value, held)
             changed()
             writing.write(key, value, held === undefined || held === base ? original : held)
           }} />
@@ -142,15 +160,16 @@ export function MissingText({ place: { id, revision }, path, name, last, onSaved
 }
 
 interface ChangeProps {
+  preview?: number | null
   place: DocsPlace
   hrefOf: (path: string) => string
   readFile: (path: string) => Promise<DocsRead>
 }
 
-export function FolderChanges({ place, hrefOf, readFile }: ChangeProps) {
+export function FolderChanges({ place, hrefOf, readFile, preview: first = null }: ChangeProps) {
   const { id, revision } = place
   const [show, choose] = useState<'before' | 'after' | 'outside'>('before')
-  const [preview, setPreview] = useState<number | null>(null)
+  const [preview, setPreview] = useState<number | null>(first)
   const off = useNotNow() ?? (place.write ? undefined : 'Choose Read and write in Folder settings first.')
   const tell = useSaidHere()
   const [count, request] = useState(100)

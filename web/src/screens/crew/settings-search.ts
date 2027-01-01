@@ -4,7 +4,7 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 const programWords = ['glm', ...Object.values(programs).flatMap(({ family, title, maker }) => [family, title, maker].map((word) => word.toLowerCase()))]
 
 /** The pages of Crew and accounts, shared by `all.ts`, the settings list, and each page's head. */
-export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders', tools: 'Tools and skills', models: 'Your own models', worktrees: 'Worktrees' } as const
+export const crewPages = { crew: 'Crew', rules: 'Rules', accounts: 'AI accounts', hooks: 'Hooks', folders: 'Agent names in folders', tools: 'Tools and skills', models: 'Your own models', conversations: 'Chat history', worktrees: 'Worktrees' } as const
 export type CrewPageId = keyof typeof crewPages
 
 /** Searchable words and settings for each page of Crew and accounts, standing beside its pages. */
@@ -61,6 +61,10 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
         focusLabel: 'Hooks',
       },
     ],
+  },
+  conversations: {
+    words: ['old chats', 'history', 'time limit', 'copies', 'how long', 'trash'],
+    settings: [{ id: 'keep-conversations', name: 'How long to keep conversations', words: ['days', 'for good'] }],
   },
   models: {
     words: ['llama.cpp', 'splash', 'ollama', 'lm studio', 'local', 'memory', 'on this mac'],

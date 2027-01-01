@@ -498,9 +498,10 @@ pub(crate) fn as_it_runs(mut model: MacModel, run: Option<&Run>) -> (MacModel, b
     // A request to stop can take a while. Until then it still has the same access.
     if let Some(run) = run
         && !is.is_over()
-        && (&run.with.0, &run.with.1) != (&model.start, &model.helper)
+        && (&run.with.0, &run.with.1, &run.with.2)
+            != (&model.start, &model.helper, &model.projector)
     {
-        (model.start, model.helper) = run.with.clone();
+        (model.start, model.helper, model.projector) = run.with.clone();
         return (model, true, is);
     }
     (model, false, is)

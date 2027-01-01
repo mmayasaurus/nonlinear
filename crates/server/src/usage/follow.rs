@@ -36,6 +36,7 @@ pub(crate) struct Counting {
     files: AtomicI64,
     wake: Notify,
     plans: Notify,
+    reported: Notify,
     urgent: Mutex<Vec<WhichAccount>>,
     asking: Mutex<Option<WhichAccount>>,
     // Even if the disk is full when a model answers, don't ask that program again.
@@ -50,7 +51,7 @@ impl Counting {
         if !due.contains(&account) {
             due.push(account);
         }
-        self.plans.notify_one();
+        self.reported.notify_one();
     }
 
     fn asking(&self) -> MutexGuard<'_, Option<WhichAccount>> {
@@ -340,21 +341,32 @@ pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
     accounts.map(one).collect()
 }
 
+enum Look {
+    Page,
+    OnShift,
+    Report,
+}
+
 /// One reader for all windows. A request wakes it, but never waits for a program.
 pub(crate) async fn plans(app: Arc<App>) {
     if app.is_practice() || app.settings.places.is_none() || app.is_only_looked_at() {
         return;
     }
+    let mut regular = interval(Duration::from_secs(60));
+    regular.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    regular.tick().await;
     while !app.counting.is_over() {
-        let page = timeout(Duration::from_secs(60), app.counting.plans.notified())
-            .await
-            .is_ok();
+        let look = tokio::select! {
+            _ = app.counting.plans.notified() => Look::Page,
+            _ = app.counting.reported.notified() => Look::Report,
+            _ = regular.tick() => Look::OnShift,
+        };
         if app.counting.is_over() {
             return;
         }
         let next = Arc::clone(&app);
         if !matches!(
-            task::spawn_blocking(move || ask_plans(&next, page)).await,
+            task::spawn_blocking(move || ask_plans(&next, look)).await,
             Ok(Ok(()))
         ) {
             app.settings
@@ -375,31 +387,23 @@ impl Drop for Asking<'_> {
     }
 }
 
-fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
+fn ask_plans(app: &App, look: Look) -> Result<(), CoreError> {
     let Some(places) = &app.settings.places else {
         return Ok(());
     };
     let store = &app.store;
-    let on = if page {
-        Vec::new()
-    } else {
+    let on = if matches!(look, Look::OnShift) {
         store.at_work_on()?
+    } else {
+        Vec::new()
     };
     let check = store.before_pause();
     let mut not_saved = None;
     for account in store.accounts()? {
-        if !page
-            && !on
-                .iter()
-                .any(|(which, who)| who.on_shift && *which == account.which())
-        {
-            continue;
-        }
         if check().is_err() || app.asked.is_over() || !store.is_in_place() {
             break;
         }
         let program = account.program;
-        let (known, can_ask) = plan(app, &account)?;
         let urgent = {
             let mut due = app
                 .counting
@@ -411,6 +415,15 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
                 .map(|i| due.swap_remove(i))
                 .is_some()
         };
+        if !urgent
+            && !matches!(look, Look::Page)
+            && !on
+                .iter()
+                .any(|(which, who)| who.on_shift && *which == account.which())
+        {
+            continue;
+        }
+        let (known, can_ask) = plan(app, &account)?;
         if !can_ask || (!urgent && !due(app, &account, known.as_ref())) {
             continue;
         }
@@ -507,4 +520,42 @@ fn valid_range(from: Ms, to: Ms) -> bool {
 fn a_custom_range_is_at_most_3660_calendar_days() {
     let day = 86_400_000;
     assert!(!valid_range(day, 3662 * day));
+}
+
+#[tokio::test]
+#[allow(clippy::unwrap_used)]
+async fn a_report_only_wakes_the_account_that_reported_it() {
+    use nonlinear_core::testing::{Bench, stand_in};
+    let b = Bench::new();
+    let bin = b.dir.path().join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    stand_in(&bin.join("claude"), "exit 1");
+    stand_in(&bin.join("agy"), "exit 1");
+    let settings = crate::Settings {
+        places: Some(crate::Places::under(b.dir.path())),
+        ..Default::default()
+    };
+    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    let reader = tokio::spawn(plans(app.clone()));
+    let known = |program| app.store.known_allowances(program, None).unwrap().is_some();
+    let wait = |program| async move {
+        timeout(Duration::from_secs(20), async {
+            while !known(program) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    };
+    // Both are due and off shift. Even a failed check leaves a reading.
+    app.counting.limit_reported(WhichAccount {
+        program: AiProgram::Antigravity,
+        id: None,
+    });
+    wait(AiProgram::Antigravity).await;
+    assert!(!known(AiProgram::Claude));
+    ask_again(&app);
+    wait(AiProgram::Claude).await;
+    app.counting.stop();
+    reader.await.unwrap();
 }

@@ -54,7 +54,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
       page="crew"
       title={
         <span className="there-way">
-          <TextLink href={backHref}>Who is there</TextLink>
+          <TextLink href={backHref}>Crew</TextLink>
           <Icon name="chevron" size={13} color="mut" />
           <span>Talk between agents</span>
         </span>

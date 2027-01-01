@@ -9,30 +9,9 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { EditorState } from '@milkdown/kit/prose/state'
 import { diffArrays, diffChars, diffLines, diffWordsWithSpace, type Change } from 'diff'
+import { hunksOf, type Hunk } from './hunks.ts'
 
-/** `was` from..to stands where `is` from..to does. */
-interface Hunk { a0: number; a1: number; b0: number; b1: number }
 interface Edit { from: number; to: number; text: string }
-
-function hunksOf(changes: readonly Change[], a = 0, b = 0): Hunk[] {
-  const out: Hunk[] = []
-  let open: Hunk | undefined
-  for (const { value, added, removed } of changes) {
-    if (!added && !removed) {
-      a += value.length
-      b += value.length
-      open = undefined
-      continue
-    }
-    if (!open) {
-      open = { a0: a, a1: a, b0: b, b1: b }
-      out.push(open)
-    }
-    if (removed) open.a1 = a += value.length
-    else open.b1 = b += value.length
-  }
-  return out
-}
 
 /** Where two texts differ: by lines first, and then inside of those. */
 function differ(a: string, b: string, fine: (a: string, b: string) => Change[]): Hunk[] {

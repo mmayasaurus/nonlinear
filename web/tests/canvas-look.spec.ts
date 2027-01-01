@@ -52,6 +52,8 @@ test('an agent gets a picture of its screen and what is wrong with it, also of w
   expect([screen.picture.width, screen.picture.height]).toEqual([780, 1000])
   // WebKit could stop drawing HTML into pictures. This is the blue of "Cut by the edge".
   expect(await colorAt(page, screen, 0.02, 0.97)).toEqual([44, 74, 134])
+  const tablet = await agent.call({ canvas_shot: { canvas, of: { thing: 'Sign in' }, width: 768, seen: null, large: false } })
+  expect(tablet.picture.width / tablet.picture.height).toBeCloseTo(768 / 500, 2)
   const whole = await shot('all')
   expect(whole.picture.width).toBeGreaterThan(whole.picture.height)
   // Of an area only that, in its place: the red box is in the middle of it.

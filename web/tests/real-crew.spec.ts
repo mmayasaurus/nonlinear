@@ -141,6 +141,9 @@ async function claimOnPlan(nonlinear: Nonlinear, left: number) {
   const a = await agentNamed(nonlinear, 'agent-a')
   if (!a) throw new Error('Missing agent')
   await nonlinear.call({ window: { move_crew: { crew: [a.id], account: { program: 'antigravity', id: null } } } })
+  // Start the session on this account, so a later move only changes the next run.
+  await agent.call('sign_off')
+  await agent.call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
   await claim(agent, id)
   return id
 }
@@ -170,7 +173,8 @@ test.describe('the crew', () => {
 
   test('a long rest keeps the issue and a change to the threshold goes back with Undo', async ({ nonlinear, openWindow }) => {
     const id = await claimOnPlan(nonlinear, 0)
-    const page = await openWindow({ path: '/crew' })
+    // A reload breaks off whatever the window is still asking.
+    const page = await openWindow({ path: '/crew', causes: [/^failed: \/v1\/(changes|call|words)$/] })
     await nonlinear.call({ window: 'limits' })
     const out = page.getByRole('heading', { name: 'Out of plan, 1' })
     const side = page.getByRole('list', { name: 'Agents on shift' }).getByRole('link', { name: /agent-a/ })
@@ -188,12 +192,20 @@ test.describe('the crew', () => {
     await page.getByRole('button', { name: /A resting agent counts as out of plan/ }).click()
     await page.getByRole('option', { name: 'Never' }).click()
     await expect.poll(async () => (await nonlinear.call({ window: 'crew_talk' })).settings.numbers.out_after).toBeNull()
-    await page.getByRole('link', { name: 'Who is there' }).last().click()
+    await page.getByRole('link', { name: 'Crew', exact: true }).last().click()
     await expect(page.getByRole('heading', { name: 'Resting, 1' })).toBeVisible()
     await expect(side).toHaveAccessibleName(/agent-a.*Resting/)
     await page.keyboard.press('Meta+z')
     await expect(out).toBeVisible()
     await expect(side).toHaveAccessibleName(/agent-a.*Out of plan/)
+    await expect(row(page, 'agent-a')).toContainText(id)
+    const a = await agentNamed(nonlinear, 'agent-a')
+    if (!a) throw new Error('Missing agent')
+    await nonlinear.call({ window: { move_crew: { crew: [a.id], account: { program: 'codex', id: null } } } })
+    expect((await agentNamed(nonlinear, 'agent-a'))?.account).toBe('Codex')
+    await page.reload()
+    await expect(out).toBeVisible()
+    await expect(row(page, 'agent-a')).toContainText('Antigravity')
     await expect(row(page, 'agent-a')).toContainText(id)
   })
 
@@ -297,7 +309,7 @@ test.describe('the crew', () => {
     const second = await file(nonlinear.call, 'Card the fleece', { owners: ['agent-a'] })
     // A page that is loaded anew leaves its stream.
     const page = await openWindow({ path: '/crew', mayComplain: true })
-    await expect(page.getByRole('heading', { name: 'Who is there', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
     await expect(row(page, 'agent-a')).toContainText('Can take something')
     const agent = await nonlinear.asAgent('agent-a')
     await claim(agent, first)

@@ -32,6 +32,11 @@ export interface Doing {
   color: Color
 }
 
+// Only for display. Editing the agent still changes its next run.
+export function runningAs({ crew, plan }: Pick<CrewMember, 'crew' | 'plan'>): CrewView {
+  return plan ? { ...crew, account: plan.account, family: plan.family } : crew
+}
+
 // A resting agent still holds its issues. They don’t mean it’s working.
 export function doingFor({ work, crew, plan }: CrewMember, isAskedToStop = false): Doing {
   if (plan?.resting && !isAskedToStop) {

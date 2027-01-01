@@ -1406,6 +1406,10 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Chat,
+        "DELETE FROM other_talks WHERE chat_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Chat,
         "DELETE FROM chat_said WHERE chat_id IN (SELECT value FROM json_each(:these))",
     ),
     (

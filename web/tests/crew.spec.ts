@@ -143,7 +143,7 @@ test('the crew: who is on shift, what each one does, what it runs on', async ({ 
   await expect(page.locator('.crew-paid')).toContainText('agent-b and agent-c run on a paid key. Each request costs money')
   await expect(page.getByRole('link', { name: 'Sign in with your plan' })).toHaveAttribute('href', '#accounts')
   // The page's own name stands at the top, with no top tabs.
-  await expect(page.getByRole('heading', { name: 'Who is there', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
   await expect(page.getByRole('main').getByRole('navigation')).toHaveCount(0)
 })
 

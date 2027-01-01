@@ -423,6 +423,14 @@ fn a_fast_reset_cannot_hide_a_full_window_and_credits_only_come_after() {
         begin(&all, "Gemini", true),
         MayBegin::NoRoom { .. }
     ));
+    let mut unknown = limit("Model only", 100.0);
+    unknown.models = ForModels::Named(vec!["model-a".into()]);
+    for windows in [[all[0].clone(), unknown.clone()], [unknown, all[0].clone()]] {
+        assert!(matches!(
+            nonlinear_core::plan_left(&windows, Some("model-a"), "", false, Some(90), NOW),
+            nonlinear_wire::PlanLeft::Out { starts_anew: None, allowance: Some(name) } if name == "Model only"
+        ));
+    }
     all[2].left = AllowanceLeft::Money { left: 1, of: None };
     assert!(
         matches!(begin(&all, "Gemini", false), MayBegin::WouldCost { allowance, .. } if allowance == "This week")

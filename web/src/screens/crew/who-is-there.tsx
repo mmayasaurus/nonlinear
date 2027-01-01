@@ -14,7 +14,7 @@ import type { Color } from '../../theme/palettes.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { AgentNow, NearlyUsed, PauseView, StoppedView, Talk } from '../rooms/made-of.ts'
 import { useNow } from '../rooms/use-now.ts'
-import { programs } from './words.ts'
+import { programs, runningAs } from './words.ts'
 import { atTime } from '../rooms/words.ts'
 import { Goes } from '../goes.tsx'
 import { FoldersCard } from './folders-page.tsx'
@@ -75,11 +75,11 @@ export function WhoIsThere(props: PageProps) {
   const selection = useSelection(props, list)
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ account }: CrewView) => account !== null && paid.includes(account)
-  const crew = members.map((member) => member.crew)
+  const crew = members.map(runningAs)
   return (
     <CrewScreen
       page="crew"
-      title="Who is there"
+      title="Crew"
       action={
         <>
           {!stopped && props.onPause && (
@@ -216,7 +216,8 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
   /** Its words stand beside the button, and not in the line. */
   const isBeside = waits.length === 1
   const left = row.member.plan?.left
-  const account = props.accounts.find((one) => one.label === crew.account)
+  const run = runningAs(row.member)
+  const account = props.accounts.find((one) => one.label === run.account)
   const maker = account && programs[account.program].maker
   const info = left && 'out' in left && left.out.allowance === null
     ? `${maker ?? 'The provider'} says that a limit is reached. It didn’t say which.`
@@ -226,21 +227,21 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
     <Button look="text" off={off} label={`Give it to… somebody else: ${id}`} onPress={() => { props.onGive?.([id], crew.id) }}>Give it to…</Button>
   )
   return (
-    <li ref={place} tabIndex={stopped ? -1 : undefined} className="crew-row there-row" data-key={crew.id} data-actions data-agent={crew.id} data-chosen={isChosen || undefined} data-selected={selection.has(crew.id) || undefined}>
+    <li ref={place} tabIndex={stopped ? -1 : undefined} className="crew-row there-row" data-key={crew.id} data-actions data-agent={crew.id} data-chosen={isChosen ? true : undefined} data-selected={selection.has(crew.id) ? true : undefined}>
       <Leads href={links.agent(crew.id)} className="crew-line there-columns" current={isChosen}>
         <span className="crew-who there-who">
           <Portrait name={crew.name} face={crew.portrait} size={32} silent />
           <span>
-            <span className="there-name"><strong><Words>{crew.name}</Words></strong> <small>{row.member.plan?.model ?? state?.family ?? crew.family}</small></span>
+            <span className="there-name"><strong><Words>{crew.name}</Words></strong> <small>{row.member.plan?.model ?? state?.family ?? run.family}</small></span>
             {running && <small>{running}</small>}
             <small className="there-now-below" style={isLoud ? look : undefined} data-loud={isLoud || undefined}>{isBeside ? <><span className="unseen">{words}</span>{'\u00a0'}</> : <Words>{words}</Words>}</small>
           </span>
         </span>
         <span className="there-now" style={look} data-loud={isLoud || undefined}>{isBeside ? <span className="unseen">{words}</span> : <Words>{words}</Words>}</span>
         <span className="there-runs">
-          {group === 'ended' ? 'Started by Nonlinear' : group === 'asked' ? <Words>{`In ${one?.where ?? 'another program'}`}</Words> : isPaid(crew) ? (
-            <span className="crew-costs"><Icon name="key" size={17} /><Words>{`${crew.account ?? ''}, on a paid key`}</Words></span>
-          ) : <Words>{crew.account ?? 'No accounts yet'}</Words>}
+          {group === 'ended' ? 'Started by Nonlinear' : group === 'asked' ? <Words>{`In ${one?.where ?? 'another program'}`}</Words> : isPaid(run) ? (
+            <span className="crew-costs"><Icon name="key" size={17} /><Words>{`${run.account ?? ''}, on a paid key`}</Words></span>
+          ) : <Words>{run.account ?? 'No accounts yet'}</Words>}
           {info && <small><Words>{info}</Words></small>}
         </span>
         <span className="there-heard">{group !== 'ended' && <Right row={row} group={group} said={after?.right ?? null} since={one?.heard_at ?? null} />}</span>

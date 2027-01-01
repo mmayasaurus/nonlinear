@@ -52,4 +52,4 @@ crew_in: Array<AiProgram>,
 /**
  * The owner put it away. It starts no more, and its chats stay.
  */
-is_away: boolean, loaded?: boolean, pictures?: boolean, context?: number, tools?: boolean, };
+is_away: boolean, loaded?: boolean, projector?: string, pictures?: boolean, context?: number, tools?: boolean, };

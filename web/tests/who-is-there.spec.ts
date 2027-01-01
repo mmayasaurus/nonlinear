@@ -705,7 +705,7 @@ test.describe('talk between agents', () => {
     await expect(sent(page)).toHaveText([JSON.stringify({ talk: 'more' })])
     await expect(radio(page, /^More/)).toBeChecked()
     await expect(radio(page, /^More/)).toBeFocused()
-    await page.getByRole('link', { name: 'Who is there' }).last().click()
+    await page.getByRole('link', { name: 'Crew', exact: true }).last().click()
     await expect(page.getByRole('region', { name: 'Talk between agents' })).toContainText('More · It uses their plans')
   })
 

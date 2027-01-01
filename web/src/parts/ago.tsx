@@ -150,9 +150,14 @@ interface TimeProps {
   at: number
 }
 
+export const calendarDate = (at: number, now: number) =>
+  (new Date(at).getFullYear() === new Date(now).getFullYear() ? dates.day : dates.dayAndYear).format(here(at))
+
+export const exactTime = (at: number) => dates.full.format(here(at))
+
 function Time({ at, words }: TimeProps & { words: string }) {
   // By the clock too: the words can stay the same when the Mac goes to another time zone.
-  const title = useClock(() => dates.full.format(here(at)))
+  const title = useClock(() => exactTime(at))
   return (
     <time dateTime={new Date(at).toISOString()} title={title}>
       {words}

@@ -52,6 +52,21 @@ impl NoRoom {
 }
 
 impl Store {
+    /// The chosen messages pass through an unnamed file, then into the database,
+    /// the search index and the journal. Check the data disk before copying.
+    pub fn room_for_conversations(&self, bytes: u64) -> Result<(), CoreError> {
+        let needed = bytes
+            .saturating_mul(4)
+            .saturating_add(self.limits().keep_free);
+        if free_space(self.dir()).is_some_and(|free| free < needed) {
+            return Err(CoreError::Invalid(format!(
+                "There isn’t enough space for these conversations. Free up about {} on the data disk or choose fewer conversations.",
+                about(needed)
+            )));
+        }
+        Ok(())
+    }
+
     /// The disk that hasn't the space to write the database anew. Nothing if there is enough,
     /// and also if nobody can say, because then trying it does no harm.
     pub(crate) fn lacks_room(&self) -> Result<Option<NoRoom>, CoreError> {

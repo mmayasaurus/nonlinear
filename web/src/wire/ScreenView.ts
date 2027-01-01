@@ -8,6 +8,10 @@ export type ScreenView = { thing: number, name: string,
  */
 change: number, version: number, html: string, parts: Array<ScreenPart>, 
 /**
+ * Named parts that no longer have a unique place for their link.
+ */
+missing_links?: Array<string>, 
+/**
  * The oldest first.
  */
 versions: Array<ScreenVersion>, outside?: boolean, by?: string, };

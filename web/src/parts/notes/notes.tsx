@@ -134,7 +134,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
             <Face who={one.author} people={people} />
             <div>
               <p className="note-by"><strong><Words>{whoIs(one.author)}</Words></strong> <span><Ago at={one.at} /></span></p>
-              <PageLinks source={one.id === 0 ? { note: note.id } : { reply: one.id }} text={one.body}><Markdown text={one.body} /></PageLinks>
+              <NoteBody note={note.id} reply={one.id} text={one.body} />
               {one.change_ref !== null && changed?.(one.change_ref)}
             </div>
           </li>
@@ -169,4 +169,8 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
       </footer>
     </section>
   )
+}
+
+export function NoteBody({ note, reply = 0, text }: { note: number; reply?: number; text: string }) {
+  return <PageLinks source={reply === 0 ? { note } : { reply }} text={text}><Markdown text={text} /></PageLinks>
 }

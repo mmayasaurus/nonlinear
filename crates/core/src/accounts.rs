@@ -545,6 +545,27 @@ pub(crate) fn key_of(conn: &Connection, crew: i64) -> Result<Option<String>, Cor
     Ok(account.map(|account| key(account.which())))
 }
 
+/// A move changes the next run. Only a shift with no recorded account
+/// or program run can follow the crew’s current assignment.
+pub(crate) fn for_session(
+    conn: &Connection,
+    crew: i64,
+    session: &str,
+) -> Result<Option<Account>, CoreError> {
+    let (recorded, plain): (Option<String>, bool) = conn
+        .prepare_cached(
+            "SELECT account, external_id IS NULL AND program_run IS NULL AND NOT wrapped
+         FROM sessions WHERE id=?1 AND crew_id=?2",
+        )?
+        .query_row((session, crew), |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let which = match recorded {
+        None if plain => key_of(conn, crew)?,
+        other => other,
+    };
+    let Some(which) = which else { return Ok(None) };
+    Ok(all(conn)?.into_iter().find(|one| key(one.which()) == which))
+}
+
 /// Each run that goes on right now, with its account and whose it is: somebody who is on shift
 /// in it, or whose program the companion of `non run` heard running recently. After sign-off
 /// or retirement that companion can still hold the account until it reports the end or falls silent.

@@ -38,6 +38,7 @@ import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithIts
 import { byAsks, useFoldersCard } from './live-folders.tsx'
 import { LivePause, LiveTakeBack } from './live-pause.tsx'
 import { Profile } from './profile.tsx'
+import { runningAs } from './words.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -172,7 +173,7 @@ export function LiveCrew() {
       {open?.what === 'pause' && <LivePause returnTo={open.returnTo} start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
       {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
       {member ? (
-        <Profile key={member.crew.id} crew={member.crew}
+        <Profile key={member.crew.id} crew={runningAs(member)}
           onPause={() => { setOpen({ what: 'pause', crew: member.crew, returnTo: undefined }) }}
           onSignOn={() => { setOpen({ what: 'sign-on', crew: member.crew }) }}
         >

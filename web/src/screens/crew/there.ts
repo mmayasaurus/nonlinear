@@ -3,12 +3,13 @@ import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { AgentNow, Ms, PauseView, StoppedView } from '../rooms/made-of.ts'
 import { atTime, holdsOf, nowSaid } from '../rooms/words.ts'
-import { doingFor } from './words.ts'
+import { doingFor, runningAs } from './words.ts'
 
 // Who stands where in "Who is there", and what is said about each. The page only draws it.
 
 export function agentNow(member: CrewMember, projects: readonly { lead: string | null; name: string }[]): AgentNow {
-  const { crew, work, plan } = member
+  const { work, plan } = member
+  const crew = runningAs(member)
   const doing = doingFor(member)
   const holds = work.has.map(({ id }) => id)
   const out = plan?.resting && 'out' in plan.left ? plan.left.out : null
@@ -120,7 +121,8 @@ export function groupsThere(members: readonly CrewMember[], there: readonly Agen
 
 /** Whether somebody gets no new issue because of who they are or what they run on. A pause of a
     team or a project holds for its issues, and not for an agent. */
-export function isPaused({ crew }: Pick<CrewMember, 'crew'>, pauses: readonly PauseView[], now: Ms): boolean {
+export function isPaused(member: Pick<CrewMember, 'crew' | 'plan'>, pauses: readonly PauseView[], now: Ms): boolean {
+  const crew = runningAs(member)
   return pauses.some(({ what, until }) => {
     if (until !== null && until <= now) return false
     if (what === 'all') return true

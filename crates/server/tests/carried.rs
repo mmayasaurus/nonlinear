@@ -1108,16 +1108,13 @@ async fn what_is_read() {
         },
     )
     .await;
-    let v: nonlinear_wire::PageView = ask(
-        &s,
-        &s.owner(),
-        Op::Page {
-            page,
-            version: None,
-            section: None,
-        },
-    )
-    .await;
+    let read = |page| Op::Page {
+        page,
+        version: None,
+        section: None,
+    };
+    let v: nonlinear_wire::PageView = ask(&s, &s.owner(), read(page)).await;
+    s.clock.advance(1000);
     let _: nonlinear_wire::Wrote = ask(
         &s,
         &s.owner(),
@@ -1132,6 +1129,9 @@ async fn what_is_read() {
     let versions: Vec<nonlinear_wire::PageVersion> =
         ask(&s, &s.owner(), Op::PageVersions { page }).await;
     assert_eq!(versions.len(), 2);
+    let edited: nonlinear_wire::PageView = ask(&s, &window, read(page)).await;
+    assert_eq!(edited.line.at, v.line.at + 1000);
+    assert_eq!(edited.line.writer, versions[0].author);
     let compare = WindowOp::PageCompare { page, version: 1 };
     let compare: nonlinear_wire::PageCompare = ask(&s, &window, Op::Window(compare)).await;
     assert_eq!(compare.stretches.len(), 1);
@@ -1174,12 +1174,66 @@ async fn what_is_read() {
     .await;
     assert_eq!(list.unknown, ["mood: good"]);
     let copy: i64 = owner(&s, OwnerOp::DuplicatePage { page }).await;
+    // Only a change to the text or name counts as an edit in the page list.
+    s.clock.advance(1000);
+    let first: nonlinear_wire::PageView = ask(&s, &window, read(copy)).await;
+    let _: () = owner(
+        &s,
+        OwnerOp::ChangePage {
+            page: copy,
+            change: nonlinear_wire::PageAction::Rename {
+                from: first.line.name,
+                name: "Second copy".into(),
+            },
+        },
+    )
+    .await;
+    let history: Vec<nonlinear_wire::PageVersion> =
+        ask(&s, &window, Op::PageVersions { page: copy }).await;
+    assert!(matches!(
+        history[0].how,
+        nonlinear_wire::PageHow::Renamed { .. }
+    ));
+    s.clock.advance(1000);
     let put = OwnerOp::MovePage {
         page: copy,
         parent: Some(page),
         above: None,
     };
     let _: Vec<i64> = owner(&s, put).await;
+    let _: () = owner(
+        &s,
+        OwnerOp::ChangePage {
+            page: copy,
+            change: nonlinear_wire::PageAction::Access {
+                private: false,
+                only_owner_writes: true,
+            },
+        },
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::CheckPage {
+            page: copy,
+            until: None,
+            how: "Read".into(),
+        },
+    )
+    .await;
+    assert_eq!(history[0].at, first.line.at + 1000);
+    let lines: Vec<nonlinear_wire::PageLine> = ask(
+        &s,
+        &window,
+        Op::Pages {
+            project: None,
+            words: "Second copy".into(),
+        },
+    )
+    .await;
+    assert_eq!(lines[0].writer, history[0].author);
+    assert_eq!(lines[0].at, history[0].at);
     let _: () = ask(
         &s,
         &s.owner(),
@@ -3539,14 +3593,21 @@ async fn what_the_owner_is_told() {
         &s,
         &window,
         Op::Owner(OwnerOp::SetFavorites(nonlinear_wire::SetFavorites {
+            layout: Some((
+                Default::default(),
+                nonlinear_wire::SidebarLayout {
+                    hidden: vec!["/inbox".into()],
+                    ..Default::default()
+                },
+            )),
             from: vec![],
             to: vec![favorite.clone()],
         })),
     )
     .await;
-    let kept: Vec<nonlinear_wire::FavoriteItem> =
-        ask(&s, &window, Op::Window(WindowOp::Favorites)).await;
-    assert_eq!(kept, vec![favorite]);
+    let kept: nonlinear_wire::Sidebar = ask(&s, &window, Op::Window(WindowOp::Favorites)).await;
+    assert_eq!(kept.pins, vec![favorite]);
+    assert_eq!(kept.layout.hidden, ["/inbox"]);
     let op = nonlinear_wire::Snooze {
         id: ids[0].clone(),
         until: None,
@@ -5843,6 +5904,7 @@ async fn what_is_said_in_a_chat() {
         &s,
         &window,
         chats(ChatOp::Open {
+            if_here: None,
             chat,
             before: again,
         }),
@@ -5858,6 +5920,7 @@ async fn what_is_said_in_a_chat() {
         &s,
         &window,
         chats(ChatOp::List(ChatFind {
+            after: None,
             words: "Quarters".into(),
             limit: 1,
         })),
