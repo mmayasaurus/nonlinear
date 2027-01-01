@@ -127,11 +127,14 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     follow(true)
     if (box.current) goTo(box.current, box.current.scrollHeight)
   }
-  const reveal = (message: HTMLElement) => {
+  /** Brings a message to the top, or the place in it if that would still be below the window. */
+  const reveal = (message: HTMLElement, place?: DOMRect) => {
     const at = box.current
     if (!at) return
-    const top = message.getBoundingClientRect().top - at.getBoundingClientRect().top + at.scrollTop
-    goTo(at, Math.max(0, top - 12))
+    const edge = message.getBoundingClientRect().top
+    const top = edge - at.getBoundingClientRect().top + at.scrollTop - 12
+    const below = place && place.bottom - edge > at.clientHeight - 60 ? place.top - edge - at.clientHeight / 3 : 0
+    goTo(at, Math.max(0, top + below))
     follow(at.scrollHeight - at.scrollTop - at.clientHeight <= NEAR)
   }
   return { box, away, toEnd, reveal }

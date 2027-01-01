@@ -18,6 +18,21 @@ import './conversation.css'
 // Put-away chats keep their layout so that they can come back where they were.
 const visible = (one: Element) => isShown(one) && getComputedStyle(one).visibility === 'visible'
 
+/** Where the words stand in a message. Nothing if they are folded away or in pieces of different looks. */
+function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
+  const texts = document.createTreeWalker(message, NodeFilter.SHOW_TEXT)
+  for (let one = texts.nextNode(); one; one = texts.nextNode()) {
+    const from = one.nodeValue?.toLowerCase().indexOf(words) ?? -1
+    if (!(one instanceof Text) || from < 0 || one.parentElement?.closest('.unseen')) continue
+    const range = document.createRange()
+    range.setStart(one, Math.min(from, one.length))
+    range.setEnd(one, Math.min(from + words.length, one.length))
+    const place = range.getBoundingClientRect()
+    if (place.height > 0) return place
+  }
+  return undefined
+}
+
 /** Shared by the page, a separate window and the project panel. */
 export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProps, 'page' | 'does' | 'off' | 'saving' | 'sendOff'>,
   open: (what: 'goes_on' | 'tune') => void) {
@@ -43,7 +58,7 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
   const move = (delta: number) => { if (count) choose((index + count + delta) % count) }
   const jump = useEffectEvent(() => {
     const one = box.current?.querySelector<HTMLElement>('[data-match]')
-    if (one) reveal(one)
+    if (one) reveal(one, placeOf(one, query))
   })
   const hitId = hit?.id
   useLayoutEffect(() => { if (hitId !== undefined) jump() }, [hitId, query])
@@ -65,18 +80,18 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
     if (!busy && event.key !== 'Escape') stopped.current = null
     if (!event.metaKey && event.key !== 'Escape' && event.key !== 'End') return
     if (event.defaultPrevented || isComposing(event) || !(event.target instanceof Element)) return
-    if (document.querySelector('.veil, .pop, .picture-editor') || event.target.closest('[role=dialog], [role=menu], [role=alertdialog]')) return
+    if (document.querySelector('.veil, .pop, .picture-editor') ?? event.target.closest('[role=dialog], [role=menu], [role=alertdialog]')) return
     const area = box.current?.parentElement
     if (!area || !visible(area)) return
     if (!area.contains(event.target)) {
-      if (area.matches('.lead-talk') || event.target.closest('.chat, .lead-talk') || !event.target.matches('main, body, .chats-head *')) return
+      if (area.matches('.lead-talk') || event.target.closest('.chat, .lead-talk') !== null || !event.target.matches('main, body, .chats-head *')) return
       const current = document.querySelector('.chat[data-now]')
       const active = current && visible(current) ? current : Array.from(document.querySelectorAll('.chat')).find(visible)
       if (!active?.contains(area)) return
     }
     if (isKeyFor('chat-find', event)) find()
     else if (isKeyFor('back', event)) {
-      if (event.target.closest('.chat-naming') || document.querySelector('.off-why')) return
+      if (event.target.closest('.chat-naming') ?? document.querySelector('.off-why')) return
       if (typed !== null) close()
       else if (busy && !off && !sendOff) {
         if (!stopped.current && !saving?.stop?.isSaving) {

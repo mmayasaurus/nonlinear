@@ -102,11 +102,12 @@ const feeUnits = { request: 'request', image: 'picture', web_search: 'web search
 
 /** Plain-language summary of a model price (page estimate + exact rate per million tokens). */
 export function formatModelPrice(price: ModelPrice | null, isFrom = false, variable = false, fees: readonly KeyModelFee[] = []): { main: string; exact?: string; isFree: boolean; isUnknown: boolean } {
-  const extra = fees.length ? `Also costs something for each ${listed(fees.map((fee) => feeUnits[fee]))}.` : ''
+  const each = fees.length ? listed(fees.map((fee) => feeUnits[fee])) : ''
+  const extra = each && `Also costs something for each ${each}.`
   const suffix = extra ? `. ${extra}` : ''
   if (variable) return { main: 'Depends on the model it picks' + suffix, isFree: false, isUnknown: true }
-  if (!isKnownPrice(price)) return { main: extra || 'Price not reported', isFree: false, isUnknown: !extra }
-  if (isFreePrice(price)) return { main: extra || 'Free', isFree: !extra, isUnknown: false }
+  if (!isKnownPrice(price)) return { main: 'Price not reported' + suffix, isFree: false, isUnknown: true }
+  if (isFreePrice(price)) return { main: each ? `Costs something for each ${each}, nothing for the text` : 'Free', isFree: !each, isUnknown: false }
   const read100Cents = (price.input * 100 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const write10Cents = (price.output * 10 * TOKENS_PER_PAGE) / MICROS_PER_DOLLAR / 10_000
   const lead = isFrom ? 'From about' : 'About'

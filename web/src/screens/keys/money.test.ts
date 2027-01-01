@@ -29,6 +29,8 @@ test('unknown or negative model prices are never treated as free', () => {
   expect(isFreePrice({ input: -1, output: -1 })).toBe(false)
   expect(isFreePrice({ input: 0, output: 0 })).toBe(true)
   expect(formatModelPrice(null).main).toBe('Price not reported')
+  expect(formatModelPrice(null, true, false, ['request'])).toMatchObject({ main: 'Price not reported. Also costs something for each request.', isUnknown: true })
+  expect(formatModelPrice({ input: 0, output: 0 }, true, false, ['request'])).toMatchObject({ main: 'Costs something for each request, nothing for the text', isFree: false })
   expect(formatModelPrice(null, true, true).main).toBe('Depends on the model it picks')
   expect(formatModelPrice({ input: 0, output: 0 }, true).main).toBe('Free')
   expect(formatModelPrice({ input: 1_250_000, output: 10_000_000 }, true).exact).toBe('from $1.25 in · $10 out')

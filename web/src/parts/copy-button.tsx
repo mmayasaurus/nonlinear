@@ -10,7 +10,7 @@ export function CopyError({ message }: { message: () => string }) {
     <AllOff value={undefined}>
       <IconButton icon="docs" size={26} label="Copy error" onPress={() => {
         const text = message()
-        if (mayHoldPasswords('', text) || /(?:bearer\s+|(?:password|token|authorization|cookie|secret|key|sign[- ]?in)\s*[:=]|\S+@\S+\.\S+|https?:\/\/\S+[?#@]|[a-z0-9_+-]{32,})/i.test(text)) {
+        if (mayHoldPasswords('', text) || /(?:bearer\s+|(?:password|token|authorization|cookie|secret|key|sign[- ]?in)\s*[:=]|\S+@\S+\.\S+|https?:\/\/\S+[?#@]|[a-z0-9_+-]{32,}|(?:password|token|secret|key)\s+(?=\S*\d)\S{6,})/i.test(text)) {
           toast({ text: 'This message may contain sign-in details.', note: 'Select just the part you want to copy.', wrong: true })
           return
         }
