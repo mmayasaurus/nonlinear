@@ -21,6 +21,8 @@ test('both texts of a passage show, and one that changed since can’t be accept
   expect(shown).toMatch(/removed <\/span>ends.*added <\/span>expires/)
   expect(shown).toMatch(/removed <\/span>(<[^>]*>)*one.*added <\/span>(<[^>]*>)*agent/)
   expect(shown).toMatch(/removed <\/span>Goes\./)
+  // A heading comes right below the name of the page, however small it is in the text.
+  expect(html({ places: [{ was: '## When it ends', now: '## When it expires' }] })).toMatch(/<h3 [^>]*>.*expires/)
   expect(shown).not.toContain('has changed since')
   const changed = html({ places: [], changed: [{ line: 0, was: null, now: 'It stops.', text: 'It expires.' }] })
   expect(changed).toContain('This part has changed since')

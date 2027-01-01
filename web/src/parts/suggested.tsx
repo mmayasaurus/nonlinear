@@ -11,7 +11,7 @@ import type { Drafting } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway } from './hanging.ts'
 import { Words } from './long-words.tsx'
-import { Markdown } from './markdown.tsx'
+import { Markdown, PageLevels } from './markdown.tsx'
 import { Face, type People } from './notes/notes.tsx'
 import { whoIs } from './notes/said.ts'
 import { YouWereWriting } from './you-were-writing.tsx'
@@ -66,11 +66,12 @@ export function Suggested({ one, isOpen, onOpen, people, useDrafts, showsText = 
   if (!isOpen) {
     return (
       <li className="suggested" data-key={id}>
-        <Button look="text" again aria-expanded={false} label={`${whoIs(author)}: ${suggestionInWords(one)}`} onPress={onOpen}>
+        <Button look="text" again aria-expanded={false} onPress={onOpen}>
           <span className="suggested-closed">
-            <Who {...head} />
-            <span><Words>{suggestionInWords(one)}</Words></span>
-            {one.refused && <span className="suggested-changed">This would take a lot out of the page</span>}
+            {/* What one sees is its name. The blanks keep its words apart for VoiceOver. */}
+            <Who {...head} />{' '}
+            <span><Words>{suggestionInWords(one)}</Words></span>{' '}
+            {one.refused && <span className="suggested-changed">This would take a lot out of the page</span>}{' '}
             {changed.length > 0 && <span className="suggested-changed">This part has changed since</span>}
           </span>
         </Button>
@@ -159,7 +160,7 @@ function Who({ who, at, people }: { who: string; at: number; people: People }) {
   return (
     <span className="suggested-who">
       <Face who={who} people={people} size={22} />
-      <strong><Words>{whoIs(who)}</Words></strong>
+      <strong><Words>{whoIs(who)}</Words></strong>{' '}
       <small><Ago at={at} /></small>
     </span>
   )
@@ -186,5 +187,5 @@ function Passage({ was, now, shows }: { was: string | null; now: string | null; 
     )
   }
   const places = was === null && !shows ? [] : [{ line: 0, was: was || null, now: text || null, isSuggested: true, ...(shows && { shows }) }]
-  return <div className="page-text"><Markdown text={text} places={places} /></div>
+  return <div className="page-text"><PageLevels value><Markdown text={text} places={places} /></PageLevels></div>
 }

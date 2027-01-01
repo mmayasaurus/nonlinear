@@ -4,6 +4,7 @@ import { Link } from 'react-aria-components/Link'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
+import { pageLevels } from './page/levels.ts'
 import { Button, IconButton } from './button.tsx'
 import { copyText } from './copy-button.tsx'
 import { AllOff } from './off.tsx'
@@ -1102,10 +1103,28 @@ function changedIn(node: unknown): { 'data-changed'?: string } {
   return typeof dataChanged === 'string' ? { 'data-changed': dataChanged } : {}
 }
 
+/** Around the text of a page, or a passage of it: its headings have the levels that they have in the
+    editor, right below the name of the page. */
+export const PageLevels = createContext(false)
+
+/** Notes at each heading which level that is. */
+const noteLevels = () => (tree: Written) => {
+  const found: Written[] = []
+  const look = (piece: Written) => {
+    if (/^h[1-6]$/.test(piece.tagName ?? '')) found.push(piece)
+    piece.children?.forEach(look)
+  }
+  look(tree)
+  const levels = pageLevels(found.map(({ tagName }) => Number(tagName?.slice(1))))
+  found.forEach((piece, i) => { piece.properties = { ...piece.properties, dataLevel: levels[i] } })
+}
+interface Written { tagName?: string; properties?: Record<string, unknown>; children?: Written[] }
+
 // The titles of a text stand below those of the screen.
 const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
   function Title({ node, children }: { node?: unknown; children?: ReactNode }) {
-    const Tag = level
+    const { dataLevel } = (node as Written | undefined)?.properties ?? {}
+    const Tag = use(PageLevels) && typeof dataLevel === 'number' ? (`h${String(dataLevel)}` as typeof level) : level
     // Lines of the same length cost more than they are worth in a title that is no title.
     const isShort = wordsOf(node).length < 300
     return (
@@ -1245,7 +1264,7 @@ const optionsFor = (watch: Watch, known: string): Options => {
     // before `findPaths` and `findNames`, so neither cuts the name of a page in two.
     remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [foldParts, { isOpen: places.length > 0 }], [makeSlots, slots], [findPages, pages], findPaths, [findNames, names], [findIssues, issues]],
     // `countAll` after everything that puts words into the text. What follows only cuts them.
-    rehypePlugins: [[countAll, watch], breakLongWords],
+    rehypePlugins: [[countAll, watch], noteLevels, breakLongWords],
     // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
     urlTransform: (address) => address,
     allowedElements: places.length === 0 && slots.length === 0 ? allowed : marksToo,
