@@ -142,7 +142,7 @@ async function walk(page: Page, themeNames: readonly string[]) {
   const places: { name: string; rings: { palette: string; ring: string | null; ground: string }[] }[] = []
   // The three plain lists at the top belong to the gallery, not to us.
   await page.locator('.gallery-top select').last().focus()
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 500; i++) {
     await page.keyboard.press('Tab')
     const place = await page.evaluate((allThemes) => {
       const at = document.activeElement
