@@ -1266,7 +1266,7 @@ Example:
         #[arg(long)]
         seen: Option<i64>,
     },
-    /// List project styles and how to make a screen
+    /// List styles and how to make a screen
     #[command(after_help = "Example:\n  non canvas look 7")]
     Look {
         /// Canvas number
