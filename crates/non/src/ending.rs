@@ -101,6 +101,7 @@ pub(crate) struct Ending {
     pub json: bool,
     pub practice: bool,
     pub markdown: bool,
+    pub search: bool,
     /// Something was to be changed. Once it is, trouble with printing is no failure.
     changes: bool,
     /// What couldn't be printed.
@@ -114,6 +115,7 @@ impl Ending {
             json,
             practice: false,
             markdown: false,
+            search: false,
             changes,
             lost: Vec::new(),
             trouble: None,
@@ -137,6 +139,9 @@ impl Ending {
             Ok(done) => {
                 if self.json {
                     let mut document = json!({ "ok": done.ok, "notice": done.notice });
+                    if self.search {
+                        crate::find::as_json(&mut document);
+                    }
                     if self.practice {
                         document["practice"] = json!(true);
                     }

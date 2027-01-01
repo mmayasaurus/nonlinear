@@ -4175,6 +4175,12 @@ fn linked(p: &Place) -> (nonlinear_core::RepoSeen, nonlinear_core::SeenPull) {
         state: PullState::Open,
         from: Some(name.into()),
         by_a_person: true,
+        work: nonlinear_core::SeenWork {
+            viewer: true,
+            author_id: Some("1".into()),
+            checks: Some((1, 0, 0)),
+            ..Default::default()
+        },
         created_at: later,
         updated_at: later,
         merged_at: None,

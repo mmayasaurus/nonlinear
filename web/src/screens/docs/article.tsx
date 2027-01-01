@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { isKeyFor } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
@@ -39,6 +39,7 @@ import { useEditing } from './editing.ts'
 import { PageFoot } from './page-foot.tsx'
 import { Edited } from './edited.tsx'
 import { Check } from './check.tsx'
+import { markResult, passageOf } from '../find/passage.ts'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
@@ -166,6 +167,16 @@ export function Article(props: ArticleProps) {
     ),
   }))
   const inText = [...questions, ...(leftOut ? leftOutSlots(leftOut) : [])]
+  const found = useMemo(() => page.found && passageOf(page.text, page.found), [page.found, page.text])
+  if (found && canMark) {
+    inText.push({ key: 'search', line: found.line, now: null, show: <Here key={found.line} around={around} /> })
+  }
+  useEffect(() => {
+    if (!found || !isAsText || text.value !== page.text) return
+    const field = box.current?.querySelector<HTMLTextAreaElement>('.page-plain textarea')
+    field?.focus()
+    field?.setSelectionRange(found.start, found.end)
+  }, [found, isAsText, text.value, page.text, box])
   /** A note is saved while somebody writes on in it, so a no comes then, too, and has to be said. */
   const isRefused = text.state !== undefined && 'says' in text.state && text.state.state === 'refused'
   // The lines above the text of a file are shown by themselves, so all others move up.
@@ -207,7 +218,7 @@ export function Article(props: ArticleProps) {
     // Formatting can split the chosen words in Markdown. A selection within
     // one known line still identifies that line without matching its spelling.
     if (value !== page.text || (!exact && (!block || within.trimEnd().includes('\n')))) {
-      toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save or choose the lines in Show as text.' })
+      toast({ text: 'Couldn’t find that passage in the saved page.', note: 'Wait for the page to save, or choose Show as text and select the lines again.' })
       return
     }
     const start = begins + (block?.from ?? 0) + (exact ? index : 0)
@@ -401,6 +412,7 @@ export function Article(props: ArticleProps) {
               />
             )}
             {note && !isAsText && <Properties properties={note.properties} />}
+            {found === null && <p role="status">This page has changed since the search.</p>}
             <FilesAround value={props.pageFiles}>
             <BlocksAround value={props.blocks}>
             <div ref={around} onKeyDownCapture={(event) => {
@@ -414,7 +426,7 @@ export function Article(props: ArticleProps) {
               // A textarea counts CRLF as one character.
               const from = plain.slice(0, selectionStart).split('\n').length
               if (value !== page.text || plain !== value.replace(/\r\n?/g, '\n')) {
-                toast({ text: 'This page is still saving.', note: 'Wait for it to save, then select the passage again.' })
+                toast({ text: 'This page is still saving.', note: 'When the save finishes, select the passage again.' })
                 return
               }
               setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
@@ -684,4 +696,32 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
       </Ask>
     </span>
   )
+}
+
+/** The editor places its own decoration after mounting. Markdown puts a
+    slot just before the block. Wait for either in this page alone. */
+function Here({ around }: { around: RefObject<HTMLDivElement | null> }) {
+  const mark = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const root = around.current
+    if (!root) return
+    let clear: (() => void) | undefined
+    const find = () => {
+      const decorated = root.querySelector('[data-found-passage]')
+      let block = mark.current?.closest('.markdown-slot')?.nextElementSibling
+      while (block?.matches('.markdown-slot')) block = block.nextElementSibling
+      if (!decorated && !block) return
+      observer.disconnect()
+      if (decorated) decorated.scrollIntoView({ block: 'center' })
+      else clear = markResult(block)
+    }
+    const observer = new MutationObserver(find)
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ['data-found-passage'] })
+    find()
+    return () => {
+      observer.disconnect()
+      clear?.()
+    }
+  }, [around])
+  return <span ref={mark} className="unseen">Search result</span>
 }

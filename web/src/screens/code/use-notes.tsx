@@ -13,8 +13,8 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import { useSendingTold } from '../panes/sending.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
-import { useWords } from '../shell/router.tsx'
 import { useKept } from '../shell/around.ts'
+import { useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { LostAmongAll } from '../waiting/lost.tsx'
 import { WithoutLines, type Marked, type NotesHere } from './changes.tsx'
@@ -193,7 +193,7 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
   const writingHere = (change: CodeChange | undefined) => !isPaused && placing === null &&
     folder !== undefined && (change ? noteOnFile(place, folder.n, change) : place?.folder === folder.n && place.path === path)
   const resume = () => {
-    if (!place) return
+    if (!place || !folder) return
     write()
     goTo(place.path, place.folder)
   }
@@ -259,6 +259,8 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
   const openNotes = notes.filter(({ state }) => state !== 'settled')
   return {
     forFile,
+    missing: target && !isLoading && !found
+      ? problem ?? 'That note is no longer here.' : undefined,
     count: openNotes.length,
     countIn: (change: CodeChange) => openNotes.filter(({ pin: { lines } }) => belongs(lines, change)).length,
     isListed,

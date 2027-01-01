@@ -308,7 +308,7 @@ impl Store {
         } = settings;
         if agent_write && !(agents && write) {
             return Err(CoreError::Invalid(
-                "Allow Nonlinear to edit this folder first.".into(),
+                "In Folder settings, choose Read and write for Nonlinear first.".into(),
             ));
         }
         // Existing grants are 0 or 1. Only an explicit grant stores 2.

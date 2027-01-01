@@ -20,7 +20,7 @@ import { useAsked } from './claim-question.tsx'
 import { fromSeen, toStatus } from './edits.ts'
 import { endings } from './ends.ts'
 import { finishes } from './flags.ts'
-import { GroupHead } from './list.tsx'
+import { GroupHead, sizeSaid } from './list.tsx'
 import { OVER } from './look.tsx'
 import { roomOf, useNear, type Near } from './near.ts'
 import { CardInside, Look } from './row.tsx'
@@ -339,7 +339,7 @@ function Cards({ group, props: { known, today, chosen, show, snoozing }, lit, li
         {(row) => (
           <GridListItem
             id={row.id}
-            textValue={rowSaid(row, known, today, snoozing?.of.get(row.id), waits)}
+            textValue={rowSaid(row, known, today, snoozing?.of.get(row.id), waits) + sizeSaid(row, known)}
             className="issue-card"
             data-snoozed={snoozing?.of.has(row.id) || undefined}
             data-issue={row.id}

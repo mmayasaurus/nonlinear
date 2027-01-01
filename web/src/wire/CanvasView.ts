@@ -2,6 +2,7 @@
 import type { CanvasChange } from "./CanvasChange.ts";
 import type { CanvasRow } from "./CanvasRow.ts";
 import type { CanvasThing } from "./CanvasThing.ts";
+import type { On } from "./On.ts";
 
 export type CanvasView = { canvas: CanvasRow, 
 /**
@@ -11,4 +12,8 @@ things: Array<CanvasThing>,
 /**
  * Oldest first, up to and including canvas.change.
  */
-changes: Array<CanvasChange>, };
+changes: Array<CanvasChange>, 
+/**
+ * What the owner has selected on it right now. Only agents are told.
+ */
+pointing?: Array<On>, };

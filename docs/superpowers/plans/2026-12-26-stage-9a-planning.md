@@ -86,7 +86,6 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Agents go on in a paused project | **Only who is at it already** / Yes | | Team, General, folded. Task 8 |
 | `next` offers | **What is in the cycle first** / Only what is in the cycle | "Agents can stand still on Thursday." | Team, General, folded. Task 15 |
 | Publish an update | **I do** / also agents | "It then says something in your name." | The table "What agents may change" (made in the core with 1b), in sight. Task 10 |
-| Votes are shown | **When the vote is over** / At once | "Whoever votes later follows the first." | At the vote, folded. Task 13 |
 | "If it goes on like this" needs | **3 whole weeks** / 1 / 2 / another number / Never (then it names no day) | "A guess from one or two weeks is often wrong." | At the graph, folded. Task 9 |
 | An update is asked for | **Every Monday while the project runs,** and for an initiative **Never** / another day / every so many weeks / Never | | At the update, folded. Task 10 |
 | What somebody said about the health counts as old | **3 days after the next one was due** / another number / Never. Where no update is asked for: never | | The same place. Task 10 |
@@ -190,6 +189,8 @@ docs/notes/stage-9a-results.md
 
 ### Task 2: Core and `non`: estimates on a scale, and projects that hold their work back
 **Files:** Create: `crates/core/src/estimates.rs`, `NNNN_work_held.sql`. Modify: `next.rs`, `claims.rs`, `edit_rules.rs`, `projects.rs`, `team_settings.rs`, `brief_warnings.rs`, `crates/wire/src/{edit,rows}.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/{estimates,held}.rs`. **Waits for:** 1b's Task 20
+
+**Estimates are built (#0).** The table file is `0035_estimates_and_votes.sql`. The setting is JSON with `scale`, `longer`, `zero` and `split_above`. `IssueRow.estimate` is empty while the team’s scale is off. Undo, a move to another team and an import keep any number. Drafted and paused projects are still to do.
 
 **Interfaces. Produces:**
 ```rust
@@ -406,14 +407,15 @@ An existing issue becomes one: its text turns into a template of its own.
 - [ ] **Step 2: Run, implement, run.** Expected: 9 passed. Differs from Linear on purpose: there a changed template doesn't reach recurring issues, and the next one goes by the due date of the last. **Commit.** `git commit -m "core: make issues that come back, as one more thing that happens by itself"`
 
 ### Task 13: Core and `non`: voting on an estimate
-**Files:** Create: `crates/core/src/votes.rs`, `NNNN_votes.sql`. Modify: `to_tell.rs`, `store.rs` (`tick`), `crates/non/src/plan.rs`. Test: `crates/core/tests/votes.rs`, `crates/non/tests/votes.rs`. **Waits for:** Task 2
+**Files:** Create: `crates/core/src/votes.rs`, `crates/non/src/votes.rs`. Modify: `notices.rs`, `store.rs` (housekeeping). Test: `crates/core/tests/votes.rs`, `crates/non/tests/votes.rs`. **Waits for:** Task 2
+
+**Built (#0).** Nobody sees a number before the end, the owner neither, and no setting changes that. The numbers stand only in `vote_said`. The window proposes agents on shift from different model families, so the call takes names. A vote ends at its time, by the owner, or once all asked agents and the owner have voted. Taking a size is an ordinary edit, and `SettleVote` leaves the estimate as it is. Both can be undone.
 
 **Interfaces. Produces:**
 ```rust
-OwnerOp::{AskForVote { ids: Vec<String>, who: Voters, until: Option<Ms> }, EndVote { id }};  Op::{Votes, Vote { id: String, size: Option<f64>, why: String }}
-pub enum Voters { Named(Vec<String>), OnShift { how_many: u8 } }                            // OnShift: from different model families first
-pub enum VoteResult { AllSay(f64), Apart { low: Said, high: Said, others: Vec<Said> }, TooFew { said: u8 } }
-// votes(id, issue_id, asked_by, asked_at, until, ended_at)   vote_said(vote_id, who, size, why, at)      // who: written as an author is, so people can vote with 9f
+OwnerOp::{AskForVote { ids: Vec<String>, who: Vec<String>, until: Option<Ms> }, EndVote { vote }, SettleVote { vote }};  Op::{Votes, Vote { id: String, size: Option<f64>, why: String }}
+pub enum VoteResult { AllSay { size: f64, said: Vec<VoteSaid> }, Apart { low: VoteSaid, high: VoteSaid, others: Vec<VoteSaid> }, TooFew { said: Vec<VoteSaid>, of: u32 } }
+// votes(id, issue_id, asked_at, until, ended_at, settled_by)   vote_asked(vote_id, crew_id, told_at)   vote_said(vote_id, who, session_id, size, why, at)      // who: written as an author is, so people can vote with 9f
 ```
 Commands: `non votes`, `non vote TST-12 5 --why "two screens and a table"`, `non vote TST-12 --skip "I don't know this part"`.
 - [ ] **Step 1: Write the failing tests:** `nobody_sees_a_number_before_it_is_over` (view, brief, history, `--json`, the live stream; only "2 of 3 have voted"); `voting_needs_no_claim_and_ends_none`; `asked_agents_hear_at_their_next_action_and_only_once` (with the steps of the scale, so that no turn is lost on a number that isn't one); `it_ends_at_its_time_with_who_there_is`; `one_vote_each_and_it_can_be_changed_until_the_end`; `a_number_off_the_scale_is_refused_with_the_steps`; `apart_shows_low_and_high_with_reasons_and_no_average`; `the_estimate_is_set_only_by_a_yes` (also when all say the same; the owner's, or, for an issue it has, the agent that `edit` already lets); `asking_again_keeps_the_first_round`; `two_names_of_one_session_are_one_vote`.

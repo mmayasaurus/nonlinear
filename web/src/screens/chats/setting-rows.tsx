@@ -184,6 +184,9 @@ function Says({ children }: { children: string }) {
 // ---------------------------------------------------------------- In the big one
 
 type RowProps = OneProps & {
+  numbersOnly?: boolean
+  /** Keep an unfinished number when a settings dialog closes. */
+  onUnfinished?: ((text: string) => void) | undefined
   /** Whether a number stands in its field that can be used, or can't, and isn't the value yet. */
   onTyping?: ((name: string, isTyping: boolean) => void) | undefined
   /** What is typed into free lines, where a change goes out at once. Without it each letter is a
@@ -252,15 +255,16 @@ function StepsRow(props: Of<'steps'>) {
   )
 }
 
-function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<RowProps, 'onTyping'>) {
+function NumberRow({ setting, tuning, onChange, onTyping, numbersOnly, onUnfinished }: Of<'number'> & Pick<RowProps, 'onTyping' | 'numbersOnly' | 'onUnfinished'>) {
   const { name, label, says, from, to } = setting
   const { now, ...drag } = useDragged(Number(valueOf(setting, tuning)), (value) => { onChange(name, value) })
   /** What is typed and isn't a value yet. */
-  const [typed, setTyped] = useState<string | null>(null)
+  const unfinished = onUnfinished && typeof tuning[name] === 'string' ? tuning[name] : null
+  const [typed, setTyped] = useState<string | null>(unfinished)
   /** What stood there when the typing began. By now the old value can show again for a moment. */
   const [began, setBegan] = useState(now)
   const trouble = typed === null ? undefined : numberTrouble(typed, setting)
-  const [isTold, setTold] = useState(false)
+  const [isTold, setTold] = useState(unfinished !== null)
   const isTyping = typed !== null && asNumber(typed) !== now
   const tell = useEffectEvent((is: boolean) => onTyping?.(name, is))
   useEffect(() => {
@@ -274,17 +278,18 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
   const take = () => {
     if (typed === null || isOff) return
     if (trouble !== undefined) {
+      onUnfinished?.(typed)
       setTold(true)
       return
     }
     const number = asNumber(typed)
     setTyped(null)
     setTold(false)
-    if (number !== undefined && (number !== now || number !== began)) onChange(name, number)
+    if (number !== undefined && (unfinished !== null || number !== now || number !== began)) onChange(name, number)
   }
   return (
     <Row name={label} says={says}>
-      <Slider
+      {!numbersOnly && <Slider
         {...drag}
         onChange={(value) => {
           setTyped(null)
@@ -296,14 +301,15 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
         from={from}
         to={to}
         step={stepOf(setting)}
-      />
-      <div className="fine-number">
+      />}
+      <div className={numbersOnly ? "fine-wide" : "fine-number"}>
         <Field
           label={`${label}, as a number`}
           hideLabel
           look="medium"
           inputMode="decimal"
-          value={typed ?? inNumbers(now)}
+          {...(numbersOnly && { placeholder: 'As in the program' })}
+          value={typed ?? (numbersOnly && tuning[name] === undefined ? '' : inNumbers(now))}
           onChange={(text) => {
             if (typed === null) setBegan(now)
             setTyped(text)
@@ -318,7 +324,7 @@ function NumberRow({ setting, tuning, onChange, onTyping }: Of<'number'> & Pick<
             if (event.key === 'Escape') {
               // The first one says the limits. The next one lets go of what was typed.
               if (trouble === undefined || isTold) {
-                if (trouble === undefined) take()
+                if (trouble === undefined || onUnfinished) take()
                 else flushSync(() => { setTyped(null) })
                 event.continuePropagation()
               } else take()

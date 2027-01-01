@@ -46,6 +46,43 @@ use tauri::WebviewWindow;
 use crate::quit::{Answer, Question};
 use crate::region::Region;
 
+#[link(name = "PDFKit", kind = "framework")]
+unsafe extern "C" {}
+
+pub(crate) fn pdf_text(bytes: &[u8]) -> Option<String> {
+    use objc2::rc::Allocated;
+    use objc2_foundation::NSData;
+
+    let data = NSData::with_bytes(bytes);
+    // SAFETY: PDFDocument.h declares initWithData: and pageAtIndex: nullable,
+    // with NSUInteger indices and count. PDFPage.h declares string nullable,
+    // and allowsCopying and isLocked return BOOL. Never try a password.
+    unsafe {
+        let allocated: Allocated<AnyObject> = msg_send![AnyClass::get(c"PDFDocument")?, alloc];
+        let doc: Option<Retained<AnyObject>> = msg_send![allocated, initWithData: &*data];
+        let doc = doc?;
+        let locked: bool = msg_send![&doc, isLocked];
+        let copies: bool = msg_send![&doc, allowsCopying];
+        if locked || !copies {
+            return None;
+        }
+        let count: usize = msg_send![&doc, pageCount];
+        let mut text = String::new();
+        for index in 0..count {
+            if index > 0 {
+                text.push('\x0c');
+            }
+            let page: Option<Retained<AnyObject>> = msg_send![&doc, pageAtIndex: index];
+            let page = page?;
+            let words: Option<Retained<NSString>> = msg_send![&page, string];
+            if let Some(words) = words {
+                text.push_str(&words.to_string().replace('\x0c', " "));
+            }
+        }
+        Some(text)
+    }
+}
+
 /// What a page may load: from the server, which is on this Mac, and from no other address. With
 /// `https` it is never the server, and nothing of ours calls over a WebSocket. WebKit asks this
 /// list before it looks up a name or connects ahead of time, which it does without asking the

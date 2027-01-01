@@ -204,7 +204,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'cycles' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'cycles' | 'estimates' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'orchestrator_face' | 'orchestrator_model' | 'orchestrator_tuning'
   | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
@@ -1451,7 +1451,7 @@ export class Store {
     }
     const thing = this.#basics && thingOf(this.#basics, what)
     const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
-    if (field === 'cycles' && thing && 'team' in what) return value ?? null
+    if ((field === 'cycles' || field === 'estimates') && thing && 'team' in what) return value ?? null
     return typeof value === 'object' && value !== null ? undefined : value
   }
 
@@ -1881,7 +1881,8 @@ export class Store {
   #finishContinuations() {
     for (const [key, move] of this.#continued) {
       const { to, text, expected } = move
-      if (this.#typing.has(key) || this.#typing.has(to) || this.#line.newestOf(key) || this.#line.newestOf(to)) continue
+      if (this.#typing.has(key) || this.#typing.has(to) ||
+        this.#line.newestOf(key) !== undefined || this.#line.newestOf(to) !== undefined) continue
       // An absent copy or another window’s words do not confirm this move.
       if (textOf(this.#saidDraft(key)) !== text || textOf(this.#saidDraft(to)) !== expected) continue
       this.call({ window: { set_draft: { key, there: text, value: null, ...(expected !== null && { copied_to: [to, expected] }) } } }).then(() => {

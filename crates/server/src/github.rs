@@ -15,9 +15,11 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use futures_util::FutureExt;
-use jiff::Timestamp;
 use jiff::fmt::rfc2822;
-use nonlinear_core::{CoreError, Ms, Part, RepoSeen, RepoToAsk, Trouble, is_repo_name};
+use nonlinear_core::{
+    CoreError, Ms, Part, RepoSeen, RepoToAsk, Trouble, WorkClone, WorkPull, is_repo_name,
+};
+use nonlinear_wire::pull_facts::Time;
 use nonlinear_wire::{CopyKind, GhState, GitHubAllowance, GitHubNow, RepoChoice, RepoNow};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -119,6 +121,13 @@ enum No {
     Odd,
 }
 
+impl No {
+    // A refused secondary question says nothing about the repository itself.
+    fn secondary(self) -> Self {
+        if self == Self::Gone { Self::Odd } else { self }
+    }
+}
+
 pub(crate) struct GitHub {
     asking: Asking,
     /// This copy of Nonlinear never asks.
@@ -160,6 +169,18 @@ struct Known {
     /// A look had to leave something out. So something may be missing, and nobody can tell for
     /// sure any more how all of it was at the last one.
     left_out: bool,
+    /// Unlinked requests have no branch in the database. Keep their branch
+    /// and head here only for this pass, never their titles or bodies.
+    work: Option<Arc<WorkPass>>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct WorkPass {
+    paths: BTreeMap<(String, String), Option<Arc<Vec<String>>>>,
+    pub(crate) default_branch: String,
+    pub(crate) default_tip: Option<String>,
+    github_id: i64,
+    pub(crate) pulls: Vec<WorkPull>,
 }
 
 /// The page that shows how the link is doing, if one is open.
@@ -251,18 +272,44 @@ fn lock<T>(what: &Lock<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn confirmed_merge(value: &serde_json::Value, github_id: i64, pull: &WorkPull) -> bool {
+    value["merged"] == true
+        && value["base_ref"]
+            .as_str()
+            .is_some_and(|name| !name.is_empty())
+        && value["base_ref"] == value["default_branch"]
+        && value["number"] == pull.number
+        && value["repo"] == github_id
+        && value["source"] == github_id
+        && value["branch"] == pull.branch
+        && value["head"] == pull.commit
+        && nonlinear_wire::object_id(pull.commit.as_bytes()).is_some()
+}
+
 impl Known {
     fn saw(&mut self, page: Seen, began: Ms, now: Ms) {
         if self.open.is_none() && self.closed.is_none() {
+            self.work = page.work.map(Arc::new);
             self.pass_began = Some((began, page.started_at));
             self.since = page.since;
             self.through = page.through;
             self.left_out = false;
             self.quiet = page.quiet;
+        } else if let (Some(pass), Some(more)) = (&mut self.work, page.work)
+            && pass.github_id == more.github_id
+            && pass.default_branch == more.default_branch
+            && pass.default_tip == more.default_tip
+        {
+            let pass = Arc::make_mut(pass);
+            pass.pulls.extend(more.pulls);
+            pass.paths.extend(more.paths);
+        } else {
+            self.work = None;
         }
         self.open = page.open;
         self.closed = page.closed;
         if page.left_out {
+            self.work = None;
             self.left_out = true;
             self.pass_began = None;
             self.last_look = None;
@@ -309,6 +356,42 @@ impl GitHub {
             told: Lock::default(),
             wake: Arc::default(),
         }
+    }
+
+    pub(crate) fn work_for(&self, copy: &WorkClone, now: Ms) -> Option<(Arc<WorkPass>, Ms)> {
+        if *self.went.borrow() != Went::Fine {
+            return None;
+        }
+        let all = lock(&self.repos);
+        let known = all.get(&key(&copy.repo))?;
+        let pass = known.work.as_ref()?;
+        let (began, _) = known.last_look?;
+        (pass.github_id == copy.github_id
+            && !known.gone
+            && known.trouble().is_none()
+            && known.open.is_none()
+            && known.closed.is_none()
+            && known.pass_began.is_none()
+            && (0..=5 * MINUTE).contains(&now.saturating_sub(began)))
+        .then(|| (Arc::clone(pass), began.saturating_add(5 * MINUTE)))
+    }
+
+    /// A matching number in the database only tells us what to ask about.
+    /// Never send a branch name that may only exist on this Mac.
+    pub(crate) async fn still_merged(
+        &self,
+        app: &App,
+        copy: &WorkClone,
+        pull: &WorkPull,
+        default: &str,
+    ) -> Option<String> {
+        let question = Question::pull_files(&copy.repo, pull.number, None)?;
+        let (answer, _) = self.ask(app, &question).await.ok()?;
+        let value: serde_json::Value = serde_json::from_str(&answer.body).ok()?;
+        if !confirmed_merge(&value, copy.github_id, pull) || value["default_branch"] != default {
+            return None;
+        }
+        nonlinear_wire::object_id(value["merge_commit_sha"].as_str()?.as_bytes()).map(str::to_owned)
     }
 
     fn has_program(&self) -> bool {
@@ -405,7 +488,7 @@ impl GitHub {
             let mut limits = lock(&self.limits);
             limits.note(&answer, now);
             // Refusals also carry the shared allowance, even without a GraphQL body.
-            if question.is_about_one() && answer.status != 200 {
+            if question.is_graphql() && answer.status != 200 {
                 limits.spent(&answer, &serde_json::Value::Null, now);
             }
         }
@@ -686,15 +769,25 @@ impl GitHub {
                 }
                 known.asked = Some(Instant::now());
                 known.tried = known.asked;
-                known.clone()
+                // Reuse immutable comparisons while the next pass is under
+                // way. Nobody judging a worktree may use the old verdict.
+                let previous = known.clone();
+                if known.open.is_none() && known.closed.is_none() {
+                    known.work = None;
+                }
+                previous
             };
             let began = app.store.now();
             let looked = self.look(app, repo, &known).await;
+            drop(known);
             let now = app.store.now();
             let mut all = lock(&self.repos);
             let known = all.entry(key(&repo.name)).or_default();
             let new_name = looked.as_ref().ok().map(|seen| key(&seen.name));
             let before = (known.gone, known.is_odd, known.left_out);
+            if looked.is_err() {
+                known.work = None;
+            }
             // Without an answer, or if that couldn't be saved, nothing is known about it.
             known.is_odd = match looked {
                 Ok(_) | Err(No::Gone) => false,
@@ -790,6 +883,48 @@ impl GitHub {
         Some(minute.saturating_sub(limits.work.front()?.0.elapsed()))
     }
 
+    /// GitHub lists at most 300 files in a comparison. The files endpoint
+    /// takes a number instead of a commit, so check for a push or a change
+    /// of base before accepting any page. A short list leaves the plan intact.
+    async fn paths(
+        &self,
+        app: &Arc<App>,
+        repo: &nonlinear_core::RepoFacts,
+        number: u32,
+        pair: &(String, String),
+        total: u32,
+    ) -> Result<Option<Vec<String>>, No> {
+        // GitHub's files endpoint stops after 3,000 entries. This is
+        // a known omission for this comparison, not a transient failure.
+        if total > 3000 {
+            return Ok(None);
+        }
+        if total <= 300 {
+            let question = Question::comparison(&repo.name, &pair.0, &pair.1).ok_or(No::Odd)?;
+            let (answer, _) = self.ask(app, &question).await?;
+            return look::both_names(&answer.body, total)
+                .map(Some)
+                .ok_or(No::Odd);
+        }
+        let question = |page| Question::pull_files(&repo.name, number, page).ok_or(No::Odd);
+        let mut paths = Vec::new();
+        for page in 1..=total.div_ceil(100) {
+            let (answer, _) = self.ask(app, &question(Some(page))?).await?;
+            let expected = (total - (page - 1) * 100).min(100);
+            paths.extend(look::both_names(&answer.body, expected).ok_or(No::Odd)?);
+        }
+        let (answer, _) = self.ask(app, &question(None)?).await?;
+        let check: serde_json::Value = serde_json::from_str(&answer.body).map_err(|_| No::Odd)?;
+        if check["repo"] != repo.github_id
+            || check["base"] != pair.0
+            || check["head"] != pair.1
+            || check["total"] != total
+        {
+            return Err(No::Odd);
+        }
+        Ok(Some(paths))
+    }
+
     async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {
         let question = Question::look(&repo.name, known.open.as_deref(), known.closed.as_deref())
             .ok_or(No::Gone)?;
@@ -808,7 +943,16 @@ impl GitHub {
         let was_odd = known.is_odd;
         let (open, closed) = (known.open.clone(), known.closed.clone());
         let first_page = open.is_none() && closed.is_none();
-        blocking(move || {
+        // Follow the same cutoff through every page of a pass, even if
+        // an earlier page just settled one of the pending check results.
+        let since = if first_page {
+            since.into_iter().chain(repo.waiting_since).min()
+        } else {
+            since
+        };
+        let reading = Arc::clone(&app);
+        let mut page = blocking(move || {
+            let app = reading;
             let root = serde_json::from_str::<serde_json::Value>(&answer.body).unwrap_or_default();
             let limited = root["errors"].as_array().is_some_and(|errors| {
                 errors.iter().any(|error| {
@@ -843,6 +987,66 @@ impl GitHub {
                     return Err(No::Odd);
                 }
             }
+            Ok(page)
+        })
+        .await
+        .map_err(|_| No::Save)??;
+        // Anyone can open a request between existing branches. Only GitHub
+        // can tell us who has write access now. Ask once per author on this page.
+        if repo.trust_push {
+            let mut allowed = BTreeMap::new();
+            for pull in &mut page.pulls {
+                let work = &mut pull.work;
+                if work.viewer || !pull.by_a_person {
+                    continue;
+                }
+                let (Some(id), Some(login)) = (&work.author_id, &work.login) else {
+                    return Err(No::Odd);
+                };
+                if let Some(&can_push) = allowed.get(id) {
+                    work.can_push = can_push;
+                    continue;
+                }
+                let question = Question::permission(&page.repo.name, login).ok_or(No::Odd)?;
+                // Refusal of a secondary question says nothing about the
+                // repository or the author's rights. Don't save half a page.
+                let (answer, _) = self.ask(&app, &question).await.map_err(No::secondary)?;
+                let body: serde_json::Value =
+                    serde_json::from_str(&answer.body).map_err(|_| No::Odd)?;
+                let account = body["id"].as_str().ok_or(No::Odd)?;
+                let permission = body["permission"].as_str().ok_or(No::Odd)?;
+                let can_push = account == id && matches!(permission, "write" | "admin");
+                work.can_push = can_push;
+                allowed.insert(id.clone(), can_push);
+            }
+        }
+        // GraphQL supplies one page and only the new name of a rename. The
+        // comparison is immutable for this exact pair of commits. Keep only
+        // the last pass so a quiet repository isn’t charged on every poll.
+        for pull in &mut page.pulls {
+            let Some((base, total)) = page.comparisons.remove(&pull.number) else {
+                continue;
+            };
+            let pair = (base, pull.commit.clone());
+            let paths = if let Some(paths) = known
+                .work
+                .as_ref()
+                .filter(|w| w.github_id == page.repo.github_id)
+                .and_then(|w| w.paths.get(&pair))
+            {
+                paths.clone()
+            } else {
+                self.paths(&app, &page.repo, pull.number, &pair, total)
+                    .await
+                    .map_err(No::secondary)?
+                    .map(Arc::new)
+            };
+            pull.work.files = paths.as_deref().cloned();
+            if let Some(pass) = &mut page.work {
+                pass.paths.insert(pair, paths);
+            }
+        }
+        blocking(move || {
             let id = page.repo.github_id;
             let name = page.repo.name.clone();
             let quiet = page.open.is_none()
@@ -880,6 +1084,7 @@ impl GitHub {
                                 No::Save
                             })?;
                     Ok(Seen {
+                        work: page.work,
                         name,
                         refreshed,
                         through: page.newest_closed.or(start),
@@ -1007,6 +1212,7 @@ pub(crate) async fn follow(app: Arc<App>) {
 
 /// What a look has found out for the next one.
 struct Seen {
+    work: Option<WorkPass>,
     name: String,
     refreshed: bool,
     through: Option<Ms>,
@@ -1016,19 +1222,6 @@ struct Seen {
     since: Option<Ms>,
     quiet: bool,
     left_out: bool,
-}
-
-/// A time as GitHub writes it, such as `2026-12-27T01:09:56Z`.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(try_from = "String")]
-struct Time(Ms);
-
-impl TryFrom<String> for Time {
-    type Error = jiff::Error;
-
-    fn try_from(text: String) -> Result<Time, jiff::Error> {
-        Ok(Time(text.parse::<Timestamp>()?.as_millisecond()))
-    }
 }
 
 /// Everything about the repositories that the owner can link. It goes on if the page goes away:

@@ -73,7 +73,7 @@ export function WriteFile({ place, path, name, file, edited, links, recovery, ch
     })
   }
   const problem = refused ?? (state && 'says' in state ? state.says : undefined)
-  const help = different ? 'Another program changed this file. Check both texts before saving.' : 'Save writes to your Mac. Restore earlier versions in Changes by Nonlinear.'
+  const help = different ? 'This file has changed since you started editing. Compare both versions before saving.' : 'Save updates the file on your Mac. To restore an earlier version, open Changes by Nonlinear.'
   const draftState = state?.state === 'saving' ? 'Saving draft…' : state?.state === 'saved' ? 'Draft saved' : undefined
   const targets = new Map(links)
   return (
@@ -99,11 +99,11 @@ export function WriteFile({ place, path, name, file, edited, links, recovery, ch
         <Strip lead={<Icon name="same" size={20} />} acts={<>
           {recovery.draft !== null && <Button look="text" off={off} onPress={() => {
             if (recovery.draft !== null) writing.write(key, plainText(recovery.draft), original)
-          }}>Restore in draft</Button>}
+          }}>Restore as draft</Button>}
           <Button look="text" href={changesHref}>View changes</Button>
           <Button look="quiet" onPress={() => { dismiss(recovery.change) }}>Dismiss</Button>
         </>}>
-          {recovery.through_old_file ? 'Another program kept writing to the previous copy of this file.' : 'Another program’s save removed lines you just wrote.'}
+          {recovery.through_old_file ? 'The previous copy of this file has changed since Nonlinear saved it.' : 'Some lines recently saved in Nonlinear are missing from this file.'}
         </Strip>
       )}
       <div className="file-view" ref={here}>
@@ -146,7 +146,7 @@ export function MissingText({ place: { id, revision }, path, name, last, onSaved
   const text = draft?.text ?? plainText(base)
   return <>
     <h2><Words>{name}</Words></h2>
-    <p>{draft ? 'Your draft is still here.' : 'This is the last text you saw.'} {recent?.since && <>Unavailable since <When at={recent.since} form="at" />. </>}You can recreate the file if its name is free.</p>
+    <p>{draft ? 'Your draft is still here.' : 'This is the last version you viewed.'} {recent?.since && <>Unavailable since <When at={recent.since} form="at" />. </>}You can recreate the file if nothing else uses that name.</p>
     <Button off={off} isPending={isSaving} onPress={() => {
       send({ window: { write_docs_text: { id, revision, edit: { recreate: { path, base, text } } } } }, (saved) => {
         if (saved === undefined) return
@@ -155,7 +155,7 @@ export function MissingText({ place: { id, revision }, path, name, last, onSaved
       })
     }}>Recreate missing file</Button>
     {refused && <Refused>{refused}</Refused>}
-    <TextView text={text} name={draft ? 'Your draft' : 'Last text'} />
+    <TextView text={text} name={draft ? 'Your draft' : 'Last version viewed'} />
   </>
 }
 
@@ -170,7 +170,7 @@ export function FolderChanges({ place, hrefOf, readFile, preview: first = null }
   const { id, revision } = place
   const [show, choose] = useState<'before' | 'after' | 'outside'>('before')
   const [preview, setPreview] = useState<number | null>(first)
-  const off = useNotNow() ?? (place.write ? undefined : 'Allow editing in folder settings first')
+  const off = useNotNow() ?? (place.write ? undefined : 'Choose Read and write in Folder settings first.')
   const tell = useSaidHere()
   const [count, request] = useState(100)
   const list = useDocsParts<DocsChange>(String(id), count,
@@ -207,7 +207,7 @@ export function FolderChanges({ place, hrefOf, readFile, preview: first = null }
               {current && old.action !== 'trash' && <Button size="snug" href={hrefOf(current)}>Open current file</Button>}
             </>}
           </div>
-          {old?.oversized_copy && <p>The other program’s copy is over 1 MB, too large to preview. In Finder, press ⇧⌘. to see it beside the file.<br /><AsNamed>{old.oversized_copy}</AsNamed></p>}
+          {old?.oversized_copy && <p>This copy is over 1 MB, so Nonlinear can’t preview it. In Finder, press ⇧⌘. to show hidden files. Look for this copy beside the original file.<br /><AsNamed>{old.oversized_copy}</AsNamed></p>}
           {old?.action === 'edit' && version != null && (
             <Review key={String(old.id) + side} {...{ place, readFile, off, side, label, version }} path={old.path} change={old.id} back={() => { setPreview(null) }} />
           )}

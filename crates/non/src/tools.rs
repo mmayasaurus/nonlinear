@@ -17,7 +17,19 @@ pub(crate) const FOLDER: &str = "folder";
 const REVIEWER: &str = "Only the team’s designated reviewer can do this in the terminal";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 21] = [
+const NONE: [(&str, &str); 24] = [
+    (
+        "start",
+        "Create a worktree with your own permissions in the terminal",
+    ),
+    (
+        "pr",
+        "Push your commits from your own worktree in the terminal",
+    ),
+    (
+        "merge",
+        "Ask GitHub to merge from your own worktree in the terminal",
+    ),
     ("pause", "Only the owner can pause new claims"),
     ("resume", "Only the owner can resume new claims"),
     ("page new", "Create a page with non page new"),
@@ -60,7 +72,7 @@ const NONE: [(&str, &str); 21] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 8] = [
+const NOT_GIVEN: [(&str, &str); 9] = [
     ("page", "raw"),
     ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
@@ -71,7 +83,19 @@ const NOT_GIVEN: [(&str, &str); 8] = [
     ("edit", "description_file"),
     ("canvas screen", "file"),
     ("canvas html", "to"),
+    ("canvas shot", "to"),
     ("say", "file"),
+];
+
+/// Every agent reads each input at each start. These work, and an answer or the guide of
+/// `canvas look` names them where they help.
+const UNSAID: [(&str, &str); 6] = [
+    ("canvas shot", "plain"),
+    ("canvas shot", "selected"),
+    ("canvas shot", "seen"),
+    ("canvas shot", "large"),
+    ("canvas check", "after"),
+    ("canvas check", "seen"),
 ];
 
 /// A command as a tool.
@@ -216,6 +240,7 @@ impl Tool {
                     {
                         input.needed = true;
                     }
+                    input.hidden |= UNSAID.contains(&(name.as_str(), input.name.as_str()));
                     input
                 })
                 .collect(),
@@ -269,19 +294,24 @@ impl Tool {
                         | ("canvas_draw" | "canvas_screen", "say" | "note" | "seen")
                         | ("canvas_screen", "html" | "name")
                         | ("canvas_html", "version" | "part" | "name")
+                        | ("canvas_shot" | "canvas_check", _)
                         | ("note", "did" | "change")
-                        | ("notes", "page" | "issue" | "limit")
-                        | ("note_new", "thing" | "issue")
+                        | ("notes", "page" | "issue" | "before" | "limit")
+                        | ("note_new", "thing" | "issue" | "file")
                         | ("note" | "note_new", "text")
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
+                        | ("votes", "after")
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")
                         | ("projects", "name")
                         | ("update", "text")
-                        | ("page", "page" | "section" | "version" | "live")
+                        | (
+                            "page",
+                            "page" | "section" | "version" | "live" | "live_list" | "live_offset"
+                        )
                         | ("write_page", "text" | "page" | "section")
                         | ("comment" | "resolve", "text")
                         | (
@@ -289,6 +319,9 @@ impl Tool {
                             "label" | "desc" | "done_means" | "template" | "title"
                         )
                         | ("stuck", "clear")
+                        | ("search", "words" | "words_only")
+                        | ("map", "all" | "name")
+                        | ("brief", "part")
                 )
             {
                 schema["description"] = json!(input.says);
@@ -461,6 +494,8 @@ impl Input {
             .and_then(|usual| usual.to_str());
         Input {
             name: match &option {
+                // Search already takes the query in `words`.
+                Some(option) if option == "words" => arg.get_id().to_string(),
                 Some(option) => option.replace('-', "_"),
                 None => arg.get_id().to_string(),
             },

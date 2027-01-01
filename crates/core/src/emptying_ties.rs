@@ -199,7 +199,7 @@ impl Gone {
             let mut view = serde_json::from_str(&body)?;
             if clean(&mut view) {
                 tx.conn.execute(
-                    "UPDATE saved_views SET view=?1, revision=revision+1 WHERE id=?2",
+                    "UPDATE saved_views SET view=?1, bell_matches=NULL, bell_due=NULL, bell_day=NULL, revision=revision+1 WHERE id=?2",
                     (view.to_string(), id),
                 )?;
             }

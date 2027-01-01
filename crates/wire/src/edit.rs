@@ -99,10 +99,13 @@ fields! {
     Status: "status",
     /// 0 to 4, as in `IssueRow`. Also for a project.
     Priority: "priority",
-    /// A number from 0 up, or `null`.
+    /// The number of a `Cycle`, or `null`.
     Cycle: "cycle",
     Cycles: "cycle settings",
+    /// A number on the scale of its team, or `null`. While that is off, any number from 0 up.
     Estimate: "estimate",
+    /// Of a team, as `Estimates`.
+    Estimates: "setting for estimates",
     /// A day such as `2026-12-31`, or `null`. Also for a project.
     DueOn: "due date",
     /// The number of a `ProjectView`, or `null`.

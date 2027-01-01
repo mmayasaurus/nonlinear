@@ -146,7 +146,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   await open(page, { rows: '5000', all: '' })
   const drawn = page.getByRole('row')
   await expect(page.locator('[data-issue]').first()).toBeVisible()
-  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '29')
+  await expect(page.getByRole('grid')).toHaveAttribute('aria-colcount', '30')
   const took = await page.evaluate(async () => {
     const { table } = window as unknown as Page_
     const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
@@ -500,8 +500,9 @@ for (const { how, key, size, all } of [
     for (const column of [...columns].reverse().slice(1)) {
       if (key === 'Shift+Tab') {
         // In a day Tab leads to its month, a box is never open, and some can't be changed.
+        // This team uses no estimates.
         const has = (await at(page))?.slice('TST-14 '.length) ?? ''
-        const opens = !['start', 'due', 'who', 'in_status', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
+        const opens = !['estimate', 'start', 'due', 'who', 'in_status', 'own 3', 'own 5', 'updated', 'created', 'comments', 'files', 'done_means', 'parent'].includes(has)
         if (opens) {
           await page.keyboard.press('Enter')
           await isOpen(page, has)
