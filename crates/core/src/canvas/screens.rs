@@ -34,7 +34,7 @@ fn html_of(item: &CanvasThing) -> Option<(i64, u32)> {
     ))
 }
 /// The author that was asked to fill it, while it is empty.
-fn waits_for(item: &CanvasThing) -> Option<&str> {
+pub(super) fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
@@ -166,21 +166,63 @@ pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, Cor
         .optional()?)
 }
 
+/// Its number, with its width and height.
+pub(crate) type Empty = (u32, (u32, u32));
+
 /// The screens under a note that are still empty.
-pub(crate) fn to_fill(conn: &Connection, canvas: i64, spot: &Spot) -> Result<Vec<u32>, CoreError> {
+pub(crate) fn to_fill(
+    conn: &Connection,
+    canvas: i64,
+    spot: &Spot,
+) -> Result<Vec<Empty>, CoreError> {
     let mut empty = Vec::new();
     for on in &spot.on {
         if let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?
             && !item.gone
             && waits_for(&item).is_some()
         {
-            empty.push(item.n);
+            // Whole pixels, as `PutScreen::size` takes them.
+            let side = |key: &str| item.body[key].as_f64().unwrap_or_default().round() as u32;
+            empty.push((item.n, (side("width"), side("height"))));
         }
     }
     Ok(empty)
 }
 
-struct Kept {
+pub(super) fn has_html(item: &CanvasThing) -> bool {
+    html_of(item).is_some()
+}
+
+/// The version that the first screen under a note had when the note was written, and the one it has now.
+pub(crate) fn versions(
+    conn: &Connection,
+    canvas: i64,
+    spot: &Spot,
+) -> Result<Option<(u32, u32)>, CoreError> {
+    for on in &spot.on {
+        let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?.filter(|item| !item.gone)
+        else {
+            continue;
+        };
+        let Some((_, now)) = html_of(&item) else {
+            continue;
+        };
+        let was = match on.html {
+            // With a part the note says itself which HTML that was.
+            Some(html) => conn
+                .prepare_cached("SELECT version FROM canvas_screens WHERE id=?1")?
+                .query_row([html], |r| r.get(0))
+                .optional()?,
+            // The newest one of that day can have been undone since, or before.
+            None => html_of(&super::undo::thing_at(conn, canvas, item, spot.change)?)
+                .map(|(_, version)| version),
+        };
+        return Ok(was.map(|was| (was, now)));
+    }
+    Ok(None)
+}
+
+pub(super) struct Kept {
     id: i64,
     change: i64,
     html: String,
@@ -227,19 +269,30 @@ pub(super) fn meant<'a>(
     html::meant(parts, by)
 }
 
-fn is_there(conn: &Connection, canvas: i64, said: &str) -> Result<CanvasThing, CoreError> {
+pub(super) fn is_there(
+    conn: &Connection,
+    canvas: i64,
+    said: &str,
+) -> Result<CanvasThing, CoreError> {
     thing(conn, canvas, said)?
         .filter(|item| !item.gone)
         .ok_or_else(|| invalid("That screen isn’t on this canvas. Check its number or name."))
 }
 
-fn screen(conn: &Connection, canvas: i64, said: &str) -> Result<(CanvasThing, Kept), CoreError> {
+pub(super) fn no_html(n: u32) -> CoreError {
+    CoreError::Invalid(format!(
+        "#{n} has no HTML yet. Send it with non canvas screen."
+    ))
+}
+
+pub(super) fn screen(
+    conn: &Connection,
+    canvas: i64,
+    said: &str,
+) -> Result<(CanvasThing, Kept), CoreError> {
     let item = is_there(conn, canvas, said)?;
     let Some((id, _)) = html_of(&item) else {
-        return Err(CoreError::Invalid(format!(
-            "#{} has no HTML yet. Send it with non canvas screen.",
-            item.n
-        )));
+        return Err(no_html(item.n));
     };
     let kept = kept(conn, id)?;
     Ok((item, kept))

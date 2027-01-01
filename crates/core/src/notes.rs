@@ -476,22 +476,25 @@ impl Store {
                 };
                 let outside = place.outside(conn)?;
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
-                let (found, to_fill, part_by) = match &mut pin {
+                let (found, to_fill, part_by, versions) = match &mut pin {
                     PinnedTo::Canvas { canvas, spot } => {
+                        // First: what is found again below names the HTML of today.
+                        let versions = canvas::versions(conn, *canvas, spot)?;
                         let found = canvas::spots::locate(conn, *canvas, spot)?;
                         let part_by = match spot.on.iter().find(|on| on.part.is_some()).and_then(|on| on.html) {
                             Some(html) => canvas::designer(conn, html)?.map(|by| shown(conn, by)).transpose()?,
                             None => None,
                         };
-                        (found, canvas::to_fill(conn, *canvas, spot)?, part_by)
+                        (found, canvas::to_fill(conn, *canvas, spot)?, part_by, versions)
                     }
                     PinnedTo::Lines(spot) => {
                         if let Place::Code(issue) = &place {
                             spot.issue.clone_from(&issue.name);
                         }
-                        (nonlinear_wire::Found::Sure, vec![], None)
+                        (nonlinear_wire::Found::Sure, vec![], None, None)
                     }
                 };
+                let (to_fill, fill_sizes) = to_fill.into_iter().unzip();
                 let state = match r.get::<_, String>(2)?.as_str() {
                     "settled" => NoteState::Settled,
                     "did" => NoteState::Did,
@@ -512,6 +515,8 @@ impl Store {
                     picture: r.get(7)?,
                     plain: r.get(8)?,
                     to_fill,
+                    fill_sizes,
+                    versions,
                     replies: vec![],
                     seen_by: vec![],
                     issue: issue_of(conn, actor, id)?,

@@ -215,10 +215,12 @@ pub enum Part {
     Pulls,
     /// What agents have to follow.
     Rules,
+    /// What agents want to see of a canvas.
+    CanvasAsks,
 }
 
 impl Part {
-    pub const ALL: [Part; 26] = [
+    pub const ALL: [Part; 27] = [
         Part::Canvases,
         Part::Notes,
         Part::Teams,
@@ -245,6 +247,7 @@ impl Part {
         Part::Looks,
         Part::Pulls,
         Part::Rules,
+        Part::CanvasAsks,
     ];
 }
 

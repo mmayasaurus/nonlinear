@@ -7,6 +7,7 @@ mod planning;
 pub use planning::*;
 mod call;
 mod canvas;
+mod canvas_shot;
 pub mod carry;
 mod chats;
 mod code;
@@ -77,6 +78,7 @@ pub use call::{
     Op, OwnerOp, PLACE_HEADER, Place, Reply, RunsWith, Saved, SettingsOf, names_its_run,
 };
 pub use canvas::*;
+pub use canvas_shot::*;
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatPurpose,
     ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView,

@@ -9,19 +9,23 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
   let lines: string[] | undefined
   const words = items.locator('.pop-words')
   for (const open of [
-    () => row.dispatchEvent('contextmenu', { button: 2 }),
+    // Pressed for real: a Mac selects the word under the pointer before it asks for the menu.
+    () => focus.click({ button: 'right' }),
     async () => { await row.hover(); await dots.click() },
     () => focus.press('Shift+F10'),
     () => focus.press('ContextMenu'),
   ]) {
-    await open()
-    await expect(items.first()).toHaveText(first)
-    if (kind === 'inbox' || kind === 'waiting') {
-      await expect(items.nth(1)).toHaveText('Copy link')
-    } else if (first === 'Open in new tab') {
-      await expect(items.nth(1)).toHaveText('Pin to sidebar')
-      await expect(items.nth(2)).toHaveText('Copy link')
-    }
+    // What still arrives on a page can move its lines, and a menu goes when its line moves.
+    await expect(async () => {
+      if (await menu.count() === 0) await open()
+      await expect(items.first()).toHaveText(first, { timeout: 2000 })
+      if (kind === 'inbox' || kind === 'waiting') {
+        await expect(items.nth(1)).toHaveText('Copy link', { timeout: 2000 })
+      } else if (first === 'Open in new tab') {
+        await expect(items.nth(1)).toHaveText('Pin to sidebar', { timeout: 2000 })
+        await expect(items.nth(2)).toHaveText('Copy link', { timeout: 2000 })
+      }
+    }).toPass()
     if (lines) await expect(words).toHaveText(lines)
     else lines = await words.allTextContents()
     await page.keyboard.press('Escape')
@@ -76,6 +80,13 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
   await expect(page.getByRole('menu')).toHaveCount(0)
   const tab = page.locator('[data-window-tab]').first()
   await compare(tab, tab, tab.locator('.tab-more'))
+  // Text that somebody chose keeps the Mac's own menu.
+  const words = page.locator('.side-group li[data-actions] a').nth(1)
+  await words.evaluate((at) => window.getSelection()?.selectAllChildren(at))
+  await words.click({ button: 'right' })
+  expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBeTruthy()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.evaluate(() => window.getSelection()?.removeAllRanges())
   for (const [kind, address, selector, key, more, first] of [
     ['sidebar', '', '.side-group li[data-actions]', 'a'],
     ['saved view', '', '.saved-links [data-actions]', 'a'],
