@@ -88,7 +88,14 @@ fn what_a_first_start_leaves_is_nothing() {
     fs::write(folder.join(".DS_Store"), "of the Mac").unwrap();
     // Somebody's own, in a folder that Nonlinear was never in.
     fs::write(folder.join("notes.txt"), "mine").unwrap();
-    for made in ["files", "backups", "before-start", "copies", "engines"] {
+    for made in [
+        "files",
+        "backups",
+        "before-start",
+        "copies",
+        "engines",
+        "scratch",
+    ] {
         fs::create_dir(folder.join(made)).unwrap();
         fs::write(folder.join(made).join(".DS_Store"), "of the Mac").unwrap();
     }
