@@ -1898,6 +1898,7 @@ test.describe('the trash', () => {
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/trash' })))
     await expect(page.locator('.thrown-unfinished')).toContainText('Files may stay longer: there is something in the backup folder')
     await expectNothingCutOff(page)
+    await page.unrouteAll({ behavior: 'wait' })
   })
 
   test('the page has its name while it loads and when it can’t be read, and a no is never said nowhere', async ({ nonlinear, openWindow }) => {
