@@ -43,7 +43,9 @@ interface Does extends Going {
 }
 
 const covered = () => [...document.querySelectorAll('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')]
-  .some((one) => !one.closest('main[data-background]'))
+  // The drawing tools mark their permanent swatches and font buttons as
+  // dialogs too. An open picker has its own, separate dialog.
+  .some((one) => !one.closest('main[data-background]') && !one.matches('.excalidraw :is(.color-picker-container, .FontPicker__container)'))
 
 export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettingUp }: Does) {
   const close = () => {

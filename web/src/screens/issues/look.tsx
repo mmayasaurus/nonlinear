@@ -1,5 +1,5 @@
 import { usePaneActive } from '../../parts/panes/active.ts'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayPosition } from 'react-aria/useOverlayPosition'
 import { capsFor, isKeyFor } from '../../keys.ts'
@@ -137,7 +137,7 @@ export function LookSaid({ children }: { children: string }) {
 
 /** Between the panel and the row, and between the panel and the edge of the window, in pixels. */
 const [GAP, EDGE] = [8, 12]
-/** It is never higher than this. Beside a card, look.css says it. */
+/** It is never higher than this. */
 const HIGH = 700
 /** How wide it is below or above a row, and beside a card. */
 const [WIDE, SLIM] = [580, 440]
@@ -152,6 +152,7 @@ type Side = 'top' | 'bottom' | 'left' | 'right'
 interface Stands {
   side: Side
   width: number
+  limit: number
 }
 const placements = { top: 'top end', bottom: 'bottom end', left: 'left top', right: 'right top' } as const
 
@@ -170,7 +171,9 @@ export function standsAt(its: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
   const enough = isBeside ? ENOUGH_BESIDE : ENOUGH_BELOW
   if (was && sides.includes(was)) sides.unshift(was)
   const side = sides.find((one) => room[one] >= enough) ?? sides.reduce((most, one) => (room[one] > room[most] ? one : most))
-  return { side, width: isBeside ? Math.min(SLIM, room[side]) : Math.min(WIDE, window.innerWidth - 2 * EDGE) }
+  const width = isBeside ? Math.min(SLIM, room[side]) : Math.min(WIDE, window.innerWidth - 2 * EDGE)
+  const limit = Math.max(0, Math.min(HIGH, isBeside ? window.innerHeight - 2 * EDGE : room[side]))
+  return { side, width, limit }
 }
 
 interface PanelProps extends Omit<LookedAt, 'onSay'> {
@@ -200,7 +203,7 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
   const { id } = its.row
   // Somebody can be reading in it when it goes. Then the row gets the keys back, or the next one.
   const box: RefObject<HTMLElement | null> = useGoesAway<HTMLElement>(returnTo, () => isShut() || (box.current !== null && wasPressedIn(box.current)))
-  const [stands, setStands] = useState<Stands>({ side: 'bottom', width: WIDE })
+  const [stands, setStands] = useState<Stands>({ side: 'bottom', width: WIDE, limit: HIGH })
   const placed = useOverlayPosition({
     targetRef: line, overlayRef: box, placement: placements[stands.side],
     offset: GAP, containerPadding: EDGE, maxHeight: HIGH, shouldFlip: false, isOpen: true, onClose: null,
@@ -248,9 +251,9 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     if (was?.x === x && was.y === y && was.wide === wide && was.high === high && was.end === end) return
     before.current = { x, y, wide, high, end }
     const next = standsAt(rect, isCard, { innerWidth: end, innerHeight: window.innerHeight }, was ? stands.side : undefined)
+    if (next.side !== stands.side || next.width !== stands.width || next.limit !== stands.limit) setStands(next)
     // On another side it is placed when that is drawn.
-    if (next.side !== stands.side || next.width !== stands.width) setStands(next)
-    else placed.updatePosition()
+    if (next.side === stands.side && next.width === stands.width) placed.updatePosition()
   })
   // Before anybody sees it anywhere else.
   useLayoutEffect(() => {
@@ -285,7 +288,7 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
       data-of-page
       data-side={stands.side}
       aria-label={`A look at ${id}`}
-      style={{ ...placed.overlayProps.style, width: stands.width, zIndex: undefined }}
+      style={{ ...placed.overlayProps.style, width: stands.width, zIndex: undefined, '--look-limit': `${String(stands.limit)}px` } as CSSProperties}
       // A press on its words leaves the focus where it is. A link in them can still be pressed.
       onMouseDown={(event) => {
         if (!(event.target instanceof Element && event.target.closest('a'))) event.preventDefault()

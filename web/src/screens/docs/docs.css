@@ -1413,8 +1413,15 @@
         height: 1px;
         overflow: hidden;
       }
+      /* Keep the column names for screen readers. The clipped header has
+         no column widths to divide up between its cells. */
       thead tr {
         display: flex;
+        flex-direction: column;
+        width: max-content;
+      }
+      thead th[scope] {
+        width: auto;
       }
       tbody tr {
         display: flex;
