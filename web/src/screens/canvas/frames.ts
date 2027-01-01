@@ -2,6 +2,7 @@ import type { Area } from '../../wire/Area.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { Shown } from './screens.tsx'
+import { screenKey, type targetsOf } from './called.ts'
 import { inMode } from './mode.ts'
 
 // What is done with the page inside of a frame: writing a screen into it, finding the part below a spot, and
@@ -46,6 +47,9 @@ export function fill(doc: Document, html: string, css: string, isDark: boolean):
   doc.head.prepend(sheet)
 }
 
+// Play and Check lay out one version at these same widths.
+export const widths = [{ name: 'Phone', w: 390 }, { name: 'Tablet', w: 768 }, { name: 'Desktop', w: 1280 }]
+
 /** Whether a screen is one of a phone, which has round corners. */
 export const isPhone = (w: number, h: number) => w <= 500 && h > 1.5 * w
 
@@ -71,6 +75,12 @@ export function uniqueNames(doc: Document) {
     names.set(key, key === raw && !names.has(key) ? node : null)
   }
   return names
+}
+
+/** Play and Check must agree about which local links can be followed. */
+export function linkOf(node: Element, part: ScreenPart | undefined, names: ReturnType<typeof uniqueNames>, targets: ReturnType<typeof targetsOf>) {
+  if (!part?.name || names.get(part.name) !== node) return 'name'
+  return targets.get(screenKey(node.getAttribute('data-go') ?? ''))
 }
 
 /** A saved path identifies the original node, even when another part has

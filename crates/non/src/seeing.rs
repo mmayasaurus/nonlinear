@@ -114,6 +114,12 @@ fn finding(what: &ScreenFault) -> String {
              increase the screen size with --size.",
             wide(side)
         ),
+        ScreenFault::Overlap { w, h } => {
+            format!("Two parts overlap by {w:.0} × {h:.0} pixels.")
+        }
+        ScreenFault::Look { .. } => "This style isn’t in the project’s look.".into(),
+        ScreenFault::Picture {} => "This picture has no description.".into(),
+        ScreenFault::Link {} => "This link leads nowhere. Check its destination.".into(),
         ScreenFault::Small { w, h, needs } => {
             format!("Too small to press. It's {w:.0} × {h:.0} pixels and needs {needs} × {needs}.")
         }
@@ -141,13 +147,28 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
         if its.dark { ", dark" } else { "" },
         overtaken(done.outdated),
         match its.total {
-            0 => "No low-contrast text, cut-off text or undersized controls found".into(),
+            0 => "No problems found in the parts measured".into(),
             total => counted(total as usize, "finding"),
         }
     );
     let mut parts = Vec::new();
     for (n, one) in (u64::from(done.after) + 1..).zip(&its.findings) {
         text.push_str(&format!("\n{n}. {}", finding(&one.what)));
+        if let ScreenFault::Look {
+            property,
+            actual,
+            name,
+            expected,
+        } = &one.what
+        {
+            let by = done.by.as_deref().and_then(|by| show.another(by));
+            text.push('\n');
+            text.push_str(&with_author(
+                &format!("{property} is {actual}. Try {name} ({expected})."),
+                done.outside,
+                by,
+            ));
+        }
         match &one.part {
             Some(part) => parts.push((n, part)),
             None if matches!(one.what, ScreenFault::Overflow { .. }) => (),

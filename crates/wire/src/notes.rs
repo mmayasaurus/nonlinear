@@ -123,6 +123,10 @@ pub struct On {
 pub struct NotePreview {
     pub width: u32,
     pub version: u32,
+    // The kind of finding the owner asked to have fixed, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub finding: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

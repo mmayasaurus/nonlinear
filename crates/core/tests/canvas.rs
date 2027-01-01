@@ -665,7 +665,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
 
     // The owner takes hold of the frame, and an agent's version comes before it is let go.
     let pin = json!({"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":5,"y":5}},"on":[
-        {"thing":1,"html":things[0].screen.as_ref().unwrap().html,"preview":{"width":768,"version":1},
+        {"thing":1,"html":things[0].screen.as_ref().unwrap().html,"preview":{"width":768,"version":1,"finding":"small"},
         "within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":null,"id":null,"role":"","text":"","path":"0"}}]}}});
     let note = json!({"pin":pin,"body":"Taller.","for_who":null,"picture":null});
     let note = s
@@ -703,6 +703,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     };
     let preview = spot.on[0].preview.as_ref().unwrap();
     assert_eq!((preview.width, preview.version), (768, 1));
+    assert_eq!(preview.finding.as_deref(), Some("small"));
     let part = spot.on[0].part.as_ref().unwrap();
     assert_eq!(
         (&*part.path, &*part.called(), notes[0].for_who.as_deref()),

@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest'
+import { projectStyles, replacement } from './project-styles.ts'
 import { contrastOn, inkOf, inksOf, measure } from './measure.ts'
 
 test('the contrast of a text goes by all that lies below it, and isn’t guessed', () => {
@@ -34,4 +35,24 @@ test('a text that stands in the page itself, and in nothing else, is measured to
   const doc = { documentElement, body, defaultView: { getComputedStyle: () => look }, createTreeWalker: () => walk, createRange: () => ({ selectNodeContents: () => undefined, getClientRects: () => [box] }), elementsFromPoint: () => [body, documentElement] }
   vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 })
   expect(measure(doc as unknown as Document, new Map(), 1, 390, 844, false)).toMatchObject({ total: 1, unknown: 0, findings: [{ part: null, what: { contrast: { is: 1, needs: 4.5 } } }] })
+})
+
+test('a project value is compared as rendered, including dark colors, relative sizes and font stacks', () => {
+  const styles = projectStyles({
+    colors: [{ name: 'ink', light: '#000', dark: '#fffa' }, { name: 'text', light: '#fff', dark: '#222222' }],
+    fonts: [{ name: 'text', value: 'System, sans-serif' }],
+    sizes: [{ name: 'body', value: '1rem' }, { name: 'title', value: '150%' }], corners: [],
+  }, true, 16)
+  expect(styles.color('background', [255, 255, 255, 2 / 3])).toBeUndefined()
+  const choice = styles.color('color', [32, 34, 36, 1])
+  expect(choice).toMatchObject({ name: 'text', expected: '#222222' })
+  if (!choice) throw new Error('No project color')
+  const withColor = (color: string) => replacement(choice, { getPropertyValue: () => color } as unknown as CSSStyleDeclaration)
+  expect(withColor('#000')).toBeUndefined()
+  expect(withColor('#222222')).toEqual({ text_color: 'var(--text)' })
+  expect(styles.font('"System",sans-serif')).toBeUndefined()
+  expect(styles.font('serif')?.name).toBe('text')
+  expect(styles.size('16px', 20)).toBeUndefined()
+  expect(styles.size('30px', 20)).toBeUndefined()
+  expect(styles.size('28px', 20)?.name).toBe('title')
 })

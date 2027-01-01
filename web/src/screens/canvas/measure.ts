@@ -2,7 +2,12 @@ import { contrast, hexOf } from '../../theme/contrast.ts'
 import type { ScreenFault } from '../../wire/ScreenFault.ts'
 import type { Measured } from '../../wire/Measured.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { isPhone, pathOf } from './frames.ts'
+import { projectStyles, type Suggestion } from './project-styles.ts'
+import type { Shape } from './sync.ts'
+import type { ScreenView } from '../../wire/ScreenView.ts'
+import type { ProjectLook } from '../../wire/ProjectLook.ts'
+import type { targetsOf } from './called.ts'
+import { cssOf, inFrame, isPhone, linkOf, pathOf, uniqueNames } from './frames.ts'
 
 // What is hard to read or to press on a screen, by what its frame says of itself. Nothing in the frame runs for
 // it. What can't be known, such as the colors of a picture below a text, is counted and never called wrong.
@@ -43,13 +48,47 @@ export const inksOf = (layers: readonly Layer[]): (Ink | null)[] => layers.map((
 })
 
 /** What can be pressed. */
-const PRESSED = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=option]'
+const PRESSED = '[data-go]:not([data-go=""]),a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=option]'
 /** Pictures of any kind: nobody knows their colors. */
 const PICTURES = 'img,svg,picture,video,canvas'
 /** So small on a phone, as Apple says, and with a pointer, as WCAG 2.2 says in 2.5.8. */
 const needsToPress = (w: number, h: number) => (isPhone(w, h) ? 44 : 24)
-/** So many findings are told at once. The next ones come when they are asked for. */
-const AT_ONCE = 20
+/** Only the fingerprint goes into the drawing. Never copy a picture or the screen’s words there. */
+export function putAway(shape: Shape): string[] {
+  const saved = (shape['customData'] as { dismissed?: unknown } | undefined)?.dismissed
+  return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : []
+}
+
+function fingerprint(text: string) {
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+    .then((bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))))
+}
+
+/** Use the same closed frame and wait for the same layout for both readers. */
+export function checkScreen(page: ScreenView, look: ProjectLook | null | undefined, dark: boolean, w: number, h: number, targets: ReturnType<typeof targetsOf>, signal: AbortSignal, patience?: number, prepare?: (doc: Document, parts: ScreenPart[]) => void) {
+  return inFrame(page.html, cssOf(look, dark), dark, w, h, signal, async (doc) => {
+    const current = prepare ? page.parts.map((part) => ({ ...part })) : page.parts
+    prepare?.(doc, current)
+    const parts = new Map(current.map((part) => [part.path, part]))
+    await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
+    signal.throwIfAborted()
+    const stamps: Promise<string>[] = []
+    const uncertain = new Set<string | undefined>()
+    const result = measure(doc, parts, page.version, w, h, dark, { targets, look, uncertain, identify(el, what) {
+      const at = el ?? doc.body
+      const style = doc.defaultView?.getComputedStyle(at)
+      const name = at.getAttribute('data-name')
+      stamps.push(fingerprint(JSON.stringify([name ?? pathOf(at), at.outerHTML, what,
+        style?.color, style?.backgroundColor, style?.fontFamily, style?.fontSize, style?.width, style?.height])))
+    } })
+    for (const name of page.missing_links ?? []) {
+      result.findings.push({ part: page.parts.find((part) => part.name === name) ?? null, what: { link: {} } })
+      stamps.push(fingerprint(JSON.stringify(['missing', name])))
+      result.total++
+    }
+    return { measured: result, uncertain, stamps: await Promise.all(stamps) }
+  }, patience)
+}
 
 interface Box { left: number; top: number; right: number; bottom: number }
 const boxOf = ({ left, top, right, bottom }: Box): Box => ({ left, top, right, bottom })
@@ -62,7 +101,12 @@ type Found = { el: Element | null; what: ScreenFault }
 /** How much of a box is left in what it is cut off by. */
 const shown = (from: number, to: number, start: number, end: number) => Math.min(to, end) - Math.max(from, start)
 
-export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, version: number, w: number, h: number, dark: boolean, after = 0): Measured {
+export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, version: number, w: number, h: number, dark: boolean, { targets, identify, look, uncertain }: {
+  targets?: ReturnType<typeof targetsOf>
+  identify?: (el: Element | null, what: ScreenFault) => void
+  look?: ProjectLook | null | undefined
+  uncertain?: Set<string | undefined>
+} = {}): Measured {
   const view = doc.defaultView
   if (!view) throw new Error('The screen didn’t load.')
   const styleOf = (el: Element) => view.getComputedStyle(el)
@@ -82,7 +126,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
   const plain = inkOf(styleOf(root).outlineColor)
 
   const found: Found[] = []
-  let unknown = 0
+  const unknown: Element[] = []
   const add = (el: Element | null, what: ScreenFault) => { found.push({ el, what }) }
 
   // ---- The screen as a whole ----
@@ -207,14 +251,51 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     const { left, top, right, bottom } = el.getBoundingClientRect()
     if (right <= left || bottom <= top || /^(?:checkbox|radio|range|color|file|image)$/.test(el.type)) continue
     if (el.value !== '') texts.set(el, [{ left, top, right, bottom }])
-    else if (el.placeholder && isSeen(el)) unknown += 1
+    else if (el.placeholder && isSeen(el)) unknown.push(el)
   }
+  const styles = look && (look.colors.length || look.fonts.length || look.sizes.length)
+    ? projectStyles(look, dark, parseFloat(styleOf(root).fontSize)) : null
+  const names = targets && uniqueNames(doc)
+  const occupied: { el: Element; box: Box }[] = []
   for (const el of [doc.body, ...doc.body.querySelectorAll('*')]) {
     const boxes = texts.get(el)
     const isPressed = el.matches(PRESSED)
     let isCut = false
-    if ((!boxes && !isPressed) || !isSeen(el)) continue
+    const picture = el.matches('img,svg,[role=img]')
+    const link = el.matches('a,[role=link],[data-go]')
+    if ((!boxes && !isPressed && !picture && !link && !styles) || !isSeen(el)) continue
     const style = styleOf(el)
+    if (styles && el.getClientRects().length > 0) {
+      const suggest = (look: Suggestion | undefined) => { if (look) add(el, { look }) }
+      const ground = style.backgroundImage === 'none' && inkOf(style.backgroundColor)
+      if (ground) suggest(styles.color('background', ground))
+      if (boxes) {
+        const ink = inkOf(style.color)
+        if (ink) suggest(styles.color('color', ink))
+        suggest(styles.font(style.fontFamily))
+        suggest(styles.size(style.fontSize, parseFloat(styleOf(el.parentElement ?? root).fontSize)))
+      }
+    }
+    if (picture || link || isPressed) {
+      const bounds = el.getBoundingClientRect()
+      if (bounds.width > 1 && bounds.height > 1) {
+        const { is, left } = cutOff(el, boxOf(bounds), 2)
+        if (is !== 'gone') {
+          if (picture && !el.closest('[aria-hidden=true],[role=none],[role=presentation]') &&
+            !el.getAttribute('alt')?.trim() && !el.getAttribute('aria-label')?.trim() &&
+            !el.getAttribute('aria-labelledby')?.split(/\s+/).some((id) => doc.getElementById(id)?.textContent.trim()) &&
+            !el.querySelector('title')?.textContent.trim()) add(el, { picture: {} })
+          if (link && targets && names) {
+            const go = el.getAttribute('data-go')
+            const to = go && linkOf(el, parts.get(pathOf(el)), names, targets)
+            const href = el.getAttribute('href')
+            const local = !go && href?.startsWith('#') && doc.getElementById(href.slice(1))
+            if (!local && (!to || to === 'name')) add(el, { link: {} })
+          }
+          if (picture || isPressed) occupied.push({ el, box: left })
+        }
+      }
+    }
     const size = parseFloat(style.fontSize)
     if (boxes) {
       // Letters stand out of a tight line by a little, and nothing of them is lost.
@@ -223,6 +304,12 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
       if (cut !== 'gone') {
         const no: ScreenFault | null = isShort ? { cut_off: { side: 'width', shows: el.clientWidth, needs: el.scrollWidth } } : cut
         if (no) add(el, no)
+        if (!isPressed && el !== doc.body) {
+          for (const box of boxes) occupied.push({ el, box: {
+            left: Math.max(box.left, left.left), top: Math.max(box.top, left.top),
+            right: Math.min(box.right, left.right), bottom: Math.min(box.bottom, left.bottom),
+          } })
+        }
         isCut = no !== null
         if (!el.closest(':disabled,[aria-disabled=true]')) {
           // In the middle of the first line, as far as it shows.
@@ -230,7 +317,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
           const line = { left: Math.max(first.left, left.left), top: Math.max(first.top, left.top), right: Math.min(first.right, left.right), bottom: Math.min(first.bottom, left.bottom) }
           const is = contrastOf(el, style, line.right > line.left && line.bottom > line.top ? line : left)
           const needs = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? 3 : 4.5
-          if (is === null) unknown += 1
+          if (is === null) unknown.push(el)
           else if (is < needs) add(el, { contrast: { is, needs } })
         }
       }
@@ -251,6 +338,25 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
       if (!isInText && (width < needs - 0.5 || height < needs - 0.5)) add(el, { small: { w: width, h: height, needs } })
     }
   }
+  // Compare occupied lines, pictures and controls, never a container with its contents.
+  // Walk down the page, dropping boxes above the current line. Report each pair once.
+  let active: typeof occupied = []
+  const pairs = new Map<Element, Set<Element>>()
+  for (const here of occupied.sort((a, b) => a.box.top - b.box.top)) {
+    const { el, box } = here
+    active = active.filter((one) => one.box.bottom > box.top + 2)
+    for (const { el: other, box: by } of active) {
+      const w = shown(box.left, box.right, by.left, by.right)
+      const h = shown(box.top, box.bottom, by.top, by.bottom)
+      if (w <= 2 || h <= 2 || el.contains(other) || other.contains(el)) continue
+      if (pairs.get(el)?.has(other) || pairs.get(other)?.has(el)) continue
+      const met = pairs.get(el) ?? new Set<Element>()
+      met.add(other)
+      pairs.set(el, met)
+      add(el, { overlap: { w, h } })
+    }
+    active.push(here)
+  }
   for (const back of undo) back()
 
   const partOf = (el: Element | null): ScreenPart | null => {
@@ -262,7 +368,9 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     }
     return null
   }
+  if (identify) for (const { el, what } of found) identify(el, what)
+  if (uncertain) for (const el of unknown) uncertain.add(partOf(el)?.path)
   // Somebody can have pulled a frame to any size, and the server takes only whole ones from 0 on.
   const whole = (side: number) => Math.min(Math.max(Math.round(side), 0), 2 ** 32 - 1)
-  return { version, width: whole(w), height: whole(h), dark, unknown, total: found.length, findings: found.slice(after, after + AT_ONCE).map(({ el, what }) => ({ part: partOf(el), what })) }
+  return { version, width: whole(w), height: whole(h), dark, unknown: unknown.length, total: found.length, findings: found.map(({ el, what }) => ({ part: 'look' in what && el && !parts.has(pathOf(el)) ? null : partOf(el), what })) }
 }
