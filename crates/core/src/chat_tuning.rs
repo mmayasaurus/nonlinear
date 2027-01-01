@@ -79,6 +79,7 @@ impl Store {
                 return Ok(());
             }
             let about = match place {
+                ChatPlace::Brought {} => return Err(crate::chats::read_only()),
                 place @ (ChatPlace::Account { .. } | ChatPlace::Key { .. }) => {
                     tx.conn.execute(
                         "INSERT INTO tuning_usual(program, model, tuning, updated_at)
@@ -111,7 +112,7 @@ pub(crate) fn tuning_name(place: &ChatPlace) -> String {
     match place {
         ChatPlace::Key { id } => format!("key:{id}"),
         ChatPlace::Account { program, .. } => program_name(*program),
-        ChatPlace::Mac { .. } => unreachable!(),
+        ChatPlace::Mac { .. } | ChatPlace::Brought {} => unreachable!(),
     }
 }
 
@@ -173,6 +174,7 @@ pub(crate) fn usual_of(
     model: &str,
 ) -> Result<Tuning, CoreError> {
     let kept: Option<String> = match place {
+        ChatPlace::Brought {} => return Err(crate::chats::read_only()),
         ChatPlace::Account { .. } | ChatPlace::Key { .. } => conn
             .query_row(
                 "SELECT tuning FROM tuning_usual WHERE program = ?1 AND model = ?2",

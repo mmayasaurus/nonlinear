@@ -5878,6 +5878,7 @@ async fn what_is_said_in_a_chat() {
         &s,
         &window,
         chats(ChatOp::Open {
+            if_here: None,
             chat,
             before: again,
         }),
@@ -5893,6 +5894,7 @@ async fn what_is_said_in_a_chat() {
         &s,
         &window,
         chats(ChatOp::List(ChatFind {
+            after: None,
             words: "Quarters".into(),
             limit: 1,
         })),

@@ -141,6 +141,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat take_offer': 'goes back',
   'chat leave_offer': 'goes back',
   'chat mac_add': isNew(),
+  'chat keep_conversations': 'goes back',
+  'chat bring_in': { ...isGone, instead: 'Choose “Move new copies to Trash” in the import result.' },
   'chat mac_llama': 'passed over',
   'chat say': isGone,
   'chat go_on': isGone,

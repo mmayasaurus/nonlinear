@@ -1660,7 +1660,7 @@ new_parts_repo() {
     cp "$scripts/rust-part.sh" "$repo/scripts/"
   fi
   local crate
-  for crate in app carrier carry-kit core linear non proof server wire; do
+  for crate in app carrier carry-kit core import linear non proof server wire; do
     mkdir -p "$repo/crates/$crate"
     printf '[package]\nname = "%s"\n' "$crate" >"$repo/crates/$crate/Cargo.toml"
   done

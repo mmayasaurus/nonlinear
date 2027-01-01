@@ -114,6 +114,19 @@ impl Jobs {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
             });
+            if !app.is_practice() {
+                attempt(
+                    &self.app,
+                    "moving old conversations to Trash",
+                    true,
+                    |store| {
+                        if store.move_old_conversations()? {
+                            app.talks.after_undo(&app);
+                        }
+                        Ok(())
+                    },
+                );
+            }
             // The owner doesn't know of any of them, so only the log has it if that fails.
             let name = "clearing away files that nobody attached";
             attempt(&self.app, name, true, |store| store.forget_unattached());

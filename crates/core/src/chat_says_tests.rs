@@ -82,7 +82,13 @@ fn the_list_of_chats_is_read_by_an_index_in_its_order() {
     let listed = crate::chats::listed();
     // And it asks for nothing that a list doesn't show.
     assert!(!listed.contains("tuning") && !listed.contains("instructions"));
-    let plan = plan(&b, &listed.replace("?1", "50"));
+    let plan = plan(
+        &b,
+        &listed
+            .replace("?1", "50")
+            .replace("?2", "100")
+            .replace("?3", "1"),
+    );
     assert!(plan.contains("INDEX chats_by_use"), "{plan}");
     assert!(!plan.contains("TEMP B-TREE"), "{plan}");
 }

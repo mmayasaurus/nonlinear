@@ -19,6 +19,8 @@ pub const BY_ITSELF: &str = "by_itself";
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ChatPlace {
+    /// A read-only copy. There is no program to send anything to.
+    Brought {},
     Key {
         id: i64,
     },
@@ -55,6 +57,10 @@ pub struct ChatFind {
     pub words: String,
     /// How many at most. 0 means 1,000, which is also the most.
     pub limit: u32,
+    // Last use and id as they stood on the preceding page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub after: Option<(Ms, i64)>,
 }
 
 /// One chat, as a list shows it.
@@ -94,7 +100,14 @@ pub struct ChatRow {
 pub struct ChatList {
     pub chats: Vec<ChatRow>,
     /// How many more are in the trash that would be among them.
-    pub in_trash: u32,
+    /// Counted on the first page only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub in_trash: Option<u32>,
+    // How many match across all parts, without the trash. Only on the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub total: Option<i64>,
 }
 
 /// What a chat is doing. Only the server knows that: what is kept always says `quiet`.
@@ -290,6 +303,10 @@ pub enum ChatOp {
     Models,
     List(ChatFind),
     Open {
+        // A watched chat can disappear between the list and this read.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        if_here: Option<bool>,
         chat: i64,
         before: Option<i64>,
     },
@@ -423,6 +440,31 @@ pub enum ChatOp {
     },
     /// Add the local launcher once, when the owner chooses it.
     MacLlama,
+    BringLook {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        more: Option<(String, usize)>,
+        words: Option<String>,
+    },
+    BringIn {
+        batch: String,
+        choices: Vec<u32>,
+        keep: bool,
+    },
+    BringFind {
+        batch: String,
+        words: String,
+    },
+    BringForget {
+        batch: String,
+    },
+    KeepConversations {
+        seen: crate::KeptChats,
+    },
+    Kept {
+        days: Option<u32>,
+        also_begun_here: bool,
+    },
     MacDiscover {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]

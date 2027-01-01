@@ -407,7 +407,8 @@ test.describe('the page of a file', () => {
     await expect(page.locator('.not-saved-bar')).toHaveCount(0)
     await attach(nonlinear, id, 'a.txt', 'three', await nonlinear.asAgent('agent-a'))
     await page.unroute('**/v1/call')
-    await button(page, 'Try again: a.txt').click()
+    // The agent's version may be just coming in, and what moves under a pointer takes no press.
+    await button(page, 'Try again: a.txt').press('Enter')
     await expect(going(page)).toHaveAttribute('data-state', 'attached')
     expect(await names(nonlinear, id)).toEqual(['a.txt 3'])
   })

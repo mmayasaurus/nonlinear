@@ -471,6 +471,7 @@ fn new_one(
         name,
         model,
         helper,
+        projector: None,
         start,
         usual: Tuning::default(),
         last_start_secs: None,
@@ -741,7 +742,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let change = match change.clone() {
                 MacChange::Name(name) => MacModelChange::Name(name),
                 MacChange::Away(away) => MacModelChange::Away(away),
-                MacChange::QuickerBy(pick) => {
+                MacChange::QuickerBy(pick) | MacChange::Projector(pick) => {
+                    let picture = matches!(change, MacChange::Projector(_));
                     let path = match pick {
                         None => None,
                         Some(picked) => match app.picks.get(picked)? {
@@ -749,7 +751,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                                 if engine == store.mac_model(model)?.engine.id =>
                             {
                                 match at {
-                                    ModelAt::File(path) | ModelAt::Folder(path) => Some(path),
+                                    ModelAt::File(path) => Some(path),
+                                    ModelAt::Folder(path) if !picture => Some(path),
                                     _ => return Err(Refusal::invalid(PICK_AGAIN)),
                                 }
                             }
@@ -760,7 +763,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                             }
                         },
                     };
-                    MacModelChange::Helper(path)
+                    if picture {
+                        MacModelChange::Projector(path)
+                    } else {
+                        MacModelChange::Helper(path)
+                    }
                 }
                 MacChange::Start(_) | MacChange::EditStart(_) => {
                     let mut now = store.mac_model(model)?;
@@ -1033,6 +1040,7 @@ fn view(app: &App, model: MacModel, known: Option<&EngineModel>) -> MacModelView
     let run = app.own.runs.of(model.id);
     let start = model.start.clone();
     let quicker_by = model.helper.as_deref().map(short_name);
+    let projector = model.projector.as_deref().map(short_name);
     let (model, needs_restart, is) = as_it_runs(model, run.as_deref());
     let line = engine.map_or_else(
         || NO_ENGINE.into(),
@@ -1051,6 +1059,7 @@ fn view(app: &App, model: MacModel, known: Option<&EngineModel>) -> MacModelView
             ModelAt::Hub(name) | ModelAt::Named(name) => name.clone(),
         },
         quicker_by,
+        projector,
         size: if model.engine.listens.is_some() {
             known.and_then(|one| one.size)
         } else {
