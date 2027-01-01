@@ -39,6 +39,8 @@ pub struct Jobs {
     awake: Ms,
     last_backup: Option<Ms>,
     last_clearing: Option<Ms>,
+    last_docs: Option<Ms>,
+    docs_before: Option<i64>,
     emptying: Pause,
     quiet: still_runs::Quiet,
     backup: Option<Receiver<Result<Snapshot, CoreError>>>,
@@ -61,6 +63,8 @@ impl Jobs {
             awake: 0,
             last_backup: None,
             last_clearing: None,
+            last_docs: None,
+            docs_before: None,
             emptying: Pause::default(),
             quiet: still_runs::Quiet::default(),
             backup: None,
@@ -116,6 +120,26 @@ impl Jobs {
             if check().is_ok() {
                 self.last_clearing = Some(now);
             }
+        }
+        if !app.is_practice() && check().is_ok() && is_due(self.last_docs, now, MINUTE) {
+            attempt(&app, "checking old Docs copies", true, |store| {
+                self.docs_before = store.clear_docs_copies(self.docs_before, |path| {
+                    #[cfg(target_os = "macos")]
+                    {
+                        crate::talk::who::only_our_handle(
+                            std::path::Path::new("/usr/sbin/lsof"),
+                            path,
+                        )
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let _ = path;
+                        false
+                    }
+                })?;
+                self.last_docs = self.docs_before.is_none().then_some(now);
+                Ok(())
+            });
         }
         self.last_round = Some(now);
         // A backlog after sleep mustn't hold up this backup or the next round.

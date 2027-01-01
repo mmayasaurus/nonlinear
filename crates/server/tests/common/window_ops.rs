@@ -239,6 +239,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             pick: word.into(),
             project: None,
             agents: false,
+            agent_write: false,
+            write: false,
             hidden: false,
         },
         WindowOp::ChangeDocsFolder {
@@ -247,7 +249,24 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             id: 1,
             project: None,
             agents: false,
+            agent_write: false,
+            write: false,
             hidden: false,
+        },
+        WindowOp::WriteDocsText {
+            id: 1,
+            revision: 0,
+            edit: nonlinear_wire::DocsEdit::Text {
+                path: word.into(),
+                base: String::new(),
+                text: word.into(),
+            },
+        },
+        WindowOp::DocsChanges {
+            before: None,
+            limit: None,
+            id: 1,
+            change: None,
         },
         WindowOp::ReadDocsFolder {
             visible: vec![],

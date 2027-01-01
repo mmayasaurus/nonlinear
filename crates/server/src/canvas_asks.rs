@@ -326,7 +326,10 @@ fn meant(app: &App, actor: Actor, op: &Op) -> Result<CanvasAsk, Refusal> {
                 ShotOf::Area(area) => Some(fits(area)?),
                 ShotOf::Selected => {
                     let on = store.pointed(actor, canvas, app.live.canvas_asks.pointed(canvas))?;
-                    let all: Vec<u32> = on.iter().map(|on| on.thing).collect();
+                    let mut all: Vec<u32> = on.iter().map(|on| on.thing).collect();
+                    // A selection of several parts of one screen still asks for that one screen.
+                    all.sort_unstable();
+                    all.dedup();
                     match &all[..] {
                         [] => {
                             return Err(Refusal::invalid(format!(

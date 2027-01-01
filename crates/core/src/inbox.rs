@@ -160,7 +160,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','activity','in_view') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','activity','in_view') AND comment_id IS ?6
                AND bell_issue IS ?7 AND bell_project IS ?8 AND bell_view IS ?9
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
@@ -503,7 +503,9 @@ fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
 
 // An unavailable room stays unread until it comes back. Each room notice
 // has its own event, even when several arrive at the same time.
-const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
+fn hidden_notices() -> String {
+    format!(
+        "SELECT n.event_id FROM rooms r
     LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN teams t ON t.id=p.team_id
     LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
     CROSS JOIN room_names n ON n.room_id=r.id
@@ -529,7 +531,14 @@ const HIDDEN_NOTICES: &str = "SELECT n.event_id FROM rooms r
         LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
         WHERE l.kind='in_view' AND (v.trashed_at IS NOT NULL OR p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
     UNION SELECT l.event_id FROM inbox l JOIN projects p ON p.id=l.bell_project JOIN teams t ON t.id=p.team_id
-        WHERE l.issue_id IS NULL AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)";
+        WHERE l.issue_id IS NULL AND (p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        LEFT JOIN notes n ON n.id=e.after ->> 'note'
+        WHERE l.kind='page_note' AND (n.id IS NULL OR n.trashed_at IS NOT NULL
+            OR n.pin_ref NOT IN ({} SELECT id FROM live_pages))",
+        crate::pages::LIVE
+    )
+}
 
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash. Read in line order so the event index doesn't make SQLite sort the whole
@@ -560,11 +569,15 @@ const LINES: &str = "
                      LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
                      WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL) || '”'
         END, e.kind, iif(l.kind='in_view', l.bell_view, NULL),
-        l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen
+        l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen,
+        p.id,p.project_id,p.name,n.id,substr(coalesce(reply.body,n.body),1,?1)
     FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
     LEFT JOIN events e ON e.id = l.event_id
+    LEFT JOIN notes n ON n.id=iif(l.kind='page_note',e.after ->> 'note',NULL)
+    LEFT JOIN pages p ON p.id=n.pin_ref
+    LEFT JOIN note_replies reply ON reply.id=iif(l.kind='page_note',e.after ->> 'reply',NULL)
     LEFT JOIN rooms room ON room.id = iif(e.kind = 'room.say' AND json_valid(e.after), e.after ->> 'room', NULL)
     LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
     LEFT JOIN asks a ON a.id = l.ask_id
@@ -604,6 +617,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
         InboxKind::UpdateDrafted => (r.get(25)?, false),
+        InboxKind::PageNote => (r.get(34)?, true),
         InboxKind::InView => (None, false),
         InboxKind::Activity => match r.get::<_, String>(27)?.as_str() {
             "comment.add" => (r.get(12)?, r.get(13)?),
@@ -642,6 +656,16 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         view: r.get(28)?,
         room,
         project: r.get(24)?,
+        page_note: if kind == InboxKind::PageNote {
+            Some(nonlinear_wire::PageNoteLink {
+                id: r.get(30)?,
+                project: r.get(31)?,
+                name: r.get(32)?,
+                note: r.get(33)?,
+            })
+        } else {
+            None
+        },
         id: r.get(0)?,
         at: r.get(1)?,
         kind,
@@ -742,6 +766,7 @@ fn count_lines(
     filter: InboxFilter,
     only_unread: bool,
 ) -> Result<u32, CoreError> {
+    let hidden = hidden_notices();
     let kinds = kinds_of(filter);
     // Without a hint SQLite goes by `inbox_event` and reads every line that was ever written.
     let (from, unread) = if only_unread {
@@ -751,7 +776,7 @@ fn count_lines(
     };
     Ok(conn.query_row(
         &format!(
-            "WITH hidden(id) AS MATERIALIZED ({HIDDEN_NOTICES})
+            "WITH hidden(id) AS MATERIALIZED ({hidden})
              SELECT
                  (SELECT count(*) FROM inbox {from}
                   WHERE whose = 'owner' {unread} AND count > 0 AND kind {kinds}
@@ -791,9 +816,10 @@ impl Store {
     ) -> Result<InboxPage, CoreError> {
         at_once(limit as usize, "lines of the inbox")?;
         self.read(|conn| {
+            let hidden = hidden_notices();
             let kinds = kinds_of(filter);
             let sql =
-                format!("{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+                format!("{LINES} AND l.event_id NOT IN ({hidden}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
@@ -869,10 +895,11 @@ impl Store {
                 ReadLines::These { .. } => "id IN (SELECT value FROM json_each(?3))".into(),
                 ReadLines::All { .. } => format!("kind {}", kinds_of(InboxFilter::Happened)),
             };
+            let hidden = hidden_notices();
             let mut mark = tx.conn.prepare(&format!(
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
-                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_NOTICES})
+                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({hidden})
                    -- A view keeps its arrival event even when Undo changes its count.
                    AND (kind!='in_view' OR NOT EXISTS(
                        SELECT 1 FROM json_each(inbox.events) cause JOIN events e ON e.id=cause.value
@@ -900,6 +927,10 @@ impl Store {
                           OR p.team_id IN (SELECT after ->> 'team' FROM events WHERE id>?2 AND kind='team.put_back')
                           OR r.crew_a IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back')
                           OR r.crew_b IN (SELECT after ->> 'crew' FROM events WHERE id>?2 AND kind='crew.bring_back'))
+                   -- A restored parent can make a whole branch of notes visible again.
+                   AND (kind <> 'page_note' OR NOT EXISTS(
+                       SELECT 1 FROM events WHERE id>?2
+                       AND kind IN ('note.put_back','page.put_back','project.put_back','team.put_back')))
                    -- These have no issue, and weren't on the page while what they are about lay in the trash.
                    AND event_id NOT IN (
                        SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
@@ -1002,6 +1033,7 @@ impl Store {
             return Ok(Vec::new());
         }
         let notices = self.read(|conn| {
+            let hidden = hidden_notices();
             let kinds = mac_notice_kinds(conn)?;
             // Check before the limit, or an old check can crowd out a later notice.
             let checks = if kinds.contains(&InboxKind::NeedsYourCheck) {
@@ -1011,7 +1043,7 @@ impl Store {
             };
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.event_id NOT IN ({HIDDEN_NOTICES}) AND (l.kind IN ({}) OR chosen) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({hidden}) AND (l.kind IN ({}) OR chosen) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))

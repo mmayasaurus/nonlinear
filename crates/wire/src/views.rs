@@ -400,6 +400,9 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Screen versions the owner changed by hand, for their designer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<i64>,
     /// Claim and the change that brought a shared path to its attention.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<(i64, i64)>,
@@ -603,6 +606,9 @@ pub struct Attached {
     pub name: String,
     #[serde(default = "unmarked_name")]
     pub outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub joined_with: Option<u32>,
 }
 
 // A saved reply from before the mark was added can't vouch for the name.

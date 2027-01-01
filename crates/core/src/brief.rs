@@ -14,11 +14,17 @@ use crate::sizes::{NAME, at_most_if_any};
 use crate::views::issue_view_for;
 use crate::{Actor, CoreError, Ctx, Store};
 
-/// Only event numbers, never copies of what was read. A restart can mean having to
+/// Only event and version numbers, never copies of what was read. A restart can mean having to
 /// read an edited issue again. A claim, a list or another session's look says nothing
 /// about which words this agent read.
 type Reader = (i64, Option<String>);
-type Readings = Arc<Mutex<BTreeMap<i64, Seen>>>;
+type Readings = Arc<Mutex<ReadByShift>>;
+
+#[derive(Default)]
+pub(crate) struct ReadByShift {
+    issues: BTreeMap<i64, Seen>,
+    pub(crate) files: BTreeMap<i64, u32>,
+}
 
 pub(crate) enum Shift {
     Began(i64, String),
@@ -53,6 +59,7 @@ impl Read {
                 lines
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
+                    .issues
                     .get(&issue)
                     .copied()
             })
@@ -93,6 +100,7 @@ impl Read {
             let at = crate::store::newest_event(conn)?;
             read.lock()
                 .unwrap_or_else(PoisonError::into_inner)
+                .issues
                 .entry(issue)
                 .or_default()
                 .note(at, part);

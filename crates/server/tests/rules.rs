@@ -581,7 +581,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 34] = [
+    const MAY: [(&str, &str); 35] = [
         // An editor draft and its recovery copy aren't changes to the file.
         ("code/saves.rs", "code_draft released_code_copy"),
         // When somebody was last heard from.
@@ -638,6 +638,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("chat_says.rs", "chat_note save_words"),
         // One of the two calls the other.
         ("store.rs", "without_history"),
+        // Which displaced copies were cleared or left to another writer.
+        ("docs_folders/writing.rs", "clear_docs_copies"),
     ];
     let mut may: Vec<String> = MAY
         .iter()
@@ -741,8 +743,16 @@ fn crates_linear_knows_no_keychain() {
 }
 
 #[test]
-fn docs_folders_only_read_the_disk() {
+fn only_the_docs_folder_writer_changes_the_disk() {
     let all = code();
+    // A new module for reading or navigating a folder cannot introduce
+    // a second writer that skips keeping the original and checking the grant.
+    let writer = "crates/core/src/docs_folders/writing.rs";
+    assert!(has(&all[writer], "renameat_with"));
+    let other_parts = all
+        .keys()
+        .filter(|name| name.contains("/src/docs_folders/") && *name != writer)
+        .map(|name| (name.as_str(), "", ""));
     // The Mac also handles unrelated commands that do write, such as Save As.
     for (name, start, end) in [
         ("crates/core/src/code.rs", "", ""),
@@ -764,7 +774,10 @@ fn docs_folders_only_read_the_disk() {
             "impl Outside for TheMac {",
             "fn show_in_finder(",
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(other_parts)
+    {
         let mut source = all[name].as_str();
         if !start.is_empty() {
             source = source

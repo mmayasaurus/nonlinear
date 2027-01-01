@@ -2,20 +2,26 @@
 // draws what is in it.
 import type { Node } from '@milkdown/kit/prose/model'
 import { NodeSelection, Plugin, TextSelection, type Command } from '@milkdown/kit/prose/state'
-import { ISSUES } from './blocks.ts'
+import { DIAGRAM, ISSUES } from './blocks.ts'
 import { put } from './commands.ts'
 
 export interface LiveBlock {
   key: string
+  diagram: boolean
   dom: HTMLElement
   text: string
   onText: (text: string) => void
 }
 
-const isLive = (node: Node | null | undefined) => node?.type.name === 'code_block' && node.attrs['language'] === ISSUES
+export interface LiveKinds {
+  issues: boolean
+  diagram: boolean
+}
 
 /** `tell`: hears all of them each time that something about one changed. */
-export function liveBlocks(tell: (all: readonly LiveBlock[]) => void) {
+export function liveBlocks(kinds: LiveKinds, tell: (all: readonly LiveBlock[]) => void) {
+  const isLive = (node: Node) => node.type.name === 'code_block' &&
+    ((kinds.issues && node.attrs['language'] === ISSUES) || (kinds.diagram && node.attrs['language'] === DIAGRAM))
   const all = new Map<string, LiveBlock>()
   let count = 0
   let isTold = true
@@ -52,7 +58,7 @@ export function liveBlocks(tell: (all: readonly LiveBlock[]) => void) {
             view.dispatch(view.state.tr.replaceWith(pos + 1, pos + 1 + node.content.size, text === '' ? [] : view.state.schema.text(text)))
           }
           const put = (node: Node) => {
-            all.set(key, { key, dom, text: node.textContent, onText })
+            all.set(key, { key, diagram: node.attrs['language'] === DIAGRAM, dom, text: node.textContent, onText })
             say()
           }
           put(first)
@@ -76,10 +82,13 @@ export function liveBlocks(tell: (all: readonly LiveBlock[]) => void) {
   })
 }
 
-export const insertIssues: Command = (state, dispatch) => {
+const insert = (language: string): Command => (state, dispatch) => {
   const { code_block: code, paragraph } = state.schema.nodes
-  const done = code && paragraph && put(state, [code.create({ language: ISSUES }), paragraph.create()])
+  const done = code && paragraph && put(state, [code.create({ language }), paragraph.create()])
   if (!done) return false
   dispatch?.(done.tr.setSelection(NodeSelection.create(done.tr.doc, done.at)).scrollIntoView())
   return true
 }
+
+export const insertIssues = insert(ISSUES)
+export const insertDiagram = insert(DIAGRAM)

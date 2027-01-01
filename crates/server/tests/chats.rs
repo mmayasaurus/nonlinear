@@ -755,6 +755,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Areas { .. }
             | Op::Folders
             | Op::Folder { .. }
+            | Op::EditFolder { .. }
             | Op::Pages { .. }
             | Op::Page { .. }
             | Op::PageVersions { .. }
@@ -764,6 +765,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::PageWrong { .. }
             | Op::IssuesBlock { .. }
             | Op::AttachToPage { .. }
+            | Op::AttachText { .. }
             | Op::Cycles { .. }
             | Op::Roadmap
             | Op::Projects
@@ -959,6 +961,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HookChange { .. }
                 | WindowOp::AddDocsFolder { .. }
                 | WindowOp::ChangeDocsFolder { .. }
+                | WindowOp::WriteDocsText { .. }
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::CompanyKeys
                 | WindowOp::SaveCompanyKey { .. }
@@ -985,6 +988,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::PracticeProgress
                 | WindowOp::PickDocsFolder { .. }
                 | WindowOp::ShowDocsItem { .. }
+                | WindowOp::DocsChanges { .. }
                 | WindowOp::ReadDocsFolder { .. }
                 | WindowOp::ExportPages { .. }
                 | WindowOp::PickFolder { .. }

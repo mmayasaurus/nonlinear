@@ -968,13 +968,17 @@ pub(crate) async fn answer(
         WindowOp::AddDocsFolder {
             project,
             agents,
+            agent_write,
             hidden,
+            write,
             ..
         }
         | WindowOp::ChangeDocsFolder {
             project,
             agents,
+            agent_write,
             hidden,
+            write,
             ..
         } => {
             let by = ctx.clone();
@@ -1006,7 +1010,20 @@ pub(crate) async fn answer(
             })
             .await?;
             let replacing = matches!(&op, WindowOp::ChangeDocsFolder { pick: Some(_), .. });
-            if (replacing && agents) || folder.increases_access(project, agents, hidden) {
+            if agent_write && !(write && agents) {
+                return Err(Refusal::invalid("In Folder settings, choose Read and write for Nonlinear first."));
+            }
+            if write && (replacing || !folder.write || (hidden && !folder.hidden)) {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("write docs folder")?;
+                let words = format!("Allow Nonlinear to create, edit and rename text files in this folder and move them to your Mac’s Trash? Nonlinear keeps previous text in your workspace. When it edits a file, it also leaves a hidden copy beside it. It may remove that copy after an hour if it’s unchanged and no longer in use.\n\n{}", folder.path);
+                if ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&words, "Allow editing")))
+                }).await? != json!(true) {
+                    return Err(Refusal::invalid("Editing wasn’t allowed. Choose Read only or approve editing on your Mac."));
+                }
+            }
+            if (replacing && agents) || (agent_write && !folder.agent_write) || folder.increases_access(project, agents, hidden) {
                 takes_its_time(link);
                 let turn = app.busy.with_dialog("share docs folder")?;
                 let scope = if let Some(id) = project {
@@ -1029,8 +1046,9 @@ pub(crate) async fn answer(
                 } else {
                     ""
                 };
+                let access = if agent_write { "read it and edit existing text files" } else { "read it" };
                 let words = format!(
-                    "Allow access to this folder? {scope} will be able to read it.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
+                    "Allow access to this folder? {scope} will be able to {access}.{extra} They may send what they read to their AI providers. Files that may contain passwords stay private.\n\n{}",
                     folder.path
                 );
                 if ask(&app, window, turn, nothing_first, move |desk, ()| {
@@ -1049,7 +1067,7 @@ pub(crate) async fn answer(
                 let id = app.store.save_docs_folder(
                     &ctx,
                     &folder,
-                    (project, agents, hidden),
+                    nonlinear_core::docs_folders::DocsSettings { project, agents, agent_write, hidden, write },
                     replacing,
                     &op,
                 )?;
@@ -1070,6 +1088,37 @@ pub(crate) async fn answer(
                     }
                 }
                 Ok(json!(id))
+            })
+            .await?
+        }
+        WindowOp::WriteDocsText { id, revision, edit } => {
+            let save = || {
+                let app = Arc::clone(&app);
+                let desk = window.desk.clone();
+                let ctx = ctx.clone();
+                let edit = edit.clone();
+                blocking(move || {
+                    app.in_place()?;
+                    crate::docs_folders::edit_file(&app, &ctx, id, revision, &edit, desk)
+                })
+            };
+            match save().await?? {
+                Ok(answer) => Ok(answer),
+                Err(target) => {
+                    confirm_save(&app, window, link, target).await?;
+                    save().await??.map_err(|_| crate::docs_folders::missing())
+                }
+            }
+        }
+        WindowOp::DocsChanges { id, change, before, limit } => {
+            // A preview may also ask the disk for a late edit through an old handle.
+            blocking(move || {
+                app.in_place()?;
+                if app.is_only_looked_at() || app.is_practice() {
+                    return Err(crate::docs_folders::missing());
+                }
+                let (total, lines) = app.store.docs_changes_part(&ctx, id, change, before, limit)?;
+                Ok(if limit.is_some() { json!({ "total": total, "lines": lines }) } else { json!(lines) })
             })
             .await?
         }
@@ -1561,23 +1610,7 @@ pub(crate) async fn answer(
                 Ok(answer) => return Ok(answer),
                 Err(question) => question,
             };
-            let name = target.0.to_str().filter(|name| is_readable_line(name))
-                .ok_or_else(|| Refusal::invalid("Check the file name before saving."))?;
-            takes_its_time(link);
-            let dialog = app.busy.with_dialog("confirm code save")?;
-            let words = format!("This file can change what runs on this Mac. Allow saves until you quit Nonlinear?\n{name}");
-            let yes = ask(
-                &app,
-                window,
-                dialog,
-                move |_| Ok(words),
-                |desk, words| Ok(json!(desk.yes(&words, "Save file"))),
-            )
-            .await? == true;
-            app.code_answers.lock().map_err(|_| Refusal::crashed())?.insert(target, yes);
-            if !yes {
-                return Err(crate::code::save::declined());
-            }
+            confirm_save(&app, window, link, target).await?;
             blocking(move || {
                 let _turn = turn;
                 app.in_place()?;
@@ -1671,6 +1704,41 @@ async fn at_the_store<T: Send + 'static>(
         answer
     })
     .await?
+}
+
+async fn confirm_save(
+    app: &Arc<App>,
+    window: &Window,
+    link: Option<&Link>,
+    target: crate::code::save::Target,
+) -> Result<(), Refusal> {
+    let name = target
+        .0
+        .to_str()
+        .filter(|name| is_readable_line(name))
+        .ok_or_else(|| Refusal::invalid("Check the file name before saving."))?;
+    takes_its_time(link);
+    let dialog = app.busy.with_dialog("confirm code save")?;
+    let words = format!(
+        "This file can change what runs on this Mac. Allow saves until you quit Nonlinear?\n{name}"
+    );
+    let yes = ask(
+        app,
+        window,
+        dialog,
+        move |_| Ok(words),
+        |desk, words| Ok(json!(desk.yes(&words, "Save file"))),
+    )
+    .await?
+        == true;
+    app.code_answers
+        .lock()
+        .map_err(|_| Refusal::crashed())?
+        .insert(target, yes);
+    if !yes {
+        return Err(crate::code::save::declined());
+    }
+    Ok(())
 }
 
 /// The owner may take as long as they like, and the connection stays for that.

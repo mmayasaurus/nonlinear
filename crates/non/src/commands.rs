@@ -208,6 +208,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         } => false,
         Command::Pause { .. }
         | Command::Resume { .. }
+        | Command::EditFolder { .. }
         | Command::Page { .. }
         | Command::Canvas { .. }
         | Command::Note { .. }
@@ -730,6 +731,10 @@ impl Ready {
             let news: nonlinear_wire::CanvasNews = found(&ok, notice.as_ref())?;
             let non = &self.show.non;
             let text = match (news.canvas, news.note) {
+                (None, Some(note)) if news.page.is_some() => {
+                    let id = news.page.unwrap_or_default();
+                    format!("Note {note} changed. Read it with {non} notes --page {id}.")
+                }
                 (None, Some(note)) if news.issue.is_some() => {
                     let id = news.issue.as_deref().unwrap_or_default();
                     format!("Note {note} changed. Read it with {non} notes --issue {id}.")
@@ -764,10 +769,16 @@ impl Ready {
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
             Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
-            Command::Notes { canvas, issue } => {
-                let of = match (canvas, issue) {
-                    (Some(canvas), _) => NotesOf::Canvas(*canvas),
-                    (_, Some(issue)) => NotesOf::Issue(issue.clone()),
+            Command::Notes { canvas, issue, page, before, limit } => {
+                let of = match (canvas, issue, page) {
+                    (Some(canvas), _, _) => NotesOf::Canvas(*canvas),
+                    (_, Some(issue), _) => NotesOf::Issue(issue.clone()),
+                    (_, _, Some(page)) => NotesOf::PagePart {
+                        page: *page,
+                        before: *before,
+                        limit: limit.unwrap_or(100),
+                        selected: None,
+                    },
                     _ => NotesOf::All,
                 };
                 self.threads(command, of)
@@ -1146,6 +1157,7 @@ impl Ready {
             }
             Command::Folders
             | Command::Folder { .. }
+            | Command::EditFolder { .. }
             | Command::Pages { .. }
             | Command::Page { .. } => self.pages(command),
             Command::Projects { name } if !name.is_empty() => {
@@ -1794,12 +1806,15 @@ impl Ready {
         self.change(command, op, |show, attached: Attached| {
             let non = &show.non;
             let Attached { id: number, .. } = attached;
-            let what = match attached.version {
+            let mut what = match attached.version {
                 1 => format!("Attached file number {number} to {id}."),
                 version => format!(
                     "Attached version {version} of file number {number} to {id} using the same filename."
                 ),
             };
+            if let Some(version) = attached.joined_with {
+                what.push_str(&format!(" Your edits were joined with version {version}. Read the saved file before editing it again."));
+            }
             format!(
                 "{what} It is called:\n{}\nTo use it as proof: \
                  {non} prove {id} TEXT --file {number}",

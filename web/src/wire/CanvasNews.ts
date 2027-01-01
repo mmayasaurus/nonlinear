@@ -4,4 +4,4 @@ export type CanvasNews = { at: number, canvas: number | null, note: number | nul
 /**
  * The issue whose code the note is on, if it isn't on a canvas.
  */
-issue?: string, };
+issue?: string, page?: number, };

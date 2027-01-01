@@ -2,6 +2,7 @@ import { createContext, type ComponentType } from 'react'
 
 /** The name of a code block that is a live list of issues. */
 export const ISSUES = 'issues'
+export const DIAGRAM = 'mermaid'
 
 export interface IssuesBlockProps {
   /** The lines in the block, which say what it lists. */

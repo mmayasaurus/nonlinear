@@ -450,6 +450,11 @@ fn holds(
                 SELECT count(DISTINCT a.id) FROM those JOIN page_files ON page_id=those.id
                 JOIN attachments a ON a.id=attachment_id WHERE a.trashed_at IS NULL";
             return Ok(Holds {
+                notes: conn.query_row(
+                    "WITH RECURSIVE those(id) AS (SELECT ?1 UNION SELECT p.id FROM pages p JOIN those t ON p.parent_id=t.id WHERE p.trashed_at IS NULL)
+                     SELECT count(*) FROM notes WHERE pin_kind='page' AND pin_ref IN those AND trashed_at IS NULL",
+                    [id], |r| r.get(0),
+                )?,
                 pages: conn.query_row(sql, [id], |r| r.get(0))?,
                 files: conn.query_row(files, [id], |r| r.get(0))?,
                 ..Holds::default()
@@ -620,7 +625,7 @@ fn count_contents(
             UNION ALL SELECT p.id FROM pages p JOIN inside i ON p.parent_id=i.id WHERE p.trashed_at IS NULL),
          drawings AS (SELECT id FROM canvases WHERE {drawings}),
          pins AS (SELECT id FROM notes WHERE trashed_at IS NULL AND (pin_kind='canvas' AND pin_ref IN drawings
-            OR pin_kind='lines' AND {on_issues}))
+            OR pin_kind='page' AND pin_ref IN inside OR pin_kind='lines' AND {on_issues}))
          SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
             (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))
               + (SELECT count(DISTINCT a.id) FROM page_files f JOIN attachments a ON a.id=f.attachment_id

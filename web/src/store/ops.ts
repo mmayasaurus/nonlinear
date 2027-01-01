@@ -290,6 +290,7 @@ export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
     if ('answer_note' in op) return [`note ${String(op.answer_note.note)}`]
     if ('add_note' in op) {
       const { pin } = op.add_note
+      if ('page' in pin) return [`new note on page ${String(pin.page.page)}`]
       return ['lines' in pin ? `new note on ${pin.lines.issue}` : `new note on canvas ${String(pin.canvas.canvas)}`]
     }
     if ('owner' in op && typeof op.owner === 'object') {
@@ -352,7 +353,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if ('new_page' in op || 'write_page' in op || 'check_page' in op || 'page_wrong' in op) return 'pages'
   if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return 'pages'
   if ('window' in op && typeof op.window === 'object') {
-    if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window) return 'pages'
+    if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window || 'write_docs_text' in op.window) return 'pages'
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
     if ('change_hooks' in op.window || 'set_crew_talk' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'

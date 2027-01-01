@@ -514,7 +514,7 @@ test('if the table goes off mid-edit, the field becomes readOnly, keeps what was
   expect(currentChanges[0]?.to).toBe('98')
 
   // If off returns and Escape is pressed, what was typed stays as it is (never reverted).
-  currentOff = 'First let Nonlinear write here, in the settings of this folder'
+  currentOff = 'Choose Read and write in Folder settings first.'
   draw()
   onChanges.mockClear()
   inputProps?.onKeyDown?.({

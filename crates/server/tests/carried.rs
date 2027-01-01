@@ -79,7 +79,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::Map { .. }
         | Op::Find { .. }
         | Op::Search { .. } => what_is_looked_for,
-        Op::Folders | Op::Folder { .. } => what_the_window_asks_of_the_mac,
+        Op::Folders | Op::Folder { .. } | Op::EditFolder { .. } => what_the_window_asks_of_the_mac,
         Op::Pages { .. }
         | Op::Page { .. }
         | Op::PageVersions { .. }
@@ -88,7 +88,8 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CheckPage { .. }
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
-        | Op::AttachToPage { .. } => what_is_read,
+        | Op::AttachToPage { .. }
+        | Op::AttachText { .. } => what_is_read,
         Op::Roadmap
         | Op::Cycles { .. }
         | Op::Projects
@@ -322,8 +323,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeProgress
             | WindowOp::AddDocsFolder { .. }
             | WindowOp::ChangeDocsFolder { .. }
+            | WindowOp::WriteDocsText { .. }
             | WindowOp::PickDocsFolder { .. }
             | WindowOp::ShowDocsItem { .. }
+            | WindowOp::DocsChanges { .. }
             | WindowOp::ReadDocsFolder { .. }
             | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
@@ -1990,6 +1993,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        screens: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],
@@ -3072,21 +3076,27 @@ async fn a_drawing_in_two_places() {
     let asked = json!({"owner":{"ask_screens":{"canvas":canvas,"text":"Calm","who":["agent-a"],"size":[390,844]}}});
     let asked: nonlinear_wire::ScreensAsked = ask(&s, &window, op(asked)).await;
     let name = format!("#{}", asked.things[0]);
-    let html = "<p>Hi</p><script>no()</script>";
+    let html = "<p data-name=go>Hi</p><script>no()</script>";
     let fill = json!({"canvas_screen":{"canvas":canvas,"name":name,"html":html}});
     let saved: nonlinear_wire::ScreenSaved = ask(&s, &a, op(fill)).await;
     assert_eq!((saved.version, &*saved.left_out[0]), (1, "1 script"));
-    let to =
-        json!({"canvas":canvas,"thing":saved.thing,"version":1,"part":"0","to":{"text":"Hello"}});
+    let to = json!({"canvas":canvas,"thing":saved.thing,"version":1,"edits":[{"name":"go","path":"0","to":{"text":"Hello"}}]});
     refused(&s, &a, op(json!({"owner":{"change_part":to}}))).await;
     let _: nonlinear_wire::ScreenSaved =
         ask(&s, &window, op(json!({"owner":{"change_part":to}}))).await;
+    // The window can finish a draft whose edits cancel out without recording another version.
+    let reverse = json!({"canvas":canvas,"thing":saved.thing,"version":2,"edits":[
+        {"name":"go","path":"0","to":{"text":"Hi"}},{"name":"go","path":"0","to":{"text":"Hello"}}
+    ]});
+    let same: Option<nonlinear_wire::ScreenSaved> =
+        ask(&s, &window, op(json!({"owner":{"change_part":reverse}}))).await;
+    assert!(same.is_none());
     let back = json!({"owner":{"screen_back":{"canvas":canvas,"thing":saved.thing,"version":1}}});
     let _: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
     let read = json!({"canvas_html":{"canvas":canvas,"thing":name}});
     let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
     assert_eq!((read.version, read.versions.len()), (3, 3));
-    assert!(read.html.contains("<p>Hi</p>") && !read.html.contains("script"));
+    assert!(read.html.contains(">Hi</p>") && !read.html.contains("script"));
     let look: Option<nonlinear_wire::ProjectLook> =
         ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
     assert_eq!(look, None);
@@ -3818,6 +3828,8 @@ async fn what_the_window_asks_of_the_mac() {
             pick: choice.pick,
             project: None,
             agents: false,
+            agent_write: false,
+            write: false,
             hidden: false,
         }),
     )
@@ -3835,6 +3847,8 @@ async fn what_the_window_asks_of_the_mac() {
             id,
             project: None,
             agents: true,
+            agent_write: false,
+            write: false,
             hidden: true,
         }),
     )
