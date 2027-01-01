@@ -6,7 +6,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicI64, Ordering},
 };
 
 use nonlinear_wire::{
@@ -25,6 +25,9 @@ const STOP: &str =
 struct Press {
     at: Ms,
     chats: Vec<i64>,
+    // Only a live request can supply an id, never the marker on disk.
+    #[serde(skip)]
+    request_id: Option<uuid::Uuid>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -43,8 +46,10 @@ struct Shift {
     heard_at: Option<Ms>,
 }
 
+const RUNNING: Ms = Ms::MIN;
+
 pub(crate) struct Gate {
-    pub(crate) closed: AtomicBool,
+    closed_at: AtomicI64,
     pending: Mutex<Option<Arc<Press>>>,
     // Serialize retries with resume. The database can be saved before the file.
     file_saved: Mutex<bool>,
@@ -108,6 +113,55 @@ pub(crate) fn leave_behind(conn: &Connection, dir: Option<&Path>) -> Result<(), 
     Ok(())
 }
 
+// Exactly the shifts that share this conversation, including the program
+// identity inside a wrapper. A name guessed from a folder cannot speak for it.
+fn shared_shifts(
+    conn: &Connection,
+    crew: i64,
+    spot: &crate::Spot,
+) -> Result<Vec<(i64, String)>, CoreError> {
+    let Some(run) = &spot.run else {
+        return Ok(vec![]);
+    };
+    let agents = crate::runs::agents_in_run(conn, run, spot.program_run.as_deref())?;
+    let mut shifts = Vec::new();
+    if agents.len() > 1 && agents.iter().any(|(id, _)| *id == crew) {
+        for (id, _) in agents {
+            if let Some(session) = crate::runs::known_run(conn, id, spot)? {
+                shifts.push((id, session.id));
+            }
+        }
+    }
+    Ok(shifts)
+}
+
+fn instruction(event: i64) -> Notice {
+    Notice {
+        stop: Some(event),
+        line: STOP.into(),
+        ..Notice::default()
+    }
+}
+
+// A shared hook never reports personal news as read. It can still print
+// the global stop. Looking here changes nothing, even if the reply is lost.
+pub(crate) fn shared_stop(
+    conn: &Connection,
+    crew: i64,
+    spot: &crate::Spot,
+) -> Result<Option<Notice>, CoreError> {
+    let Some(state) = saved(conn)? else {
+        return Ok(None);
+    };
+    let waiting = shared_shifts(conn, crew, spot)?.iter().any(|(id, key)| {
+        !state
+            .shifts
+            .iter()
+            .any(|s| s.crew == *id && s.session == *key && s.heard_at.is_some())
+    });
+    Ok(waiting.then(|| instruction(state.event)))
+}
+
 fn saved(conn: &Connection) -> Result<Option<Saved>, CoreError> {
     let text: Option<String> = conn
         .query_row(
@@ -129,14 +183,19 @@ fn keep(tx: &Tx, state: &Saved) -> Result<(), CoreError> {
 }
 
 impl Gate {
+    pub(crate) fn stopped_at(&self) -> Option<Ms> {
+        let at = self.closed_at.load(Ordering::SeqCst);
+        (at != RUNNING).then_some(at)
+    }
+
     fn pending(&self) -> MutexGuard<'_, Option<Arc<Press>>> {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn open(conn: &Connection, dir: &Path, now: Ms) -> Result<Self, CoreError> {
-        let in_db = saved(conn)?.is_some();
+        let in_db = saved(conn)?.map(|state| state.press.at);
         let mut pending = read_marker(dir).unwrap_or_else(|_| Some(Press::default()));
-        if in_db {
+        if in_db.is_some() {
             pending = None;
         }
         if let Some(press) = &mut pending
@@ -145,7 +204,11 @@ impl Gate {
             press.at = now;
         }
         Ok(Self {
-            closed: AtomicBool::new(in_db || pending.is_some()),
+            closed_at: AtomicI64::new(
+                in_db
+                    .or_else(|| pending.as_ref().map(|p| p.at))
+                    .unwrap_or(RUNNING),
+            ),
             pending: Mutex::new(pending.map(Arc::new)),
             file_saved: Mutex::new(false),
         })
@@ -175,7 +238,7 @@ fn shifts(conn: &Connection, now: Ms) -> Result<Vec<Shift>, CoreError> {
 
 impl Store {
     pub fn work_stopped(&self) -> bool {
-        self.work_gate.closed.load(Ordering::SeqCst)
+        self.work_gate.stopped_at().is_some()
     }
 
     // Called only for a writable server, after the data folder has been accepted.
@@ -204,13 +267,25 @@ impl Store {
     pub fn block_work(&self, ctx: &Ctx, chats: Vec<i64>) -> Result<(), CoreError> {
         crate::pause::owner(ctx)?;
         let mut pending = self.work_gate.pending();
-        if !self.work_gate.closed.swap(true, Ordering::SeqCst) {
+        if !self.work_stopped() {
+            let at = self.now();
+            self.work_gate.closed_at.store(at, Ordering::SeqCst);
             *pending = Some(Arc::new(Press {
-                at: self.now(),
+                at,
                 chats,
+                request_id: ctx.request_id,
             }));
         }
         Ok(())
+    }
+
+    /// Stand in for a stop file that takes as long as this guard is kept.
+    #[cfg(feature = "testing")]
+    pub fn hold_stop_file(&self) -> impl Drop + '_ {
+        self.work_gate
+            .file_saved
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn stop_file_saved(&self) -> bool {
@@ -261,7 +336,12 @@ impl Store {
         // program has locked the database. Late callers join in stop_notice.
         let at_press =
             self.read(|conn| shifts(conn, claims::awake_until(conn, press.at, self.limits())?));
-        self.write(ctx, "stop_all", &(), |tx| {
+        // Housekeeping or an agent's next call can be the first successful save.
+        let original = Ctx {
+            request_id: press.request_id.or(ctx.request_id),
+            ..ctx.clone()
+        };
+        self.write(&original, "stop_all", &(), |tx| {
             if self.work_gate.pending().as_ref().is_some_and(same) && saved(tx.conn)?.is_none() {
                 let shifts = match at_press {
                     Ok(shifts) => shifts,
@@ -280,6 +360,9 @@ impl Store {
             Ok(())
         })?;
         self.work_gate.pending().take_if(|current| same(current));
+        if ctx.request_id.is_some() && ctx.request_id != original.request_id {
+            self.write(ctx, "stop_all", &(), |_| Ok(()))?;
+        }
         Ok(())
     }
 
@@ -310,7 +393,7 @@ impl Store {
             tx.event("owner.stop", None, json!(true), json!(false))
         })?;
         if resumed {
-            self.work_gate.closed.store(false, Ordering::SeqCst);
+            self.work_gate.closed_at.store(RUNNING, Ordering::SeqCst);
         }
         Ok(())
     }
@@ -416,53 +499,62 @@ impl Store {
                     None => format!("place:{}", spot.path().display()),
                 },
             };
-            let shift = state
-                .shifts
-                .iter_mut()
-                .find(|s| s.crew == crew && s.session == key);
-            if let Some(event) = receipt {
-                if event == state.event
-                    && let Some(shift) = shift
-                    && shift.heard_at.is_none()
-                {
-                    shift.heard_at = Some(tx.now);
-                    keep(tx, &state)?;
-                }
+            if receipt.is_some_and(|event| event != state.event) {
                 return Ok(None);
             }
-            if let Some(shift) = shift {
-                if shift.heard_at.is_some() {
-                    return Ok(None);
-                }
-            } else {
-                let issues = crate::crew::held_ids(tx.conn, &key)?;
-                let place = if spot.program == "non" || spot.program_run.is_some() {
-                    "Terminal".into()
+            let mut shifts = shared_shifts(tx.conn, crew, spot)?;
+            let shared = !shifts.is_empty();
+            if !shared {
+                shifts.push((crew, key));
+            }
+            let mut changed = false;
+            let mut waiting = false;
+            for (crew, key) in shifts {
+                let shift = state
+                    .shifts
+                    .iter_mut()
+                    .find(|s| s.crew == crew && s.session == key);
+                if let Some(shift) = shift {
+                    if shift.heard_at.is_some() {
+                        continue;
+                    }
+                    if receipt.is_some() {
+                        shift.heard_at = Some(tx.now);
+                        changed = true;
+                    }
                 } else {
-                    spot.program.clone()
-                };
-                state.shifts.push(Shift {
-                    crew,
-                    session: key,
-                    issues,
-                    place,
-                    heard_at: None,
-                });
+                    if receipt.is_some() && !shared {
+                        continue;
+                    }
+                    let issues = crate::crew::held_ids(tx.conn, &key)?;
+                    let place = if spot.program == "non" || spot.program_run.is_some() {
+                        "Terminal".into()
+                    } else {
+                        spot.program.clone()
+                    };
+                    state.shifts.push(Shift {
+                        crew,
+                        session: key,
+                        issues,
+                        place,
+                        heard_at: receipt.map(|_| tx.now),
+                    });
+                    changed = true;
+                }
+                waiting = true;
+            }
+            if changed {
                 keep(tx, &state)?;
             }
             // A lost answer isn't a receipt. Repeat until the printing client confirms.
-            Ok(Some(Notice {
-                stop: Some(state.event),
-                line: STOP.into(),
-                ..Notice::default()
-            }))
+            Ok((waiting && receipt.is_none()).then(|| instruction(state.event)))
         })
     }
 }
 
 impl Tx<'_> {
     pub(crate) fn work_stopped(&self) -> bool {
-        self.work_gate.load(Ordering::SeqCst)
+        self.work_gate.stopped_at().is_some()
     }
 }
 

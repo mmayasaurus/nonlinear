@@ -22,7 +22,7 @@ pub const CHALLENGE_HEADER: &str = "nonlinear-challenge";
 pub const SERVER_FILE: &str = "server.json";
 
 /// The stop file stays in place. Only this short line means work is allowed.
-/// A hook checks the size to know when to ask sooner, never to grant permission.
+/// A hook checks this line to know when to ask sooner, never to grant permission.
 pub const STOP_FILE: &str = "stopped";
 pub const WORK_ALLOWED: &[u8] = b"open\n";
 

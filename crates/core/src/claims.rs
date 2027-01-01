@@ -556,14 +556,22 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
     let passed = tx.now - last;
     // Freeze both sides of a claim together. A long gap or a clock change
     // still gets the ordinary wake-up treatment below.
-    if tx.work_stopped() && passed > 0 && passed <= tx.limits.gap {
+    if let Some(pressed) = tx.work_gate.stopped_at()
+        && passed > 0
+        && passed <= tx.limits.gap
+    {
+        // A claim can have run out between the last tick and the press.
+        let from = last.max(pressed);
+        if from >= tx.now {
+            return Ok(());
+        }
         for (table, _) in TIMED {
             tx.conn.execute(
                 &format!(
                     "UPDATE {table} SET expires_at=expires_at+?1, last_moved=min(last_moved+?1,?2)
                  WHERE ended_at IS NULL AND expires_at>=?3"
                 ),
-                [passed, tx.now, last],
+                [tx.now - from, tx.now, from],
             )?;
         }
     }

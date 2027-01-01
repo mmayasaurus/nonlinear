@@ -72,7 +72,6 @@ impl App {
             }
             (end, finishing)
         };
-        let file = self.store.save_stop_file();
         self.own.runs.stop_except(|model| {
             self.own
                 .chats_with(model)
@@ -81,7 +80,8 @@ impl App {
         });
         self.live.name(Part::Crew);
         self.live.name(Part::Chats);
-        let saved = thread::scope(|scope| {
+        let (file_saved, saved) = thread::scope(|scope| {
+            let marker = thread::Builder::new().spawn_scoped(scope, || self.store.save_stop_file());
             for chat in end {
                 let stop_chat = move || {
                     let gate = self.talks.gate(chat);
@@ -109,10 +109,15 @@ impl App {
                     stop_chat();
                 }
             }
-            self.store.save_stop(ctx)
+            let saved = self.store.save_stop(ctx);
+            let file_saved = match marker {
+                Ok(job) => matches!(job.join(), Ok(Ok(()))),
+                Err(_) => self.store.save_stop_file().is_ok(),
+            };
+            (file_saved, saved)
         });
         self.live.name(Part::Crew);
-        if file.is_err() {
+        if !file_saved {
             return Err(Refusal::invalid(if saved.is_ok() {
                 "Everything is stopped. Nonlinear saved the setting in the database but couldn’t save the extra stop file. Check the data folder and available disk space."
             } else {

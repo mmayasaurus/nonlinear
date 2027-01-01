@@ -217,7 +217,7 @@ pub(crate) struct Call<'a> {
 
 /// One change in progress.
 pub struct Tx<'a> {
-    pub(crate) work_gate: &'a AtomicBool,
+    pub(crate) work_gate: &'a crate::stop_all::Gate,
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
@@ -271,7 +271,7 @@ impl<'a> Tx<'a> {
         now: Ms,
         limits: Limits,
         shifts: &'a RefCell<Vec<crate::brief::Shift>>,
-        work_gate: &'a AtomicBool,
+        work_gate: &'a crate::stop_all::Gate,
     ) -> Self {
         Tx {
             work_gate,
@@ -963,7 +963,7 @@ impl Store {
                 self.now(),
                 self.limits,
                 &shifts,
-                &self.work_gate.closed,
+                &self.work_gate,
             );
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
@@ -989,7 +989,7 @@ impl Store {
                 self.now(),
                 self.limits,
                 &shifts,
-                &self.work_gate.closed,
+                &self.work_gate,
             );
             housekeeping(&tx)?;
             let value = f(&tx)?;
@@ -1024,7 +1024,7 @@ impl Store {
                 self.now(),
                 self.limits,
                 &shifts,
-                &self.work_gate.closed,
+                &self.work_gate,
             );
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
@@ -1141,7 +1141,7 @@ impl Store {
             now,
             self.limits,
             &shifts,
-            &self.work_gate.closed,
+            &self.work_gate,
         ))?;
         // Asking is a sign of life, whatever the answer turns out to be.
         claims::asked(&Tx::new(
@@ -1150,20 +1150,13 @@ impl Store {
             now,
             self.limits,
             &shifts,
-            &self.work_gate.closed,
+            &self.work_gate,
         ))?;
 
         let kept = shifts.borrow().len();
         let mut inner = outer.savepoint()?;
         match change(
-            &Tx::new(
-                &inner,
-                ctx,
-                now,
-                self.limits,
-                &shifts,
-                &self.work_gate.closed,
-            ),
+            &Tx::new(&inner, ctx, now, self.limits, &shifts, &self.work_gate),
             asked,
             f,
         ) {
@@ -1181,14 +1174,7 @@ impl Store {
                     }
                 }
                 inner.commit()?;
-                let wake = Tx::new(
-                    &outer,
-                    &SYSTEM,
-                    now,
-                    self.limits,
-                    &shifts,
-                    &self.work_gate.closed,
-                );
+                let wake = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts, &self.work_gate);
                 let since = newest_event(&outer)?;
                 crate::snooze::wake_due(&wake)?;
                 if newest_event(&outer)? > since {

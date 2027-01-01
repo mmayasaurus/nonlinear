@@ -3091,6 +3091,26 @@ mod going_back {
     }
 
     #[test]
+    fn stop_all_ends_the_program_while_the_marker_is_still_waiting() {
+        let b = Bench::new();
+        let (app, fake, chat) = chat_without_a_program(b.store);
+        fake.prepare(vec![]);
+        let said = app.store.chat_say(&owner_ctx(), chat, "one", &[]).unwrap();
+        app.talks.book().enqueue(chat, Request::Message(said));
+        dispatch(&app, Some(chat));
+        until(|| !fake.sent().is_empty());
+        thread::scope(|scope| {
+            let hold = app.store.hold_stop_file();
+            let press = scope.spawn(|| app.stop_all(&owner_ctx(), false));
+            until(|| !fake.ended().is_empty());
+            assert!(!press.is_finished());
+            drop(hold);
+            press.join().unwrap().unwrap();
+        });
+        app.stop_chats().unwrap();
+    }
+
+    #[test]
     fn stop_all_between_resume_and_queue_keeps_the_answer_finishing() {
         let b = Bench::new();
         let (app, fake, chat) = chat_without_a_program(b.store);

@@ -809,7 +809,7 @@ fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
 }
 
 /// All the shifts of this exact run and program, including those named only by a command.
-fn agents_in_run(
+pub(crate) fn agents_in_run(
     conn: &Connection,
     run: &str,
     program_run: Option<&str>,

@@ -213,7 +213,7 @@ export function SettingsSide({
   }
 
   const landmark = label ?? (title !== undefined && title !== '' ? title : 'Settings')
-  const hasFoot = waiting !== undefined || (onShift !== undefined && (onShift.stopped || onShift.agents.length > 0))
+  const hasFoot = waiting !== undefined || (onShift !== undefined && (onShift.stopped === true || onShift.agents.length > 0))
 
   return (
     <nav

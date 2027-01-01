@@ -50,7 +50,15 @@ impl Store {
             return Ok(None);
         }
         let when = (self.now(), self.limits());
-        let found = self.read(|conn| notice(self, conn, crew, spot, when, said))?;
+        let found = self.read(|conn| {
+            if self.work_stopped()
+                && let Some(at) = spot
+                && let Some(stop) = crate::stop_all::shared_stop(conn, crew, at)?
+            {
+                return Ok(Some(stop));
+            }
+            notice(self, conn, crew, spot, when, said)
+        })?;
         Ok((!self.is_going_back()).then_some(found).flatten())
     }
 

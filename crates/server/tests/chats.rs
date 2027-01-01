@@ -4541,7 +4541,7 @@ async fn stop_all_ends_a_stubborn_program_and_its_child_while_the_writer_is_lock
     s.call(&page, say(chat, "one")).await.ok();
     until(|| home.path().join("pids").exists()).await;
     let db = rusqlite::Connection::open(s.file("nonlinear.db")).unwrap();
-    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
     let locked = async {
         until(|| {
             s.store.work_stopped() && s.read("stopped").as_bytes() != nonlinear_wire::WORK_ALLOWED
@@ -4640,7 +4640,8 @@ async fn stop_all_retries_both_copies_after_they_could_not_be_saved() {
             .unwrap();
     };
     refuse_writes(true);
-    assert_ne!(s.call(&page, stop_all(false)).await.status, 200);
+    let request = Uuid::new_v4();
+    assert_ne!(s.repeat(&page, request, stop_all(false)).await.status, 200);
     let pending = s.store.work_stop(&[]).unwrap();
     assert!(pending.at.is_some() && pending.event.is_none() && !pending.file_saved);
     fs::rename(&marker, s.file("blocked")).unwrap();
@@ -4652,4 +4653,12 @@ async fn stop_all_retries_both_copies_after_they_could_not_be_saved() {
     assert_ne!(fs::read(marker).unwrap(), nonlinear_wire::WORK_ALLOWED);
     s.call(&page, stop_all(true)).await.ok();
     assert_eq!(s.store.work_stop(&[]).unwrap().event, saved.event);
+    s.call(
+        &page,
+        json!({"window":{"resume_all":{"event":saved.event}}}),
+    )
+    .await
+    .ok();
+    s.repeat(&page, request, stop_all(false)).await.ok();
+    assert!(!s.store.work_stopped(), "a replay stopped a later shift");
 }
