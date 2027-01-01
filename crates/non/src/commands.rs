@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, HeldForOwner, IssueView, ListFilter, Me,
     NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, NotesOf, Notice, Op, Place, ProjectLine,
-    ProofFile, Reply, Saved, quoted, quoted_from,
+    ProofFile, Reply, Saved, VoteTaken, VotesPage, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -166,6 +166,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::Fields { .. }
         | Command::Cycles { .. }
+        | Command::Votes { .. }
         | Command::Roadmap
         | Command::Automations { .. }
         | Command::Templates { .. }
@@ -217,6 +218,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Triage { what: Some(_), .. }
+        | Command::Vote { .. }
         | Command::Create { .. }
         | Command::Edit { .. }
         | Command::Update { .. }
@@ -940,6 +942,55 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Votes { id, all, after } => {
+                let one = id.is_some();
+                let op = Op::Votes {
+                    id: id.clone(),
+                    rounds: all.then_some(u32::MAX),
+                    after: *after,
+                };
+                self.look(command, op, |show, page: VotesPage| {
+                    let of = page.issues.iter();
+                    let mut lines: Vec<_> =
+                        of.map(|votes| crate::votes::say(show, votes, one)).collect();
+                    if lines.is_empty() {
+                        let more = if page.total > 0 { "other " } else { "" };
+                        return format!("No {more}issue needs your vote.");
+                    }
+                    if let Some(next) = page.next {
+                        lines.push(format!(
+                            "These are {} of {} issues. See more with non votes --after {next}",
+                            lines.len(),
+                            page.total
+                        ));
+                    }
+                    lines.join("\n\n")
+                })
+            }
+            Command::Vote {
+                id,
+                size,
+                why,
+                skip,
+            } => self.change(
+                command,
+                Op::Vote {
+                    id: id.clone(),
+                    size: *size,
+                    why: why.clone().or(skip.clone()).unwrap_or_default(),
+                },
+                |_, taken: VoteTaken| {
+                    let action = if skip.is_some() { "skipped the vote" } else { "voted" };
+                    if taken.ended {
+                        return format!("You {action} on {id}. Voting ended. See the results with {non} votes {id}");
+                    }
+                    let agents = if taken.of == 1 { "agent has" } else { "agents have" };
+                    format!(
+                        "You {action} on {id}. {} of {} {agents} responded. You can vote again until voting ends.",
+                        taken.voted, taken.of
+                    )
+                },
+            ),
             Command::Triage { team, what } => {
                 use args::TriageCommand::*;
                 use nonlinear_wire::{Triage, TriageAnswer};
@@ -1511,6 +1562,7 @@ impl Ready {
             priority,
             start,
             due,
+            estimate,
             labels,
             parent,
             project,
@@ -1544,6 +1596,7 @@ impl Ready {
             status: None,
             owners: Vec::new(),
             cycle: None,
+            estimate: *estimate,
             starts_on: start.clone(),
             due_on: due.clone(),
             files: Vec::new(),

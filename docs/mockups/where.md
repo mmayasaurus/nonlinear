@@ -676,10 +676,10 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `UpdateWrite`, `UpdateWriteDark`, `UpdateWriteSmall` | Project update composer beside counted facts, earlier updates | built | `/project/:project?way=updates` (plan.tsx, updates.tsx) | Nobody is asked for an update every week, and hours of work aren’t counted. |
 | `GraphNoDay` | Burn-up chart when too young or growing | built | `/project/:project` (course.tsx, pace.ts) | |
 | `ProjectWaits` | Project overview warning of overlapping prerequisite project | built | `/project/:project` (waits.tsx) | |
-| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Cycles, Custom fields and Automations are live. Estimates and folded `More options` are missing (gallery `More options` still lists old Triage rules/Recurring) |
-| `Estimates` | Issue estimate picker, list totals, too-big, legacy value | page ready | size.tsx, planning.tsx | Gallery only; not wired into live issues |
-| `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | page ready | running.tsx, planning.tsx | Gallery only |
-| `VoteOver` | Starting a vote, unanimous and split vote results | page ready | ask.tsx, over.tsx | Gallery only |
+| `TeamPlanning`, `TeamPlanningSmall` | Team General settings: Triage, estimates, cycles, More | begun | `/team/:team/settings` (live.tsx, planning.tsx) | Triage, Estimates, Cycles, Custom fields and Automations are live. The folded `More options` are missing (gallery `More options` still lists old Triage rules/Recurring) |
+| `Estimates` | Issue estimate picker, list totals, too-big, legacy value | built | `/issue/:issue`, issue lists (size.tsx, size-popup.tsx, votes/live.tsx) | |
+| `VoteRuns`, `VoteRunsDark`, `VoteRunsSmall` | Active agent estimate vote beside an issue | built | `/issue/:issue` (running.tsx, votes/live.tsx) | |
+| `VoteOver` | Starting a vote, unanimous and split vote results | built | `/issue/:issue`, issue lists (ask.tsx, over.tsx, votes/live.tsx) | "Show votes: Immediately" is left out. Nobody sees a size before the end. |
 | `OpinionsAsk`, `OpinionsIdea` | Ask for opinions on an issue or an idea from ⌘K | not built | Issue, Docs, Chats, Rooms, Canvas, command menu | Shared picker and reading choices. A new idea goes to Triage on sending. |
 | `OpinionsWait` | 2 of 3 are back | not built | Issue | The answers stay private until the round ends. |
 | `OpinionsBack`, `OpinionsBackDark`, `OpinionsBackSmall` | Read the summary and individual opinions | not built | Issue | The faces point to the answers. The dissenting opinion comes first. |

@@ -78,6 +78,10 @@ pub struct NewIssue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub cycle: Option<i64>,
+    /// As in an edit: on the scale of its team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub estimate: Option<f64>,
     /// A day such as `2026-12-31`.
     #[serde(default)]
     pub due_on: Option<String>,

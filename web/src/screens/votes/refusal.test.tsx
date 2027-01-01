@@ -2,7 +2,9 @@ import type { ComponentProps, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Button as RealButton } from '../../parts/button.tsx'
-import type { Estimates, RunningVote, VoteResult } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import type { RunningVote } from '../../wire/RunningVote.ts'
+import type { VoteResult } from '../../wire/VoteResult.ts'
 import { AskVote } from './ask.tsx'
 import { sizeDraft, whyDraft } from './drafts.ts'
 import { VoteOver } from './over.tsx'
@@ -50,7 +52,6 @@ const crew = [
 const running: RunningVote = {
   id: 3,
   until: null,
-  shows_at_once: false,
   asked: [{ crew: 'agent-a', has_voted: true }, { crew: 'agent-b', has_voted: false }],
   mine: null,
 }
@@ -77,22 +78,27 @@ beforeEach(() => {
   buttons.clear()
 })
 
-test('Take it uses the latest vote when the number was left alone', () => {
-  const write = vi.fn()
-  const show = (size: number) => draw(
+test('any number is voted as it is typed, and the latest vote stands there while it is left alone', () => {
+  const show = (size: number, typed?: string) => draw(
     <VoteRuns vote={{ ...running, mine: { size, why: '' } }} estimates={{ ...estimates, scale: 'any' }} crew={crew}
-      writing={{ drafts: {}, write, putAway: vi.fn() }} onVote={vi.fn()} onEnd={vi.fn()} />,
+      writing={{ drafts: typed === undefined ? {} : { [sizeDraft(3)]: { from: '', text: typed } }, write: vi.fn(), putAway: vi.fn() }} onVote={vi.fn()} onEnd={vi.fn()} />,
   )
+  const waits = (name: string) => [...buttons.keys()].filter((one) => one.startsWith(name))
   show(5)
-  show(8)
-  press('Set estimate')
-  expect(write).toHaveBeenCalledWith(sizeDraft(3), '8')
+  expect(show(8)).toContain('value="8"')
+  expect(waits('Vote')).toEqual(['Vote 8'])
+  expect(show(8, '2,5')).toContain('value="2,5"')
+  // Nobody has to press anything else first, and a half-typed number never sends the one before it.
+  expect(waits('Vote')).toEqual(['Vote 2.5'])
+  show(8, '2.')
+  expect(waits('Vote')).toEqual(['Vote'])
+  expect(buttons.has('Set estimate')).toBe(false)
 })
 
-test('VoteRuns shows the server’s refusal for Vote and End it now, and clears it on the next try', async () => {
+test('VoteRuns shows the server’s refusal for Vote and End vote, and clears it on the next try', async () => {
   let rejectVote!: (why: unknown) => void
   let resolveEnd!: () => void
-  const onVote = vi.fn(() => new Promise<void>((_, no) => { rejectVote = no }))
+  const onVote = vi.fn(() => new Promise<undefined>((_, no) => { rejectVote = no }))
   const onEnd = vi.fn<() => Promise<void>>()
     .mockImplementationOnce(() => Promise.reject(new Error('Only the owner may end it.')))
     .mockImplementationOnce(() => new Promise<void>((yes) => { resolveEnd = yes }))
@@ -172,10 +178,10 @@ test('AskVote shows the server’s refusal and keeps the dialog open until a lat
 })
 
 for (const [label, result, buttonName, expectedWhat] of [
-  ['all_say take', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Take 5', 'Not set.'],
-  ['all_say leave', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Leave it open', 'That didn’t work.'],
-  ['too_few leave', { too_few: { said: [], of: 2 } }, 'Leave it open', 'That didn’t work.'],
-  ['apart take', { apart: { low: { who: 'agent-a', size: 3, why: 'One file.' }, high: { who: 'agent-b', size: 8, why: 'Two.' }, others: [] } }, 'Take 8', 'Not set.'],
+  ['all_say take', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Set estimate to 5', 'Not set.'],
+  ['all_say leave', { all_say: { size: 5, said: [{ who: 'agent-a', size: 5, why: 'Small.' }] } }, 'Dismiss results', 'That didn’t work.'],
+  ['too_few leave', { too_few: { said: [], of: 2 } }, 'Dismiss results', 'That didn’t work.'],
+  ['apart take', { apart: { low: { who: 'agent-a', size: 3, why: 'One file.' }, high: { who: 'agent-b', size: 8, why: 'Two.' }, others: [] } }, 'Set estimate to 8', 'Not set.'],
 ] satisfies [string, VoteResult, string, string][]) {
   test(`VoteOver (${label}) shows the server’s refusal and clears it on the next try`, async () => {
     const onTake = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('The server said no.')).mockResolvedValueOnce()

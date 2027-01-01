@@ -2,6 +2,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from '../issues/another.ts'
 import type { Group } from '../issues/arrange.ts'
+import { scalesOf } from '../estimates/scale.ts'
 import { isOwn, type Known, type View } from '../issues/view.ts'
 import { ColumnsList } from './columns-list.tsx'
 import { allColumns, columnsShown, ID, TITLE, withColumn, withMoved } from './columns.ts'
@@ -77,14 +78,14 @@ export function useTable(props: TableProps): AnotherWay {
     arrange,
     isOpen,
     takes,
-    columns: (isNarrow) => {
+    columns: (isNarrow, known) => {
       const shown = columnsShown(table, fields, isNarrow)
       const isChosen = ({ id }: { id: string }) => id !== ID && id !== TITLE
       return {
         list: (
           <ColumnsList
             shown={shown.filter(isChosen)}
-            others={allColumns(fields).filter((one) => isChosen(one) && !shown.some(({ id }) => id === one.id))}
+            others={allColumns(fields).filter((one) => isChosen(one) && (one.id !== 'estimate' || scalesOf(known).length > 0) && !shown.some(({ id }) => id === one.id))}
             onColumn={(id, isOn) => {
               onTable(withColumn(table, id, isOn, fields))
             }}

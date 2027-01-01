@@ -198,6 +198,27 @@ pub enum Op {
         show: Option<i64>,
     },
     Roadmap,
+    /// The votes on an issue. Without one those that wait for the caller, and for the owner all
+    /// that run or that nothing was made of yet, 20 issues at a time. `rounds`: at most so many
+    /// that are over, and ten without it. `after`: the `next` of the part before. Answers
+    /// `VotesPage`.
+    Votes {
+        id: Option<String>,
+        #[serde(default)]
+        rounds: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        after: Option<i64>,
+    },
+    /// Says how big an issue is, in the vote that runs on it. Without a size the caller can't
+    /// say. It needs no claim, and a second one takes the place of the first. Answers
+    /// `VoteTaken`.
+    Vote {
+        id: String,
+        size: Option<f64>,
+        #[serde(default)]
+        why: String,
+    },
     Automations {
         team: String,
     },
@@ -677,6 +698,22 @@ pub enum OwnerOp {
         starts_on: String,
         ends_on: String,
         from: (String, String),
+    },
+    /// Asks these crew members how big each of the issues is, apart from each other. Without
+    /// `until` the vote ends when the owner says so. Answers the numbers of the votes.
+    AskForVote {
+        ids: Vec<String>,
+        who: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        until: Option<Ms>,
+    },
+    EndVote {
+        vote: i64,
+    },
+    /// Leaves the estimate as it is, and the result of the vote goes from the issue. Answers what
+    /// `Op::Edit` does.
+    SettleVote {
+        vote: i64,
     },
     SaveAutomation {
         from: Option<crate::Automation>,

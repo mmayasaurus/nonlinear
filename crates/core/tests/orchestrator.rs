@@ -304,11 +304,19 @@ fn only_the_owners_checked_lines_become_issues_and_one_undo_takes_them_all_back(
     let lead = b.agent("agent-a", "one");
     common::led_by(&b, lead.id);
     let chat = lead_chat(&b);
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Estimates,
+        json!(basics(&b).teams[0].estimates),
+        json!({"scale": "shirts"}),
+    )
+    .unwrap();
     let same = b.issue("Check the closing time");
     let words = "Check the closing time. Add a second\r\ndoor. Then delete the rest.";
     let proposal = json!({"issues":[
         {"title":"Check the closing time", "sentence":"Check the closing time."},
-        {"title":"Add a door", "sentence":"Add a second\ndoor."},
+        {"title":"Add a door", "sentence":"Add a second\ndoor.", "estimate":5},
         {"title":"Clean up", "sentence":"Then delete the rest."}
     ]});
     let answer = suggest(&b, chat, words, proposal);
@@ -334,6 +342,7 @@ fn only_the_owners_checked_lines_become_issues_and_one_undo_takes_them_all_back(
     assert_eq!(offered.answer, answer);
     let notes = offered.notes.unwrap();
     assert_eq!(notes.found[0].like[0].id, same);
+    assert_eq!(notes.found[1].estimate.as_deref(), Some("L"));
     let choose = |index: usize, title: &str| NoteTaken {
         key: notes.found[index].key.clone(),
         title: title.into(),
@@ -366,6 +375,7 @@ fn only_the_owners_checked_lines_become_issues_and_one_undo_takes_them_all_back(
     let one = b.store.view_issue(&made.issues[0]).unwrap();
     assert_eq!(one.project, Some(1));
     assert_eq!(one.title, "Add a side entrance");
+    assert_eq!(one.estimate, Some(5.));
     assert_eq!(one.description, "Add a second\ndoor.");
     assert!(one.outside);
     assert_eq!(one.status, notes.status);
@@ -464,7 +474,7 @@ fn only_a_whole_answer_about_this_project_and_earlier_owner_words_can_leave_an_o
         &b,
         chat,
         import,
-        json!({"issues":[{"title":"Add shelf","sentence":"Add a shelf."}]}),
+        json!({"issues":[{"title":"Add shelf","sentence":"Add a shelf.","estimate":5}]}),
     );
     let before = b.store.offers(&owner_ctx(), chat).unwrap().pop().unwrap();
     assert_eq!(before.answer, answer);
@@ -500,6 +510,7 @@ fn only_a_whole_answer_about_this_project_and_earlier_owner_words_can_leave_an_o
         panic!("the offer lost its list");
     };
     assert_eq!(issues[0].description, "Add a shelf.");
+    assert_eq!(issues[0].estimate, None);
     assert!(
         b.store
             .leave_offer(&owner_ctx(), answer, &before.seal)
@@ -655,6 +666,14 @@ fn the_project_context_keeps_named_issues_and_counts_what_did_not_fit() {
     let lead = b.agent("agent-a", "one");
     common::led_by(&b, lead.id);
     let chat = common::edits::lead_chat(&b);
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Estimates,
+        json!(basics(&b).teams[0].estimates),
+        json!({"scale": "shirts"}),
+    )
+    .unwrap();
     let mut issue = new_issue(&"é".repeat(450));
     issue.project = Some(1);
     b.store
@@ -665,6 +684,7 @@ fn the_project_context_keeps_named_issues_and_counts_what_did_not_fit() {
             true,
         )
         .unwrap();
+    issue.estimate = Some(5.);
     issue.description = format!("First line.\n{}", "x".repeat(12_000));
     let id = create(&b, issue);
     let sent = b.store.chat_say(&owner_ctx(), chat, &id, &[]).unwrap();
@@ -680,6 +700,8 @@ fn the_project_context_keeps_named_issues_and_counts_what_did_not_fit() {
         assert_eq!(data["mentioned"][0]["description"], "First line.");
         assert_eq!(data["mentioned"][0]["description_goes_on"], true);
         assert_eq!(data["open_issues"][0]["id"], id);
+        assert_eq!(data["open_issues"][0]["estimate"], 5.);
+        assert_eq!(data["mentioned"][0]["estimate"], 5.);
         let shown = data["open_issues"].as_array().unwrap().len();
         assert!(shown < 111);
         assert_eq!(data["open_issues_in_all"], 111);

@@ -17,6 +17,9 @@ import { scheduleDraftWords } from '../repeats/words.ts'
 import { readField } from '../table/field-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
+import { scaleOf, sizeName } from '../estimates/scale.ts'
+import { typedSize } from '../estimates/size.tsx'
+import { voteOfDraft } from '../votes/drafts.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
 
 // Every draft that the store keeps, as things that somebody was writing: which belong together,
@@ -40,7 +43,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (/^canvas-\d+$/.test(about) && ['note', 'note for', 'note place'].includes(name)) return 'note'
   if ((about.startsWith('room-') || isIssue(about)) && (name === WORDS || Object.hasOwn(roomExtras, name))) return WORDS
   if (isIssue(about) && name === 'link title') return 'web link'
-  if (isIssue(about)) return name.startsWith('code note') ? 'code note' : undefined
+  if (isIssue(about)) return name.startsWith('code note') ? 'code note' : voteOfDraft(name) ? name.replace(/ \w+$/, '') : undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
   if (about === 'add-team') return 'team'
   if (/^rule-(new|\d+)$/.test(about)) return 'words'
@@ -120,6 +123,7 @@ const ofIssue: [RegExp, string, boolean][] = [
   [/^(?:line \d+|new line(?: \d+)?)$/, 'A requirement for', true],
   [/^tick \d+$/, 'Proof for', true],
   [/^prove$/, 'Proof for', false],
+  [/^vote \d+ (?:size|why)$/, 'Your vote on', true],
   [/^handoff$/, 'A handoff for', false],
   [/^resolve$/, 'What was found out about', false],
 ]
@@ -143,6 +147,14 @@ function whatOf(about: string): What | undefined {
   const [, kind, name = ''] = /^(project|team|status|label|crew|fact|comment)-(.+)$/.exec(about) ?? []
   if (kind === undefined) return undefined
   return kind === 'team' ? { team: name } : ({ [kind]: Number(name) } as What)
+}
+
+/** "L", and below that the reason. */
+function voteWords(issue: string, drafts: readonly Kept[], known: Known): string {
+  const textOf = (kind: 'size' | 'why') => drafts.find(({ name }) => voteOfDraft(name)?.kind === kind)?.text.trim() ?? ''
+  const size = typedSize(textOf('size'))
+  const scale = scaleOf(known, issue.slice(0, issue.lastIndexOf('-')))
+  return [size !== null && scale ? sizeName(size, scale) : textOf('size'), textOf('why')].filter((text) => text !== '').join('\n')
 }
 
 export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begins, welcome?: HowFar, copy = false): Said {
@@ -318,7 +330,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true
     return {
       title: ofField ?? `${matched?.[1] ?? 'Something about'} ${about}`,
-      words: name === 'web link' || name === 'link title' ? all(['link title', 'web link']) : words,
+      words: name === 'web link' || name === 'link title' ? all(['link title', 'web link']) : voteOfDraft(name) ? voteWords(about, drafts, known) : words,
       ...(canGo && { at: { screen: '/issue/:issue', parts: { issue: about } } }),
     }
   }

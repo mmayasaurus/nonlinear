@@ -31,6 +31,7 @@ mod run;
 mod save;
 mod seeing;
 mod tools;
+mod votes;
 mod word;
 mod words;
 

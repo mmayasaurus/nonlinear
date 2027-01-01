@@ -1,4 +1,4 @@
-import type { Estimates } from '../planning/made-of.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
 import { sizeName } from './scale.ts'
 import './estimates.css'
 

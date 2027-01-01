@@ -33,6 +33,10 @@ test('each says what it belongs to, and where it is written on', () => {
   expect(said(draft('TST-1', 'title', 'Spin'), draft('TST-1', 'comment', 'So'), draft('TST-1', 'answer 4', 'Yes'), draft('TST-1', 'something', 'x')).map(({ title }) => title)).toEqual([
     'The title of TST-1', 'A comment on TST-1', 'An answer to a question about TST-1', 'Something about TST-1',
   ])
+  const sized = { ...known, teams: known.teams.map((team) => ({ ...team, prefix: 'TST', estimates: { scale: 'shirts', longer: false, zero: false, split_above: null } as const })) }
+  expect(keptThings([draft('TST-1', 'vote 3 size', '5'), draft('TST-1', 'vote 3 why', 'Two screens')]).map((thing) => saidOf(thing, sized, begins))).toEqual([
+    { title: 'Your vote on TST-1', words: 'L\nTwo screens', at: { screen: '/issue/:issue', parts: { issue: 'TST-1' } } },
+  ])
   expect(said(draft('project-7', 'goal', 'Soft'), draft('project-7', 'new rule', 'Wash first'))).toEqual([
     { title: 'The goal of Wool', words: 'Soft', at: { screen: '/project/:project/settings', parts: { project: 7 } } },
     { title: 'Something new for the shared brain of Wool', words: 'Wash first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },

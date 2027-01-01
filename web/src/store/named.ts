@@ -1,7 +1,9 @@
 import { priorityName } from '../icons/marks.tsx'
 import { dayInWords, isDay } from '../parts/ago.tsx'
 import { weekdayName } from '../screens/planning/words.ts'
+import { scaleName } from '../screens/estimates/scale.ts'
 import type { CycleSettings } from '../wire/CycleSettings.ts'
+import type { Estimates } from '../wire/Estimates.ts'
 import type { CanvasPick } from '../wire/CanvasPick.ts'
 import { lookPref } from '../theme/look.ts'
 import type { Field } from '../wire/Field.ts'
@@ -25,6 +27,7 @@ const fields: Record<Field, string> = {
   cycle: 'cycle',
   cycles: 'cycle settings',
   estimate: 'estimate',
+  estimates: 'setting for estimates',
   due_on: 'due date',
   project: 'project',
   milestone: 'milestone',
@@ -120,6 +123,10 @@ const calls: Record<string, (id: string) => string> = {
   judge: () => 'A Triage decision',
   save_initiative: () => 'An initiative',
   cycle_dates: () => 'Cycle dates',
+  ask_for_vote: () => 'A vote on an estimate',
+  vote: (id) => `Your vote on ${id}`,
+  end_vote: () => 'The end of a vote',
+  settle_vote: () => 'Dismissing vote results',
   save_automation: () => 'An automation',
   skip_automation: () => 'Skipping a scheduled issue',
   undo_automation: () => 'Undoing automation runs',
@@ -278,6 +285,7 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
     const { weeks, weekday, ahead, carry } = value as CycleSettings
     return `${weeks === 1 ? '1 week' : `${String(weeks)} weeks`}, starting ${weekdayName(weekday)}, ${String(ahead)} ahead, ${carry ? 'move' : 'leave'} unfinished issues`
   }
+  if (field === 'estimates') return scaleName(value as unknown as Estimates)
   if (field === 'who_checks') {
     const line = asLine(value)
     return line && lineInWords(line, new Map(projects.map(({ id, name }) => [id, name])))

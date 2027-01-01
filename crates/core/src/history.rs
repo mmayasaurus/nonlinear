@@ -12,7 +12,7 @@ use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::{Kind, changed_by, field_of};
 use crate::emptying::removed_words;
 use crate::error::given_back;
-use crate::history_fields::{comment_is_outside, field_words};
+use crate::history_fields::{comment_is_outside, field_words, people};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
@@ -940,7 +940,28 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "code.heard" | "crew.key" => crew()?,
+        | "vote.told" | "code.heard" | "crew.key" => crew()?,
+        // Who was asked and who has voted, never what anybody said.
+        "vote.ask" => people(conn, &side["asked"])?,
+        "vote.say" => side["again"].as_bool().map(|again| {
+            if again {
+                "Changed vote"
+            } else {
+                "Response to the vote"
+            }
+            .to_owned()
+        }),
+        "vote.end" => number("voted")
+            .zip(number("of"))
+            .map(|(n, of)| format!("{n} of {of} responded")),
+        "vote.settle" => side["settled"].as_bool().map(|settled| {
+            if settled {
+                "Estimate unchanged"
+            } else {
+                "Awaiting your decision"
+            }
+            .to_owned()
+        }),
         "room.say" => match number("message") {
             Some(id) => Some(
                 match one(

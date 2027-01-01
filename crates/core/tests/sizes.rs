@@ -35,6 +35,7 @@ fn new_issue() -> NewIssue {
         status: None,
         owners: Vec::new(),
         cycle: None,
+        estimate: None,
         starts_on: None,
         due_on: None,
         files: Vec::new(),
@@ -649,6 +650,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
         changed_at: first.asks[0].changed_at,
     };
     let too_many = Notice {
+        votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
         notes: Vec::new(),

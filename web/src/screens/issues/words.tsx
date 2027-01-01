@@ -8,6 +8,7 @@ import { listed } from '../../parts/listed.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Snoozed } from '../yours/made-of.ts'
 import { untilWords } from '../yours/snooze-times.ts'
+import { sizeIn } from '../estimates/scale.ts'
 import { counted } from '../said/said.ts'
 import { daysInStatus, type GroupOf } from './arrange.ts'
 import { flagsOf } from './flags.ts'
@@ -50,6 +51,7 @@ export function groupHead(of: GroupOf, known: Known, size = 18): { title: string
       const cycle = team?.cycle_choices?.find(([id]) => id === of.cycle)
       return { title: cycle ? `${known.teams.length > 1 ? team?.prefix ?? '' : ''} Cycle ${String(cycle[1])}`.trim() : of.cycle === null ? 'No cycle' : `Unavailable cycle #${String(of.cycle)}`, mark: <Icon name="cycle" size={size} /> }
     }
+    case 'estimate': return { title: of.size === null ? 'No estimate' : sizeIn(known, of.size), mark: <Icon name="number" size={size} /> }
     case 'project': {
       const project = known.projects.find(({ id }) => id === of.project)
       return { title: of.project === null ? 'No project' : (project?.name ?? 'Another project'), mark: <ProjectMark color={project?.color} size={size} /> }

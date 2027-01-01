@@ -612,6 +612,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         InboxKind::NamedYou
         | InboxKind::WentInCircles
         | InboxKind::PullMerged
+        | InboxKind::VoteEnded
         | InboxKind::Triage => (None, false),
     };
     let room = if matches!(kind, InboxKind::NamedYou | InboxKind::WentInCircles) {

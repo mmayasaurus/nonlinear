@@ -2154,6 +2154,41 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         common::edits::change_it(b, What::Team("TST".into()), Field::Cycles, from, to).unwrap()
     };
     record(&|| drop(configure(json!(null), settings.clone())));
+    let estimates = |from, to| {
+        let (from, to) = (json!({ "scale": from }), json!({ "scale": to }));
+        common::edits::change_it(b, What::Team("TST".into()), Field::Estimates, from, to).unwrap()
+    };
+    record(&|| drop(estimates("off", "any")));
+    // A vote, from asking for it to making nothing of it.
+    let sized = b.issue("How big?");
+    record(&|| {
+        let who = ["agent-a".to_owned()];
+        drop(
+            b.store
+                .ask_for_vote(&owner(), std::slice::from_ref(&sized), &who, None)
+                .unwrap(),
+        )
+    });
+    let voter = reader.ctx();
+    record(&|| {
+        let notice = b.store.notice_for(1).unwrap().unwrap();
+        b.store.told(1, &notice).unwrap();
+    });
+    record(&|| {
+        assert_eq!(
+            b.store.vote(&voter, &sized, Some(3.0), "").unwrap().voted,
+            1
+        )
+    });
+    let vote = b
+        .store
+        .votes(Actor::Owner, Some(&sized), None, None)
+        .unwrap()
+        .issues
+        .remove(0);
+    let vote = vote.running.unwrap().id;
+    record(&|| b.store.end_vote(&owner(), vote).unwrap());
+    record(&|| drop(b.store.settle_vote(&owner(), vote).unwrap()));
     let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
     let next = &cycles[1];
     record(&|| {

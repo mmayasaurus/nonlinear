@@ -116,6 +116,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Votes { .. } => ("votes", Looks),
+        Op::Vote { .. } => ("vote", Works),
+        Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
+        Op::Owner(OwnerOp::EndVote { .. }) => ("end vote", Owner),
+        Op::Owner(OwnerOp::SettleVote { .. }) => ("settle vote", Owner),
         Op::Automations { .. } => ("automations", Looks),
         Op::Window(WindowOp::AutomationRuns { .. }) => ("automation runs", Shows),
         Op::Window(WindowOp::TryAutomation(_)) => ("try automation", Shows),
@@ -1404,6 +1409,10 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Votes { id, rounds, after } => {
+                value(store.votes(ctx.actor, id.as_deref(), rounds, after))
+            }
+            Op::Vote { id, size, why } => value(store.vote(ctx, &id, size, &why)),
             Op::Triage { team } => value(store.triage(ctx, team.as_deref())),
             Op::Judge { ids, verdict } => value(store.judge(ctx, &ids, &verdict)),
             Op::Submit {
@@ -1762,6 +1771,11 @@ impl Asked<'_> {
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
             }
+            OwnerOp::AskForVote { ids, who, until } => {
+                value(store.ask_for_vote(ctx, &ids, &who, until))
+            }
+            OwnerOp::EndVote { vote } => value(store.end_vote(ctx, vote)),
+            OwnerOp::SettleVote { vote } => value(store.settle_vote(ctx, vote)),
             OwnerOp::CycleDates {
                 cycle,
                 starts_on,

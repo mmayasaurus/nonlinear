@@ -375,6 +375,15 @@ impl About<'_> {
         if let Some(number) = view.cycle_number {
             lines.push(format!("Cycle {number}"));
         }
+        if let Some(size) = &view.size {
+            lines.push(format!("Estimate: {size}"));
+        }
+        if let Some((voted, of)) = view.voted {
+            let agents = if of == 1 { "agent has" } else { "agents have" };
+            lines.push(format!(
+                "Vote on the estimate: {voted} of {of} {agents} responded."
+            ));
+        }
         if let Some(milestone) = &view.milestone {
             let note: String = self.conn.query_row(
                 "SELECT note FROM milestones WHERE id = ?1",

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { Estimates } from '../planning/made-of.ts'
-import { isOnScale, isTooBig, sizeName, stepsOf, summedUp } from './scale.ts'
+import type { Estimates } from '../../wire/Estimates.ts'
+import { addsUp, isOnScale, isTooBig, sizeName, stepsOf, summedUp } from './scale.ts'
 
 const of = (more: Partial<Estimates>): Estimates => ({ scale: 'fibonacci', longer: false, zero: false, split_above: null, ...more })
 const names = (more: Partial<Estimates>) => stepsOf(of(more)).map(({ name }) => name).join(' ')
@@ -35,10 +35,13 @@ test('too big is only what is above what the team set', () => {
 })
 
 test('added up, no estimate and 0 are two things', () => {
-  const all = new Map([['TST-1', 5], ['TST-2', 3], ['TST-3', 0], ['TST-4', 0.5]])
-  expect(summedUp(['TST-1', 'TST-2', 'TST-9'], all)).toEqual({ points: '8 points', without: '1 without an estimate' })
-  expect(summedUp(['TST-3'], all)).toEqual({ points: '0 points', without: '' })
-  expect(summedUp(['TST-3', 'TST-4'], all).points).toBe('0.5 points')
-  expect(summedUp(['TST-8', 'TST-9'], all)).toEqual({ points: '', without: '2 without an estimate' })
-  expect(summedUp([], all)).toEqual({ points: '', without: '' })
+  expect(summedUp([5, 3, null])).toEqual({ points: '8 points', without: '1 without an estimate' })
+  expect(summedUp([0])).toEqual({ points: '0 points', without: '' })
+  expect(summedUp([0, 0.5]).points).toBe('0.5 points')
+  expect(summedUp([undefined, null])).toEqual({ points: '', without: '2 without an estimate' })
+  expect(summedUp([])).toEqual({ points: '', without: '' })
+  // Points and hours come to nothing together. A team that hides estimates changes nothing about the others.
+  const teams = [{ prefix: 'TST', estimates: of({}) }, { prefix: 'OTH', estimates: of({ scale: 'any' }) }, { prefix: 'HID', estimates: of({ scale: 'off' }) }]
+  const adds = (...all: string[]) => addsUp({ teams }, all.map((team) => ({ team })))
+  expect([adds('TST', 'TST', 'HID'), adds('TST', 'OTH')]).toEqual([true, false])
 })
