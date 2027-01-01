@@ -1,10 +1,12 @@
-import { offToWrite } from '../../parts/away.ts'
-import { IconButton } from '../../parts/button.tsx'
+import { AgentLines } from '../../parts/actions/agent.tsx'
+import { Actions } from '../../parts/actions/actions.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
-import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 
 export interface AgentMenuProps {
   name: string
+  href: string
+  room: string
+  give?: (() => void) | string | undefined
   onContext?: (() => void) | undefined
   rulesHref?: string | undefined
   onChange: () => void
@@ -24,29 +26,11 @@ export interface AgentMenuProps {
 }
 
 /** What there is to do with an agent. */
-export function AgentMenu({ name, onContext, rulesHref, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
+export function AgentMenu(props: AgentMenuProps) {
+  const { name, returnTo } = props
   return (
-    <Menu
-      label={name}
-      width={236}
-      button={<IconButton icon="more" label={`More about ${name}`} iconSize={18} />}
-      {...(returnTo && { returnTo })}
-    >
-      <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
-        {isWriting ? 'Resume draft' : 'Edit'}
-      </MenuItem>
-      {onContext && <MenuItem icon="brain" off={off} onAction={onContext}>Memory and rules…</MenuItem>}
-      <MenuItem icon="send" onAction={onShowSignOn}>
-        Sign-on instructions
-      </MenuItem>
-      {rulesHref && <MenuItem icon="list" href={rulesHref}>View rules</MenuItem>}
-      <MenuRule />
-      {onPause && <MenuItem icon="pause" off={off} onAction={onPause}>Pause new work…</MenuItem>}
-      {onTakeBack && <MenuItem icon="undo" off={off} onAction={onTakeBack}>Undo changes since…</MenuItem>}
-      {(onPause ?? onTakeBack) && <MenuRule />}
-      <MenuItem icon="moon" off={off} onAction={onRetire}>
-        Retire…
-      </MenuItem>
-    </Menu>
+    <Actions name={name} label={`More about ${name}`} returnTo={returnTo}>
+      <AgentLines {...props} />
+    </Actions>
   )
 }

@@ -122,7 +122,18 @@ fn no_token_of_the_environment_goes_along() {
 /// sign-in otherwise.
 #[test]
 fn it_is_in_a_group_of_its_own() {
-    let mut running = start(Path::new("/bin/sleep"), &["60".into()], None).unwrap();
+    let data = tempfile::TempDir::new().unwrap();
+    let words = ["60".into()];
+    let begin = |program| start(Path::new(program), data.path(), &words, Some("a question"));
+    let left = || {
+        let all = std::fs::read_dir(data.path().join("scratch")).into_iter();
+        all.flatten().count()
+    };
+    assert!(begin("/nowhere/gh").is_err());
+    assert_eq!(left(), 0);
+    let mut running = begin("/bin/sleep").unwrap();
+    // While it runs, and so also once it has answered, failed or was given up.
+    assert_eq!(left(), 0);
     let it = Pid::from_child(&running.child);
     let its_group = getpgid(Some(it));
     running.child.kill().unwrap();

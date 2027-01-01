@@ -139,7 +139,7 @@ function OneIssue(props: IssuePageProps) {
       <ThrowAway value={(place) => { throwAway(place === 'web link' ? ['web link', 'link title'] : place) }}>
         <DropFiles issue={issue.id} onAttach={uploads.onAttach} off={off}>
           <div ref={all} className="issue">
-            <header className="issue-head">
+            <header data-actions className="issue-head">
               {project && to.project !== null && (
                 <>
                   <Leads href={to.project} className="issue-crumb">
@@ -274,7 +274,7 @@ function OneIssue(props: IssuePageProps) {
                     {props.webLinks}
                     <Files
                       {...uploads}
-                      files={issue.attachments}
+                      issue={issue.id} files={issue.attachments}
                       fileHref={({ id }) => to.file(id, null)}
                       large={issue.status_kind === 'needs_check'}
                       picture={props.filePicture}

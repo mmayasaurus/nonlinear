@@ -1030,11 +1030,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SessionFolders
                 | WindowOp::CountTokens { .. }
                 | WindowOp::WorkStats { .. }
+                | WindowOp::KeepTabs { .. }
                 | WindowOp::KeepLately { .. }
                 | WindowOp::Running(_)
                 | WindowOp::RunningCounts
                 | WindowOp::RunningText { .. }
                 | WindowOp::StopRunning { .. }
+                | WindowOp::Tabs { .. }
                 | WindowOp::Lately => "nothing",
                 WindowOp::Tools | WindowOp::SameTool { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {

@@ -4,6 +4,7 @@ import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
 import { expectNoBarriers, twoPalettes } from './gallery.ts'
 import { undo } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // Many chats on one page, with made-up models: `#many/…` of `gallery.html?only=chats`. How the
 // page is made is tried without a browser in `src/screens/chats/layout.test.ts`. Here is what
@@ -17,7 +18,7 @@ const [RUNS, SECOND, YARN, LETTER, CODE, WRITES] = ['How a claim runs out', 'A s
 /** Everything that the window says, and each style or script that its policy stops. */
 async function open(page: Page, hash: string, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', ({ violatedDirective, sample }) => { console.error(`stopped: ${violatedDirective} ${sample}`) })
@@ -618,7 +619,7 @@ test('floating, filling the page, the next chat, putting away and closing go by 
   await expect(chat(page, SECOND)).toBeHidden()
   // The button is still there, so nobody is taken away from it.
   await expect(page.getByRole('button', { name: 'Arrange' })).toBeFocused()
-  await arrange(page, 'Close its tab')
+  await arrange(page, 'Close tab')
   await expect(page.getByRole('tab')).toHaveCount(2)
   await expect(now).toContainText('is closed. It is still in All chats.')
   expect(said).toEqual([])
@@ -1459,7 +1460,7 @@ for (const [what, changes] of Object.entries(roomChanges)) {
       await page.setViewportSize(BIG)
       await open(page, along === 'x' ? 'many/writes,second' : 'many/writes+second', { wait: '1' })
       await line(page, SECOND).focus()
-      await arrange(page, 'Open in a window of its own')
+      await arrange(page, 'Open in new window')
       const size = along === 'x' ? 'width' : 'height'
       const [before, beside] = [await boxOf(page, WRITES), await boxOf(page, SECOND)]
       const share = (before[size] - 90) / (before[size] + beside[size])
@@ -1733,8 +1734,7 @@ test('a chat that goes to the trash leaves the page, and Tab leads to the way ba
   await open(page, 'many/runs,second')
   await chat(page, RUNS).getByRole('button', { name: /^More about/ }).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('menuitem', { name: 'Move to Trash' }).focus()
-  await page.keyboard.press('Enter')
+  await choose(page, page.getByRole('menuitem', { name: 'Move to Trash' }))
   await expect(chat(page, RUNS)).toHaveCount(0)
   await expect(tab(page, RUNS)).toHaveCount(0)
   await stands(page, [SECOND], ({ width }) => width > 1_000, 'it has all of the page')
@@ -1810,7 +1810,7 @@ test('an answer that ended in a window of its own is nothing new', async ({ page
   await page.setViewportSize(BIG)
   await open(page, 'many/writes,second')
   await line(page, WRITES).focus()
-  await arrange(page, 'Open in a window of its own')
+  await arrange(page, 'Open in new window')
   const its = page.getByRole('tab', { name: WRITES })
   await expect(its).toHaveAccessibleName(`${WRITES} In a window of its own Writing`)
   await tell(page, 'gallery-end')
@@ -1975,8 +1975,7 @@ test('a chat in a window of its own stands there only', async ({ page }) => {
   await open(page, 'many/runs,second/letter', { asks: 'second' })
   await chat(page, SECOND).getByRole('button', { name: /^More about/ }).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('menuitem', { name: 'Open in a window of its own' }).focus()
-  await page.keyboard.press('Enter')
+  await choose(page, page.getByRole('menuitem', { name: 'Open in new window' }))
   await expect(chat(page, SECOND)).toHaveCount(0)
   // Its menu went with it, so the keyboard goes on in the other chat.
   await expect(line(page, RUNS)).toBeFocused()
@@ -2117,7 +2116,7 @@ test('closing the tab of a chat that is open in its own window leaves it open th
 test('a window that can’t be opened leaves the chat where it is, and says why', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second', { wait: '1' })
-  await arrange(page, 'Open in a window of its own')
+  await arrange(page, 'Open in new window')
   await tell(page, 'gallery-answer', 'There are 4 more windows already. Close one of them, then try again.')
   await expect(page.getByText('There are 4 more windows already.')).toBeVisible()
   await expect(chat(page, RUNS)).toBeVisible()

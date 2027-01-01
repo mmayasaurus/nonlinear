@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes, pointAt, sayHeld, twice, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
+import { isOnlySlow } from './said.ts'
 
 // "Who is there" and what belongs to it, with made-up agents and no server: `gallery.html?only=there`.
 // The clock of the page says 2:55 PM on a Tuesday, as in the drawings.
@@ -11,7 +12,7 @@ const at = (hour: number, minute = 0, day = 29) => new Date(2026, 11, day, hour,
 async function open(page: Page, hash = 'who', look: Record<string, string> = {}, now = NOW): Promise<string[]> {
   const said: string[] = []
   await sayHeld(page)
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   await page.clock.install({ time: now })
   const query = new URLSearchParams({ only: 'there', mode: 'light', ...look })
@@ -271,7 +272,7 @@ test.describe('pausing', () => {
     await expect(dialog(page)).toContainText('agent-a can’t claim new issues.')
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toHaveCount(0)
-    await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
+    await expect(row(page, 1).locator('.crew-line')).toBeFocused()
   })
 
   test('two quick presses pause once, a no stays in the window, and Esc doesn’t lose what is on its way', async ({ page }) => {
@@ -431,7 +432,7 @@ test.describe('taking back', () => {
     await enter(page, 'Undo 5 changes')
     await expect(says).toHaveCount(0)
     await expect(back(page)).toHaveText([JSON.stringify({ take_back: [501, 502, 503, 504, 505], since })])
-    await expect(row(page, 1).getByRole('button', { name: /^More about/ })).toBeFocused()
+    await expect(row(page, 1).locator('.crew-line')).toBeFocused()
   })
 
   test('what somebody has changed since goes back only if one says so, and is counted then', async ({ page }) => {

@@ -224,6 +224,10 @@ pub struct Drawn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub corrected: Option<Vec<CanvasThing>>,
+    // A new canvas and the event that made it, when the picture started a canvas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub created: Option<(i64, i64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -352,12 +356,20 @@ pub enum PartTo {
     Hidden(bool),
 }
 
-/// A picture on the canvas that an agent sent as a file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(untagged, deny_unknown_fields)]
+pub enum PictureOn {
+    Canvas(i64),
+    New { issue: String },
+}
+
+/// A picture on an existing canvas or on a new one at an issue.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct PutPicture {
-    pub canvas: i64,
+    pub canvas: PictureOn,
     pub name: String,
     pub sha: String,
     #[serde(default)]

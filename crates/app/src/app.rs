@@ -443,6 +443,11 @@ impl Nonlinear {
         thread::spawn(move || {
             me.wait_for_the_list();
             let begun = me.begin(number, anew);
+            if let Ok(begun) = &begun {
+                for id in &begun.running.others {
+                    me.count.fetch_max(u64::from(*id), Ordering::Relaxed);
+                }
+            }
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
                 .map(|begun| begun.running)
@@ -516,7 +521,6 @@ impl Nonlinear {
                 notices: Arc::clone(&self.notices),
                 everyday: given.data.is_everyday(),
                 data: data.to_owned(),
-                programs: Mutex::default(),
             })
         };
         let me = Arc::clone(self);
@@ -806,6 +810,48 @@ impl Nonlinear {
         });
     }
 
+    // At login the first window stays hidden until the owner asks to see it.
+    fn reopen_others(&self) {
+        let (number, others) = {
+            let mut life = self.life();
+            let number = life.number;
+            let Now::Running(running) = &mut life.now else {
+                return;
+            };
+            (number, std::mem::take(&mut running.others))
+        };
+        if others.is_empty() {
+            return;
+        }
+        let open = self
+            .app
+            .webview_windows()
+            .keys()
+            .filter(|name| name.starts_with(MORE))
+            .count();
+        for id in others.into_iter().take(MOST.saturating_sub(open)) {
+            let shows = {
+                let life = self.life();
+                let Now::Running(running) = &life.now else {
+                    return;
+                };
+                if life.number != number {
+                    return;
+                }
+                self.page(running, "/")
+            };
+            if let Some(shows) = shows {
+                let label = pages::more_label(number, id);
+                if let Err(error) = windows::build(&self.app, &label, shows, &self.log)
+                    .and_then(|window| self.bring_into_sight(&window))
+                {
+                    self.log
+                        .line(format!("a window couldn’t be reopened: {error}"));
+                }
+            }
+        }
+    }
+
     /// Whether the owner could see any window of ours, and will still see it in a moment.
     fn is_in_sight(&self) -> bool {
         // One whose page is still asked whether it may go counts as going, too.
@@ -881,6 +927,7 @@ impl Nonlinear {
             (None, None) => return Ok(()),
         };
         if in_sight {
+            self.reopen_others();
             self.bring_into_sight(&window)?;
         }
         Ok(())
@@ -997,9 +1044,13 @@ impl Nonlinear {
     /// Another window of our page. A chat stands in one place only, so if there is a window with
     /// that chat already, it comes into sight. An issue or a list can be open several times.
     fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
-        let shows = match &self.life().now {
-            Now::Running(running) => self.page(running, address),
-            _ => None,
+        let (number, shows) = {
+            let life = self.life();
+            let shows = match &life.now {
+                Now::Running(running) => self.page(running, address),
+                _ => None,
+            };
+            (life.number, shows)
         };
         let shows = shows.ok_or("That page isn’t part of Nonlinear. No window opened.")?;
         if matches!(&shows, Shows::Page { url, .. } if windows::is_quick(url)) {
@@ -1021,7 +1072,12 @@ impl Nonlinear {
                 "There are {MOST} more windows already. Close one of them, then try again."
             ));
         }
-        let label = format!("{MORE}{}", self.count.fetch_add(1, Ordering::Relaxed));
+        let id = u32::try_from(self.count.fetch_add(1, Ordering::Relaxed))
+            .ok()
+            .and_then(|n| n.checked_add(1))
+            .filter(|&n| n < u32::MAX)
+            .ok_or("No more window numbers are available.")?;
+        let label = pages::more_label(number, id);
         windows::build(&self.app, &label, shows, &self.log)
             .and_then(|window| self.bring_into_sight(&window))
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
@@ -1404,6 +1460,20 @@ impl Nonlinear {
             self.hide(window);
         } else {
             lock(&self.silent).remove(window.label());
+            if let Some((number, id)) = pages::more_window(window.label())
+                && let life = self.life()
+                && number == life.number
+                && let Now::Running(running) = &life.now
+                && let Some(store) = running.store.upgrade()
+            {
+                let tabs = running.tabs.clone();
+                let log = self.log.clone();
+                thread::spawn(move || {
+                    if let Err(why) = tabs.closed(&store, id) {
+                        log.line(why);
+                    }
+                });
+            }
             let _ = window.destroy();
         }
     }
@@ -1464,6 +1534,46 @@ impl Nonlinear {
     fn chosen(self: &Arc<Self>, entry: Entry) {
         match entry {
             Entry::Open => self.show(),
+            Entry::NewTab | Entry::CloseTab | Entry::CloseWindow => {
+                let Some(window) = self
+                    .app
+                    .webview_windows()
+                    .into_values()
+                    .find(|one| one.is_focused().unwrap_or(false))
+                else {
+                    return;
+                };
+                if entry == Entry::CloseWindow
+                    || !pages::has_our_page(window.label())
+                    || window.label().starts_with(QUICK)
+                {
+                    if entry != Entry::NewTab {
+                        let _ = window.close();
+                    }
+                } else if entry == Entry::CloseTab {
+                    // A web view that stopped loading may never call back.
+                    let say_tab = pages::saying("nonlinear:tab", &json!(entry.id()));
+                    // A late script must not also close a tab after the window was asked to close.
+                    let until = i128::from(SystemClock.now())
+                        + i128::from(pages::TO_TAKE_IT.as_secs()) * 1000;
+                    let script = format!("Date.now() < {until} && ({say_tab})");
+                    let (say, mut said) = tokio::sync::mpsc::unbounded_channel();
+                    let _ = window.eval_with_callback(script, move |answer| {
+                        let _ = say.send(answer);
+                    });
+                    tauri::async_runtime::spawn(async move {
+                        let handled = tokio::time::timeout(pages::TO_TAKE_IT, said.recv()).await;
+                        if !matches!(handled, Ok(Some(answer)) if answer == "true") {
+                            let _ = window.close();
+                        }
+                    });
+                } else if let Err(error) =
+                    window.eval(pages::saying("nonlinear:tab", &json!(entry.id())))
+                {
+                    self.log
+                        .line(format!("the window didn’t get the tab command: {error}"));
+                }
+            }
             Entry::QuickAdd => self.on_main(Self::toggle_quick),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),

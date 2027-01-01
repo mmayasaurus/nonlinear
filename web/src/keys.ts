@@ -103,7 +103,7 @@ const all = [
       { words: 'Go to the end', does: [{ id: 'chat-end', area: 'chat', keys: ['End'] }] },
       { words: 'Expand or restore a chat', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
       { words: 'Show or hide the sidebar', does: [{ id: 'sidebar', area: 'chat', keys: ['⌥⌘B'], typing: true }] },
-      { words: 'Reopen the last closed sidebar tab', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
+      { words: 'Reopen a closed chat sidebar tab (when the sidebar has focus)', does: [{ id: 'reopen-side-tab', area: 'chat', keys: ['⇧⌘T'], typing: true }] },
     ],
   },
   {
@@ -185,8 +185,8 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
 /** These are the Mac's, the menu's of the app or the web view's. None may become ours. ⌘Z and
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
-  '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
+  '⌘Q', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
+  '⌘N', '⌘O', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
 /** How long G waits for its letter, in milliseconds. */
@@ -236,6 +236,12 @@ function said({ key, code }: Pick<KeyPress, 'key' | 'code'>): string {
 
 /** The letter that a key writes, as the shortcuts have it: `H`. For a part that hears a key by itself. */
 export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(press).toUpperCase()
+
+/** A number may need Shift. On French keyboards the same key without Shift writes a sign. */
+export function tabDigit({ key, code, shiftKey }: Pick<KeyPress, 'key' | 'code' | 'shiftKey'>) {
+  if (/^[1-9]$/.test(key)) return key
+  return !shiftKey && key !== '+' && key !== '-' ? /^Digit([1-9])$/.exec(code)?.[1] : undefined
+}
 
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
     is what it is, because it needs Shift on some keyboards and not on others. On a Mac, ⇧⌘ with
