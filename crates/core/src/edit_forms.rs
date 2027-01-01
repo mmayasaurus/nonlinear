@@ -185,8 +185,14 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         | Field::Color
         | Field::Health
         | Field::ShownName
+        | Field::OrchestratorFace
+        | Field::OrchestratorModel
         | Field::Portrait
         | Field::Account => (none || value.is_string(), "a text, or null for none"),
+        Field::OrchestratorTuning => (
+            value.is_object(),
+            "an object with the model settings, or {} for none",
+        ),
         Field::Status if is_from => (status_seen(value).is_some(), "the number of a status"),
         Field::Status => (status(value).is_some(), "the number of a status"),
         Field::Picked => (

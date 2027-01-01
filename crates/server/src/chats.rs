@@ -406,7 +406,15 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             }
             return Ok(json!(models));
         }
-        ChatOp::New { .. } | ChatOp::Usual { .. } => 0,
+        ChatOp::Plan { project } => return Ok(json!(store.plan_chat(ctx, *project)?)),
+        ChatOp::Offers { chat } => return Ok(json!(store.offers(ctx, *chat)?)),
+        ChatOp::TakeOffer { id, seal, taken } => {
+            return Ok(json!(store.take_offer(ctx, *id, seal, taken.clone())?));
+        }
+        ChatOp::LeaveOffer { id, seal } => {
+            return Ok(json!(store.leave_offer(ctx, *id, seal)?));
+        }
+        ChatOp::New { .. } | ChatOp::Usual { .. } | ChatOp::Lead { .. } => 0,
         ChatOp::Say { chat, .. }
         | ChatOp::GoOn { chat }
         | ChatOp::AskAgain { chat }
@@ -466,6 +474,30 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         talks.book().remember(chat, run.place);
     }
     let result = match op {
+        ChatOp::Lead {
+            project,
+            crew,
+            model,
+            tuning,
+        } => {
+            let new = choice(model, Some(&Tuning::default().changed(&tuning)))?;
+            // Gate zero serializes creation. An existing chat also has its own
+            // gate so its next message cannot go to the previous account.
+            let current = if repeat {
+                None
+            } else {
+                store.plan_chat(ctx, project)?
+            };
+            let gate = current.map(|id| talks.gate(id));
+            let _hold = gate.as_ref().map(|gate| lock(gate));
+            let was = current.map(|id| store.chat_to_run(id)).transpose()?;
+            let chat = store.lead_chat(ctx, project, crew, model, new.as_ref(), &tuning)?;
+            if let Some(new) = new {
+                let different = was.is_some() && was != Some(store.chat_to_run(chat)?);
+                chose_model(app, chat, new.place, different);
+            }
+            json!(chat)
+        }
         ChatOp::New { model, tuning } => {
             let settings = tuning
                 .as_ref()
@@ -487,13 +519,15 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             words,
             files,
             drawings,
+            purpose,
         } => {
-            let sent = store.chat_send(
+            let sent = store.chat_reply(
                 ctx,
                 chat,
                 &words,
                 &files,
                 drawings.as_deref().unwrap_or_default(),
+                purpose,
             )?;
             if !repeat {
                 let mut book = talks.book();
@@ -571,26 +605,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             };
             store.chat_set_model_from_list(ctx, chat, model, new.as_ref())?;
             if let Some(new) = new {
-                let mut book = talks.book();
-                book.remember(chat, new.place);
-                if let Some(who) = book.running.get(&chat).and_then(|run| run.account)
-                    && let Some(answer) = book.answers.get_mut(&chat)
-                {
-                    let original = ChatPlace::Account {
-                        program: who.program,
-                        account: who.id,
-                    };
-                    answer.other_account = original != new.place;
-                }
-                if different
-                    && matches!(book.state(chat), ChatState::Waits(_))
-                    && !book.answers.contains_key(&chat)
-                {
-                    book.set(app, chat, ChatState::Quiet);
-                }
-            }
-            if different {
-                changed(app, chat);
+                chose_model(app, chat, new.place, different);
             }
             Value::Null
         }
@@ -920,6 +935,31 @@ fn end_quietly(app: &Arc<App>, run: Running) {
     if let Err(error) = give.send(run) {
         end_program(app, error.0);
         app.live.name(Part::Chats);
+    }
+}
+
+fn chose_model(app: &App, chat: i64, place: ChatPlace, different: bool) {
+    {
+        let mut book = app.talks.book();
+        book.remember(chat, place);
+        if let Some(who) = book.running.get(&chat).and_then(|run| run.account)
+            && let Some(answer) = book.answers.get_mut(&chat)
+        {
+            let original = ChatPlace::Account {
+                program: who.program,
+                account: who.id,
+            };
+            answer.other_account = original != place;
+        }
+        if different
+            && matches!(book.state(chat), ChatState::Waits(_))
+            && !book.answers.contains_key(&chat)
+        {
+            book.set(app, chat, ChatState::Quiet);
+        }
+    }
+    if different {
+        changed(app, chat);
     }
 }
 
@@ -1327,6 +1367,18 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
             store.chat_note(chat, COPY).map_err(|_| problem())?;
         }
     }
+    // All chat providers receive the same project snapshot. It goes to this
+    // turn only, never into the chat, a brief or the shared brain.
+    if run.project_chat {
+        let limit = match run.place {
+            ChatPlace::Mac { model } => app.own.context_limit(store, model),
+            _ => None,
+        };
+        let context = store
+            .plan_context(chat, owner.id, limit)
+            .map_err(|_| problem())?;
+        words = format!("{context}\n\n{words}");
+    }
     if !app.talks.book().current(app, chat) {
         return Err(problem());
     }
@@ -1335,7 +1387,13 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
             .chat_take(said)
             .map_err(|_| problem())?
             .ok_or_else(problem)?,
-        Request::Again { answer, .. } => answer,
+        Request::Again { answer, .. } => {
+            // Ask again and Go on already have an answer, so chat_take won't check the role.
+            if run.project_chat {
+                store.chat_to_run(chat).map_err(|_| problem())?;
+            }
+            answer
+        }
         Request::Begin => unreachable!(),
     };
     let said = Said {
@@ -1422,7 +1480,7 @@ fn problem() -> ChatWait {
 fn question(store: &Store, chat: i64, before: i64) -> Result<ChatSaid, CoreError> {
     let mut before = Some(before);
     loop {
-        let page = store.chat(chat, before)?;
+        let page = store.chat_for_model(chat, before)?;
         before = page.said.first().map(|s| s.id);
         if let Some(owner) = page.said.into_iter().rev().find(|s| s.by == SaidBy::Owner) {
             return Ok(owner);
@@ -2015,7 +2073,10 @@ impl Talks {
         let gate = self.gate(chat);
         let _one = lock(&gate);
         // A repeat of Trash can arrive after Put back.
-        if matches!(app.store.chat_to_run(chat), Err(CoreError::NotFound(_))) {
+        if matches!(
+            app.store.chat_to_run(chat),
+            Err(CoreError::NotFound(_) | CoreError::Forbidden(_))
+        ) {
             if stop(app, chat, Stop::End).is_err() {
                 save_failed(app);
             }
@@ -2261,6 +2322,7 @@ mod between_calls {
                 words: "one".into(),
                 files: vec![],
                 drawings: None,
+                purpose: None,
             },
         )
         .unwrap();
@@ -2754,6 +2816,7 @@ mod going_back {
                 words: "one".into(),
                 files: vec![],
                 drawings: None,
+                purpose: None,
             };
             answer(&app, &owner_ctx(), say).unwrap();
         });
@@ -2907,6 +2970,7 @@ fn a_running_chat_needs_no_list_even_when_its_model_disappears() {
             words: "one".into(),
             files: vec![],
             drawings: None,
+            purpose: None,
         },
     )
     .unwrap();
@@ -2969,6 +3033,7 @@ fn tuning_and_starting_ask_only_for_a_missing_model() {
         words: "one".into(),
         files: vec![],
         drawings: None,
+        purpose: None,
     });
     until(|| !fake.sent().is_empty());
     assert_eq!(fake.looks(), 3);
@@ -3012,6 +3077,7 @@ fn stopping_the_first_start_frees_the_place_for_another_message() {
                 words: chat.to_string(),
                 files: vec![],
                 drawings: None,
+                purpose: None,
             },
         )
         .unwrap()

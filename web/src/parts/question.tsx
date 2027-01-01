@@ -29,6 +29,12 @@ export function askOfDraft(name: string): number | null {
   return id === undefined ? null : Number(id)
 }
 
+/** A chat may have older questions that haven’t been loaded yet. */
+export function goneAnswer(one: AskView | undefined, more: boolean) {
+  if (!one) return more ? null : 'as an answer to a question that is over'
+  return one.answer === null ? null : `as an answer to “${questionOf(one.question).asked}”, which is over`
+}
+
 /** A choice as an agent wrote it: its first line is the answer, and the rest explains it.
     Two choices are the same if their first lines are. */
 export function choiceOf(choice: string): { answer: string; why: string } {

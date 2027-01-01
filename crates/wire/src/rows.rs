@@ -494,6 +494,16 @@ pub struct ProjectView {
     pub orchestrator: Option<String>,
     /// What that crew member is called in this project only.
     pub shown_name: Option<String>,
+    /// The portrait and model settings chosen for this project alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub orchestrator_face: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub orchestrator_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub orchestrator_tuning: Option<crate::Tuning>,
     /// How its screens look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
