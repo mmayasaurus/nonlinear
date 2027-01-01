@@ -791,6 +791,18 @@ Token use shares its bars and the Tokens / At API prices switch with Usage and s
 
 `opinions.py` follows NON-19. An idea written from ⌘K goes to Triage when sent. The canvas uses the same window with a screen selected. A second opinion on work uses the individual answer. Votes on estimates stay separate.
 
+### Set `popout` · Keep in view, or pop out
+
+| Stage 4, Task 14e | Drawings |
+| --- | --- |
+| A conversation kept in view beside a project’s board, and brought up over it in the smallest window | `KeepInView`, `KeepInViewSmall`, `KeepInViewOpen` |
+| Keep in view and Pop out in the menu of a tab | `PopOutMenu` |
+| All of Chats in a small window, with “Stay in front of” open | `PopOutChats`, `PopOutDark` |
+| Waiting on you in a small window over another app | `PopOutWaiting` |
+| Preferences > General: what opens, and the saved layouts | `LayoutsSet` |
+
+`pop_out.py` uses the window, tabs, board and conversation of `teams_and_agents.py`, the desktop of `needs_you.py` and the questions of `waiting.py`. The main window behind the small ones is `RoadmapSmall`. The small windows have no sidebar. “Kept in view” in a pane’s head is a button: a press puts the tab back into the row.
+
 ### Set `foot31` · Word count while editing
 
 | Stage 7, Task 7 | Drawings |
