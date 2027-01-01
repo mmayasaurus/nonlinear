@@ -138,7 +138,7 @@ test('nothing in a screen runs, asks for something or leads out of its frame', a
   for (const action of ['Play', 'Compare widths']) {
     await page.getByRole('button', { name: 'More about Bad' }).press('Enter')
     await page.getByRole('menuitem', { name: action, exact: true }).press('Enter')
-    const preview = page.locator('.canvas-preview')
+    const preview = page.locator('.canvas-over')
     await preview.getByRole('button', { name: 'Full screen' }).press('Enter')
     const frames = preview.locator('iframe')
     await expect(frames).toHaveCount(action === 'Play' ? 1 : 3)
@@ -303,7 +303,7 @@ test('Play follows hand and agent links, scrolls, and leaves a note on the scree
   const more = page.getByRole('button', { name: 'More about Two big buttons' })
   await more.press('Enter')
   await page.getByRole('menuitem', { name: 'Play', exact: true }).press('Enter')
-  const play = page.locator('.canvas-preview')
+  const play = page.locator('.canvas-over')
   await play.getByRole('button', { name: 'Full screen' }).click()
   await expect.poll(() => play.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual([1194, 826])
   const frame = play.locator('iframe')

@@ -69,7 +69,7 @@ export function Preview({ canvas, parent, thing, shape, screen, onClose, returnT
     return () => { cancelAnimationFrame(frame) }
   }, [own, length, writing, again])
   return (
-    <div ref={own} className="canvas-preview" data-full={full || undefined} tabIndex={-1} role="region" aria-label={trail ? `Playing ${name}` : 'Compare widths'}
+    <div ref={own} className="canvas-over" data-full={full || undefined} tabIndex={-1} role="region" aria-label={trail ? `Playing ${name}` : 'Compare widths'}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
           event.stopPropagation()

@@ -6,10 +6,10 @@
   }
   /* The whole window is available in full screen, including the space
      normally kept for the sidebar. */
-  .screen:has(> .canvas-window > .canvas-preview[data-full]) {
+  .screen:has(> .canvas-window > .canvas-over[data-full]) {
     container-type: normal;
   }
-  .canvas-preview {
+  .canvas-over {
     position: absolute;
     inset: 0;
     z-index: 8;
