@@ -3,7 +3,7 @@ import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { Dialog } from '../../parts/dialog.tsx'
-import { textOf } from '../../parts/drafts.ts'
+import { restAfter, textOf, type Draft } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { AllOff, StillWrites } from '../../parts/off.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -14,8 +14,7 @@ const FIRST = 3
 interface Fold { at: number; length: number }
 
 // The draft always holds the whole message. Losing the folds just opens the text.
-function foldsOf(writing: ChatWriting, text: string, editingEmpty: number | undefined): Fold[] {
-  const saved = writing.drafts[WORDS]?.from
+function foldsOf(saved: string | undefined, text: string, editingEmpty?: number): Fold[] {
   if (!saved) return []
   try {
     const value: unknown = JSON.parse(saved)
@@ -36,10 +35,26 @@ function foldsOf(writing: ChatWriting, text: string, editingEmpty: number | unde
   }
 }
 
+function positions(text: string, folds: Fold[]) {
+  return folds.length ? JSON.stringify([text.length, ...folds.map(({ at, length }) => [at, length])]) : ''
+}
+
+/** A paste added while Send was waiting stays folded after the sent words and blank lines go. */
+export function messageAfter(now: Draft | undefined, sent: string) {
+  const rest = restAfter(now, sent)
+  if (!now?.from || !rest || rest === now) return rest
+  const cut = now.text.length - rest.text.length
+  const folds = foldsOf(now.from, now.text).flatMap(({ at, length }) => {
+    const start = Math.max(at, cut)
+    return at + length > start ? [{ at: start - cut, length: at + length - start }] : []
+  })
+  return { ...rest, from: positions(rest.text, folds) }
+}
+
 export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaElement | null>, said: readonly ChatSaid[]) {
   const text = textOf(writing, WORDS)
   const [show, setShow] = useState<{ index: number; empty: boolean } | null>(null)
-  const folds = offToWrite(use(AllOff)) ? [] : foldsOf(writing, text, show?.empty ? show.index : undefined)
+  const folds = offToWrite(use(AllOff)) ? [] : foldsOf(writing.drafts[WORDS]?.from, text, show?.empty ? show.index : undefined)
   if (show && show.index >= folds.length) setShow(null)
   const [limit, setLimit] = useState(FIRST)
   const list = useRef<HTMLUListElement>(null)
@@ -56,8 +71,7 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
   const keep = (words: string, pieces: Fold[]) => {
     if (words === '' && !pieces.length) writing.throwAway(WORDS)
     else if (pieces.length || writing.drafts[WORDS]?.from) {
-      const positions = pieces.length ? JSON.stringify([words.length, ...pieces.map(({ at, length }) => [at, length])]) : ''
-      writing.write(WORDS, words, positions, 'message')
+      writing.write(WORDS, words, positions(words, pieces), 'message')
     } else writing.write(WORDS, words)
   }
   const recall = (event: KeyboardEvent) => {
@@ -101,7 +115,7 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
     for (const piece of folds) {
       const pos = piece.at - hidden
       hidden += piece.length
-      if (pasted && pos > finish) {
+      if (pasted && pos >= start) {
         insert(start, pasted)
         pasted = ''
       }
@@ -142,11 +156,13 @@ export function useMessage(writing: ChatWriting, field: RefObject<HTMLTextAreaEl
           {folds.slice(0, limit).map(({ at, length }, i) => {
             const value = text.slice(at, at + length)
             const lines = value.split('\n').length
+            // Of several each button says for VoiceOver which one it means.
+            const named = (does: string) => (folds.length > 1 ? { label: `${does}, paste ${String(i + 1)}` } : {})
             return (
               <li key={i}>
                 {lines === 1 ? '1 line' : `${String(lines)} lines`} pasted
-                <Button look="text" size="small" onPress={() => { setShow({ index: i, empty: false }) }}>Show</Button>
-                <Button look="text" size="small" onPress={() => {
+                <Button look="text" size="small" {...named('Show')} onPress={() => { setShow({ index: i, empty: false }) }}>Show</Button>
+                <Button look="text" size="small" {...named('Put it into the text')} onPress={() => {
                   keep(text, folds.filter((_, index) => index !== i))
                   const start = at - folds.slice(0, i).reduce((n, piece) => n + piece.length, 0)
                   field.current?.focus()

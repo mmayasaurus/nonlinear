@@ -5,6 +5,7 @@
 //! ask for reads these tables. The history has a line for whatever the owner does to a chat,
 //! with the chat's number and never a word of it.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -268,7 +269,7 @@ impl Store {
             }
             if !typed.is_empty() {
                 let Found { chats, in_trash } = chat_search::found(conn, &typed, limit)?;
-                let one = format!("SELECT {SHOWN}, {ASKS} FROM chats WHERE id = ?1");
+                let one = format!("SELECT {SHOWN} FROM chats WHERE id = ?1");
                 let mut one = conn.prepare(&one)?;
                 let rows = chats.into_iter().map(|(chat, found)| {
                     let mut row = one.query_row([chat], row_of)?;
@@ -315,12 +316,15 @@ impl Store {
             let (mut said, more) = said_before(conn, id, before, for_model)?;
             if !for_model && chat.row.lead_project.is_some() {
                 // A chat opened by link can be older than the list and its question older than this page.
-                chat.row.has_open_ask = conn.query_row(
-                    &format!("SELECT {ASKS} FROM chats WHERE id = ?1"),
-                    [id],
-                    |r| r.get(0),
-                )?;
-                check_question(conn, &mut chat.row)?;
+                match crate::orchestrator::chat_project(conn, id) {
+                    Ok(_) => {
+                        let sql =
+                            format!("SELECT 1 FROM chat_said WHERE chat_id = ?1 AND {OPEN_ASK}");
+                        chat.row.has_open_ask = conn.prepare_cached(&sql)?.exists([id])?;
+                    }
+                    Err(CoreError::Forbidden(_)) => {}
+                    Err(error) => return Err(error),
+                }
                 for one in &mut said {
                     if one.by == crate::SaidBy::Model
                         && let Some((prose, block)) = crate::plan_chat::block(&one.words)
@@ -505,39 +509,42 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
 const SHOWN: &str =
     "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew";
 
-const ASKS: &str = "CASE WHEN lead_project IS NOT NULL THEN EXISTS (
-        SELECT 1 FROM chat_said s WHERE s.chat_id = chats.id
-        AND s.plan_question IS NOT NULL AND s.plan_reply IS NULL
-    ) ELSE 0 END AS has_open_ask";
+const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS NULL";
 
 fn with_questions(
     conn: &Connection,
     mut chats: Vec<ChatRow>,
     in_trash: u32,
 ) -> Result<ChatList, CoreError> {
-    for row in &mut chats {
-        check_question(conn, row)?;
-    }
-    Ok(ChatList { chats, in_trash })
-}
-
-fn check_question(conn: &Connection, row: &mut ChatRow) -> Result<(), CoreError> {
-    // A former orchestrator's questions stay in the conversation, but can't be answered.
-    if row.has_open_ask {
-        match crate::orchestrator::chat_project(conn, row.id) {
-            Ok(_) => {}
-            Err(CoreError::Forbidden(_)) => row.has_open_ask = false,
-            Err(error) => return Err(error),
+    let ids: Vec<_> = chats
+        .iter()
+        .filter(|row| row.lead_project.is_some())
+        .map(|row| row.id)
+        .collect();
+    if !ids.is_empty() {
+        // Make the set of active roles once. Only read a history if a reply is possible.
+        let sql = format!(
+            "SELECT c.id FROM json_each(?1) ids JOIN chats c ON c.id = ids.value
+             WHERE CASE WHEN (c.lead_project, c.lead_crew) IN ({})
+             THEN EXISTS (SELECT 1 FROM chat_said WHERE chat_id = c.id AND {OPEN_ASK}) ELSE 0 END",
+            crate::orchestrator::ACTIVE,
+        );
+        let asking = conn
+            .prepare_cached(&sql)?
+            .query_map([json!(ids).to_string()], |r| r.get::<_, i64>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        for row in &mut chats {
+            row.has_open_ask = asking.contains(&row.id);
         }
     }
-    Ok(())
+    Ok(ChatList { chats, in_trash })
 }
 
 /// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.
 /// An index has them in this order.
 pub(crate) fn listed() -> String {
     format!(
-        "SELECT {SHOWN}, {ASKS} FROM chats WHERE trashed_at IS NULL
+        "SELECT {SHOWN} FROM chats WHERE trashed_at IS NULL
          ORDER BY used_at DESC, id DESC LIMIT ?1"
     )
 }
@@ -573,7 +580,7 @@ fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
         found: None,
         lead_project: r.get(7)?,
         lead_crew: r.get(8)?,
-        has_open_ask: r.get(9)?,
+        has_open_ask: false,
     })
 }
 
@@ -592,11 +599,11 @@ impl Kept {
     fn read(r: &Row) -> rusqlite::Result<Kept> {
         Ok(Kept {
             row: row_of(r)?,
-            tuning: r.get(10)?,
-            instructions: r.get(11)?,
-            their_id: r.get(12)?,
-            trashed: r.get(13)?,
-            emptied: r.get(14)?,
+            tuning: r.get(9)?,
+            instructions: r.get(10)?,
+            their_id: r.get(11)?,
+            trashed: r.get(12)?,
+            emptied: r.get(13)?,
         })
     }
 }
@@ -604,7 +611,7 @@ impl Kept {
 /// A chat by its number, wherever it is, but for one that was removed for good.
 pub(crate) fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
     let sql = format!(
-        "SELECT {SHOWN}, 0, tuning, instructions, their_id, trashed_at, emptied_at FROM chats WHERE id = ?1"
+        "SELECT {SHOWN}, tuning, instructions, their_id, trashed_at, emptied_at FROM chats WHERE id = ?1"
     );
     let found = conn.query_row(&sql, [id], Kept::read).optional()?;
     let chat =

@@ -4,19 +4,30 @@ import { MenuItem } from '../../parts/menu.tsx'
 import { toast } from '../../parts/toast.tsx'
 import type { Store } from '../../store/store.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import { fenceAfter } from './in-pieces.ts'
 import type { ChatDoes } from './props.ts'
 import { chatName } from './words.ts'
 
 export function DayLine({ at, before }: { at: number; before: number | undefined }) {
-  if (before === undefined || new Date(before).toDateString() === new Date(at).toDateString()) return null
+  if (!Number.isFinite(at) || before === undefined || !Number.isFinite(before) || new Date(before).toDateString() === new Date(at).toDateString()) return null
   return <li className="chat-day"><When at={at} form="date" /></li>
 }
 
+// The answer to a card is already a message of its own.
+export function questionText({ ask }: ChatSaid) {
+  return ask ? [ask.question, ...ask.choices.map((choice) => `- ${choice}`)].join('\n') : ''
+}
+
 function markdown({ chat, said }: ChatPage) {
-  const lines = said.map(({ by, at, model, words, files }) => {
+  const lines = said.map((one) => {
+    const { by, at, model, words, files } = one
     const who = by === 'owner' ? 'You' : by === 'note' ? 'Nonlinear' : model ?? chat.model
     const names = files.map(({ name }) => `Attachment: ${name}`)
-    return [`## ${who} · ${new Date(at).toISOString()}`, words, ...names].join('\n\n')
+    const when = Number.isFinite(at) ? ` · ${new Date(at).toISOString()}` : ''
+    const fence = words.split(/\r?\n/).reduce<string | undefined>(fenceAfter, undefined)
+    const body = fence ? `${words}${words.endsWith('\n') ? '' : '\n'}${fence}` : words
+    return [`## ${who}${when}`, body, questionText(one), ...names].filter(Boolean).join('\n\n')
   })
   return [`# ${chatName(chat)}`, ...lines].join('\n\n') + '\n'
 }

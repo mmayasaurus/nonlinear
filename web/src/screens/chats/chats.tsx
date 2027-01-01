@@ -22,7 +22,7 @@ import './chats.css'
 
 export interface ChatsProps {
   onNext?: () => void
-  startNew?: boolean
+  startNew?: (() => void) | undefined
   /** All chats, whichever was used last first. */
   list: ChatList
   models: readonly ModelView[]
@@ -67,7 +67,14 @@ export interface ChatsProps {
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
   const { list, models, accounts, companyKeys, keyPrices, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, onAddKey, onBrowseKeyModels, onManageKeys, trash, accountsHref, isLoading, modelProblem, off, tabs, arrange, isOwn, children } = props
-  const [shows, setShows] = useState<'new' | 'find' | null>(props.startNew && !off ? 'new' : null)
+  const [shows, setShows] = useState<'new' | 'find' | null>(null)
+  const { startNew } = props
+  if (startNew && !off && shows !== 'new') setShows('new')
+  useEffect(() => {
+    if (!startNew) return
+    if (off) toast({ text: 'Couldn’t start a chat.', note: off, wrong: true })
+    startNew()
+  }, [startNew, off])
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
   const onKey = useEffectEvent((event: KeyboardEvent) => {

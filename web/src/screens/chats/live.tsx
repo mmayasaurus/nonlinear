@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
-import { restAfter, type Sending } from '../../parts/drafts.ts'
+import type { Sending } from '../../parts/drafts.ts'
 import { CODE_QUOTES_DRAFT } from '../../parts/side-tabs/code-quote.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -50,6 +50,7 @@ import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { OwnWindow } from './own-window.tsx'
 import { readPage } from './layout.ts'
+import { messageAfter } from './message.tsx'
 import { BY_CHATS, LIST_OP, WORDS, type ChatDoes, type ChatProps, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
 
@@ -486,7 +487,8 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
           files: [],
           state: 'coming',
           model: base.chat.model,
-          at: base.chat.used_at,
+          // A stream has no timestamp. The saved message supplies it.
+          at: Number.NaN,
         })
       }
     }
@@ -601,7 +603,7 @@ export function LiveChat({ chat, isLoading, modelProblem, fallback, models, acco
     () => ({
       ...rawDrafts,
       takeOut: (name, sent) => {
-        const rest = restAfter(store.drafts(draftAbout).drafts[name], sent)
+        const rest = messageAfter(store.drafts(draftAbout).drafts[name], sent)
         store.write(draftAbout, name, rest?.text ?? null, rest?.from, 'message')
       },
     }),
@@ -891,7 +893,17 @@ function ChatDraft({ chat }: { chat: number }) {
 
 // ---------------------------------------------------------------- Main screen (`/chats`)
 
-const BY_LIST = { parts: [...BY_CHATS.parts, 'projects', 'crew'] as const }
+const BY_LIST = { parts: [...BY_CHATS.parts, 'projects', 'crew', 'teams'] as const }
+
+// The link disappears once its tab opens. Keep watching that tab until the list includes it.
+function UnlistedChat({ row, changed }: { row: ChatRow; changed: (chat: ChatRow) => void }) {
+  const { answer, isGone } = useAnswer(openChat(row.id), BY_LIST)
+  const asks = isGone ? false : answer?.chat.has_open_ask
+  useEffect(() => {
+    if (asks !== undefined && asks !== row.has_open_ask) changed({ ...row, has_open_ask: asks })
+  }, [asks, row, changed])
+  return null
+}
 
 export function ChatsScreen() {
   const store = useStore()
@@ -925,17 +937,21 @@ export function ChatsScreen() {
     // Once listed, it must be able to disappear again, including into Trash in another window.
     setUnlisted({ data, rows: Object.fromEntries(extra.map((row) => [row.id, row])) })
   }
+  const updateExtra = useCallback((row: ChatRow) => {
+    setUnlisted((now) => now.data === data && now.rows[row.id] ? { data, rows: { ...now.rows, [row.id]: row } } : now)
+  }, [data])
   const list = useMemo<ChatList>(() => {
     const base = listAnswer ?? EMPTY_LIST
     return extra.length === 0 ? base : { ...base, chats: [...extra, ...base.chats] }
   }, [listAnswer, extra])
 
   // ManyChats removes a missing tab before its own gone screen can show the draft.
+  const tabs = useMemo(() => readPage(kept.page).page.tabs, [kept.page])
   const missing = useMemo(() => {
     if (!listAnswer) return []
     const known = new Set(list.chats.map(({ id }) => id))
-    return readPage(kept.page).page.tabs.filter((id) => !known.has(id))
-  }, [list, listAnswer, kept.page])
+    return tabs.filter((id) => !known.has(id))
+  }, [list, listAnswer, tabs])
   const { answer: trashList } = useAnswer(missing.length ? { window: 'trash' } : undefined, { parts: ['trash'] })
   const lost = missing.filter((id) => trashList?.items.some((item) => item.kind === 'chat' && item.id === String(id)))
 
@@ -963,9 +979,8 @@ export function ChatsScreen() {
     if (linked === 'next') {
       if (!listAnswer) return
       many.current.next()
-    } else if (linked === 'new') {
-      // The model picker opened with this page.
-    } else if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
+    } else if (linked === 'new') return
+    else if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
     else if (isGone) toast({ text: 'This chat is unavailable. Check Trash.', wrong: true })
     else if (target) many.current.open(id)
     else if (trouble) toast({ text: 'Couldn’t open this chat. Try again.', note: trouble, wrong: true })
@@ -988,11 +1003,12 @@ export function ChatsScreen() {
 
   return (
     <>
+    {extra.map((row) => row.lead_project != null && tabs.includes(row.id) && <UnlistedChat key={row.id} row={row} changed={updateExtra} />)}
     {lost.length > 0 && <div className="chat-lost">{lost.map((chat) => <ChatDraft key={chat} chat={chat} />)}</div>}
     <ManyChats
       key={data}
       ref={many}
-      startNew={linked === 'new'}
+      startNew={linked === 'new' ? () => { setLinked('') } : undefined}
       list={list}
       models={models}
       accounts={accounts}

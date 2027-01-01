@@ -11,7 +11,7 @@ import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { useFollowing } from './following.ts'
 import { Goes } from './keeps-focus.tsx'
 import type { ChatProps } from './props.ts'
-import { DayLine, Transcript } from './transcript.tsx'
+import { DayLine, questionText, Transcript } from './transcript.tsx'
 import { isBusy } from './words.ts'
 import './conversation.css'
 
@@ -38,6 +38,25 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
   open: (what: 'goes_on' | 'tune') => void) {
   const { chat, said } = page
   const last = said.at(-1)
+  // A saved reply has a start time but no end time. Only time a turn we saw
+  // arrive and finish without losing the connection or queuing another message.
+  const previous = useRef(last?.id)
+  const timing = useRef<number>(undefined)
+  const [ends, setEnds] = useState<ReadonlyMap<number, number>>(() => new Map())
+  useLayoutEffect(() => {
+    const arrived = previous.current !== last?.id
+    previous.current = last?.id
+    if (off || last?.by !== 'model' || said.some((one) => one.state === 'waits')) {
+      timing.current = undefined
+    } else if (last.state === 'coming') {
+      if (arrived) timing.current = last.id
+    } else if (timing.current === last.id) {
+      timing.current = undefined
+      const end = Date.now()
+      if (end >= last.at) queueMicrotask(() => { setEnds((before) => new Map(before).set(last.id, end)) })
+    }
+  }, [last, off, said])
+
   const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
   const [typed, type] = useState<string | null>(null)
@@ -49,15 +68,18 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
   const query = term === settled ? term.toLowerCase() : ''
   // Like Rooms, count matching messages. Search the saved words, including folded text.
   const matches = useMemo(() => query ? said.flatMap((one) => {
-    const where = one.words.toLowerCase().indexOf(query)
-    return where < 0 ? [] : [{ id: one.id, around: one.words.slice(Math.max(0, where - 36), where + Math.min(query.length, 100) + 36) }]
+    const inCard = !!one.ask && !one.words.toLowerCase().includes(query)
+    const words = inCard ? questionText(one) : one.words
+    const where = words.toLowerCase().indexOf(query)
+    return where < 0 ? [] : [{ id: one.id, card: inCard ? one.ask?.id : undefined, around: words.slice(Math.max(0, where - 36), where + Math.min(query.length, 100) + 36) }]
   }) : [], [said, query])
   const count = matches.length
   const index = count ? at % count : 0
   const hit = matches[index]
   const move = (delta: number) => { if (count) choose((index + count + delta) % count) }
   const jump = useEffectEvent(() => {
-    const one = box.current?.querySelector<HTMLElement>('[data-match]')
+    const card = hit?.card === undefined ? null : box.current?.querySelector<HTMLElement>(`[data-chat-question="${String(hit.card)}"]`)
+    const one = card ?? box.current?.querySelector<HTMLElement>('[data-match]')
     if (one) reveal(one, placeOf(one, query))
   })
   const hitId = hit?.id
@@ -74,10 +96,9 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
     requestAnimationFrame(() => (back.current?.isConnected && visible(back.current) ? back.current : field())?.focus())
   }
   const busy = isBusy(chat)
-  const stopped = useRef<EventTarget | null>(null)
-  useEffect(() => { if (busy) stopped.current = null }, [busy, saving?.stop?.refused])
+  const stopped = useRef(false)
+  useLayoutEffect(() => { stopped.current = false }, [busy, saving?.stop?.refused])
   const key = useEffectEvent((event: KeyboardEvent) => {
-    if (!busy && event.key !== 'Escape') stopped.current = null
     if (!event.metaKey && event.key !== 'Escape' && event.key !== 'End') return
     if (event.defaultPrevented || isComposing(event) || !(event.target instanceof Element)) return
     if (document.querySelector('.veil, .pop, .picture-editor') ?? event.target.closest('[role=dialog], [role=menu], [role=alertdialog]')) return
@@ -95,12 +116,9 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
       if (typed !== null) close()
       else if (busy && !off && !sendOff) {
         if (!stopped.current && !saving?.stop?.isSaving) {
-          stopped.current = event.target
+          stopped.current = true
           does.onStop()
         }
-      } else if (stopped.current === event.target) {
-        // A second Esc just after the answer stops mustn't close the project panel too.
-        stopped.current = null
       } else return
     } else if (isKeyFor('chat-end', event)) {
       if (!area.contains(event.target) && !event.target.matches('main, body')) return
@@ -135,13 +153,11 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
       <div className="chat-find">
         <ViewSearch local label="Find in this chat" opener={opener} typed={typed} onClose={close}
           onType={(value) => { type(value); choose(0) }} onFirst={() => { move(1) }} onPrevious={() => { move(-1) }}>
-          {term && <>
-            <span role="status">{!query ? 'Searching…' : count ? `${String(index + 1)} of ${String(count)}` : 'No matches'}</span>
-            <MatchSteps count={count} move={move} />
-          </>}
+          <span role="status">{!term ? '' : !query ? 'Searching…' : count ? `${String(index + 1)} of ${String(count)}` : 'No matches'}</span>
+          {term && <MatchSteps count={count} move={move} />}
         </ViewSearch>
         {page.more && <p>Earlier messages aren’t loaded. Choose “Show what was said before” above the first message.</p>}
-        {hit && <p className="chat-match"><Found words={query.slice(0, 100)}>{hit.around}</Found></p>}
+        {hit && <p><Found words={query.slice(0, 100)}>{hit.around}</Found></p>}
       </div>
     ),
     end: away !== undefined && (
@@ -152,7 +168,7 @@ export function useChatTools({ page, does, off, saving, sendOff }: Pick<ChatProp
     day: (i: number, at: number) => <DayLine key={`day ${String(said[i]?.id ?? i)}`} at={at} before={said[i - 1]?.at} />,
     message: (id: number) => ({
       found: hit?.id === id,
-      ended: id === last?.id && last.by === 'model' && last.state !== 'coming' ? chat.used_at : undefined,
+      ended: ends.get(id),
     }),
   }
 }

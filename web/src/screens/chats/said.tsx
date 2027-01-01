@@ -32,7 +32,7 @@ interface SaidProps {
 export const Said = memo(function Said({ one, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
-  const time = <span className="said-time"><When at={one.at} form="time" /></span>
+  const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
   if (by === 'note') {
     return (
       <li {...here} className="said-note">
@@ -179,9 +179,6 @@ function Working({ at }: { at: number }) {
 }
 
 function Duration({ one, ended }: { one: ChatSaid; ended: number | undefined }) {
-  // Only the latest answer has an end time on the page. Keep it as the chat grows.
-  const [known, keep] = useState(ended)
-  if (ended !== undefined && known !== ended) keep(ended)
-  if (one.state === 'coming') return <Working at={one.at} />
-  return known !== undefined && known >= one.at ? <span>Took {formatDuration(known - one.at)}</span> : null
+  if (one.state === 'coming') return Number.isFinite(one.at) ? <Working at={one.at} /> : <span>Working</span>
+  return ended !== undefined && ended >= one.at ? <span>Took {formatDuration(ended - one.at)}</span> : null
 }

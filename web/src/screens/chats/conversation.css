@@ -19,10 +19,6 @@
       overflow-wrap: anywhere;
     }
   }
-  .chat-match {
-    max-height: 4.5em;
-    overflow: auto;
-  }
   .chat-said [data-match] {
     outline: 2px solid var(--acc);
     outline-offset: 3px;

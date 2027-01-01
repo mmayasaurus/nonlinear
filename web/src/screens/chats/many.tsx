@@ -164,7 +164,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, children, ref, ..
     const tabs = view.page.tabs.flatMap(tabHere)
     const at = tabs.findIndex((one) => one.chat.id === now)
     const target = [...tabs.slice(at + 1), ...tabs.slice(0, Math.max(0, at))].find((one) => one.says === 'asks' || one.says === 'waits')
-    if (target) press(target.chat.id)
+    if (target?.hasWindow) onOwnWindow(target.chat.id, () => {})
+    else if (target) press(target.chat.id)
     else toast({ text: 'No other open chat needs you.' })
   }
   useImperativeHandle(ref, () => ({ next, open: press, commands: () => (now === null ? undefined : onChat(now, around)) }))
