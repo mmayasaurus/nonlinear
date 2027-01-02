@@ -147,11 +147,13 @@ pub(super) struct Request {
 }
 
 /// The last request for this frame, whatever became of its note, or the one before would count again. The
-/// change that asked says which frames it was for, and it stays when a note is moved or emptied.
+/// change that asked says which frames it was for, and it stays when a note is moved or emptied. `until`: the
+/// last change that counts, for a canvas as it was.
 pub(super) fn request(
     conn: &Connection,
     canvas: i64,
     thing: u32,
+    until: i64,
 ) -> Result<Option<Request>, CoreError> {
     let last: Option<(Ms, i64, i64, String)> = conn
         .prepare_cached(
@@ -160,11 +162,11 @@ pub(super) fn request(
             "SELECT mine.at,mine.step,mine.after ->> 'change',mine.after -> '$.things' FROM notes n
              CROSS JOIN events mine ON mine.at=n.at AND mine.kind='canvas.change'
                  AND mine.op IN ('ask_screens','ask_instead') AND mine.after ->> 'canvas'=n.pin_ref
-             WHERE n.pin_kind='canvas' AND n.pin_ref=?1 AND EXISTS(
+             WHERE n.pin_kind='canvas' AND n.pin_ref=?1 AND mine.after ->> 'change'<=?3 AND EXISTS(
                  SELECT 1 FROM json_each(mine.after,'$.things') WHERE value=?2)
              ORDER BY n.id DESC,mine.id DESC LIMIT 1",
         )?
-        .query_row((canvas, thing), |r| {
+        .query_row((canvas, thing, until), |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })
         .optional()?;
@@ -211,24 +213,27 @@ pub(super) fn request(
 }
 
 /// A window or an agent that still goes by an older request changes nothing. One that was open all the
-/// while still names a note that was emptied since. That one is the last request, too.
+/// while still names a note that was emptied since. That one is the last request, too, if it was for the
+/// agent of this frame: others can have been asked in the same moment.
 fn is_current(
     conn: &Connection,
     canvas: i64,
     item: &CanvasThing,
     asked: i64,
 ) -> Result<(), CoreError> {
-    let Some(last) = request(conn, canvas, item.n)? else {
+    let Some(last) = request(conn, canvas, item.n, i64::MAX)? else {
         return Ok(());
     };
+    let own = &item.body["customData"];
+    let agent = waits_for(item).or_else(|| own["ended"]["who"].as_str());
     let is_last = match last.note {
         Some(note) => note == asked,
         None => conn
             .prepare_cached(
                 "SELECT 1 FROM notes WHERE id=?1 AND pin_kind='canvas' AND pin_ref=?2 AND at=?3
-                 AND emptied_at IS NOT NULL",
+                 AND for_who=?4 AND emptied_at IS NOT NULL",
             )?
-            .exists([asked, canvas, last.at])?,
+            .exists((asked, canvas, last.at, agent))?,
     };
     if is_last {
         return Ok(());
@@ -287,7 +292,7 @@ impl Store {
                 note: Some(note),
                 words: Some(_),
                 ..
-            }) = request(tx.conn, canvas, item.n)?
+            }) = request(tx.conn, canvas, item.n, i64::MAX)?
             {
                 crate::notes::reply_with(tx, &place, note, &format!("{say}: {why}"))?;
             }
@@ -315,7 +320,7 @@ impl Store {
                 note: Some(first),
                 words: Some(text),
                 ..
-            }) = request(tx.conn, ask.canvas, item.n)?
+            }) = request(tx.conn, ask.canvas, item.n, i64::MAX)?
             else {
                 return Err(invalid(
                     "The original request is no longer available. Request a new version instead.",

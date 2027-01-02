@@ -349,7 +349,7 @@ fn view(
     let mut things = undo::as_of(conn, &canvas, end, since)?;
     for item in &mut things {
         item.by = shown(conn, std::mem::take(&mut item.by))?;
-        item.screen = screens::mark(conn, id, item)?;
+        item.screen = screens::mark(conn, id, item, end)?;
     }
     let mut query = conn.prepare(
         "SELECT c.n,c.event,e.at,e.actor,c.say,c.note_id,c.undoes,c.things,e.op

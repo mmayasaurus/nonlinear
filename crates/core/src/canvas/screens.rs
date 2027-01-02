@@ -154,10 +154,12 @@ pub(super) fn keep_mark(
     Ok(())
 }
 
+/// `until`: the last change of the canvas that counts, if it is shown as it was.
 pub(super) fn mark(
     conn: &Connection,
     canvas: i64,
     item: &CanvasThing,
+    until: i64,
 ) -> Result<Option<ScreenMark>, CoreError> {
     if let Some((id, version)) = html_of(item) {
         let by = match made_by(conn, item)? {
@@ -188,7 +190,7 @@ pub(super) fn mark(
         by: None,
         waits_for: who.map(|who| shown(conn, who.to_owned())).transpose()?,
         since: super::waits::since(conn, canvas, item)?,
-        request: super::waits::request(conn, canvas, item.n)?.and_then(|last| last.note),
+        request: super::waits::request(conn, canvas, item.n, until)?.and_then(|last| last.note),
         ended,
     }))
 }
@@ -241,7 +243,7 @@ pub(crate) fn to_fill(conn: &Connection, canvas: i64, note: i64) -> Result<Vec<E
         if let Some(item) = thing(conn, canvas, &format!("#{n}"))?
             && !item.gone
             && waits_for(&item).is_some()
-            && super::waits::request(conn, canvas, item.n)?
+            && super::waits::request(conn, canvas, item.n, i64::MAX)?
                 .is_some_and(|last| last.note == Some(note))
         {
             // Whole pixels, as `PutScreen::size` takes them.

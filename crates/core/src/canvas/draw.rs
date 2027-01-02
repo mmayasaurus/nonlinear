@@ -402,7 +402,7 @@ impl<'a> Save<'a> {
         };
         self.put(old.as_ref(), item)?;
         if corrected && let Some(mut saved) = thing(conn, canvas, &key)? {
-            saved.screen = super::screens::mark(conn, canvas, &saved)?;
+            saved.screen = super::screens::mark(conn, canvas, &saved, i64::MAX)?;
             self.corrected.push(saved);
         }
         Ok(())

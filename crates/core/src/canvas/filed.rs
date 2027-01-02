@@ -1,8 +1,6 @@
 //! What an issue was made of: the design on a canvas with the version that it had then, and the way
 //! back to it. The version isn't written down a second time. It is the one of the pick that counted when
 //! the issue was made.
-use std::collections::BTreeSet;
-
 use nonlinear_wire::{
     CanvasLink, CanvasPick, CanvasPiece, Change, Edit, Field, LinkedTo, PickedAs, What,
 };
@@ -227,18 +225,41 @@ fn settle_one(tx: &Tx, about: &Value) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Every design that a note was on since this issue first got it. Its link leads to one of them, wherever
-/// the note is by now. `None`: on none of them.
-fn places(conn: &Connection, issue: i64, note: i64) -> Result<BTreeSet<Option<u32>>, CoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT pin ->> '$.canvas.spot.on[0].thing' FROM notes WHERE id=?2
-         UNION SELECT before ->> '$.spot.on[0].thing' FROM events
-             WHERE id>(SELECT min(id) FROM events WHERE issue_id=?1
-                 AND kind IN ('canvas.filed','note.issue') AND after ->> 'note'=?2)
-             AND kind='note.pin' AND after ->> 'note'=?2",
-    )?;
-    let all = statement.query_map([issue, note], |r| r.get(0))?;
-    Ok(all.collect::<Result<_, _>>()?)
+/// Where the link of a note leads that was put on this issue: to the one that came in the same step, or else
+/// to what the note was on then, because that link was there already. The note can have been moved since.
+/// `None`: to the whole canvas.
+fn linked_on(conn: &Connection, issue: i64, note: i64) -> Result<Option<u32>, CoreError> {
+    let filing: Option<(i64, i64, i64)> = conn
+        .prepare_cached(
+            "SELECT id,at,step FROM events WHERE issue_id=?1 AND kind IN ('canvas.filed','note.issue')
+                 AND after ->> 'note'=?2 AND after ->> 'there' IS NOT 0 ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([issue, note], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    let Some((filing, at, step)) = filing else {
+        return first_on(conn, note);
+    };
+    let came: Option<Option<u32>> = conn
+        .prepare_cached(
+            "SELECT added.value ->> 'thing' FROM events e, json_each(e.after,'$.fields.links.add') added
+             WHERE e.at=?1 AND e.step=?2 AND e.kind='canvas.link' LIMIT 1",
+        )?
+        .query_row([at, step], |r| r.get(0))
+        .optional()?;
+    if let Some(on) = came {
+        return Ok(on);
+    }
+    let was: Option<Option<u32>> = conn
+        .prepare_cached(
+            "SELECT before ->> '$.spot.on[0].thing' FROM events
+             WHERE id>?1 AND kind='note.pin' AND after ->> 'note'=?2 ORDER BY id LIMIT 1",
+        )?
+        .query_row([filing, note], |r| r.get(0))
+        .optional()?;
+    match was {
+        Some(on) => Ok(on),
+        None => first_on(conn, note),
+    }
 }
 
 /// What was removed can’t be linked by itself, so then the link is to the whole canvas.
@@ -273,14 +294,12 @@ fn is_needed(
         })?
         .collect::<Result<_, _>>()?;
     for (thing, note) in filed {
-        let all = match note {
-            Some(note) => places(conn, issue, note)?,
-            None => BTreeSet::from([thing]),
+        let place = match note {
+            Some(note) => linked_on(conn, issue, note)?,
+            None => thing,
         };
-        for place in all {
-            if place == on || (on.is_none() && is_gone(conn, canvas, place)?) {
-                return Ok(true);
-            }
+        if place == on || (on.is_none() && is_gone(conn, canvas, place)?) {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -679,7 +698,15 @@ pub(crate) fn take_back(
     } else {
         (Some(issue), None)
     };
-    name_it(tx, &event.before, from, to)?;
+    // Of a note that was emptied from the trash only the filing is left. That goes back, and the note stays
+    // empty.
+    let is_emptied = tx
+        .conn
+        .prepare_cached("SELECT 1 FROM notes WHERE id=?1 AND emptied_at IS NOT NULL")?
+        .exists([event.before["note"].as_i64()])?;
+    if !is_emptied {
+        name_it(tx, &event.before, from, to)?;
+    }
     let mut about = event.before.clone();
     if let Some(about) = about.as_object_mut() {
         about.remove("there");
@@ -692,19 +719,15 @@ pub(crate) fn take_back(
         let note = about["note"].as_i64();
         let design = about["thing"].as_u64().and_then(|n| u32::try_from(n).ok());
         if !there {
-            let mut all = match note {
-                Some(note) => places(tx.conn, issue, note)?,
-                None => BTreeSet::from([design]),
+            let on = match note {
+                Some(note) => linked_on(tx.conn, issue, note)?,
+                None => design,
             };
-            for place in all.clone() {
-                if is_gone(tx.conn, canvas, place)? {
-                    all.insert(None);
-                }
+            let_link_go(tx, canvas, on, issue, step)?;
+            if is_gone(tx.conn, canvas, on)? {
+                let_link_go(tx, canvas, None, issue, step)?;
             }
-            for on in all {
-                let_link_go(tx, canvas, on, issue, step)?;
-            }
-        } else if about["along"] != true && !has_link(tx.conn, step)? {
+        } else if about["along"] != true && !is_emptied && !has_link(tx.conn, step)? {
             // The step found the link already there, and that one can be gone since.
             let on = match note {
                 Some(note) => first_on(tx.conn, note)?,

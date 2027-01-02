@@ -2051,6 +2051,29 @@ fn what_was_added_to_an_issue_goes_back_only_as_it_was() {
     assert!(card().is_some());
     undo(link);
     assert!(card().is_none());
+    // A note that was moved onto another design since doesn't need the link of that one.
+    let beside = json!({"canvas":id,"name":"Beside","html":"<p>Two</p>"});
+    s.put_screen(&a.ctx(), serde_json::from_value(beside).unwrap())
+        .unwrap();
+    let (near, far) = (note("Near."), note("Far."));
+    move_note(&b, id, far, Some(2));
+    let on_near = add(CanvasPiece::Note(near), &[]);
+    let on_far = add(CanvasPiece::Note(far), &[]);
+    move_note(&b, id, near, Some(2));
+    undo(on_far);
+    let linked = card().unwrap().designs.into_iter().map(|one| one.thing);
+    assert_eq!(linked.collect::<Vec<_>>(), [1]);
+    undo(on_near);
+    assert!(card().is_none());
+    // Of a note that was emptied since, the comment and the link go all the same.
+    let emptied = note("Emptied.");
+    let step = add(CanvasPiece::Note(emptied), &[]);
+    common::bin::trash(&b, nonlinear_wire::TrashKind::Note, emptied);
+    common::bin::empty(&b, &[(nonlinear_wire::TrashKind::Note, &emptied)]);
+    let comments = || s.view_issue(&there).unwrap().comments.len();
+    let before = comments();
+    undo(step);
+    assert_eq!((comments(), card().is_none()), (before - 1, true));
 
     // Somebody changed the comment since, so nothing of that step goes.
     let edited = note("Edited.");
@@ -2261,6 +2284,17 @@ fn each_request_for_a_screen_has_its_own_number() {
     assert_eq!(to_fill, [0; 0]);
     assert!(said[1].contains("agent-b"), "{said:?}");
     assert_eq!((mark().request, replies(second).0), (Some(second), vec![1]));
+    // The canvas of before shows whom it waited for then, and by which request.
+    let then = s
+        .canvas(Actor::Owner, id, Some(1))
+        .unwrap()
+        .things
+        .remove(0);
+    let then = then.screen.unwrap();
+    assert_eq!(
+        (then.waits_for.as_deref(), then.request),
+        (Some("agent-a"), Some(first))
+    );
     // A window that still shows the first one changes nothing.
     assert!(instead(first, None).is_err() && instead(first, Some("agent-a")).is_err());
     assert!(
@@ -2316,6 +2350,12 @@ fn each_request_for_a_screen_has_its_own_number() {
     assert_eq!(requests(), [Some(for_b), Some(for_a), Some(for_b)]);
     common::bin::empty(&b, &[(nonlinear_wire::TrashKind::Note, &for_a)]);
     assert_eq!(requests(), [Some(for_b), None, Some(for_b)]);
+    // With both of them emptied, one still can't stop what the other one was for.
+    common::bin::trash(&b, nonlinear_wire::TrashKind::Note, for_b);
+    common::bin::empty(&b, &[(nonlinear_wire::TrashKind::Note, &for_b)]);
+    let stop = |n: u32| s.end_wait(&owner_ctx(), id, &format!("#{n}"), "No.", Some(for_b));
+    assert!(stop(y).is_err());
+    stop(x).unwrap();
 
     // After a day anybody may fill it, also what an older version asked for.
     as_before();
