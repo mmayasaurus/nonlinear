@@ -2478,10 +2478,18 @@ fn every_column_with_a_text_is_thought_of() {
         name: "b.csv".into(),
         sha,
     };
-    let said = b.store.chat_say(&owner_ctx(), chat, "Look.", &[file]);
-    let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
+    let said = b.store.chat_say(&owner_ctx(), chat, WORD, &[file]).unwrap();
+    let coming = b.store.chat_take(said).unwrap().unwrap();
     let failed = nonlinear_core::SaidState::Failed("No.".into());
     assert!(b.store.chat_said(coming, failed).unwrap());
+    // Trash cancels a pending review, so its text has to be a readable handoff.
+    let note = b.store.chat_note(chat, "Writing a handoff…").unwrap();
+    let line = json!({"source": said, "text": WORD});
+    let review = json!({
+        "note": note, "stage": "review", "automatic": false, "preview": true,
+        "handoff": {"aim": line, "requests": [line], "decisions": line, "done": line,
+                    "open": line, "failed": line, "next": line}
+    });
     // It gets the canvas with each message, so its link knows the words that it saw last.
     let link = json!({"add":[{"to":{"chat":chat},"thing":null}]});
     change_it(&b, What::Canvas(canvas), Field::Links, json!(null), link).unwrap();
@@ -2536,6 +2544,7 @@ fn every_column_with_a_text_is_thought_of() {
             ("clones" | "trusted", _) | ("issues", "title") => format!("'{WORD}'"),
             ("house_rules" | "house_rule_versions", _) => continue,
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
+            ("chats", "refresh") => format!("'{review}'"),
             ("teams", "repos")
             | ("repos", "disposable" | "lock_files")
             | ("asks", "choices")
@@ -2580,6 +2589,9 @@ fn every_column_with_a_text_is_thought_of() {
         .unwrap();
     assert!(emptied.finished);
     trash(&b, TrashKind::Chat, chat);
+    assert!(b.store.refresh_pending(chat).unwrap().is_none());
+    assert!(b.store.chat_seed(chat).is_err());
+    assert!(b.store.refresh_transcript(chat, None, 0).is_err());
     empty(&b, &[(TrashKind::Chat, &chat)]);
     trash(&b, TrashKind::Look, look);
     trash(&b, TrashKind::Font, font);

@@ -4015,7 +4015,20 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     one.call(&window, edit).await.ok();
     assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
-    for op in window_ops("word") {
+    for mut op in window_ops("word") {
+        if let WindowOp::Chats(ChatOp::Refresh { last, .. }) = &mut op {
+            // This stand-in reports an unknown sign-in, so Say is still waiting.
+            // Finish that one answer before the window asks for a handoff.
+            *last = one.store.chat_take(1).unwrap().unwrap();
+            one.store
+                .chat_said_with_last(
+                    *last,
+                    nonlinear_wire::SaidState::Whole,
+                    "An answer.".into(),
+                    None,
+                )
+                .unwrap();
+        }
         // Not for want of a key: there is no such backup and no such folder from before, and
         // this is no window of a backup.
         let expected = match op {
@@ -4123,7 +4136,10 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
             | ChatOp::MacKey { .. } => false,
-            ChatOp::Lead { .. } | ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. } => true,
+            ChatOp::Refresh { .. }
+            | ChatOp::Lead { .. }
+            | ChatOp::TakeOffer { .. }
+            | ChatOp::LeaveOffer { .. } => true,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
