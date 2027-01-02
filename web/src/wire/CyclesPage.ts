@@ -2,13 +2,17 @@
 import type { Cycle } from "./Cycle.ts";
 
 /**
- * The cycles of a team, as many as fit one answer: those that are over, and the next 100.
+ * The cycles of a team in the order of their numbers, 100 in one answer.
  */
 export type CyclesPage = { cycles: Array<Cycle>, 
 /**
  * How many cycles there are in all.
  */
 total: number, 
+/**
+ * How many of them come before these. They begin with `after` at 0.
+ */
+before: number, 
 /**
  * There are more after these. Ask for them with this as `after`.
  */

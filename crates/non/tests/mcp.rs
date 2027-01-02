@@ -227,16 +227,38 @@ fn a_long_plan_comes_in_parts_and_says_how_to_go_on() {
     let mut mcp = Mcp::start(&a);
     let first = mcp.does("cycles", json!({ "team": "TST" }));
     assert!(
-        first.contains(&format!("These are 100 of {total} cycles. See more with "))
-            && first.contains(&format!("cycles --team TST --after {next}")),
+        first.contains(&format!(
+            "\n\nCycles {} to {next} of {total}. Later: ",
+            page["cycles"][0]["number"]
+        )) && first.contains(&format!("cycles --team TST --after {next}."))
+            && !first.contains("From the first"),
         "{first}"
     );
     let rest = mcp.does("cycles", json!({ "team": "TST", "after": next }));
     let number = next.as_i64().unwrap() + 1;
     assert!(
-        rest.starts_with(&format!("Upcoming · Cycle {number} · ")) && !rest.contains("See more"),
+        rest.starts_with(&format!("Upcoming · Cycle {number} · "))
+            && rest.contains(&format!("\n\nCycles {number} to "))
+            && rest.contains(&format!(" of {total}. From the first: "))
+            && rest.contains("cycles --team TST --after 0.")
+            && !rest.contains("Later: "),
         "{rest}"
     );
+    let none = mcp.does("cycles", json!({ "team": "TST", "after": 9999 }));
+    assert!(
+        none.starts_with("No later cycles. From the first: "),
+        "{none}"
+    );
+    // All of them at once need no such line.
+    let mut short = plan.clone();
+    short["ahead"] = json!(2);
+    team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
+        { "field": "cycles", "from": plan, "to": short },
+    ] }] }));
+    let all = a.ok(&["cycles", "--team", "TST"]);
+    assert_eq!((&all["before"], &all["next"]), (&json!(0), &Value::Null));
+    let all = a.does(&["cycles", "--team", "TST"]);
+    assert!(!all.contains("\n\n"), "{all}");
 }
 
 #[test]

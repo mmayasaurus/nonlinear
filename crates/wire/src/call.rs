@@ -214,7 +214,8 @@ pub enum Op {
         #[cfg_attr(feature = "types", ts(optional))]
         show: Option<i64>,
     },
-    /// The plan of a team as a list. `after`: the `next` of the part before. Answers `CyclesPage`.
+    /// The plan of a team as a list. `after`: the `next` of the part before, or 0 for the first ones.
+    /// Without it the last 10 that are over come first. Answers `CyclesPage`.
     CyclesPage {
         team: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
