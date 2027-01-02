@@ -1064,4 +1064,16 @@ fn a_question_that_isnt_needed_frees_its_issue_and_can_still_be_answered() {
     assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
     assert_eq!(shown(&b, "TST-1", asked).withdrawn_by, None);
     assert!(b.store.ask_not_needed(&owner_ctx(), asked).is_err());
+    // One that was reported, disputed and then closed has no answer that `next` could tell of.
+    let id = b.issue("two");
+    let disputed = ask(&b, &a, &id, "Which shape?");
+    reports(&b, &a, &disputed.to_string(), Some("Round"));
+    b.store.reject_report(&owner_ctx(), disputed).unwrap();
+    b.store.ask_not_needed(&owner_ctx(), disputed).unwrap();
+    let why = offered()
+        .into_iter()
+        .find(|one| one.issue.id == id)
+        .unwrap()
+        .why;
+    assert_eq!(why, nonlinear_wire::NextKind::Work);
 }

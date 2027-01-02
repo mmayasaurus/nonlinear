@@ -2886,13 +2886,30 @@ fn an_issue_waits_for_the_agent_that_isnt_there_and_nobody_else_gets_it() {
     // A pause keeps it waiting. Then it is the first thing that the agent is offered.
     let paused = nonlinear_wire::PauseWhat::Crew(a.id);
     b.store.pause(&owner_ctx(), &paused, None).unwrap();
-    let first = b.unseen(&a);
+    let signs_on = || Agent {
+        session: b
+            .store
+            .sign_on(&crew_ctx(a.id, None), on(own_folder(&b, &a)))
+            .unwrap(),
+        ..a.clone()
+    };
+    let first = signs_on();
     assert!(!held(&b, &id));
     b.store.go_on(&owner_ctx(), &paused).unwrap();
     assert_eq!(offered(&first)[0], id);
+    // Whoever only says something gets nothing. An end of a claim that is over frees nothing.
+    let said = b.unseen(&first);
+    assert!(only_waits(&b, &id));
+    let old = nonlinear_wire::Had {
+        crew: "agent-z".into(),
+        since: 1,
+    };
+    invalid(b.store.end_claim(&owner_ctx(), &id, None, Some(&old)));
+    assert!(only_waits(&b, &id));
+    b.store.sign_off(&said.ctx()).unwrap();
 
     // Signing on hands it over, and the agent hears that the owner gave it.
-    let second = b.unseen(&first);
+    let second = signs_on();
     assert!(held(&b, &id));
     assert_eq!(view(&b, &id).next_for, None);
     let line = b
@@ -2931,4 +2948,6 @@ fn the_owner_gives_a_review_only_to_whoever_may_check_the_work() {
         (claim.crew.as_str(), claim.kind.as_str()),
         ("agent-z", "check")
     );
+    let notice = b.store.notice_to_send(z.id, None, None).unwrap().unwrap();
+    assert!(notice.line.contains("then check it."), "{}", notice.line);
 }

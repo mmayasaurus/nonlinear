@@ -1221,7 +1221,9 @@ pub(crate) fn come_on_shift(
             claims::its_own_command(tx, &session.id)?;
             shares_its_run(tx, crew, at)?;
         }
-        crate::next_for::hand_over(tx, crew, &session.id)?;
+        if !by_itself {
+            crate::next_for::hand_over(tx, crew, &session.id)?;
+        }
         return Ok(session.id.clone());
     }
     for session in in_the_way(tx, &sessions)? {
@@ -1237,7 +1239,10 @@ pub(crate) fn come_on_shift(
     if !on.hooked {
         shares_its_run(tx, crew, at)?;
     }
-    crate::next_for::hand_over(tx, crew, &id)?;
+    // Whoever only said something may be gone again. It sees what waits for it with `next`.
+    if !by_itself {
+        crate::next_for::hand_over(tx, crew, &id)?;
+    }
     Ok(id)
 }
 

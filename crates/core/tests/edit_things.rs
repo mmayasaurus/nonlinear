@@ -1510,6 +1510,7 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     assert_eq!(said(&b).edited_at, Some(b.store.now()));
     b.store.undo(&owner_ctx(), own[0], None).unwrap();
     assert_eq!(said(&b).body, "I did it.");
+    assert_eq!(said(&b).edited_at, None);
     // But no agent rewrites what a check went by.
     b.store.resolve(&a.ctx(), &id, "It works.").unwrap();
     let proof = said(&b).id;

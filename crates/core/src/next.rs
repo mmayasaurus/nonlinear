@@ -266,7 +266,7 @@ pub(crate) fn news(
             "WITH newest AS (SELECT e.id, a.crew_id FROM events e
                  JOIN asks a ON a.id = e.after ->> 'ask'
                  WHERE e.issue_id = ?1 AND e.kind IN ('ask.answer', 'ask.report')
-                   AND a.answer IS NOT NULL
+                   AND a.answer IS NOT NULL AND a.withdrawn_by IS NULL
                  ORDER BY e.id DESC LIMIT 1)
              SELECT newest.id, ifnull(crew_id = ?2, 0), c.name
              FROM newest LEFT JOIN crew c ON c.id = newest.crew_id",

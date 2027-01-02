@@ -475,6 +475,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             about={() => ({ title: issue.title, hasProject: issue.project !== null })} {...{ off, useSend, useUnsaved, useDrafts }} />
         }}
         underAnswer={(ask, isAgain, setAgain) => <ChangeAnswer key={askKey(ask)} ask={ask} crew={everybody} {...{ isAgain, setAgain, off, useSend, useUnsaved, useDrafts }}
+          returnTo={() => activeScreen().querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)}
           about={() => ({ title: issue.title, hasProject: issue.project !== null })} />}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         canvases={<IssueCanvases issue={id} />}

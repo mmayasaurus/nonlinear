@@ -383,7 +383,10 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             let claim = holder(tx.conn, issue.id)?;
             let Some(crew) = move_to else {
-                if claim.is_none() && crate::next_for::of(tx.conn, issue.id)?.is_some() {
+                if claim.is_none()
+                    && had.is_none()
+                    && crate::next_for::of(tx.conn, issue.id)?.is_some()
+                {
                     return crate::next_for::keep(tx, issue.id, None);
                 }
                 let claim = claim.ok_or_else(|| {

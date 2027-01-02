@@ -24,7 +24,7 @@ struct News {
     name: String,
     /// The question is open again. Otherwise it has an answer.
     reopened: bool,
-    /// The owner said that it isn't needed any more.
+    /// The owner, or another shift of this agent, said that it isn't needed any more.
     withdrawn: bool,
 }
 
@@ -819,7 +819,8 @@ fn of_claims(
     };
     let there = "i.trashed_at IS NULL AND t.trashed_at IS NULL";
     let mut statement = conn.prepare(&format!(
-        "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside, {CLAIM_SHIFT}
+        "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside,
+             claims.kind = 'check' AS checks, {CLAIM_SHIFT}
          FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
          JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
          WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND claims.given <> 1 AND {there}
@@ -831,10 +832,14 @@ fn of_claims(
             continue;
         }
         let (name, title): (String, String) = (row.get(1)?, row.get(2)?);
-        let says = format!(
-            "The owner gave you {name}. Run `non brief {name}`, then work on it. Its title:\n{}",
-            quoted_from(&title, row.get(3)?)
-        );
+        let what = if row.get("checks")? {
+            format!(
+                "The owner gave you the review of {name}. Run `non brief {name}`, then check it."
+            )
+        } else {
+            format!("The owner gave you {name}. Run `non brief {name}`, then work on it.")
+        };
+        let says = format!("{what} Its title:\n{}", quoted_from(&title, row.get(3)?));
         let mut one = news(row.get(0)?, name, says);
         one.about.given = true;
         all.push(one);
@@ -1143,7 +1148,7 @@ fn line(news: &[News]) -> String {
     let withdrawn = names(false, true);
     if !withdrawn.is_empty() {
         parts.push(format!(
-            "Your question isn't needed any more: {}. The owner closed it without an answer.",
+            "Your question isn't needed any more: {}. It was closed without an answer.",
             withdrawn.join(", ")
         ));
     }

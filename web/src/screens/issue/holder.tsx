@@ -298,7 +298,8 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   }
 
   const { next_for: next } = issue
-  if (next) {
+  // In Triage, and where only you can review it, no agent gets it.
+  if (next && kind !== 'triage' && (kind !== 'needs_check' || isReview)) {
     return alone(
       <Face of={next.crew} people={people} size={44} />,
       `Next for ${next.crew}`,

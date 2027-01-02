@@ -245,7 +245,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, onNotNeeded, off, fa
       </h2>
       {more && <Markdown text={more} />}
       {ask.reason && <Markdown text={quoted(ask.reason)} />}
-      {ask.reopened_at !== null && was === null && (
+      {ask.reopened_at !== null && ask.answered_at === null && was === null && (
         <p className="question-note">You disputed the relayed answer, so the question is open again.</p>
       )}
       {choices.length > 0 && (

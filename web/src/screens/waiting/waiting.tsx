@@ -285,7 +285,7 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
   const said = isUnsaid ? 'Answer missing' : isOver || thing.kind === 'said' ? thing.ask.answer : null
   // How a notice ended was not the owner's answer, so it doesn't look like one. Neither was it if a
   // question about a folder closed because they are asked about none any more.
-  const isTheirs = folder ? folder.counts !== null : issue !== null && !isUnsaid
+  const isTheirs = folder ? folder.counts !== null : issue !== null && !isUnsaid && (thing.kind === 'check' || thing.ask.withdrawn_by === undefined)
   const ended = said === null ? null : !isTheirs ? said : isOver ? `You: “${said}”` : `“${said}”`
   return {
     key: thing.key,
