@@ -34,6 +34,7 @@ import type { CanvasOfChat } from '../wire/CanvasOfChat.ts'
 import type { CanvasRow } from '../wire/CanvasRow.ts'
 import type { CanvasView } from '../wire/CanvasView.ts'
 import type { Drawn } from '../wire/Drawn.ts'
+import type { StylesRead } from '../wire/StylesRead.ts'
 import type { ProjectLook } from '../wire/ProjectLook.ts'
 import type { ScreenSaved } from '../wire/ScreenSaved.ts'
 import type { ScreenView } from '../wire/ScreenView.ts'
@@ -412,6 +413,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
   decide_from: number
   find_in_rooms: [RoomId, SaidId][]
+  read_styles: StylesRead
   canvas_since: CanvasView
   finish_shapes: null
   who_waits: string[]
@@ -876,6 +878,7 @@ const windowKinds = {
   },
   decide_from: 'changes',
   find_in_rooms: 'looks',
+  read_styles: 'looks',
   canvas_since: 'looks',
   finish_shapes: 'once',
   who_waits: 'looks',

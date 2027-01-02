@@ -164,6 +164,10 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
             ));
         }
     }
+    if let Some(styles) = &note.styles {
+        text.push('\n');
+        text.push_str(styles);
+    }
     if !note.to_fill.is_empty() {
         let who = note.for_who.as_deref().unwrap_or("an agent");
         text.push_str(&format!(
@@ -428,25 +432,7 @@ fn look(look: Option<&ProjectLook>) -> String {
     let Some(look) = look else {
         return "This project has no screen styles yet. Choose your own colors and fonts.".into();
     };
-    let mut text =
-        "Use these CSS variables to keep your screen up to date with the project’s styles."
-            .to_owned();
-    for color in &look.colors {
-        text.push_str(&format!(
-            "\nvar(--{}): {}, in dark {}",
-            color.name, color.light, color.dark
-        ));
-    }
-    for (kind, values) in [
-        ("font", &look.fonts),
-        ("size", &look.sizes),
-        ("corner", &look.corners),
-    ] {
-        for one in values {
-            text.push_str(&format!("\nvar(--{kind}-{}): {}", one.name, one.value));
-        }
-    }
-    text
+    look.for_agent()
 }
 
 impl Ready {
@@ -535,6 +521,7 @@ impl Ready {
                     Failed::new("Enter the path to the HTML file or pass the HTML with --html.")
                 })?;
                 let new = PutScreen {
+                    as_new: false,
                     canvas: *canvas,
                     name: name.clone(),
                     html,

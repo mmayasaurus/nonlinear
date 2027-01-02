@@ -34,7 +34,7 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
   const dialog = page.getByRole('dialog', { name: 'Build this' })
   await expect(dialog).toContainText('Linked to version 1')
-  await expect(dialog).toContainText('Screen HTML · Picture · Project colors and fonts')
+  await expect(dialog).toContainText('Screen HTML · Picture · Project look')
   await expect(dialog.getByRole('checkbox', { name: 'Save both times together.' })).toBeChecked()
   // What an agent thinks is a line only if somebody says so.
   await expect(dialog.getByRole('checkbox', { name: 'I would use another blue. (from a note by agent-b)' })).not.toBeChecked()
@@ -76,7 +76,7 @@ test('an issue gets the picked version although the screen went on, and nothing 
   const build = page.getByRole('dialog', { name: 'Build this' })
   await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
   await expect(build).toContainText('Changed since you picked it. The canvas now shows version 2. The issue gets version 1.')
-  await expect(build).toContainText('Screen HTML · Picture · Project colors and fonts')
+  await expect(build).toContainText('Screen HTML · Picture · Project look')
   await pickVersion(2)
   await expect(build).toContainText(changed)
   await expect(build.getByRole('button', { name: 'Create issue' })).toHaveAttribute('aria-disabled', 'true')

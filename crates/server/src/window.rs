@@ -111,7 +111,8 @@ pub(crate) async fn answer(
     if app.is_practice()
         && !matches!(
             &op,
-            WindowOp::CanvasSince { .. }
+            WindowOp::ReadStyles { .. }
+                | WindowOp::CanvasSince { .. }
                 | WindowOp::WhoWaits { .. }
                 | WindowOp::CanvasAsks
                 | WindowOp::AnswerCanvasAsk { .. }
@@ -396,6 +397,9 @@ pub(crate) async fn answer(
                 value(app.store.find_in_rooms(&ctx, room.as_ref(), &text))
             })
             .await
+        }
+        WindowOp::ReadStyles { look, css, html } => {
+            at_the_store(app, move |_| value(nonlinear_core::read_styles(&css, html.as_deref(), look.as_ref()))).await
         }
         WindowOp::CanvasSince { canvas, since } => {
             at_the_store(app, move |app| value(app.store.canvas_since(canvas, since))).await
