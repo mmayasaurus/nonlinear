@@ -1,0 +1,141 @@
+@layer screens {
+  /* A frame of its own around everything a program can fill. Nothing of it gets out. */
+  .run-panel {
+    flex: 0 0 clamp(200px, 42%, 460px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    margin: 8px;
+    border: 1px solid var(--mut);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    overflow: hidden;
+    contain: paint;
+
+    .empty {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+  }
+
+  .run-head,
+  .run-state,
+  .run-foot,
+  .run-others li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+  }
+
+  .run-head,
+  .run-state,
+  .run-foot,
+  .run-others {
+    flex: none;
+    margin: 0;
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+
+  .run-head,
+  .run-state,
+  .run-others {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .run-head .code-folder {
+    flex: 1 1 120px;
+  }
+
+  .run-acts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .run-others {
+    display: grid;
+    gap: 4px;
+    max-height: 5em;
+    overflow: auto;
+    list-style: none;
+  }
+
+  .run-state code,
+  .run-others code,
+  .run-panel .empty code {
+    font-family: var(--font-code);
+    overflow-wrap: anywhere;
+  }
+
+  .run-state small,
+  .run-word,
+  .run-foot {
+    color: var(--mut);
+  }
+
+  .run-word {
+    margin-inline-start: 6px;
+    font-weight: 400;
+  }
+
+  .run-mark {
+    display: inline-flex;
+  }
+
+  .run-foot {
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+  }
+
+  /* `isolate` and `plaintext` keep what is written from right to left in its own line. */
+  .run-output {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 10px 14px;
+    overflow: auto;
+    contain: paint;
+    font-family: var(--font-code);
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    unicode-bidi: plaintext;
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .run-send {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+
+    .run-output {
+      max-height: 260px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    h3,
+    p {
+      margin: 0;
+      font-size: 13px;
+    }
+
+    small {
+      color: var(--mut);
+      overflow-wrap: anywhere;
+    }
+  }
+}

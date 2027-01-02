@@ -488,6 +488,21 @@ nowhere else: in no file, database, log, answer or message.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
 
+## Run and Test
+
+`crates/server/src/code/runs.rs` starts the owner's own commands in a work folder, and
+`commands.rs` beside it keeps them. `docs/notes/stage-11-threats.md` says who could try what.
+
+- **Only an answer in the Mac's question writes, changes or starts a command,** each time. Never
+  give a call a field for a command or for a yes, and never keep a command in the database: an
+  undo, an import or a backup could bring it back.
+- What the project's files offer is only an offer. What a command leads to is found in
+  `leads.rs` alone, and is kept with the yes. Whoever teaches it another program follows only what is
+  sure, and lets everything else end in `Lost`, which the question says each time.
+- What is printed stays in memory, and leaves the server only as the plain lines of `Screen`. Draw
+  it as text, never as Markdown, and make no links of it.
+- It is offered where `has_work_pane` says so, and nowhere else.
+
 ## The owner's own models
 
 They belong to no AI account, and another program runs them: Splash, which Nonlinear starts, and

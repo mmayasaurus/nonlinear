@@ -317,6 +317,7 @@ impl App {
                 })?;
             }
             crate::talk::run::end_leftovers(store.dir(), &settings.log);
+            crate::code::runs::end_leftovers(store.dir(), &settings.log);
         }
         let safe = crate::safe_for(&store, &settings.log);
         let mut engines = settings.engines.clone();

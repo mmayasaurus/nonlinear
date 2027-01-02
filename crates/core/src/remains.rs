@@ -31,11 +31,17 @@ pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 
 /// Decisions made in the Mac pane, never included in database backups.
 pub const PROJECT_RULES: &str = "project-rules.json";
+/// The commands of Run and Test, which only the Mac pane writes. Not in the database either, so that
+/// no undo, import or backup can bring one along.
+pub const RUN_COMMANDS: &str = "run-commands.json";
+/// Where Nonlinear notes which processes a command of Run or Test has, so that the next start ends
+/// what outlived a hard stop.
+pub const RUNS: &str = "runs";
 
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 21] = [
+const ONCE_THERE_IS_ONE: [&str; 23] = [
     nonlinear_wire::STOP_FILE,
     "finding.db",
     "finding.db-journal",
@@ -57,6 +63,8 @@ const ONCE_THERE_IS_ONE: [&str; 21] = [
     TABS_FILE,
     PANES_FILE,
     PROJECT_RULES,
+    RUN_COMMANDS,
+    RUNS,
     // Written when a server takes calls, and taken away when it stops.
     SERVER_FILE,
 ];
