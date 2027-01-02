@@ -548,6 +548,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
+          current={{ page, saving, does }}
           {...{ models, accounts, companyKeys, keyPrices, more, isLoading, modelProblem }}
           off={modelOff ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(along, files) })}
