@@ -191,7 +191,7 @@ function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, i
       ends(today).filter((one) => isLate(one.day) && isThere(one)),
       (text) => {
         const day = readEnd(text)
-        return isLate(day) && !tooLate(day) ? day : undefined
+        return isLate(day) && !isEarly(day) && !tooLate(day) ? day : undefined
       },
     ),
   }
@@ -258,9 +258,9 @@ function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, i
   }
   const field = (which: End) => {
     const { isOdd, asked, said, text, write } = typings[which]
-    const date = readEnd(said)
+    const date = which === 'to' ? readEnd(said) : typedDay(said, { today, order, since: least ?? later(today, { months: -6 }) })
     const isTooEarly = which === 'to' && !isLate(date)
-    const what = isTooEarly ? 'That’s before the start date.' : tooLate(date) && most ? `Choose ${plainly(most, today)} or earlier.` : 'Enter a valid date.'
+    const what = isTooEarly ? 'That’s before the start date.' : tooLate(date) && most ? `Choose ${plainly(most, today)} or earlier.` : isEarly(date) && least ? `Choose ${plainly(least, today)} or later.` : 'Enter a valid date.'
     return (
       <Autocomplete
         inputValue={text ?? plainly(which === 'from' ? from : to, today)}
@@ -325,7 +325,7 @@ function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, i
         onAt={turn}
         elsewhere={typing.day}
         most={most}
-        least={end === 'to' ? (from ?? undefined) : least}
+        least={end === 'to' && from ? latest(from, least) : least}
         band={between}
         onPick={pick}
         foot={(looked) => {

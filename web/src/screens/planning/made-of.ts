@@ -112,8 +112,19 @@ export interface LateStep {
   done: number
 }
 
+/** An earlier version of one that is out. `id`: what replaced it. */
+export interface UpdateVersion {
+  id: number
+  health: Health
+  text: string
+}
+
 /** An update that is out. */
 export interface ProjectUpdate {
+  revision?: number
+  /** The newest earlier versions, and how many there are in all. */
+  previous?: readonly UpdateVersion[]
+  versions?: number
   id: number
   health: Health
   text: string
@@ -245,7 +256,7 @@ export interface TeamTriage {
 export interface CycleSettings {
   carry?: boolean
   on: boolean
-  /** 1 to 8. */
+  /** Whole weeks in a cycle. */
   weeks: number
   weekday: number
   /** The weeks between two cycles. */

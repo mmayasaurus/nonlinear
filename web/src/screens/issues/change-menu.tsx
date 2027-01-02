@@ -5,14 +5,14 @@ import { capsFor } from '../../keys.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
-import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
+import { Menu, MenuItem, SubMenu } from '../../parts/menu.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { scaleOf } from '../estimates/scale.ts'
 import { SizePopup } from '../estimates/size-popup.tsx'
 import { useAsSeen } from '../issue/as-seen.ts'
 import { useAsked } from './claim-question.tsx'
-import { choicesFor, cycleChoices, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
+import { choicesFor, cycleChoices, labelChoices, MANY, NONE, OneOfThem, projectChoices, TickSections } from './choices.tsx'
 import { fromSeen, toCycle, toEstimate, toLabel, toMilestone, toOwner, toPriority, toProject, toStatus, withLabel } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
@@ -97,7 +97,7 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
   }
   /** One of the lines, and nothing is chosen in them if the issues differ. */
   const oneOf = (choices: ReturnType<typeof choicesFor>, value: string | null, onChange: (id: string) => void) =>
-    menu(choices.length, <MenuSection label={names[what]} value={value} onChange={onChange}>{lines(choices, undefined, off)}</MenuSection>)
+    menu(choices.length, <OneOfThem label={names[what]} choices={choices} value={value} onChange={onChange} off={off} />)
 
   /** Lines to tick. One that only some of the issues have is ticked by half. */
   const some = (choices: ReturnType<typeof choicesFor>, of: (row: IssueRow) => readonly string[], onChange: (id: string, isOn: boolean) => void) => {
@@ -162,7 +162,7 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
     case 'cycle': {
       if (teams.size > 1) return menu(0, <MenuItem off="Select issues from one team.">Choose a cycle</MenuItem>)
       const choices = cycleChoices(known.teams.find(({ prefix }) => teams.has(prefix)))
-        .map(({ id, name }) => ({ id: String(id), name, values: [id], icon: 'cycle' as const }))
+        .map((one) => ({ ...one, id: String(one.id), values: [one.id], icon: 'cycle' as const }))
       return oneOf([...choices, { id: NONE, name: 'No cycle', values: [null], icon: 'close' }],
         common(rows, ({ cycle }) => cycle == null ? NONE : String(cycle)), (id) => { send(toCycle(rows, id === NONE ? null : Number(id))) })
     }

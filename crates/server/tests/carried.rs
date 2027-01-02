@@ -95,8 +95,10 @@ fn seen_by(op: &Op) -> fn() {
         | Op::AttachText { .. } => what_is_read,
         Op::Roadmap
         | Op::Cycles { .. }
+        | Op::CyclesPage { .. }
         | Op::Projects
         | Op::ProjectPlan { .. }
+        | Op::EditUpdate { .. }
         | Op::DraftUpdate { .. } => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Rules => what_agents_have_to_follow,
@@ -247,7 +249,8 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::ProjectCourse { .. }
             | WindowOp::ProjectDay { .. }
-            | WindowOp::ProjectUpdates { .. } => what_is_added_to_a_team,
+            | WindowOp::ProjectUpdates { .. }
+            | WindowOp::UpdateVersions { .. } => what_is_added_to_a_team,
             WindowOp::Running(_)
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
@@ -684,6 +687,7 @@ async fn a_new_issue() {
     let saved: nonlinear_wire::SavedTemplate = owner(
         &s,
         OwnerOp::SaveTemplate {
+            replace: None,
             from: None,
             to: template,
         },
@@ -2426,6 +2430,11 @@ async fn what_is_added_to_a_team() {
         from: (next.starts_on.clone(), next.ends_on.clone()),
         starts_on: next.starts_on.clone(),
         ends_on: next.starts_on.clone(),
+        beside: Some(vec![(
+            cycles[0].id,
+            cycles[0].starts_on.clone(),
+            cycles[0].ends_on.clone(),
+        )]),
     };
     let events: Vec<i64> = owner(&s, dates).await;
     take_back(&s, &events).await;
@@ -2474,6 +2483,7 @@ async fn what_is_added_to_a_team() {
     };
     let _: i64 = owner(&s, publish).await;
     let plan = Op::ProjectPlan {
+        before: None,
         project: number.to_string(),
     };
     let plan: ProjectPlan = ask(&s, &s.owner(), plan).await;
@@ -2490,6 +2500,19 @@ async fn what_is_added_to_a_team() {
     assert_eq!((older.updates.len(), older.more), (0, false));
     let older: nonlinear_wire::UpdatesPage = ask(&s, &window, before(out.id + 1)).await;
     assert_eq!(older.updates, plan.updates.updates);
+    let correction = Op::EditUpdate {
+        project: number.to_string(),
+        revision: out.revision,
+        health: ProjectHealth::AtRisk,
+        text: "It began yesterday.".into(),
+    };
+    let correction: i64 = ask(&s, &s.owner(), correction).await;
+    let versions = WindowOp::UpdateVersions {
+        update: out.id,
+        before: correction + 1,
+    };
+    let versions: Vec<nonlinear_wire::UpdateVersion> = ask(&s, &window, Op::Window(versions)).await;
+    assert_eq!(versions[0].text, out.text);
     let course = Op::Window(WindowOp::ProjectCourse { project: number });
     let course: ProjectCourse = ask(&s, &window, course).await;
     assert_eq!((course.points.len(), course.emptied), (0, 0));

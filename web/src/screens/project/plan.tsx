@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { dayInWords } from '../../parts/ago.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { later } from '../../parts/days.ts'
 import { updateOnItsWay } from '../../parts/on-its-way.ts'
 import { toast } from '../../parts/toast.tsx'
@@ -17,6 +18,7 @@ import { copyLater } from '../copying.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import { showThere, useKeptView } from '../issues/kept-view.ts'
 import type { Condition } from '../issues/view.ts'
+import { OWNER, whoName } from '../issues/words.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useSaidHere } from '../panes/said-here.ts'
 import { Problem } from '../panes/sending.tsx'
@@ -25,7 +27,7 @@ import type { Milestone } from '../planning/made-of.ts'
 import type { DraftsOver, OnShow, OnShowIssues } from '../planning/pieces.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { useChoice, useGo } from '../shell/router.tsx'
+import { useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { IssuesBehind, type Behind } from '../usage/behind.tsx'
@@ -100,19 +102,64 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const sayAfter = weeks === 0 ? null : weeks
 
   const writing: DraftsOver = { ...drafts, writeOver: (name, text, shown) => { store.write(about, name, text, shown) } }
+  const [chosen, choose] = useWords('draft')
+  const [correction, read] = useWords('correction')
+  const reading = Number(correction) || null
+  const saved = plan.draft ? [plan.draft, ...plan.other_drafts] : []
+  const suggestions = saved.filter((one) => one.drafted_by !== OWNER)
+  // An agent's saved draft can disappear while the owner is still writing over it.
+  // Keep those fields reachable until they have been sent or discarded here.
+  const choices = [{ id: 0, name: 'My draft' }, ...suggestions.map((one) => ({ id: one.number, name: whoName(one.drafted_by) }))]
+  for (const name of Object.keys(drafts.drafts)) {
+    const id = Number(/^update(?: health)? (\d+)$/u.exec(name)?.[1])
+    if (id && !choices.some((one) => one.id === id)) choices.push({ id, name: `Unsaved changes to draft ${String(id)}` })
+  }
+  const own = saved.find((one) => one.drafted_by === OWNER)
+  const mine = own ?? drafts.drafts.update ?? drafts.drafts['update health']
+  // A notice only knows who wrote it.
+  const selected = choices.find((one) => String(one.id) === chosen)?.id ?? suggestions.find((one) => one.drafted_by === chosen)?.number ?? (mine ? 0 : choices[1]?.id ?? 0)
+  const draft = (selected ? suggestions.find((one) => one.number === selected) : own) ?? null
+  const suffix = selected ? ` ${String(selected)}` : ''
+  const words = `update${suffix}`
+  const rating = `update health${suffix}`
   const others = plan.others.map(plannedOf)
   /** Those that came when somebody asked for older ones, with those that were there then. */
-  const [older, setOlder] = useState<UpdatesPage>()
+  const [older, setOlder] = useState<UpdatesPage & { head: UpdatesPage }>()
   const all = [...plan.updates.updates, ...(older?.updates ?? []).filter(({ id }) => !plan.updates.updates.some((one) => one.id === id))]
   const updates = all.map(updateOf)
   const [update = null] = updates
   const oldest = all.at(-1)?.id
   const hasOlder = (older ?? plan.updates).more && oldest !== undefined
-  const onOlder = async () => {
-    if (oldest === undefined) return
-    const page = await store.call({ window: { project_updates: { project: project.id, before: oldest } } })
-    setOlder({ updates: [...all, ...page.updates], more: page.more })
+  const onOlder = () => {
+    if (oldest === undefined) return Promise.resolve()
+    return store.call({ window: { project_updates: { project: project.id, before: oldest } } }).then((page) => {
+      setOlder({ head: plan.updates, updates: [...all, ...page.updates], more: page.more })
+    })
   }
+  // A correction in another window may be on an earlier page.
+  useEffect(() => {
+    const missing = reading !== null && !plan.updates.updates.some((one) => one.id === reading)
+    if (!older && !missing) return
+    if (older?.head === plan.updates && (!missing || !older.more || older.updates.some((one) => one.id === reading))) return
+    let current = true
+    const refresh = async () => {
+      const rows = [...plan.updates.updates]
+      let more = plan.updates.more
+      const loaded = older?.updates.length ?? 0
+      while (more && current && (rows.length < loaded || (missing && !rows.some((one) => one.id === reading)))) {
+        const before = rows.at(-1)?.id
+        if (before === undefined) break
+        const page = await store.call({ window: { project_updates: { project: project.id, before } } })
+        rows.push(...page.updates)
+        more = page.more
+      }
+      if (current) setOlder({ head: plan.updates, updates: rows, more })
+    }
+    refresh().catch((why: unknown) => {
+      if (current) toast({ text: 'Couldn’t refresh earlier updates.', note: why instanceof Error ? why.message : String(why), wrong: true })
+    })
+    return () => { current = false }
+  }, [older, plan.updates, project.id, reading, store])
 
   /** The last number that was pressed. An answer to an earlier press, or to one on a page that is gone, shows nothing. */
   const pressed = useRef(0)
@@ -158,11 +205,12 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   const onPublish = ({ draft, health, text }: WrittenUpdate) =>
     say({ owner: { publish_update: { project: project.id, draft, health, text } } }, () => {
       // Here too: whoever sent it can be at another page by now, and its words would wait to be published again.
-      drafts.putAway('update', text, '')
-      drafts.putAway('update health', health, '')
+      drafts.putAway(words, text, '')
+      drafts.putAway(rating, health, '')
       toast({ text: `Published the update for ${project.name}.` })
     })
-  const shared = { planned, crew, today, ways, onWay, onShowIssues, off, onPublish }
+  const onVersions = (update: number, before: number) => store.call({ window: { update_versions: { update, before } } })
+  const shared = { planned, crew, today, ways, onWay, onShowIssues, onVersions, off, onPublish }
   return (
     <>
       {way === 'updates' ? (
@@ -170,7 +218,19 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           {...shared}
           writing={writing}
           onItsWay={onItsWay}
-          draft={plan.draft}
+          draft={draft}
+          suffix={suffix}
+          publication={{ reading, open: (id) => { read(id === null ? '' : String(id)) } }}
+          chooseDraft={choices.length > 1 && <Picker label="Draft" none="Choose a draft" choices={choices} value={selected} onChange={(id) => { choose(String(id)) }} isDisabled={onItsWay !== undefined} />}
+          onCorrect={(revision, health, text, clear) => {
+            const answer = say({ edit_update: { project: String(project.id), revision, health, text } }, (event) => {
+              if (event === undefined) return
+              clear(event)
+              undoing.changed('Edited the project update.', [event], [])
+            })
+            undoing.sent(answer)
+            return answer
+          }}
           since={plan.since}
           earlier={updates}
           onOlder={hasOlder ? onOlder : undefined}
@@ -181,11 +241,15 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
             undoing.sent(answer)
             return answer
           }}
-          onKeep={({ draft, health, text }) => say({ draft_update: { project: String(project.id), over: draft, health, text } }, () => {
-            drafts.putAway('update', text, text)
-            drafts.putAway('update health', health, health)
-            toast({ text: 'Saved the draft.' })
-          })}
+          onKeep={({ draft, health, text }) => {
+            const answer = say({ draft_update: { project: String(project.id), over: draft, health, text } }, (event) => {
+              drafts.putAway(words, text, text)
+              drafts.putAway(rating, health, health)
+              if (event !== undefined) undoing.changed('Saved the draft.', [event], [])
+            })
+            undoing.sent(answer)
+            return answer
+          }}
           onCopy={(markdown) => { copyLater('the update', Promise.resolve(markdown)) }}
         />
       ) : (
@@ -194,7 +258,8 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           others={others}
           projects={projects}
           update={update}
-          waiting={plan.draft && { draft: plan.draft, since: plan.since }}
+          waiting={draft && { draft, since: plan.since }}
+          updateFields={[words, rating]}
           isUpdateOnItsWay={onItsWay !== undefined}
           goal={goal}
           isGoalSaving={unsaved.some(({ state }) => state === 'saving' || state === 'said')}

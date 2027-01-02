@@ -211,6 +211,56 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(releases <= 360, "{releases}");
 }
 
+/// The list of tools has no `after`, so the answer has to name it.
+#[test]
+fn a_long_plan_comes_in_parts_and_says_how_to_go_on() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let plan = json!({ "weeks": 1, "weekday": 1, "ahead": 120, "carry": true });
+    team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
+        { "field": "cycles", "from": null, "to": plan },
+    ] }] }));
+    let page = a.ok(&["cycles", "--team", "TST"]);
+    let (total, next) = (&page["total"], &page["next"]);
+    assert_eq!(page["cycles"].as_array().unwrap().len(), 100);
+    assert_eq!(page["cycles"][99]["number"], *next);
+    let mut mcp = Mcp::start(&a);
+    let first = mcp.does("cycles", json!({ "team": "TST" }));
+    assert!(
+        first.contains(&format!(
+            "\n\nCycles {} to {next} of {total}. Later: ",
+            page["cycles"][0]["number"]
+        )) && first.contains(&format!("cycles --team TST --after {next}."))
+            && !first.contains("From the first"),
+        "{first}"
+    );
+    let rest = mcp.does("cycles", json!({ "team": "TST", "after": next }));
+    let number = next.as_i64().unwrap() + 1;
+    assert!(
+        rest.starts_with(&format!("Upcoming · Cycle {number} · "))
+            && rest.contains(&format!("\n\nCycles {number} to "))
+            && rest.contains(&format!(" of {total}. From the first: "))
+            && rest.contains("cycles --team TST --after 0.")
+            && !rest.contains("Later: "),
+        "{rest}"
+    );
+    let none = mcp.does("cycles", json!({ "team": "TST", "after": 9999 }));
+    assert!(
+        none.starts_with("No later cycles. From the first: "),
+        "{none}"
+    );
+    // All of them at once need no such line.
+    let mut short = plan.clone();
+    short["ahead"] = json!(2);
+    team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
+        { "field": "cycles", "from": plan, "to": short },
+    ] }] }));
+    let all = a.ok(&["cycles", "--team", "TST"]);
+    assert_eq!((&all["before"], &all["next"]), (&json!(0), &Value::Null));
+    let all = a.does(&["cycles", "--team", "TST"]);
+    assert!(!all.contains("\n\n"), "{all}");
+}
+
 #[test]
 fn a_tool_in_a_numbered_run_follows_the_number_until_given_a_name() {
     let team = Team::new();
@@ -508,6 +558,16 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     let mut mcp = Mcp::start(&a);
     let folder = here(&a);
     mcp.does("claim", json!({ "ids": [id], "folder": folder }));
+    let number = project.to_string();
+    let draft = a.ok(&["update", &number, "--health", "on-track", "First"]);
+    team.owner(json!({"owner":{"publish_update":{"project":project,"draft":draft,"health":"on_track","text":"First"}}}));
+    let plan = a.ok(&["projects", &number]);
+    let version = &plan["updates"]["updates"][0]["revision"];
+    mcp.does("update",json!({"project":number,"correct":version,"health":"at-risk","text":"Corrected","folder":folder}));
+    let plan = a.ok(&["projects", &number]);
+    let update = &plan["updates"]["updates"][0];
+    assert_eq!(update["text"], "Corrected");
+    assert_eq!(update["previous"][0]["text"], "First");
     let listed = mcp.does("projects", json!({}));
     assert!(
         listed.starts_with(&format!("Project {project} · TST · ")),

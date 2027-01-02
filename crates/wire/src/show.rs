@@ -367,21 +367,63 @@ impl Show {
             }
             blocks.push(field(&label, &text, false));
         }
-        blocks.push(match plan.updates.updates.first() {
-            Some(update) => format!(
-                "Latest update: {}, by {}, {}\n{}",
+        if plan.updates.updates.is_empty() {
+            let none = if one.said.is_none() {
+                "No updates yet."
+            } else {
+                "No earlier updates."
+            };
+            blocks.push(none.into());
+        }
+        for update in &plan.updates.updates {
+            let edited = if update.previous.is_empty() {
+                ""
+            } else {
+                " · Edited"
+            };
+            // Only its author can correct it from here.
+            let correct = if self.is_me(&update.drafted_by) {
+                format!(" · To correct it, use `--correct {}`", update.revision)
+            } else {
+                String::new()
+            };
+            blocks.push(format!(
+                "Update {}{edited}: {}, by {}, {}{correct}\n{}",
+                update.id,
                 update.health.called(),
                 self.who(&update.drafted_by),
                 self.at(update.at),
                 quoted_from(&update.text, false)
-            ),
-            None => "No updates yet.".into(),
-        });
+            ));
+            for earlier in &update.previous {
+                blocks.push(field(
+                    &format!("Earlier version · {}", earlier.health.called()),
+                    &earlier.text,
+                    false,
+                ));
+            }
+            let more = (update.versions as usize).saturating_sub(update.previous.len());
+            if more > 0 {
+                blocks.push(format!(
+                    "The owner can see {} on the project’s Updates tab.",
+                    counted(more, "older version")
+                ));
+            }
+        }
+        if !plan.updates.updates.is_empty() {
+            blocks.push("The owner can edit every update on the project’s Updates tab.".into());
+        }
+        if plan.updates.more
+            && let Some(last) = plan.updates.updates.last()
+        {
+            blocks.push(format!("For earlier updates, use `--before {}`", last.id));
+        }
+        blocks.push("Set `--health` to `on-track`, `at-risk`, or `off-track`.".into());
         let facts = &plan.since;
-        let since = if plan.updates.updates.is_empty() {
+        let since = if one.said.is_none() {
             "the project began"
         } else {
-            "that update"
+            "the latest update"
         };
         let mut counts = Vec::new();
         for (what, issues) in [
@@ -407,9 +449,10 @@ impl Show {
         });
         if let Some(draft) = &plan.draft {
             blocks.push(format!(
-                "Draft by {} for the owner to review: {}\n{}",
+                "Draft by {} for the owner to review: {} · To revise this draft, use `--over {}`\n{}",
                 self.who(&draft.drafted_by),
                 draft.health.called(),
+                draft.id,
                 quoted_from(&draft.text, false)
             ));
         }

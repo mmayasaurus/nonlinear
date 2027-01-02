@@ -103,6 +103,8 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
                 )}
               </Setting>
             )}
+            {/* A model of the owner's that isn't running, for example. With our own files it stands beside their download. */}
+            {active && engine !== null && <Problem>{answer.trouble ?? undefined}</Problem>}
             {answer.installed && (
               <Setting name="Downloaded files" hint={answer.files.map(({ name, size }) => `${name} · ${size}`).join(', ')}>
                 <Action returnTo={returnTo} off={off} onPress={() => { change('remove_downloads') }}>Remove both downloads</Action>

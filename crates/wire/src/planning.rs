@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct CycleSettings {
-    pub weeks: u8,
+    pub weeks: u32,
     /// Sunday is zero.
     pub weekday: u8,
-    pub ahead: u8,
+    pub ahead: u32,
     pub carry: bool,
 }
 
@@ -67,6 +67,19 @@ pub struct Cycle {
     /// Those of `done` that are open again, and when each was opened last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reopened: Vec<(String, crate::Ms)>,
+}
+
+/// The cycles of a team in the order of their numbers, 100 in one answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CyclesPage {
+    pub cycles: Vec<Cycle>,
+    /// How many cycles there are in all.
+    pub total: u32,
+    /// How many of them come before these. They begin with `after` at 0.
+    pub before: u32,
+    /// There are more after these. Ask for them with this as `after`.
+    pub next: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

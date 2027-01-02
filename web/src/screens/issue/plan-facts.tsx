@@ -1,13 +1,13 @@
 import { activeScreen } from '../../parts/panes/active.ts'
 import { useState, type ReactNode } from 'react'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { Picker } from '../../parts/picker.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
 
 /** One of some things that an issue can be in. `value: null`: in none. */
 interface OneOf {
   value: number | null
-  choices: readonly { id: number; name: string }[]
+  choices: readonly PickerChoice<number>[]
   /** `from` is what stood there when the choices opened. It gives back what ends with the server's answer. */
   onChange: (to: number | null, from: number | null) => Promise<unknown>
 }
