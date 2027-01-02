@@ -15,7 +15,7 @@ afterAll(() => {
 
 const limit = (name: string, used: number, more: Partial<Limit> = {}): Limit => ({ name, used, full_again: at(29, 19), runs_out: null, stops_all: null, ...more })
 const account = (answer: PlanAnswer, more: Partial<PlanAccount> = {}): PlanAccount => ({
-  id: '1', name: 'Claude, account 1', program: 'Claude', agents: [], working: { agents: [], issues: [] }, credits: null, ask_again_at: null, answer, ...more,
+  id: '1', name: 'Claude, account 1', program: 'Claude', agents: [], working: { agents: [], issues: [] }, credits: null, answer, ...more,
 })
 const limits = (all: Limit[], more: Partial<PlanAccount> = {}) => account({ kind: 'limits', at: now, limits: all }, more)
 const nothing = () => undefined

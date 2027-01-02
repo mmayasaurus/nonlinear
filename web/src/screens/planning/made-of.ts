@@ -237,8 +237,8 @@ export interface TeamTriage {
   on: boolean
   /** What agents file on their own waits there. */
   agents_wait: boolean
-  /** Somebody of the crew who may sort it, too. */
-  sorted_by: string | null
+  /** Those of the crew who may sort it, too. Each issue goes to one of them. */
+  sorters: readonly string[]
 }
 
 /** A weekday from 0, Sunday, to 6. */

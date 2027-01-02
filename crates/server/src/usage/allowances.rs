@@ -105,7 +105,15 @@ pub(crate) fn ask(
     if took_turn {
         return vec![unknown(NotKnownWhy::UsedModel)];
     }
+    let busy = || {
+        failed(format!(
+            "{name} is refusing more checks right now. Try again in a few minutes."
+        ))
+    };
     if said.code != Some(0) {
+        if too_many(&said.out) || too_many(&said.err) {
+            return busy();
+        }
         // The sign-in can have ended, and an old version may not know the question.
         return failed(format!(
             "{name} didn't say how much is left. Check that it's up to date and that you're signed in."
@@ -117,6 +125,9 @@ pub(crate) fn ask(
             let Some(one) = reply(said.out.as_bytes(), 2) else {
                 return sign_in();
             };
+            if too_many(&one["error"].to_string()) {
+                return busy();
+            }
             if !one["error"].is_null() {
                 return sign_in();
             }
@@ -144,6 +155,20 @@ pub(crate) fn ask(
         kept.push(odd(program, None));
     }
     kept
+}
+
+/// The company itself refuses, because it was asked too often. Only looked for in what went wrong.
+fn too_many(said: &str) -> bool {
+    let said = said.to_lowercase();
+    [
+        "too many requests",
+        "rate limited",
+        "rate_limit_error",
+        "status 429",
+        "429 too many",
+    ]
+    .iter()
+    .any(|words| said.contains(words))
 }
 
 fn odd(program: AiProgram, title: Option<&str>) -> Allowance {

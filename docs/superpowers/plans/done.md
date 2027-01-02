@@ -19,7 +19,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1a/4 | finished | #4 | |
 | 1a/5 | finished | #5 | |
 | 1a/6 | finished | #6 | |
-| 1a/7 | finished | #7, #229 | Agents can report answers in their teams, on issues they hold and on questions they asked. |
+| 1a/7 | finished | #7, #229, #0 | Agents can report answers in their teams, on issues they hold and on questions they asked. The agent that asked and the owner can close a question that isn't needed any more. An agent can correct its own comment, which then says “edited”. |
 | 1a/8 | finished | #8 | |
 | 1a/9 | finished | #9 | |
 | 1a/10 | finished | #10, #229 | Private window uploads and files in Trash no longer count as visible attachments. An agent can attach its own upload of the same bytes. |
@@ -54,7 +54,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204, #213 | Everything is built and works with real data. Step 5 (hooks for one real program on this Mac) is the owner's. |
 | 1b/17 | finished | #89, #107, #111, #192, #204, #209, #213 | |
 | 1b/18 | finished | #66, #86, #116, #131, #163 | |
-| 1b/18b | begun | #68, #86, #117, #191, #204 | Counting, per-allowance readings and the Usage and stats page work with real data and stand-ins. What the three real AI programs answer hasn't been tried with this code yet, including which usage flag the installed `agy` takes. |
+| 1b/18b | begun | #68, #86, #117, #191, #204, #0 | “Refresh” asks the plans again at once. Counting, per-allowance readings and the Usage and stats page work with real data and stand-ins. What the three real AI programs answer hasn't been tried with this code yet, including which usage flag the installed `agy` takes. |
 | 1b/19 | begun | #216 | The long tryout ran, and what it found is mended. A day of eight real hours and VoiceOver by ear are missing. |
 | 1b/20 | begun | #170, #188, #194, #217, #220 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built, and `0001_init.sql` and `0002_chats.sql` are closed. What is left is the owner's: running the release app, bringing the plans over into it, and comparing a restore on the same day. |
 
@@ -83,7 +83,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 3/6 | begun | #263 | The owner registers main copies. The read-only judge checks git, ignored files, claims, sessions, quiet time and a recent GitHub pass. Git must confirm the worktree commit on the default branch, or the exact head of a pull request squashed directly into it. It never removes a worktree. Missing: the server looks at all worktrees before it answers; it should answer in parts, with the total first. |
 | 3/9 | begun | #232, #263 | Issue checks, thread locations, marks, notices and the allowance. Team GitHub settings, manual links, approval of one commit, “Who goes first?”, assignment previews and the Worktrees page are wired. Browser verification, full thread details, filters, grouping and previews remain. |
 | 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
-| 4/3 | finished | #227, #229 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues. |
+| 4/3 | finished | #227, #229, #0 | Start dates, first work claims, blockers, date checks and owner snooze with time and activity wakeups. Agents can still take snoozed issues, and keep the claims that they have. Several issues are snoozed in one step. |
 | 4/4 | begun | #229 | Eight field types, issue values, search, undo, trash and agent commands. Agents list shared fields and those of their teams. The large board timing is unmeasured. Eight field types, issue values, search with field authors, undo, trash and agent commands. |
 | 4/5 | begun | #229 | Saved views, favorites, folders and reactions for owners and agents. View lookup and suggestions respect team access. The full filter comparison is open. Views follow their team or project into Trash and keep agent filters through renames. Emptying labels and fields clears their filters and affected history. Issue room favorites follow team moves. |
 | 4/6 | begun | #229 | The look as one value, saved looks, own fonts and the look in the page before it is painted are there. Step 4, the look on the phone, is missing. |
@@ -113,7 +113,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 5/6 | begun | #229, #231 | Rooms have window calls for search, decisions and hiding issue rooms. Other conversions and running chats are separate. |
 | 5/7 | begun | #229, #231 | The command and MCP tool take a reply ID. Reads identify the parent. Only the typed command takes a file, on an issue. |
 | 5/8 | begun | #275 | A known reset extends claims through the quiet period, including sleep. Long rests ask once in Waiting. A later sign or a new account ends rest. A low allowance warns on next. An unnamed limit holds new work for that account and model and requests a reading. Tested through non with a simulated hook. |
-| 5/9 | begun | #231 | Five pause scopes, timed expiry, resume, Undo, claim and next checks, terminal confirmation, Crew, ⌘K and issues bar. The live Mac and browser checks remain. |
+| 5/9 | begun | #231, #0 | Five pause scopes, also while everything is stopped, timed expiry, resume, Undo, claim and next checks, terminal confirmation, Crew, ⌘K and issues bar. The live Mac and browser checks remain. |
 | 5/10 | begun | #231 | Crew previews one agent’s changes, checks the list again, protects later edits and groups the accepted changes for Undo. The browser test remains to run. |
 | 5/11 | begun | #172, #229, #231 | Live reply drafts, unread jump and divider, readers, Trash with undo, search, More, issue invitations, narrow room switcher and decisions. Browser tests passed before the wave merge. Files outside issues, settling and full circle controls remain. A comment with a file, reply, mention or code quote stays together in Drafts and sends from the room. Missing rooms keep unsent words in sight. These changes still need a WebKit run. |
 | 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
@@ -173,7 +173,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 |---|---|---|---|
 | 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
 | 9a/3 | begun | #229, #231, #234 | Team and shared issue templates have separate drafts, default previews, usage counts, agent filing, undo and trash. Forms, sub-issues and project templates remain. Agents list shared templates and those of their teams. Template owners follow agent renames. |
-| 9a/5 | begun | #229, #231, #234 | Team intake, reviewer permissions, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. Triage calls the group Snoozed, including in announcements. Notices identify the agent who commented. |
+| 9a/5 | begun | #229, #231, #234, #0 | Team intake, permissions for one or several reviewers with each issue going to one of them, required fields for To do, decisions, snooze, asking back, notices, undo and `non triage` are in place. Matching repeated declines remains. Triage calls the group Snoozed, including in announcements. Notices identify the agent who commented. |
 | 9a/4 | begun | #231, #234 | Team automations run in order with savepoints, undo and loop detection. Actions can match a requirement by its exact text. The 500-issue timing check passed with 50 rules. Shared automations remain. |
 | 9a/6 | begun | #229, #231, #234 | Live Triage counts suggestions from similar titles in the team. Agent suggestions, Inbox, other teams and `non` remain. |
 | 9a/7 | begun | #151, #155, #172, #229, #231, #234, #262 | Triage and issue templates use live data, including missing fields, similar issues and three suggestion actions. Team Automations uses live data. Estimates use live data in team settings, on an issue, in New issue and in lists. Timed deferrals end on the open page and refresh the sidebar count on every page. Rules still use sample data in the gallery. Browser verification, forms, project templates, sub-issues, agent suggestions and the Automations page remain. |

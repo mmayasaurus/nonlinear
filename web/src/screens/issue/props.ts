@@ -267,6 +267,8 @@ export interface IssuePageProps {
   talkHref?: (talk: PairView) => string
   /** Below a comment: its player, or how far it got for whoever is named in it. */
   underReport?: (ask: IssueView['asks'][number]) => ReactNode
+  /** Under an answer of the owner's: how it is changed. `isAgain`: that is open. */
+  underAnswer?: (ask: IssueView['asks'][number], isAgain: boolean, setAgain: (on: boolean) => void) => ReactNode
   question?: string | undefined
   underComment?: (comment: CommentView) => ReactNode
   /** The canvases of the issue. */
@@ -288,6 +290,8 @@ export interface IssuePageProps {
   /** Restores a trashed proof file referenced on a Done means line. */
   onRestoreFile?: ((id: number) => void) | undefined
   onAnswer: (ask: number, answer: string, then: () => void) => unknown
+  /** A question isn't needed any more. */
+  onNotNeeded?: (ask: number, then: () => void) => unknown
   onNotStuck: () => void
   /** Without words of the owner's the text is "Accepted.", because the server asks for one. */
   onAccept: (text: string, then: () => void) => unknown
@@ -297,6 +301,8 @@ export interface IssuePageProps {
   onTrashComment: (id: number) => void
   /** `whose`: the name of who had it when the owner was asked. If somebody else has it by
       now, the server has to refuse. */
+  /** An issue that waits for one agent is free for any again. */
+  onLetAnybody?: () => void
   onEndClaim: (whose: string) => void
   /** `to`: the name of somebody of the crew. `from`: who had it when the owner said so, or
       `null` if nobody did. If that isn't so any more, the server has to refuse. */

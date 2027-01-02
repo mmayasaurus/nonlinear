@@ -12,6 +12,16 @@ pub struct TriageRule {
     pub agents_wait: bool,
     /// The crew number survives a rename.
     pub sorted_by: Option<i64>,
+    /// Others who sort beside that one. Each issue goes to one of them all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<i64>>"))]
+    pub also: Vec<i64>,
+}
+
+impl TriageRule {
+    pub fn sorters(&self) -> impl Iterator<Item = i64> + '_ {
+        self.sorted_by.iter().chain(&self.also).copied()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +52,10 @@ pub struct InTriage {
     pub issue: IssueView,
     pub found_at: Option<String>,
     pub away: Option<Snoozed>,
+    /// The agent that sorts this one. The owner can always decide it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub sorter: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

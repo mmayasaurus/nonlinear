@@ -225,15 +225,13 @@ fn the_crew_says_who_is_on_shift() {
     let parts = told(&|| b.store.sign_off(&c.ctx()).unwrap());
     assert!(parts.contains(&Part::Crew), "{parts:?}");
     assert!(!crew(&b, "agent-c").on_shift);
-    assert_eq!(
-        gives(&c).unwrap_err().to_string(),
-        format!("\"agent-c\" isn't on shift, so {id} can't go there now.")
-    );
+    gives(&c).unwrap();
+    assert!(b.shown(&id).is_none());
+    b.store.end_claim(&owner_ctx(), &id, None, None).unwrap();
 
     // A session that started by itself counts only while it has something.
     let c = b.unseen(&c);
     assert!(!crew(&b, "agent-c").on_shift);
-    gives(&c).unwrap_err();
     let other = b.issue("Another");
     let parts = told(&|| drop(b.store.claim(&c.ctx(), &other, false, &[]).unwrap()));
     assert!(parts.contains(&Part::Crew), "{parts:?}");
@@ -245,7 +243,8 @@ fn the_crew_says_who_is_on_shift() {
     assert!(crew(&b, "agent-a").on_shift);
     b.pass(QUIET + MINUTE);
     assert!(!crew(&b, "agent-a").on_shift);
-    gives(&a).unwrap_err();
+    gives(&a).unwrap();
+    assert!(b.shown(&id).is_none());
     // While the Mac slept, nobody could be heard from. So that time doesn't count.
     let c = Agent {
         session: b.store.sign_on(&no_session(&c), hooked(&b, &c)).unwrap(),

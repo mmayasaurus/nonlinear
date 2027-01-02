@@ -2,6 +2,7 @@ import { LongChat } from '../chats/context.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { useClock } from '../../parts/ago.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useLast, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
 import { keeps } from '../../store/ops.ts'
 import type { Op } from '../../wire/Op.ts'
@@ -94,6 +95,11 @@ function Plans() {
       // useAnswer shows the problem alongside the last reading.
     })
   }, [store])
+  const refresh = () => {
+    store.call({ window: 'refresh_limits' }).then(ask, (why: unknown) => {
+      toast({ text: 'Couldn’t refresh plan usage.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
+    })
+  }
   const next = Math.min(...(limits ?? []).flatMap((one) => one.can_ask && one.known ? [one.known.at + 600_000] : []))
   useEffect(() => {
     if (!props.off && next <= minute * 60_000) ask()
@@ -139,7 +145,7 @@ function Plans() {
         spent={said?.spent}
         problem={problem}
         accounts={accounts}
-        onAsk={accounts?.some((one) => one.canAsk) ? ask : undefined}
+        onAsk={accounts?.some((one) => one.canAsk) ? refresh : undefined}
         asking={accounts?.filter(({ answer, isAsking }) => isAsking || answer.kind === 'asking').map(({ id }) => id) ?? []}
         accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined}
         tokens={tokens}

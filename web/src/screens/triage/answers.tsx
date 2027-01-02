@@ -164,7 +164,6 @@ export function Answers(props: ShownProps) {
           side="top start"
           isOpen={asking === 'away'}
           isFinished={false}
-          claim={null}
           off={off}
           returnTo={() => awayButton.current ?? returnTo()}
           onClose={() => { setAsking(null) }}

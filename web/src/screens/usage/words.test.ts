@@ -6,7 +6,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, ho
 const now = at(26, 14, 46)
 const limit = (more: Partial<Limit> = {}): Limit => ({ name: 'Week', used: 40, full_again: at(29, 19), runs_out: null, stops_all: null, ...more })
 const account = (name: string, answer: PlanAnswer): PlanAccount => ({
-  id: name, name, program: name, agents: [], working: { agents: [], issues: [] }, credits: null, ask_again_at: null, answer,
+  id: name, name, program: name, agents: [], working: { agents: [], issues: [] }, credits: null, answer,
 })
 const have = (name: string, ...limits: Limit[]) => account(name, { kind: 'limits', at: now, limits })
 const has = (name: string, more: Partial<Limit> = {}) => have(name, limit(more))

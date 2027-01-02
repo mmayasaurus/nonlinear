@@ -819,42 +819,90 @@ pub(crate) fn may_take_check(
     crew: i64,
     issue: &Found,
 ) -> Result<(), CoreError> {
+    Err(match cant_check(conn, now, crew, issue)? {
+        None => return Ok(()),
+        Some(CantCheck::OnlyTheOwner(why)) => why,
+        Some(CantCheck::OwnWork(how)) => own_work(format!(
+            "{how}, so somebody else has to check it. Pick something else."
+        )),
+        Some(CantCheck::OwnFamily { line, better }) => own_work(format!(
+            "Your model family worked on {}, and an agent of another one is on shift to check it{line}. \
+             It waits for one of these families: {better}. Pick something else.",
+            issue.name,
+        )),
+    })
+}
+
+/// The same test for an agent that the owner gives a check to, in words for the owner.
+pub(crate) fn may_be_given_check(
+    conn: &Connection,
+    now: Ms,
+    crew: i64,
+    name: &str,
+    issue: &Found,
+) -> Result<(), CoreError> {
+    let id = &issue.name;
+    Err(CoreError::Invalid(
+        match cant_check(conn, now, crew, issue)? {
+            None => return Ok(()),
+            Some(CantCheck::OnlyTheOwner(_)) => format!(
+                "Only you can review {id}. To let agents review it, change its proof level or who checks it."
+            ),
+            Some(CantCheck::OwnWork(_)) => format!(
+                "\"{name}\" worked on {id}, so somebody else has to review it. Choose another agent."
+            ),
+            Some(CantCheck::OwnFamily { better, .. }) => format!(
+                "The model family of \"{name}\" worked on {id}, and an agent of another one is on shift. \
+                 Choose an agent from: {better}."
+            ),
+        },
+    ))
+}
+
+/// Why an agent can't check an issue.
+enum CantCheck {
+    OnlyTheOwner(CoreError),
+    OwnWork(String),
+    OwnFamily { line: String, better: String },
+}
+
+fn cant_check(
+    conn: &Connection,
+    now: Ms,
+    crew: i64,
+    issue: &Found,
+) -> Result<Option<CantCheck>, CoreError> {
     if proof_level(conn, issue.id)? == "owner" {
-        return Err(waits_for_owner(&issue.name));
+        return Ok(Some(CantCheck::OnlyTheOwner(waits_for_owner(&issue.name))));
     }
     let checks = checks_issue(conn, issue.id)?;
     let who = checks.who.of_waiting();
     if who == WhoChecks::Owner {
-        return Err(CoreError::Invalid(the_owner_checks(issue, &checks, "")));
+        let why = CoreError::Invalid(the_owner_checks(issue, &checks, ""));
+        return Ok(Some(CantCheck::OnlyTheOwner(why)));
     }
     let work = work_to_check(conn, issue.id)?;
     if let Some(how) = own_part(conn, issue, crew, &work, Checker::OnShift(crew))? {
-        return Err(own_work(format!(
-            "{how}, so somebody else has to check it. Pick something else."
-        )));
+        return Ok(Some(CantCheck::OwnWork(how)));
     }
     // Any agent that didn't work on it, of whichever kind.
     if who == WhoChecks::AnyOther {
-        return Ok(());
+        return Ok(None);
     }
     let worked = worked_families(conn, &work)?;
     let better = families_on_shift(conn, now, issue, &work, &worked)?;
     if better.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let mine: String = conn.query_row("SELECT family FROM crew WHERE id = ?1", [crew], |r| {
         r.get(0)
     })?;
-    if !worked.contains_key(&name_key(&mine)) {
-        return Ok(());
-    }
-    Err(own_work(format!(
-        "Your model family worked on {}, and an agent of another one is on shift to check it{}. \
-         It waits for one of these families: {}. Pick something else.",
-        issue.name,
-        by_the_line(&checks),
-        better.into_values().collect::<Vec<_>>().join(", ")
-    )))
+    Ok(worked
+        .contains_key(&name_key(&mine))
+        .then(|| CantCheck::OwnFamily {
+            line: by_the_line(&checks),
+            better: better.into_values().collect::<Vec<_>>().join(", "),
+        }))
 }
 
 /// The families of those who worked on an issue, by the form they are compared

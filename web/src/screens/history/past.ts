@@ -189,6 +189,8 @@ const deeds: Record<string, string> = {
   'ask.report': 'passed on an answer',
   'ask.reopen': 'opened the question again',
   'ask.over': 'closed the question',
+  'ask.withdraw': 'closed a question that isn’t needed any more',
+  'issue.next_for': 'changed which agent this issue waits for',
   'attachment.add': 'added a file',
   'link.add': 'added a link',
   'import.page': 'saved a page from the source',

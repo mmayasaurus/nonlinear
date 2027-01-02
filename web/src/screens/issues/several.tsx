@@ -11,7 +11,8 @@ import { scaleOf } from '../estimates/scale.ts'
 import { ChangeMenu, rowChanges } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
-import type { Changing } from './rows.ts'
+import { toSnooze, type Snoozing } from '../yours/snoozed-row.tsx'
+import type { Changing, RowKey } from './rows.ts'
 import { claimsOf, TrashQuestion } from './trash-question.tsx'
 import type { Known } from './view.ts'
 import { Face, issues, listed, whoName } from './words.tsx'
@@ -25,6 +26,7 @@ interface SeveralProps {
   /** Opens the question to which team. All of them go, or none. */
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
+  snoozing?: Snoozing | undefined
   onNone: () => void
   /** The bar goes, and it has the focus. */
   onGone: () => void
@@ -32,7 +34,7 @@ interface SeveralProps {
   returnTo: ReturnTo
   /** Which menu a key has opened. */
   open: Changing | null
-  onOpen: (what: Changing | null) => void
+  onOpen: (what: RowKey | null) => void
   off?: string | undefined
 }
 
@@ -42,7 +44,7 @@ export function SeveralBar(props: SeveralProps) {
   return props.rows.length > 0 && <Bar {...props} />
 }
 
-function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
+function Bar({ rows, known, onTrash, onMove, onCopy, snoozing, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
   const change = useAsked()
   const box = useRef<HTMLDivElement>(null)
   /** A question about all of them hangs on this. */
@@ -60,6 +62,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
   const ids = rows.map(({ id }) => id)
   const claims = claimsOf(rows)
   const [first, ...others] = claims
+  const awake = snoozing ? toSnooze(rows, snoozing) : []
   const putsFlagOn = toFlagged(rows, true).length > 0
   return (
     <div
@@ -147,6 +150,11 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
                 Move to another team…
               </MenuItem>
             )}
+            {awake.length > 0 && (awake.every((id) => snoozing?.of.has(id)) ? (
+              <MenuItem icon="moon" off={off} onAction={() => { snoozing?.onWake(awake) }}>Unsnooze</MenuItem>
+            ) : (
+              <MenuItem icon="moon" off={off} right={<Keys press={['H']} silent />} onAction={() => { onOpen('snooze') }}>Snooze…</MenuItem>
+            ))}
             <MenuItem
               icon="flag"
               off={off}

@@ -4,7 +4,7 @@ use nonlinear_wire::{InboxKind, Ms, Snooze, Snoozed};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-use crate::claims::{self, Ending};
+use crate::claims;
 use crate::inbox::{self, About};
 use crate::store::newest_event;
 use crate::undo::Event;
@@ -44,27 +44,21 @@ impl Store {
             ));
         }
         self.write(ctx, "snooze", &change, |tx| {
-            let issue = crate::access::find_to_change(tx, &change.id)?.id;
-            let before = snoozed(tx.conn, issue, tx.now)?;
-            let after = if change.wake {
-                None
-            } else {
-                Some(Snoozed {
-                    until: None,
-                    until_ms: change.until,
-                })
-            };
-            if after.is_some()
-                && let Some(claim) = claims::holder(tx.conn, issue)?
-            {
-                claims::was_shown(tx.conn, &claim, change.end_claim.as_ref())?;
-                claims::end(tx, &claim, Ending::Overruled, None)?;
+            crate::sizes::changed_at_once(change.ids.len())?;
+            let since = newest_event(tx.conn)?;
+            let after = (!change.wake).then_some(Snoozed {
+                until: None,
+                until_ms: change.until,
+            });
+            for id in &change.ids {
+                // A claim goes on: this only hides the issue from the owner.
+                let issue = crate::access::find_to_change(tx, id)?.id;
+                let before = snoozed(tx.conn, issue, tx.now)?;
+                if before != after {
+                    save_away(tx, issue, before.as_ref(), after.as_ref())?;
+                }
             }
-            if before == after {
-                return Ok(vec![]);
-            }
-            save_away(tx, issue, before.as_ref(), after.as_ref())?;
-            Ok(vec![newest_event(tx.conn)?])
+            crate::undo_rules::events_of_step(tx.conn, since)
         })
     }
 }
@@ -129,12 +123,11 @@ pub(crate) fn save_away(
         if to.until_ms.is_some_and(|time| time <= tx.now) {
             return Err(CoreError::Invalid("Choose a time in the future.".into()));
         }
-        if crate::teams::finishes(&claims::status_kind(tx.conn, issue)?)
-            || claims::holder(tx.conn, issue)?.is_some()
-        {
-            return Err(CoreError::Invalid(
-                "Open the issue to check its status and claim before snoozing it.".into(),
-            ));
+        if crate::teams::finishes(&claims::status_kind(tx.conn, issue)?) {
+            return Err(CoreError::Invalid(format!(
+                "{} is closed, so it can't be snoozed.",
+                crate::issues::issue_name(tx.conn, issue)?
+            )));
         }
     }
     let kind = if [from, to]

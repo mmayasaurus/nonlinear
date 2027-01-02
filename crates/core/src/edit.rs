@@ -184,6 +184,10 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
         let kind = Kind::of(&edit.what);
         if let What::Issue(id) = &edit.what {
             find_to_change(tx, id)?;
+        } else if let What::Comment(id) = &edit.what
+            && matches!(tx.ctx.actor, Actor::Crew(_))
+        {
+            crate::texts::comment_in_reach(tx, *id)?;
         } else if tx.ctx.actor != Actor::Owner {
             // Even an empty edit must say nothing about a thing in the trash.
             let why = match edit.changes.first().and_then(|c| rule_for(kind, c.field)) {
@@ -560,7 +564,7 @@ fn make(tx: &Tx, planned: &Planned, purpose: Purpose) -> Result<(), CoreError> {
             Kind::Label => label_settings::set(tx, thing, rule, change, comes, purpose)?,
             Kind::Crew => crew_settings::set(tx, thing, rule, change, purpose)?,
             Kind::Fact => texts::set_fact(tx, thing, rule, change, purpose)?,
-            Kind::Comment => texts::set_comment(tx, thing, rule, change)?,
+            Kind::Comment => texts::set_comment(tx, thing, rule, change, purpose)?,
             Kind::Canvas => canvas::set(tx, thing, rule, change)?,
         }
     }

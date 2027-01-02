@@ -55,7 +55,7 @@ test.describe('AI plans', () => {
     await expect(limits.last()).toContainText('65% left')
     await expect(limits.last().locator('rect')).toHaveAttribute('width', '35%')
     await expect(page.locator('.usage-now')).not.toContainText('Antigravity is used up')
-    await expect(button(page, 'Refresh')).toHaveAttribute('aria-disabled', 'true')
+    await expect(button(page, 'Refresh')).not.toHaveAttribute('aria-disabled', 'true')
     await expectWellMade(page)
   })
 
@@ -222,7 +222,7 @@ test.describe('Work', () => {
     // What the owner put out of sight waits for nobody, here as little as in the sidebar.
     await agent.call({ ask: { issue: second, question: 'Which wheel?', choices: [], pick: null, reason: null, meanwhile: null } })
     await expect(top).toContainText('2 things wait for you')
-    await nonlinear.call({ owner: { snooze: { id: second, until: null, end_claim: null, wake: false } } })
+    await nonlinear.call({ owner: { snooze: { ids: [second], until: null, wake: false } } })
     await expect(top).toContainText('1 thing waits for you')
     expect((await nonlinear.call({ window: 'numbers' })).waiting).toBe(1)
     await nonlinear.call({ owner: { mark_done: { id: first, text: 'Good.', had: { crew: 'agent-a', since: (await nonlinear.call({ view: { id: first } })).claim?.since ?? 0 } } } })

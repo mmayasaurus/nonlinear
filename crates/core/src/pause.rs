@@ -172,16 +172,9 @@ fn current(tx: &Tx, scope: &str) -> Result<State, CoreError> {
         .unwrap_or_default())
 }
 
+// A stop is kept elsewhere, so a pause can change meanwhile. Nothing starts through that, and
+// the pauses count once work resumes.
 fn set(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
-    if tx.work_stopped() {
-        return Err(CoreError::Invalid(
-            "Everything is stopped. Choose Resume work in Crew before changing a pause.".into(),
-        ));
-    }
-    save(tx, what, after)
-}
-
-fn save(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> {
     let key = serde_json::to_string(what)?;
     let before = current(tx, &key)?;
     if before == after {
@@ -197,7 +190,7 @@ fn save(tx: &Tx, what: &PauseWhat, after: State) -> Result<Vec<i64>, CoreError> 
 }
 
 pub(crate) fn removed_account(tx: &Tx, key: String) -> Result<(), CoreError> {
-    save(tx, &PauseWhat::Account(key), (None, None)).map(drop)
+    set(tx, &PauseWhat::Account(key), (None, None)).map(drop)
 }
 
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {

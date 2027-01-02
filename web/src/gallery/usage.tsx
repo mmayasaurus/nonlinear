@@ -35,7 +35,7 @@ const dayBefore = (i: number) => dayAt(clock(-i, 12))
 const limit = (name: string, used: number, full_again: number | null, runs_out: number | null = null, stops_all: boolean | null = null): Limit => ({ name, used, full_again, runs_out, stops_all })
 const ASKED = START - 2 * MINUTE
 const plan = (id: string, name: string, program: string, agents: Agent[], limits: Limit[]): PlanAccount => ({
-  id, name, program, agents, working: { agents: [], issues: [] }, credits: null, ask_again_at: null, answer: { kind: 'limits', at: ASKED, limits },
+  id, name, program, agents, working: { agents: [], issues: [] }, credits: null, answer: { kind: 'limits', at: ASKED, limits },
 })
 const one = plan('1', 'Claude, account 1', 'Claude', some(1, 3), [
   limit('This week, all models', 62, clock(3, 19)), limit('This week, Opus', 48, clock(3, 19)), limit('5 hours', 35, START + 2 * HOUR),
@@ -66,9 +66,9 @@ const odd: PlanAccount[] = [{ ...one, answer: { kind: 'odd', at: ASKED, shows: '
 const mixed: PlanAccount[] = [
   { ...plan('1', 'Claude, account 1', 'Claude', some(1, 3), [
     limit('This week, all models', 62, clock(3, 19)), limit('This week, Opus', 100, clock(3, 19)), limit('5 hours', 91, START + 2 * HOUR, START + HOUR),
-  ]), credits: true, working: { agents: ['agent-b'], issues: ['TST-14'] }, ask_again_at: START + 8 * MINUTE },
+  ]), credits: true, working: { agents: ['agent-b'], issues: ['TST-14'] } },
   { ...two, answer: { kind: 'used_model', at: START - 12 * MINUTE, shows: '/usage', last: last(START - 56 * MINUTE, 33, 18) } },
-  { ...gemini, answer: { kind: 'no_answer', at: ASKED, last: null }, ask_again_at: START + 8 * MINUTE },
+  { ...gemini, answer: { kind: 'no_answer', at: ASKED, last: null } },
   other,
 ]
 

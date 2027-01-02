@@ -111,10 +111,6 @@ const FACTS: May = May::Owner(
     "Only the owner changes what is in the shared brain. If something in it is wrong, add what \
      you learned.",
 );
-/// Only their own: see `set_comment`.
-const COMMENTS: May =
-    May::Owner("An agent can't change a comment. To put something right, add another one.");
-
 const CANVASES: May = May::Owner(
     "Only the owner can rename a canvas, pick a design, or link a canvas. Leave a note to suggest a change.",
 );
@@ -315,7 +311,7 @@ const RULES: &[Rule] = &[
         "brain.check_again_on",
         FACTS,
     ),
-    rule(Kind::Comment, Field::Body, "comment.body", COMMENTS),
+    rule(Kind::Comment, Field::Body, "comment.body", May::Agents),
     rule(Kind::Canvas, Field::Title, "canvas.title", CANVASES),
     rule(Kind::Canvas, Field::Picked, "canvas.pick", CANVASES),
     rule(Kind::Canvas, Field::Links, "canvas.link", CANVASES),

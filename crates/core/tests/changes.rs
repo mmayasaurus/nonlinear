@@ -1085,6 +1085,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("owner", "ask.reopen", "This one.", ""),
         ],
     );
+    says(
+        &|| b.store.ask_not_needed(&owner(), 1).unwrap(),
+        &[("owner", "ask.withdraw", "", "Which one?")],
+    );
     let which = "That one.\n\nThe question was:\n> Which one?";
     says(
         &|| b.store.answer(&owner(), 1, "That one.").unwrap(),
@@ -1640,6 +1644,14 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
     );
+    // It waits for one that isn't there, and then for nobody.
+    let later = b.issue("For later");
+    for (to, was, is) in [(Some(id(0)), "", "agent-a"), (None, "agent-a", "")] {
+        says(
+            &|| b.store.end_claim(&owner(), &later, to, None).unwrap(),
+            &[("owner", "issue.next_for", was, is)],
+        );
+    }
     let title = b.store.view_issue(two).unwrap().title;
     let same = nonlinear_wire::Change {
         field: nonlinear_wire::Field::Title,
@@ -2151,6 +2163,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         &[("owner", "owner.stop", "", "Stopped everything")],
     );
+    // A pause can change meanwhile, and nothing starts through that.
+    done(b.store.pause(&owner(), &all, None).unwrap());
+    done(b.store.go_on(&owner(), &all).unwrap());
+    assert!(b.store.work_stopped());
     let stop = b.store.work_stop(&[]).unwrap().event.unwrap();
     says(
         &|| b.store.resume_all(&owner(), stop).unwrap(),
@@ -2178,6 +2194,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         needs: vec![],
         agents_wait: true,
         sorted_by: None,
+        also: vec![],
     };
     let lines = said(b, || {
         drop(
@@ -2190,6 +2207,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                         needs: vec![],
                         agents_wait: false,
                         sorted_by: None,
+                        also: vec![],
                     },
                 )
                 .unwrap(),

@@ -46,6 +46,7 @@ pub(crate) enum Way {
     ChatContext,
     SameTool,
     Snooze,
+    NextFor,
     SaveField,
     Fill,
     Pause,
@@ -236,7 +237,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "ask",
-        Err("A question can't be undone, because an agent waits for its answer."),
+        Err("A question can't be undone. Choose “Not needed any more” on it instead."),
+    ),
+    (
+        "ask_not_needed",
+        Err("Closing a question can't be undone. Answer the question on its issue instead."),
     ),
     (
         "claim",
@@ -515,6 +520,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "owner.chat_context" => Way::ChatContext,
         "owner.tools" => Way::SameTool,
         "issue.snooze" | "issue.snooze_time" => Way::Snooze,
+        "issue.next_for" => Way::NextFor,
         "own_field.save" => Way::SaveField,
         "issue.own" => Way::Fill,
         "automation.save" => Way::Automation,
@@ -750,6 +756,8 @@ impl Verdict {
                     Some(("cycle_dates", _)) if kind == "cycle.end" => {
                         Some(Refusal::Other("Starting a cycle early can’t be undone."))
                     }
+                    // No agent has heard of an issue that only waits for it.
+                    Some(("end_claim", _)) if way == Way::NextFor => None,
                     Some(("remove_account", _)) => Some(Refusal::Account),
                     Some(("take_offer", _)) if kind == "claim.end" => {
                         Some(Refusal::Other(END_CLAIM))

@@ -953,6 +953,7 @@ pub(crate) async fn answer(
 
         // ---- Usage and stats ----
         WindowOp::Limits => at_the_store(app, |app| value(usage::limits(app))).await,
+        WindowOp::RefreshLimits => at_the_store(app, |app| value(usage::refresh(app))).await,
         WindowOp::Tokens { days, range, issues } => {
             at_the_store(app, move |app| value(usage::tokens(app, days, range, issues))).await
         }

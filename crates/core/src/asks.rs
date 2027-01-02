@@ -29,6 +29,9 @@ pub(crate) const OPEN: &str =
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
 
+/// What stands in the place of an answer to a question that isn't needed any more.
+const NOT_NEEDED: &str = "Not needed any more";
+
 /// How much of a question a list of them shows, in characters.
 const START_LIMIT: usize = 80;
 
@@ -56,6 +59,8 @@ struct Question {
     /// The decision that the answer saved.
     decision: Option<i64>,
     open: bool,
+    /// It was closed because it isn't needed any more. Then `answer` was never one.
+    withdrawn: bool,
     /// It is open again, and the asker hasn't heard that yet.
     unheard: bool,
     /// When it was last answered or reopened, or 0.
@@ -272,38 +277,14 @@ impl Store {
                 None => None,
             };
             let answer = words.unwrap_or(ANSWERED_IN_CHAT);
-            // An asker shift that passes it on itself has heard it; any other shift that
-            // asked the same question still needs to hear.
-            let same_crew = question.crew == Some(crew);
-            let mine = asked_here(tx, ask)?;
-            let knows = |by: Option<&str>| {
-                same_crew
-                    && mine
-                        .as_ref()
-                        .is_none_or(|mine| mine.iter().any(|one| one.by.as_deref() == by))
-            };
             let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = ?3,
-                     closed_at = ?2, tell_reporter = NULL,
-                     told_at = iif(?4, ?5, NULL),
-                     decision_id = ?6
-                 WHERE id = ?7",
-                params![answer, at, crew, knows(None), tx.now, decision, ask],
+                     closed_at = ?2, tell_reporter = NULL, decision_id = ?4
+                 WHERE id = ?5",
+                params![answer, at, crew, decision, ask],
             )?;
-            let mut later = tx
-                .conn
-                .prepare("SELECT session_id FROM ask_shifts WHERE ask_id = ?1")?;
-            let later = later
-                .query_map([ask], |r| r.get(0))?
-                .collect::<Result<Vec<String>, _>>()?;
-            for shift in later {
-                tx.conn.execute(
-                    "UPDATE ask_shifts SET told_at = iif(?1, ?2, NULL)
-                     WHERE ask_id = ?3 AND session_id = ?4",
-                    params![knows(Some(&shift)), tx.now, ask, shift],
-                )?;
-            }
+            whoever_asked_hears(tx, &question)?;
             record(
                 tx,
                 "ask.report",
@@ -371,6 +352,52 @@ impl Store {
         })
     }
 
+    /// The question isn't needed any more: the agent that asked takes it back, or the owner says
+    /// so. Nobody waits for it then, no decision is saved, and it can still be answered later.
+    pub fn ask_not_needed(&self, ctx: &Ctx, ask: i64) -> Result<(), CoreError> {
+        self.write(ctx, "ask_not_needed", &ask, |tx| {
+            let question = find(tx, ask)?;
+            let Some(asker) = question.crew else {
+                return Err(CoreError::Invalid(format!(
+                    "Question {ask} is Nonlinear's own notice. Close it in \"Waiting on you\"."
+                )));
+            };
+            if !matches!(ctx.actor, Actor::Owner) && ctx.actor != Actor::Crew(asker) {
+                return Err(CoreError::Forbidden(format!(
+                    "Only the owner and the agent that asked question {ask} can take it back."
+                )));
+            }
+            if !question.open {
+                if question.withdrawn {
+                    return Ok(());
+                }
+                return Err(CoreError::Invalid(format!(
+                    "Question {ask} already has an answer, so it doesn't wait any more."
+                )));
+            }
+            tx.conn.execute(
+                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, reported_by = NULL,
+                     tell_reporter = NULL, withdrawn_by = ?3
+                 WHERE id = ?4",
+                params![
+                    NOT_NEEDED,
+                    question.change_time(tx.now),
+                    ctx.actor.author()?,
+                    ask
+                ],
+            )?;
+            whoever_asked_hears(tx, &question)?;
+            inbox::question_is_over(tx, ask)?;
+            record(
+                tx,
+                "ask.withdraw",
+                &question,
+                Value::Null,
+                json!({ "ask": ask, "question": question.question }),
+            )
+        })
+    }
+
     /// Nonlinear's own question to the owner, about no issue. The same words
     /// aren't asked again while they are open.
     pub fn system_notice(&self, text: &str) -> Result<(), CoreError> {
@@ -391,6 +418,36 @@ impl Store {
             add_notice(tx, text)
         })
     }
+}
+
+/// Each shift that asked hears what became of its question, but not the one that did it itself.
+fn whoever_asked_hears(tx: &Tx, question: &Question) -> Result<(), CoreError> {
+    let same_crew = matches!(tx.ctx.actor, Actor::Crew(crew) if question.crew == Some(crew));
+    let mine = asked_here(tx, question.id)?;
+    let knows = |by: Option<&str>| {
+        same_crew
+            && mine
+                .as_ref()
+                .is_none_or(|mine| mine.iter().any(|one| one.by.as_deref() == by))
+    };
+    tx.conn.execute(
+        "UPDATE asks SET told_at = iif(?1, ?2, NULL) WHERE id = ?3",
+        params![knows(None), tx.now, question.id],
+    )?;
+    let mut later = tx
+        .conn
+        .prepare("SELECT session_id FROM ask_shifts WHERE ask_id = ?1")?;
+    let later = later
+        .query_map([question.id], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for shift in later {
+        tx.conn.execute(
+            "UPDATE ask_shifts SET told_at = iif(?1, ?2, NULL)
+             WHERE ask_id = ?3 AND session_id = ?4",
+            params![knows(Some(&shift)), tx.now, question.id, shift],
+        )?;
+    }
+    Ok(())
 }
 
 /// Adds one of Nonlinear's own notices to the owner.
@@ -608,12 +665,14 @@ pub(crate) fn views(
         "SELECT a.id, t.prefix || '-' || i.number, c.name, a.question, a.choices, a.pick,
              a.reason, a.meanwhile, a.asked_at, a.answer, a.answered_at,
              iif(a.reported_by IS NULL, NULL, coalesce(r.name, 'crew:' || a.reported_by)),
-             a.reopened_at, a.closed_at IS NULL, a.closed_itself
+             a.reopened_at, a.closed_at IS NULL, a.closed_itself,
+             iif(a.withdrawn_by = 'owner', 'owner', w.name)
          FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
          LEFT JOIN teams t ON t.id = i.team_id
          LEFT JOIN crew c ON c.id = a.crew_id
          LEFT JOIN crew r ON r.id = a.reported_by
+         LEFT JOIN crew w ON a.withdrawn_by = 'crew:' || w.id
          WHERE {condition}
          ORDER BY a.id"
     ))?;
@@ -634,6 +693,7 @@ pub(crate) fn views(
             reopened_at: r.get(12)?,
             folder: None,
             closed_itself: r.get(14)?,
+            withdrawn_by: r.get(15)?,
         };
         Ok((view, r.get::<_, String>(4)?, r.get::<_, bool>(13)?))
     })?;
@@ -668,7 +728,8 @@ fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
                  closed_at IS NULL AND reopened_at IS NOT NULL,
                  told_at IS NULL AND NOT EXISTS(
                      SELECT 1 FROM ask_shifts WHERE ask_id = asks.id AND told_at IS NOT NULL),
-                 max(coalesce(answered_at, 0), coalesce(reopened_at, 0)), choices
+                 max(coalesce(answered_at, 0), coalesce(reopened_at, 0)), choices,
+                 withdrawn_by IS NOT NULL
              FROM asks WHERE id = ?1",
             [ask],
             |r| {
@@ -682,6 +743,7 @@ fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
                     reported_by: r.get(4)?,
                     decision: r.get(5)?,
                     open: r.get(6)?,
+                    withdrawn: r.get(11)?,
                     // Whether it was opened again, for now.
                     unheard: r.get(7)?,
                     changed: r.get(9)?,
@@ -930,6 +992,7 @@ fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
     let question = find(tx, ask)?;
     let answer = chosen(&question.choices, answer);
     if !question.open
+        && !question.withdrawn
         && question.reported_by.is_none()
         && question.answer.as_deref() == Some(answer)
     {
@@ -942,7 +1005,8 @@ fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
     let at = question.change_time(tx.now);
     tx.conn.execute(
         "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL, tell_reporter = NULL,
-                     closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0
+                     closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0,
+                     withdrawn_by = NULL
                  WHERE id = ?4",
         params![answer, at, decision, ask],
     )?;
@@ -957,7 +1021,7 @@ fn answer_in(tx: &Tx, ask: i64, answer: &str) -> Result<(), CoreError> {
         &question,
         json!({
             "ask": ask,
-            "answer": question.answer,
+            "answer": question.answer.as_deref().filter(|_| !question.withdrawn),
             "reported_by": question.reported_by,
             "decision": question.decision,
         }),

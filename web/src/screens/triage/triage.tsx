@@ -462,8 +462,9 @@ function FirstQuestion({ words, onWait, off }: { words: string; onWait: (waits: 
 // ---------- The lists at the left ----------
 
 function lineSaid(issue: InTriage, today: string) {
+  const sorter = issue.sorter === undefined ? '' : `for ${issue.sorter} to review`
   const more = issue.away ? comesBack(issue.away.until_ms ?? issue.away.until, today) : issue.outside ? 'from outside' : issue.found_at === null ? '' : `found while working on ${issue.found_at}`
-  return [filedBy(issue), issue.id, issue.title, more].filter(Boolean).join(', ')
+  return [filedBy(issue), issue.id, issue.title, more, sorter].filter(Boolean).join(', ')
 }
 
 const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
@@ -485,6 +486,7 @@ function Line({ issue, crew, today }: { issue: InTriage; crew: readonly CrewView
         ) : (
           issue.found_at !== null && <span className="waits-ended triage-wide"><Words>{`Found while working on ${issue.found_at}`}</Words></span>
         )}
+        {!issue.away && issue.sorter !== undefined && <span className="waits-ended triage-wide"><Words>{`For ${issue.sorter} or you to review`}</Words></span>}
       </span>
     </>
   )

@@ -14,7 +14,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { answerOnItsWay, checkOnItsWay, commentOnItsWay } from '../../parts/on-its-way.ts'
-import { answerDraft, Question } from '../../parts/question.tsx'
+import { answerDraft, askOfDraft, Question } from '../../parts/question.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { useBelowToasts } from '../../parts/toast.tsx'
 import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
@@ -130,6 +130,8 @@ function OneIssue(props: IssuePageProps) {
   }, [issue, flags, choices, crew])
   const project = choices.projects.find(({ id }) => id === issue.project)
   const open = issue.asks.filter(({ answer }) => answer === null)
+  /** The question whose answer is being changed. */
+  const [again, setAgain] = useState<number | null>(null)
   const waitsForYou = issue.status_kind === 'needs_check' && issue.owner_accepts && issue.claim === null
   const finishedAt = checkedSince(issue)
   const nameOf = (kind: string) => choices.statuses.find((status) => status.kind === kind)?.name
@@ -138,7 +140,7 @@ function OneIssue(props: IssuePageProps) {
     onEdit({ field: 'flagged', from: isFlagged, to: isOn }, nothing)
   }
 
-  const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
+  const snooze = useIssueSnooze({ issue, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { onDuplicate: props.onDuplicate, onNotRelated: props.onNotRelated, onAllMentions: props.onAllMentions, moreMentions: props.moreMentions, issue, statuses: choices.statuses, people, subClaims: props.subClaims, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
@@ -250,6 +252,9 @@ function OneIssue(props: IssuePageProps) {
                         onItsWay={answerOnItsWay(writing.unsaved, ask.id)}
                         beside
                         off={off}
+                        onNotNeeded={props.onNotNeeded && ((then) => {
+                          props.onNotNeeded?.(ask.id, then)
+                        })}
                         onAnswer={(answer, then) => {
                           props.onAnswer(ask.id, answer, then)
                         }}
@@ -299,7 +304,7 @@ function OneIssue(props: IssuePageProps) {
                       off={off}
                     />
                     <FirstTies {...ties} />
-                    <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
+                    <YouWereWriting {...writing} drop={throwAway} gone={(name) => askOfDraft(name) !== null && askOfDraft(name) === again ? null : goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
                     <Activity
                       commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                       days={days}
@@ -311,6 +316,7 @@ function OneIssue(props: IssuePageProps) {
                       commentEditor={commentEditor}
                       talkHref={props.talkHref}
                       {...(props.underReport && { underReport: props.underReport })}
+                      underAnswer={(ask) => props.underAnswer?.(ask, again === ask.id, (on) => { setAgain(on ? ask.id : null) })}
                       underComment={props.underComment}
                       onOlder={props.onOlder}
                       onShowTexts={props.onShowTexts}
@@ -340,7 +346,7 @@ function OneIssue(props: IssuePageProps) {
                 </div>
                 <aside ref={aside} className="issue-aside" data-place={narrow ? undefined : 'about'} aria-label="About it">
                   {planning?.beside}
-                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} start={props.git ? props.git.start : null} />
+                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onLetAnybody={props.onLetAnybody} onGive={props.onGive} start={props.git ? props.git.start : null} />
                   <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
                   <PullCards pulls={issue.pulls} git={props.git} />
                   {props.git?.link}

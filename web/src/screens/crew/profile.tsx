@@ -9,6 +9,7 @@ import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { givenTo } from '../issue/live-give.ts'
 import { useAnswer, useNotNow, useRows, useSend } from '../../store/hooks.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { byRules, rulesPageOf } from '../house-rules/live.tsx'
@@ -87,17 +88,17 @@ function Give({ crew, off, sending }: { crew: CrewView; off: string | undefined;
   const button = useRef<HTMLButtonElement>(null)
   const rows = useRows()
   const { send, changed, isSaving } = sending
-  const why = off ?? (crew.on_shift ? undefined : 'Only agents on shift can take a claim.')
+  const why = off
   return <>
     <Button ref={button} off={why} isPending={isSaving} onPress={() => { changed(); choose(true) }}>{`Give ${crew.name} an issue…`}</Button>
     {open && <PickIssue title={`Give ${crew.name} an unclaimed issue`} off={why}
       anchor={button} returnTo={() => button.current} onClose={() => { choose(false) }}
-      all={rows.filter((row) => !row.claim && row.status_kind !== 'triage' && row.status_kind !== 'needs_check' && (!isLimited(crew) || crew.teams.includes(row.team)))}
+      all={rows.filter((row) => !row.claim && !row.next_for && row.status_kind !== 'triage' && row.status_kind !== 'needs_check' && (!isLimited(crew) || crew.teams.includes(row.team)))}
       refused={() => undefined}
       onPick={(id) => {
         choose(false)
         // Never take a claim that somebody made while the menu was open.
-        send({ owner: { end_claim: { id, move_to: crew.id, had: null } } }, () => { toast({ text: `${crew.name} has ${id} now.` }) })
+        send({ owner: { end_claim: { id, move_to: crew.id, had: null } } }, () => { toast({ text: givenTo(crew.name, id, crew.on_shift) }) })
       }} />}
   </>
 }

@@ -2126,7 +2126,7 @@ fn every_column_with_a_text_is_thought_of() {
         // A bell keeps only fixed choices, dates, and issue and event numbers.
         ("saved_views", "whose bell bell_day bell_matches"),
         ("ask_shifts", "session_id"),
-        ("asks", "session_id"),
+        ("asks", "session_id withdrawn_by"),
         // The imported issue test checks the raw records, history and links together
         // on disk. People and source IDs are shared, as crew and issue IDs are.
         ("people", "name source theirs"),
@@ -2181,7 +2181,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("relations", "kind"),
         ("statuses", "kind"),
         // Merge rules contain only fixed choices and a number of hours.
-        ("teams", "prefix merge_rules"),
+        ("teams", "prefix merge_rules also_sort"),
         // The two sides lose their words. That is checked with the history.
         ("events", "actor after before kind op request_id session_id"),
         // The answers lose them. What was asked is there as a hash.

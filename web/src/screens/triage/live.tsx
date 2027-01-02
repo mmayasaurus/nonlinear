@@ -21,6 +21,7 @@ import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { RequiredFields, TriageLine } from '../team/planning.tsx'
+import type { TeamTriage } from '../planning/made-of.ts'
 import type { InTriage, SentAnswer, Suggestion } from './made-of.ts'
 import { Triage } from './triage.tsx'
 
@@ -79,8 +80,8 @@ export function LiveTriage() {
     : one.savedAt === undefined || at === undefined || at < one.savedAt)
   if (remaining.length !== Object.keys(sent).length) setSent(Object.fromEntries(remaining))
   if (!answer) return <Screen title="Triage">{problem ? <Problem>{problem}</Problem> : <p role="status">Loading Triage…</p>}</Screen>
-  const waiting = answer.waiting.map(({ issue, found_at, away }) => ({
-    ...issue, labels: store.row(issue.id)?.labels ?? [], found_at, suggestions: [],
+  const waiting = answer.waiting.map(({ issue, found_at, away, sorter }) => ({
+    ...issue, sorter, labels: store.row(issue.id)?.labels ?? [], found_at, suggestions: [],
     away: (away?.until && away.until <= today) || (away?.until_ms !== undefined && away.until_ms <= ended) ? null : away,
   }))
   const teams = known.teams.flatMap((team) => {
@@ -202,13 +203,14 @@ export function TriageSettings({ team, counts, proof }: { team: TeamView; counts
     return proof ? message : <SettingsLine name="Triage">{message}</SettingsLine>
   }
   if (proof) return <RequiredFields value={rule} off={off} onChange={(to, from) => save(team.prefix, from, to)} />
-  const selected = crew.find((one) => one.id === rule.sorted_by)
-  const unavailable = rule.sorted_by !== null && !selected ? all.find((one) => one.id === rule.sorted_by)?.name ?? 'Retired agent' : undefined
-  const value = { on: !status.hidden, agents_wait: rule.agents_wait, sorted_by: selected?.name ?? unavailable ?? null }
-  const asRule = (choice: typeof value): TriageRule => ({
-    needs: rule.needs, agents_wait: choice.agents_wait,
-    sorted_by: choice.sorted_by === unavailable ? rule.sorted_by : crew.find((one) => one.name === choice.sorted_by)?.id ?? null,
-  })
+  const numbers = [...(rule.sorted_by === null ? [] : [rule.sorted_by]), ...(rule.also ?? [])]
+  const sorting = numbers.map((id) => ({ id, name: all.find((one) => one.id === id)?.name ?? `Retired agent ${String(id)}` }))
+  const unavailable = sorting.filter(({ id }) => !crew.some((one) => one.id === id)).map(({ name }) => name)
+  const value: TeamTriage = { on: !status.hidden, agents_wait: rule.agents_wait, sorters: sorting.map(({ name }) => name) }
+  const asRule = (choice: TeamTriage): TriageRule => {
+    const [first, ...also] = choice.sorters.flatMap((name) => [...sorting, ...crew].find((one) => one.name === name)?.id ?? [])
+    return { needs: rule.needs, agents_wait: choice.agents_wait, sorted_by: first ?? null, ...(also.length > 0 && { also }) }
+  }
   return <TriageLine {...{ value, crew, off, unavailable }} onChange={(to, from) => {
     if (to.on !== from.on) {
       const changed = to.on ? [status] : statuses.filter((one) => !one.hidden)

@@ -75,6 +75,9 @@ export interface QuestionProps {
       `then` has to be called once the server has it, and not before. It puts away what was
       written, unless somebody has written on meanwhile. */
   onAnswer: (answer: string, then: () => void) => unknown
+  /** Says that it isn't needed any more, with the same `send` and the same `then`. Without it the
+      question can only be answered. */
+  onNotNeeded?: ((then: () => void) => unknown) | undefined
   /** Why nothing can be sent now. What is written can still be written. */
   off?: string | undefined
   /** Before the name of who asks: a `Portrait`. */
@@ -158,7 +161,7 @@ export function askKey({ id, answered_at, reopened_at }: Pick<AskView, 'id' | 'a
   return `${String(id)} ${String(answered_at)} ${String(reopened_at)}`
 }
 
-function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hideWho = false, kept = 'project', was = null, beside = false, returnTo }: QuestionProps) {
+function Asked({ ask, writing, sending, onItsWay, onAnswer, onNotNeeded, off, face, about, hideWho = false, kept = 'project', was = null, beside = false, returnTo }: QuestionProps) {
   const who = ask.crew ?? 'An agent'
   const name = answerDraft(ask.id)
   const text = textOf(writing, name)
@@ -185,6 +188,16 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
     guard.run(() => {
       sentIt.sent()
       return onAnswer(answer, () => {
+        sentIt.taken()
+        setTaken(true)
+      })
+    })
+  }
+  const notNeeded = () => {
+    if (mayNot || isBusy) return
+    guard.run(() => {
+      sentIt.sent()
+      return onNotNeeded?.(() => {
         sentIt.taken()
         setTaken(true)
       })
@@ -305,6 +318,11 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
           </>
         )}
       </p>
+      {onNotNeeded && (
+        <div>
+          <Button look="text" off={off} isPending={isBusy} onPress={notNeeded}>Not needed any more</Button>
+        </div>
+      )}
     </section>
   )
 }

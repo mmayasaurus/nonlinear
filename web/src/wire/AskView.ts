@@ -43,4 +43,9 @@ folder?: NameFolder | null,
  * Nonlinear closed it itself, because what it was about is over. Then `answer` is
  * what Nonlinear says to that, and nothing that the owner said.
  */
-closed_itself: boolean, };
+closed_itself: boolean, 
+/**
+ * Who said that it isn't needed any more: `owner`, or the agent that asked. Then `answer`
+ * only says that, and the owner never answered.
+ */
+withdrawn_by?: string, };

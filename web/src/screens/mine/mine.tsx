@@ -201,7 +201,7 @@ function Lines({
   const { onTrash: trash, snoozing: asleep } = leavingHere({ onTrash, snoozing }, useNoteTrashed(mine))
   const menu = useRowMenu({
     shown: rows, picked, known, off, line, returnTo, onOpen, onMove, onCopy, onCopyBrief, onCopyBranch,
-    onTrash: trash, snoozing: asleep, snoozeKey: chosen.size === 0, onPreview: looks && looking.panel.onGo,
+    onTrash: trash, snoozing: asleep, snoozeKey: true, onPreview: looks && looking.panel.onGo,
   })
   const { around, list } = useRows({
     groups: [{ id: 'mine', of: { by: 'nothing' }, rows }],
@@ -261,6 +261,7 @@ function Lines({
           rows={picked}
           {...{ known, onMove, onCopy, off, returnTo }}
           onTrash={trash}
+          snoozing={asleep}
           onNone={() => {
             choose(new Set())
           }}
@@ -274,11 +275,8 @@ function Lines({
         />
       </div>
       {menu.menu}
-      {open?.what === 'snooze' && single && asleep && (
-        <SnoozeRow row={single} anchor={line} {...{ known, off, returnTo }} snoozing={asleep}
-          onSnooze={(op) => { asleep.onSnooze(single.id, op) }}
-          onClose={() => { setOpen(null) }}
-        />
+      {open?.what === 'snooze' && asleep && (single || picked.length > 0) && (
+        <SnoozeRow rows={single ? [single] : picked} anchor={line} {...{ off, returnTo }} snoozing={asleep} onClose={() => { setOpen(null) }} />
       )}
       {open && open.what !== 'snooze' && single && (
         <ChangeMenu

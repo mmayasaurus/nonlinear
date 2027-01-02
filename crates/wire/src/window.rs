@@ -921,6 +921,9 @@ pub enum WindowOp {
         from: crate::CrewTalk,
         to: crate::CrewTalk,
     },
+    /// Somebody pressed “Refresh”: the plans are looked at again at once. Only what Nonlinear does
+    /// by itself waits ten minutes.
+    RefreshLimits,
 }
 
 /// All the page may see of a saved key. Both names are outside text.

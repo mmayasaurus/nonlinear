@@ -13,7 +13,7 @@ import type { AllowanceLeft } from '../../wire/AllowanceLeft.ts'
 import type { KnownAllowances } from '../../wire/KnownAllowances.ts'
 import { limitOf } from './from-server.ts'
 import type { Agent, LastKnown, Limit, PlanAccount } from '../usage-and-files.ts'
-import { around, atTime, capital, headline, isKnown, isUsedUp, many, percent, quoted, runsOut, tooEarly, troubles } from './words.ts'
+import { around, atTime, capital, headline, isKnown, isUsedUp, many, percent, quoted, runsOut, troubles } from './words.ts'
 
 export interface PlansProps {
   /** In the order in which they stand under "AI accounts". */
@@ -44,8 +44,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
   const top = JSON.parse(useClock((now) => JSON.stringify(headline(accounts, now)))) as ReturnType<typeof headline>
   const asked = accounts.filter(isAsked)
   const waiting = asked.filter(({ id }) => !asking.includes(id))
-  const early = useClock((now) => tooEarly(waiting, now))
-  const pending = waiting.length < asked.length && (waiting.length === 0 || early !== '')
+  const pending = asked.length > 0 && waiting.length === 0
   if (accounts.length === 0) {
     return (
       <section aria-label="AI plan usage" ref={section} tabIndex={-1}>
@@ -76,7 +75,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
             <Goes to={section}>
               <Button
                 look="text"
-                off={off ?? (pending || early === '' ? undefined : early)}
+                off={off}
                 isPending={pending}
                 onPress={onAsk}
               >

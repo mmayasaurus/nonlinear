@@ -408,8 +408,8 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
         let words = error.to_string();
         let begins = match field {
-            // Not even the owner changes what an agent wrote.
-            Field::Body => "An agent can't change a comment.",
+            // Only whoever wrote it.
+            Field::Body => "The owner wrote that comment",
             Field::Title | Field::Picked | Field::Links => "Only the owner can rename a canvas",
             _ => "Only the owner changes ",
         };
@@ -1503,6 +1503,24 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
         error.to_string(),
         "\"agent-z\" wrote that comment, and nobody else changes its words. Add one of your own."
     );
+    // Whoever wrote it does, and it says so. The owner can take that back.
+    let own = b.store.edit(&a.ctx(), &theirs).unwrap();
+    let said = |b: &Bench| b.store.view_issue(&id).unwrap().comments.pop().unwrap();
+    assert_eq!(said(&b).body, "I didn't.");
+    assert_eq!(said(&b).edited_at, Some(b.store.now()));
+    b.store.undo(&owner_ctx(), own[0], None).unwrap();
+    assert_eq!(said(&b).body, "I did it.");
+    // But no agent rewrites what a check went by.
+    b.store.resolve(&a.ctx(), &id, "It works.").unwrap();
+    let proof = said(&b).id;
+    let proof = [edit(
+        What::Comment(proof),
+        Field::Body,
+        json!("It works."),
+        json!("It doesn't."),
+    )];
+    let error = nothing_changes(&b, &a.ctx(), |ctx| b.store.edit(ctx, &proof));
+    assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
 }
 
 /// What came from outside keeps its mark, also in the history.

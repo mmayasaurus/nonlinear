@@ -14,9 +14,11 @@ import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { answerOnItsWay, checkOnItsWay, type UnsavedOp } from '../../parts/on-its-way.ts'
-import { askKey, Question, questionOf } from '../../parts/question.tsx'
+import { textOf } from '../../parts/drafts.ts'
+import { answerDraft, askKey, Question, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { checkKey, OnlyYou, Verdict } from '../../parts/verdict.tsx'
+import { whoName } from '../issues/words.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -377,6 +379,24 @@ interface AskingProps extends Pick<WaitingProps, 'crew' | 'about' | 'off' | 'use
 
 const ANSWERED = 'Answer sent.'
 
+/** On the page of an issue: its answers can be changed for as long as the issue is there. */
+export function ChangeAnswer({ isAgain, setAgain, ...props }: AskingProps & { isAgain: boolean; setAgain: (on: boolean) => void }) {
+  const { ask, off, useUnsaved, useDrafts } = props
+  const isGoing = answerOnItsWay(useUnsaved(), ask.id) !== undefined
+  const begun = textOf(useDrafts(ask.issue ?? `ask-${String(ask.id)}`), answerDraft(ask.id)) !== ''
+  const close = () => { setAgain(false) }
+  return (
+    <>
+      <div className="opened-acts">
+        <Button look="quiet" size="small" isDisabled={isAgain && isGoing} off={off} onPress={() => { setAgain(!isAgain) }}>
+          {isAgain ? 'Leave it as it is' : begun ? 'Go on writing' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
+        </Button>
+      </div>
+      {isAgain && <Asking {...props} hideWho was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={close} onTaken={close} />}
+    </>
+  )
+}
+
 /** One question with its own sending, so that the server's no to it never stands at another
     one. Where it is used it has `key={askKey(ask)}`. */
 export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, onChanged, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
@@ -398,6 +418,11 @@ export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, on
       about={<IssueLink id={ask.issue} about={about} />}
       kept={ask.issue !== null && about(ask.issue)?.hasProject === false ? 'team' : 'project'}
       {...(returnTo && { returnTo })}
+      onNotNeeded={ask.issue === null || ask.crew === null || ask.answered_at !== null ? undefined : (then) =>
+        sending.send({ ask_not_needed: { ask: ask.id } }, () => {
+          then()
+          onTaken?.(`ask-${String(ask.id)}`, 'The question is closed.')
+        })}
       onAnswer={(answer, then) =>
         sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => {
           then()
@@ -711,8 +736,11 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
           </div>
           {!isNotice && (
             <div className="passed-on">
-              <p className="opened-note">You answered{ask.answered_at !== null && <> <When at={ask.answered_at} form="at" /></>}</p>
-              <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>
+              <p className="opened-note">
+                {ask.withdrawn_by === undefined ? 'You answered' : <Words>{`${whoName(ask.withdrawn_by)} closed it because it isn’t needed any more`}</Words>}
+                {ask.answered_at !== null && <> <When at={ask.answered_at} form="at" /></>}
+              </p>
+              {ask.withdrawn_by === undefined && <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>}
             </div>
           )}
         </>
@@ -730,12 +758,12 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
               setAgain(isAgain ? null : askKey(ask))
             }}
           >
-            {isAgain ? 'Leave it as it is' : 'Change answer'}
+            {isAgain ? 'Leave it as it is' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
           </Button>
         </div>
       )}
       {/* Giving the same answer succeeds without changing the timestamp or remounting the question. */}
-      {isAgain && <Asking {...props} was={ask.answer} onChanged={() => {
+      {isAgain && <Asking {...props} was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={() => {
         setAgain((current) => current === askKey(ask) ? null : current)
       }} />}
     </Opened>

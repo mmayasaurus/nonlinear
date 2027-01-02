@@ -95,10 +95,13 @@ fn a_project_is_made_and_changed() {
     assert_eq!(who(&b), (Some("agent-b".into()), None));
     take_back(&b, &events).unwrap();
     assert_eq!(who(&b), (Some("agent-a".into()), Some("The boss".into())));
-    assert_eq!(
-        invalid(to(Field::Lead, json!("agent-a"), json!("owner"))),
-        "Only a crew member can be chosen for that, not the owner."
-    );
+    // The owner can lead a project too, and gives it back with an undo.
+    let (_, events) = left(&b, || {
+        to(Field::Lead, json!("agent-a"), json!("owner")).unwrap()
+    });
+    assert_eq!(project(&b, id).lead.as_deref(), Some("owner"));
+    take_back(&b, &events).unwrap();
+    assert_eq!(project(&b, id).lead.as_deref(), Some("agent-a"));
     // By name, also when somebody isn't in the crew any more.
     seed(
         &b,

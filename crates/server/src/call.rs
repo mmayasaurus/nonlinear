@@ -206,6 +206,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Check { .. } => ("check", Works),
         Op::Ask(_) => ("ask", Works),
         Op::AskAnswered { .. } => ("ask answered", Works),
+        Op::AskNotNeeded { .. } => ("ask not needed", Works),
         Op::Stuck { .. } => ("stuck", Works),
         Op::Create { .. } => ("create", Works),
         Op::CreateMany { .. } => ("create_many", Works),
@@ -432,6 +433,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::NonLink) => ("link to non", Shows),
         Op::Window(WindowOp::LinkNon) => ("link non", Sets),
         Op::Window(WindowOp::Limits) => ("limits", Shows),
+        Op::Window(WindowOp::RefreshLimits) => ("refresh limits", Sets),
         Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
         Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
         Op::Window(WindowOp::CountTokens { .. }) => ("count tokens", Sets),
@@ -1715,6 +1717,7 @@ impl Asked<'_> {
             Op::AskAnswered { issue, answer } => {
                 value(store.report_answer(ctx, &issue, answer.as_deref()))
             }
+            Op::AskNotNeeded { ask } => value(store.ask_not_needed(ctx, ask)),
             Op::Stuck { id, why } => value(store.stuck(ctx, &id, why.as_deref())),
             Op::Create {
                 issue,

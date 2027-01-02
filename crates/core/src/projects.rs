@@ -10,7 +10,7 @@ use crate::edit_rules::{Kind, Rule, rule_for};
 use crate::issues::{fits_priority, optional};
 use crate::labels::{Labels, On, note_swap, shown_now};
 use crate::orchestrator::assigned;
-use crate::people::{Person, crew_or_nobody, person};
+use crate::people::{Person, crew_or_nobody, person, person_or_nobody};
 use crate::sizes::{LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::teams::{of_another_team, team_id};
 use crate::things::Thing;
@@ -47,11 +47,12 @@ impl Store {
         crate::edit::dates_in_order(&new.name, new.starts_on.as_deref(), new.due_on.as_deref())?;
         self.write(ctx, "add_project", &new, |tx| {
             let team = team_id(tx.conn, &new.team)?;
-            let lead = crew_or_nobody(tx.conn, &json!(new.lead))?;
+            let lead = person_or_nobody(tx.conn, &json!(new.lead))?;
             let lead = lead.map(Person::can_be_chosen).transpose()?;
+            let owner_leads = lead.as_ref().is_some_and(|lead| lead.crew.is_none());
             tx.conn.execute(
-                "INSERT INTO projects(team_id, name, lead_crew_id) VALUES(?1, '', ?2)",
-                params![team, lead.and_then(|lead| lead.crew)],
+                "INSERT INTO projects(team_id, name, lead_crew_id, owner_leads) VALUES(?1, '', ?2, ?3)",
+                params![team, lead.and_then(|lead| lead.crew), owner_leads],
             )?;
             let project = Thing {
                 kind: Kind::Project,
@@ -137,7 +138,10 @@ pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Va
         Ok(json!(person.map(|person| person.name)))
     };
     Ok(match field {
-        Field::Lead => named(project.column(conn, LEAD)?.as_i64())?,
+        Field::Lead => {
+            let lead = person_or_nobody(conn, &lead_kept(conn, project)?)?;
+            json!(lead.map(|lead| lead.name))
+        }
         Field::Orchestrator => named(role()?.map(|role| role.crew))?,
         Field::ShownName => json!(role()?.and_then(|role| role.shown_name)),
         Field::OrchestratorFace => json!(role()?.and_then(|role| role.face)),
@@ -163,6 +167,17 @@ pub(crate) fn now(conn: &Connection, project: &Thing, field: Field) -> Result<Va
 }
 
 const LEAD: &str = "lead_crew_id";
+/// The owner leads it, and then the other one is empty.
+const OWNER_LEADS: &str = "owner_leads";
+
+/// Who leads it, as the history keeps somebody.
+fn lead_kept(conn: &Connection, project: &Thing) -> Result<Value, CoreError> {
+    Ok(if project.column(conn, OWNER_LEADS)? == json!(1) {
+        json!("owner")
+    } else {
+        project.column(conn, LEAD)?
+    })
+}
 
 /// The issue's team must lead the project or be one of its other teams.
 pub(crate) fn in_this_team(
@@ -219,15 +234,20 @@ pub(crate) fn set(
     }
     match field {
         Field::Lead => {
-            let there = project.column(tx.conn, LEAD)?;
-            let lead = crew_or_nobody(tx.conn, to)?;
-            let lead = match lead {
-                Some(lead) if json!(lead.crew) != there => Some(lead.chosen_for(purpose)?),
-                lead => lead,
-            };
-            let lead = json!(lead.and_then(|lead| lead.crew));
-            project.set_column(tx, rule.event, *field, LEAD, lead)?;
-            Ok(())
+            let there = lead_kept(tx.conn, project)?;
+            let lead = person_or_nobody(tx.conn, to)?;
+            let kept = json!(lead.as_ref().map(Person::kept));
+            if kept == there {
+                return Ok(());
+            }
+            let lead = lead.map(|lead| lead.chosen_for(purpose)).transpose()?;
+            let owner_leads = lead.as_ref().is_some_and(|lead| lead.crew.is_none());
+            project.store(tx, LEAD, &json!(lead.and_then(|lead| lead.crew)))?;
+            project.store(tx, OWNER_LEADS, &json!(owner_leads))?;
+            project
+                .said()
+                .field(*field, there, kept)
+                .save(tx, rule.event)
         }
         Field::Orchestrator => set_orchestrator(tx, project, rule, to, purpose),
         Field::ShownName

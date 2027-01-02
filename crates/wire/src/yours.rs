@@ -68,11 +68,10 @@ pub struct SidebarLayout {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Snooze {
-    pub id: String,
+    pub ids: Vec<String>,
     /// No date means until the next activity.
     pub until: Option<crate::Ms>,
     pub wake: bool,
-    pub end_claim: Option<crate::Had>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

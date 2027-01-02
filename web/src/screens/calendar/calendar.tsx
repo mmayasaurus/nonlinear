@@ -672,7 +672,7 @@ export function Calendar(props: CalendarProps) {
                 onNone={() => { choose(new Set()) }}
                 onGone={() => { focusBack() }}
                 open={open?.on === null ? open.what : null}
-                onOpen={(what) => { setOpen(what && { what, on: null }) }}
+                onOpen={(what) => { if (what !== 'snooze') setOpen(what && { what, on: null }) }}
               />
             </div>
         <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>

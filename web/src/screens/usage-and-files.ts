@@ -79,9 +79,6 @@ export interface PlanAccount {
   working: { agents: string[]; issues: string[] }
   /** Whether it could go on with credits, which cost money. `null`: it didn't say. */
   credits: boolean | null
-  /** From when it can be asked again, whatever it answered, also with a model. Before that a
-      press would ask nothing, so the button says so. `null`: now. */
-  ask_again_at: Ms | null
   canAsk?: boolean
   isAsking?: boolean
   answer: PlanAnswer

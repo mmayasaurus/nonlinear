@@ -435,7 +435,7 @@ const teamTabs = ['General', 'Statuses', 'Labels', 'Proof', 'GitHub'].map((name)
 
 type TeamGiven = Pick<TeamPlanningProps, 'triage' | 'estimates' | 'cycles' | 'more'> & { off?: string | null | undefined }
 const team: TeamGiven = {
-  triage: { on: true, agents_wait: true, sorted_by: null },
+  triage: { on: true, agents_wait: true, sorters: [] },
   estimates: fibonacci,
   cycles: { on: true, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false },
   more: { templates: { count: 6, for_agents: 1, href: '#templates' }, rules: { count: 4, turned_off: 1, href: '#rules' }, repeats: { count: 4, href: '#recurring' }, claim: { quiet_minutes: 30, href: '#claim' }, trash: { href: '#trash' } },
@@ -544,7 +544,7 @@ const states: Record<string, () => ReactNode> = {
   VoteApart: () => <Sized result={apart} />,
   VoteFew: () => <Sized result={{ too_few: { said: [{ who: 'agent-a', size: 3, why: '' }], of: 3 } }} />,
   TeamPlanning: () => <OneTeam />,
-  TeamPlanningOff: () => <OneTeam triage={{ on: false, agents_wait: false, sorted_by: null }} estimates={{ ...fibonacci, scale: 'off' }} cycles={{ on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false }} more={{ rules: { count: 1, turned_off: 0, href: '#rules' } }} />,
+  TeamPlanningOff: () => <OneTeam triage={{ on: false, agents_wait: false, sorters: [] }} estimates={{ ...fibonacci, scale: 'off' }} cycles={{ on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false }} more={{ rules: { count: 1, turned_off: 0, href: '#rules' } }} />,
   Recurring: () => <OneRepeats />,
   RecurringNone: () => <OneRepeats repeats={[]} />,
   RecurringNew: () => <OneComeBack />,

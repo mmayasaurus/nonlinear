@@ -12,6 +12,10 @@ check_mark: string | null, author: string, kind: string, body: string,
  */
 outside: boolean, at: number, 
 /**
+ * When its words were changed last. The history has those from before.
+ */
+edited_at?: number, 
+/**
  * The file that came with it, unless that is in the trash.
  */
 attachment: AttachmentView | null, 

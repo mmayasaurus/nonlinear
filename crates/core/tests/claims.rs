@@ -59,6 +59,12 @@ fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     }
 }
 
+/// Nobody has it, and the owner keeps it for an agent that isn't on shift.
+fn only_waits(b: &Bench, id: &str) -> bool {
+    let view = view(b, id);
+    view.claim.is_none() && view.next_for.is_some()
+}
+
 fn forbidden<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
     match result {
         Err(CoreError::Forbidden(message)) => message,
@@ -795,10 +801,10 @@ fn an_agent_gone_before_the_sleep_stays_gone() {
         b.sleep(jump);
         // The first call after waking, and again once it has been noticed.
         for _ in 0..2 {
-            let moved = b
-                .store
-                .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref());
-            assert!(invalid(moved).contains("on shift"), "{jump}");
+            b.store
+                .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+                .unwrap();
+            assert!(only_waits(&b, &id), "{jump}");
         }
         assert_eq!(session_times(&b, &a.session).0, heard, "{jump}");
         // So its name is free to sign on somewhere else.
@@ -815,10 +821,10 @@ fn an_agent_within_its_limit_at_the_last_tick_is_renewed() {
             let (b, id, a, _) = two_agents();
             b.pass(quiet);
             b.sleep(jump);
-            let moved = b
-                .store
-                .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref());
-            assert_eq!(moved.is_ok(), renewed, "{quiet} {jump}");
+            b.store
+                .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+                .unwrap();
+            assert_eq!(held(&b, &id), renewed, "{quiet} {jump}");
             let whole = session_times(&b, &a.session).2 == b.clock.now() + QUIET;
             assert_eq!(whole, renewed, "{quiet} {jump}");
         }
@@ -1276,16 +1282,6 @@ fn a_finished_issue_cannot_be_claimed() {
         set_status(&b, &id, kind);
         assert_eq!(invalid(b.store.claim(&a.ctx(), &id, true, &[])), says);
     }
-    // One that only needs a check can't be given to anyone to work on.
-    set_status(&b, &id, "needs_check");
-    let message = invalid(
-        b.store
-            .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
-    );
-    assert_eq!(
-        message,
-        "Work on TST-1 is finished. Only the review remains."
-    );
     let unknown = b.store.claim(&a.ctx(), "TST-99", false, &[]);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
     assert!(claims(&b).is_empty());
@@ -2027,11 +2023,6 @@ fn the_owner_is_told_when_there_is_nothing_to_end_or_nobody_to_move_it_to() {
     b.store.sign_off(&z.ctx()).unwrap();
     let before = event_count(&b);
     assert!(matches!(end(Some(999)), Err(CoreError::NotFound(_))));
-    let message = invalid(end(Some(z.id)));
-    assert!(
-        message.contains("agent-z") && message.contains("on shift"),
-        "{message}"
-    );
     let message = invalid(end(Some(outsider.id)));
     assert!(
         message.contains("agent-b") && message.contains("TST"),
@@ -2042,6 +2033,10 @@ fn the_owner_is_told_when_there_is_nothing_to_end_or_nobody_to_move_it_to() {
     assert_eq!(event_count(&b), before);
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
     assert_eq!(claims(&b).len(), 1);
+    // To one that isn't there: nobody works on it until then, so it doesn't look as if.
+    end(Some(z.id)).unwrap();
+    assert!(only_waits(&b, &id));
+    assert_eq!(view(&b, &id).status_kind, "todo");
 }
 
 #[test]
@@ -2051,7 +2046,6 @@ fn the_owner_cannot_move_a_finished_issue() {
         ("done", "already done"),
         ("canceled", "already canceled"),
         ("duplicate", "duplicate"),
-        ("needs_check", "is finished. Only the review remains"),
     ] {
         set_status(&b, &id, kind);
         let message =
@@ -2130,11 +2124,10 @@ fn the_owner_gives_nothing_to_an_agent_that_only_said_something() {
     // What somebody else holds says nothing about it.
     b.store.claim(&z.ctx(), &third, false, &[]).unwrap();
     let a = b.unseen(&a);
-    let message = invalid(
-        b.store
-            .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
-    );
-    assert!(message.contains("on shift"), "{message}");
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+        .unwrap();
+    assert!(only_waits(&b, &id));
     // With work of its own it is there.
     b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
     b.store
@@ -2154,11 +2147,10 @@ fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
         .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
         .unwrap();
     b.pass(1);
-    let message = invalid(
-        b.store
-            .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref()),
-    );
-    assert!(message.contains("on shift"), "{message}");
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
+        .unwrap();
+    assert!(only_waits(&b, &id));
     b.store.heard(&a.session, Sign::Hook).unwrap();
     b.store
         .end_claim(&owner_ctx(), &id, Some(a.id), b.shown(&id).as_ref())
@@ -2419,21 +2411,32 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                 match kept[*issue] {
                     // Already there, on shift or not.
                     Some(claim) if claim.agent == *agent => result.unwrap(),
-                    _ if result.is_ok() => {
-                        prop_assert!(!shift.must_be_over(now), "gone, yet on shift: {:?}", shift);
+                    _ => {
+                        result.unwrap();
                         let moved = live_claims(&b)
                             .into_iter()
                             .find(|(at, ..)| usize::try_from(*at) == Ok(issue + 1));
-                        had.insert((*agent, *issue));
-                        kept[*issue] = Some(Kept {
-                            claim: moved.unwrap().1,
-                            agent: *agent,
-                            silence: Silence::from(now, limits[*agent]),
-                        });
-                    }
-                    _ => {
-                        prop_assert!(shift.may_be_over(now), "on shift, yet gone: {:?}", shift);
-                        prop_assert!(invalid(result).contains("on shift"));
+                        if let Some(moved) = moved {
+                            prop_assert!(
+                                !shift.must_be_over(now),
+                                "gone, yet on shift: {:?}",
+                                shift
+                            );
+                            had.insert((*agent, *issue));
+                            kept[*issue] = Some(Kept {
+                                claim: moved.1,
+                                agent: *agent,
+                                silence: Silence::from(now, limits[*agent]),
+                            });
+                        } else {
+                            // It waits for an agent that isn't there. Here it is free again at once.
+                            prop_assert!(shift.may_be_over(now), "on shift, yet gone: {:?}", shift);
+                            prop_assert!(only_waits(&b, &issues[*issue]));
+                            b.store
+                                .end_claim(&owner_ctx(), &issues[*issue], None, None)
+                                .unwrap();
+                            kept[*issue] = None;
+                        }
                     }
                 }
             }
@@ -2850,4 +2853,82 @@ fn an_unknown_reset_never_renews_a_claim_and_a_new_account_ends_rest() {
     assert!(!b.store.member_at_work(a.id).unwrap().plan.unwrap().resting);
     b.pass(QUIET + 1);
     assert!(!held(&b, &issue));
+}
+
+#[test]
+fn an_issue_waits_for_the_agent_that_isnt_there_and_nobody_else_gets_it() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let (id, free) = (b.issue("For one agent"), b.issue("For anybody"));
+    b.store.sign_off(&a.ctx()).unwrap();
+    let give = |to: Option<i64>| {
+        b.store
+            .end_claim(&owner_ctx(), &id, to, b.shown(&id).as_ref())
+    };
+    give(Some(a.id)).unwrap();
+    let kept = view(&b, &id).next_for.unwrap();
+    assert_eq!((kept.crew.as_str(), kept.since), ("agent-a", b.store.now()));
+    let offered = |to: &Agent| -> Vec<String> {
+        let items = b.store.next(&to.ctx(), None, 0).unwrap();
+        items.into_iter().map(|item| item.issue.id).collect()
+    };
+    assert_eq!(offered(&z), std::slice::from_ref(&free));
+    let (_, why, _) = stood_down(b.store.claim(&z.ctx(), &id, true, &[]));
+    assert!(why.contains("keeping"), "{why}");
+
+    // The owner lets anybody have it, takes that back, and it waits again.
+    give(None).unwrap();
+    let freed = b.store.history(Some(&id), None, 1).unwrap()[0].event;
+    assert_eq!(offered(&z).len(), 2);
+    b.store.undo(&owner_ctx(), freed, None).unwrap();
+    assert_eq!(offered(&z).len(), 1);
+
+    // A pause keeps it waiting. Then it is the first thing that the agent is offered.
+    let paused = nonlinear_wire::PauseWhat::Crew(a.id);
+    b.store.pause(&owner_ctx(), &paused, None).unwrap();
+    let first = b.unseen(&a);
+    assert!(!held(&b, &id));
+    b.store.go_on(&owner_ctx(), &paused).unwrap();
+    assert_eq!(offered(&first)[0], id);
+
+    // Signing on hands it over, and the agent hears that the owner gave it.
+    let second = b.unseen(&first);
+    assert!(held(&b, &id));
+    assert_eq!(view(&b, &id).next_for, None);
+    let line = b
+        .store
+        .notice_to_send(a.id, None, None)
+        .unwrap()
+        .unwrap()
+        .line;
+    assert!(line.contains(&id), "{line}");
+
+    // Nobody waits for an agent that was retired.
+    b.store.sign_off(&second.ctx()).unwrap();
+    give(Some(a.id)).unwrap();
+    seed(
+        &b,
+        &format!("UPDATE crew SET trashed_at = 1 WHERE id = {}", a.id),
+    );
+    assert_eq!(offered(&z).len(), 2);
+}
+
+#[test]
+fn the_owner_gives_a_review_only_to_whoever_may_check_the_work() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let id = b.issue("Finished");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    assert_eq!(view(&b, &id).status_kind, "needs_check");
+    let give = |to: i64| b.store.end_claim(&owner_ctx(), &id, Some(to), None);
+    let why = give(a.id).unwrap_err().to_string();
+    assert!(why.contains("somebody else has to review it"), "{why}");
+    assert!(!held(&b, &id));
+    give(z.id).unwrap();
+    let claim = view(&b, &id).claim.unwrap();
+    assert_eq!(
+        (claim.crew.as_str(), claim.kind.as_str()),
+        ("agent-z", "check")
+    );
 }

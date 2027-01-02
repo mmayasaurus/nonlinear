@@ -228,6 +228,7 @@ export function choiceOf(op: Op): string | undefined {
       return `tools ${one} ${other}`
     }
   }
+  if ('ask_not_needed' in op) return `ask ${String(op.ask_not_needed.ask)}`
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
   if ('follow' in owner) return notificationChoice(owner.follow.what)
@@ -365,6 +366,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
     if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
   }
   const pref = prefOf(op)
+  if ('ask_not_needed' in op) return 'asks'
   if ('owner' in op && typeof op.owner === 'object') {
     if ('follow' in op.owner || 'view_bell' in op.owner) return 'prefs'
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'

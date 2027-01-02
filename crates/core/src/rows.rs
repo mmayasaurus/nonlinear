@@ -15,6 +15,7 @@ use rusqlite::{Connection, Params, Row, named_params};
 
 use crate::claims::{NEEDS_CHECK, ON_SHIFT, awake_until, quiet_before};
 use crate::issues::{WAITING_PASS, find_issue, level_of};
+use crate::next_for::KEPT_FOR;
 use crate::overlaps::same_files_now;
 use crate::owner_name::owner_name;
 use crate::prefs::all_prefs;
@@ -203,7 +204,8 @@ pub(crate) fn numbered_where(
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
              {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}, {milestone},
-             i.cycle_id, iif(t.estimates ->> 'scale' = 'off', NULL, i.estimate)
+             i.cycle_id, iif(t.estimates ->> 'scale' = 'off', NULL, i.estimate),
+             kept.name, i.next_since
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -211,6 +213,7 @@ pub(crate) fn numbered_where(
          LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
          LEFT JOIN people person ON substr(i.created_by,1,7)='person:' AND person.id=substr(i.created_by,8)
          LEFT JOIN crew filer ON filer.id = {FILER}
+         LEFT JOIN crew kept ON kept.id = {KEPT_FOR}
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
          ORDER BY t.prefix, i.number"
     ))?;
@@ -280,6 +283,13 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         labels: Vec::new(),
         owners: Vec::new(),
         claim: None,
+        next_for: match r.get(38)? {
+            Some(crew) => Some(nonlinear_wire::NextFor {
+                crew,
+                since: r.get(39)?,
+            }),
+            None => None,
+        },
         flags: Vec::new(),
         done_means: (r.get(23)?, r.get(24)?),
         children: (r.get(25)?, r.get(26)?),
@@ -528,7 +538,7 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
             });
     }
     let mut statement = conn.prepare(
-        "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
+        "SELECT projects.id, teams.prefix, projects.name, goal, color, iif(owner_leads, 'owner', lead.name), starts_on, due_on,
              health, agreement, boss.name, shown_name, state, priority, look,
              project_roles.face, project_roles.model, project_roles.tuning
          FROM projects

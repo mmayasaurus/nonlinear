@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { againFrom, asked, backOn, morningOf, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
+import { againFrom, backOn, morningOf, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
 
 const VIENNA = 'Europe/Vienna'
 const NEW_YORK = 'America/New_York'
@@ -58,16 +58,6 @@ test('until when, as the page, a line of the list and a fact say it', () => {
   expect(untilWords(null, now)).toEqual({ long: 'until the next update', short: 'until the next update' })
 })
 
-test('the question says it as one would', () => {
-  const now = new Date(2026, 11, 16, 14, 20).getTime()
-  const day = (on: number, hour = 8) => new Date(2026, 11, on, hour).getTime()
-  expect(asked('TST-14', day(16, 17), now)).toBe('Snooze TST-14 until 5:00 PM?')
-  expect(asked('TST-14', day(17), now)).toBe('Snooze TST-14 until tomorrow?')
-  expect(asked('TST-14', day(21), now)).toBe('Snooze TST-14 until Monday?')
-  expect(asked('TST-14', day(28), now)).toBe('Snooze TST-14 until December 28?')
-  expect(asked('TST-14', null, now)).toBe('Snooze TST-14 until the next update?')
-})
-
 test('a day that somebody picks: eight in the morning, today still the evening, and nothing that is over', () => {
   expect(backOn('2026-12-28', at('14:20'), VIENNA)).toBe(at('08:00', '2026-12-28'))
   expect(backOn('2026-12-16', at('14:20'), VIENNA)).toBe(at('17:00'))
@@ -80,9 +70,8 @@ test('a weekday alone means the next one, and never the one after a week', () =>
   const now = (hour: number) => new Date(2026, 11, 14, hour).getTime()
   const on = (day: number) => new Date(2026, 11, day, 8).getTime()
   for (const hour of [9, 21]) {
-    expect(asked('TST-14', on(20), now(hour))).toBe('Snooze TST-14 until Sunday?')
+    expect(againFrom(on(20), now(hour))).toMatch(/until Sunday\./)
     // It is a Monday, and so is the day in question.
-    expect(asked('TST-14', on(21), now(hour))).toBe('Snooze TST-14 until December 21?')
     expect(againFrom(on(18), now(hour))).toMatch(/until Friday\./)
     expect(againFrom(on(21), now(hour))).toMatch(/until December 21\./)
   }

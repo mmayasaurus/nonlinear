@@ -238,6 +238,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   ask: number
   ask_list: AskView[]
   ask_answered: AskView
+  ask_not_needed: null
   stuck: null
   create: string
   create_many: string[]
@@ -512,6 +513,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   practice_throw_away: null
   sign_in: null
   limits: AccountLimits[]
+  refresh_limits: null
   tokens: Tokens
   session_folders: SessionFolder[]
   count_tokens: null
@@ -666,6 +668,7 @@ const kinds = {
   ask: 'changes',
   ask_list: 'looks',
   ask_answered: 'changes',
+  ask_not_needed: 'changes',
   stuck: 'changes',
   create: 'changes',
   create_many: 'changes',
@@ -940,6 +943,7 @@ const windowKinds = {
   practice_throw_away: 'once',
   sign_in: 'once',
   limits: 'looks',
+  refresh_limits: 'once',
   tokens: 'looks',
   session_folders: 'looks',
   count_tokens: 'changes',

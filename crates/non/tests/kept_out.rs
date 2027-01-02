@@ -240,10 +240,7 @@ fn a_helper_that_starts_after_a_command_named_the_program_gets_nothing() {
     let said = a.non(&["run", "--", "/bin/sh", "-c", &script]);
     assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
     assert_eq!(fs::read_to_string(a.folder.join("helper.txt")).unwrap(), "");
-    assert!(
-        said.out.contains(&format!("Comment added to {id}.")),
-        "{said:?}"
-    );
+    assert!(said.out.contains(&format!(" added to {id}.")), "{said:?}");
     assert!(
         said.out.contains(&format!("Your handoff is on {id}.")),
         "{said:?}"
@@ -321,7 +318,7 @@ fn a_start_after_a_quiet_claim_lists_only_work_still_held() {
     let text = hook(&a, session, &session.starts(&a.folder, "startup")).unwrap();
     assert!(text.contains("You have no issue."), "{text}");
     assert!(!text.contains("Old report"), "{text}");
-    let said = a.does(&["comment", "--outside", &id, "More"]);
+    let said = unnumbered(&a.does(&["comment", "--outside", &id, "More"]));
     assert!(
         said.contains(&format!("Your claim on {id} ended")),
         "{said}"
@@ -345,7 +342,7 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     assert!(said.contains(&format!("You have:\n{id}:")), "{said}");
     let on_it = format!("Comment added to {id}. Read all comments with non comments {id}\n");
     // As long as it has the issue, a comment says nothing more.
-    assert_eq!(a.does(&["comment", &id, "Hello"]), on_it);
+    assert_eq!(unnumbered(&a.does(&["comment", &id, "Hello"])), on_it);
     hook(&a, helper, &helper.ends(&a.folder, "other"));
     later(&a, &["expires_at"], 31);
     assert_eq!(who_has(&a, &id), Value::Null);
@@ -355,7 +352,7 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
          place. The issue is unclaimed. If you're still working on it, claim it again"
     );
     assert_eq!(
-        a.does(&["comment", &id, "More"]),
+        unnumbered(&a.does(&["comment", &id, "More"])),
         format!("{on_it}\n{why}.\n")
     );
     let refused = a.fails(2, &["done", &id, "It works"]);
@@ -366,13 +363,13 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     assert_eq!(refused, then);
     // What it is told to type. After that a comment says nothing more again.
     a.does(&["claim", &id]);
-    assert_eq!(a.does(&["comment", &id, "Mine again"]), on_it);
+    assert_eq!(unnumbered(&a.does(&["comment", &id, "Mine again"])), on_it);
     // Somebody who never had it reads nothing about a claim.
     let b = agent(&team, "agent-b");
     let other = team.issue("Two");
     let on_other =
         format!("Comment added to {other}. Read all comments with non comments {other}\n");
-    assert_eq!(b.does(&["comment", &other, "Hello"]), on_other);
+    assert_eq!(unnumbered(&b.does(&["comment", &other, "Hello"])), on_other);
 }
 
 /// Its claim ran out while it worked, and another agent has claimed the issue since. So
@@ -393,12 +390,15 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
          long. \"agent-b\" has it now, claimed less than a minute ago and last heard from \
          less than a minute ago. Pick something else.\n"
     );
-    assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
+    assert_eq!(
+        unnumbered(&a.does(&["comment", &id, "More"])),
+        format!("{on_it}\n{who}")
+    );
     // Once heard, the loss is no news even if the other agent lets go.
-    until_read(|| a.does(&["comment", &id, "Again"]) != on_it);
-    assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
+    until_read(|| unnumbered(&a.does(&["comment", &id, "Again"])) != on_it);
+    assert_eq!(unnumbered(&b.does(&["comment", &id, "Mine"])), on_it);
     b.does(&["unclaim", &id]);
-    assert_eq!(a.does(&["comment", &id, "Still"]), on_it);
+    assert_eq!(unnumbered(&a.does(&["comment", &id, "Still"])), on_it);
 }
 
 /// A repository of the team's own, and GitHub's number for it. All teams are in one database.
@@ -531,7 +531,7 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
     );
     // What it adds to its work goes through.
     fs::write(a.folder.join("log.txt"), "All is well").unwrap();
-    let said = a.does(&["comment", &id, "One thing is missing"]);
+    let said = unnumbered(&a.does(&["comment", &id, "One thing is missing"]));
     assert!(said.ends_with(&format!("\n\n{over}")), "{said}");
     // It heard the news. A refusal still says why the work is over.
     for more in [
@@ -581,7 +581,10 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
          else. \"agent-b\" has it now, claimed less than a minute ago and last heard from less \
          than a minute ago. Pick something else.\n"
     );
-    assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
+    assert_eq!(
+        unnumbered(&a.does(&["comment", &id, "More"])),
+        format!("{on_it}\n{who}")
+    );
     // It was saved all the same. Whoever has it reads nothing about a claim that ended. It
     // hears once that the owner gave it the issue, and what to do first.
     assert_eq!(a.ok(&["view", &id])["comments"][0]["body"], "More");
@@ -589,10 +592,10 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
         "The owner gave you {id}. Run `non brief {id}`, then work on it. Its title:\n> One\n"
     );
     assert_eq!(
-        b.does(&["comment", &id, "Mine"]),
+        unnumbered(&b.does(&["comment", &id, "Mine"])),
         format!("{on_it}\n{given}")
     );
-    assert_eq!(b.does(&["comment", &id, "Mine too"]), on_it);
+    assert_eq!(unnumbered(&b.does(&["comment", &id, "Mine too"])), on_it);
 }
 
 #[test]
@@ -710,15 +713,15 @@ fn an_agent_reads_once_that_it_lost_its_claim() {
     assert_eq!(refused, whole);
     // That it was read is said once and briefly. On a busy computer that can be lost, and
     // then it comes once more.
-    until_read(|| a.does(&["comment", &three, "Hello"]) != on(&three));
+    until_read(|| unnumbered(&a.does(&["comment", &three, "Hello"])) != on(&three));
 
     a.does(&["claim", &two]);
     ends(&two);
     assert_eq!(
-        a.does(&["comment", &two, "More"]),
+        unnumbered(&a.does(&["comment", &two, "More"])),
         format!("{}\n{}\n", on(&two), why(&two))
     );
-    until_read(|| a.does(&["comment", &three, "Again"]) != on(&three));
+    until_read(|| unnumbered(&a.does(&["comment", &three, "Again"])) != on(&three));
 }
 
 /// A run has ended and said so. The next one is a program whose commands name no run, and
@@ -750,4 +753,16 @@ fn whoever_only_looks_where_a_run_has_ended_keeps_what_is_there_for_two_hours() 
     // Nobody went on, so it ends by itself.
     later(&a, &["expires_at"], 21);
     assert_eq!(who_has(&a, &id), Value::Null);
+}
+
+/// What a comment's command says, without the comment's number. The tests share their server,
+/// so nobody knows which number comes next.
+fn unnumbered(said: &str) -> String {
+    let Some(rest) = said.strip_prefix("Comment ") else {
+        return said.into();
+    };
+    format!(
+        "Comment{}",
+        rest.trim_start_matches(|c: char| c.is_ascii_digit())
+    )
 }

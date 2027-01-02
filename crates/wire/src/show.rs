@@ -449,6 +449,10 @@ impl Show {
             None if finished => {}
             None => line.push_str(" Unclaimed."),
         }
+        if let (None, false, Some(next)) = (&issue.claim, finished, &issue.next_for) {
+            let who = self.who(&next.crew);
+            line.push_str(&format!(" The owner is keeping it for {who}."));
+        }
         if issue.claim.is_none() && issue.owners.iter().any(|owner| self.is_me(owner)) {
             line.push_str(" You own it.");
         }
@@ -838,6 +842,13 @@ impl Show {
                 lines.push(field(&label, text, false));
             }
         }
+        if let (Some(by), Some(at)) = (&ask.withdrawn_by, ask.answered_at) {
+            let by = self.by(by, at);
+            lines.push(format!(
+                "Closed {by}: it isn't needed any more, and has no answer."
+            ));
+            return lines.join("\n");
+        }
         match (&ask.answer, ask.answered_at) {
             (Some(answer), Some(at)) => {
                 let label = match &ask.reported_by {
@@ -918,10 +929,13 @@ impl Show {
             "proof" => "Proof",
             _ => "Comment",
         };
-        let label = match &comment.check_mark {
+        let mut label = match &comment.check_mark {
             Some(mark) => format!("{what} {by}, {mark}"),
             None => format!("{what} {by}"),
         };
+        if let Some(at) = comment.edited_at {
+            label.push_str(&format!(", edited {}", self.at(at)));
+        }
         let mut lines = Vec::new();
         if comment.body.trim().is_empty() {
             lines.push(format!("{label}."));

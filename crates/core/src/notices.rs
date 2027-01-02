@@ -24,6 +24,8 @@ struct News {
     name: String,
     /// The question is open again. Otherwise it has an answer.
     reopened: bool,
+    /// The owner said that it isn't needed any more.
+    withdrawn: bool,
 }
 
 impl Store {
@@ -997,6 +999,7 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
     let mut statement = conn.prepare(&format!(
         "SELECT one.id, iif(one.closed_at IS NULL, one.reopened_at, one.answered_at),
              t.prefix || '-' || i.number, one.closed_at IS NULL, one.reporter,
+             (SELECT withdrawn_by IS NOT NULL FROM asks WHERE id = one.id) AS withdrawn,
              s.shift, s.folder, s.worktree, s.run, s.program
          FROM (
              SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at, 0 AS reporter
@@ -1034,6 +1037,7 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
             },
             name: r.get(2)?,
             reopened: r.get(3)?,
+            withdrawn: r.get("withdrawn")?,
         });
         if news.len() == NEWS {
             break;
@@ -1117,9 +1121,10 @@ fn unheard(
 
 /// The news as one line: answers first, each issue named once.
 fn line(news: &[News]) -> String {
-    let names = |reopened: bool| {
+    let names = |reopened: bool, withdrawn: bool| {
         let mut names: Vec<&str> = Vec::new();
-        for one in news.iter().filter(|one| one.reopened == reopened) {
+        let its = |one: &&News| one.reopened == reopened && one.withdrawn == withdrawn;
+        for one in news.iter().filter(its) {
             if !names.contains(&one.name.as_str()) {
                 names.push(&one.name);
             }
@@ -1127,12 +1132,19 @@ fn line(news: &[News]) -> String {
         names
     };
     let mut parts = Vec::new();
-    let (answered, reopened) = (names(false), names(true));
+    let (answered, reopened) = (names(false, false), names(true, false));
     if !answered.is_empty() {
         parts.push(format!(
             "Answered: {}. {}",
             answered.join(", "),
             run(&answered)
+        ));
+    }
+    let withdrawn = names(false, true);
+    if !withdrawn.is_empty() {
+        parts.push(format!(
+            "Your question isn't needed any more: {}. The owner closed it without an answer.",
+            withdrawn.join(", ")
         ));
     }
     if !reopened.is_empty() {

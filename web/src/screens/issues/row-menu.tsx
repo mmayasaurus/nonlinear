@@ -6,7 +6,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import { IssueMenu } from '../issue/menu.tsx'
 import { Around } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
-import { SnoozeRow, type Snoozing } from '../yours/snoozed-row.tsx'
+import { SnoozeRow, toSnooze, type Snoozing } from '../yours/snoozed-row.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
@@ -31,13 +31,13 @@ export function leavingHere({ onTrash, snoozing }: Pick<RowMenuProps, 'onTrash' 
     }),
     snoozing: snoozing && {
       ...snoozing,
-      onWake: (id) => {
-        note([id])
-        snoozing.onWake(id)
+      onWake: (ids) => {
+        note(ids)
+        snoozing.onWake(ids)
       },
-      onSnooze: (id, op) => {
-        note([id])
-        snoozing.onSnooze(id, op)
+      onSnooze: (ids, op) => {
+        note(ids)
+        snoozing.onSnooze(ids, op)
       },
     } satisfies Snoozing,
   }
@@ -144,9 +144,10 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
   if (next === 'trash' && onTrash) return <TrashQuestion {...hung} rows={rows} isOpen onClose={onClose} onYes={() => { onTrash(ids) }} />
   if (next === 'due_on' || next === 'estimate') return <ChangeMenu {...hung} rows={rows} what={next} isOpen onOpenChange={onClose} />
   if (next === 'snooze' && snoozing) return (
-    <SnoozeRow {...hung} row={first} snoozing={snoozing} onSnooze={(op) => { snoozing.onSnooze(id, op) }} onClose={onClose} />
+    <SnoozeRow {...{ anchor, off, returnTo, rows, snoozing, onClose }} />
   )
-  const canSnooze = single && snoozing && !snoozing.going.has(id) && first.finished_at === null
+  const awake = snoozing ? toSnooze(rows, snoozing) : []
+  const canSnooze = snoozing !== undefined && awake.length > 0
   return (
     <IssueMenu
       id={id}
@@ -157,7 +158,7 @@ function RowMenu({ target, rows, line, returnTo, known, onOpen, onPreview, onCop
       isFlagged={toFlagged(rows, true).length === 0}
       onFlag={(on) => { change(toFlagged(rows, on), anchor) }}
       onSnooze={canSnooze ? () => { setNext('snooze') } : undefined}
-      onWake={canSnooze && snoozing.of.has(id) ? () => { snoozing.onWake(id) } : undefined}
+      onWake={canSnooze && awake.every((one) => snoozing.of.has(one)) ? () => { snoozing.onWake(awake) } : undefined}
       onCopyMarkdown={onCopy && (() => { onCopy(ids) })}
       onCopyBrief={single && onCopyBrief ? () => { onCopyBrief(id) } : undefined}
       onCopyBranch={single && onCopyBranch ? () => { onCopyBranch(id) } : undefined}

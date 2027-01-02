@@ -123,7 +123,7 @@ pub(crate) struct Answered {
 pub(crate) fn answered(conn: &Connection) -> Result<Vec<Answered>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, issue_id, asked_at, answered_at, reopened_at FROM asks
-         WHERE issue_id IS NOT NULL AND answered_at IS NOT NULL",
+         WHERE issue_id IS NOT NULL AND answered_at IS NOT NULL AND withdrawn_by IS NULL",
     )?;
     let mut opened = conn.prepare(
         "SELECT coalesce(max(id), 0) FROM events

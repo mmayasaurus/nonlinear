@@ -112,10 +112,10 @@ export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
   </section>
 }
 
-export function TriageLine({ crew, off, unavailable, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: string | undefined }) {
-  const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
+export function TriageLine({ crew, off, unavailable = [], ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: readonly string[] | undefined }) {
+  const { now: { on, agents_wait, sorters }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
-  const isShared = sorted_by !== null || isChoosing
+  const isShared = sorters.length > 0 || isChoosing
   return (
     <SettingsLine name="Triage">
       <div role="group" aria-label="Triage">
@@ -128,35 +128,40 @@ export function TriageLine({ crew, off, unavailable, ...of }: LineProps<TeamTria
               <Segments
                 label="Who sorts it"
                 off={off}
-                choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'One agent, too' : 'One agent, too…' }]}
+                choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Agents, too' : 'Agents, too…' }]}
                 value={isShared ? 'agent' : 'me'}
                 onChange={(to) => {
                   setChoosing(to === 'agent')
-                  if (to === 'me' && sorted_by !== null) set({ sorted_by: null })
+                  if (to === 'me' && sorters.length > 0) set({ sorters: [] })
                 }}
               />
               {isShared && (
                 <OnlyWhileOn>{(back) => (
                   <Picker
                     returnTo={back}
-                    label="Which agent"
-                    none="Choose one"
-                    says={sorted_by === unavailable ? unavailable : undefined}
+                    label="Which agents"
+                    several
+                    none="Choose agents"
                     caret
                     off={off}
-                    choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
-                    value={sorted_by}
-                    onChange={(name) => {
-                      setChoosing(false)
-                      set({ sorted_by: name })
+                    choices={[
+                      ...crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> })),
+                      ...unavailable.map((name) => ({ id: name, name, note: 'Unavailable' })),
+                    ]}
+                    value={sorters}
+                    onChange={(names) => {
+                      setChoosing(names.length === 0)
+                      set({ sorters: names })
                     }}
                   />
                 )}</OnlyWhileOn>
               )}
             </OnlyWhileOn>}
-            {isShared && <p className="plan-quiet">{unavailable && sorted_by === unavailable
-              ? 'This reviewer is unavailable. Choose another agent or select “Only me” to prevent review if they return.'
-              : 'The agent may accept an issue you would have declined.'}</p>}
+            {isShared && <p className="plan-quiet">{sorters.some((name) => unavailable.includes(name))
+              ? 'A reviewer is unavailable. Remove it if it shouldn’t review again once it returns.'
+              : sorters.length > 1
+                ? 'Each issue goes to one of these agents. They may accept an issue you would have declined.'
+                : 'The agent may accept an issue you would have declined.'}</p>}
           </>
         )}
         {no}

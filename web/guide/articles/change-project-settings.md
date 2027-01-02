@@ -16,7 +16,7 @@ Use `button:Project settings` to edit a project’s details or move it to `scree
 3. Under **Mark**, pick a color, and under **State**, choose `button:Planned`, `button:Started`, `button:Paused`, `button:Completed`, or `button:Canceled`.
 4. Under **Priority, labels**, choose a priority level and tick any team labels for this project.
 5. Under **Dates**, set a start date, an end date, or both.
-6. Under **Lead**, pick an agent (or **No lead**).
+6. Under **Lead**, pick **You**, an agent or **No lead**.
 7. To remove the project, choose `button:Move project to Trash…`. Review what will move with it, then choose `button:Move to Trash`.
 
 ## Good to know

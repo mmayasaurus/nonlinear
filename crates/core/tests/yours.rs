@@ -72,10 +72,9 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
         .snooze(
             &owner_ctx(),
             nonlinear_wire::Snooze {
-                id: issue.clone(),
+                ids: vec![issue.clone()],
                 until: None,
                 wake: false,
-                end_claim: None,
             },
         )
         .unwrap();
@@ -127,7 +126,7 @@ fn a_stale_view_cannot_replace_a_newer_one_and_trash_keeps_the_columns() {
 }
 
 #[test]
-fn a_snooze_hides_the_question_only_for_the_owner_and_never_ends_a_later_claim() {
+fn a_snooze_hides_the_question_only_for_the_owner_and_leaves_the_claim_alone() {
     use nonlinear_core::{InboxFilter, InboxKind};
     use nonlinear_wire::Snooze;
     let b = Bench::quick();
@@ -135,16 +134,18 @@ fn a_snooze_hides_the_question_only_for_the_owner_and_never_ends_a_later_claim()
     let a = b.agent("agent-a", "one");
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let mut op = Snooze {
-        id: id.clone(),
+        ids: vec![id.clone(), b.issue("Another list")],
         until: None,
         wake: false,
-        end_claim: b.shown(&id),
     };
-    op.end_claim.as_mut().unwrap().since -= 1;
-    assert!(b.store.snooze(&owner_ctx(), op.clone()).is_err());
-    op.end_claim = b.shown(&id);
+    let held = b.shown(&id);
+    let both = b.store.snooze(&owner_ctx(), op.clone()).unwrap();
+    assert_eq!(b.store.snoozed().unwrap().len(), 2);
+    b.store.undo(&owner_ctx(), both[0], None).unwrap();
+    assert!(b.store.snoozed().unwrap().is_empty());
+    op.ids.pop();
     b.store.snooze(&owner_ctx(), op.clone()).unwrap();
-    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(b.shown(&id), held);
     b.store.ask(&a.ctx(), common::question(&id)).unwrap();
     assert!(b.store.snoozed().unwrap().is_empty());
     assert_eq!(b.store.numbers().unwrap().waiting, 1);
@@ -154,7 +155,6 @@ fn a_snooze_hides_the_question_only_for_the_owner_and_never_ends_a_later_claim()
         (b.store.waiting_on_you().unwrap().teams, agent)
     };
     assert_eq!(others(), (vec![("TST".into(), 1)], 1));
-    op.end_claim = b.shown(&id);
     op.until = Some(b.store.now() + 2000);
     b.store.snooze(&owner_ctx(), op).unwrap();
     assert!(b.store.waiting().unwrap().asks.is_empty());
@@ -181,17 +181,16 @@ fn a_snooze_hides_the_question_only_for_the_owner_and_never_ends_a_later_claim()
     );
 
     let mut change = Snooze {
-        id: b.issue("Next task"),
+        ids: vec![b.issue("Next task")],
         until: None,
         wake: false,
-        end_claim: None,
     };
     b.store.snooze(&owner_ctx(), change.clone()).unwrap();
     change.wake = true;
     let wake = b.store.snooze(&owner_ctx(), change.clone()).unwrap();
-    b.store.claim(&a.ctx(), &change.id, false, &[]).unwrap();
-    assert!(b.store.undo(&owner_ctx(), wake[0], None).is_err());
-    assert!(b.store.snoozed().unwrap().is_empty());
+    b.store.claim(&a.ctx(), &change.ids[0], false, &[]).unwrap();
+    b.store.undo(&owner_ctx(), wake[0], None).unwrap();
+    assert!(b.shown(&change.ids[0]).is_some());
 }
 
 #[test]

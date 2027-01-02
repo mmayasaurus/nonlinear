@@ -277,6 +277,7 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
   if (name === 'change_hooks') return does === 'add' ? 'Adding hooks' : 'Removing hooks'
   if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `Proof for requirement ${String(line)} of ${calledNow(number)}`
   if (name === 'answer' && typeof ask === 'number') return `Your answer to question ${String(ask)}`
+  if (name === 'ask_not_needed' && typeof ask === 'number') return `Closing question ${String(ask)}`
   if (name === 'reject_report' && typeof ask === 'number') return `Disputing the relayed answer to question ${String(ask)}`
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const issued = [number, issue].find((one) => typeof one === 'string')

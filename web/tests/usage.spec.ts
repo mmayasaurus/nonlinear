@@ -78,7 +78,7 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(plans(page)).toBeFocused()
 })
 
-test('one model that is used up, an answer that used a model, and a press that comes too early', async ({ page }) => {
+test('one model that is used up, an answer that used a model, and a press right after the last check', async ({ page }) => {
   await open(page, 'UsageMixed')
   await expect(page.locator('.usage-now')).toContainText('Claude, account 1: “This week, Opus” is used up. Gemini, in Antigravity didn’t answer. Nonlinear has stopped asking Claude, account 2.')
   const [first, second] = [page.locator('.plan').first(), page.locator('.plan').nth(1)]
@@ -92,11 +92,10 @@ test('one model that is used up, an answer that used a model, and a press that c
   await expect(second).toContainText('Claude used a model for this check, so Nonlinear stopped checking')
   await expect(second.locator('.plan-who')).toContainText('Refreshing…')
   await expect(second.getByRole('button', { name: /Refresh/ })).toHaveCount(0)
-  // Asked a moment ago: the single button at the top says from when, and a press asks nothing.
+  // Asked a moment ago, and a press asks again all the same.
   await button(page, 'Refresh').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('You can refresh the first available account at 2:54 PM.')
   await page.keyboard.press('Enter')
-  expect(await called(page)).toEqual([])
+  expect(await called(page)).toEqual(['onAsk'])
 
   // While Nonlinear doesn't answer, nothing is asked.
   await open(page, 'UsageTrouble', { off: '1' })
