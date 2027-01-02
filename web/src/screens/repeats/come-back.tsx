@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -434,7 +435,7 @@ function WhoPick({ useTemplate, who, turns, crew, off, onWho, onTurns }: WhoPick
                 label={whoName(name)}
                 width={190}
                 side="bottom start"
-                returnTo={() => document.querySelector<HTMLElement>('[data-add-turn]')}
+                returnTo={() => activeScreen().querySelector<HTMLElement>('[data-add-turn]')}
                 button={<Button off={off} size="small" label={`${whoName(name)}, ${ordinal(i + 1)} of ${String(turns.length)}`}>{face(name)}<Words>{whoName(name)}</Words></Button>}
               >
                 <MenuItem off={i === 0 ? 'Already first in rotation' : undefined} onAction={() => { swap(i, -1) }}>Move earlier</MenuItem>

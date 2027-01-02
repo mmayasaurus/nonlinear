@@ -36,6 +36,12 @@ export interface LatelyState {
   current: string
 }
 
+export function chatAt({ path, choices }: { path: string; choices: string }) {
+  if (path !== '/chats') return
+  const chat = new URLSearchParams(choices).get('chat')
+  return chat && /^[1-9]\d{0,15}$/.test(chat) && Number.isSafeInteger(Number(chat)) ? Number(chat) : undefined
+}
+
 /** Splits an address into its path and its query string (dropping any fragment). */
 export function splitAddress(address: string): { path: string; choices: string } {
   const hash = address.indexOf('#')
@@ -269,7 +275,9 @@ function choicesNote(choices: string, crew: readonly CrewView[]): string | undef
   for (const [key, value] of params) {
     if (key === 'words') parts.push(`“${value}”`)
     else if (key === 'view') parts.push(value === 'board' ? 'Board' : value === 'list' ? 'List' : value)
-    else if (key === 'agent') {
+    else if (key === 'chat') {
+      if (/^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))) parts.push(`Chat ${value}`)
+    } else if (key === 'agent') {
       const name = crew.find(({ id }) => String(id) === value)?.name
       if (name !== undefined) parts.push(name)
     } else if (key === 'by') parts.push(byWords[value] ?? value)

@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent } from 'react'
 
 /** The issues that are selected on the open screen, for the command menu. */
@@ -6,7 +7,7 @@ export interface Selected {
   onNone: () => void
 }
 
-/** Of the screen that is open. There is one window in a page, and one screen in the window. */
+/** Of the screen that is open. Only the pane with the keys registers its selection. */
 let current: Selected | undefined
 
 /** Tells the command menu which issues are selected here, so that it does what it does with all
@@ -17,7 +18,7 @@ let current: Selected | undefined
     line that has the focus, by its `data-issue`. */
 export function useSelected(ids: readonly string[], onNone: () => void) {
   const none = useEffectEvent(onNone)
-  const all = ids.join(' ')
+  const all = usePaneActive() ? ids.join(' ') : ''
   useEffect(() => {
     if (all === '') return
     const mine: Selected = { ids: all.split(' '), onNone: () => { none() } }

@@ -405,4 +405,17 @@
       }
     }
   }
+
+  @container screen (width < 540px) {
+    .step, .step-name {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .step-words {
+      flex-basis: 140px;
+    }
+    .step .plan-bar {
+      flex-basis: 100%;
+    }
+  }
 }

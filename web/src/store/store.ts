@@ -5,6 +5,7 @@ import type { Basics } from '../wire/Basics.ts'
 import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatNews } from '../wire/ChatNews.ts'
+import type { ChatPage } from '../wire/ChatPage.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
@@ -19,7 +20,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { asksOthers, callName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, callName, changeName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, savedForm, statusSeen, textOf } from './ops.ts'
@@ -1841,6 +1842,7 @@ export class Store {
     this.#saveDraft(key)
   }
 
+  readonly prefKeys = (prefix: string) => [...this.#seen.prefs.keys()].filter((key) => key.startsWith(prefix))
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)
 
   /** Keeps what somebody writes, from the first letter on. `shown` is what the field showed
@@ -2332,6 +2334,12 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     // A text that lost its last mention no longer names this issue on the server.
     if (view?.named_in?.some(({ id }) => touches(id))) return true
     if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
+  }
+  // A lead’s question depends on the current assignment, even without a chat
+  // event. Other conversations don't need refreshing when a project changes.
+  if (parts.some((part) => part === 'projects' || part === 'crew' || part === 'teams') && changeName(op) === 'chat open') {
+    const page = said.answer as unknown as ChatPage | undefined
+    if (!page || page.chat.lead_project !== undefined) return true
   }
   // A listed issue can change its title or leave the list when it closes.
   if (any && op === 'rooms') {

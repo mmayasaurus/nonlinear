@@ -17,6 +17,11 @@
     }
   }
 
+  /* The page ends above what stays, and a bar at its bottom too. */
+  .toasts[data-low] {
+    bottom: 20px;
+  }
+
   /* What the buttons of that bar open stands where the messages are, and wasn't there when they
      came. So they lie behind it until it closes. */
   :root[data-bar-below] body:has(> div > .pop) .toasts {

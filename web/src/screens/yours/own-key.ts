@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent } from 'react'
 import { letterOf } from '../../keys.ts'
 import { isComposing } from '../../parts/composing.ts'
@@ -12,7 +13,9 @@ export type OwnKey = { letter: string } | { place: string }
 
     Once the list of shortcuts has it (`web/src/keys.ts`), the window hears it, and this goes. */
 export function useOwnKey(own: OwnKey, act: (() => boolean) | undefined) {
+  const paneActive = usePaneActive()
   const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!paneActive) return
     if (event.defaultPrevented || event.repeat || isComposing(event)) return
     if ('place' in own ? event.code !== own.place : letterOf(event) !== own.letter) return
     if (event.altKey !== ('place' in own) || event.metaKey || event.ctrlKey || event.shiftKey) return

@@ -1,4 +1,4 @@
-import { createContext, use, useMemo, type ReactNode, type Ref } from 'react'
+import { createContext, use, useMemo, type DOMAttributes, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { AnyWords } from './any-words.tsx'
 import './press.ts'
@@ -53,6 +53,11 @@ export function whereTo(address: string): { page?: string; outside?: URL } {
   return outside ? { outside } : {}
 }
 
+/** A link into this window, shared by tab gestures and the link menu. */
+export function internalHref(link: HTMLAnchorElement) {
+  return link.origin === window.location.origin ? link.pathname + link.search : undefined
+}
+
 /** Only the app can handle a request that isn't a page in this window. */
 export function pageAddress(event: Event) {
   const address: unknown = event instanceof CustomEvent ? event.detail : undefined
@@ -65,7 +70,7 @@ export interface Leading {
   href: string
 }
 
-interface LeadsProps extends Leading {
+interface LeadsProps extends Leading, Pick<DOMAttributes<Element>, 'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'> {
   label?: string | undefined
   className: string
   children: ReactNode
@@ -77,13 +82,13 @@ interface LeadsProps extends Leading {
 }
 
 /** Whatever leads somewhere. If it can't lead there, only its words are left. */
-export function Leads({ href, label, className, children, current = false, ref }: LeadsProps) {
+export function Leads({ href, label, className, children, current = false, ref, ...tip }: LeadsProps) {
   const around = useLinks()
   const { page, outside } = whereTo(href)
   const words = <AnyWords>{children}</AnyWords>
   if (page !== undefined) {
     return (
-      <Link className={className} href={page} aria-label={label} {...(ref && { ref })} {...(current && { 'aria-current': 'page' as const })}>
+      <Link {...tip} className={className} href={page} aria-label={label} {...(ref && { ref })} {...(current && { 'aria-current': 'page' as const })}>
         {words}
       </Link>
     )
@@ -91,6 +96,7 @@ export function Leads({ href, label, className, children, current = false, ref }
   if (!outside || !around) return <span>{words}</span>
   return (
     <Link
+      {...tip}
       className={className}
       aria-label={label}
       onPress={() => {

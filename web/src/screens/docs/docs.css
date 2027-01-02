@@ -1502,6 +1502,73 @@
   .docs-table-when {
     color: var(--mut);
   }
+
+  /* In a pane, keep the name and actions together. Let the same cells
+     follow underneath, in the order their column headings describe. */
+  @container screen (width < 820px) {
+    .docs-home {
+      padding: 14px;
+    }
+    .docs-table-bar .segments {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    :is(.docs-table, .folder-column .folder-card) {
+      position: relative;
+      table, tbody {
+        display: block;
+      }
+      table, &[data-one-project] > table {
+        min-width: 0;
+      }
+      thead {
+        position: absolute;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      /* Keep the column names for screen readers. The clipped header has
+         no column widths to divide up between its cells. */
+      thead tr {
+        display: flex;
+        flex-direction: column;
+        width: max-content;
+      }
+      thead th[scope] {
+        width: auto;
+      }
+      tbody tr {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+        padding-block: 9px;
+        border-bottom: 1px solid var(--line);
+      }
+      tbody :is(th, td) {
+        min-width: 0;
+        max-width: 100%;
+        padding: 0;
+        height: auto;
+        border: 0;
+      }
+      tbody th {
+        flex-basis: 100%;
+      }
+      tbody th > span > span {
+        min-width: 0;
+      }
+      .docs-table-name {
+        max-width: 100%;
+      }
+      tbody td {
+        color: var(--mut);
+        font-size: 13px;
+      }
+    }
+  }
 }
 
 @layer screens {
@@ -1523,6 +1590,25 @@
       margin-inline: -4px;
       padding-inline: 4px;
       font-weight: 600;
+    }
+  }
+
+  @container screen (width < 580px) {
+    .docs-page-scroll {
+      padding: 14px 12px 30px 38px;
+    }
+    .docs-page[data-about] {
+      position: relative;
+      .docs-about {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        background: var(--panel);
+        --ko: var(--panel);
+      }
+      .docs-page-scroll {
+        visibility: hidden;
+      }
     }
   }
 }
