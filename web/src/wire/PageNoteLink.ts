@@ -3,4 +3,8 @@
 /**
  * The current name and location of a thread, even after moving the page.
  */
-export type PageNoteLink = { id: number, project: number | null, name: string, note: number, };
+export type PageNoteLink = { id: number, project: number | null, name: string, note: number, 
+/**
+ * It isn't a note but a suggestion, whose thread the owner has written in.
+ */
+suggestion?: boolean, };

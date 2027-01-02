@@ -85,6 +85,8 @@ fn seen_by(op: &Op) -> fn() {
         | Op::PageVersions { .. }
         | Op::NewPage(_)
         | Op::WritePage(_)
+        | Op::Suggestions { .. }
+        | Op::AnswerSuggestions(_)
         | Op::CheckPage { .. }
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
@@ -1209,6 +1211,7 @@ async fn what_is_read() {
             change: nonlinear_wire::PageAction::Access {
                 private: false,
                 only_owner_writes: true,
+                suggests: false,
             },
         },
     )

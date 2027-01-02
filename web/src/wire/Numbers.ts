@@ -16,6 +16,7 @@ triage: number,
  */
 waiting: number, 
 /**
- * The lines of the Inbox that weren't read. Nothing that waits is among them.
+ * The lines of the Inbox that weren't read, with those about suggestions. Nothing that waits is
+ * among them.
  */
 unread: number, };

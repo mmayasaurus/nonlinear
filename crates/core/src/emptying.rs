@@ -1356,6 +1356,10 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (TrashKind::Note, "DELETE FROM inbox WHERE kind='page_note' AND event_id IN
         (SELECT id FROM events WHERE kind IN ('note.add','note.answer') AND after ->> 'note' IN (SELECT value FROM json_each(:these)))"),
+    // One line is about all suggestions of its author for a page, and goes with the last of them.
+    (TrashKind::Note, "DELETE FROM inbox WHERE kind='page_suggested' AND NOT EXISTS(
+        SELECT 1 FROM events e JOIN notes n ON n.pin_kind='page' AND n.pin_ref=e.after ->> 'page' AND n.author=e.actor
+        WHERE e.id=inbox.event_id AND n.pin ->> '$.suggestion' IS NOT NULL AND n.id NOT IN (SELECT value FROM json_each(:these)))"),
     (TrashKind::Note, "UPDATE notes SET pin='{}',picture=NULL,plain=NULL,made_issue=NULL,body='',trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM note_seen WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Message, "DELETE FROM text_page_links WHERE message_id IN (SELECT value FROM json_each(:these))"),
@@ -1397,6 +1401,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::File,"DELETE FROM page_files WHERE attachment_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM settings WHERE key IN (SELECT 'page.suggest.'||value FROM json_each(:these)
+        UNION ALL SELECT 'page.decide.'||value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_versions WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (

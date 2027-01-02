@@ -162,6 +162,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::PageVersions { .. } => ("page versions", Looks),
         Op::IssuesBlock { .. } => ("issues block", Looks),
         Op::WritePage(_) => ("write page", Works),
+        Op::Suggestions { .. } => ("suggestions", Looks),
+        Op::AnswerSuggestions(_) => ("answer suggestions", Works),
         Op::NewPage(_) => ("new page", Works),
         Op::CheckPage { .. } => ("check page", Works),
         Op::PageWrong { .. } => ("page wrong", Works),
@@ -1546,6 +1548,8 @@ impl Asked<'_> {
                 }
                 value(store.write_page(ctx, &w))
             }
+            Op::Suggestions { of, past } => value(store.suggestions(ctx, &of, past)),
+            Op::AnswerSuggestions(answer) => value(store.answer_suggestions(ctx, &answer)),
             Op::CheckPage { page, until, how } => {
                 value(store.check_page(ctx, page, until.as_deref(), &how))
             }
