@@ -222,7 +222,7 @@ export function OtherModel({ what, current, isChosen = false, along, onPick, ...
       above={(model) => (
         <div className="pick-says">
           <h2>{name}</h2>
-          <p>{work ? 'The new model receives the conversation so far, or a handoff if the chat is long.' : says}{along !== undefined && ` ${along}`}</p>
+          <p>{work ? 'The new model receives the conversation so far. If the chat is long, it receives part of it and writes a handoff.' : says}{along !== undefined && ` ${along}`}</p>
           {work && (off ? <p role="status"><Words>{off}</Words></p> : model && (
             unavailable(model) ? <>
               <p role="status">{unavailable(model)}</p>

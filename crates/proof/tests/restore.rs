@@ -1286,8 +1286,9 @@ fn is_the_same(old: &Look, new: &Look) {
             // From when on GitHub's changes count again.
             "settings" => 2,
             // Memory and rule files stay off, saving asks, and the stricter of a project's and an
-            // AI's permissions counts, until the owner chooses again.
-            "prefs" => 4,
+            // AI's permissions counts, until the owner chooses again. The Mac asks again before another
+            // AI works in a chat's folder.
+            "prefs" => 5,
             "events" => since.len(),
             _ => 0,
         };

@@ -16,7 +16,7 @@ Open `screen:/chats` from the sidebar, `key:chats` or `key:command`. Choose a mo
 
 - Nonlinear asks programs to answer without tools. In the trial app, choose **Work in a project** for folder access.
 - Between replies, click the model name, then click it again at the top. Check the folder and [Permissions](guide:permissions). **Go ahead** stays on within the same AI and account. Your Mac normally asks before you switch either. If a model can’t work there, choose `button:Project access…`, then `button:Just talk`.
-- A message marks the switch. The new model receives the conversation, or a handoff if it’s long.
+- A message marks the switch. The new model receives the conversation. In long chats, it writes a handoff.
 - Nonlinear reminds you when context is 80% full. In `screen:/preferences/chats`, choose **Remind me**, **Do nothing** or **Refresh context automatically**.
 - To refresh, click the percentage or token count, then **Refresh context…**. The agent writes a handoff without tools. Review or correct it. Choose **Refresh context now**. Permissions stay the same. Refreshing never extends **Go ahead**.
 - In `screen:/crew/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.

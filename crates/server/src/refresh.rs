@@ -219,10 +219,12 @@ fn idle(app: &App, chat: i64) -> Result<bool, CoreError> {
     {
         return Ok(false);
     }
+    Ok(chat_idle(app, chat))
+}
+
+fn chat_idle(app: &App, chat: i64) -> bool {
     let book = app.talks.book();
-    Ok(!book.paused
-        && runner::idle(&book, chat)
-        && book.work.get(&chat).is_none_or(|w| !w.asking()))
+    !book.paused && runner::idle(&book, chat) && book.work.get(&chat).is_none_or(|w| !w.asking())
 }
 
 fn retire(app: &Arc<App>, chat: i64) {
@@ -266,6 +268,7 @@ struct Attempt<'a> {
     work: Option<Arc<runner::Work>>,
     began: (i64, i64),
     automatic: bool,
+    switched: bool,
 }
 
 // Protocol turns have their own instructions. Account rules may be unavoidable
@@ -309,10 +312,19 @@ impl Attempt<'_> {
             .or(self.run.project_chat)
     }
 
+    // After a switch, what the chat’s agent does elsewhere doesn’t count.
+    fn idle(&self) -> Result<bool, CoreError> {
+        if self.switched {
+            Ok(chat_idle(self.app, self.chat))
+        } else {
+            idle(self.app, self.chat)
+        }
+    }
+
     fn wait_until_quiet(&self) -> Result<(), ()> {
         loop {
             self.check()?;
-            if idle(self.app, self.chat).map_err(|_| ())?
+            if self.idle().map_err(|_| ())?
                 && self
                     .app
                     .store
@@ -453,6 +465,7 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
         work,
         began: app.store.elapsed(),
         automatic: job.automatic,
+        switched: nonlinear_core::handoff::of_a_switch(&job),
     };
     attempt.wait_until_quiet()?;
     if job.stage == RefreshStage::Writing {
@@ -563,7 +576,7 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
     let _one = lock(&gate);
     let commit = || {
         attempt.check()?;
-        if !idle(app, chat).map_err(|_| ())?
+        if !attempt.idle().map_err(|_| ())?
             || live.as_ref().is_some_and(|(r, _)| r.program.has_ended())
         {
             return Err(());

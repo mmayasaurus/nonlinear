@@ -4336,5 +4336,17 @@ fn a_switch_keeps_a_waiting_message_with_the_next_ai() {
     s.chat_said(reply, SaidState::Failed("Interrupted.".into()))
         .unwrap();
     assert!(so_far(&b, chat, 200_000).contains("And now?"));
-    assert!(s.chat_again(&owner_ctx(), chat).unwrap().is_some());
+    let again = s.chat_again(&owner_ctx(), chat).unwrap().unwrap();
+    s.chat_said(again, SaidState::Stopped).unwrap();
+    // Nothing waits now, so the next switch takes a handoff. The agent's question is still open
+    // in its issue, and holds up neither that nor one more switch.
+    let back = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let seen = s.switch_rights(chat, 1, &back).unwrap();
+    let job = s.switch_work_model(&owner_ctx(), &seen, &back, "Goes on.", false);
+    assert!(job.unwrap().is_some());
+    assert!(s.refresh_safe(chat, Some(1), false).unwrap());
+    assert_eq!(s.switch_off(chat).unwrap(), None);
 }

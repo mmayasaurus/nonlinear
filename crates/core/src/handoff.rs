@@ -103,6 +103,17 @@ pub(crate) fn supersede(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The handoff that a switch of the AI began. The owner asks for every other one with a
+/// look at it first, or it begins by itself.
+pub fn of_a_switch(job: &Refresh) -> bool {
+    !job.automatic && !job.preview
+}
+
+/// The switch is done already, so what goes on outside of this chat can't hold up its handoff.
+fn after_switch(conn: &Connection, chat: i64) -> Result<bool, CoreError> {
+    Ok(pending(conn, chat)?.is_some_and(|job| of_a_switch(&job)))
+}
+
 /// Only this chat counts. Its agent can have a question open in an issue.
 pub(crate) fn between_replies(conn: &Connection, chat: i64) -> Result<bool, CoreError> {
     let sql = format!(
@@ -113,7 +124,8 @@ pub(crate) fn between_replies(conn: &Connection, chat: i64) -> Result<bool, Core
 }
 
 fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreError> {
-    if let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
+    if !after_switch(conn, chat)?
+        && let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
         && conn
             .prepare_cached("SELECT 1 FROM asks WHERE crew_id=?1 AND closed_at IS NULL")?
             .exists([agent])?
@@ -129,8 +141,8 @@ fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreErro
     )?.exists([chat])?))
 }
 
-fn file_closed(conn: &Connection, project: Option<i64>) -> Result<bool, CoreError> {
-    Ok(project.is_none() || !conn.prepare_cached("SELECT 1 FROM code_drafts d JOIN issues i ON i.id=d.issue_id WHERE i.project_id=?1 AND d.kept IS NOT NULL")?.exists([project])?)
+fn file_closed(conn: &Connection, chat: i64, project: Option<i64>) -> Result<bool, CoreError> {
+    Ok(project.is_none() || after_switch(conn, chat)? || !conn.prepare_cached("SELECT 1 FROM code_drafts d JOIN issues i ON i.id=d.issue_id WHERE i.project_id=?1 AND d.kept IS NOT NULL")?.exists([project])?)
 }
 
 pub(crate) fn last(conn: &Connection, chat: i64) -> Result<i64, CoreError> {
@@ -442,7 +454,7 @@ impl Store {
             if automatic && crate::fill::due_preview(c, chat, project)?.is_none() {
                 return Err(changed());
             }
-            Ok(quiet(c, chat, automatic)? && file_closed(c, project)?)
+            Ok(quiet(c, chat, automatic)? && file_closed(c, chat, project)?)
         })
     }
 
@@ -463,7 +475,7 @@ impl Store {
                 clear(c, chat, &job, FAILED)?;
                 return Ok(None);
             }
-            if quiet(c, chat, true)? && file_closed(c, project)? {
+            if quiet(c, chat, true)? && file_closed(c, chat, project)? {
                 chats::check_lead(c, &chats::writable(c, chat)?.row)?;
                 job.note = add_note(tx, chat, "Writing a handoff…")?;
                 job.stage = RefreshStage::Writing;
@@ -690,7 +702,7 @@ impl Store {
                 || job.stage != RefreshStage::Taking
                 || last(c, chat)? != job.note
                 || !quiet(c, chat, job.automatic)?
-                || !file_closed(c, project)?
+                || !file_closed(c, chat, project)?
                 || (job.automatic && crate::fill::due_preview(c, chat, project)?.is_none())
                 || session.is_some_and(|id| id.is_empty() || Some(id) == was.their_id.as_deref())
             {

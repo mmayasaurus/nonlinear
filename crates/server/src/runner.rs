@@ -1095,7 +1095,7 @@ pub(crate) fn switch(
         let pane = WorkPane {
             title: "Allow this AI and account to access this folder?",
             text: format!(
-                "{}\nAccount · {}\n\nThe new model receives the conversation so far, or a handoff if the chat is long.\n{}\n{}\n\nIf you select “Don’t ask again,” your choice applies to all project chats on this Mac.",
+                "{}\nAccount · {}\n\nThe new model receives the conversation so far. If the chat is long, it receives part of it and writes a handoff.\n{}\n{}\n\nIf you select “Don’t ask again,” your choice applies to all project chats on this Mac.",
                 next.description(),
                 visible(&rights.account),
                 summary,

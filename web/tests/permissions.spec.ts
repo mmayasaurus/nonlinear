@@ -170,6 +170,7 @@ test('a project chat shows the next AI’s rights, keeps the draft and marks the
   const ask = settings.getByRole('switch', { name: 'Ask before switching AIs or accounts in project chats' })
   await expect(ask).toBeChecked()
   await expect(ask).toBeEnabled()
+  await expect(ask).toBeFocused()
   await ask.press('Space')
   await expect(ask).not.toBeChecked()
   const page = await openWindow({ path: '/chat/' + String(chat) })

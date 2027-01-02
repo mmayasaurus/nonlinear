@@ -527,9 +527,10 @@ pub(crate) fn switch_off(conn: &Connection, chat: i64) -> Result<Option<&'static
             "Wait for the reply to finish or answer the open question before switching.",
         ));
     }
-    if crate::handoff::pending(conn, chat)?
-        .is_some_and(|job| job.stage != nonlinear_wire::RefreshStage::Waiting)
-    {
+    // Another switch ends the handoff of the one before it.
+    if crate::handoff::pending(conn, chat)?.is_some_and(|job| {
+        job.stage != nonlinear_wire::RefreshStage::Waiting && !crate::handoff::of_a_switch(&job)
+    }) {
         return Ok(Some("Finish the context refresh before switching."));
     }
     Ok(None)
