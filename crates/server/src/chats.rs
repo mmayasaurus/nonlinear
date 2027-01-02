@@ -71,6 +71,7 @@ struct Book {
     codex: BTreeMap<i64, Option<i64>>,
     running: BTreeMap<i64, Running>,
     work: BTreeMap<i64, Arc<runner::Work>>,
+    reviews: BTreeMap<i64, (String, i64)>,
     rights: runner::Rights,
     waiting: VecDeque<(i64, Request)>,
     states: BTreeMap<i64, ChatState>,
@@ -318,6 +319,7 @@ impl App {
                 .keys()
                 .chain(book.running.keys())
                 .chain(book.answers.keys())
+                .chain(book.reviews.keys())
                 .chain(book.waiting.iter().map(|(chat, _)| chat))
                 .copied()
                 .collect::<std::collections::BTreeSet<_>>();
@@ -1186,6 +1188,64 @@ fn changed(app: &App, chat: i64) {
     }
 }
 
+/// An ordinary text chat, without a work pane, tools or a working folder.
+pub(crate) fn review(app: &Arc<App>, id: &str) {
+    if queue_review(app, id) {
+        dispatch(app, None);
+    }
+}
+
+fn queue_review(app: &App, id: &str) -> bool {
+    let pause = |said| {
+        if app.store.pause_review(id, said).is_err() {
+            app.settings
+                .log
+                .line("Couldn’t pause the review. Check the issue before asking again.");
+        }
+        false
+    };
+    let paused = app.talks.book().paused;
+    if paused || app.asked.is_over() {
+        return pause(None);
+    }
+    match app.store.review_message(id) {
+        Ok(Some((chat, said, place))) => {
+            let mut book = app.talks.book();
+            if book.paused || app.asked.is_over() {
+                drop(book);
+                return pause(Some(said));
+            }
+            book.remember(chat, place);
+            book.reviews.insert(chat, (id.into(), said));
+            book.enqueue(chat, Request::Message(said));
+            book.wake();
+            true
+        }
+        Ok(None) => false,
+        Err(_) => {
+            app.settings
+                .log
+                .line("Couldn’t queue a review. Check the issue and ask again.");
+            pause(None)
+        }
+    }
+}
+
+fn review_ended(app: &App, chat: i64) -> Result<(), CoreError> {
+    let review = app.talks.book().reviews.get(&chat).cloned();
+    if let Some((id, said)) = review {
+        if app.talks.book().paused || app.asked.is_over() {
+            app.store.pause_review(&id, Some(said))?;
+            app.talks.book().reviews.remove(&chat);
+            return Ok(());
+        }
+        app.store.review_answer(&id, chat, said)?;
+        app.talks.book().reviews.remove(&chat);
+        queue_review(app, &id);
+    }
+    Ok(())
+}
+
 fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
     let (id, end, last, note, report) = {
         let mut book = app.talks.book();
@@ -1206,6 +1266,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
     };
     app.store
         .chat_said_with_report(id, end, last, note.as_deref(), report.as_ref())?;
+    review_ended(app, chat)?;
     let waiting = app
         .store
         .refresh_pending(chat)?
@@ -1271,9 +1332,10 @@ enum Stop {
 
 fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
     let (ack, receive) = std::sync::mpsc::sync_channel(1);
-    let (run, interrupt) = {
+    let (run, interrupt, review) = {
         let mut book = app.talks.book();
-        if !matches!(how, Stop::Pause) {
+        let review = book.reviews.remove(&chat);
+        if review.is_some() || !matches!(how, Stop::Pause) {
             cancel(&mut book, chat);
         }
         let interrupt = matches!(how, Stop::Turn | Stop::All(_))
@@ -1285,7 +1347,7 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
                 true
             });
         book.set(app, chat, ChatState::Quiet);
-        (book.take_program(chat), interrupt)
+        (book.take_program(chat), interrupt, review)
     };
     if let Some(mut run) = run {
         let _place = Place::Stopping(&app.talks, chat);
@@ -1307,7 +1369,11 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
             run.end(app);
         }
     }
-    finish(app, chat, SaidState::Stopped)
+    let ended = finish(app, chat, SaidState::Stopped);
+    if let Some((id, said)) = review {
+        app.store.pause_review(&id, Some(said))?;
+    }
+    ended
 }
 
 fn queue_resume(
@@ -1689,7 +1755,10 @@ fn failed(app: &App, chat: i64, wait: ChatWait, end: SaidState) {
     if let Some(run) = run {
         end_program(app, run);
     }
-    if finish(app, chat, end).is_err() {
+    if finish(app, chat, end)
+        .and_then(|()| review_ended(app, chat))
+        .is_err()
+    {
         save_failed(app);
     }
 }
