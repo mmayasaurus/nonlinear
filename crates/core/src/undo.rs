@@ -259,6 +259,9 @@ pub(crate) fn reverse(
             Way::Filed => said
                 .also
                 .push((None, crate::canvas::filed::take_back(tx, &event, &step)?)),
+            Way::Review => said
+                .also
+                .push((None, crate::reviews::take_back(tx, &event)?)),
             Way::Settled => said.also.push((None, crate::votes::take_back(tx, &event)?)),
             Way::Verdict => {
                 let put_back = event.kind == "comment.trash";

@@ -959,6 +959,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         screens: Vec::new(),
         picks: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -1045,6 +1046,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Roadmap, true),
+        (Op::Reviews { id: id() }, true),
+        (
+            Op::Review {
+                id: id(),
+                change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+            },
+            false,
+        ),
         (
             Op::Votes {
                 id: None,
@@ -1649,7 +1658,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
-            (Op::Rooms, _) => assert_eq!(answer.status, 403),
+            (Op::Rooms | Op::Reviews { .. }, _) => assert_eq!(answer.status, 403),
             (Op::Repo { .. }, _) => assert_eq!(answer.status, 404),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
@@ -1764,9 +1773,9 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
-            // No vote runs.
+            // No vote and no review runs.
             Op::Opinion { .. } => 404,
-            Op::Vote { .. } => 400,
+            Op::Vote { .. } | Op::Review { .. } => 400,
             // Nobody was asked for that screen.
             Op::CanvasRelease { .. } => 400,
             // There is no such folder.
@@ -1821,6 +1830,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Next { .. }
             | Op::Check { .. }
             | Op::Judge { .. }
+            | Op::Review { .. }
             | Op::Vote { .. }
             | Op::CanvasRelease { .. }
             | Op::Folder { .. }
@@ -4113,6 +4123,11 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::CodeOpen { .. }
             | WindowOp::CodeSave { .. }
             | WindowOp::CodeTree { .. }
+            // Nothing has run here.
+            | WindowOp::CodeRunText { .. }
+            | WindowOp::CodeRunStop { .. }
+            | WindowOp::CodeRunLast { .. }
+            | WindowOp::CodeRunSend { .. }
             | WindowOp::OpenTool { .. }
             | WindowOp::ShowKeptCopies
             | WindowOp::NonLink
@@ -4158,7 +4173,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::KeepConversations { .. },
             ) => 400,
             // A window key alone cannot give a test server a native permission pane.
-            WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
+            WindowOp::Chats(ChatOp::WorkPane { .. }) | WindowOp::CodeRunPane { .. } => 403,
             // A window still needs this project’s current orchestrator.
             WindowOp::Chats(ChatOp::Lead { .. }) => 403,
             WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
@@ -4223,6 +4238,9 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::WorkPane { .. } => true,
         },
         WindowOp::CodeDraft { .. }
+        | WindowOp::CodeRunPane { .. }
+        | WindowOp::CodeRunStop { .. }
+        | WindowOp::CodeRunSend { .. }
         | WindowOp::CodeSave { .. }
         | WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
@@ -4379,6 +4397,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CodeOpen { .. }
         | WindowOp::CodeDrafts { .. }
         | WindowOp::CodeTree { .. }
+        | WindowOp::CodeRuns { .. }
+        | WindowOp::CodeRunText { .. }
+        | WindowOp::CodeRunLast { .. }
         | WindowOp::OpenTool { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
@@ -4629,6 +4650,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink
+            | WindowOp::CodeRunText { .. }
+            | WindowOp::CodeRunLast { .. }
             | WindowOp::ShowFolder { .. }
             | WindowOp::SaveMade { .. }
             | WindowOp::KeyModels { .. }

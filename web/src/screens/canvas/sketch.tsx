@@ -5,7 +5,7 @@ import type { Area } from '../../wire/Area.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { cssOf, isPhone, pictureOfHtml } from './frames.ts'
-import { boxOf, insideOf, nameOf, typeOf, wordsOf } from './said.ts'
+import { boxOf, inLayers, insideOf, layerOf, nameOf, typeOf, wordsOf } from './said.ts'
 
 // A small picture of a canvas, for the lists of canvases. Drawn from what the server has, so it is always
 // as new as the canvas. Excalidraw stays out of it: it is big, and only an open canvas needs it.
@@ -153,7 +153,7 @@ export function usePicture(sha: string | null, getPicture: (sha: string) => Prom
 /** `picked`: the number of the design that was picked. The others are paler then. `frame`: what of the canvas
     shows, so that two of these have one scale. */
 export function Sketch({ things, picked, frame, ...fills }: { things: readonly CanvasThing[]; picked?: number | undefined; frame?: Area } & Fills) {
-  const all = things.map(placeOf)
+  const all = inLayers(things, layerOf).map(placeOf)
   /** Words that stand in a box are drawn with it. */
   const inside = insideOf(things)
   const shown = all.filter(({ thing }) => {

@@ -61,6 +61,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   ask_for_vote: { ...isGone, why: 'An agent may have heard of this vote already.', instead: 'End the vote instead.' },
   vote: { ...isGone, why: 'You can’t undo a vote.', instead: 'Vote again before it ends.' },
   end_vote: { ...isGone, why: 'The estimates were shown when this vote ended.', instead: 'Start another vote instead.' },
+  review: 'goes back',
   settle_vote: 'goes back',
   save_initiative: 'goes back',
   save_automation: 'goes back',
@@ -133,6 +134,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_status: isNew('Hide it instead.'),
   attach: isNew('Move it to Trash instead.'),
   // It stands in the text of the page, and ⌘Z there takes it out.
+  code_run_send: { ...isGone, instead: 'Open the issue and move both the comment and the attached file to Trash.' },
   attach_to_page: 'passed over',
   attach_text: { ...isGone, instead: 'Open an earlier version of the file and choose Restore as new version.' },
   save_look: isNew('Move it to Trash instead.'),

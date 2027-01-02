@@ -13966,6 +13966,85 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "UsageLine.dc.html": {
+   "x": 0,
+   "y": 316270,
+   "w": 1440,
+   "h": 900,
+   "title": "The 5-hour limit",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageLineMore.dc.html": {
+   "x": 1520,
+   "y": 316270,
+   "w": 1440,
+   "h": 900,
+   "title": "All limits on this account",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageLineNone.dc.html": {
+   "x": 3040,
+   "y": 316270,
+   "w": 1440,
+   "h": 900,
+   "title": "The next message will wait",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageLineWaits.dc.html": {
+   "x": 4560,
+   "y": 316270,
+   "w": 1440,
+   "h": 900,
+   "title": "A message that waits",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageLineKey.dc.html": {
+   "x": 0,
+   "y": 317400,
+   "w": 1440,
+   "h": 900,
+   "title": "A spending limit and a balance",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageLineWays.dc.html": {
+   "x": 1520,
+   "y": 317400,
+   "w": 1440,
+   "h": 1100,
+   "title": "Project lead, room, tiled chats and a separate window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageLineDark.dc.html": {
+   "x": 0,
+   "y": 318530,
+   "w": 1440,
+   "h": 900,
+   "title": "All limits on this account, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "UsageLineSmall.dc.html": {
+   "x": 1520,
+   "y": 318530,
+   "w": 960,
+   "h": 640,
+   "title": "The 5-hour limit, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -16191,6 +16270,14 @@
   "SettingsAppearanceOne.dc.html",
   "SettingsAccounts.dc.html",
   "TeamReviews.dc.html",
+  "UsageLine.dc.html",
+  "UsageLineMore.dc.html",
+  "UsageLineNone.dc.html",
+  "UsageLineWaits.dc.html",
+  "UsageLineKey.dc.html",
+  "UsageLineWays.dc.html",
+  "UsageLineDark.dc.html",
+  "UsageLineSmall.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

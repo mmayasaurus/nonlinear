@@ -640,7 +640,8 @@ impl Nonlinear {
             }
             return true;
         }
-        let may = match quit::before_quitting(self.at_work(), self.is_everyday()) {
+        let may = match quit::before_quitting(self.at_work(), &self.runs_now(), self.is_everyday())
+        {
             None => true,
             // If it can't be asked, the answer isn't yes.
             Some(question) => self.outside.ask(&question) == Some(Answer::Second),
@@ -762,6 +763,32 @@ impl Nonlinear {
             Now::Stopped(_) => return AtWork::Agents(0),
         };
         running::at_work(&store)
+    }
+
+    fn runs_now(&self) -> Vec<String> {
+        match &self.life().now {
+            Now::Running(running) => running.runs.names(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Nobody can see any more what Run and Test have started, so it ends. One that is minimized
+    /// is still there, and so is everything while the whole app is hidden. A window that outlived
+    /// its server shows nothing of what runs now.
+    fn no_window_is_left(&self, gone: &str) {
+        let going = self.about_to_hide().clone();
+        let number = self.life().number;
+        let first = format!("{PAGE}{number}");
+        let is_left = self.app.webview_windows().iter().any(|(label, window)| {
+            label != gone
+                && !going.contains(label)
+                && (*label == first
+                    || pages::more_window(label).is_some_and(|(life, _)| life == number))
+                && (window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(true))
+        });
+        if !is_left && let Now::Running(running) = &self.life().now {
+            running.runs.stop_all();
+        }
     }
 
     /// When the Mac shuts down, or somebody stops the process in an orderly way. There is
@@ -1458,6 +1485,9 @@ impl Nonlinear {
 
     /// The first window hides, and every other one is gone for good.
     fn let_go(self: &Arc<Self>, window: WebviewWindow, hides: bool) {
+        if pages::is_ours(window.label()) && !window.label().starts_with(QUICK) {
+            self.no_window_is_left(window.label());
+        }
         if hides && window.label().starts_with(QUICK) {
             let front = window.is_focused().unwrap_or(false);
             self.hide(window);

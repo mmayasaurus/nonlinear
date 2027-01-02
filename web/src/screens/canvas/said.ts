@@ -18,6 +18,16 @@ export const askedFor = ({ at, pin: { canvas: { spot } } }: CanvasNote, changes:
   spot.on.length > 0 && changes.some(({ n, stays, at: then, things }) => stays && n === spot.change && then === at && spot.on.every(({ thing }) => things.includes(thing)))
 
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {})
+/** The order they lie in. What an agent wrote has no place of its own there, so it lies on top of
+    everything that is older. */
+export function inLayers<T>(all: readonly T[], indexOf: (one: T) => unknown): T[] {
+  return all.map((one, i) => ({ one, i, index: indexOf(one) })).sort((a, b) => {
+    if (a.index === b.index || typeof a.index !== 'string' || typeof b.index !== 'string') return a.i - b.i
+    return a.index < b.index ? -1 : 1
+  }).map(({ one }) => one)
+}
+/** Where a shape lies among the others. */
+export const layerOf = (thing: CanvasThing): unknown => { const body = bodyOf(thing); return 'index' in body ? body.index : undefined }
 /** Half a letter at the cut would make the server refuse the whole request. */
 export const beginningOf = (text: string, most: number) => text.slice(0, most).replace(/[\ud800-\udbff]$/, '')
 const cut = (text: string, most = 60) => {

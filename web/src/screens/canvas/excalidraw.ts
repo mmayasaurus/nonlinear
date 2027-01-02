@@ -8,7 +8,7 @@ import { anew } from './copies.ts'
 import { recolorForDark } from './picture/pixels.ts'
 import { isKnown, type Board, type Shape } from './sync.ts'
 import { isDark, NotThere, pictureOfScreen, standalone, type ScreensToSave } from './screen-picture.ts'
-import { beginningOf, labelIn, screensOf, textIn } from './said.ts'
+import { beginningOf, inLayers, labelIn, screensOf, textIn } from './said.ts'
 
 // The only file that calls Excalidraw, because its next version changes these calls. It is loaded once a
 // canvas opens: `import type` from anywhere else is fine, and nothing more.
@@ -172,16 +172,6 @@ function boxOf(box: Record<string, unknown>, words: Shape): Record<string, unkno
   return { ...box, label: { id, text: originalText ?? text, fontSize, fontFamily, strokeColor, textAlign, verticalAlign } }
 }
 
-/** The order they lie in. What an agent wrote has no place of its own there, so it lies on top of
-    everything that is older. */
-function inOrder(shapes: readonly Shape[]): Shape[] {
-  return shapes.map((shape, i) => ({ shape, i })).sort((one, other) => {
-    const [a, b] = [one.shape.index, other.shape.index]
-    if (a === b || a === null || b === null || typeof a !== 'string' || typeof b !== 'string') return one.i - other.i
-    return a < b ? -1 : 1
-  }).map(({ shape }) => shape)
-}
-
 export function boardOf(api: Api): Board {
   const shapes = () => asShapes(api.getSceneElementsIncludingDeleted())
   return {
@@ -194,7 +184,7 @@ export function boardOf(api: Api): Board {
         by.delete(shape.id)
         return now ? { ...now, index: now.index ?? shape.index } : shape
       })
-      api.updateScene({ elements: asElements(inOrder([...next, ...by.values()])), captureUpdate: CaptureUpdateAction.NEVER })
+      api.updateScene({ elements: asElements(inLayers([...next, ...by.values()], ({ index }) => index)), captureUpdate: CaptureUpdateAction.NEVER })
     },
     whole: toWhole,
     busy: () => {

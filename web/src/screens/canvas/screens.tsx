@@ -228,14 +228,14 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
       <div key={thing.id} data-screen={thing.n}>
         <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w + 24, 150) }}>
           {!compact && by !== null && <Face who={by} people={people} size={28} />}
-          {!compact && <Button look="plain" label={`Select ${name}${isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
+          {!compact && <Button look="plain" label={`Select ${name}${isChanged ? ', changed since you picked it' : isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
               {mark && <span>{mark.html === null ? <WaitSays {...{ mark, people }} /> : <Words>{`Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row) : ''}`}</Words>}</span>}
               {isGone(thing) && <span>Design not available</span>}
             </span>
           </Button>}
-          {!compact && isPicked && <Icon name="check" size={18} color="done" />}
+          {!compact && isPicked && !isChanged && <Icon name="check" size={18} color="done" />}
           {typeof mark?.html === 'number' && hasRoom && <IconButton icon={dark ? 'sun' : 'moon'} label={`${other}: ${name}`} size={28} off={readOnly} onPress={onOther} />}
           {typeof mark?.html === 'number' && (
             <Menu label={`More about ${name}`} width={250} button={<IconButton icon="more" label={`More about ${name}`} size={28} />}>

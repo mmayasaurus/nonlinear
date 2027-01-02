@@ -1113,7 +1113,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
-        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL, bell = NULL,
+        "UPDATE issues SET title = '', description = '', commit_reviews = NULL, type = NULL, area = NULL, bell = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
              starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
@@ -1350,7 +1350,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', cycles = NULL, estimates = '{\"longer\":false,\"scale\":\"off\",\"split_above\":null,\"zero\":false}', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
+        "UPDATE teams SET name = '', reviewers = NULL, cycles = NULL, estimates = '{\"longer\":false,\"scale\":\"off\",\"split_above\":null,\"zero\":false}', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),

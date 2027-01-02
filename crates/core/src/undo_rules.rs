@@ -72,6 +72,7 @@ pub(crate) enum Way {
     Settled,
     /// A note or a design that was put on an issue.
     Filed,
+    Review,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -181,6 +182,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "end_vote",
         Err("The estimates were shown when this vote ended. Start another vote instead."),
     ),
+    ("review", Ok(())),
     (
         "ask_about_idea",
         Err("Agents may have received the request. End the round instead."),
@@ -347,6 +349,12 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "attach_text",
         Err("Open an earlier version of the file and choose Restore as new version."),
+    ),
+    (
+        "attach_printed",
+        Err(
+            "You can’t undo this. Open the issue and move both the comment and the attached file to Trash.",
+        ),
     ),
     (
         "attach_to_page",
@@ -578,6 +586,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
         "canvas.filed" => Way::Filed,
         "crew.talk" => Way::CrewTalk,
@@ -824,7 +833,7 @@ impl Verdict {
                     Some(_) => None,
                 }
             });
-            if way == Way::Verdict
+            if matches!(way, Way::Verdict | Way::Review)
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
             {

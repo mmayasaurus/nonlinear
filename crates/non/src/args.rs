@@ -249,6 +249,26 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
+    /// Request, read or answer a review before a pull request
+    #[command(
+        after_help = "Run --request in the issue’s worktree. Read the review to see the expected JSON format.\n\nExample:\n  non review ABC-12 --file answer.json"
+    )]
+    Review {
+        /// Issue ID
+        id: String,
+        /// Ask for a review of this branch before a pull request
+        #[arg(long, conflicts_with_all = ["file","answer","stop"])]
+        request: bool,
+        /// A JSON answer in a file, or - for standard input
+        #[arg(long, conflicts_with_all = ["answer","stop"])]
+        file: Option<PathBuf>,
+        /// JSON in the form shown in the review
+        #[arg(long, conflicts_with = "stop")]
+        answer: Option<String>,
+        /// Stop reviewing this change
+        #[arg(long)]
+        stop: bool,
+    },
     /// Read opinion requests and the answers from closed rounds
     #[command(after_help = "Example:\n  non opinions ABC-12")]
     Opinions {
