@@ -833,6 +833,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.review-7.reply thread-1",
                 "draft.review-7.resolve thread-1",
                 "draft.review-7.leave out reply thread-1",
+                "draft.review-7.leave out resolve thread-1",
+                "draft.review-7.leave out review",
                 "draft.owner.name",
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",
