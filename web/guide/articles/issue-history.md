@@ -15,5 +15,5 @@ This screen lists every change made to one issue, newest first, showing who made
 ## Good to know
 
 - Lines that can be taken back show an `button:Undo…` or `button:Undo all` button on the right. This page always asks first, because the same step may have changed more than this issue.
-- Notes at the bottom explain why certain entries—such as claims, answers, or newly added items—cannot be undone. See [What you can undo](guide:undo).
+- Notes at the bottom explain why some changes, such as claims and answers, can’t be undone. See [What you can undo](guide:undo).
 - To see changes across every issue and setting in Nonlinear, open `screen:/history` from the menu on `screen:/team/:team/issues` or from the [command menu](guide:command-menu).

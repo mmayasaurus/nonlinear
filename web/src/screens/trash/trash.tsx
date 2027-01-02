@@ -67,7 +67,7 @@ export interface TrashProps {
 
 const kinds: Record<TrashKind, string> = {
   canvas: 'Canvas', note: 'Note', issue: 'Issue', comment: 'Comment', file: 'File', link: 'Link',
-  project: 'Project', label: 'Label', template: 'Issue template', automation: 'Automation',
+  project: 'Project', label: 'Label', status: 'Status', template: 'Issue template', automation: 'Automation',
   initiative: 'Initiative', house_rule: 'Rule for agents', milestone: 'Milestone', fact: 'Shared brain',
   crew: 'Agent', team: 'Team', view: 'Saved view', own_field: 'Custom field', chat: 'Chat',
   message: 'Room message', page: 'Page', docs_folder: 'Folder in Docs', look: 'Saved look',
@@ -102,41 +102,47 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
   const selected = visible.filter((item) => chosen.has(keyOf(item)))
   // When a line goes, the next one has the focus, and never a button in it.
   const noMatches = <Quiet><p role="status">No matches. Try another search or kind.</p></Quiet>
-  const line = (item: TrashItem) => <>
-    <Tick label={`Select ${calledInTrash(item)}`} hideLabel isSelected={chosen.has(keyOf(item))}
-      onChange={(on) => {
-        const next = new Set(chosen)
-        if (on) next.add(keyOf(item))
-        else next.delete(keyOf(item))
-        choose(next)
-      }}
-    />
-    <Mark kind={item.kind} />
-    <div>
-      <strong>
-        <Title>{calledInTrash(item)}</Title>
-      </strong>
-      <small>
-        <Words>{heldInWords(item)}</Words>
-        {item.outside && <FromOutside />}
-      </small>
-    </div>
-    <span className="thrown-when">
-      <Words>{whoDid(item.by)}</Words>, <Thrown at={item.at} />
-    </span>
-    <Button
-      size="snug"
-      icon="undo"
-      label={`Restore ${calledInTrash(item)}`}
-      isPending={busy.has(keyOf(item))}
-      onPress={() => {
-        onPutBack([item])
-      }}
-      off={off}
-    >
-      Restore
-    </Button>
-  </>
+  const byId = useMemo(() => new Map(items.map((item) => [`${item.kind} ${item.id}`, item])), [items])
+  const line = (item: TrashItem) => {
+    const withIt = item.restore_with
+    const above = withIt && byId.get(`${withIt.kind} ${withIt.id}`)
+    return <>
+      <Tick label={`Select ${calledInTrash(item)}`} hideLabel isSelected={chosen.has(keyOf(item))}
+        onChange={(on) => {
+          const next = new Set(chosen)
+          if (on) next.add(keyOf(item))
+          else next.delete(keyOf(item))
+          choose(next)
+        }}
+      />
+      <Mark kind={item.kind} />
+      <div>
+        <strong>
+          <Title>{calledInTrash(item)}</Title>
+        </strong>
+        <small>
+          <Words>{heldInWords(item)}</Words>
+          {above && <Words>{`. Restore with ${calledInTrash(above)}`}</Words>}
+          {item.outside && <FromOutside />}
+        </small>
+      </div>
+      <span className="thrown-when">
+        <Words>{whoDid(item.by)}</Words>, <Thrown at={item.at} />
+      </span>
+      <Button
+        size="snug"
+        icon="undo"
+        label={above ? `Restore both, ${calledInTrash(item)} and ${calledInTrash(above)}` : `Restore ${calledInTrash(item)}`}
+        isPending={busy.has(keyOf(item)) || !!above && busy.has(keyOf(above))}
+        onPress={() => {
+          onPutBack(above ? [above, item] : [item])
+        }}
+        off={off}
+      >
+        {above ? 'Restore both' : 'Restore'}
+      </Button>
+    </>
+  }
   return (
     <div className="thrown">
       <header className="thrown-head">
@@ -259,7 +265,7 @@ function Thrown({ at }: { at: number }) {
 const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
   view: 'list',
   own_field: 'list',
-  docs_folder: 'folder', page: 'docs', initiative: 'goal', automation: 'triage', house_rule: 'check', template: 'mine', milestone: 'goal', canvas: 'file', note: 'comment', comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment', message: 'comment', look: 'brush',
+  docs_folder: 'folder', page: 'docs', initiative: 'goal', automation: 'triage', house_rule: 'check', template: 'mine', milestone: 'goal', canvas: 'file', note: 'comment', comment: 'comment', file: 'file', link: 'link', label: 'tag', status: 'check', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment', message: 'comment', look: 'brush',
   // eslint-disable-next-line no-restricted-syntax -- a kind of thing in the trash, with its icon
   font: 'text',
 }

@@ -132,9 +132,14 @@ fn every_kind_of_edit_goes_back_and_there_again() {
             return;
         }
         for line in &can {
-            seen.insert(line.what.clone());
             let undone = undo(&b, line.event).unwrap();
-            assert_eq!(difference(&before, &all(&b)), [""; 0], "{lines:?}");
+            if line.what.ends_with(".add") {
+                // Undo of a creation retains the row in Trash. Redo must still be exact.
+                assert_eq!(common::bin::trashed(&b).len(), 1);
+            } else {
+                seen.insert(line.what.clone());
+                assert_eq!(difference(&before, &all(&b)), [""; 0], "{lines:?}");
+            }
             assert_eq!(undone.over, []);
             assert!(undone.message.ends_with('.'), "{}", undone.message);
             // One can need more than another: a new orchestrator has no other name yet.
@@ -572,11 +577,11 @@ const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.mergi
     label.pick_one label.unjoin owner.name owner.pause crew.talk chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
-    project.starts_on project.state project.waits_for update.draft update.edit update.discard milestone.save status.hidden status.position status.rename
+    project.starts_on project.state project.waits_for update.draft update.edit update.discard milestone.save status.type status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
-const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
+const OF_THE_TRASH: &str = "status.trash status.put_back canvas.trash canvas.put_back note.trash note.put_back attachment.put_back attachment.trash brain.put_back brain.trash
     docs_folder.trash docs_folder.put_back page.trash page.put_back chat.put_back chat.trash look.put_back look.trash font.put_back font.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     initiative.trash initiative.put_back automation.trash automation.put_back house_rule.trash house_rule.put_back template.trash template.put_back milestone.trash milestone.put_back issue.trash message.put_back message.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash view.trash view.put_back own_field.trash own_field.put_back";
@@ -586,8 +591,8 @@ const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_bac
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.give note.issue note.line note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    bell.arrived cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
+const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.state note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+    bell.arrived cycle.end house_rule.told automation.run automation.skip automation.unskip automation.stop automation.tell automation.undo note.give note.line
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.rest run.limit claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
@@ -672,7 +677,7 @@ fn every_kind_and_every_call_is_thought_of() {
     assert_eq!((found.lines, found.looked_to), (can, None));
     // To have looked at a thousand is another answer than that there is nothing older.
     for _ in 0..1000 {
-        event_by(&b, "comment");
+        event_by(&b, "learn");
     }
     let (found, _) = b.store.can_go_back(20).unwrap();
     assert_eq!(found.lines.len(), 1);
@@ -1813,6 +1818,7 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     b.store.claim(&a.ctx(), &fifth, false, &[]).unwrap();
     let older = change(a.ctx(), &fifth, 0, 1);
     change(owner_ctx(), &fifth, 1, 2);
+    b.store.comment(&a.ctx(), &fifth, "Check this.").unwrap();
     let newer = change(a.ctx(), &fifth, 2, 3);
     change(owner_ctx(), &fifth, 3, 4);
     let choices = [older, newer];
@@ -1821,7 +1827,9 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     assert_eq!(row(&b, &fifth).priority, 4);
     let taken = apply(&revised.shown, &choices);
     assert_eq!(row(&b, &fifth).priority, 0);
+    assert!(b.store.view_issue(&fifth).unwrap().comments.is_empty());
     undo(&b, taken.events[0]).unwrap();
+    assert_eq!(b.store.view_issue(&fifth).unwrap().comments.len(), 1);
     assert_eq!(row(&b, &fifth).priority, 4);
 }
 
@@ -2065,4 +2073,45 @@ fn sidebar_stored_preferences_keep_unfamiliar_fields_and_default_missing_ones() 
         serde_json::from_str::<Value>(&text).unwrap()["future"],
         json!(["kept"])
     );
+}
+
+#[test]
+fn a_notes_previous_state_survives_a_restart_but_a_later_reply_stays() {
+    use nonlinear_wire::{NoteState, NotesOf};
+    let mut b = Bench::quick();
+    let issue = b.issue("Check this");
+    let (canvas, note) = common::bin::annotated(&b, &issue);
+    let agent = b.agent("agent-a", "one");
+    b.store
+        .answer_note(&agent.ctx(), note, "Changed it.", true, None)
+        .unwrap();
+    let resolve = event_of(&b, || {
+        b.store.settle_note(&owner_ctx(), note, true).unwrap()
+    });
+    b = common::bin::restart(b);
+    let state = || {
+        b.store
+            .notes(Actor::Owner, NotesOf::Canvas(canvas))
+            .unwrap()[0]
+            .state
+    };
+    let back = undo(&b, resolve).unwrap();
+    assert_eq!(state(), NoteState::Did);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(state(), NoteState::Settled);
+    // The first line of the history still takes it back after a redo.
+    let back = undo(&b, resolve).unwrap();
+    assert_eq!(state(), NoteState::Did);
+    undo(&b, back.events[0]).unwrap();
+    let reopen = event_of(&b, || {
+        b.store.settle_note(&owner_ctx(), note, false).unwrap()
+    });
+    let back = undo(&b, reopen).unwrap();
+    assert_eq!(state(), NoteState::Settled);
+    let reopened = undo(&b, back.events[0]).unwrap();
+    b.store
+        .answer_note(&owner_ctx(), note, "Another thought.", false, None)
+        .unwrap();
+    assert!(undo(&b, reopened.events[0]).is_err());
+    assert_eq!(state(), NoteState::Open);
 }

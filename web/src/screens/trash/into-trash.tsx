@@ -6,7 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
-import { few, listed } from '../../parts/listed.ts'
+import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { BeforeTrash } from '../../wire/BeforeTrash.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -34,11 +34,10 @@ export interface IntoTrashProps {
 }
 
 /** The question before a project, a team or a label goes into the trash, with all that goes
-    along. As long as somebody works in it there is no question: then it says who that is. */
+    along and the claims that will end. */
 export function IntoTrash(props: IntoTrashProps) {
   const { name, before, problem, crew, hrefOf, onYes, onClose, returnTo, isSaving, refused, off } = props
-  // For a label it is who has it. Nobody has to stop working for that.
-  if (before && before.held.length > 0 && before.kind !== 'label') return <Held {...{ name, crew, hrefOf, onClose }} held={before.held} />
+  const held = before && (before.kind === 'project' || before.kind === 'team') ? before.held : []
   return (
     <Dialog
       title={`Move ${name} to Trash?`}
@@ -50,12 +49,15 @@ export function IntoTrash(props: IntoTrashProps) {
       actions={
         <>
           <Button onPress={onClose}>{isSaving ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={!before} isPending={isSaving} off={off} onPress={onYes}>Move to Trash</Button>
+          <Button look="primary" isDisabled={!before} isPending={isSaving} off={off} onPress={onYes}>
+            {held.length ? 'End claims and move to Trash' : 'Move to Trash'}
+          </Button>
         </>
       }
     >
       <div className="into-trash">
         {before ? <Along before={before} /> : <p role="status">{problem ?? 'Checking which items will move together…'}</p>}
+        {held.length > 0 && <Held {...{ held, crew, hrefOf }} />}
         {refused !== undefined && <Refused what="Nothing was changed.">{refused}</Refused>}
       </div>
     </Dialog>
@@ -103,7 +105,9 @@ function Along({ before }: { before: BeforeTrash }) {
           ? along.length === 0
             ? 'No issues or projects use this label. You can restore it until you empty Trash.'
             : 'You can restore this label until you empty Trash. Restoring it puts it back on the issues and projects listed above.'
-          : 'No one is working on it now. You can restore everything until you empty Trash.'}
+          : before.held.length
+            ? 'Moving this to Trash ends the claims below. Restoring it won’t restart them.'
+            : kind === 'status' ? 'You can restore this status until you empty Trash.' : 'No one is working on it now. You can restore everything until you empty Trash.'}
       </p>
       {decisions.length > 0 && (
         <p>{`${counted(decisions.length, 'decision')} of yours ${decisions.length === 1 ? 'stays' : 'stay'} in the shared brain, because others go by ${decisions.length === 1 ? 'it' : 'them'}.`}</p>
@@ -116,28 +120,17 @@ function Along({ before }: { before: BeforeTrash }) {
   )
 }
 
-function Held({ name, held, crew, hrefOf, onClose }: Pick<IntoTrashProps, 'name' | 'crew' | 'hrefOf' | 'onClose'> & { held: readonly HeldIssue[] }) {
-  const who = [...new Set(held.map((one) => one.crew))]
+function Held({ held, crew, hrefOf }: Pick<IntoTrashProps, 'crew' | 'hrefOf'> & { held: readonly HeldIssue[] }) {
   return (
-    <Dialog
-      title={`Can’t move ${name} to Trash yet`}
-      sub={`${who.length === 1 ? listed(who) : `${String(who.length)} agents`} ${who.length === 1 ? 'is' : 'are'} working in it. Wait until ${who.length === 1 ? 'that is' : 'they are'} done, or end ${held.length === 1 ? 'that claim' : 'their claims'} first.`}
-      width={560}
-      isOpen
-      onClose={onClose}
-      note="Nothing was changed."
-      actions={<Button look="primary" onPress={onClose}>All right</Button>}
-    >
-      <ul className="into-trash-held">
-        {held.map((one) => (
-          <li key={one.id}>
-            <Portrait name={one.crew} face={crew.find((its) => its.name === one.crew)?.portrait} size={24} silent />
-            <strong><Words>{one.crew}</Words></strong>
-            <span className="into-trash-issue"><Linked href={hrefOf(one.id)}>{one.id}</Linked> <Words>{one.title}</Words></span>
-          </li>
-        ))}
-      </ul>
-    </Dialog>
+    <ul className="into-trash-held">
+      {held.map((one) => (
+        <li key={one.id}>
+          <Portrait name={one.crew} face={crew.find((its) => its.name === one.crew)?.portrait} size={24} silent />
+          <strong><Words>{one.crew}</Words></strong>
+          <span className="into-trash-issue"><Linked href={hrefOf(one.id)}>{one.id}</Linked> <Words>{one.title}</Words></span>
+        </li>
+      ))}
+    </ul>
   )
 }
 

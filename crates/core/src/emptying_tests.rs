@@ -3,10 +3,11 @@
 use std::fs;
 
 use rusqlite::Connection;
+use serde_json::json;
 
 use super::Unfinished;
 use crate::testing::{Bench, owner_ctx, shown};
-use crate::{TrashId, TrashKind};
+use crate::{Change, Edit, Field, TrashId, TrashKind, What};
 
 /// Puts an issue into the trash and removes it for good, while somebody reads the database. So
 /// the traces stay, and with them the note that they are to go. Gives back the note.
@@ -92,4 +93,52 @@ fn an_old_damaged_copy_that_is_still_there_keeps_the_emptying_open() {
     assert!(noted(&b).is_some());
     assert!(b.store.finish_emptying().unwrap());
     assert!(!old.exists());
+}
+
+/// What an issue did before it went to another team stays true after that team is gone.
+#[test]
+fn a_moved_issue_keeps_the_type_its_status_had_in_an_emptied_team() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let ids = [b.issue("One")];
+    let status: i64 = b
+        .store
+        .read(|c| Ok(c.query_row("SELECT status_id FROM issues", [], |r| r.get(0))?))
+        .unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+        .unwrap();
+    let kind = || {
+        b.store
+            .read(|c| {
+                let moved = "SELECT id FROM events WHERE kind='issue.team'";
+                let event = c.query_row(moved, [], |r| r.get(0))?;
+                crate::teams::kind_before_move(c, event)
+            })
+            .unwrap()
+    };
+    let was = kind();
+    // A team always needs another one of the type that a status leaves.
+    b.store
+        .add_status(&owner_ctx(), "TST", "Another", &was)
+        .unwrap();
+    b.store
+        .edit(
+            &owner_ctx(),
+            &[Edit {
+                what: What::Status(status),
+                changes: vec![Change {
+                    field: Field::Type,
+                    from: json!(was),
+                    to: json!("done"),
+                }],
+            }],
+        )
+        .unwrap();
+    assert_eq!(kind(), was);
+    let (kind_of, id) = (TrashKind::Team, "TST".to_owned());
+    b.store.trash(&owner_ctx(), kind_of, &id).unwrap();
+    let these = shown(&b.store, &[TrashId { kind: kind_of, id }]);
+    b.store.empty_trash(&owner_ctx(), &these).unwrap();
+    assert_eq!(kind(), was);
 }

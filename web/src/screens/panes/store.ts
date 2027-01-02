@@ -14,7 +14,7 @@ import type { What } from '../../wire/What.ts'
     its way a second `send` does nothing. `then` comes after the server's yes, with what it gave. `as` is the number of
     the request, for whatever must not be there twice. */
 export interface Send extends Sending {
-  send: (op: Op, then?: (answer?: unknown) => void, as?: { request: string; isRepeat: boolean }) => boolean
+  send: (op: Op, then?: (answer?: unknown, saved?: Op, undoEvent?: number) => void, as?: { request: string; isRepeat: boolean }) => boolean
   /** Lets go of what was refused. */
   forget: () => void
 }

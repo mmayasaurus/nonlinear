@@ -3,6 +3,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { useAnswer, useBasics, useNotNow, useSend } from '../../store/hooks.tsx'
 import type { BeforeTrash } from '../../wire/BeforeTrash.ts'
 import type { TrashId } from '../../wire/TrashId.ts'
+import { useChangedClaims } from '../issues/trash-question.tsx'
 import { useStillSays } from '../panes/still-says.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -33,13 +34,18 @@ export function PuttingInTrash({ what, name, onClose, onGone, returnTo }: Puttin
   const isStill = useStillSays('')
   const [last, setLast] = useState<BeforeTrash>()
   if (answer && answer !== last) setLast(answer)
+  const before = answer ?? last
+  const changed = useChangedClaims(JSON.stringify(before?.held.map(({ id, crew, since }) => [id, crew, since]) ?? []),
+    !isSaving && (before?.kind === 'project' || before?.kind === 'team'), onClose)
   return (
     <IntoTrash
       {...{ name, problem, crew, returnTo, onClose, isSaving, refused, off }}
       before={answer ?? (isSaving ? last : undefined)}
       hrefOf={(issue) => (hasPage ? addressOf('/issue/:issue', { issue }) : undefined)}
       onYes={() => {
-        send({ owner: { trash: [what] } }, (events) => {
+        if (!answer || changed) return
+        const had = Object.fromEntries(answer.held.map(({ id, crew, since }) => [id, { crew, since }]))
+        send({ owner: { trash: [answer.held.length ? { ...what, had } : what] } }, (events) => {
           onGone?.()
           if (isStill()) onClose()
           undoing.changed(`Moved ${name} to Trash.`, events ?? [], [])

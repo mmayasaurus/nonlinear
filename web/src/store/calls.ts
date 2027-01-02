@@ -306,6 +306,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   undo_since: UndoAll
   undo: Undone
   trash: number[]
+  restore_shown: CameBack
   put_back: CameBack
   empty_trash: Emptied
   note_to_issue: Filed
@@ -772,6 +773,7 @@ const ownerKinds = {
   undo_since: 'changes',
   undo: 'changes',
   trash: 'changes',
+  restore_shown: 'changes',
   put_back: 'changes',
   empty_trash: 'changes',
   join_labels: 'changes',

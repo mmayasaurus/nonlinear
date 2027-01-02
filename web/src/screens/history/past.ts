@@ -163,6 +163,7 @@ const deeds: Record<string, string> = {
   'vote.end': 'ended the vote on the estimate',
   'vote.settle': 'decided what comes of the vote',
   'vote.told': 'told an agent about a vote',
+  'automation.unskip': 'restored a scheduled issue',
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
   'milestone.save': 'saved a milestone',
@@ -224,6 +225,7 @@ const deeds: Record<string, string> = {
   'page.suggest_why': 'gave a reason for a suggestion',
   'page.suggest_answer': 'answered or edited a suggestion',
   'project.add': 'made a project',
+  'status.type': 'changed the type of a status',
   'status.add': 'made a status',
   'label.create': 'made a label',
   'label.join': 'merged two labels',
@@ -304,6 +306,7 @@ const deeds: Record<string, string> = {
   'canvas.change': 'edited a canvas',
   'note.add': 'added a note',
   'note.answer': 'replied to a note',
+  'note.state': 'changed the status of a note',
   'note.settle': 'changed the status of a note',
   'note.pin': 'moved a note on the canvas',
   'note.place': 'confirmed where a note belongs',
@@ -432,7 +435,7 @@ export function isLong({ what, after, imported }: PastLine): boolean {
 }
 
 const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
-const isNew = 'You can’t undo creation. Move the new item to Trash instead.'
+const isNew = 'If there’s no Undo for a new item, you can move it to Trash.'
 const settings = 'You can’t undo settings changes here. Change them back in Settings.'
 const gone = 'Emptying Trash is permanent. You can’t undo it.'
 const fromImport = 'An import can’t be undone. Check the original and make another copy.'
@@ -461,7 +464,7 @@ export function whyNotUndone(lines: readonly PastLine[]): string[] {
       if (imported) return fromImport
       if (undo_reason === 'came_along') return []
       if (undo_reason === 'removed') return gone
-      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle' || what === 'note.place')) return why_not
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'attachment.add' || what === 'note.answer' || what === 'note.settle' || what === 'note.place')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

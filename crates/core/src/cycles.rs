@@ -1017,9 +1017,9 @@ fn history(
     let beginning = days::beginning_of(first, &zone).ok_or_else(invalid)?;
     // Each member's changes in event order, including a move between teams
     // and its Undo. The index on issue.cycle finds the members in one pass.
-    let mut changes = conn.prepare_cached(
+    let mut changes = conn.prepare_cached(&format!(
         "SELECT e.issue_id,e.at,e.kind,
-            CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.after->>'status')
+            CASE WHEN e.kind='issue.team' THEN {at_move}
                  ELSE e.after->>'kind' END,
             CASE WHEN e.kind='issue.team' THEN e.after->>'cycle' ELSE e.after->>'$.fields.cycle' END,
             e.after->>'carried', coalesce(e.op IN ('go_back','after_going_back','put_back','undo','undo_since'),0)
@@ -1027,7 +1027,7 @@ fn history(
                WHERE kind='issue.cycle' AND json_extract(after,'$.fields.cycle')=?1) m
          JOIN events e ON e.issue_id=m.issue_id
          WHERE e.kind IN ('issue.cycle','issue.team','issue.status','issue.trash','issue.put_back')
-         ORDER BY e.issue_id,e.id")?;
+         ORDER BY e.issue_id,e.id", at_move=crate::teams::kind_at("e","after")))?;
     let mut members = std::collections::BTreeMap::new();
     let mut rows = changes.query([c.id])?;
     while let Some(r) = rows.next()? {
@@ -1146,18 +1146,20 @@ fn history(
 // The frozen result doesn't know what came after it. The time of the present status isn't
 // it either: an issue can go on to another one after it was opened again.
 fn reopened(conn: &Connection, done: &[String]) -> Result<Vec<(String, Ms)>, CoreError> {
-    let mut changes = conn.prepare_cached(
+    let mut changes = conn.prepare_cached(&format!(
         "SELECT e.issue_id,e.at,
-            CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.before->>'status')
+            CASE WHEN e.kind='issue.team' THEN {was}
                  ELSE e.before->>'kind' END,
-            CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.after->>'status')
+            CASE WHEN e.kind='issue.team' THEN {became}
                  ELSE e.after->>'kind' END
          FROM issues i JOIN statuses s ON s.id=i.status_id JOIN events e ON e.issue_id=i.id
          WHERE i.id IN (SELECT value FROM json_each(?1)) AND i.emptied_at IS NULL
            AND s.kind NOT IN ('done','canceled','duplicate')
            AND e.kind IN ('issue.status','issue.team')
          ORDER BY e.issue_id,e.id",
-    )?;
+        was = crate::teams::kind_at("e", "before"),
+        became = crate::teams::kind_at("e", "after"),
+    ))?;
     let mut rows = changes.query([serde_json::to_string(done)?])?;
     let mut all: Vec<(String, Ms)> = Vec::new();
     let finished = |kind: Option<String>| {

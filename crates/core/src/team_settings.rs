@@ -53,7 +53,7 @@ impl Store {
             let mut order = statuses(tx.conn, team)?;
             let after = order.iter().rposition(|status| status.kind == kind);
             tx.conn.execute(
-                "INSERT INTO statuses(team_id, name, kind, position) VALUES(?1, ?2, ?3, 0)",
+                "INSERT INTO statuses(team_id, name, kind, position, can_trash) VALUES(?1, ?2, ?3, 0, 1)",
                 params![team, name, kind],
             )?;
             let id = tx.conn.last_insert_rowid();
@@ -126,7 +126,7 @@ pub(crate) fn copy_settings(tx: &Tx, source: i64, team: i64) -> Result<bool, Cor
     }
     tx.conn.execute(
         "INSERT INTO statuses(team_id, name, kind, position, hidden)
-         SELECT ?2, name, kind, position, hidden FROM statuses WHERE team_id = ?1
+         SELECT ?2, name, kind, position, hidden FROM statuses WHERE team_id = ?1 AND trashed_at IS NULL
          ORDER BY position, id",
         params![source, team],
     )?;
@@ -539,7 +539,7 @@ struct Status {
 /// A team's statuses in their order.
 fn statuses(conn: &Connection, team: i64) -> Result<Vec<Status>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, name, kind, hidden FROM statuses WHERE team_id = ?1 ORDER BY position, id",
+        "SELECT id, name, kind, hidden FROM statuses WHERE team_id = ?1 AND trashed_at IS NULL ORDER BY position, id",
     )?;
     let statuses = statement
         .query_map([team], |r| {
@@ -567,6 +567,14 @@ fn save_order(conn: &Connection, order: &[Status]) -> Result<(), CoreError> {
 /// Refuses a name that another status of the team has. Capitals make no difference.
 fn free_name(conn: &Connection, team: i64, name: &str, own: Option<i64>) -> Result<(), CoreError> {
     let key = name_key(name);
+    let mut hidden = conn.prepare_cached("SELECT name FROM statuses WHERE team_id=?1 AND trashed_at IS NOT NULL AND emptied_at IS NULL")?;
+    for old in hidden.query_map([team], |r| r.get::<_, String>(0))? {
+        if name_key(&old?) == key {
+            return Err(CoreError::Invalid(
+                "A status with this name is in Trash. Restore it or choose another name.".into(),
+            ));
+        }
+    }
     for status in statuses(conn, team)? {
         if Some(status.id) != own && name_key(&status.name) == key {
             if crate::imported::from_outside(conn, "status", status.id)? {
@@ -591,6 +599,7 @@ pub(crate) fn status_now(
     field: Field,
 ) -> Result<Value, CoreError> {
     match field {
+        Field::Type => status.column(conn, "kind"),
         Field::Name => status.column(conn, "name"),
         Field::Hidden => Ok(json!(status.column(conn, "hidden")? == json!(1))),
         Field::Position => {
@@ -625,6 +634,19 @@ pub(crate) fn set_status(
             )?;
             status.store(tx, "name", &after)?;
         }
+        Field::Type => {
+            known_kind(after.as_str().unwrap_or_default())?;
+            let occupied: bool = tx.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM issues WHERE status_id=?1 AND emptied_at IS NULL)",
+                [status.id],
+                |r| r.get(0),
+            )?;
+            if occupied {
+                return Err(CoreError::Invalid("At least one issue still has this status. Change the status of each one first, including any in Trash.".into()));
+            }
+            can_leave_kind(tx.conn, team, status)?;
+            status.store(tx, "kind", &after)?;
+        }
         Field::Hidden => {
             if after == json!(true) {
                 can_be_hidden(tx.conn, team, status)?;
@@ -653,6 +675,48 @@ pub(crate) fn set_status(
     }
     let said = status.said().field(*field, before, after);
     said.save(tx, rule.event)
+}
+
+pub(crate) fn can_trash_status(conn: &Connection, id: i64) -> Result<(), CoreError> {
+    let status = Thing::find(conn, &What::Status(id))?;
+    if status.column(conn, "can_trash")? != json!(1) {
+        return Err(CoreError::Invalid("You can move a status to Trash only if you added it and no issue has ever used it. You can hide this one instead.".into()));
+    }
+    // Without its status an automation would turn itself off.
+    let automation: Option<String> = conn
+        .query_row(
+            "SELECT name FROM automations WHERE trashed_at IS NULL
+             AND (body ->> '$.when.becomes'=?1 OR EXISTS(SELECT 1 FROM json_each(body,'$.then') t
+                 WHERE t.value ->> '$.set.field'='status' AND t.value ->> '$.set.to'=?1))
+             ORDER BY id LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(name) = automation {
+        return Err(CoreError::Invalid(format!(
+            "The automation \"{name}\" uses this status. Choose another status there first."
+        )));
+    }
+    can_leave_kind(conn, status.team.unwrap_or_default(), &status)
+}
+
+// Moving an issue between teams needs a destination of the same kind, even
+// for kinds that are allowed to be hidden.
+fn can_leave_kind(conn: &Connection, team: i64, status: &Thing) -> Result<(), CoreError> {
+    let another: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM statuses WHERE team_id=?1 AND id<>?2 AND trashed_at IS NULL
+         AND kind=(SELECT kind FROM statuses WHERE id=?2))",
+        [team, status.id],
+        |r| r.get(0),
+    )?;
+    if !another {
+        return Err(CoreError::Invalid(
+            "This team needs a status of this type for incoming issues. Add another one first."
+                .into(),
+        ));
+    }
+    can_be_hidden(conn, team, status)
 }
 
 /// Refuses to hide the last status of a kind that Nonlinear needs.

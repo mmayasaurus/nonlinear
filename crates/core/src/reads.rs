@@ -206,7 +206,11 @@ impl Store {
                  AND f.trashed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
                  GROUP BY f.id ORDER BY f.id",
             )?;
+            let unused_statuses = conn.prepare_cached(
+                "SELECT id FROM statuses WHERE team_id=?1 AND trashed_at IS NULL AND can_trash ORDER BY id"
+            )?.query_map([team], |r| r.get(0))?.collect::<Result<_,_>>()?;
             Ok(InSettings {
+                unused_statuses,
                 templates,
                 triage: crate::triage::rule(conn, team)?,
                 statuses,

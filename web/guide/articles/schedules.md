@@ -19,4 +19,6 @@ A schedule creates issues from a template on the days you choose.
 
 ## Good to know
 
+- Use `key:undo` to restore a skipped issue before its scheduled time, if the schedule hasn’t run or changed since.
+
 Schedules use your Mac’s local time. If your Mac sleeps through several dates, Nonlinear creates at most one issue when it wakes up. If an issue didn’t appear, check whether the schedule is on and whether the previous issue is still open.

@@ -58,10 +58,14 @@ export function issuesOf(line: HistoryLine, lines: readonly HistoryLine[]) {
   return [...new Set(same.flatMap(({ issue }) => issue ?? []))]
 }
 
+/** To take these back moves a whole thing to Trash, perhaps one from long ago. The history offers that
+    at its line. ⌘Z only does it for what this window has just added. */
+const added = new Set(['team.add', 'project.add', 'page.new', 'comment.add', 'attachment.add', 'link.add', 'status.add'])
+
 const none: ReadonlySet<number> = new Set()
 
 /** The newest change that this window made and that can still go back. If there is none, the newest
-    one of the owner's in the history. `mine`: the last one last. `needsMore`: the lines don't go
+    one of the owner's in the history, apart from what was `added`. `mine`: the last one last. `needsMore`: the lines don't go
     back far enough to be sure. `going`: events that are being taken back, or were just now. The
     history doesn't know yet, and the next ⌘Z can come before it does. */
 export function decide(mine: readonly Made[], { lines: all, lookedTo }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
@@ -75,12 +79,13 @@ export function decide(mine: readonly Made[], { lines: all, lookedTo }: Here, go
     const of = { others: Math.max(0, issues.length - 1), issues, isMine: true, ...(text !== undefined && { text }) }
     const its = lines.find((line) => line.event === event)
     const line = its && lines.find((one) => (one === its || (one.step !== null && one.step === its.step)) && canGoFromHere(one))
-    if (line) return { last: { ...inWords(line), event, ...of }, needsMore: false }
+    if (line) return { last: { ...inWords(line), event, ...of, ...(issues.length === 0 && { issues: issuesOf(line, lines) }) }, needsMore: false }
     // It is on its way into the history, or further back than what is here.
     const isFurther = lookedTo !== null && event < lookedTo
     if (event > newest || isFurther) return { last: { event, words: `${issues.length > 0 ? few(issues) : (text?.replace(/\.$/, '') ?? 'A change')}${isFurther ? '' : ', just now'}`, ...of }, needsMore: isFurther }
   }
-  const line = lines.find(canGo)
+  const whole = new Set(lines.flatMap(({ event, step, what }) => (added.has(what) ? [step ?? event] : [])))
+  const line = lines.find((one) => canGo(one) && !whole.has(one.step ?? one.event))
   if (!line) return { last: null, needsMore: lookedTo !== null }
   const issues = issuesOf(line, lines)
   const total = line.together + Number(line.issue !== null)

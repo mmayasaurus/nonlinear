@@ -179,10 +179,10 @@ fn all(conn: &Connection, project: i64) -> Result<Vec<One>, CoreError> {
         })?
         .collect::<Result<_, _>>()?;
     let ids: Vec<i64> = found.iter().map(|one| one.id).collect();
-    let mut query = conn.prepare_cached(
+    let mut query = conn.prepare_cached(&format!(
         "SELECT e.issue_id, e.at, e.kind,
              CASE e.kind WHEN 'issue.status' THEN e.before ->> 'kind'
-                 WHEN 'issue.team' THEN (SELECT kind FROM statuses WHERE id = e.before ->> 'status') END,
+                 WHEN 'issue.team' THEN {at_move} END,
              CASE e.kind WHEN 'issue.status' THEN e.before ->> '$.fields.status.finished_at'
                  WHEN 'issue.team' THEN e.before ->> 'finished_at' END,
              CASE e.kind WHEN 'issue.project' THEN e.before ->> '$.fields.project'
@@ -190,8 +190,7 @@ fn all(conn: &Connection, project: i64) -> Result<Vec<One>, CoreError> {
              CASE e.kind WHEN 'issue.team' THEN e.before ->> 'team' END
          FROM json_each(?1) these CROSS JOIN events e ON e.issue_id = these.value
          WHERE e.kind IN ('issue.status','issue.project','issue.team','issue.trash','issue.put_back')
-         ORDER BY e.id",
-    )?;
+         ORDER BY e.id", at_move=crate::teams::kind_at("e","before")))?;
     let mut rows = query.query((json!(ids).to_string(), project))?;
     while let Some(r) = rows.next()? {
         let id: i64 = r.get(0)?;
