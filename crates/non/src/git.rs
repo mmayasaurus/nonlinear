@@ -59,6 +59,87 @@ impl Git {
             })
     }
 
+    /// Read committed text only. Never run a repository’s diff driver or
+    /// conversion program, or fetch missing objects from a partial clone.
+    pub fn review_patch(&self, base: &str, commit: &str, previous: bool) -> Result<String, Failed> {
+        self.check_origin(false)?;
+        nonlinear_wire::review_patch(base, commit, previous, |args| self.review_read(args))
+            .map_err(Failed::new)
+    }
+
+    pub fn review_base(
+        &self,
+        branch: &str,
+        head: &str,
+    ) -> Result<nonlinear_wire::ReviewBase, Failed> {
+        self.check_origin(false)?;
+        nonlinear_wire::review_base(branch, head, |args| self.review_read(args))
+            .map_err(Failed::new)
+    }
+
+    /// A tip missing locally can still be checked by GitHub after the push.
+    pub fn merge_base_if_here(&self, tip: &str, head: &str) -> Result<Option<String>, Failed> {
+        self.check_origin(false)?;
+        let here = self
+            .review_read(&[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{tip}^{{commit}}"),
+            ])
+            .map_err(Failed::new)?;
+        if here.is_empty() {
+            return Ok(None);
+        }
+        nonlinear_wire::review_merge_base(tip, head, |args| self.review_read(args))
+            .map(Some)
+            .map_err(Failed::new)
+    }
+
+    fn review_read(&self, args: &[&str]) -> Result<Vec<u8>, &'static str> {
+        const FAILED: &str = "Git couldn’t read the change. Check the base branch and both commits in this worktree.";
+        // As in the server, deny every transport even on Git before 2.45.
+        let mut child = command(&self.top)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "none")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("LC_ALL", "C")
+            .args(["--no-replace-objects", "-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| FAILED)?;
+        let mut preview = false;
+        let read = child.stdout.take().ok_or(FAILED).and_then(|out| {
+            if let ["cat-file", "blob", _] = args {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                out.take(nonlinear_wire::BINARY_PREFIX as u64)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| FAILED)?;
+                preview = bytes.len() == nonlinear_wire::BINARY_PREFIX;
+                return Ok(bytes);
+            }
+            crate::input::all_of(out, "Git’s answer")
+                .map_err(|_| FAILED)?
+                .ok_or(nonlinear_wire::REVIEW_TOO_LARGE)
+        });
+        if preview || read.is_err() {
+            // The reader stopped before EOF. Git may still be writing.
+            let _ = child.kill();
+        }
+        let ended = child.wait().map_err(|_| FAILED)?;
+        let bytes = read?;
+        if matches!(args, ["rev-parse", "--verify", "--quiet", _]) && ended.code() == Some(1) {
+            return Ok(Vec::new());
+        }
+        if !preview && !ended.success() {
+            return Err(FAILED);
+        }
+        Ok(bytes)
+    }
+
     fn check_origin(&self, pushing: bool) -> Result<(), Failed> {
         if !origin(&self.top, false)?.eq_ignore_ascii_case(&self.repo)
             || (pushing && !origin(&self.top, true)?.eq_ignore_ascii_case(&self.repo))
@@ -221,7 +302,7 @@ fn origin(folder: &Path, pushing: bool) -> Result<String, Failed> {
 }
 
 /// No raw output from Git reaches the terminal. It can contain a private remote URL.
-fn run(folder: &Path, args: &[&str]) -> Result<Output, Failed> {
+fn command(folder: &Path) -> Command {
     let mut git = Command::new("git");
     for name in GH_TAKEN_OUT {
         git.env_remove(name);
@@ -234,14 +315,16 @@ fn run(folder: &Path, args: &[&str]) -> Result<Output, Failed> {
     git.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["-c", "core.fsmonitor=", "-c", "remote.origin.mirror=false"])
-        .args(args)
         .current_dir(folder)
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| {
-            Failed::new(
-                "Git couldn’t run here. Check that Git is installed and this folder still exists.",
-            )
-        })
+        .stderr(Stdio::null());
+    git
+}
+
+fn run(folder: &Path, args: &[&str]) -> Result<Output, Failed> {
+    command(folder).args(args).output().map_err(|_| {
+        Failed::new(
+            "Git couldn’t run here. Check that Git is installed and this folder still exists.",
+        )
+    })
 }

@@ -130,6 +130,8 @@ pub struct Running {
     /// Weak, because the folder is held as long as anybody has the store.
     pub store: Weak<Store>,
     pub tabs: Arc<nonlinear_server::Tabs>,
+    /// What the owner has started with Run and Test.
+    pub runs: Arc<nonlinear_server::Runs>,
     pub others: Vec<u32>,
     stop: oneshot::Sender<()>,
     over: Receiver<()>,
@@ -180,6 +182,7 @@ pub fn begin(
     let running = Running {
         ours: Ours::on(port),
         tabs: window.tabs.clone(),
+        runs: window.runs.clone(),
         others: window.tabs.others(&store),
         key: window.key.clone(),
         quick_key: window.quick_key.clone(),
@@ -260,6 +263,7 @@ impl Running {
             key: String::new(),
             quick_key: String::new(),
             tabs: Arc::default(),
+            runs: Arc::default(),
             others: Vec::new(),
             store: Weak::new(),
             stop: oneshot::channel().0,

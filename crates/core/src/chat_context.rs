@@ -182,7 +182,7 @@ impl Levels {
         let work = field == "permission";
         if work
             && let (Some(project), Some(ai)) = (self.project, &self.ai)
-            && let Some(choice) = at(format!("project.{project}.ai.{ai}"))
+            && let Some(choice) = at(format!("project.{project}{}{ai}", permissions::BY_AI))
         {
             return choice;
         }

@@ -116,6 +116,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
         }
+        Op::Review { .. } | Op::Reviews { .. } => what_is_linked_to_github,
         Op::Opinions { .. } | Op::Opinion { .. } | Op::Votes { .. } | Op::Vote { .. } => {
             how_big_an_issue_is
         }
@@ -305,6 +306,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
+            | WindowOp::CodeRuns { .. } | WindowOp::CodeRunText { .. } | WindowOp::CodeRunPane { .. } | WindowOp::CodeRunStop { .. } | WindowOp::CodeRunLast { .. } | WindowOp::CodeRunSend { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
@@ -2125,6 +2127,7 @@ async fn a_question_and_its_answers() {
         stop: None,
         screens: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -4619,6 +4622,17 @@ async fn what_is_linked_to_github() {
     .await;
     assert!(work.repos.is_empty());
     let id = create(&s, plain("An issue")).await;
+    let page: nonlinear_wire::ReviewPage = ask(&s, &window, Op::Reviews { id: id.clone() }).await;
+    assert_eq!(page.required, 0);
+    refused(
+        &s,
+        &window,
+        Op::Review {
+            id: id.clone(),
+            change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+        },
+    )
+    .await;
     let conflicts: Vec<nonlinear_wire::SharedWork> = ask(
         &s,
         &window,

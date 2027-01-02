@@ -5,4 +5,8 @@ import type { StoppedChat } from "./StoppedChat.ts";
 /**
  * The same list before the press and afterwards. Only the latter has a stop number.
  */
-export type WorkStop = { file_saved: boolean, event: number | null, at: number | null, chats: Array<StoppedChat>, asked: Array<AskedToStop>, };
+export type WorkStop = { file_saved: boolean, event: number | null, at: number | null, chats: Array<StoppedChat>, asked: Array<AskedToStop>, 
+/**
+ * The commands that the owner started in a Code tab, and that run now. They end too.
+ */
+commands: Array<string>, };

@@ -18,7 +18,11 @@ impl Book {
 impl App {
     pub(crate) fn work_stop(&self) -> Result<nonlinear_wire::WorkStop, CoreError> {
         let active = self.talks.book().active_turns();
-        self.store.work_stop(&active)
+        let mut stop = self.store.work_stop(&active)?;
+        if let Some(window) = &self.settings.window {
+            stop.commands = window.runs.names();
+        }
+        Ok(stop)
     }
 
     pub(crate) fn stop_all(self: &Arc<Self>, ctx: &Ctx, after_step: bool) -> Result<(), Refusal> {
@@ -72,6 +76,11 @@ impl App {
             }
             (end, finishing)
         };
+        // Work is blocked by now, and whoever starts a command looks at that under its lock.
+        if let Some(window) = &self.settings.window {
+            window.runs.stop_all();
+        }
+        self.live.name(Part::Running);
         self.own.runs.stop_except(|model| {
             self.own
                 .chats_with(model)
@@ -153,6 +162,15 @@ impl App {
         }
         if self.store.work_stopped() {
             self.own.runs.wait_for_the_end();
+            // While everything is stopped no new one begins.
+            let window = self.settings.window.as_ref();
+            let left = window.map(|window| window.runs.left_after(Duration::from_secs(10)));
+            if let Some(left) = left.filter(|left| !left.is_empty()) {
+                return Err(Refusal::invalid(format!(
+                    "Waiting for these commands to stop: {}. Try again when they’ve stopped.",
+                    left.join(", ")
+                )));
+            }
         }
         self.store.resume_all(ctx, event)?;
         self.live.name(Part::Crew);

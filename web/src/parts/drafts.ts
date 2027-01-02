@@ -88,10 +88,13 @@ export function restAfter(now: Draft | undefined, sent: string): Draft | null {
   return text.trim() === '' ? null : { from: '', text }
 }
 
+/** The comment that goes to an issue with what a command printed. */
+export const OUTPUT_COMMENT = 'output comment'
+
 /** What `putAway` leaves of a draft, by its name. The store of the window and the one of the
     gallery both go by this, so that what is tried out there holds here too. */
 export function leftOf(name: string, now: Draft | undefined, sent: string, saved?: string): Draft | null {
-  if (name === 'comment') return restAfter(now, sent)
+  if (name === 'comment' || name === OUTPUT_COMMENT) return restAfter(now, sent)
   if (name === CODE_QUOTES_DRAFT && now) return quotesAfter(now, sent)
   return draftAfter(now, sent, saved)
 }

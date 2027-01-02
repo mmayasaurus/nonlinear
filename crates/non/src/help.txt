@@ -1,7 +1,6 @@
 Find, claim and finish issues in Nonlinear, an issue tracker and workspace for
 agentic AI work.
-Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
-  non --practice list     Use the open practice copy. Access is read-only at first.
+Usage: non [--agent NAME] [--json] COMMAND    Help: non COMMAND --help    Practice (read-only at first): non --practice list
   1. non sign-on           Start your shift in the folder you'll work in.
   2. non next              See what you can claim.
   3. non claim ABC-12      Claim an issue to avoid duplicating work.
@@ -50,6 +49,7 @@ Find and work on issues:
   save         Save an attachment to a new path
   claim        Claim one or more issues or claim finished work for review
   start        Claim an issue and open its branch in a separate worktree
+  review       Request, read or answer a review before a pull request
   pr           Push this branch's commits and open or update its pull request on GitHub
   merge        Merge a clean pull request when the team's rule allows it
   unclaim      Release a claim

@@ -2539,7 +2539,9 @@ fn every_column_with_a_text_is_thought_of() {
     .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
-            ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
+            ("issue_fields", "value") | ("issues", "commit_reviews") => {
+                format!("json_quote('{WORD}' || rowid)")
+            }
             // Each of these two tables has a single row and no rowid.
             ("clones" | "trusted", _) | ("issues", "title") => format!("'{WORD}'"),
             ("house_rules" | "house_rule_versions", _) => continue,
