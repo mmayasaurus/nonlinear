@@ -42,7 +42,7 @@ export interface Destination {
   send: (what: ToSend) => Promise<unknown>
 }
 
-export function SendTo({ check, startsLinked, parts, first, draw, keep, seen, look, places, chatFoot, onFind, drafting, onSent, onClose, returnTo, off }: {
+export function SendTo({ check, startsLinked, parts, first, draw, keep, seen, look, places, nothing, foot, onFind, drafting, onSent, onClose, returnTo, off }: {
   /** Somebody came to link it, and not to send a picture. */
   check: (part: Part) => string | undefined
   startsLinked: boolean
@@ -56,7 +56,9 @@ export function SendTo({ check, startsLinked, parts, first, draw, keep, seen, lo
   look: ProjectLook | null
   /** Those that fit what was typed last. */
   places: readonly Destination[]
-  chatFoot?: ReactNode
+  /** What to say if nothing fits. */
+  nothing?: string | undefined
+  foot?: ReactNode
   onFind: (typed: string, open: boolean) => void
   /** Its draft is `send`. */
   drafting: Drafting
@@ -136,9 +138,9 @@ export function SendTo({ check, startsLinked, parts, first, draw, keep, seen, lo
               search="Find an issue, agent, chat, room, or page"
               onOpenChange={(open) => { if (!open) onFind('', false) }}
               onSearch={(typed) => { onFind(typed, true) }}
-              foot={chatFoot}
+              foot={foot}
               filter={false}
-              nothing="No matches"
+              nothing={nothing}
               button={<Button {...(to && { icon: to.icon })}>{to ? to.name : 'Choose where…'}</Button>}
             >
               {groups.map((group) => (

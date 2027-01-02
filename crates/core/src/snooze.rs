@@ -10,6 +10,11 @@ use crate::store::newest_event;
 use crate::undo::Event;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
+/// The owner hasn't put the issue `i` out of sight. Whatever lists or counts what waits for the
+/// owner goes by this, or a number leads to a page with nothing on it.
+pub(crate) const IN_SIGHT: &str = "NOT EXISTS(SELECT 1 FROM snoozed z
+    WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)";
+
 impl Store {
     pub fn snoozed(&self) -> Result<Vec<(String, Option<Ms>)>, CoreError> {
         self.read(|conn| {

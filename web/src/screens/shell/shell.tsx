@@ -8,6 +8,7 @@ import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
 import { useLoadedSnoozed } from '../yours/live-snooze.ts'
+import { useWaitingByTeam } from '../waiting/summary.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
@@ -56,6 +57,7 @@ import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, InTab, useEntryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { useAIs } from '../chats/context.tsx'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
@@ -135,6 +137,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const notNow = useNotNow()
   const rows = useRows()
   const snoozed = useLoadedSnoozed()
+  const waitingByTeam = useWaitingByTeam()
   const address = useAddress()
   const tabs = useTabs()
   if (!tabs) throw new Error('The window has no tab row.')
@@ -665,7 +668,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
-                  current={shownPath}
+                  current={shownPath === '/preferences/permissions' && new URLSearchParams(below.choices).get('group') === 'ai'
+                    ? shownPath + '?group=ai' : shownPath}
                   onBack={leaveSettings}
                   onChoose={chooseSetting}
                   width={chosen ?? usual}
@@ -684,7 +688,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   projectFold={projectFold}
                   ProjectActions={LiveProjectActions}
                   rows={rows}
-                  snoozed={snoozed}
+                  waiting={waitingByTeam}
                   onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}
@@ -1001,7 +1005,11 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const stopped = useStopped()
-  const groups = useMemo(() => buildSettingsGroups(offered), [offered])
+  const { showByAI } = useAIs()
+  const groups = useMemo(() => buildSettingsGroups(offered).map((group) => ({
+    ...group, pages: group.pages.flatMap((page) => page.id === 'permissions' && showByAI
+      ? [page, { id: 'by-ai', name: 'By AI', href: page.href + '?group=ai' }] : [page]),
+  })), [offered, showByAI])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (

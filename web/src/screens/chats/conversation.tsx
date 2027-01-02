@@ -15,7 +15,8 @@ import { useFollowing } from './following.ts'
 import { Goes } from './keeps-focus.tsx'
 import type { ChatProps } from './props.ts'
 import { DayLine, questionText, Transcript } from './transcript.tsx'
-import { isBusy, workMode } from './words.ts'
+import { ChatPermission } from '../preferences/permissions.tsx'
+import { isBusy } from './words.ts'
 import './conversation.css'
 
 // Put-away chats keep their layout so that they can come back where they were.
@@ -183,6 +184,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
     review,
     workQuestion: (
       <div role="status">
+        {chat.work && does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} notice={field} />}
         {chat.work?.asking && (
           <Goes returnTo={field}>
             <div className="chat-ask">
@@ -202,7 +204,8 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
           <span className="work-folder" title={chat.work.path}><Words>{chat.work.folder}</Words></span>
           {chat.work.branch && <span>Branch <bdi><Words>{chat.work.branch}</Words></bdi></span>}
           {chat.work.own_copy && <span>Own copy</span>}
-          <Button look="quiet" size="small" onPress={review}>{workMode(chat.work.mode)}</Button>
+          {does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} />}
+          <Button look="quiet" size="small" onPress={review}>Project access…</Button>
         </div>
       </Goes>
     ),

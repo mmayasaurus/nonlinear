@@ -179,6 +179,9 @@ function Review({ page, waiting: count, isShown, off: cant, onShow, pages, retur
   const waiting = all?.waiting ?? []
   const open = [...waiting, ...(all?.past ?? [])].find(({ id }) => id === chosen) ?? waiting[0]
   const marks = all?.marks ?? []
+  // None is said only once the page and this answer agree. Until then the page knows how many.
+  const says = waiting.length > 0 || count > 0 ? counted(waiting.length || count, 'suggestion')
+    : all && problem === undefined ? 'No suggestions waiting' : problem === undefined ? 'Loading suggestions…' : 'Suggestions'
   const show = useEffectEvent((id: number) => {
     const place = marks.findIndex(({ suggestion }) => suggestion === id)
     text.current?.querySelector(`[data-changed="${String(place + 1)}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -198,7 +201,7 @@ function Review({ page, waiting: count, isShown, off: cant, onShow, pages, retur
   return (
     <section ref={box} className="docs-suggestions" aria-label="Suggestions" tabIndex={-1}>
       {(count > 0 || isShown) && <div className="docs-suggestions-bar">
-        <strong ref={head} role="status" tabIndex={-1}>{waiting.length === 0 ? 'No suggestions waiting' : counted(waiting.length, 'suggestion')}</strong>
+        <strong ref={head} role="status" tabIndex={-1}>{says}</strong>
         {isShown && waiting.length > 0 && <>
           {waiting.length > 1 && <Button size="small" again onPress={() => {
             const at = waiting.findIndex(({ id }) => id === open?.id)
