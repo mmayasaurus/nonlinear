@@ -1658,7 +1658,7 @@ test.describe('teams', () => {
     await skips(page).press('Space')
     await expect(skips(other)).toBeChecked()
     await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules[0]?.same_maker).toBe(false)
-    await expect(other.getByText(/Only another AI company can review/)).toBeVisible()
+    await expect(other.getByText(/If no one else is available, the review waits/)).toBeVisible()
     await expectRefusalIsSaid(page, () => kind(page, 'Chores').getByRole('radio', { name: 'You' }).click())
     await expect(kind(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await away(page)
