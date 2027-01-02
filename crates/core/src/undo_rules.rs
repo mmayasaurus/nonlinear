@@ -415,6 +415,9 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "mac_model_change",
         Err("A change to a model can't be undone. Set the model as it was instead."),
     ),
+    ("refresh_action", Err(OF_A_CHAT)),
+    ("refresh_accept", Err(OWN)),
+    ("chat_lookup", Err(OWN)),
     ("chat_said", Err(OWN)),
     ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----

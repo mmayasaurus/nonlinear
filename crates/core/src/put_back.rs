@@ -368,6 +368,12 @@ fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
 
 fn pause_chats(conn: &Connection, now: Ms) -> rusqlite::Result<()> {
     crate::chat_context::pause(conn, now)?;
+    crate::handoff::interrupt(conn, i64::MAX)?;
+    conn.execute(
+        "UPDATE chat_said SET previous=NULL WHERE previous IS NOT NULL",
+        [],
+    )?;
+    conn.execute("UPDATE chats SET fill=NULL WHERE fill IS NOT NULL", [])?;
     // A listener, and any permission to send its key, belonged to that
     // particular running program. The owner can reconnect it explicitly.
     conn.execute(

@@ -82,14 +82,17 @@ impl Engine for Another {
     fn is_loaded(&self, _: &MacModel) -> Option<bool> {
         self.now().is_loaded
     }
-    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+    fn reach(&self, _: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
         std::thread::sleep(self.now().silent);
         let port = self.now().port.ok_or(EngineError::NotRunning)?;
-        Ok(Reach {
-            door: Door::at([127, 0, 0, 1].into(), port),
-            key: None,
-            only: Some(Arc::new(Begun::here())),
-        })
+        Ok((
+            Reach {
+                door: Door::at([127, 0, 0, 1].into(), port),
+                key: None,
+                only: Some(Arc::new(Begun::here())),
+            },
+            None,
+        ))
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {
         self.now().runs
@@ -274,6 +277,86 @@ fn an_engine_that_runs_already_answers_and_nothing_is_started() {
         (&tokens["engine"], &tokens["input"]),
         (&json!(2), &json!(7))
     );
+    // A stateless session begins with the corrected handoff, with no
+    // second request for confirmation and no replay of earlier turns.
+    let current = || b.s.store.chat(chat, None).unwrap();
+    let line = json!({"source":current().said[0].id,"text":"Hello?"});
+    let answer = json!({"aim":line,"requests":[line],"decisions":line,"done":line,
+        "open":line,"failed":line,"next":line});
+    b.answers(200, &events(Form::Chat, &[&answer.to_string()]).concat());
+    b.ask(json!({"refresh":{"chat":chat,"last":current().said[1].id,"action":"now"}}));
+    until("the handoff", || {
+        current().refresh.is_none_or(|r| r.handoff.is_some())
+    });
+    let note = current().refresh.unwrap().note;
+    b.ask(json!({"refresh":{"chat":chat,"last":note,"action":{"accept":"Keep both."}}}));
+    until("the boundary", || current().boundary == Some(note));
+    b.answers(200, &events(Form::Chat, &[ANSWER]).concat());
+    assert_eq!(b.hears(chat, "Go ahead."), whole());
+    let earlier = || {
+        current()
+            .said
+            .last()
+            .unwrap()
+            .turn_use
+            .as_ref()
+            .unwrap()
+            .earlier
+    };
+    let first = earlier();
+    assert!(first > 0);
+    assert_eq!(b.hears(chat, "Then?"), whole());
+    let sent = b.played.asked();
+    assert_eq!(sent.len(), 4);
+    let a = &sent[2]["body"]["messages"];
+    let b2 = &sent[3]["body"]["messages"];
+    assert_eq!(a.as_array().unwrap().len(), 1);
+    let combined = a[0]["content"].as_str().unwrap();
+    assert!(combined.contains("Keep both.") && combined.ends_with("\n\nGo ahead."));
+    assert_eq!(b2.as_array().unwrap().len(), 3);
+    assert_eq!(b2[0], a[0]);
+    assert_eq!(b2[1]["content"], ANSWER);
+    assert_eq!(b2[2]["content"], "Then?");
+    assert!(earlier() > first);
+    // Two searches in one answer. Only this answer should receive their quoted results.
+    let lookup = |term| {
+        events(
+            Form::Chat,
+            &[&json!({"look_up_earlier_messages":term}).to_string()],
+        )
+        .concat()
+    };
+    b.played.set(
+        "sequence",
+        &json!({"5":lookup("Hello"),"6":lookup("answer")}).to_string(),
+    );
+    b.say(chat, "Find both.");
+    until("the answer after two searches", || {
+        b.played.asked().len() >= 7 && b.last(chat) == whole()
+    });
+    let quotes = b.played.asked()[6]["body"]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        quotes.contains("Hello?") && quotes.contains(ANSWER),
+        "{quotes}"
+    );
+    assert_eq!(quotes.matches("Quoted history only").count(), 2);
+    assert!(
+        current()
+            .said
+            .iter()
+            .all(|s| !s.words.contains("Quoted history only"))
+    );
+    assert_eq!(b.hears(chat, "Next."), whole());
+    let sent = b.played.asked();
+    assert_eq!(sent.len(), 8);
+    assert!(!sent[7]["body"].to_string().contains("Quoted history only"));
     // It can't be started from here, and it says so.
     let start = json!({ "chats": { "mac_start": { "model": 1 } } });
     let refused = b.s.asks(&start).refused(400);
@@ -289,7 +372,7 @@ fn an_engine_that_runs_already_answers_and_nothing_is_started() {
     b.another.change(|says| says.port = Some(port));
     let why = failed(b.hears(chat, "And now?"));
     assert_eq!(why, "Tern doesn't answer. Open it, then ask again.");
-    assert_eq!(b.played.asked().len(), 1);
+    assert_eq!(b.played.asked().len(), sent.len());
 }
 
 #[test]
@@ -308,6 +391,18 @@ fn words_the_end_and_the_tokens_come_out_the_same_in_each_form() {
         assert_eq!(
             (asked.len(), &asked[nth]["path"]),
             (nth + 1, &json!(form.path()))
+        );
+        let page = b.s.store.chat(chat, None).unwrap();
+        assert_eq!(page.fill.unwrap().used, Some(9));
+        assert_eq!(
+            page.said[1]
+                .turn_use
+                .as_ref()
+                .unwrap()
+                .tokens
+                .unwrap()
+                .total,
+            9
         );
         let tokens = b.ask(json!("mac_models"))["tokens"][0].clone();
         assert_eq!(tokens["input"], 7 * (nth + 1));
@@ -1051,7 +1146,7 @@ impl Engine for Second {
     fn models(&self, _: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
         Ok(Vec::new())
     }
-    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+    fn reach(&self, _: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
         Err(EngineError::NotRunning)
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {

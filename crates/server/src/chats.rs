@@ -24,6 +24,8 @@ use crate::App;
 use crate::refusal::Refusal;
 use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
+#[path = "refresh.rs"]
+mod refresh;
 #[path = "runner.rs"]
 pub(crate) mod runner;
 #[path = "stop_all.rs"]
@@ -75,6 +77,8 @@ struct Book {
     states: BTreeMap<i64, ChatState>,
     answers: BTreeMap<i64, Answer>,
     last: BTreeMap<i64, (i64, u32)>,
+    refresh_at: BTreeMap<i64, Instant>,
+    lookup: BTreeMap<i64, (i64, String)>,
     save_at: Option<Instant>,
     wake: Option<std::sync::mpsc::SyncSender<()>>,
 }
@@ -91,6 +95,9 @@ struct Running {
 }
 
 struct Answer {
+    // Only stateless continuations need the preceding quoted lookup results.
+    quotes: String,
+    report: Option<nonlinear_core::fill::Report>,
     context: nonlinear_core::ChatContext,
     id: i64,
     piece: u32,
@@ -360,6 +367,7 @@ impl App {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         book.states.clear();
+        // Keep the timer for a cancelled restore. A restored store clears pending jobs.
         drop(book);
         self.talks.news.send_replace(());
         result.and(self.store.chat_save().map(|_| ()))
@@ -372,7 +380,9 @@ impl App {
             self.store.allow_removals();
             book.paused = false;
             // A first message can have been saved just as the pause began.
-            if !book.waiting.is_empty() && book.clock(self).is_err() {
+            if (!book.waiting.is_empty() || !book.refresh_at.is_empty())
+                && book.clock(self).is_err()
+            {
                 drop(book);
                 self.settings
                     .log
@@ -416,11 +426,44 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 && let Some(said) = page.said.iter_mut().find(|s| s.id == answer.id)
             {
                 said.words.clone_from(&answer.words);
+                if let Some(report) = &answer.report
+                    && page.chat.place == report.usage.place
+                    && page.chat.model == report.usage.requested
+                    && let Some(reading) = report.readings.last()
+                {
+                    page.fill = match reading {
+                        nonlinear_core::fill::Reading::Current(fill) => {
+                            Some(nonlinear_wire::Fill {
+                                shortened: page.fill.as_ref().map_or(0, |f| f.shortened),
+                                ..fill.clone()
+                            })
+                        }
+                        nonlinear_core::fill::Reading::Shortened { .. } => None,
+                    };
+                }
             }
             let work = book.work.get(chat).cloned();
+            let live = book
+                .answers
+                .get(chat)
+                .and_then(|a| Some((a.id, a.report.clone()?)));
             drop(book);
+            if page.refresh.is_none()
+                && let Some((said, report)) = live
+                && page.chat.place == report.usage.place
+                && page.chat.model == report.usage.requested
+            {
+                page.refresh = app.store.refresh_soon(*chat, said, &report)?;
+            }
             if let Some(work) = work {
                 work.fill(app, &mut page);
+                if let Some(note) = page.boundary {
+                    page.can_go_back = store
+                        .chat_to_run_in(*chat, Some(work.project()))
+                        .ok()
+                        .and_then(|run| work.earlier(note, work.limited(run.context)))
+                        .map(|_| true);
+                }
             }
             return Ok(json!(page));
         }
@@ -448,7 +491,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             return Ok(json!(store.leave_offer(ctx, *id, seal)?));
         }
         ChatOp::New { .. } | ChatOp::Usual { .. } | ChatOp::Lead { .. } => 0,
-        ChatOp::Say { chat, .. }
+        ChatOp::Refresh { chat, .. }
+        | ChatOp::Say { chat, .. }
         | ChatOp::GoOn { chat }
         | ChatOp::AskAgain { chat }
         | ChatOp::Stop { chat }
@@ -546,6 +590,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         talks.book().remember(chat, run.place);
     }
     let result = match op {
+        ChatOp::Refresh { chat, last, action } => {
+            refresh::act(app, ctx, chat, last, &action, repeat)?;
+            Value::Null
+        }
         ChatOp::Lead {
             project,
             crew,
@@ -1122,7 +1170,7 @@ fn review_ended(app: &App, chat: i64) -> Result<(), CoreError> {
 }
 
 fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
-    let (id, end, last, note) = {
+    let (id, end, last, note, report) = {
         let mut book = app.talks.book();
         let Some(answer) = book.answers.get_mut(&chat) else {
             return Ok(());
@@ -1136,12 +1184,21 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
             answer.ending.get_or_insert(end).clone(),
             last,
             answer.note.clone(),
+            answer.report.clone(),
         )
     };
     app.store
-        .chat_said_with_last(id, end, last, note.as_deref())?;
+        .chat_said_with_report(id, end, last, note.as_deref(), report.as_ref())?;
     review_ended(app, chat)?;
+    let waiting = app
+        .store
+        .refresh_pending(chat)?
+        .is_some_and(|j| j.stage == nonlinear_wire::RefreshStage::Waiting);
     let mut book = app.talks.book();
+    if waiting {
+        book.refresh_at
+            .insert(chat, Instant::now() + Duration::from_secs(2));
+    }
     book.save_failed = false;
     if let Some(work) = book.work.get(&chat) {
         work.end_question();
@@ -1173,6 +1230,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
 // and needs an end even if the program was never started.
 fn cancel(book: &mut Book, chat: i64) {
     book.cancel_start(chat);
+    book.lookup.remove(&chat);
     book.waiting.retain(|&(id, request)| {
         if id != chat {
             return true;
@@ -1632,7 +1690,38 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         Request::Begin => unreachable!(),
     };
     let owner = question(store, chat, before).map_err(|_| problem())?;
-    let mut words = if go_on { "Go on.".into() } else { owner.words };
+    let mut usage = nonlinear_wire::TurnUse {
+        place: run.place,
+        agent: run.agent,
+        project: app
+            .talks
+            .book()
+            .work
+            .get(&chat)
+            .map(|w| w.project())
+            .or(run.project_chat),
+        requested: run.model.clone(),
+        tokens: None,
+        instructions: run.instructions.chars().count() as u32,
+        project_text: 0,
+        earlier: 0,
+        files: if go_on { 0 } else { owner.files.len() as u32 },
+        file_text: 0,
+    };
+    let mut quotes = String::new();
+    let mut words = if go_on {
+        match app.talks.book().lookup.remove(&chat) {
+            Some((id, text)) if id == before => {
+                if !matches!(run.place, ChatPlace::Account { .. }) {
+                    quotes.clone_from(&text);
+                }
+                text
+            }
+            _ => "Go on.".into(),
+        }
+    } else {
+        owner.words
+    };
     let spoke = app
         .talks
         .book()
@@ -1648,13 +1737,22 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         }
         .map_err(|_| problem())?;
         if !prior.is_empty() {
+            usage.earlier = prior.chars().count() as u32;
             words = format!("{prior}\n\n{}", Store::chat_new_message(&words));
             store.chat_note(chat, COPY).map_err(|_| problem())?;
         }
     }
+    if matches!(run.place, ChatPlace::Account { .. })
+        && !spoke
+        && run.their_id.is_none()
+        && let Some(seed) = store.chat_seed(chat).map_err(|_| problem())?
+    {
+        usage.earlier = usage.earlier.saturating_add(seed.chars().count() as u32);
+        words = format!("{seed}\n\n{words}");
+    }
     // All chat providers receive the same project snapshot. It goes to this
     // turn only, never into the chat, a brief or the shared brain.
-    if run.project_chat {
+    if run.project_chat.is_some() {
         let limit = match run.place {
             ChatPlace::Mac { model } => app.own.context_limit(store, model),
             _ => None,
@@ -1662,6 +1760,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         let context = store
             .plan_context(chat, owner.id, limit)
             .map_err(|_| problem())?;
+        usage.project_text = context.chars().count() as u32;
         words = format!("{context}\n\n{words}");
     }
     if !app.talks.book().current(app, chat) {
@@ -1674,7 +1773,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
             .ok_or_else(problem)?,
         Request::Again { answer, .. } => {
             // Ask again and Go on already have an answer, so chat_take won't check the role.
-            if run.project_chat {
+            if run.project_chat.is_some() {
                 store.chat_to_run(chat).map_err(|_| problem())?;
             }
             answer
@@ -1687,6 +1786,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         files: if go_on { Vec::new() } else { owner.files },
         their_id: run.their_id,
         answer: ReplyTo {
+            handoff: None,
             chat,
             said: answer,
             app: Arc::downgrade(app),
@@ -1696,7 +1796,17 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     // Once taken, send it exactly once. A pause now waits for this gate.
     book.waiting.retain(|&item| item != (chat, request));
     let mut reply = Answer::new(answer);
+    reply.quotes = quotes;
     reply.context = run.context;
+    reply.report = Some(nonlinear_core::fill::Report {
+        usage,
+        session: None,
+        resumed: said.their_id.is_some(),
+        skip_refresh: false,
+        thread_total: None,
+        readings: Vec::new(),
+        answered_as: None,
+    });
     reply.sending = book.running.get(&chat).and_then(|run| run.account);
     book.answers.insert(chat, reply);
     if app.store.work_stopped() {
@@ -1724,9 +1834,47 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
 }
 
 impl Answer {
+    fn record(&mut self, app: &App, heard: Heard) {
+        let Some(report) = &mut self.report else {
+            return;
+        };
+        use nonlinear_core::fill::Reading;
+        match heard {
+            Heard::Fill(fill) => {
+                if !matches!(report.readings.last(), Some(Reading::Current(last)) if last == &fill)
+                {
+                    report.current(fill);
+                    app.live.name(Part::Chats);
+                }
+            }
+            Heard::Shortened { id, before } => {
+                if !report
+                    .readings
+                    .iter()
+                    .any(|r| matches!(r, Reading::Shortened { id: seen, .. } if *seen == id))
+                {
+                    report.readings.push(Reading::Shortened { id, before });
+                    app.live.name(Part::Chats);
+                }
+            }
+            Heard::TurnTokens(tokens) => report.usage.tokens = Some(tokens),
+            Heard::Included { earlier, file_text } => {
+                report.usage.earlier = earlier;
+                report.usage.file_text = file_text;
+            }
+            Heard::ThreadTokens(tokens) => report.thread_total = Some(tokens),
+            Heard::AnsweredAs(name) if nonlinear_core::is_a_models_name(&name) => {
+                report.answered_as = Some(name)
+            }
+            _ => (),
+        }
+    }
+
     fn new(id: i64) -> Self {
         Self {
             id,
+            quotes: String::new(),
+            report: None,
             context: Default::default(),
             piece: 0,
             words: String::new(),
@@ -1863,6 +2011,7 @@ impl Book {
                         && book.stopping.is_empty()
                         && book.waiting.is_empty()
                         && book.answers.is_empty()
+                        && book.refresh_at.is_empty()
                         && book.save_at.is_none()
                     {
                         book.wake = None;
@@ -1877,6 +2026,7 @@ impl Book {
 }
 
 fn tick(app: &Arc<App>) {
+    refresh::tick(app);
     let save = {
         let mut book = app.talks.book();
         book.save_at.take_if(|at| Instant::now() >= *at).is_some()
@@ -1997,7 +2147,11 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) | Heard::SignedOut => {
                     let _ = ack.try_send(false);
                 }
-                _ => return true,
+                _ => {
+                    // Usage can arrive with the last words, while Stop owns the gate.
+                    a.record(app, heard);
+                    return true;
+                }
             }
             a.ending = Some(SaidState::Stopped);
             return false;
@@ -2017,7 +2171,25 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     }
     let mut wait = None;
     let end = match heard {
+        Heard::Fill(_)
+        | Heard::Shortened { .. }
+        | Heard::TurnTokens(_)
+        | Heard::Included { .. }
+        | Heard::ThreadTokens(_)
+        | Heard::AnsweredAs(_) => {
+            if let Some(answer) = book.answers.get_mut(&chat) {
+                answer.record(app, heard);
+            }
+            return true;
+        }
         Heard::Started { their_id, model } => {
+            if let Some(report) = book
+                .answers
+                .get_mut(&chat)
+                .and_then(|answer| answer.report.as_mut())
+            {
+                report.session = Some(their_id.clone());
+            }
             let context = book.answers[&chat].context;
             let running = book.running.get(&chat);
             let retire = running.is_some_and(|r| r.retire);
@@ -2148,6 +2320,13 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     let retire = app.store.work_stopped()
         || end != SaidState::Whole
         || book.running.get(&chat).is_some_and(|run| run.retire);
+    let Some(reply) = book.answers.get_mut(&chat) else {
+        return false;
+    };
+    let words = reply.words.trim_start();
+    let lookup =
+        (!retire && words.starts_with('{') && words.contains("\"look_up_earlier_messages\""))
+            .then(|| std::mem::take(&mut reply.quotes));
     let run = if retire {
         book.take_program(chat)
     } else {
@@ -2168,6 +2347,27 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     }
     if finish(app, chat, end).is_err() {
         save_failed(app);
+    } else if let Some(mut quotes) = lookup {
+        match app.store.chat_lookup(chat, id) {
+            Ok(Some((answer, text))) => {
+                // chat_lookup allows five bounded results for this owner message.
+                if !quotes.is_empty() {
+                    quotes.push_str("\n\n");
+                }
+                quotes.push_str(&text);
+                let mut book = app.talks.book();
+                book.lookup.insert(chat, (answer, quotes));
+                book.enqueue(
+                    chat,
+                    Request::Again {
+                        answer,
+                        go_on: true,
+                    },
+                );
+            }
+            Ok(None) => (),
+            Err(_) => save_failed(app),
+        }
     }
     drop(one);
     app.talks.book().wake();
@@ -2413,6 +2613,7 @@ impl Talks {
             let mut book = self.book();
             book.work.remove(&chat);
             book.last.remove(&chat);
+            book.refresh_at.remove(&chat);
             book.codex.remove(&chat);
             book.limits.remove(&chat);
         }

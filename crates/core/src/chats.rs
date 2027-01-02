@@ -33,7 +33,8 @@ const LISTED: u32 = 1000;
 /// calls its own copy of the conversation. For the server only. No page gets `their_id`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatToRun {
-    pub project_chat: bool,
+    pub project_chat: Option<i64>,
+    pub agent: Option<i64>,
     pub place: ChatPlace,
     pub model: String,
     pub tuning: Tuning,
@@ -370,6 +371,29 @@ impl Store {
                 }
             }
             Ok(ChatPage {
+                can_go_back: if !for_model
+                    && crate::handoff::previous(conn, id)?.is_some_and(|old| {
+                        old.is_some() || !matches!(chat.row.place, ChatPlace::Account { .. })
+                    }) {
+                    Some(true)
+                } else {
+                    None
+                },
+                refresh: if for_model {
+                    None
+                } else {
+                    crate::handoff::pending(conn, id)?
+                },
+                boundary: if for_model {
+                    None
+                } else {
+                    crate::handoff::boundary(conn, id)?
+                },
+                fill: if for_model {
+                    None
+                } else {
+                    crate::fill::latest(conn, id)?
+                },
                 limit: None,
                 limit_at: None,
                 chat: chat.row,
@@ -393,7 +417,8 @@ impl Store {
             let context = ChatContext::read(conn, &chat.row, project)?;
             Ok(ChatToRun {
                 context,
-                project_chat: chat.row.lead_project.is_some(),
+                agent: crate::chat_context::agent(conn, &chat.row)?,
+                project_chat: chat.row.lead_project,
                 place: chat.row.place,
                 model: chat.row.model,
                 tuning: from_text(&chat.tuning),
@@ -444,11 +469,16 @@ fn change_model(
         }
         return Ok(());
     }
+    crate::handoff::cancel(tx, chat)?;
+    tx.conn.execute(
+        "UPDATE chat_said SET previous=NULL WHERE chat_id=?1 AND previous IS NOT NULL",
+        [chat],
+    )?;
     let tuning = as_text(&tuning)?;
     let (program, account, mac_model) = columns_of(place);
     tx.conn.execute(
         "UPDATE chats SET program = ?1, account = ?2, mac_model = ?3, model = ?4,
-                     tuning = ?5, their_id = NULL WHERE id = ?6",
+                     tuning = ?5, their_id = NULL, fill = NULL WHERE id = ?6",
         params![program, account, mac_model, model, tuning, chat],
     )?;
     said_of(tx, "chat.model", chat)
@@ -544,7 +574,7 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
 const SHOWN: &str =
     "id, name, program, account, mac_model, model, used_at, lead_project, lead_crew";
 
-const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS NULL";
+pub(crate) const OPEN_ASK: &str = "plan_question IS NOT NULL AND plan_reply IS NULL";
 
 fn with_questions(
     conn: &Connection,

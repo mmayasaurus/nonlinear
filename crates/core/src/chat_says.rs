@@ -200,6 +200,7 @@ impl Store {
             can_send(tx)?;
             let row = crate::chats::writable(tx.conn, chat)?.row;
             check_lead(tx.conn, &row)?;
+            crate::handoff::supersede(tx, chat)?;
             let notes = purpose == Some(nonlinear_wire::ChatPurpose::Notes);
             if notes
                 && (row.lead_project.is_none()
@@ -377,6 +378,7 @@ impl Store {
             }
             // The newest message of the owner's, unless something of the chat isn't over.
             let sql = "SELECT max(id) FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner'
+                       AND id > coalesce((SELECT boundary FROM chats WHERE id=?1),0)
                        AND NOT EXISTS(SELECT 1 FROM chat_said WHERE chat_id = ?1
                                       AND state IN ('coming', 'waits'))";
             let asked: Option<i64> = tx.conn.query_row(sql, [chat], |r| r.get(0))?;
@@ -386,15 +388,8 @@ impl Store {
             if tx.conn.query_row("SELECT review_issue IS NOT NULL FROM chat_said WHERE id=?1",[asked],|r| r.get::<_,bool>(0))? {
                 return Err(CoreError::Invalid("This message belongs to a review. Ask again from the issue.".into()));
             }
-            tx.conn.execute(
-                "INSERT INTO chat_said(chat_id, said_by, state, model, answers, at)
-                 VALUES(?1, 'model', 'coming', ?2, ?3, ?4)",
-                params![chat, model, asked, tx.now],
-            )?;
-            let answer = tx.conn.last_insert_rowid();
-            used(tx, chat)?;
-            let about = json!({ "chat": chat, "said": answer });
-            tx.event("chat.again", None, Value::Null, about)?;
+            crate::handoff::supersede(tx, chat)?;
+            let answer = extra_answer(tx, chat, &model, asked)?;
             Ok(Some((answer, false)))
         })?;
         Ok((chosen.map(|(id, _)| id), waiting))
@@ -537,8 +532,19 @@ impl Store {
         &self,
         said: i64,
         state: SaidState,
+        last: String,
+        note: Option<&str>,
+    ) -> Result<bool, CoreError> {
+        self.chat_said_with_report(said, state, last, note, None)
+    }
+
+    pub fn chat_said_with_report(
+        &self,
+        said: i64,
+        state: SaidState,
         mut last: String,
         note: Option<&str>,
+        report: Option<&crate::fill::Report>,
     ) -> Result<bool, CoreError> {
         last.retain(|c| c != '\0');
         let (state, why) = match state {
@@ -563,6 +569,9 @@ impl Store {
                 taken.save(tx.conn, tx.now, Some(said))?;
                 if !last.is_empty() {
                     add_words(tx.conn, &BTreeMap::from([(said, last)]))?;
+                }
+                if let Some(report) = report {
+                    crate::fill::finish(tx, said, report, state == "whole")?;
                 }
                 end_answer(tx, said, state, why.as_deref(), false, note)
             })
@@ -634,6 +643,13 @@ impl Store {
     /// If a warning had to be saved first, leave answers begun since this start alone.
     pub fn chats_cut_off_through(&self, last: i64, last_review: i64) -> Result<u32, CoreError> {
         self.write(&SYSTEM, "chats_were_cut_off", &last, |tx| {
+            let mut interrupted = tx.conn.prepare(
+                "SELECT id FROM chats WHERE refresh IS NOT NULL AND json_extract(refresh,'$.note')<=?1",
+            )?;
+            for chat in interrupted.query_map([last], |r| r.get::<_, i64>(0))? {
+                crate::chats::said_of(tx, "chat.refresh", chat?)?;
+            }
+            crate::handoff::interrupt(tx.conn, last)?;
             let count = end_coming_through(tx, Some(last))?;
             crate::reviews::interrupted(tx, last_review)?;
             Ok(count)
@@ -670,7 +686,8 @@ impl Store {
             let ids = turn_ids(conn, id, before, true)?;
             let mut end = ids.iter().max().map(|last| last.saturating_add(1));
             let mut messages = BTreeMap::new();
-            while end.is_some() {
+            let first = ids.iter().min().copied().unwrap_or_default();
+            while end.is_some_and(|n| n > first) {
                 let (page, more) = said_before(conn, id, end, true)?;
                 end = page.first().map(|s| s.id);
                 messages.extend(page.into_iter().map(|s| (s.id, s)));
@@ -736,6 +753,19 @@ impl Store {
             Ok((ChatFile { id, name, size }, sha))
         })
     }
+}
+
+pub(crate) fn extra_answer(tx: &Tx, chat: i64, model: &str, asked: i64) -> Result<i64, CoreError> {
+    tx.conn.execute(
+        "INSERT INTO chat_said(chat_id, said_by, state, model, answers, at)
+                 VALUES(?1, 'model', 'coming', ?2, ?3, ?4)",
+        params![chat, model, asked, tx.now],
+    )?;
+    let answer = tx.conn.last_insert_rowid();
+    used(tx, chat)?;
+    let about = json!({ "chat": chat, "said": answer });
+    tx.event("chat.again", None, Value::Null, about)?;
+    Ok(answer)
 }
 
 /// Marks answers that were still coming as stopped, with the words that were saved: those up to
@@ -921,7 +951,11 @@ fn end_answer(
         add_note(tx, chat, words)?;
     }
     // A start is nothing that was said.
-    if !cut_off {
+    if cut_off {
+        // The next cumulative report may include this unfinished answer.
+        // Keep the crossing and shortening history, never charge its tokens twice.
+        tx.conn.execute("UPDATE chats SET fill=json_set(fill,'$.thread_total',NULL,'$.fill.used',NULL,'$.fill.parts',json('[]')) WHERE id=?1 AND fill IS NOT NULL", [chat])?;
+    } else {
         used(tx, chat)?;
     }
     let about = json!({ "chat": chat, "said": said, "state": state });
@@ -939,7 +973,7 @@ pub(crate) fn said_before(
 ) -> Result<(Vec<ChatSaid>, bool), CoreError> {
     let mut statement = conn.prepare(
         "SELECT s.id,s.said_by,s.state,s.failed,s.model,s.at,s.words,h.key_id,h.input,h.output,h.cost,h.reported,
-                s.plan_question,r.words,r.at,s.plan_notes
+                s.plan_question,r.words,r.at,s.plan_notes,s.turn_use,s.handoff
          FROM chat_said s LEFT JOIN key_holds h ON h.said=s.id AND h.settled=1
          LEFT JOIN chat_said r ON r.id=s.plan_reply AND r.chat_id=s.chat_id
          WHERE s.chat_id = ?1 AND s.id < ?2 ORDER BY s.id DESC",
@@ -979,6 +1013,22 @@ pub(crate) fn said_before(
             None
         };
         said.push(ChatSaid {
+            handoff: if for_model {
+                None
+            } else {
+                row.get::<_, Option<String>>(17)?
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?
+            },
+            turn_use: if for_model {
+                None
+            } else {
+                row.get::<_, Option<String>>(16)?
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()?
+            },
             memory: None,
             ask,
             bill: if let Some(key_id) = row.get(7)? {
@@ -1082,6 +1132,7 @@ fn indented(text: &str, room: usize) -> String {
 fn turn_ids(conn: &Connection, chat: i64, before: i64, files: bool) -> Result<Vec<i64>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id FROM chat_said WHERE chat_id = ?1 AND coalesce(answers, id) < ?2
+         AND id > coalesce((SELECT boundary FROM chats WHERE id=?1),0)
          AND said_by IN ('owner', 'model') AND state IN ('whole', 'stopped', 'failed')
          AND (?3 OR words <> '') ORDER BY coalesce(answers, id) DESC, id DESC",
     )?;

@@ -129,6 +129,9 @@ async function installStandInModel(nonlinear: Nonlinear, replies: readonly strin
   }
 }
 
+// A reload breaks off whatever the window is still asking.
+const BROKEN_OFF = [/^failed: \/v1\/(changes|call|words)$/]
+
 test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and stays after reloading', async ({ nonlinear, openWindow }) => {
   const standIn = await installStandInModel(nonlinear)
   const page = await openWindow({ path: '/chats', mayComplain: true })
@@ -242,6 +245,44 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await page.goto(nonlinear.withKey(`/chats?chat=${id}`))
   await expect(page.getByRole('region', { name: 'Chat: Release notes' })).toBeVisible()
   await expect.poll(() => new URL(page.url()).searchParams.has('chat')).toBe(false)
+})
+
+test('two windows share a long chat reminder and keep one line per crossing', async ({ nonlinear, openWindow }) => {
+  await installStandInModel(nonlinear)
+  const prefs = await openWindow({ causes: BROKEN_OFF, path: '/preferences/chats' })
+  const at = prefs.getByRole('textbox', { name: 'Context used', exact: true })
+  await expect(at).toHaveValue('80')
+  await button(prefs, /Measure by/).click()
+  await prefs.getByRole('option', { name: 'tokens' }).click()
+  await at.fill('10')
+  await button(prefs, 'Save').click()
+  await expect(button(prefs, 'Save')).toHaveCount(0)
+  await prefs.reload()
+  await expect(at).toHaveValue('10')
+
+  const page = await openWindow({ path: '/chats' })
+  await standInOffer(page).click()
+  await expect(field(page)).toBeVisible()
+  const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  if (!id) throw new Error('The chat number is missing.')
+  // /chat/:id is the detached window. A docked chat stays in the main view.
+  const other = await openWindow({ causes: BROKEN_OFF, path: `/chats?chat=${id}` })
+  await expect(other.locator('.chat[data-chat]')).toHaveAttribute('data-chat', id)
+  for (const words of ['First question', 'Second question']) {
+    await field(page).fill(words)
+    await page.mouse.move(0, 0)
+    await button(page, 'Send').click()
+    for (const view of [page, other]) {
+      await expect(said(view).getByText(words)).toBeVisible()
+      await expect(said(view).getByText('second piece.')).toHaveCount(words === 'First question' ? 1 : 2)
+      await expect(button(view, '11 tokens used')).toBeVisible()
+      await expect(said(view).getByText('This chat uses 11 tokens.')).toHaveCount(1)
+    }
+  }
+  await other.reload()
+  await button(other, '11 tokens used').click()
+  await expect(other.getByRole('dialog', { name: 'Context used' })).toContainText('Total · 11 tokens')
+  await expect(said(other).getByText('This chat uses 11 tokens.')).toHaveCount(1)
 })
 
 test('the chat names the account and stops before using paid credits', async ({ nonlinear, openWindow }) => {
@@ -465,6 +506,8 @@ test('the owner can cancel a start and put a model away without losing it', asyn
   await options.fill('--gpu-share 80')
   await button(page, 'Close').click()
   for (const leave of ['Escape', 'Your own models']) {
+    // It comes back right under the pointer, and takes no press then.
+    await page.mouse.move(3, 3)
     await button(page, 'Continue editing').click()
     await expect(options).toHaveValue('--gpu-share 80')
     if (leave === 'Escape') await page.keyboard.press('Escape')
@@ -558,4 +601,51 @@ test('going on from a copy quotes every outside line in an unsent draft', async 
   await expect(said(page)).not.toContainText('Earlier question')
   const unchanged = await nonlinear.call({ window: { chats: { open: { chat: id, before: null } } } })
   expect(unchanged?.said).toHaveLength(2)
+})
+
+test('automatic refresh previews one handoff in two windows and continues in place', async ({ nonlinear, openWindow }) => {
+  nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
+  const prefs = await openWindow({ path: '/preferences/chats' })
+  const choice = prefs.getByRole('radiogroup', { name: 'When a conversation gets long' })
+  const automatic = choice.getByRole('radio', { name: 'Refresh context automatically', exact: true })
+  await automatic.click()
+  await expect(automatic).toBeChecked()
+  await button(prefs, /More options/).click()
+  const preview = prefs.getByRole('switch', { name: 'Show me the handoff first' })
+  await preview.press('Space')
+  await expect(preview).toBeChecked()
+
+  const page = await openWindow({ path: '/chats' })
+  await button(page, /^model-1\b/).click()
+  const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  if (!id) throw new Error('The chat number is missing.')
+  const other = await openWindow({ causes: BROKEN_OFF, path: `/chats?chat=${id}` })
+  await expect(other.locator('.chat[data-chat]')).toHaveAttribute('data-chat', id)
+  await field(page).fill('measure')
+  await button(page, 'Send').click()
+  const panel = page.getByRole('complementary', { name: 'Handoff' })
+  await expect(panel).toContainText('measure')
+  const otherPanel = other.getByRole('complementary', { name: 'Handoff' })
+  await expect(otherPanel).toBeVisible()
+  await otherPanel.getByRole('button', { name: /^Show message/ }).first().click()
+  await expect(said(other).locator('.said-owner')).toBeFocused()
+  await panel.getByRole('button', { name: 'Add a correction' }).click()
+  const correction = panel.getByLabel('Your correction')
+  await correction.fill('Keep both files.')
+  await panel.getByRole('button', { name: 'Discard' }).click()
+  await expect(correction).toHaveCount(0)
+  await button(page, 'Undo').click()
+  await expect(correction).toHaveValue('Keep both files.')
+  await panel.getByRole('button', { name: 'Refresh context now' }).click()
+  for (const view of [page, other]) {
+    await expect(view.locator('.chat-boundary')).toHaveCount(1)
+    await expect(view.locator('.chat-boundary')).toContainText('You stay in the same chat. The agent continues from a handoff.')
+    await expect(said(view).getByText('measure', { exact: true })).toBeVisible()
+  }
+  await other.reload()
+  await field(other).fill('Continue here')
+  await button(other, 'Send').click()
+  await expect(said(page)).toContainText('Kept the correction')
+  await expect(page.locator('.chat[data-chat]')).toHaveAttribute('data-chat', id)
+  expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(4)
 })

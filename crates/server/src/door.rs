@@ -308,6 +308,7 @@ impl App {
                 crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
                 (interrupted_through,review_through) = store.read(|conn| {
+                    // The newest number: no answer and no refresh of a context is later than it.
                     // A review can be between assignment and queueing. Its
                     // revision, unlike a message ID, exists by then.
                     let sql = "SELECT coalesce(max(id), -1), (SELECT coalesce(max(id),0) FROM events) FROM chat_said";
