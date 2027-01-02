@@ -41,7 +41,7 @@ export function runningAs({ crew, plan }: Pick<CrewMember, 'crew' | 'plan'>): Cr
     move would look as if nothing had come of it. */
 export function fromNextStart({ crew, plan }: Pick<CrewMember, 'crew' | 'plan'>): string | undefined {
   if (!plan || crew.account === plan.account) return undefined
-  return crew.account === null ? 'Needs an account for its next start' : `Uses ${crew.account} from its next start`
+  return crew.account === null ? 'Choose an account before its next start' : `Switches to ${crew.account} at its next start`
 }
 
 // A resting agent still holds its issues. They don’t mean it’s working.

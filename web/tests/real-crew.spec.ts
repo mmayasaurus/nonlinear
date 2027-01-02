@@ -244,7 +244,7 @@ test.describe('the crew', () => {
     await page.reload()
     await expect(out).toBeVisible()
     await expect(row(page, 'agent-a')).toContainText('Antigravity')
-    await expect(row(page, 'agent-a')).toContainText('Uses Codex from its next start')
+    await expect(row(page, 'agent-a')).toContainText('Switches to Codex at its next start')
     await expect(row(page, 'agent-a')).toContainText(id)
     // Usage says so, too: the issue is on the account that is used up.
     await page.goto(`${nonlinear.address}/usage`)

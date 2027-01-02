@@ -69,7 +69,7 @@ import { PreviewLines, ScreenLabels, Screens, screensIn, type GetScreen, type Sh
 import { pictureAtWidth } from './screen-picture.ts'
 import { Preview } from './preview.tsx'
 import { usePicture } from './sketch.tsx'
-import { Start, type Begins } from './start.tsx'
+import { Start, type Begins, type BeginsWith } from './start.tsx'
 import type { Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { goesOnIn, Talk, type Askable } from './talk.tsx'
@@ -107,8 +107,9 @@ export interface CanvasProps {
   waiting: readonly string[]
   /** The name of the canvas, to write in. */
   title: Writing
-  /** What a new canvas can begin with. */
-  issues: readonly Begins[]
+  /** What a new canvas can begin with, by what was typed last in `onFindIssue`. */
+  issues: BeginsWith
+  onFindIssue: (typed: string) => void
   issueHref: (id: string) => string
   /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why` and
       `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
@@ -132,7 +133,9 @@ export interface CanvasProps {
   onSaveFile: (sha: string, name: string) => Promise<string | null>
   /** Where this can be sent besides the agents, by what was typed last in `onFindPlace`. */
   places: readonly Destination[]
-  chatFoot?: ReactNode
+  /** What to say if no place fits, and what stands below them. */
+  noPlace?: string | undefined
+  placesFoot?: ReactNode
   onFindPlace: (typed: string, open: boolean) => void
   /** Where it is linked. */
   links: readonly LinkRow[]
@@ -1547,6 +1550,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
               askable={props.askable}
               who={talksTo}
               issues={props.issues}
+              onFindIssue={props.onFindIssue}
               onDraw={() => { choose('freedraw') }}
               onAsk={(words, who, size) => { askScreens(words.trim(), who, size) }}
               onPicture={() => { chooser.current?.click() }}
@@ -1943,7 +1947,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           seen={sync.seen}
           look={props.look}
           places={[...agents, ...props.places]}
-          chatFoot={props.chatFoot}
+          nothing={props.noPlace}
+          foot={props.placesFoot}
           onFind={(typed, open) => { setFindPlace(typed); props.onFindPlace(typed, open) }}
           drafting={drafting}
           onSent={(to, { isLinked }) => { toast({ text: isLinked ? `Linked to ${to.name}.` : `Sent to ${to.name}.` }) }}

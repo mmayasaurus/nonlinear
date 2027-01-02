@@ -254,7 +254,7 @@ function RoomMark({ room, size, projectColor, statusOf, crew }: Pick<RoomsProps,
 }
 
 /** Brings the room of an issue into the list. The issue has it already: it is its comments. */
-function RoomForIssue({ found, more = 0, nothing = 'No issue matches.', onSearch, onListRoom, off }: RoomsProps) {
+function RoomForIssue({ found, foot, nothing = 'No matches.', onSearch, onListRoom, off }: RoomsProps) {
   return (
     <div className="rooms-add">
       <Menu
@@ -266,8 +266,8 @@ function RoomForIssue({ found, more = 0, nothing = 'No issue matches.', onSearch
         searchNote="Issue number or text"
         filter={false}
         onSearch={onSearch}
-        nothing={found === null ? 'Searching…' : nothing}
-        {...(more > 0 && { foot: `${String(more)} more. Type more words to find them.` })}
+        nothing={nothing}
+        foot={foot}
       >
         {(found ?? []).map(({ id, title, status_kind: kind, outside }) => (
           <MenuItem key={id} id={id} text={`${id} ${title}`} icon={<StatusMark kind={kind} size={17} silent />} right={outside ? <FromOutside /> : undefined} onAction={() => { onListRoom(id) }}>

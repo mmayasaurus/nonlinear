@@ -13,7 +13,7 @@ use rusqlite::{Connection, params};
 
 use crate::overlaps::with_the_same_files;
 use crate::store::newest_event;
-use crate::{Changes, CoreError, Newest, Part, Store};
+use crate::{Changes, CoreError, Newest, Part, SaidId, Store};
 
 /// How many issues are named at once. With more it is quicker to load all of them.
 const NAMED: usize = 500;
@@ -454,7 +454,13 @@ const SINCE: &str = "
         iif(kind = 'issue.team', before ->> 'issue', NULL),
         iif(kind = 'draft.set', after ->> 'pref', NULL),
         op IS 'add_team_like',
-        undoes IS NOT NULL AND issue_id IS NOT NULL
+        undoes IS NOT NULL AND issue_id IS NOT NULL,
+        CAST(CASE kind
+            WHEN 'comment.body' THEN after ->> 'comment'
+            WHEN 'attachment.add' THEN after ->> 'attachment'
+            WHEN 'room.told' THEN after ->> 'names'
+            WHEN 'room.read' THEN after ->> 'said'
+        END AS TEXT)
     FROM events WHERE id > ?1
     -- Keeping a work folder changes nothing shown in the window.
     AND NOT (kind = 'note' AND op IS 'keep_state')";
@@ -506,6 +512,7 @@ impl Store {
                 issues: Vec::new(),
                 parts: Part::ALL.to_vec(),
                 drafts: Vec::new(),
+                said: None,
                 too_many: true,
             };
             // A number from other data, such as what was there before a backup was
@@ -517,6 +524,7 @@ impl Store {
             let mut issues = BTreeSet::new();
             let mut old_ids = BTreeSet::new();
             let mut drafts = BTreeSet::new();
+            let mut said = Some(BTreeSet::new());
             let mut others: BTreeMap<Others, Vec<i64>> = BTreeMap::new();
             let mut statement = conn.prepare(SINCE)?;
             let mut rows = statement.query([at])?;
@@ -535,6 +543,12 @@ impl Store {
                 // a line alone until the page has been read anew.
                 if row.get::<_, bool>(7)? {
                     parts.insert(Part::Inbox);
+                }
+                if let Some(all) = &mut said {
+                    match said_before(conn, &kind, issue, row.get(8)?)? {
+                        Some(these) => all.extend(these),
+                        None => said = None,
+                    }
                 }
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
@@ -580,10 +594,69 @@ impl Store {
                 issues,
                 parts: parts.into_iter().collect(),
                 drafts: drafts.into_iter().collect(),
+                said: said
+                    .filter(|all| all.len() <= NAMED)
+                    .map(|all| all.into_iter().collect()),
                 too_many,
             })
         })
     }
+}
+
+/// The messages that were there before an event of this kind and look different since: what
+/// `Changes::said` names. `what`: what the event itself says of them. Nothing if it doesn't.
+fn said_before(
+    conn: &Connection,
+    kind: &str,
+    issue: Option<i64>,
+    what: Option<String>,
+) -> Result<Option<Vec<SaidId>>, CoreError> {
+    let sql = match kind {
+        "room.read" => {
+            return Ok(what.and_then(|what| serde_json::from_str(&what).ok()));
+        }
+        "comment.body" => "SELECT CAST(?1 AS INTEGER), NULL",
+        "attachment.add" => {
+            "SELECT id, NULL FROM comments
+             WHERE issue_id = (SELECT issue_id FROM attachments WHERE id = ?1)
+                 AND attachment_id = ?1"
+        }
+        "room.told" => {
+            "SELECT comment_id, message_id FROM room_names
+             WHERE id IN (SELECT value FROM json_each(?1))"
+        }
+        // A file says that it comes from outside if its issue does.
+        "issue.outside" => {
+            "SELECT id, NULL FROM comments WHERE issue_id = ?1 AND attachment_id IS NOT NULL"
+        }
+        // Whoever has the issue is the one who is told.
+        "claim.start" | "claim.end" | "claim.told" => {
+            "SELECT comment_id, message_id FROM room_names
+             WHERE room_id IS NULL AND issue_id = ?1 AND read_at IS NULL"
+        }
+        // Whether and when anybody at all is told.
+        "crew.talk" | "claim.rest" | "run.limit" => return Ok(None),
+        _ => return Ok(Some(Vec::new())),
+    };
+    let what = match kind {
+        "claim.start" | "claim.end" | "claim.told" | "issue.outside" => {
+            issue.map(|issue| issue.to_string())
+        }
+        _ => what,
+    };
+    let Some(what) = what else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare_cached(sql)?;
+    let found = statement
+        .query_map([what], |row| {
+            Ok(match row.get(0)? {
+                Some(comment) => Some(SaidId::Comment(comment)),
+                None => row.get::<_, Option<i64>>(1)?.map(SaidId::Message),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(found.into_iter().flatten().collect()))
 }
 
 impl Others {

@@ -1,4 +1,4 @@
-import { use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
@@ -6,6 +6,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
+import type { ChatOffer } from '../../wire/ChatOffer.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { LiveChat, useKeyModels, useSharedChatsData } from '../chats/live.tsx'
 import { Problem } from '../panes/sending.tsx'
@@ -129,7 +130,6 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
   const [talkOn, setTalkOn] = useState<string | null>(null)
   const isTalkOpen = talkOn === choice
   const writing = useDrafts(`project-${String(project.id)}`)
-  const { taking, take } = useTake()
   const onTalk = () => { setTalkOn(choice); goToLine() }
   const onClose = () => {
     setTalkOn(null)
@@ -171,17 +171,13 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
   return (
     <PlanFrame talk={talk} writing={writing} notes={item?.notes ?? undefined} lists={offers ? lists.flatMap(({ notes }) => notes ?? []) : null} isTalkOpen={isTalkOpen} onWide={() => { setTalkOn(null) }}>
       {item?.notes ? (
-        <Notes
+        <Review
+          key={item.offer.id}
+          item={item}
           notes={item.notes}
           {...{ lead, face, writing, off, onTalk }}
           project={project.name}
-          sending={taking}
-          onMake={(taken, then) => {
-            take(item, taken, () => {
-              then()
-              if (reviewing.current?.choice === String(item.offer.id)) reviewing.current.review('')
-            })
-          }}
+          onMade={() => { if (reviewing.current?.choice === String(item.offer.id)) reviewing.current.review('') }}
           onNotNow={() => { review('') }}
         />
       ) : (
@@ -199,4 +195,11 @@ function Inside({ project, panel, controls, props }: Place & { props: ChatProps 
       )}
     </PlanFrame>
   )
+}
+
+/** One list of suggested issues. Each sends for itself, so what was refused for one isn't said at the next.
+    Once the list is left, by whichever way, a refused request stands in "Not saved". */
+function Review({ item, onMade, ...list }: Omit<ComponentProps<typeof Notes>, 'sending' | 'onMake'> & { item: ChatOffer; onMade: () => void }) {
+  const { taking, take } = useTake()
+  return <Notes {...list} sending={taking} onMake={(taken, then) => { take(item, taken, () => { then(); onMade() }) }} />
 }

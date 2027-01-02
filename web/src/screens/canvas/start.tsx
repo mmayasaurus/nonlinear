@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useFilter } from 'react-aria-components/Autocomplete'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -24,6 +23,14 @@ export interface Begins {
   title: string
 }
 
+/** Those that fit what was typed. */
+export interface BeginsWith {
+  /** `null` while it looks. */
+  found: readonly Begins[] | null
+  nothing?: string | undefined
+  foot?: string | undefined
+}
+
 /** How somebody might draw it: a phone, an arrow, a loop around a word. */
 const Doodle = () => (
   <svg viewBox="0 0 300 128" aria-hidden="true" fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -39,14 +46,15 @@ const Doodle = () => (
   </svg>
 )
 
-export function Start({ drafting, returnTo, askable, who, people, issues, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
+export function Start({ drafting, returnTo, askable, who, people, issues, onFindIssue, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
   drafting: Drafting
   /** Where the focus goes if somebody else draws first, and this goes while it has the focus. */
   returnTo: ReturnTo
   askable: readonly Askable[]
   who: string | null
   people: People
-  issues: readonly Begins[]
+  issues: BeginsWith
+  onFindIssue: (typed: string) => void
   onDraw: () => void
   onAsk: (text: string, who: string[], size: ScreenSize) => void
   onPicture: () => void
@@ -62,9 +70,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
   const [count, setCount] = useState<Many>(3)
   const [size, setSize] = useState('Phone')
   const [query, search] = useState('')
-  const { contains } = useFilter({ sensitivity: 'base' })
-  // Limit the menu after searching the whole project.
-  const found = query === '' ? issues : issues.filter(({ id, title }) => contains(`${id} ${title}`, query))
+  const find = (typed: string) => { search(typed); onFindIssue(typed) }
   const its = askable.find(({ name }) => name === who)
   const wanted = sizes.find(({ name }) => name === size)
   return (
@@ -104,9 +110,9 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
           <Menu label="Add a blank screen" side="top" width={210} button={<Button icon="mock">Add a blank screen</Button>}>
             <ScreenSizes onScreen={onScreen} />
           </Menu>
-          {issues.length > 0 && (
-            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} onSearch={search} nothing="No matching issues." button={<Button icon="todo">Start from an issue…</Button>}>
-              {found.slice(0, 200).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
+          {(query !== '' || (issues.found?.length ?? 0) > 0) && (
+            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} searchNote="Issue number or text" onSearch={find} nothing={issues.nothing} foot={issues.foot} button={<Button icon="todo">Start from an issue…</Button>}>
+              {(issues.found ?? []).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
             </Menu>
           )}
         </div>

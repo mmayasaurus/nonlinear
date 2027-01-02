@@ -16,7 +16,9 @@ import type { Newest } from '../wire/Newest.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
 import type { Reply } from '../wire/Reply.ts'
+import type { RoomPage } from '../wire/RoomPage.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
+import type { SaidId } from '../wire/SaidId.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { asksOthers, callName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
@@ -63,6 +65,8 @@ interface AllGoesBy {
       time and isn't among `issues`. It can come out of the trash, or get back the time that it
       had. `since` belongs to it and `before` doesn't. `null`: without an end on that side. */
   finished: { since: number | null; before: number | null }
+  /** For a part of a room: the messages in its answer, if one of them looks different. */
+  said: boolean
 }
 /** What an answer goes by: it is asked for again when one of these changes. At least one of
     them has to be said, or it would never be asked again. */
@@ -851,7 +855,8 @@ export class Store {
             const allDrafts = [a, b].some((changes) => changes.parts.includes('drafts') && !changes.drafts.length)
             const drafts = allDrafts ? [] : [...new Set([...a.drafts, ...b.drafts])]
             const all = a.too_many || b.too_many || issues.length > AT_ONCE || drafts.length > AT_ONCE
-            pending = { ...said, ok: all ? { ...b, too_many: true } : { ...b, issues, parts, drafts } }
+            const posts = a.said && b.said ? [...a.said, ...b.said] : null
+            pending = { ...said, ok: all ? { ...b, too_many: true } : { ...b, issues, parts, drafts, said: posts } }
             return
           }
           pending = said
@@ -881,14 +886,14 @@ export class Store {
   }
 
   /** Notes what changed. It stays noted until it is here, whatever breaks meanwhile. */
-  #hear({ at, issues, parts, drafts, too_many }: Changes) {
+  #hear({ at, issues, parts, drafts, said, too_many }: Changes) {
     this.#at = at
     if (too_many) this.#isAllOld()
-    else this.#isOld({ issues, parts, drafts })
+    else this.#isOld({ issues, parts, drafts, said: said ?? null })
   }
 
   /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
-  #isOld({ issues = [], parts = [], drafts = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; clock?: boolean }) {
+  #isOld({ issues = [], parts = [], drafts = [], said = [], clock = false }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[]; said?: readonly SaidId[] | null; clock?: boolean }) {
     if (parts.includes('pulls')) {
       const linked = new Set(issues)
       for (const row of this.#rows.values()) if (row.pulls.some(isOpenPull)) linked.add(row.id)
@@ -905,7 +910,7 @@ export class Store {
       // A claim’s age changes on the clock. Rooms follow the claim events themselves.
       if (clock && (asked.op === 'rooms' || callName(asked.op) === 'room_page')) continue
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
-      asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues, parts)
+      asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, touches, issues, parts, said)
     }
   }
 
@@ -2315,7 +2320,14 @@ const basicParts: ReadonlySet<Part> = new Set<Part>(['teams', 'projects', 'label
 /** A call that gives issues another ID. */
 const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner
 
-function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, issues: readonly string[], parts: readonly Part[]): boolean {
+/** Whether one of these messages is in a part of a room. `posts`: `null` if it can be any. */
+function hasSaid(page: RoomPage | undefined, posts: readonly SaidId[] | null): boolean {
+  if (posts === null) return true
+  // Until the first answer nobody knows what is in it.
+  return posts.length > 0 && (!page || page.lines.some((line) => 'said' in line && posts.some((post) => same(post, line.said.id))))
+}
+
+function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, issues: readonly string[], parts: readonly Part[], posts: readonly SaidId[] | null = []): boolean {
   const any = issues.length > 0
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
@@ -2345,6 +2357,7 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
       (by.anyIssue === true && any) ||
       (by.team !== undefined && issues.some((id) => id.startsWith(`${by.team ?? ''}-`))) ||
       by.issues?.some(touches) === true ||
-      by.parts?.some((part) => parts.includes(part)) === true,
+      by.parts?.some((part) => parts.includes(part)) === true ||
+      (by.said === true && hasSaid(said.answer as RoomPage | undefined, posts)),
   )
 }

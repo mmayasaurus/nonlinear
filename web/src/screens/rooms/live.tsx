@@ -13,8 +13,7 @@ import type { AvailableFile } from '../../parts/side-tabs/tabs.tsx'
 import { checkQuoteWith, type TalkSidebar } from '../../parts/side-tabs/talk-sidebar.ts'
 import { TasksView } from '../../parts/side-tabs/tasks.tsx'
 import { SidebarToggle } from '../../parts/side-tabs/toggle.tsx'
-import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
-import { inParts } from '../../store/in-parts.ts'
+import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import type { Answered, GoesBy } from '../../store/store.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -29,7 +28,7 @@ import { FactInFull } from '../find/fact.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useOlder, useOlderRows } from '../history/titles.ts'
-import { search } from '../issues/search.ts'
+import { useIssuesFound } from '../issues/found.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -40,7 +39,8 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
 import { Become, withProject } from './become.tsx'
 import { RoomTools } from './find.tsx'
-import type { Line, RoomId, RoomPage, RoomView, SaidId, SaidView } from './made-of.ts'
+import type { Line, RoomId, RoomPage, RoomView, SaidView } from './made-of.ts'
+import { roomGoesBy, roomInParts, STEP, type Part } from './parts.ts'
 import type { RoomsProps } from './props.ts'
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { hasSettled, lineAt, roomHref, roomKey, saidKey } from './words.ts'
@@ -58,74 +58,29 @@ export function useUnreadRooms() {
   return useAnswer('rooms', byRoom).answer?.reduce((count, room) => count + room.new, 0)
 }
 
-type Part = { window: { room_page: { room: RoomId; before: SaidId | null; limit: number } } }
-const STEP = 50
-
 const numberOf = ({ id }: Pick<Message, 'id'>) => 'message' in id ? id.message : id.comment
-
-// The store checks every part while you type. Only sort a page when it changes.
-// The clock can go back, so only the numbers give a safe page boundary.
-const ordered = new WeakMap<Page, Message[]>()
-function messagesOf(page: Page) {
-  const known = ordered.get(page)
-  if (known) return known
-  const messages = page.lines.flatMap((line) => 'said' in line ? [line.said] : []).sort((a, b) => numberOf(b) - numberOf(a))
-  ordered.set(page, messages)
-  return messages
-}
 
 function usePage(room: RoomId, sameRoom: string) {
   const store = useStore()
   const data = useWhichData()
   const [count, show] = useState(STEP)
-  // Only a comment or a message can be a cursor. Questions and handoffs come with the newest part.
-  const read = useMemo(() => inParts(
-    (part: Part) => store.answered(part) as Answered<Page>,
-    messagesOf,
-    numberOf,
-    STEP,
-  ), [store])
-  const now = useSyncExternalStore(store.subscribe, () => read(sameRoom, data, (n, limit) => {
-    const before = n === null ? null : typeof room === 'object' && 'issue' in room ? { comment: n } : { message: n }
-    return { window: { room_page: { room, before, limit } } }
-  }, count))
+  const read = useMemo(() => roomInParts((part) => store.answered(part) as Answered<Page>), [store])
+  const now = useSyncExternalStore(store.subscribe, () => read(sameRoom, data, room, count))
   const asked = JSON.stringify(now.parts)
   useEffect(() => {
-    const ends = (JSON.parse(asked) as Part[]).map((part) => {
-      const { room, before } = part.window.room_page
-      const issues = typeof room === 'object' && 'issue' in room ? [room.issue] : []
-      const asks = before === null && typeof room === 'object' && ('project' in room || 'issue' in room)
-      return store.watch(part, { issues, parts: asks ? ['rooms', 'names', 'asks', 'trash', 'brain'] : ['rooms', 'names', 'trash', 'brain'] })
-    })
+    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, roomGoesBy(part)))
     return () => { for (const end of ends) end() }
   }, [asked, store])
   const page = useMemo((): RoomPage | null => {
-    const latest = now.answers[0]
-    if (!latest) return null
-    const receipts = new Map<string, Map<number, number>>()
-    for (const part of now.answers) for (const [post, crew, at] of part.read_by) {
-      const key = saidKey(post)
-      const readers = receipts.get(key) ?? new Map<number, number>()
-      readers.set(crew, at)
-      receipts.set(key, readers)
-    }
-    const decisions = new Map<string, { decision: number }[]>()
-    for (const part of now.answers) for (const [post, decision] of part.decisions) {
-      const key = saidKey(post)
-      const made = decisions.get(key) ?? []
-      if (!made.some((one) => one.decision === decision)) made.push({ decision })
-      decisions.set(key, made)
-    }
-    const lines: Line[] = now.lines.map((said) => {
-      const readBy = receipts.get(saidKey(said.id)) ?? new Map<number, number>()
-      for (const { to, state } of said.names) if (to !== null && 'read' in state) readBy.set(to, state.read)
-      return { said: { ...said, readBy, became: decisions.get(saidKey(said.id)) ?? [], settled: null, opened_again: null } }
-    }).reverse()
-    for (const line of latest.lines) if (!('said' in line)) lines.push(line)
-    return { unread: latest.unread, participants: latest.participants, lines: lines.sort((a, b) => lineAt(a) - lineAt(b)), more: now.hasMore }
+    const { newest } = now
+    if (!newest) return null
+    // Questions and handoffs come with the newest part.
+    const lines: Line[] = [...now.lines.toReversed(), ...newest.lines.flatMap((line) => 'said' in line ? [] : [line])]
+    return { unread: newest.unread, participants: newest.participants, lines: lines.sort((a, b) => lineAt(a) - lineAt(b)), more: now.hasMore }
   }, [now])
   const onEarlier = (byHand = false) => {
-    if (now.problem === undefined) show(count + STEP)
+    // New messages may have made them more than were asked for.
+    if (now.problem === undefined) show(Math.max(count, now.lines.length) + STEP)
     // A jump can ask again after every render. Only a press retries a failed page.
     else if (byHand) for (const part of now.parts) {
       if (store.answered(part).problem !== undefined) store.askAgain(part).catch(() => {
@@ -413,29 +368,6 @@ export function RoomDraft({ about }: { about: string }) {
   const writing = useDrafts(about)
   const drop = useThrowAway(writing)
   return <YouWereWriting {...writing} drop={(name) => { drop(withProject(name)) }} gone={(name) => name === WORDS || (name.startsWith('become ') && !name.endsWith(' project')) ? 'in a room that’s no longer available' : null} />
-}
-
-/** So many lines are drawn. Whoever looks for another one types more of it. */
-const MOST = 30
-
-/** The issues for which a room can be brought into the list. The window itself has only the open ones and
-    what was finished lately, so the server is asked for a number that somebody types. */
-function useIssuesFound(typed: string): Pick<RoomsProps, 'found' | 'nothing' | 'more'> {
-  const { teams } = useBasics()
-  const rows = useRows()
-  const store = useStore()
-  const words = typed.trim().replace(/^#(?=\d)/, '')
-  const ids = useMemo(() => anId.test(words) ? [words.toUpperCase()] : /^[1-9]\d{0,15}$/.test(words) ? teams.map(({ prefix }) => `${prefix}-${words}`) : [], [words, teams])
-  const older = useOlder(ids)
-  // An issue that was moved to another team answers to its old number, too.
-  const named = [...ids.flatMap((id) => store.row(id) ?? []), ...older.pages.flatMap((page) => page.rows)]
-  const hits = useMemo(() => search(rows, words), [rows, words])
-  const all = [...named, ...hits.filter(({ id }) => !named.some((one) => one.id === id))]
-  return {
-    found: all.length === 0 && older.isLoading ? null : all.slice(0, MOST),
-    more: Math.max(0, all.length - MOST),
-    nothing: older.problem ?? (ids.length > 0 ? 'No issue has this number.' : 'No open or recently finished issue matches. Type the number of an older one.'),
-  }
 }
 
 export function LiveRooms() {

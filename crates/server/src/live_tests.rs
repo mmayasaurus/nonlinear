@@ -41,6 +41,7 @@ fn a_part_is_named_once_and_in_its_place() {
         issues: Vec::new(),
         parts: vec![Part::Labels, Part::Prefs],
         drafts: Vec::new(),
+        said: None,
         too_many: false,
     };
     let before = [0; Part::ALL.len()];
