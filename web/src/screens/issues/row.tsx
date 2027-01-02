@@ -300,15 +300,15 @@ function Facts({ row, tinted, isCard = false }: { row: IssueRow; tinted: boolean
     firstPull && (
       <span
         key="pulls"
-        className="issue-fact"
+        className="issue-fact issue-pull"
         title={extraPulls > 0 ? `Pull request ${String(firstPull.number)} and ${String(extraPulls)} more` : `Pull request ${String(firstPull.number)}`}
       >
         <Icon name="pr" size={15} />
         <span>
-          Pull request {firstPull.number}
-          {extraPulls > 0 && ` +${String(extraPulls)}`}
+          <span className="issue-pull-words">Pull request </span>{firstPull.number}
+          {extraPulls > 0 && <span className="issue-pull-words"> +{extraPulls}</span>}
         </span>
-        <PullBadge pull={firstPull} tinted={tinted} />
+        <span className="issue-pull-words"><PullBadge pull={firstPull} tinted={tinted} /></span>
       </span>
     ),
     moved !== null && <span key="moved" className="issue-fact"><Icon name="cycle" size={15} /><span>{moved}</span></span>,

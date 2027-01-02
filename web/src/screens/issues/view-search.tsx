@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Input, SearchField } from 'react-aria-components/SearchField'
@@ -39,7 +40,9 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst, onPrevious
     if (isOpen && !wasOpen.current) field.current?.focus()
     wasOpen.current = isOpen
   }, [isOpen])
+  const paneActive = usePaneActive()
   const open = useEffectEvent((event: KeyboardEvent) => {
+    if (!paneActive) return
     if (local || !isKeyFor('search-here', event)) return
     // What lies over the screen has the keys.
     if (event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog], [role=menu], .pop')) return

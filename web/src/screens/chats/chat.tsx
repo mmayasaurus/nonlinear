@@ -292,8 +292,6 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
               />
             }
           >
-            <Destinations href={chatHref(chat.id)} />
-            <MenuRule />
             {moves}
             {moves !== undefined && <MenuRule />}
             {!copy && <MenuItem icon="write" off={off} onAction={() => {
@@ -317,6 +315,8 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
             </MenuItem>}
             <MenuRule />
             <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
+            <MenuRule />
+            <Destinations href={chatHref(chat.id)} />
           </Menu>
           {putAway}
         </span>
@@ -338,6 +338,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
               chapterOf(one.id) !== undefined && <li key={`chapter ${String(one.id)}`} className="chat-day chat-chapter"><Words>{chapterOf(one.id) ?? ''}</Words></li>,
               <Said
                 key={one.id}
+                chat={chat.id} project={chat.work?.project ?? chat.lead_project}
                 one={one} {...tools.message(one.id)} onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined}
                 outside={copy}
                 model={chat.model}
@@ -345,7 +346,6 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
                 isLast={one === tools.last}
                 pictureOf={pictureOf}
                 onOpenQuote={handleOpenQuote}
-                chat={chat.id}
                 onTurnFile={onTurnFile}
                 chapter={chapterOf(one.id)}
                 {...{ acts, noBranch, noQuote, off }}

@@ -1,0 +1,179 @@
+@layer screens {
+  .window-panes {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    margin: 8px 8px max(8px, var(--stays-below, 0px)) 0;
+    isolation: isolate;
+    overflow: hidden;
+
+    &[data-carrying] {
+      cursor: grabbing;
+      user-select: none;
+    }
+
+    .window-pane {
+      position: relative;
+      display: flex;
+      height: 100%;
+      container: pane / size;
+
+      > .screen-frame > .main {
+        margin: 0;
+      }
+    }
+
+    /* Dockview measures its views and overlays anew on the next frame. A single pane
+       can follow the window immediately, even on a large jump in sidebar width. */
+    &:not([data-split]) :is(.dv-grid-view, .dv-view, .dv-floating-overlay-host),
+    &:not([data-split]) .dv-render-overlay:has(> * > .window-pane) {
+      max-width: 100%;
+      max-height: 100%;
+    }
+
+    &[data-split] .window-pane {
+      > .screen-frame > .main {
+        border-radius: 6px;
+        --guide-edge: 36px;
+      }
+      .page-head:has([data-pane-close]) {
+        position: relative;
+        padding-right: 35px;
+
+        [data-pane-close] {
+          position: absolute;
+          top: 15px;
+          right: 5px;
+        }
+      }
+      &[data-active]::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        border: 1px solid var(--acc);
+        border-top-width: 2px;
+        border-radius: 6px;
+        z-index: 3;
+      }
+      :is(.page-head, .past-head, .thrown-head, .issue-head, .file-top, .folder-head, .chats-head, .chat-own .chat-head, .search-line, .room-head) {
+        cursor: grab;
+        touch-action: none;
+      }
+    }
+  }
+
+  @container pane (width < 600px) {
+    .window-pane :is(.room-head, .chats-head, .file-top, .folder-head, .past-head) {
+      flex-wrap: wrap;
+      gap: 4px;
+      padding-block: 6px;
+      padding-left: 10px;
+    }
+    .window-pane .file-top {
+      height: auto;
+      min-height: 48px;
+    }
+    .window-pane :is(.file-top, .folder-head) h1 {
+      flex: 1 1 96px;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .window-pane .room-tools .issue-search {
+      min-width: 0;
+    }
+    .window-pane .looks-wells {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container pane (width <= 860px) {
+    .window-pane .page-head {
+      gap: 4px;
+      flex-wrap: wrap;
+      padding-block: 11px;
+      padding-left: 10px;
+
+      h1 {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .page-head-right {
+        display: contents;
+      }
+      nav:not(.page-behind), .screen-sub, .docs-home-new {
+        order: 1;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        flex-basis: 100%;
+        margin: 0;
+      }
+      /* A late refusal shares the second row with the count, leaving the title in place. */
+      .page-head-right:has(> .refused:not([data-empty])) > :is(.screen-sub, .refused) {
+        order: 1;
+        flex: 1 1 calc(50% - 2px);
+        min-width: 0;
+      }
+      nav:not(.page-behind) {
+        overflow: auto hidden;
+        scrollbar-width: none;
+        padding: 3px;
+      }
+      .docs-home-new {
+        justify-content: flex-end;
+      }
+      .docs-new-project {
+        flex: 1;
+        max-width: none;
+        .picker-button {
+          max-width: 100%;
+        }
+      }
+    }
+    .window-panes:not([data-split]) .page-head h1 {
+      flex-basis: auto;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .window-pane .project-faces:empty {
+      display: none;
+    }
+  }
+
+  .window-pane .page-head-right > .row-actions {
+    opacity: 1;
+  }
+
+  .window-chats {
+    flex: 1;
+    min-width: 96px;
+    &:empty, &:has(> .chat-tabs[hidden]) { display: none; }
+  }
+
+  .window-tab {
+    touch-action: none;
+    &[data-shown] {
+      color: var(--ink);
+      background: var(--card);
+      --ko: var(--card);
+    }
+    &[data-shown]:has(+ [data-shown]) {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+      box-shadow: 4px 0 var(--card);
+    }
+    &[data-shown] + &[data-shown] {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      border-left: 1px solid var(--line);
+    }
+  }
+}

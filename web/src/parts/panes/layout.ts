@@ -1,15 +1,12 @@
-import { few } from '../../parts/listed.ts'
+import { few } from '../listed.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 
-// How the chats stand on the page, as plain data: nothing in here knows the page, React or
-// Dockview. Everything that somebody can do with a chat's place is a function from one page to
-// the next, so the pointer, the keys, a menu and another window all do the same.
-//
-// `Page` is what is kept, as the preference `chats.page`. `View` is what a window of a certain
-// size shows of it. What a small window has no room for is in the tabs there, and nothing of
-// that is ever saved.
+// A Page holds the full arrangement. A View shows only what fits in one window.
+// Both the window and Chats give panes numeric IDs. The name "chat" in the model
+// and on disk keeps existing version 1 chats.page preferences readable. Every
+// operation below works on IDs alone, from a drag, a menu or the keyboard.
 
-/** No chat gets smaller, in pixels, and so wide is the line between two of them. */
+/** No pane gets smaller, in pixels, and so wide is the line between two of them. */
 export const LEAST = { width: 320, height: 300 }
 export const GAP = 9
 
@@ -108,11 +105,16 @@ function split(along: Split['along'], parts: readonly { is: Place; share: number
 }
 
 /** What is left without these. */
-function without(place: Place | null, isGone: (chat: number) => boolean): Place | null {
+export function without(place: Place | null, isGone: (chat: number) => boolean): Place | null {
+  return mapPlaces(place, (id) => isGone(id) ? null : id)
+}
+
+/** Give surviving panes the space of any that no longer have a tab. */
+export function mapPlaces(place: Place | null, tab: (id: number) => number | null): Place | null {
   if (place === null) return null
-  if (!isSplit(place)) return isGone(place) ? null : place
+  if (!isSplit(place)) return tab(place)
   return split(place.along, place.parts.flatMap(({ is, share }) => {
-    const left = without(is, isGone)
+    const left = mapPlaces(is, tab)
     return left === null ? [] : [{ is: left, share }]
   }))
 }
@@ -142,7 +144,7 @@ function besides(place: Place, of: readonly number[], chat: number, side: Side):
 }
 
 /** What the server is given. */
-export function saves({ tabs, places, floats, windows, fills, now, last }: Page): JsonValue {
+export function saves({ tabs, places, floats, windows, fills, now, last }: Page): Record<string, JsonValue> {
   const short = (place: Place): JsonValue =>
     isSplit(place) ? { along: place.along, parts: place.parts.map(({ is, share }) => ({ is: short(is), share: Math.round(share * 10_000) / 10_000 })) } : place
   return {
@@ -561,7 +563,7 @@ export const whereItStands = ({ side, of }: Target, nameOf: (chat: number) => st
 export function standsNow(view: View, chat: number, room: Room, nameOf: (chat: number) => string): string {
   const { page, rects } = view
   if (page.windows.includes(chat)) return 'It has a window of its own'
-  if (!rects.has(chat)) return 'It is in the tabs'
+  if (!rects.has(chat)) return 'The pane is hidden. Its tab is still open'
   if (page.fills === chat) return 'It fills the page'
   const box = rects.get(chat)
   if (box && page.floats.some((one) => one.chat === chat)) return `It floats, ${spotOf(box, room)}, ${String(Math.round(box.width))} wide and ${String(Math.round(box.height))} high`

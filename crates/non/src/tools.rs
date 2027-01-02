@@ -306,6 +306,7 @@ impl Tool {
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
                         | ("votes", "after")
+                        | ("opinions", "limit" | "live_offset")
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")

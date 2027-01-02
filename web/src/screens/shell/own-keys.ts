@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent } from 'react'
 import { letterOf, tabDigit } from '../../keys.ts'
 import { undoNewest } from '../../parts/toast.tsx'
 import { current } from '../tabs/history.ts'
-import { pageAddress } from '../../parts/link.tsx'
+import { internalHref, pageAddress } from '../../parts/link.tsx'
 import { addressOf } from './screen.ts'
 import type { Going, OpenTabs } from './router.tsx'
 import { lastChange } from './undoing.tsx'
@@ -26,7 +26,7 @@ export function writesAt(at: EventTarget | null): boolean {
 function ownLink(at: EventTarget | null): string | undefined {
   if (!(at instanceof Element)) return undefined
   const link = at.closest('a[href]')
-  if (link instanceof HTMLAnchorElement) return link.origin === window.location.origin ? link.pathname + link.search : undefined
+  if (link instanceof HTMLAnchorElement) return internalHref(link)
   if (at.closest('button, input, textarea, [contenteditable], [data-action-button]')) return undefined
   const row = at.closest<HTMLElement>('[data-tab-href], [data-issue], [data-project-id]')?.dataset
   if (row?.['tabHref']) return row['tabHref']
@@ -42,7 +42,10 @@ interface Does extends Going {
   closeTab: (id: number) => void
 }
 
-const covered = () => document.querySelector('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')
+const covered = () => [...document.querySelectorAll('.veil, .pop:not(.page-format), .page-format-link, .room-names-list, .picture-editor, [role="dialog"], [role="alertdialog"], [role="menu"]')]
+  // The drawing tools mark their permanent swatches and font buttons as
+  // dialogs too. An open picker has its own, separate dialog.
+  .some((one) => !one.closest('main[data-background]') && !one.matches('.excalidraw :is(.color-picker-container, .FontPicker__container)'))
 
 export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettingUp }: Does) {
   const close = () => {

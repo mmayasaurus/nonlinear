@@ -520,6 +520,14 @@ fn number_field(name: &str) -> nonlinear_wire::OwnField {
 }
 
 fn owner_ops() -> Vec<OwnerOp> {
+    let opinions = || nonlinear_wire::OpinionOptions {
+        code: true,
+        docs: true,
+        brain: true,
+        second: false,
+        question: None,
+        source: None,
+    };
     let crew = NewCrew {
         name: "agent-x".into(),
         family: "x".into(),
@@ -764,6 +772,31 @@ fn owner_ops() -> Vec<OwnerOp> {
             to: common::window_ops::automation("Welcome"),
             before: None,
         },
+        OwnerOp::RequestOpinions {
+            id: id(),
+            who: vec![],
+            until: None,
+            options: opinions(),
+        },
+        OwnerOp::BuildOpinion(nonlinear_wire::OpinionPlan {
+            id: id(),
+            round: 1,
+            from: String::new(),
+            description: "Plan".into(),
+            existing: vec![],
+            done_means: vec![],
+            parts: vec![],
+        }),
+        OwnerOp::AskAboutIdea(nonlinear_wire::OpinionIdea {
+            team: "TST".into(),
+            project: 1,
+            idea: String::new(),
+            who: vec![],
+            until: None,
+            options: opinions(),
+        }),
+        OwnerOp::EndOpinions { round: 0 },
+        OwnerOp::ChooseSummaryWriter { round: 0, name: "agent-a".into() },
         OwnerOp::AskForVote {
             ids: vec!["TST-1".into()],
             who: vec!["agent-a".into()],
@@ -968,6 +1001,26 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 limit: 5,
             },
             true,
+        ),
+        (
+            Op::Opinions {
+                id: id(),
+                limit: None,
+                offset: None,
+            },
+            true,
+        ),
+        (
+            Op::Opinion {
+                id: id(),
+                round: 0,
+                reply: nonlinear_wire::OpinionReply::Summary(nonlinear_wire::OpinionSummary {
+                    agree: vec![],
+                    differ: vec![],
+                    questions: vec![],
+                }),
+            },
+            false,
         ),
         (Op::Roadmap, true),
         (
@@ -1680,6 +1733,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
             // No vote runs.
+            Op::Opinion { .. } => 404,
             Op::Vote { .. } => 400,
             // There is no such folder.
             Op::Folder { .. } | Op::EditFolder { .. } => 400,
@@ -1728,6 +1782,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
+            Op::Opinion { .. } => 403,
             Op::ReadNew
             | Op::Next { .. }
             | Op::Check { .. }
@@ -1771,6 +1826,10 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::CycleDates { .. }
             | OwnerOp::AskForVote { .. }
             | OwnerOp::DiscardUpdate { .. } => 400,
+            OwnerOp::BuildOpinion(_)
+            | OwnerOp::AskAboutIdea(_)
+            | OwnerOp::RequestOpinions { .. } => 400,
+            OwnerOp::EndOpinions { .. } | OwnerOp::ChooseSummaryWriter { .. } => 404,
             OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,

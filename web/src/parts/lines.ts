@@ -1,3 +1,4 @@
+import { activeMain } from './panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { hasLeftPage, isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
@@ -257,7 +258,7 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
       } else if (++tries > TRIES || (tries > 3 && now.current.every((list) => list.keys.length === 0))) {
         // An empty list stays empty. A folded one that is just being opened has its lines by now.
         leave()
-        const page = around.current.closest<HTMLElement>('main, [role=dialog], [role=alertdialog]') ?? document.querySelector('main')
+        const page = around.current.closest<HTMLElement>('main, [role=dialog], [role=alertdialog]') ?? activeMain()
         page?.focus({ preventScroll: true })
       } else {
         // The list needs a picture or two until it knows how high its lines are. Whoever has

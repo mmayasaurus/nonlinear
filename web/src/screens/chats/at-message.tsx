@@ -14,6 +14,7 @@ import type { ChatFrom } from '../../wire/ChatFrom.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { TurnFile } from '../../wire/TurnFile.ts'
 import { copyLater } from '../copying.ts'
+import { useAskOpinions } from '../opinions/asking.ts'
 import { addressOf } from '../shell/screen.ts'
 
 export const messageHref = (chat: number, said: number) => `${addressOf('/chats')}?chat=${String(chat)}&said=${String(said)}`
@@ -49,6 +50,7 @@ export function useStableActs(now: MessageActs): MessageActs {
 interface AtMessageProps {
   one: ChatSaid
   chat: number
+  project?: number | undefined
   acts: MessageActs
   /** Why no new chat can begin here, whichever message it is. */
   noBranch: string | undefined
@@ -59,8 +61,9 @@ interface AtMessageProps {
 
 /** Beside a message: copy it, go on from it in another chat, and the rest. A right-click on the
     message opens the same list. */
-export function AtMessage({ one, chat, acts, noBranch, noQuote, chapter, off }: AtMessageProps) {
+export function AtMessage({ one, chat, project, acts, noBranch, noQuote, chapter, off }: AtMessageProps) {
   const own = one.by === 'owner'
+  const ask = useAskOpinions()
   const whose = own ? 'your message' : 'this reply'
   const why = off ?? noBranch ?? (one.state === 'waits' ? 'This message hasn’t been sent yet' : undefined)
   const empty = one.words === '' ? 'There are no words in this message' : undefined
@@ -84,6 +87,7 @@ export function AtMessage({ one, chat, acts, noBranch, noQuote, chapter, off }: 
         <MenuRule />
         <MenuItem icon="todo" off={empty ?? off} onAction={() => { acts.issue(one) }}>Create issue…</MenuItem>
         <MenuItem icon="docs" off={empty ?? off} onAction={() => { acts.page(one) }}>Create page</MenuItem>
+        {ask && <MenuItem icon="comment" off={empty ?? off} onAction={() => { ask({ idea: one.words, project, source: { chat: { chat, said: one.id } } }) }}>Ask for opinions…</MenuItem>}
       </Actions>
     </span>
   )

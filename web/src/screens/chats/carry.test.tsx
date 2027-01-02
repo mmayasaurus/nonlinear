@@ -1,8 +1,8 @@
 import { FakeNode, fakeWindow, mountOrUpdate, stage, unmountFiber, type Fiber } from '../../../scripts/chat-render.ts'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PAUSE } from '../../parts/hanging.ts'
-import { placeAt, useCarry, type Carried, type Lands } from './carry.ts'
-import { asTab, beside, bringUp, closeTab, dockAgain, empty, fillPage, floatAt, intoWindow, putAt, putAway, staying, viewOf, type Change, type Page, type Room, type View } from './layout.ts'
+import { placeAt, useCarry, type Carried, type Lands } from '../../parts/panes/carry.ts'
+import { asTab, beside, bringUp, closeTab, dockAgain, empty, fillPage, floatAt, intoWindow, putAt, putAway, staying, viewOf, type Change, type Page, type Room, type View } from '../../parts/panes/layout.ts'
 import placesCss from './places.css?raw'
 import tabsCss from './tabs.css?raw'
 

@@ -194,9 +194,15 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   // Search opens this reply and leaves its words in the chat’s own search.
   const reply = await said(page).locator('[data-said]').filter({ hasText: 'second piece.' }).last().getAttribute('data-said')
   await page.goto(nonlinear.withKey('/search?words=second%20piece'))
-  await page.getByRole('listbox', { name: 'Search results' }).getByRole('option').filter({ hasText: 'second piece' }).last().click()
+  const result = page.getByRole('listbox', { name: 'Search results' }).getByRole('option').filter({ hasText: 'second piece' }).last()
+  await result.click()
   await expect(page.getByRole('searchbox', { name: 'Find in this chat' })).toHaveValue('second piece')
   await expect(chat.locator('[data-match]')).toHaveAttribute('data-said', reply ?? '')
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await result.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open beside' }).click()
+  await expect(result).toBeVisible()
+  await expect(page.locator('#content [data-match]')).toHaveAttribute('data-said', reply ?? '')
 })
 
 test('an empty Chats page with no signed-in AI account explains what is missing and links to AI accounts', async ({ nonlinear, openWindow }) => {
@@ -244,7 +250,7 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await expect(page.getByRole('option', { name: /Release notes/ })).toBeVisible()
   await page.goto(nonlinear.withKey(`/chats?chat=${id}`))
   await expect(page.getByRole('region', { name: 'Chat: Release notes' })).toBeVisible()
-  await expect.poll(() => new URL(page.url()).searchParams.has('chat')).toBe(false)
+  await expect.poll(() => new URL(page.url()).searchParams.get('chat')).toBe(id)
 })
 
 test('two windows share a long chat reminder and keep one line per crossing', async ({ nonlinear, openWindow }) => {
@@ -493,6 +499,50 @@ test('Escape closes the orchestrator panel even before a model is chosen', async
   await expect(ask).toHaveAttribute('aria-expanded', 'false')
 })
 
+test('a conversation beside a page keeps both drafts and the saved Chats arrangement', async ({ nonlinear, openWindow }) => {
+  await installStandInModel(nonlinear)
+  const doc = await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Notes', text: 'First line.\n' } })
+  const page = await openWindow({ path: '/chats', mayComplain: true })
+  await page.setViewportSize({ width: 1540, height: 920 })
+  await standInOffer(page).click()
+  await field(page).fill('Still writing')
+  const chat = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  if (!chat) throw new Error('The chat number is missing.')
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['chats.page']).toMatchObject({ tabs: [Number(chat)] })
+  await expect(page.locator('.chats-head [role=tab]')).toHaveCount(0)
+  await button(page, /^More about /).click()
+  await page.getByRole('menuitem', { name: 'Open beside', exact: true }).click()
+  await expect(field(page)).toHaveCount(2)
+  await page.locator('#content .chat-write textarea').fill('From the other pane')
+  await expect(page.locator('[data-background] .chat-write textarea')).toHaveValue('From the other pane')
+  await page.keyboard.press('Meta+f')
+  await expect(page.locator('#content .chat-find')).toBeVisible()
+  await expect(page.locator('[data-background] .chat-find')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.goto(nonlinear.withKey(`/docs?doc=${String(doc)}`))
+  const notes = page.getByRole('textbox', { name: 'Notes, the text' })
+  await notes.getByText('First line.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' More notes.')
+  const tab = page.locator('.window-tab[aria-selected=true]')
+  await tab.press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Open beside', exact: true }).press('Enter')
+  await expect(notes).toHaveCount(2)
+  await notes.last().getByText('First line. More notes.').click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Both.')
+  await expect(notes.first()).toContainText('More notes. Both.')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Chats', exact: true }).click()
+  await expect(field(page)).toHaveValue('From the other pane')
+  await expect(notes).toContainText('More notes. Both.')
+  await page.setViewportSize({ width: 840, height: 640 })
+  await expect(page.locator('[data-pane]')).toHaveCount(1)
+  await page.setViewportSize({ width: 1540, height: 920 })
+  await expect(notes).toContainText('More notes. Both.')
+  await expect(field(page)).toHaveValue('From the other pane')
+  expect((await nonlinear.call({ window: 'basics' })).prefs['chats.page']).toMatchObject({ tabs: [Number(chat)] })
+})
+
 test('the owner can cancel a start and put a model away without losing it', async ({ nonlinear, openWindow }) => {
   const { modelId } = await installStandInModel(nonlinear)
   await nonlinear.call({ window: { chats: { mac_stop: { model: modelId } } } })
@@ -506,7 +556,7 @@ test('the owner can cancel a start and put a model away without losing it', asyn
   await options.fill('--gpu-share 80')
   await button(page, 'Close').click()
   for (const leave of ['Escape', 'Your own models']) {
-    // It comes back right under the pointer, and takes no press then.
+    // The button comes back under a pointer that rests, and takes no press until that moves.
     await page.mouse.move(3, 3)
     await button(page, 'Continue editing').click()
     await expect(options).toHaveValue('--gpu-share 80')
@@ -601,6 +651,31 @@ test('going on from a copy quotes every outside line in an unsent draft', async 
   await expect(said(page)).not.toContainText('Earlier question')
   const unchanged = await nonlinear.call({ window: { chats: { open: { chat: id, before: null } } } })
   expect(unchanged?.said).toHaveLength(2)
+})
+
+test('Tab crosses the chat strip without activating the pane that owns it', async ({ nonlinear, openWindow }) => {
+  await installStandInModel(nonlinear)
+  const page = await openWindow({ path: '/chats', mayComplain: true })
+  await standInOffer(page).click()
+  await expect(field(page)).toBeVisible()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Docs', exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open beside', exact: true }).click()
+  const docs = page.locator('#content').getByRole('heading', { name: 'Docs', exact: true })
+  await expect(docs).toBeVisible()
+  await page.getByRole('tablist', { name: 'Window tabs' }).getByRole('tab', { selected: true }).press('Tab')
+  await expect(page.locator('.window-chats .chat-tab')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(button(page, 'New tab')).toBeFocused()
+  await expect(docs).toBeVisible()
+
+  // A key for another pane takes the focus there. It doesn't stay at the tab of a chat.
+  const chat = page.locator('.window-chats .chat-tab')
+  await chat.click()
+  await expect(docs).toHaveCount(0)
+  await chat.focus()
+  await page.keyboard.press('Control+Backquote')
+  await expect(docs).toBeVisible()
+  await expect(page.locator('#content')).toBeFocused()
 })
 
 test('automatic refresh previews one handoff in two windows and continues in place', async ({ nonlinear, openWindow }) => {

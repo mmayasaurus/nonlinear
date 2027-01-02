@@ -799,4 +799,26 @@
       flex: none;
     }
   }
+
+  @container usage (width < 680px) {
+    .usage-body {
+      padding-inline: 12px;
+    }
+    .usage-now, .usage-head, .usage-head .segments, .by-what-ways, .plan .plan-who {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    .plan[data-single] {
+      flex-direction: column;
+      gap: 6px;
+    }
+    .limit {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 3px 10px;
+      padding-block: 5px;
+    }
+    .limit-name, .limit-again, .limit-balance {
+      grid-column: 1 / -1;
+    }
+  }
 }

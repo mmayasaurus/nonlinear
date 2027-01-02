@@ -59,14 +59,9 @@
       max-width: 50%;
     }
   }
-  /* The plus says it where there is no room for the words. VoiceOver still reads them. */
-  .project-new-issue {
-    @container screen (max-width: 860px) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
+  @container screen (max-width: 860px) {
+    .project-screen .page-head-right .button:not(:has(.button-compact)) > .button-caption {
+      display: none;
     }
   }
   .project-faces {

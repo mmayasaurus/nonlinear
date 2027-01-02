@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react'
+import { usePaneSize } from '../panes/active.ts'
+import { lazy, Suspense, useState } from 'react'
 import { keyRowOf } from '../../screens/keys/chat-keys.ts'
 import { companyNameOf } from '../../screens/keys/money.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
@@ -31,13 +32,29 @@ export function companyOfChat(place: ChatPlace, runs?: RunsAt, keys?: CompanyKey
 /** Store-backed sidebar configuration for a live `Chat` screen. New chats begin with the sidebar closed. */
 export function useLiveChatSidebar(chatId: number, isActiveSurface: boolean, works = false): TalkSidebar {
   const store = useStore()
-  const controller = useSidebarState(
+  const saved = useSidebarState(
     `chat-${String(chatId)}`,
     { open: false, width: SIDEBAR_DEFAULT_WIDTH },
     works,
   )
   // Only a chat that works in a project can run anything.
   const running = useRunningNow(works ? { chat: chatId } : undefined)
+  // Fold before the talk would have to share its last 320 pixels. A deliberate
+  // press can still show the panel over the talk. Resizing never writes a preference.
+  const pane = usePaneSize()
+  const narrow = !!pane && pane.width < 600
+  const [shown, show] = useState(false)
+  if (!narrow && shown) show(false)
+  const controller = narrow ? {
+    ...saved,
+    state: { ...saved.state, open: shown && saved.state.open },
+    toggle: (next = !shown) => {
+      show(next)
+      if (next && !saved.state.open) saved.toggle(true)
+    },
+    open: (tab: Parameters<typeof saved.open>[0]) => { show(true); saved.open(tab) },
+    reopen: () => { show(true); saved.reopen() },
+  } : saved
   return {
     controller,
     checkQuote: checkQuoteWith(store),

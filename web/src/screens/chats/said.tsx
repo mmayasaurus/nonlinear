@@ -38,6 +38,7 @@ interface SaidProps {
   onOpenQuote?: OpenQuote | undefined
   /** The chat it stands in, and what can be done with one of its messages. */
   chat?: number
+  project?: number | undefined
   /** Without it there is only the way to copy it, as in a project's conversation. */
   acts?: MessageActs
   noBranch?: string | undefined
@@ -48,7 +49,7 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote, chat, acts, noBranch, noQuote, onTurnFile, chapter, off }: SaidProps) {
+export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote, chat, project, acts, noBranch, noQuote, onTurnFile, chapter, off }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   // A right-click on marked words is for those words, and the Mac's own menu copies them.
@@ -57,7 +58,7 @@ export const Said = memo(function Said({ one, onHandoff, onRestore, free, outsid
     onContextMenu: (event: MouseEvent) => { if (window.getSelection()?.isCollapsed === false) event.stopPropagation() },
   }
   const beside = state !== 'coming' && (acts && chat !== undefined
-    ? <AtMessage {...{ one, chat, acts, noBranch, noQuote, chapter, off }} />
+    ? <AtMessage {...{ one, chat, project, acts, noBranch, noQuote, chapter, off }} />
     : words !== '' && <CopyOnly text={words} label={by === 'owner' ? outside ? 'Copy message' : 'Copy your message' : 'Copy reply'} />)
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
   const bill = state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />

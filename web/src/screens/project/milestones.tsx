@@ -1,6 +1,7 @@
 import { LongList } from '../../parts/long-list.tsx'
 import { MilestoneLines } from '../../parts/actions/lines.tsx'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Around } from '../shell/around.ts'
+import { use, useEffect, useRef, useState, type RefObject } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { StatusMark } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
@@ -67,7 +68,8 @@ const quietly = () => {
 export function Milestones(props: MilestonesProps & { ref: RefObject<HTMLElement | null> }) {
   const { ref, milestones, today, onMove, writing, off } = props
   const [open, setOpen] = useState<number | 'new' | null>(null)
-  const chosen = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('milestone')
+  const choices = use(Around)?.choices ?? (typeof window === 'undefined' ? '' : window.location.search)
+  const chosen = new URLSearchParams(choices).get('milestone')
   useEffect(() => {
     const id = chosen
     if (id && milestones.some((one) => String(one.id) === id)) {
