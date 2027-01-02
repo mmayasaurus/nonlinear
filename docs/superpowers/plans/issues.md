@@ -564,6 +564,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | guide/8b | Agents look Nonlinear up in the guide instead of guessing | guide/2 |
 | guide/9 | | guide/8b, finding/5 to 7 |
 | guide/9b | A chat points at what would help right now, if you want | guide/8b, 13/1b |
+| guide/9c | Check every article against the app, now and once more at the end | nothing |
 | guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9 |
 | watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
 | watching/1b | Try out which engine can show pages to an agent | nothing |
@@ -8098,6 +8099,15 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: No tip is about something that is in use already, costs money or gives agents more rights.
 - Done: "Tips" can be switched off in Settings > Chats and memory, for all chats or for one.
 - Done: All other tests that the plan names for this task pass, too.
+
+### guide/9c
+
+- For: What the guide says is true, for people and for the agents that answer from it.
+- Done: Every claim of every article was compared with the code once, and what was wrong is corrected.
+- Done: An AI of another company has read every correction.
+- Done: What no article mentioned has one, the most useful first.
+- Done: At the end somebody has done the steps of every article in the finished app, and no article says `tried: not yet`.
+- Done: What both rounds found is in `docs/notes/guide-results.md`.
 
 ### guide/10
 
