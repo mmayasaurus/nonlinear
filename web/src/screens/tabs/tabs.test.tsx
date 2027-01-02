@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vitest'
 import { begin, change } from './history.ts'
 import { WindowTabs } from './tabs.tsx'
 
-vi.mock('../../store/hooks.tsx', () => ({ useStore: () => ({}) }))
+vi.mock('../../store/hooks.tsx', () => ({ useStore: () => ({}), useAnswer: () => ({}) }))
 
 test('the spoken name of a pinned tab breaks up long words too', () => {
   const href = '/docs?doc=1'

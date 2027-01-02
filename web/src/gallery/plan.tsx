@@ -6,6 +6,7 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Calendar } from '../screens/calendar/calendar.tsx'
 import { Timeline } from '../screens/timeline/timeline.tsx'
 import type { PlannedRow } from '../screens/calendar/moves.ts'
+import { finishes } from '../screens/issues/flags.ts'
 import { usualView, type Known, type View } from '../screens/issues/view.ts'
 import { useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
@@ -39,6 +40,15 @@ function changed(row: PlannedRow, edits: readonly Edit[]): PlannedRow {
     const kind = usuallyKnown.teams[0]?.statuses.find(({ id }) => id === to)?.kind ?? 'todo'
     return { ...now, status: Number(to), status_kind: kind, finished_at: kind === 'done' ? new Date(2026, 11, 26, 12).getTime() : null, claim: kind === 'done' ? null : now.claim }
   }, row)
+}
+
+/** How much of each project is done. In the app the server says it. */
+function shares(rows: readonly PlannedRow[]): Map<number, number> {
+  const ids = new Set(rows.flatMap(({ project }) => project ?? []))
+  return new Map([...ids].map((id) => {
+    const its = rows.filter(({ project }) => project === id)
+    return [id, its.filter(({ status_kind }) => finishes(status_kind)).length / its.length]
+  }))
 }
 
 function changedProject(project: ProjectView, edits: readonly Edit[]): ProjectView {
@@ -120,6 +130,7 @@ function Plan({ what }: { what: 'calendar' | 'timeline' }) {
           ) : (
             <Timeline
               {...shared}
+              done={shares(rows)}
               zoom={zoom === 'week' || zoom === 'quarter' ? zoom : 'month'}
               onZoom={setZoom}
               folded={folded}

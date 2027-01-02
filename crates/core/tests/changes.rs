@@ -254,6 +254,7 @@ fn signs_of_life_are_no_change() {
             issues: Vec::new(),
             parts: Vec::new(),
             drafts: Vec::new(),
+            said: Some(Vec::new()),
             too_many: false
         }
     );

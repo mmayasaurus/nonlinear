@@ -6,7 +6,10 @@ mod rule_files;
 use super::{App, Book, ChatPlace, Ctx, Part, Refusal, ReplyTo, TalkError, lock};
 use crate::{Desk, states};
 use nonlinear_core::code::{CodeRoot, Fenced, holds_passwords};
-use nonlinear_core::{ChatContext, MemoryAsk};
+use nonlinear_core::{
+    ChatContext, MemoryAsk,
+    permissions::{self, Permission},
+};
 use nonlinear_wire::{AiProgram, ChatOp, ChatWork, hides_in, repository_at};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -73,7 +76,7 @@ impl WorkChoice {
             Self::JustTalk => "Just talk",
             Self::ThisChat => "This chat…",
             Self::ThisProject => "This project…",
-            Self::Everywhere => "All projects…",
+            Self::Everywhere => "All chats…",
             Self::Ask => ASK,
             Self::Risky => RISKY,
             Self::Go => GO,
@@ -131,8 +134,6 @@ impl WorkPane {
 
 #[derive(Default)]
 pub(super) struct Rights {
-    all: Option<WorkChoice>,
-    projects: BTreeMap<i64, WorkChoice>,
     commands: BTreeSet<(Folder, String)>,
 }
 
@@ -154,10 +155,10 @@ struct Here {
     facts: Option<nonlinear_wire::WorkFacts>,
     untested: bool,
     approved: ChatContext,
+    started_with: permissions::Decision,
     warned: bool,
     rules: rule_files::Active,
     larger_copies: bool,
-    mode: Option<WorkChoice>,
     commands: BTreeSet<String>,
     session: Option<(nonlinear_core::ChatContext, String)>,
     earlier: BTreeMap<i64, (ChatContext, String)>,
@@ -239,6 +240,36 @@ pub struct Work {
     here: Mutex<Here>,
 }
 
+pub(crate) fn confirm_permissions(app: &App, question: String, apply: bool) -> Result<(), Refusal> {
+    let _turn = app.busy.with_dialog("chat work pane")?;
+    let desk = app
+        .settings
+        .window
+        .as_ref()
+        .map(|w| w.desk.as_ref())
+        .filter(|_| trial(app))
+        .ok_or_else(|| {
+            Refusal::forbidden("Project permissions are available only in the trial app. Open a trial copy to use them.")
+        })?;
+    let pane = WorkPane {
+        title: if apply {
+            "Apply to all?"
+        } else {
+            "Change permissions?"
+        },
+        text: format!(
+            "{question}\n\nGo ahead lets agents delete files and send data outside this Mac without asking. You’ll still be asked before signing in, closing accounts or granting access to folders on your Mac."
+        ),
+        choices: vec![WorkChoice::Confirm],
+    };
+    pane.show(desk)?.ok_or_else(|| {
+        let mut why = Refusal::invalid("Permissions stayed the same. Choose again to change them.");
+        why.detail = Value::from("permissions_cancelled");
+        why
+    })?;
+    Ok(())
+}
+
 pub(super) fn available(app: &App, place: ChatPlace) -> bool {
     matches!(
         place,
@@ -246,7 +277,11 @@ pub(super) fn available(app: &App, place: ChatPlace) -> bool {
             program: AiProgram::Claude | AiProgram::Codex,
             ..
         }
-    ) && !app.is_only_looked_at()
+    ) && trial(app)
+}
+
+pub(super) fn trial(app: &App) -> bool {
+    !app.is_only_looked_at()
         && !app.is_practice()
         && app.settings.places.is_some()
         && app
@@ -446,20 +481,54 @@ impl Work {
         )
     }
 
-    fn mode(&self, rights: &Rights) -> WorkChoice {
-        // A Codex workspace can run commands before asking. It always needs a
-        // separate native choice, and never inherits broader permission.
-        if self.codex() {
-            return WorkChoice::Risky;
-        }
-        lock(&self.here)
-            .mode
-            .or_else(|| rights.projects.get(&self.folder.project).copied())
-            .or(rights.all)
-            .unwrap_or(WorkChoice::Ask)
+    fn permission(&self, app: &App) -> permissions::Decision {
+        let decision = app
+            .store
+            .chat_permission(self.chat, self.project())
+            .unwrap_or_else(|_| permissions::Decision {
+                source: "Unavailable".into(),
+                ..Default::default()
+            });
+        self.effective(decision)
     }
 
-    pub(super) fn view(&self, rights: &Rights) -> ChatWork {
+    // Codex has its own native workspace grant. Its further questions always ask.
+    pub(super) fn effective(&self, mut decision: permissions::Decision) -> permissions::Decision {
+        if self.codex() && decision.mode == Permission::Ask && !decision.expired {
+            decision.mode = Permission::Risky;
+            decision.source = "Codex workspace".into();
+        }
+        decision
+    }
+
+    pub(super) fn starting(&self, app: &App) {
+        let decision = self.permission(app);
+        lock(&self.here).started_with = decision;
+    }
+
+    // No tool is approved by a startup flag. The private pipe stays in the loop
+    // even for Go ahead, so each step can see a shorter grant or a changed default.
+    pub(crate) fn needs_restart(&self, app: &App) -> bool {
+        let now = self.permission(app);
+        let mut here = lock(&self.here);
+        if now.mode == Permission::Go {
+            here.started_with = now;
+            return false;
+        }
+        now.expired && (!here.started_with.expired || here.started_with.source != now.source)
+    }
+
+    pub(super) fn asking(&self) -> bool {
+        lock(&self.here).question.is_some()
+    }
+
+    pub(super) fn view(&self, decision: permissions::Decision) -> ChatWork {
+        let permissions::Decision {
+            mode,
+            source,
+            until,
+            expired,
+        } = decision;
         // Two locks in one expression would both be held, and the second would wait for good.
         let (asking, facts) = {
             let here = lock(&self.here);
@@ -477,7 +546,10 @@ impl Work {
                     .and_then(|n| n.to_str())
                     .unwrap_or_default(),
             ),
-            mode: self.mode(rights).label().into(),
+            mode: mode.label().into(),
+            source: Some(source),
+            until,
+            expired,
             asking,
             facts,
         }
@@ -659,7 +731,7 @@ impl Work {
 
     pub(super) fn handoff(&self, app: &App) -> Result<Vec<String>, TalkError> {
         self.check(app)?;
-        let view = self.view(&app.talks.book().rights);
+        let view = self.view(self.permission(app));
         let mut facts = vec![
             format!("Work folder · {}", view.folder),
             format!(
@@ -1079,7 +1151,7 @@ pub(super) fn show(
             .copied()
             .collect::<Vec<_>>()
             .join(", ");
-        let mode = work.mode(&app.talks.book().rights);
+        let mode = work.permission(app).mode;
         let policy = if work.codex() {
             "Codex can’t ask before every step. It can read files outside this folder, edit files here and run commands here without asking. This choice is for this chat only."
         } else {
@@ -1115,7 +1187,9 @@ pub(super) fn show(
             let gate = app.talks.gate(chat);
             let _one = lock(&gate);
             let book = app.talks.book();
-            if !current(&book, chat, None) || !idle(&book, chat) || work.mode(&book.rights) != mode
+            if !current(&book, chat, None)
+                || !idle(&book, chat)
+                || work.permission(app).mode != mode
             {
                 return Err(Refusal::invalid(
                     "Wait for the reply to finish or press Stop, then choose the folder again.",
@@ -1197,7 +1271,7 @@ impl Work {
             return Ok(());
         }
 
-        let mode = self.mode(&app.talks.book().rights);
+        let mode = self.permission(app).mode;
         let wanted = app
             .store
             .chat_to_run_in(self.chat, Some(self.project()))?
@@ -1272,6 +1346,14 @@ impl Work {
         if scope == Review {
             return self.review_commands(app, desk);
         }
+        let level = match scope {
+            ThisChat => format!("chat.{}", self.chat),
+            ThisProject => format!("project.{}", self.project()),
+            Everywhere => "all".into(),
+            _ => return Err(stale()),
+        };
+        let key = format!("{}{level}", permissions::PREFIX);
+        let was = app.store.pref(&key)?.unwrap_or(Value::Null);
         let mut choices = vec![Ask, Risky, Go];
         if scope != Everywhere {
             choices.push(Inherit);
@@ -1279,7 +1361,7 @@ impl Work {
         let pane = WorkPane {
             title: "What may run without asking?",
             text: format!(
-                "{}\n\n{} · Until you quit\n\nAsk me for the risky things lets the program read and change existing files in this folder. Commands still ask unless you’ve allowed them.\n\nGo ahead can remove files and send things out without asking. Other chats can inherit this choice.",
+                "{}\n\n{} · Saved until you change it\n\nWith “Ask me for the risky things,” the program can read and edit existing files in this folder. It asks before running commands you haven’t already allowed.\n\nWith “Go ahead,” the program can delete files and send data outside this Mac without asking. Other chats can use this setting too.",
                 self.description(),
                 scope.label().trim_end_matches('…')
             ),
@@ -1288,23 +1370,23 @@ impl Work {
         let Some(answer) = pane.show(desk)? else {
             return Ok(());
         };
-        let choice = (answer.choice != Inherit).then_some(answer.choice);
-        let mut book = app.talks.book();
-        if !current(&book, self.chat, Some(self)) {
+        let choice = match answer.choice {
+            Ask => "ask",
+            Risky => "risky",
+            Go => "go",
+            Inherit => "above",
+            _ => return Err(stale()),
+        };
+        if !current(&app.talks.book(), self.chat, Some(self)) {
             return Err(stale());
         }
-        match scope {
-            ThisChat => lock(&self.here).mode = choice,
-            ThisProject => {
-                book.rights.projects.remove(&self.folder.project);
-                if let Some(choice) = choice {
-                    book.rights.projects.insert(self.folder.project, choice);
-                }
-            }
-            Everywhere => book.rights.all = choice,
-            _ => return Err(stale()),
-        }
-        drop(book);
+        let ctx = Ctx {
+            actor: nonlinear_core::Actor::Owner,
+            session: None,
+            request_id: None,
+        };
+        app.store
+            .set_chat_context(&ctx, &key, &was, &Value::from(choice))?;
         app.live.name(Part::Chats);
         Ok(())
     }
@@ -1423,10 +1505,20 @@ impl Work {
         file.take(4096).read_to_end(&mut head).is_ok() && !holds_passwords(name, &head)
     }
 
-    fn allowed(&self, rights: &Rights, command: Option<&str>, ordinary_file: bool) -> bool {
-        let mode = self.mode(rights);
-        mode == WorkChoice::Go
-            || (mode == WorkChoice::Risky && ordinary_file)
+    fn allowed(
+        &self,
+        app: &App,
+        rights: &Rights,
+        command: Option<&str>,
+        ordinary_file: bool,
+    ) -> bool {
+        let decision = self.permission(app);
+        if self.codex() || decision.expired {
+            return false;
+        }
+        let mode = decision.mode;
+        mode == Permission::Go
+            || (mode == Permission::Risky && ordinary_file)
             || command.is_some_and(|cmd| {
                 lock(&self.here).commands.contains(cmd)
                     || rights
@@ -1546,7 +1638,8 @@ impl Work {
             }
             if note.exact
                 && (policy == MemoryAsk::Never
-                    || (policy == MemoryAsk::Follow && self.allowed(&book.rights, None, true)))
+                    || (policy == MemoryAsk::Follow
+                        && self.allowed(&app, &book.rights, None, true)))
             {
                 return Ok(Ok(()));
             }
@@ -1616,7 +1709,8 @@ impl Work {
             if app.store.work_stopped() {
                 return Ok(Err("Everything is stopped.".into()));
             }
-            if matches!(check, MemoryCheck::Other) && self.allowed(&book.rights, command, ordinary)
+            if matches!(check, MemoryCheck::Other)
+                && self.allowed(&app, &book.rights, command, ordinary)
             {
                 return Ok(Ok(()));
             }

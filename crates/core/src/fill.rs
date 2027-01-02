@@ -74,15 +74,13 @@ pub(crate) fn valid(value: &Value) -> bool {
 
 fn choice(conn: &Connection, chat: i64, project: Option<i64>) -> Result<Choice, CoreError> {
     let row = kept(conn, chat)?.row;
-    Ok(
-        if let Some(scopes) = chat_context::scopes(conn, &row, project)? {
-            chat_context::nearest(conn, &scopes, "long", "at")?
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or(Choice::Remind(At::Percent(80)))
-        } else {
-            Choice::Remind(At::Off)
-        },
-    )
+    let levels = chat_context::Levels::read(conn, &row, project, &["chat-context.long.at."])?;
+    Ok(if levels.unavailable.is_none() {
+        let (_, value) = levels.resolve("long", "at", 0);
+        serde_json::from_value(value).unwrap_or(Choice::Remind(At::Percent(80)))
+    } else {
+        Choice::Remind(At::Off)
+    })
 }
 
 pub(crate) fn due_preview(

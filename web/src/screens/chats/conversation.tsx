@@ -193,6 +193,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
     review,
     workQuestion: (
       <div role="status">
+        {chat.work && does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} notice={field} />}
         {chat.work?.asking && (
           <Goes returnTo={field}>
             <div className="chat-ask">

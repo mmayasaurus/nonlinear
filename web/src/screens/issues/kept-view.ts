@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { issueViews } from '../../keys.ts'
 import { useNotNow, usePref, useWhichData } from '../../store/hooks.tsx'
+import type { SavedView } from '../../wire/SavedView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
 import { isOwn, dues, shows, sorts, usualView, type Condition, type FilterBy, type GroupBy, type View } from './view.ts'
@@ -76,6 +77,31 @@ function viewsFor(data: number) {
   return mine.views
 }
 
+/** What a saved view is called here whose unsaved changes this window keeps. */
+const changed = (place: string) => `changed.${place}`
+
+/** The saved view as it was when somebody began to change it in this window, while that isn't saved. */
+export function changedFrom(place: string, data: number): SavedView | undefined {
+  return mine.data === data ? mine.views.get(changed(place)) as SavedView | undefined : undefined
+}
+
+/** Unsaved changes of a saved view stay in this window, with the view that they began from. Without
+    one there are none any more: the view was saved or reverted, and begins as it is saved. */
+export function keepChangedFrom(place: string, data: number, base: SavedView | undefined) {
+  const views = viewsFor(data)
+  const keys = [`view.${place}`, `table.${place}`]
+  if (!base) for (const key of [...keys, changed(place)]) views.delete(key)
+  // What only the address says, such as the layout, isn't kept here.
+  else if (keys.some((key) => views.has(key))) views.set(changed(place), base)
+}
+
+/** What this window has changed in a saved view by now, to see later whether it is still the same. */
+export function changesOf(place: string, data: number): readonly unknown[] {
+  return [`view.${place}`, `table.${place}`].map((key) => viewsFor(data).get(key))
+}
+
+/** With `snapshot`, as a saved view has one: that is what it begins with, and only this window
+    keeps what is changed. */
 export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
   const [kept, keep] = usePref<JsonValue>(key, null, isAnything)
   const notNow = useNotNow()
@@ -90,8 +116,8 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
   }, [unfold])
   const begin = (): { data: number | undefined; value: T } => {
     if (unfold) return { data, value: read([]) }
-    if (snapshot !== undefined) return { data, value: read(snapshot) }
     if (chosen) return { data, value: mine.views.get(key) as T }
+    if (snapshot !== undefined) return { data, value: read(snapshot) }
     if (!isLoaded) return { data: undefined, value: read(kept) }
     const value = read(kept)
     viewsFor(data).set(key, value)
@@ -104,8 +130,8 @@ export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snaps
   const own = now.value
   return [own, (next) => {
     setHad({ data, value: next })
-    if (snapshot !== undefined) return
     viewsFor(data).set(key, next)
+    if (snapshot !== undefined) return
     if (notNow === undefined && !newerView(kept)) keep(next as JsonValue)
   }]
 }

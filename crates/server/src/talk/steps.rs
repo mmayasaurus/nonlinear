@@ -111,6 +111,12 @@ impl<T> Steps<T> {
         self.0.get(id).map(|(data, phase)| (data, *phase))
     }
 
+    pub fn has_running(&self) -> bool {
+        self.0
+            .values()
+            .any(|(_, phase)| matches!(phase, Phase::Allowed(_) | Phase::Begun))
+    }
+
     pub fn all_over(&self) -> bool {
         self.0
             .values()

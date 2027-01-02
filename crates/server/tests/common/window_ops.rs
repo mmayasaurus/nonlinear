@@ -521,6 +521,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Chats(ChatOp::Permissions),
         WindowOp::CodeFolders { id: "TST-1".into() },
         WindowOp::CodeLook {
             id: "TST-1".into(),

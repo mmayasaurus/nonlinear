@@ -29,6 +29,7 @@ import { addressOf } from '../shell/screen.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
+import { ChatPermission } from '../preferences/permissions.tsx'
 import { Fine } from './fine.tsx'
 import { useChatTools } from './conversation.tsx'
 import { plainWords } from './heard.ts'
@@ -412,6 +413,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
             <>
               <Goes returnTo={field}>
                 <Foot below={(around?.set ?? readAround(null)).below} work={chat.work} projectName={projectName} onReview={tools.review}
+                  permission={does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} />}
                   context={<ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />} />
               </Goes>
               {projectFoot}

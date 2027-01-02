@@ -67,17 +67,22 @@ export function AtMessage({ one, chat, project, acts, noBranch, noQuote, chapter
   const whose = own ? 'your message' : 'this reply'
   const why = off ?? noBranch ?? (one.state === 'waits' ? 'This message hasn’t been sent yet' : undefined)
   const empty = one.words === '' ? 'This message has no text' : undefined
+  const quotes = useRef(false)
+  const onClosed = () => {
+    if (quotes.current) acts.quote(one)
+    quotes.current = false
+  }
   return (
     <span className="said-acts">
       <span className="said-near">
         {!empty && <IconButton icon="docs" label={own ? 'Copy your message' : 'Copy reply'} size={26} onPress={() => { acts.copy(one) }} />}
         <IconButton icon="pr" label={`New chat from ${whose}`} size={26} off={why} onPress={() => { acts.branch(one) }} />
       </span>
-      <Actions name={whose} label={`More about ${whose}`} menuName="This message" excludeFromTabOrder={false}>
+      <Actions name={whose} label={`More about ${whose}`} menuName="This message" excludeFromTabOrder={false} onClosed={onClosed}>
         <MenuItem icon="pr" off={why} onAction={() => { acts.branch(one) }}>New chat from here</MenuItem>
         <MenuRule />
         <MenuItem icon="docs" off={empty} onAction={() => { acts.copy(one) }}>Copy</MenuItem>
-        <MenuItem icon="comment" off={empty ?? noQuote} onAction={() => { acts.quote(one) }}>Quote</MenuItem>
+        <MenuItem icon="comment" off={empty ?? noQuote} onAction={() => { quotes.current = true }}>Quote</MenuItem>
         <MenuItem icon="link" onAction={() => { copyLater('the link', Promise.resolve(messageHref(chat, one.id))) }}>Copy link</MenuItem>
         <MenuRule />
         <MenuItem icon="flag" note={chapter === undefined ? 'Give this message a chapter name' : undefined} off={off} onAction={() => { acts.chapter(one) }}>

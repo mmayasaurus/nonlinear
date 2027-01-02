@@ -201,6 +201,10 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     b.store
         .set_chat_context(&owner_ctx(), key, &Value::Null, &json!("read"))
         .unwrap();
+    let grant = "chat-context.work.permission.chat.1";
+    b.store
+        .set_chat_context(&owner_ctx(), grant, &Value::Null, &json!("go"))
+        .unwrap();
     let older = b.store.back_up().unwrap().dir.join("nonlinear.db");
     b.store.fold_in_the_log().unwrap();
     let with_log = stopped_hard(&b);
@@ -227,6 +231,7 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     assert_eq!([next(&restored), next(&with_log)], [3, 3]);
     let store = open(restored.path());
     assert!(!store.chat_to_run(1).unwrap().context.memory);
+    assert_eq!(store.pref(grant).unwrap(), Some(json!("ask")));
     assert_eq!(
         store.pref("chat-context.work.ask.all").unwrap(),
         Some(json!("always"))
@@ -1820,6 +1825,369 @@ fn in_what_was_said_so_far_no_answer_can_pass_for_the_owners_words() {
             .filter(|line| line.starts_with("The "));
         assert!(labels.count() <= 2, "{most}: {text}");
     }
+}
+
+#[test]
+fn an_agent_never_switches_go_ahead_on() {
+    use nonlinear_core::permissions::{APPLY, PREFIX, Permission};
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let all = format!("{PREFIX}all");
+    let here = format!("{PREFIX}chat.{chat}");
+    let there = format!("{PREFIX}project.{project}");
+    for key in [&here, &there, &all, &format!("{PREFIX}ai.ChatGPT")] {
+        assert!(
+            b.store
+                .set_chat_context(&agent.ctx(), key, &Value::Null, &json!("go"))
+                .is_err()
+        );
+        assert!(b.store.set_pref(&owner_ctx(), key, json!("go")).is_err());
+    }
+    let permissions = || b.store.chat_permission(chat, project).unwrap().mode;
+    assert_eq!(permissions(), Permission::Ask);
+    assert!(
+        b.store
+            .set_chat_context(&owner_ctx(), &all, &Value::Null, &json!(-1))
+            .is_err()
+    );
+    assert_eq!(b.store.pref(&all).unwrap(), None);
+    let mut saved = json!({});
+    for (key, value) in [(&here, "ask"), (&there, "risky"), (&all, "go")] {
+        b.store
+            .set_chat_context(&owner_ctx(), key, &Value::Null, &json!(value))
+            .unwrap();
+        saved[key] = json!(value);
+    }
+    assert_eq!(permissions(), Permission::Ask);
+    assert!(
+        b.store
+            .permission_question(APPLY, &saved, &json!("go"))
+            .unwrap()
+            .unwrap()
+            .contains("(2)")
+    );
+    assert!(
+        b.store
+            .set_chat_context(&agent.ctx(), APPLY, &saved, &json!("go"))
+            .is_err()
+    );
+    let events = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &saved, &json!("go"))
+        .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(permissions(), Permission::Go);
+
+    // Apply again without restoring either cleared exception.
+    let ai = format!("{PREFIX}ai.ChatGPT");
+    b.store
+        .set_chat_context(&owner_ctx(), &ai, &Value::Null, &json!("ask"))
+        .unwrap();
+    let next = json!({(&all): "go", (&ai): "ask"});
+    assert!(
+        b.store
+            .permission_question(APPLY, &next, &json!("go"))
+            .unwrap()
+            .unwrap()
+            .contains("(1)")
+    );
+    let again = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &next, &json!("go"))
+        .unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(b.store.pref(&ai).unwrap(), None);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(permissions(), Permission::Ask);
+    assert_eq!(b.store.pref(&there).unwrap(), Some(json!("risky")));
+    let until = json!(b.store.now() + 1);
+    b.store
+        .set_chat_context(&owner_ctx(), &there, &json!("risky"), &until)
+        .unwrap();
+    saved[&there] = until;
+    let events = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &saved, &json!("go"))
+        .unwrap();
+    b.clock.advance(1);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(b.store.pref(&there).unwrap(), Some(json!("expired")));
+    assert_eq!(permissions(), Permission::Ask);
+}
+
+#[test]
+fn a_chat_with_its_own_answer_keeps_it_when_all_go_ahead() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let first = new_chat(&b);
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let here = format!("{PREFIX}chat.{first}");
+    let all = format!("{PREFIX}all");
+    let until = json!(b.store.now() + 60_000);
+    b.store
+        .set_chat_context(&owner_ctx(), &here, &Value::Null, &until)
+        .unwrap();
+    b.store
+        .set_chat_context(&owner_ctx(), &all, &Value::Null, &json!("go"))
+        .unwrap();
+    let read = |chat| b.store.chat_permission(chat, project).unwrap();
+    assert_eq!(read(first).until, until.as_i64());
+    assert_eq!(read(first).source, "This chat");
+    b.clock.advance(60_000);
+    assert_eq!(read(first).mode, Permission::Ask);
+    assert!(read(first).expired);
+    let stale = b.store.permission_question(&here, &until, &json!("risky"));
+    assert!(invalid(stale).contains("Go ahead ended"));
+    let next = new_chat(&b);
+    assert_eq!(read(next).mode, Permission::Go);
+    assert_eq!(read(next).source, "All chats");
+    assert_eq!(b.store.pref(&here).unwrap(), Some(json!("expired")));
+    assert!(
+        b.store
+            .permission_question(&here, &json!("expired"), &json!("above"))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn the_strictest_team_of_the_project_or_agent_counts() {
+    use nonlinear_core::permissions::PREFIX;
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let agent = b.agent("agent-a", "one").id;
+    let chat = new_chat(&b);
+    let main = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    let set = |key: &str, value: Value| {
+        let before = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &before, &value)
+            .unwrap();
+    };
+    let team = |id, value: &str| set(&format!("{PREFIX}team.{id}"), json!(value));
+    let source = |expected| {
+        let decision = b.store.chat_permission(chat, project).unwrap();
+        assert_eq!(decision.mode, expected);
+        decision.source
+    };
+    use nonlinear_core::permissions::Permission::{Ask, Risky};
+    set(&format!("chat-context.agent.{chat}"), json!(agent));
+    team(other, "go");
+    assert_eq!(source(Ask), "All chats");
+    set(
+        &format!("chat-context.talk.rules.team.{other}"),
+        json!("app"),
+    );
+    assert!(!b.store.chat_to_run(chat).unwrap().context.rules);
+
+    let partner = b.store.add_team(&owner_ctx(), "TST3", "Third").unwrap();
+    common::seed(
+        &b,
+        "team.edit",
+        &format!(
+            "INSERT INTO crew_teams VALUES({agent},{other});
+        INSERT INTO project_teams(project_id,team_id) VALUES({project},{partner})"
+        ),
+    );
+    assert!(b.store.chat_to_run(chat).unwrap().context.rules);
+    set(&format!("{PREFIX}all"), json!("risky"));
+    assert_eq!(source(Risky), "All chats");
+    let ai = format!("{PREFIX}ai.ChatGPT");
+    set(&ai, json!("ask"));
+    assert_eq!(source(Ask), "set for ChatGPT");
+    set(&ai, Value::Null);
+    team(main, "go");
+    team(other, "ask");
+    assert_eq!(source(Ask), "Second");
+    team(other, "go");
+    team(main, "risky");
+    assert_eq!(
+        source(Risky),
+        b.store
+            .basics(nonlinear_core::CopyKind::Test)
+            .unwrap()
+            .teams
+            .iter()
+            .find(|t| t.id == main)
+            .unwrap()
+            .name
+    );
+    team(partner, "ask");
+    assert_eq!(source(Ask), "Third");
+    team(partner, "go");
+    team(other, "ask");
+    assert_eq!(source(Ask), "Second");
+    trash(&b, TrashKind::Team, "TST2");
+    assert_eq!(source(Ask), "agent-a");
+    set(&format!("chat-context.agent.{chat}"), json!(0));
+    team(partner, "ask");
+    assert_eq!(source(Ask), "Third");
+}
+
+#[test]
+fn expiry_never_uncovers_another_go_ahead() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let agent = b.agent("agent-a", "one").id;
+    let chat = new_chat(&b);
+    let team = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    let set = |key: &str, value: Value| {
+        let from = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &value)
+            .unwrap();
+    };
+    set(&format!("chat-context.agent.{chat}"), json!(agent));
+    let choice = |scope: &str, value| set(&format!("{PREFIX}{scope}"), value);
+    let read = || b.store.chat_permission(chat, project).unwrap();
+    let ai = "ai.ChatGPT";
+    let project = format!("project.{project}");
+    let team = format!("team.{team}");
+    // A small wall-clock correction cannot buy time, including time asleep.
+    let start = b.store.now();
+    choice("all", json!(start + 10_000));
+    b.clock.sleep(8_000);
+    b.clock.advance(-4_000);
+    assert_eq!(read().mode, Permission::Go);
+    b.clock.advance(2_000);
+    assert!(read().expired);
+    b.store.housekeeping().unwrap();
+    assert_eq!(
+        b.store.pref(&format!("{PREFIX}all")).unwrap(),
+        Some(json!("expired"))
+    );
+    let switch = || {
+        b.store
+            .permission_question(
+                &format!("chat-context.agent.{chat}"),
+                &json!(agent),
+                &json!(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(switch(), None);
+    choice("all", json!(b.store.now() + 60_000));
+    choice(&format!("agent.{agent}"), json!("ask"));
+    assert!(switch().is_some());
+    choice(&format!("agent.{agent}"), Value::Null);
+    choice(&project, json!(b.store.now() + 30_000));
+    b.clock.advance(20_000);
+    b.clock.advance(-6_000);
+    assert!(read().expired);
+    assert!(!b.store.permission_clock_ready());
+    b.store.housekeeping().unwrap();
+    assert!(b.store.permission_clock_ready());
+    choice(&project, Value::Null);
+    assert!(read().expired);
+    let scopes = [
+        "all",
+        ai,
+        &team,
+        &project,
+        &format!("agent.{agent}"),
+        &format!("chat.{chat}"),
+    ];
+    for scope in scopes {
+        choice(scope, json!(b.store.now() + 60_000));
+        assert_eq!(read().mode, Permission::Go, "{scope}");
+        b.clock.advance(60_000);
+        assert!(read().expired, "{scope}");
+        assert_eq!(read().mode, Permission::Ask);
+        choice(scope, json!("go"));
+    }
+    for scope in scopes.into_iter().rev() {
+        choice(scope, Value::Null);
+    }
+    let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    let second = format!("team.{other}");
+    choice(&team, json!("go"));
+    choice(&second, json!("ask"));
+    assert_eq!(read().mode, Permission::Go);
+    choice(&second, Value::Null);
+    assert_eq!(read().mode, Permission::Go);
+    choice(&team, Value::Null);
+    for local in [&project, &team] {
+        for (winner, other, tie) in [(ai, local.as_str(), "ai"), (local.as_str(), ai, "project")] {
+            set("chat-context.match", json!(tie));
+            choice(winner, json!("go"));
+            choice(other, json!(b.store.now() + 1));
+            b.clock.advance(1);
+            assert!(read().expired);
+            choice(winner, Value::Null);
+            choice(other, Value::Null);
+        }
+    }
+}
+
+#[test]
+fn each_of_the_three_wins_when_chosen() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    // The account is the same. Use the model's family even through a different program.
+    let chat = chat_with(&b, ON_AN_ACCOUNT, "google/gemini-3");
+    let read = || b.store.chat_permission(chat, project).unwrap();
+    let set = |key: &str, to: &str| {
+        let from = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &json!(to))
+            .unwrap();
+    };
+    let local = format!("{PREFIX}project.{project}");
+    let ai = format!("{PREFIX}ai.Gemini");
+    set(&local, "go");
+    set(&ai, "ask");
+    assert_eq!(read().mode, Permission::Ask);
+    assert_eq!(read().source, "set for Gemini");
+    set("chat-context.match", "project");
+    assert_eq!(read().mode, Permission::Go);
+    assert_eq!(read().source, "This project");
+    set("chat-context.match", "ai");
+    assert_eq!(read().mode, Permission::Ask);
+    set(&local, "ask");
+    set(&ai, "go");
+    assert_eq!(read().mode, Permission::Go);
+    set("chat-context.match", "strict");
+    assert_eq!(read().mode, Permission::Ask);
+    // A project can name one AI. A chat's own choice beats both.
+    set(&format!("{local}.ai.Gemini"), "risky");
+    assert_eq!(read().mode, Permission::Risky);
+    assert_eq!(
+        b.store.chat_permission(new_chat(&b), project).unwrap().mode,
+        Permission::Ask
+    );
+    set(&format!("{PREFIX}chat.{chat}"), "go");
+    assert_eq!(read().mode, Permission::Go);
+    assert_eq!(read().source, "This chat");
 }
 
 #[test]
@@ -3683,6 +4051,28 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
     assert_eq!(answer(930, 1400, failed()), 4);
     assert_eq!(read(940, 1500), 5);
     assert_eq!(read(950, 1600), 5);
+    // A team can supply the reminder, but an AI cannot.
+    set(&key, json!("above"));
+    set(&format!("long.at.agent.{agent}"), json!("above"));
+    set(&format!("long.at.project.{project}"), json!("above"));
+    let team = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    set(&format!("long.at.team.{team}"), json!({"percent":90}));
+    assert!(
+        b.store
+            .set_chat_context(
+                &owner_ctx(),
+                "chat-context.long.at.ai.ChatGPT",
+                &Value::Null,
+                &json!("off")
+            )
+            .is_err()
+    );
+    assert_eq!(read(950, 1700), 6);
     take(&b, say(&b, chat, "Go on"));
     assert_eq!(b.store.chats_were_cut_off().unwrap(), 1);
     assert_eq!(page(&b.store, chat).fill.unwrap().used, None);

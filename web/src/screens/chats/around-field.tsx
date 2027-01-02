@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { MenuItem, MenuRule } from '../../parts/actions/offer.tsx'
@@ -8,7 +8,6 @@ import { inNumbers } from '../../parts/number.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import { changedFiles, holds, type AboveId, type AroundSet, type BelowId, type Piece } from './around.ts'
 import type { OwnSuggestion, Suggestion } from './suggestions.ts'
-import { workMode } from './words.ts'
 
 /** What the window knows of the pieces around the field of one chat. */
 export interface Around {
@@ -87,12 +86,14 @@ interface FootProps {
   below: readonly Piece<BelowId>[]
   work: ChatPage['chat']['work']
   projectName: string | undefined
+  /** What the agent may do without asking, and where that is changed. */
+  permission: ReactNode
   onReview: () => void
   context: ReactNode
 }
 
 /** Below the field: what this chat works on. That it may go ahead without asking is never left out. */
-export function Foot({ below, work, projectName, onReview, context }: FootProps) {
+export function Foot({ below, work, projectName, permission, onReview, context }: FootProps) {
   const free = work?.mode.startsWith('Go ahead') ?? false
   const its: Record<BelowId, ReactNode> = {
     project: work && <span key="project" className="work-project"><Words>{projectName ?? String(work.project)}</Words></span>,
@@ -101,7 +102,10 @@ export function Foot({ below, work, projectName, onReview, context }: FootProps)
       work.branch !== null && <span key="branch">Branch <bdi><Words>{work.branch}</Words></bdi></span>,
       work.own_copy && <span key="copy">Own copy</span>,
     ],
-    permissions: work && <Button key="permissions" look="quiet" size="small" onPress={onReview}>{workMode(work.mode)}</Button>,
+    permissions: work && [
+      <Fragment key="permissions">{permission}</Fragment>,
+      <Button key="access" look="quiet" size="small" onPress={onReview}>Project access…</Button>,
+    ],
     context: <div key="context">{context}</div>,
   }
   const shown = below.filter(({ id, on }) => on || (id === 'permissions' && free))

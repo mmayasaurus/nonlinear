@@ -4,6 +4,7 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { Counts } from '../../wire/Counts.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
 import type { Tokens } from '../../wire/Tokens.ts'
 import { nowOf, plansOf, tokensOf } from './from-server.ts'
 
@@ -70,10 +71,10 @@ test('while it is off, it says what would be read, and whether there is somethin
 
 const ask = (id: number, asked_at: number, answered_at: number | null = null) => ({ id, asked_at, answered_at }) as AskView
 
-test('what waits for the owner is open questions and checks, with the oldest only where that is known', () => {
-  const stuck = row('TST-4', { ...has('agent-a'), flags: ['stuck'] })
-  expect(nowOf([ask(1, 30), ask(2, 20), ask(3, 10, 11)], [stuck])).toEqual({ waiting: 2, oldest: 20, stuck: [{ agent: 'agent-a', issue: 'TST-4' }] })
-  // Nobody says since when a check waits. It can be the oldest.
-  expect(nowOf([ask(1, 30)], [row('TST-5', { flags: ['needs_your_check'] })])).toMatchObject({ waiting: 2, oldest: null })
-  expect(nowOf([], [])).toEqual({ waiting: 0, oldest: null, stuck: [] })
+test('how much waits for the owner is the core’s own number, and no flag of a row adds to it', () => {
+  const of = (waiting: number, asks: AskView[], checks: Partial<IssueView>[] = []) => ({ asks, checks: checks as IssueView[], numbers: { waiting, triage: 0, unread: 0 }, at: 1 })
+  const stuck = row('TST-4', { ...has('agent-a'), flags: ['stuck', 'waiting_on_you'] })
+  expect(nowOf(of(2, [ask(1, 30), ask(2, 20), ask(3, 10, 11)]), [stuck])).toEqual({ waiting: 2, oldest: 20, stuck: [{ agent: 'agent-a', issue: 'TST-4' }] })
+  expect(nowOf(of(2, [ask(1, 30)], [{ comments: [], updated_at: 12 }]), [])).toMatchObject({ waiting: 2, oldest: 12 })
+  expect(nowOf(of(0, []), [row('TST-5', { flags: ['needs_your_check'] })])).toEqual({ waiting: 0, oldest: null, stuck: [] })
 })

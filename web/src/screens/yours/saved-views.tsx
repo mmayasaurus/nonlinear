@@ -12,12 +12,12 @@ import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Title } from '../../parts/title.tsx'
-import { useAnswer, useBasics, useDrafts, useNotNow, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useWhichData } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { copyLater } from '../copying.ts'
-import { newerView, viewFrom } from '../issues/kept-view.ts'
+import { changedFrom, changesOf, keepChangedFrom, newerView, viewFrom } from '../issues/kept-view.ts'
 import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
@@ -91,7 +91,8 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   const writing = useDrafts(place)
   const drop = useThrowAway({ ...writing, between: () => ' ' })
   const trigger = useRef<HTMLButtonElement>(null)
-  const [base, setBase] = useState(saved)
+  const data = useWhichData()
+  const [base, setBase] = useState(() => (saved && changedFrom(place, data)) ?? saved)
   const [restored, setRestored] = useState<SavedView>()
   const apply = useEffectEvent(reload)
   useLayoutEffect(() => {
@@ -112,8 +113,17 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
     setScope(saved.team ?? 0)
     setRestored(saved)
   }
-  const blocked = base && newerView(base.view) ? 'Open this view in a newer version.' :
-    saved && saved.revision !== editing?.revision ? 'This view changed in another window. Reopen it or save a new view.' : undefined
+  // Each time: also whoever picks what is chosen already leaves something to forget. But the same
+  // view can stand in a second pane, and what was changed there isn't this one's to forget.
+  const isMine = useRef(base !== saved)
+  useLayoutEffect(() => {
+    if (!saved || (!dirty && !isMine.current)) return
+    isMine.current = !!dirty
+    keepChangedFrom(place, data, dirty ? base : undefined)
+  })
+  const isNewer = base && newerView(base.view)
+  const blocked = isNewer ? 'Open this view in a newer version.' :
+    saved && saved.revision !== editing?.revision ? `This view changed in another window. ${dirty ? 'Choose “Save as new” to keep both versions or “Revert to saved view” to discard your changes.' : 'Reopen it or save a new view.'}` : undefined
   const close = () => {
     sending.forget()
     setFolder('skip')
@@ -126,6 +136,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       id: old?.id ?? 0, revision: old?.revision ?? 0, name: name.trim(), icon,
       team: scope || null, project, view: view as View & JsonValue, table: table as TableChoice & JsonValue,
     }
+    const sent = changesOf(place, data)
     sending.send({ owner: { save_view: next } }, (reply) => {
       writing.putAway('view-name', name, next.name)
       setSaving(false)
@@ -135,8 +146,17 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       // Only the saved view has an address. Favorites can change separately in another window.
       if (folder !== 'skip') favorites?.putIn(viewAddress(id), folder === 'top' ? null : folder)
       setFolder('skip')
-      if (old) setBase({ ...next, revision: next.revision + 1 })
-      else if (entryNow() === entry) go.to(viewAddress(id))
+      if (old) {
+        const now = { ...next, revision: next.revision + 1 }
+        setBase(now)
+        // Whoever has gone elsewhere meanwhile finds the view as it is saved now.
+        if (changedFrom(place, data)) keepChangedFrom(place, data, same(changesOf(place, data), sent) ? undefined : now)
+      } else {
+        // The changes have a view of their own now. This one is as it was saved, unless somebody
+        // has changed more meanwhile.
+        if (saved && same(changesOf(place, data), sent)) keepChangedFrom(place, data, undefined)
+        if (entryNow() === entry) go.to(viewAddress(id))
+      }
     })
   }
   const saveOff = off ?? blocked ?? folderOff
@@ -183,10 +203,13 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
           ]} />}
         {base && <Button icon="link" onPress={() => { copyLater('the view link', Promise.resolve(viewAddress(base.id))) }}>Copy link</Button>}
         <Button onPress={copy}>Copy issues as Markdown</Button>
-        {saved && dirty && !blocked && (
+        {saved && dirty && !isNewer && (
           <Button isDisabled={sending.isSaving} onPress={() => {
+            setBase(saved)
             reload(saved)
             close()
+            setIcon(viewIcon(saved.icon))
+            setScope(saved.team ?? 0)
           }}>Revert to saved view</Button>
         )}
         {blocked && <p>{blocked}</p>}

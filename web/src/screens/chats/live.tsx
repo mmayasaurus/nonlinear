@@ -16,7 +16,6 @@ import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { ChatContext } from './context.tsx'
 import { useLiveAround } from './live-around.tsx'
 import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
-import { prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { Store } from '../../store/store.ts'
 import type { ChatList } from '../../wire/ChatList.ts'
@@ -33,6 +32,7 @@ import type { KnownLimits } from '../../wire/KnownLimits.ts'
 import type { MacModelView } from '../../wire/MacModelView.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { ChatPermissionDialog } from '../preferences/permissions.tsx'
 import type { CommandGroup } from '../command/commands.tsx'
 import { programs } from '../crew/words.ts'
 import { useLiveAccounts } from '../crew/live-accounts.tsx'
@@ -54,7 +54,7 @@ import { pageHref } from '../find/leads.ts'
 import { limitOf } from '../usage/from-server.ts'
 import { Chat } from './chat.tsx'
 import { saveMarkdown } from './transcript.tsx'
-import type { KeptPage } from './keeping.ts'
+import { useKeptChatsPage } from './kept-page.ts'
 import { NewChat } from './pick.tsx'
 import { useBringIn } from './bring-in.tsx'
 import { sizeInWords } from '../said/said.ts'
@@ -70,9 +70,6 @@ import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
 // - `ChatsScreen` (`/chats`): side-by-side panes, tabs, floating chats, picker, search, and empty state.
 // - `OwnChatScreen` (`/chat/:chat`): one chat in its own 620x640 window.
 
-const PAGE_PREF = 'chats.page'
-// Keep the unreadable layout for recovery if a later version can read it.
-const BROKEN_PREF = 'chats.page.broken'
 /** Draft name for files waiting to go with the next message. Ends in `.picks` so core keeps their blobs. */
 const PICKS = 'picks'
 
@@ -90,29 +87,17 @@ const EMPTY_MODELS: readonly ModelView[] = []
 
 /** Commands for the currently active chat pane, read by `LiveCommandMenu` when ⌘K opens. */
 let activeCommands: (() => CommandGroup | undefined) | undefined
-export const chatCommandsNow = (): CommandGroup | undefined => activeCommands?.()
+let permissionCommand: (() => void) | undefined
+export function chatCommandsNow(): CommandGroup | undefined {
+  const group = activeCommands?.()
+  if (!permissionCommand) return group
+  return { title: group?.title ?? 'This chat', commands: [
+    { id: 'chat-permissions', words: 'Go ahead · Bypass permissions · Full Access…', icon: 'folder', onDo: permissionCommand },
+    ...group?.commands ?? [],
+  ] }
+}
 
 // ---------------------------------------------------------------- Shared live data
-
-function useKeptChatsPage(off: string | undefined): KeptPage {
-  const store = useStore()
-  const page = useSyncExternalStore(store.subscribe, () => store.pref(PAGE_PREF))
-  const unsaved = useUnsaved()
-  const isWaiting = unsaved.some(({ op, needsYou }) => !needsYou && prefOf(op)?.key === PAGE_PREF)
-  return useMemo<KeptPage>(
-    () => ({
-      page,
-      isWaiting,
-      onKeep: (next) => {
-        if (off === undefined) store.setPref(PAGE_PREF, next)
-      },
-      onSetAside: (broken) => {
-        if (off === undefined) store.setPref(BROKEN_PREF, broken)
-      },
-    }),
-    [page, isWaiting, off, store],
-  )
-}
 
 function runsAtOf(mac: MacModelView, engine: EngineView | undefined): RunsAt | undefined {
   if (mac.runs === 'maybe_elsewhere') return { is: 'maybe_elsewhere' }
@@ -735,6 +720,15 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     [readyFiles, uploading, pictures, chat],
   )
 
+  const [permissions, showPermissions] = useState<number>()
+  const canChoose = !!page?.chat.work
+  const active = standing?.isActiveSurface ?? !children
+  useEffect(() => {
+    if (!active || !canChoose) return
+    const open = () => { showPermissions(chat) }
+    permissionCommand = open
+    return () => { if (permissionCommand === open) permissionCommand = undefined }
+  }, [active, canChoose, chat])
   const workPane = useSend()
   const openWork = (project: number | null) => { workPane.send({ window: { chats: { work_pane: { chat, project } } } }) }
   const firstWork = useEffectEvent(openWork)
@@ -838,6 +832,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
       refresh.send({ window: { chats: { refresh: { chat, last, action } } } }, () => { then?.() })
     },
     onWork: openWork,
+    ...(canChoose && { onPermissions: () => { showPermissions(chat) } }),
     onSaveMarkdown: (words) => {
       saveMarkdown(store, chat, words).catch((error: unknown) => {
         toast({ text: 'Couldn’t save the chat.', note: error instanceof Error ? error.message : 'Try again.', wrong: true })
@@ -1012,6 +1007,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   return (
     <>
       <ChatBody {...props}>{children}</ChatBody>
+      {permissions === chat && canChoose && <ChatPermissionDialog row={page.chat} close={() => { showPermissions(undefined) }} />}
       {copying && <NewChat justTalk
         {...{ models, accounts, companyKeys, keyPrices, more, isLoading, modelProblem, off, onSignIn, onManageKeys, onAddKey }}
         isPending={startCopy.isSaving}

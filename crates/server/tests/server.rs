@@ -4138,6 +4138,7 @@ fn sets_something(op: &WindowOp) -> bool {
             ChatOp::Models
             | ChatOp::List(_)
             | ChatOp::Open { .. }
+            | ChatOp::Permissions
             | ChatOp::WhoWorks
             | ChatOp::MacEngines
             | ChatOp::MacModels
