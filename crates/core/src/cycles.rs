@@ -14,7 +14,7 @@ fn invalid() -> CoreError {
 }
 
 /// So many upcoming cycles are listed at first. Those with issues always are.
-pub(crate) const LISTED: u32 = 100;
+const LISTED: u32 = 100;
 
 pub(crate) fn today(now: Ms) -> Result<Date, CoreError> {
     days::day_of(now, &TimeZone::system()).ok_or_else(invalid)

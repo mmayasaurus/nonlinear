@@ -11,9 +11,10 @@ import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-compone
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
-import { Lead } from './button.tsx'
+import { Button as Press, Lead } from './button.tsx'
 import { isComposing } from './composing.ts'
 import { useHanging, type ReturnTo } from './hanging.ts'
+import { showMore, soFar, STEP, type MayWait } from './later.tsx'
 import { Words } from './long-words.tsx'
 import { Chosen, findInLongList, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
@@ -23,9 +24,8 @@ import './pop.css'
 import './field.css'
 import './picker.css'
 
-export interface PickerChoice<K extends string | number> {
+export interface PickerChoice<K extends string | number> extends MayWait {
   id: K
-  name: string
   icon?: IconName | ReactElement
   /** Smaller, below the name. If it can't be chosen now, this says why. */
   note?: string
@@ -90,6 +90,9 @@ type PickerProps<K extends string | number> = Common<K> &
     `useSelect` says so: `tests/letters.spec.ts` finds out if it stops. */
 const nothingWhileClosed = { keyboardDelegate: {} } as const
 
+/** What was typed to search, and how many were asked for of those that wait. */
+const nothingSought = { typed: '', asked: 0 }
+
 const aLetter = /^[\p{L}\p{N}]$/u
 
 /** A value that is picked from a list. Something that isn't in the list can't be typed. Closed, it
@@ -137,12 +140,15 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   const search = opened?.search ?? props.search
   if (open.isOpen && (automatic !== opened?.automatic || search !== opened?.search)) setOpened({ automatic, search })
   if (!open.isOpen && opened) setOpened(undefined)
+  const [sought, setSought] = useState(nothingSought)
+  if (!open.isOpen && sought !== nothingSought) setSought(nothingSought)
+  const { shown, left, ask } = soFar(choices, sought.typed, sought.asked, ({ id }) => ids.includes(id))
   const list = (
     <ListBox
       className="pop-lines"
       renderEmptyState={() => <Nothing many={!!automatic}>{props.nothing}</Nothing>}
     >
-      {groups(choices).map(({ title, members }) => {
+      {groups(shown).map(({ title, members }) => {
         const lines = members.map((choice) => (
           <Line key={choice.id} choice={choice} several={props.several ?? false} many={!!automatic} />
         ))
@@ -229,7 +235,18 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           <Searched
             search={search ?? automatic}
             searchNote={props.searchNote}
-            foot={props.foot}
+            onSearch={choices.some(({ later }) => later) ? (typed) => { setSought((now) => ({ ...now, typed })) } : undefined}
+            foot={left > 0 ? (
+              <>
+                {props.foot}
+                {/* Without the slot it would be one more button that opens the list. */}
+                <Press slot={null} look="text" again onPress={({ target }) => {
+                  // It goes with the last ones, and would take the focus along.
+                  if (left <= STEP) target.closest('.pop')?.querySelector('input')?.focus()
+                  setSought((now) => ({ ...now, asked: ask }))
+                }}>{showMore(left)}</Press>
+              </>
+            ) : props.foot}
           >
             {list}
           </Searched>
@@ -273,7 +290,7 @@ function TypesOn({ typed }: { typed: RefObject<string> }) {
 }
 
 function Line<K extends string | number>({
-  choice: { id, name, icon, note, group, right, isDisabled },
+  choice: { id, name, text = name, icon, note, group, right, isDisabled },
   several,
   many,
 }: {
@@ -282,7 +299,7 @@ function Line<K extends string | number>({
   several: boolean
 }) {
   return (
-    <ListBoxItem id={id} className="pop-line" textValue={many ? [name, note, group].filter(Boolean).join(' ') : name} isDisabled={isDisabled}>
+    <ListBoxItem id={id} className="pop-line" textValue={many ? [text, note, group].filter(Boolean).join(' ') : name} isDisabled={isDisabled}>
       {({ isSelected }) => (
         <>
           {several && <TickBox on={isSelected} />}

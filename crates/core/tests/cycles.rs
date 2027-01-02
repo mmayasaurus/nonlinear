@@ -867,4 +867,14 @@ fn a_long_plan_keeps_its_boundaries_and_undo() {
         listed(Some(after[200].id), Some(2)),
         vec![0_i64, 1, 2, 199, 200, 201, 280]
     );
+    // But all of them by name, for whoever chooses a cycle for an issue.
+    let basics = b.store.basics(nonlinear_core::CopyKind::Test).unwrap();
+    let team = basics.teams.iter().find(|t| t.prefix == "TST").unwrap();
+    let choices = team.cycle_choices.as_ref().unwrap();
+    assert!(
+        choices
+            .iter()
+            .map(|one| one.0)
+            .eq(after.iter().map(|one| one.id))
+    );
 }
