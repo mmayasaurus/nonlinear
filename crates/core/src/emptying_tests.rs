@@ -118,6 +118,10 @@ fn a_moved_issue_keeps_the_type_its_status_had_in_an_emptied_team() {
             .unwrap()
     };
     let was = kind();
+    // A team always needs another one of the type that a status leaves.
+    b.store
+        .add_status(&owner_ctx(), "TST", "Another", &was)
+        .unwrap();
     b.store
         .edit(
             &owner_ctx(),
