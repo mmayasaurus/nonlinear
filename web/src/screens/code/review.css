@@ -16,6 +16,13 @@
     }
   }
 
+  .review,
+  .review-files,
+  .review-send,
+  .review-bar > * {
+    min-width: 0;
+  }
+
   .review-bar {
     padding: 7px 14px;
     border-bottom: 1px solid var(--line);
@@ -241,6 +248,23 @@
   @container issue (width < 740px) {
     .review .code-work {
       flex-direction: column;
+    }
+    .review-thread {
+      margin-inline: 6px;
+    }
+    .review-send-bar {
+      gap: 6px;
+      padding: 7px 8px;
+
+      > span {
+        flex-basis: 100%;
+      }
+      .button {
+        max-width: 100%;
+        white-space: normal;
+        height: auto;
+        min-height: 30px;
+      }
     }
     .review-files {
       flex: 0 1 auto;

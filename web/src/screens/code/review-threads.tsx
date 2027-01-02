@@ -50,7 +50,7 @@ function Thread({ thread, privateRepo, missing }: { thread: ReviewThread; privat
         <Icon name="cloud" size={15} />
         <strong>On GitHub</strong>
         <span>{privateRepo ? 'Private repository' : 'Anyone can read this'}</span>
-        <strong>{resolved ? 'Resolved' : comments.at(-1)?.mine ? 'Answered, still open' : 'Waits for an answer'}</strong>
+        <strong>{resolved ? 'Resolved' : comments.some((post, index) => index > 0 && post.mine) ? 'You replied, still open' : 'Open'}</strong>
       </header>
       <div className="review-location">
         {missing && <FolderPath>{path}</FolderPath>}

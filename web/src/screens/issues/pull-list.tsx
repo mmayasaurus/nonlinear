@@ -37,19 +37,19 @@ interface Props extends Place {
 
 const groups = [
   { id: 'clean', label: 'Ready to merge', icon: 'check' },
-  { id: 'blocked', label: 'Somebody has to do something', icon: 'comment' },
+  { id: 'blocked', label: 'Needs attention', icon: 'comment' },
   { id: 'waiting', label: 'Waiting', icon: 'cycle' },
-  { id: 'unknown', label: 'Not known yet', icon: 'help' },
+  { id: 'unknown', label: 'Status unknown', icon: 'help' },
   { id: 'draft', label: 'Drafts', icon: 'write' },
   { id: 'merged', label: 'Merged', icon: 'pr' },
   { id: 'closed', label: 'Closed', icon: 'close' },
-  { id: 'unlinked', label: 'Without an issue', icon: 'nobody' },
+  { id: 'unlinked', label: 'No linked issue', icon: 'nobody' },
 ] as const
 
 const filters = [
   { id: 'clean', label: 'Ready to merge', icon: 'check' },
   { id: 'failed', label: 'Checks failed', icon: 'close' },
-  { id: 'threads', label: 'Comments to answer', icon: 'comment' },
+  { id: 'threads', label: 'Open review threads', icon: 'comment' },
   { id: 'conflict', label: 'Conflicts', icon: 'blocked' },
   { id: 'draft', label: 'Drafts', icon: 'write' },
 ] as const
@@ -168,12 +168,12 @@ function Row({ row, known, team, project, queue, now }: Pick<Props, 'known' | 't
           <PullBadge pull={mark} tinted={false} />
           {current && threads > 0 && <span><Icon name="comment" size={15} /> {threads} open {threads === 1 ? 'thread' : 'threads'}</span>}
           {current && row.conflict && <span>Conflict</span>}
-          {queue && <span>Holds up {issues(holds_up)}</span>}
+          {queue && <span>Blocks {issues(holds_up)}</span>}
           <span><Icon name="pr" size={15} /><AsNamed>{mark.repo}</AsNamed> #{mark.number}</span>
           <FromOutside />
           {first && <span>{first.agent
             ? <><Face name={first.agent} known={known} /><AsNamed>{first.agent}</AsNamed></>
-            : 'Nobody'}</span>}
+            : 'Unclaimed'}</span>}
         </span>
       </Leads>
       {!first && <MakeIssue key={JSON.stringify([team, project, head, row.title])} {...{ team, project, pull, head }} title={row.title} />}
@@ -223,9 +223,9 @@ function MakeIssue({ team, project, pull, head, title }: Place & Pick<QueuePull,
   return (
     <div className="queue-make">
       <Button icon="plus" size="snug" isPending={isSaving} off={off ?? (!title.trim() ? 'This pull request has no title.' : undefined)}
-        onPress={() => { create(false) }}>Make an issue</Button>
+        onPress={() => { create(false) }}>Create issue</Button>
       {similar.length > 0 ? <>
-        <span>This may already be {similar.join(', ')}.</span>
+        <span>Possible duplicate of {similar.join(', ')}.</span>
         <Button size="snug" off={off} onPress={() => { create(true) }}>Create anyway</Button>
       </> : <Problem>{refused}</Problem>}
     </div>

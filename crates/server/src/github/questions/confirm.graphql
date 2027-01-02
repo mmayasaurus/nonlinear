@@ -3,7 +3,7 @@ query ConfirmReview($id: ID!) {
   viewer { login }
   node(id: $id) {
     ... on PullRequest {
-      id headRefOid baseRefOid updatedAt
+      id number headRefOid baseRefOid updatedAt
       repository { databaseId isPrivate nameWithOwner }
     }
   }

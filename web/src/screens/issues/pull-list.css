@@ -27,6 +27,7 @@
   }
   .queue-screen {
     container: issue / inline-size;
+    min-width: 0;
   }
   .queue-list .long-controls {
     padding: 4px 18px;
@@ -61,6 +62,20 @@
         gap: 4px;
         min-width: 0;
       }
+    }
+  }
+  @container issue (width < 740px) {
+    .queue-main .issue-row-facts {
+      flex-basis: 100%;
+      justify-content: start;
+    }
+    .queue-main .issue-row-title {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .queue-filters {
+      gap: 4px;
+      padding-inline: 10px;
     }
   }
   .queue-make {

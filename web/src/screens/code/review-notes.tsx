@@ -85,7 +85,7 @@ function LocalNotes({ issue, thread, head, file, text, spot, off, append }: Omit
       const look = await store.call({ window: { code_look: place } })
       if (look.head !== head) throw new Error('Choose a work folder at the commit you’re reviewing.')
       const local = await store.call({ window: { code_file: { ...place, path, was, anyway: false } } })
-      if (local.kind !== 'text' || local.cut || local.now !== text) throw new Error('The file differs in this work folder. Check its lines in Code.')
+      if (local.kind !== 'text' || local.cut || local.now !== text) throw new Error('Nonlinear couldn’t match this file to the version in your work folder. Open Code to check the lines.')
       await say({ add_note: { pin: { lines: { issue: id, folder: folder.n, path, ...spot } }, body: body.trim(), for_who: to, picture: null } }, () => {
         const same = store.drafts(id).drafts[key]?.text === body
         drafting.putAway(key, body)
@@ -116,7 +116,7 @@ function LocalNotes({ issue, thread, head, file, text, spot, off, append }: Omit
           onCancel={() => { write(false) }} onSend={add} isSending={state.isSending} problem={state.problem} />
       </> : (
         <Button size="small" look="quiet" icon="send" off={offToWrite(why)} onPress={() => { write(true) }}>
-          {body ? 'Continue writing your note' : `Ask ${to ?? 'an agent'} to mend this`}
+          {body ? 'Resume draft' : `Ask ${to ?? 'an agent'} to fix this…`}
         </Button>
       )}
     </div>

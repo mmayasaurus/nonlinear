@@ -17,6 +17,8 @@ struct Change {
     previous_filename: Option<String>,
     status: String,
     sha: String,
+    #[serde(skip)]
+    old_sha: Option<String>,
     additions: u32,
     deletions: u32,
 }
@@ -32,7 +34,10 @@ impl Change {
 
     fn version(&self) -> String {
         let mut hash = Sha256::new();
-        for part in [&self.filename, self.old(), &self.status, &self.sha] {
+        for part in [&self.filename, self.old(), &self.status, &self.sha]
+            .into_iter()
+            .chain(self.old_sha.as_deref())
+        {
             hash.update(part.as_bytes());
             hash.update([0]);
         }
@@ -56,7 +61,7 @@ pub(super) struct Files {
 
 pub(super) fn refresh() -> Refusal {
     Refusal::invalid(
-        "The pull request changed or GitHub left something out. Refresh the review and try again.",
+        "The pull request changed or GitHub returned incomplete details. Refresh the review and try again.",
     )
 }
 
@@ -216,6 +221,30 @@ impl GitHub {
         if paths.len() != total as usize {
             return Err(No::Odd);
         }
+        // The merge base can move without changing this file. Compare the
+        // two file identities, fetching only the ones the comparison omitted.
+        let (owner, name) = repo.split_once('/').ok_or(No::Odd)?;
+        let mut changed = paths
+            .values_mut()
+            .filter(|file| !matches!(file.status.as_str(), "added" | "removed"))
+            .collect::<Vec<_>>();
+        for page in changed.chunks_mut(100) {
+            let expressions = page
+                .iter()
+                .map(|file| format!("{base}:{}", file.old()))
+                .collect::<Vec<_>>();
+            let data = self
+                .graph(app, Question::originals(owner, name, &expressions))
+                .await?;
+            let repo = &data["repository"];
+            if repo["databaseId"] != github_id {
+                return Err(No::Odd);
+            }
+            for (n, file) in page.iter_mut().enumerate() {
+                let oid = super::look::oid(&repo[format!("file{n}")]["oid"]).ok_or(No::Odd)?;
+                file.old_sha = Some(oid);
+            }
+        }
         Ok(Files {
             github_id,
             head: review.head.clone(),
@@ -266,6 +295,10 @@ impl GitHub {
         let repo = &data["repository"];
         if repo["databaseId"] != github_id
             || repo[if has_now { "now" } else { "before" }]["oid"] != file.sha
+            || file
+                .old_sha
+                .as_ref()
+                .is_some_and(|old| repo["before"]["oid"] != *old)
         {
             return Err(refresh());
         }

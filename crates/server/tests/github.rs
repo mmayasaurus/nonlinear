@@ -53,6 +53,7 @@ if [ "$7" = graphql ]; then
     case "$input" in
         *'query Details('*) field checks; key="details$value" ;;
         *'query Replies('*) key=replies ;;
+        *'query Originals('*) key=originals ;;
         *'query ReviewFile('*) key=file ;;
         *'query ConfirmReview('*) key=confirm ;;
         *'mutation ReplyToThread('*) key=reply ;;
@@ -1830,6 +1831,14 @@ fn only_the_window_opens_a_review_and_only_its_files() {
     last["nodes"][0]["body"] = json!("A later answer.");
     replies(&last);
     let sha = "c".repeat(40);
+    let original = |oid: &str| {
+        send(
+            "originals",
+            &json!({"data":{"repository":{"databaseId":1000,"file0":{"oid":oid}}}}),
+        )
+    };
+    let old_sha = "f".repeat(40);
+    original(&old_sha);
     let change =
         json!({"filename":"src/a.rs","status":"modified","sha":sha,"additions":1,"deletions":1});
     let compare = format!("repos/{REPO}/compare/{base}...{head}?per_page=1");
@@ -1852,10 +1861,11 @@ fn only_the_window_opens_a_review_and_only_its_files() {
     };
     file("elsewhere").refused(400);
     assert_eq!(gh.asked("file"), 0);
-    let blob = |text: &str| json!({"oid":sha,"text":text,"isBinary":false,"isTruncated":false});
+    let blob =
+        |oid: &str, text: &str| json!({"oid":oid,"text":text,"isBinary":false,"isTruncated":false});
     send(
         "file",
-        &json!({"data":{"repository":{"databaseId":1000,"before":blob("old"),"now":blob("new")}}}),
+        &json!({"data":{"repository":{"databaseId":1000,"before":blob(&old_sha, "old"),"now":blob(&sha, "new")}}}),
     );
     assert_eq!(file("src/a.rs").ok()["now"], "new");
     let renamed = json!({"filename":"src/a.rs","previous_filename":".env","status":"renamed","sha":sha,"additions":1,"deletions":1});
@@ -1881,6 +1891,13 @@ fn only_the_window_opens_a_review_and_only_its_files() {
     let merged = s.asks(&ask).ok();
     assert_eq!(merged["before"], before);
     assert_eq!(merged["files"][0]["version"], review["files"][0]["version"]);
+    original(&"e".repeat(40));
+    let changed = s.asks(&ask).ok();
+    assert_ne!(
+        changed["files"][0]["version"],
+        review["files"][0]["version"]
+    );
+    file("src/a.rs").refused(400); // A blob from the earlier comparison.
 }
 
 #[test]
@@ -1957,7 +1974,29 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
         "resolve",
         json!({"errors":[{"type":"FORBIDDEN"}],"data":{"resolveReviewThread":null}}),
     );
-    assert!(s.asks(&batch).refused(400).contains("refused"));
+    // Our reply may advance updatedAt before the next item.
+    let partial = thread::scope(|all| {
+        all.spawn(|| {
+            until("the reply was sent", || gh.asked("reply") == 1);
+            let mut later = node.clone();
+            later["updatedAt"] = json!("2026-12-29T00:00:00Z");
+            give(
+                "confirm",
+                json!({"data":{"viewer":{"login":"agent-a"},"node":later}}),
+            );
+        });
+        s.asks(&batch)
+    });
+    confirm("agent-a");
+    assert!(
+        partial
+            .refused(400)
+            .contains("GitHub rejected the request to resolve the thread")
+    );
+    assert_eq!(
+        partial.json()["detail"]["completed"],
+        json!([{"kind":"reply","thread":"thread-1"}])
+    );
     assert_eq!(
         (gh.asked("reply"), gh.asked("resolve"), gh.asked("comment")),
         (1, 1, 0)
@@ -2082,7 +2121,7 @@ fn the_queue_counts_waits_locally_and_filing_an_outside_pull_is_one_change() {
     assert_eq!(gh.asked("details"), 0);
 }
 
-// ---- Ways around the promises of a review. Each says what was promised. ----
+// ---- Sending a review after the Mac has asked. ----
 
 fn gives(gh: &Gh, key: &str, body: &Value) {
     gh.prints(key, 0, &answer(200, &[], &body.to_string()));
@@ -2117,7 +2156,7 @@ fn ready_to_send(gh: &Gh, base: &str, head: &str) -> (Value, Value) {
 }
 
 #[test]
-fn way_around_words_that_github_refused_for_its_limit_can_be_sent_later() {
+fn a_rate_limit_leaves_the_same_review_draft_available_to_send() {
     let gh = Gh::new();
     let s = open(&gh);
     let (pull, head, base) = for_review(&gh, &s);
@@ -2136,22 +2175,17 @@ fn way_around_words_that_github_refused_for_its_limit_can_be_sent_later() {
     );
     let first = s.asks(&batch).refused(400);
     assert_eq!(gh.asked("comment"), 1);
-    ready_to_send(&gh, &base, &head);
     s.clock.advance(2_000);
-    let again = s.asks(&batch);
-    let again = (
-        again.status,
-        String::from_utf8_lossy(&again.body).into_owned(),
-    );
-    assert_eq!(
-        gh.asked("comment"),
-        2,
-        "first: {first}; once the limit is over: {again:?}"
-    );
+    assert!(first.contains("request limit"), "{first}");
+    gh.prints("comment", 4, "");
+    assert!(s.asks(&batch).refused(400).contains("Sign in to GitHub"));
+    ready_to_send(&gh, &base, &head);
+    s.asks(&batch).ok();
+    assert_eq!(gh.asked("comment"), 3);
 }
 
 #[test]
-fn way_around_a_repository_made_public_within_a_batch_gets_no_more_words() {
+fn a_repository_made_public_mid_review_gets_no_more_words() {
     let gh = Gh::new();
     let s = open(&gh);
     let (pull, head, base) = for_review(&gh, &s);
@@ -2166,7 +2200,18 @@ fn way_around_a_repository_made_public_within_a_batch_gets_no_more_words() {
             confirm["data"]["node"]["repository"]["isPrivate"] = json!(false);
             gives(&gh, "confirm", &confirm);
         });
-        let _ = s.asks(&batch);
+        let stopped = s.asks(&batch);
+        let why = stopped.refused(400);
+        assert!(
+            why.contains("visibility")
+                && why.contains("Reply at src/a.rs")
+                && why.contains("1 of the selected items"),
+            "{why}"
+        );
+        assert_eq!(
+            stopped.json()["detail"]["completed"],
+            json!([{"kind":"reply","thread":"thread-1"}])
+        );
     });
     assert_eq!(
         gh.asked("comment"),
@@ -2177,7 +2222,7 @@ fn way_around_a_repository_made_public_within_a_batch_gets_no_more_words() {
 }
 
 #[test]
-fn way_around_a_database_from_before_the_sending_says_that_the_words_are_there() {
+fn a_review_without_a_receipt_warns_before_repeating_our_own_words() {
     use nonlinear_server::AskedOfMac;
     let gh = Gh::new();
     let s = open(&gh);
@@ -2203,6 +2248,8 @@ fn way_around_a_database_from_before_the_sending_says_that_the_words_are_there()
     drop(s);
     let before = open(&gh);
     let (pull, ..) = for_review(&gh, &before);
+    details["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]["isResolved"] =
+        json!(true);
     gives(&gh, "details", &details);
     says_yes(&before);
     before.asks(&batch(pull)).ok();
@@ -2211,5 +2258,11 @@ fn way_around_a_database_from_before_the_sending_says_that_the_words_are_there()
         AskedOfMac::Yes { words, .. } => Some(words.as_str()),
         _ => None,
     });
-    assert_eq!(gh.asked("reply"), 1, "sent again after: {words:?}");
+    let words = words.unwrap();
+    assert!(
+        words.contains("You already posted these words here"),
+        "{words}"
+    );
+    assert!(words.contains("line 1 (resolved)"), "{words}");
+    assert_eq!(gh.asked("reply"), 2);
 }

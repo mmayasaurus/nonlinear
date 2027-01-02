@@ -148,11 +148,11 @@ fn previews(repo: &Value, head: &str) -> Result<Vec<String>, No> {
         .collect())
 }
 
-pub(super) fn same_pull(node: &Value, review: &PullReview, updated: Ms) -> bool {
+pub(super) fn same_pull(node: &Value, review: &PullReview, updated: Option<Ms>) -> bool {
     node["id"] == review.id
         && node["headRefOid"] == review.head
         && node["baseRefOid"] == review.base
-        && time(&node["updatedAt"]) == Some(updated)
+        && updated.is_none_or(|at| time(&node["updatedAt"]) == Some(at))
 }
 
 impl GitHub {
@@ -173,7 +173,7 @@ impl GitHub {
             let next = &data["node"];
             if data["viewer"]["login"] != review.viewer
                 || next["id"] != thread.id
-                || !same_pull(&next["pullRequest"], review, updated)
+                || !same_pull(&next["pullRequest"], review, Some(updated))
             {
                 return Err(No::Odd);
             }
@@ -251,7 +251,7 @@ impl GitHub {
                 ));
             }
             let (review, updated, changed) = result.as_mut().ok_or(No::Odd)?;
-            if !same_pull(pull, review, *updated)
+            if !same_pull(pull, review, Some(*updated))
                 || data["viewer"]["login"] != review.viewer
                 || repo["isPrivate"] != review.private
                 || pull["changedFiles"] != *changed

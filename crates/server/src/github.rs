@@ -111,6 +111,12 @@ enum Went {
     },
 }
 
+const LIMIT: &str = "GitHub’s request limit was reached. Try again when it resets.";
+const SIGN_IN: &str = "Sign in to GitHub and try again.";
+const NO_GH: &str = "GitHub CLI (gh) isn’t on this Mac. Install it and try again.";
+const ACCESS: &str = "Check your access and refresh the review.";
+const INVALID: &str = "Check your changes and refresh the review.";
+
 /// Why something wasn't found out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum No {
@@ -270,6 +276,11 @@ fn is_a_limit(answer: &Answer) -> bool {
                 // Without words nobody can tell, and then waiting is right.
                 || answer.body.trim().is_empty()
                 || says_so()))
+}
+
+enum NotSent {
+    Local(&'static str),
+    Rejected(&'static str),
 }
 
 fn lock<T>(what: &Lock<T>) -> MutexGuard<'_, T> {
@@ -433,10 +444,26 @@ impl GitHub {
     /// Asks GitHub something. Everything goes through this, one thing after the other. The answer
     /// comes with when it was asked for, by the Mac's clock.
     async fn ask(&self, app: &App, question: &Question) -> Result<(Answer, Ms), No> {
+        self.attempt(app, question, false)
+            .await
+            .map_err(|(why, _)| why)
+    }
+
+    /// Reads need only the state of the link. For a write, Some also proves
+    /// that nothing was sent or that the request was explicitly rejected.
+    async fn attempt(
+        &self,
+        app: &App,
+        question: &Question,
+        writing: bool,
+    ) -> Result<(Answer, Ms), (No, Option<NotSent>)> {
         // Before anything is started, and again by whoever has waited for their turn.
         let mut gate = self.gate.lock().await;
-        if self.is_off || lock(&self.limits).until(app.store.now()).is_some() {
-            return Err(No::Answer);
+        if self.is_off {
+            return Err((No::Answer, Some(NotSent::Local(NO_GH))));
+        }
+        if lock(&self.limits).until(app.store.now()).is_some() {
+            return Err((No::Answer, Some(NotSent::Local(LIMIT))));
         }
         let patience = Patience {
             waits: self.asking.patience,
@@ -458,11 +485,14 @@ impl GitHub {
                 .push_back((Instant::now(), took.min(started.elapsed())));
         }
         if let Ok(answer) = &asked {
-            if is_stale(passed, awake - began.0, patience.waits) {
-                // Its turn is again at once. That says nothing about how GitHub is.
-                return Err(No::Answer);
+            // Old reads are no longer evidence of the current state. A
+            // definite answer to a post still tells us whether it went out.
+            let stale = is_stale(passed, awake - began.0, patience.waits);
+            if stale && !writing {
+                return Err((No::Answer, None));
             }
-            if question.is_about_one()
+            if !stale
+                && question.is_about_one()
                 && matches!(answer.status, 200 | 304)
                 && let Some(date) = date_of(answer)
             {
@@ -475,17 +505,20 @@ impl GitHub {
         let answer = match asked {
             Ok(answer) => answer,
             // What there is about the others can still be found out.
-            Err(NoAnswer::Half) => return Err(No::Odd),
+            Err(NoAnswer::Half) => return Err((No::Odd, None)),
             Err(why) => {
-                self.went(
-                    app,
-                    match why {
-                        NoAnswer::NoProgram => Went::NoProgram,
-                        NoAnswer::NotSignedIn => Went::NotSignedIn,
-                        NoAnswer::Silent | NoAnswer::Half => away,
-                    },
-                );
-                return Err(No::Answer);
+                let (state, reason) = match why {
+                    NoAnswer::NoProgram => (Went::NoProgram, Some(NO_GH)),
+                    NoAnswer::NotSignedIn => (Went::NotSignedIn, Some(SIGN_IN)),
+                    NoAnswer::Busy => (away, Some("GitHub CLI is still busy. Try again later.")),
+                    NoAnswer::NotStarted => (
+                        away,
+                        Some("GitHub CLI couldn’t start. Check the installation and try again."),
+                    ),
+                    NoAnswer::Silent | NoAnswer::Half => (away, None),
+                };
+                self.went(app, state);
+                return Err((No::Answer, reason.map(NotSent::Local)));
             }
         };
         let had_to_wait = lock(&self.limits).until(now).is_some();
@@ -504,24 +537,27 @@ impl GitHub {
             }
             401 => {
                 self.went(app, Went::NotSignedIn);
-                Some(No::Answer)
+                Some((No::Answer, Some(NotSent::Rejected(SIGN_IN))))
             }
             403 | 429 if is_a_limit(&answer) => {
                 lock(&self.limits).refused(&answer, now);
                 // It has answered, and it knows who asks.
                 self.went(app, Went::Fine);
-                Some(No::Answer)
+                Some((No::Answer, Some(NotSent::Rejected(LIMIT))))
             }
             403 | 404 | 410 | 451 => {
                 self.went(app, Went::Fine);
-                Some(No::Gone)
+                Some((No::Gone, Some(NotSent::Rejected(ACCESS))))
             }
             // One that is too large for GitHub would hold up all others for ever otherwise. What
             // goes wrong with one says nothing about how GitHub is: the lists tell that.
-            _ if question.is_about_one() => Some(No::Odd),
+            400..=499 if writing && answer.status != 408 => {
+                Some((No::Odd, Some(NotSent::Rejected(INVALID))))
+            }
+            _ if question.is_about_one() => Some((No::Odd, None)),
             _ => {
                 self.went(app, away);
-                Some(No::Answer)
+                Some((No::Answer, None))
             }
         };
         if !had_to_wait && lock(&self.limits).until(now).is_some() {
@@ -531,7 +567,10 @@ impl GitHub {
             app.live.name(Part::Teams);
         }
         // Only local changes, such as moving an issue by hand, need the Mac's time.
-        no.map_or(Ok((answer, now.saturating_sub(passed))), Err)
+        match no {
+            Some(why) => Err(why),
+            None => Ok((answer, now.saturating_sub(passed))),
+        }
     }
 
     // ---- For the window ----
@@ -657,7 +696,7 @@ impl GitHub {
                 Went::NoProgram => {
                     "GitHub CLI (gh) isn't on this Mac. Install it from cli.github.com and try again."
                 }
-                Went::NotSignedIn => "Sign in to GitHub and try again.",
+                Went::NotSignedIn => SIGN_IN,
                 _ => {
                     "GitHub didn't answer. Check that this Mac is on the internet, then try again."
                 }
@@ -931,10 +970,16 @@ impl GitHub {
     }
 
     fn graph_answer(&self, app: &App, answer: &Answer, now: Ms) -> Result<serde_json::Value, No> {
+        let (root, limited) = self.graph_response(app, answer, now);
+        if limited { Err(No::Answer) } else { Ok(root) }
+    }
+
+    fn graph_response(&self, app: &App, answer: &Answer, now: Ms) -> (serde_json::Value, bool) {
         let root = serde_json::from_str::<serde_json::Value>(&answer.body).unwrap_or_default();
         let limited = root["errors"].as_array().is_some_and(|errors| {
             errors.iter().any(|error| {
                 error["type"] == "RATE_LIMITED"
+                    || error["extensions"]["code"] == "RATE_LIMITED"
                     || error["message"]
                         .as_str()
                         .is_some_and(|s| s.to_ascii_lowercase().contains("rate limit"))
@@ -950,10 +995,7 @@ impl GitHub {
                 app.live.name(Part::Teams);
             }
         }
-        if limited {
-            return Err(No::Answer);
-        }
-        Ok(root)
+        (root, limited)
     }
 
     async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {

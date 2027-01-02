@@ -6,6 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { TextLink, webAddress } from '../../parts/link.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { useNotNow, usePref, useStore } from '../../store/hooks.tsx'
@@ -38,6 +39,7 @@ interface ReviewProps {
     the review asks GitHub for another copy. */
 export default function Review({ issue, pull, work }: ReviewProps) {
   const store = useStore()
+  const pane = usePaneSize()
   const off = useNotNow()
   const [request, ask] = useState({ pull: work.id, head: work.commit })
   const [snapshot, show] = useState<{ review?: PullReview; problem?: string; loading: boolean }>({ loading: true })
@@ -68,7 +70,7 @@ export default function Review({ issue, pull, work }: ReviewProps) {
   const sendOff = off ?? (loading ? 'Wait for the review to load.' : problem || stale || review?.head !== work.commit
     ? 'Refresh the review before sending.' : undefined)
   return (
-    <div className="code review">
+    <div className="code review" data-small={pane && pane.width < 740 || undefined}>
       <div className="review-bar">
         <Icon name="pr" color="rev" />
         <strong>Pull request {pull.number}</strong>
@@ -79,8 +81,8 @@ export default function Review({ issue, pull, work }: ReviewProps) {
         <Button size="snug" isPending={loading} off={off} onPress={refresh}>Refresh</Button>
       </div>
       {review && work.commit !== review.head && <p className="code-message" role="status">This pull request has changed. Refresh to see the latest version.</p>}
-      {stale && <p className="code-message" role="status">These results are old. Refresh to check the current status.</p>}
-      {problem && <p className="code-message" role="alert"><Words>{problem}</Words>{review && ' You’re seeing the previous review.'}</p>}
+      {stale && <p className="code-message" role="status">This review may be out of date. Refresh to check its status.</p>}
+      {problem && <p className="code-message" role="alert"><Words>{problem}</Words>{review && ' You’re seeing the last review that loaded.'}</p>}
       <ReviewDrafts issue={issue} review={review} pull={work.id} off={sendOff} refresh={refresh} loading={loading}>
         {review ? <Reader review={review} pull={work.id} hide={hide} /> : loading && <p className="code-message" role="status">Reading the pull request…</p>}
       </ReviewDrafts>
@@ -122,7 +124,7 @@ function Reader({ review, pull, hide }: { review: PullReview; pull: number; hide
       <Scroller className="review-files" label="Pull request details" place="review-files">
         <div className="review-progress">
           <strong>{current.length} of {files.length} viewed</strong>
-          <small>Check a file when you’ve read it. If it changes, the checkmark goes away.</small>
+          <small>Mark each file as viewed after you review it. If the file changes, the checkmark clears.</small>
         </div>
         <LongList rows={files} label="Changed files" keyOf={(one) => one.path} chosen={(one) => one === file}
           active={(one) => !!grouped.get(one)?.some((thread) => !thread.resolved)}>

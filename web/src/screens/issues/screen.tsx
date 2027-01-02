@@ -1,4 +1,4 @@
-import { activeMain } from '../../parts/panes/active.ts'
+import { activeMain, activeScreen, usePaneActive } from '../../parts/panes/active.ts'
 import { Notifications } from '../yours/bell.tsx'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { capsFor, issueViews } from '../../keys.ts'
@@ -174,11 +174,12 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
   const onEdit = useSaidEdit()
   const { actions, moving } = useIssueActions(map ? all : rows)
   const searchHere = useState<string | null>(null)
+  const active = usePaneActive()
   const focusAfterSwitch = useRef<'segment' | 'main' | 'pulls' | null>(null)
   const switcher = '.issues-bar > .segments-medium'
   const changeView = (layout: typeof view.layout) => {
     if (layout === view.layout && !showingPulls) return
-    focusAfterSwitch.current = document.activeElement?.closest(switcher) ? 'segment' : 'main'
+    focusAfterSwitch.current = activeScreen().querySelector(':focus')?.closest(switcher) ? 'segment' : 'main'
     if (layout === view.layout) { showPulls(''); return }
     onView({ ...view, layout })
   }
@@ -186,14 +187,15 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
     if (!focusAfterSwitch.current) return
     // The layout and the pull request list have separate choices in the address.
     if (showingPulls && focusAfterSwitch.current !== 'pulls') { showPulls(''); return }
+    if (!active) { focusAfterSwitch.current = null; return }
     const main = activeMain()
     const selected = focusAfterSwitch.current === 'pulls' ? main?.querySelector<HTMLElement>('.issues-bar > [data-pulls]')
       : focusAfterSwitch.current === 'segment' && main?.querySelector<HTMLElement>(`${switcher} .segment[data-selected]`)
     focusAfterSwitch.current = null
     ;(selected || main)?.focus({ preventScroll: true })
-  }, [view.layout, showingPulls, showPulls])
+  }, [view.layout, showingPulls, showPulls, active])
   useScreenKeys(
-    () => (document.activeElement?.closest('[data-issue]') ? 'list' : 'views'),
+    () => (activeScreen().querySelector(':focus')?.closest('[data-issue]') ? 'list' : 'views'),
     (does) => {
       if (does === 'save-view') {
         if (showingPulls) return false

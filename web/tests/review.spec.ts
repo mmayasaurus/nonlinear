@@ -63,6 +63,7 @@ function answers(nonlinear: Nonlinear, id: string, head: string, blocker?: strin
   } } })
   answer('compare', { base, files: [{ filename: path, previous_filename: null, status: 'modified', sha, additions: 1, deletions: 1 }] })
   const blob = (oid: string, text: string) => ({ oid, text, isBinary: false, isTruncated: false })
+  answer('originals', { data: { repository: { ...repository, file0: { oid: 'f'.repeat(40) } } } })
   answer('file', { data: { repository: {
     ...repository, before: blob('f'.repeat(40), 'keep\nold\nend\n'), now: blob(sha, `keep\n${line}\nend\n`),
   } } })
@@ -83,6 +84,7 @@ async function linked(nonlinear: Nonlinear, blocker?: string) {
           *mutation*) echo attempted >> "$home/mutations"; exit 1 ;;
           *'query Look('*) cat "$home/look" ;;
           *'query Details('*) cat "$home/details" ;;
+          *'query Originals('*) cat "$home/originals" ;;
           *'query ReviewFile('*) cat "$home/file" ;;
           *) exit 1 ;;
         esac ;;
@@ -141,7 +143,7 @@ test('a reply, resolution and review survive a restart and a no at the Mac witho
   await thread(page).getByRole('button', { name: 'Reply', exact: true }).click()
   await response(page).fill(reply)
   await resolve(page).press('Space')
-  await page.getByRole('button', { name: 'Write a review' }).click()
+  await page.getByRole('button', { name: 'Write a review comment' }).click()
   await comment(page).fill(review)
   await expect.poll(() => nonlinear.call({ window: 'drafts' })).toHaveLength(3)
   const url = new URL(page.url())
@@ -185,21 +187,65 @@ test('the issue list groups and filters pull requests, and the review queue puts
   const rows = page.locator('.queue-row')
   const pull = (number: number) => page.getByRole('link', { name: `Review pull request ${String(number)} in ${repo}` })
   await button('Pull requests').click()
-  await expect(page.getByRole('heading', { name: 'Somebody has to do something' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Without an issue' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No linked issue' })).toBeVisible()
   await expect(rows).toHaveCount(3)
-  for (const [name, number] of [['Checks failed', 8], ['Comments to answer', 7]] as const) {
+  for (const [name, number] of [['Checks failed', 8], ['Open review threads', 7]] as const) {
     await button(name).click()
     await expect(rows).toHaveCount(1)
     await expect(pull(number)).toBeVisible()
     await button(name).click()
     await expect(rows).toHaveCount(3)
   }
-  await button('Make an issue').click()
+  await button('Create issue').click()
   await expect(pull(9)).toContainText(/TST-\d+/)
-  await expect(page.getByRole('heading', { name: 'Without an issue' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'No linked issue' })).toHaveCount(0)
   await button('Review queue').click()
   await expect(page.getByRole('heading', { name: 'Review queue' })).toBeVisible()
   await expect(rows).toHaveCount(3)
-  await expect(rows.first().getByRole('link', { name: 'Review pull request 8 in a/b' })).toContainText('Holds up 2 issues')
+  await expect(rows.first().getByRole('link', { name: 'Review pull request 8 in a/b' })).toContainText('Blocks 2 issues')
+})
+
+test('two 560 px review panes keep focus local and put away only the confirmed reply', async ({ nonlinear, openWindow }) => {
+  const { id } = await linked(nonlinear)
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+  await page.setViewportSize({ width: 1500, height: 900 })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await expect(page.locator('.review-thread').first()).toBeVisible()
+  await page.getByRole('tablist', { name: 'Window tabs' }).getByRole('tab', { selected: true }).press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Open beside', exact: true }).press('Enter')
+  const panes = page.locator('[data-pane]')
+  await expect(panes).toHaveCount(2)
+  const outside = await page.locator('.window-panes').evaluate((box) => innerWidth - box.clientWidth)
+  await page.setViewportSize({ width: outside + 2 * 560 + 9, height: 900 })
+  await expect.poll(() => panes.evaluateAll((all) => all.map((pane) => pane.clientWidth))).toEqual([560, 560])
+  const active = page.locator('#content')
+  const thread = active.locator('article.review-thread').filter({ hasText: 'Why change this?' })
+  await thread.getByRole('button', { name: 'Reply', exact: true }).press('Enter')
+  const reply = thread.getByRole('textbox', { name: 'Reply' })
+  await expect(reply).toBeFocused()
+  await reply.fill('I checked both paths.')
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(2)
+  await expect(reply).toBeFocused()
+  await thread.getByRole('checkbox', { name: 'Mark as resolved' }).press('Space')
+  await active.getByRole('button', { name: 'Write a review comment' }).press('Enter')
+  const comment = active.getByRole('textbox', { name: 'Review comment' })
+  await expect(comment).toBeFocused()
+  await comment.fill('One more thing.')
+  await active.getByRole('button', { name: 'Choose what to send' }).press('Enter')
+  await expect.poll(() => page.locator('.review, .review-bar, .review-send-bar, .review-thread, .review-pending')
+    .evaluateAll((all) => all.filter((box) => box.scrollWidth > box.clientWidth + 1).map((box) => box.getAttribute('class')))).toEqual([])
+  await page.route('**/v1/call', (route) => {
+    const { op } = route.request().postDataJSON() as { op: { window?: { send_review?: unknown } } }
+    if (!op.window?.send_review) return route.fallback()
+    return route.fulfill({ status: 400, json: {
+      message: 'The repository’s visibility changed.', detail: { completed: [{ kind: 'reply', thread: 'thread-1' }] },
+    } })
+  })
+  await active.getByRole('button', { name: 'Send 3 to GitHub…' }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Send 2 to GitHub…' })).toHaveCount(2)
+  await expect(active.locator('.review-send').getByRole('alert')).toContainText('visibility changed')
+  await expect(comment).toHaveValue('One more thing.')
+  await expect(thread.getByRole('checkbox', { name: 'Mark as resolved' })).toBeChecked()
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toHaveLength(2)
 })

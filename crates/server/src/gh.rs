@@ -76,6 +76,28 @@ impl Question {
             ReviewQuery::Comment => include_str!("github/questions/comment.graphql"),
             ReviewQuery::File => include_str!("github/questions/file.graphql"),
         };
+        Self::review_graph(query, variables)
+    }
+
+    /// Only the numbered copies of the same field vary. Paths and revision
+    /// names are always variables, never GraphQL. No file contents here.
+    pub(crate) fn originals(owner: &str, name: &str, expressions: &[String]) -> Self {
+        use serde_json::json;
+        let mut variables = json!({"owner": owner, "name": name});
+        let mut query = String::from("query Originals($owner: String!, $name: String!");
+        let mut fields = String::new();
+        for (n, expression) in expressions.iter().enumerate() {
+            variables[format!("file{n}")] = json!(expression);
+            query.push_str(&format!(", $file{n}: String!"));
+            fields.push_str(&format!(" file{n}: object(expression: $file{n}) {{ oid }}"));
+        }
+        query.push_str(") { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $name) { databaseId");
+        query.push_str(&fields);
+        query.push_str(" } }");
+        Self::review_graph(&query, variables)
+    }
+
+    fn review_graph(query: &str, variables: serde_json::Value) -> Self {
         Self {
             address: "graphql".into(),
             input: Some(serde_json::json!({ "query":query, "variables":variables }).to_string()),
@@ -260,6 +282,8 @@ impl Answer {
 pub(crate) enum NoAnswer {
     /// The program isn't there.
     NoProgram,
+    Busy,
+    NotStarted,
     NotSignedIn,
     /// GitHub can't be reached, or `gh` takes too long or fails.
     Silent,
@@ -299,14 +323,14 @@ impl Gate {
     ) -> Result<Answer, NoAnswer> {
         // One from before: somebody stopped waiting for it.
         if self.ends(patience).await.is_none() {
-            return Err(NoAnswer::Silent);
+            return Err(NoAnswer::Busy);
         }
         let (places, data) = (places.to_vec(), data.to_owned());
         let words = question.words();
         let input = question.input.clone();
         let start = move || {
             let program = find(&places).ok_or(NoAnswer::NoProgram)?;
-            start(program, &data, &words, input.as_deref()).map_err(|_| NoAnswer::Silent)
+            start(program, &data, &words, input.as_deref()).map_err(|_| NoAnswer::NotStarted)
         };
         let started = task::spawn_blocking(start).await;
         self.0 = Some(started.map_err(|_| NoAnswer::Silent)??);

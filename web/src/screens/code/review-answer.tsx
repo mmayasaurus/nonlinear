@@ -9,6 +9,8 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { toast, useBelowToasts } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { usePaneActive } from '../../parts/panes/active.ts'
+import { Refused } from '../../store/carrier.ts'
 import { useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -18,12 +20,10 @@ import type { ReviewThread } from '../../wire/ReviewThread.ts'
 import { Problem, useSendingTold } from '../panes/sending.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { linesCalled } from './notes.tsx'
+import { completed, putAwaySent, replyTo, resolve, summary } from './review-drafts.ts'
 import { ReviewNotes } from './review-notes.tsx'
 
-const replyTo = (id: string) => `reply ${id}`
-const resolve = (id: string) => `resolve ${id}`
 const skip = (name: string) => `leave out ${name}`
-const summary = 'review'
 
 // A retry keeps the identity of each unsent draft, even across a restart.
 // A later, deliberately identical reply starts with a new identity.
@@ -54,6 +54,7 @@ export function ReviewActions({ thread }: { thread: ReviewThread }) {
   const here = use(Answer)
   const source = use(ReviewSource)
   const store = useStore()
+  const active = usePaneActive()
   const [open, edit] = useState(false)
   if (!here || source?.file.hidden) return null
   const { issue, head, about, writing, off } = here
@@ -68,7 +69,7 @@ export function ReviewActions({ thread }: { thread: ReviewThread }) {
   }
   return (
     <footer className="review-actions">
-      {open || text ? <Field label="Reply" lines={2} look="medium" autoFocus={open} off={whileAway(off)}
+      {open || text ? <Field label="Reply" lines={2} look="medium" autoFocus={active && open} off={whileAway(off)}
         value={text} onChange={(words) => { edit(true); writePost(writing, reply, words) }}
         hint={textOf(writing, skip(reply)) ? 'Left out of this review' : 'Not sent yet'} />
         : <Button size="snug" onPress={() => { edit(true) }}>Reply</Button>}
@@ -120,7 +121,7 @@ export function ReviewDrafts({ issue, review, pull, off, refresh, loading, child
   const { items, lost } = pending(writing, review)
   const recovery = (
     <YouWereWriting {...writing} heading="Unsent review drafts"
-      gone={(name) => lost.has(name) ? 'The file or thread is unavailable. This draft won’t be sent.' : null} />
+      gone={(name) => lost.has(name) ? 'This draft can’t be included because the review, file or thread is unavailable.' : null} />
   )
   if (!review) return <>{children}{!loading && recovery}</>
   return (
@@ -142,8 +143,10 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
   const { stateOf, send } = useSendingTold()
   const { isSending, problem } = stateOf(about)
   const [expanded, expand] = useState(false)
+  const active = usePaneActive()
   const [open, edit] = useState(false)
   const bar = useRef<HTMLDivElement>(null)
+  const commentField = useRef<HTMLTextAreaElement>(null)
   useBelowToasts(bar)
   const included = items.filter((entry) => !entry.leftOut)
   const count = included.length
@@ -158,13 +161,15 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
     const resolve = Object.fromEntries(included.flatMap((entry) => entry.thread && entry.kind === 'Mark as resolved'
       ? [[entry.thread.id, post(entry).from] as const] : []))
     send(about, { no: 'Check the review on GitHub before trying again.' },
-      () => store.call({ window: { send_review: { pull, head, base, viewer, body, replies, resolve } } }),
+      () => store.call({ window: { send_review: { pull, head, base, viewer, body, replies, resolve } } }).catch((why: unknown) => {
+        if (store.whichData() === data && why instanceof Refused) {
+          putAwaySent(writing, store.drafts(about).drafts, included, completed(why.detail))
+        }
+        throw why
+      }),
       () => {
         if (store.whichData() !== data) return
-        const current = store.drafts(about)
-        for (const { name, text } of included) {
-          if (current.drafts[name]?.text === text && current.drafts[name].from === writing.drafts[name]?.from) writing.putAway(name, text)
-        }
+        putAwaySent(writing, store.drafts(about).drafts, included)
         toast({ text: 'Review sent to GitHub', icon: 'check' })
         expand(false)
         edit(false)
@@ -176,9 +181,9 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
     <div className="review-send" ref={bar}>
       <Scroller className="review-send-details" label="Review drafts">
         {children}
-        {(open || body) && <Field label="Review comment" lines={2} look="medium" autoFocus={open}
+        {(open || body) && <Field label="Review comment" inputRef={commentField} lines={2} look="medium" autoFocus={active && open}
           off={whileAway(unavailable)} value={body} onChange={(text) => { edit(true); writePost(writing, summary, text) }}
-          hint={textOf(writing, skip(summary)) ? 'Left out of this review' : 'This posts a comment. It doesn’t approve the pull request.'} />}
+          hint={textOf(writing, skip(summary)) ? 'Left out of this review' : 'Sending this review posts a comment without approving the pull request.'} />}
         {expanded && items.length > 0 && <Pending {...{ items, writing, isSending }} />}
         <Problem>{problem}</Problem>
       </Scroller>
@@ -186,11 +191,11 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
         <span><strong>{count} {count === 1 ? 'item' : 'items'} to send</strong> as <AsNamed>{viewer}</AsNamed>
           {' · '}{review.private ? 'Private repository' : 'Anyone can read this'}</span>
         <Button size="snug" aria-expanded={open || !!body} onPress={() => {
-          if (body) bar.current?.querySelector('textarea')?.focus()
+          if (body) commentField.current?.focus()
           else edit(!open)
-        }}>Write a review</Button>
-        {items.length > 0 && <Button size="snug" aria-expanded={expanded} onPress={() => { expand(!expanded) }}>Review pending</Button>}
-        <Button look="primary" off={off ?? (count ? undefined : 'Write a reply or review, or mark a thread as resolved.')} isPending={isSending} onPress={publish}>
+        }}>Write a review comment</Button>
+        {items.length > 0 && <Button size="snug" aria-expanded={expanded} onPress={() => { expand(!expanded) }}>Choose what to send</Button>}
+        <Button look="primary" off={off ?? (count ? undefined : 'Write a reply, add a review comment or mark a thread as resolved.')} isPending={isSending} onPress={publish}>
           {count ? `Send ${String(count)} to GitHub…` : 'Send to GitHub…'}
         </Button>
       </div>
@@ -200,7 +205,7 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
 
 function Pending({ items, writing, isSending }: { items: Entry[]; writing: Drafting; isSending: boolean }) {
   return (
-    <LongList label="Pending review" rows={items} keyOf={(entry) => entry.name}>
+    <LongList label="Items to send" rows={items} keyOf={(entry) => entry.name}>
       {(shown) => shown.map(({ name, kind, thread, text, leftOut }) => (
         <div className="review-pending" key={name} data-key={name}>
           <div>
