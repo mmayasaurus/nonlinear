@@ -99,7 +99,8 @@ async function linked(nonlinear: Nonlinear, blocker?: string) {
 
 test('a review keeps replies at the changed line, old comments at their original lines and Viewed only until a file changes', async ({ nonlinear, openWindow }) => {
   const { id, commit } = await linked(nonlinear)
-  const page = await openWindow({ path: `/issue/${id}`, ...looks[0] })
+  // Loading the page again ends what was still on its way.
+  const page = await openWindow({ path: `/issue/${id}`, ...looks[0], causes: [/^failed: \/v1\/(changes|call)$/] })
   const pull = page.getByRole('region', { name: 'Pull request 7 in a/b' })
   await pull.getByRole('link', { name: 'Review changes' }).click()
   const current = page.locator('.code-line:has(.code-cell[data-after="2"]) + article.review-thread')
