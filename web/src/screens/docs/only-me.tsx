@@ -6,7 +6,7 @@ import { Panel } from './panel.tsx'
 import { YourAgents } from './share.tsx'
 
 /** Says of a page that only the owner sees it, and lets them share it right there. */
-export function OnlyMe(sharing: Omit<Parameters<typeof YourAgents>[0], 'look'>) {
+export function OnlyMe({ onSome, ...sharing }: Omit<Parameters<typeof YourAgents>[0], 'look'> & { onSome?: (() => void) | undefined }) {
   const [isOpen, setOpen] = useState(false)
   // It goes once the page is shared, and that is always what somebody chose, here or in another window.
   const box = useGoesAway<HTMLElement>(sharing.returnTo)
@@ -26,7 +26,7 @@ export function OnlyMe(sharing: Omit<Parameters<typeof YourAgents>[0], 'look'>) 
           Share…
         </Button>
       </div>
-      {isOpen && <div className="docs-only-me-share"><YourAgents {...sharing} look="bar" /></div>}
+      {isOpen && <div className="docs-only-me-share"><YourAgents {...sharing} look="bar" />{onSome && <Button look="text" onPress={onSome}>Choose agents…</Button>}</div>}
     </Panel>
   )
 }

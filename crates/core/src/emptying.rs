@@ -1413,7 +1413,9 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM settings WHERE key IN (SELECT 'page.suggest.'||value FROM json_each(:these)
-        UNION ALL SELECT 'page.decide.'||value FROM json_each(:these))"),
+        UNION ALL SELECT 'page.decide.'||value FROM json_each(:these)
+        UNION ALL SELECT 'page.only.'||value FROM json_each(:these)
+        UNION ALL SELECT 'page.read.'||value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_versions WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (

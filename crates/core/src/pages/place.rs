@@ -1,9 +1,11 @@
 //! Where a page lies among the others, and the way back from a move.
-use nonlinear_wire::{ChangedSince, PageLine};
+use std::collections::BTreeMap;
+
+use nonlinear_wire::{ChangedSince, PageAccess};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::tree::find;
+use super::tree::{find, word};
 use crate::store::newest_event;
 use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
@@ -40,6 +42,7 @@ pub(super) fn put(
 ) -> Result<(), CoreError> {
     let c = tx.conn;
     let was = find(c, tx.ctx, page, tx.now, true)?;
+    let had = all_rights(c, page)?;
     if let Some(id) = parent {
         let new = find(c, tx.ctx, id, tx.now, false)?;
         let inside_itself: bool = c.query_row(
@@ -113,9 +116,8 @@ pub(super) fn put(
     }
     // A page has never more access than what it lies in. Outside of that it would suddenly have
     // its own, and agents could read what was hidden.
-    let now = find(c, tx.ctx, page, tx.now, false)?;
-    if rights(&now) > rights(&was) {
-        has_access(c, page, rights(&was))?;
+    if all_rights(c, page)?.exceed(&had) {
+        has_access(c, page, &had.as_access()?)?;
     }
     let (position, access) = here(c, page)?;
     let after =
@@ -126,17 +128,88 @@ pub(super) fn put(
     Ok(())
 }
 
-/// What agents can do with it where it is. In this order they can do more and more, as in `LIVE`.
-fn rights(line: &PageLine) -> &'static str {
-    match (line.private, line.only_owner_writes, line.suggests) {
-        (true, ..) => "none",
-        (_, false, _) => "write",
-        (_, _, true) => "suggest",
-        _ => "read",
+/// What agents can do with a page where it is, by what it says itself and everything that it lies in.
+/// It names nobody who just has no access to the project now: they can get that later.
+pub(super) struct Rights {
+    /// Everybody who isn't in `only`, also whoever joins the crew next month. In this order they can
+    /// do more and more, as in `LIVE`.
+    all: String,
+    pub(super) only: BTreeMap<i64, PageAccess>,
+}
+
+impl Rights {
+    /// The most that one of them can do.
+    pub(super) fn most(&self) -> &str {
+        (self.only.values().map(|one| word(*one))).fold(&self.all, Ord::max)
+    }
+
+    pub(super) fn of(&self, crew: i64) -> &str {
+        self.only.get(&crew).map_or(&self.all, |one| word(*one))
+    }
+
+    pub(super) fn exceed(&self, had: &Rights) -> bool {
+        self.all > had.all
+            || (self.only.keys().chain(had.only.keys())).any(|&one| self.of(one) > had.of(one))
+    }
+
+    /// As a page of its own says it.
+    fn as_access(&self) -> Result<String, CoreError> {
+        Ok(if self.only.is_empty() {
+            self.all.clone()
+        } else {
+            format!("{ONLY}{}", serde_json::to_string(&self.only)?)
+        })
     }
 }
 
+pub(super) fn all_rights(c: &Connection, page: i64) -> Result<Rights, CoreError> {
+    let mut rights = Rights {
+        all: "write".into(),
+        only: BTreeMap::new(),
+    };
+    let up: Vec<i64> = c
+        .prepare_cached(
+            "WITH RECURSIVE up(id) AS (VALUES(?1) UNION SELECT parent_id FROM pages JOIN up ON pages.id=up.id
+               WHERE parent_id IS NOT NULL)
+             SELECT id FROM up",
+        )?
+        .query_map([page], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in up {
+        let (_, own) = here(c, id)?;
+        if let Some(only) = own.strip_prefix(ONLY) {
+            let only: BTreeMap<i64, PageAccess> = serde_json::from_str(only)?;
+            rights.only = (only.into_iter())
+                .filter_map(|(crew, one)| Some((crew, one.min(named(rights.of(crew))?))))
+                .collect();
+            rights.all = "none".into();
+        } else {
+            let most = named(&own);
+            rights.only = (rights.only.into_iter())
+                .filter_map(|(crew, one)| Some((crew, one.min(most?))))
+                .collect();
+            rights.all = rights.all.min(own);
+        }
+    }
+    Ok(rights)
+}
+
+fn named(access: &str) -> Option<PageAccess> {
+    [PageAccess::Read, PageAccess::Suggest, PageAccess::Write]
+        .into_iter()
+        .find(|one| word(*one) == access)
+}
+
+/// How `here` says that only some see a page, before who that is.
+const ONLY: &str = "only ";
+
 fn has_access(c: &Connection, page: i64, access: &str) -> Result<(), CoreError> {
+    let only: BTreeMap<i64, PageAccess> = match access.strip_prefix(ONLY) {
+        Some(only) => serde_json::from_str(only)?,
+        None => BTreeMap::new(),
+    };
+    let access = if only.is_empty() { access } else { "none" };
+    super::suggest::let_only(c, page, &only.into_iter().collect::<Vec<_>>())?;
     let suggests = access == "suggest";
     c.execute(
         "UPDATE pages SET access=?2 WHERE id=?1",
@@ -147,11 +220,17 @@ fn has_access(c: &Connection, page: i64, access: &str) -> Result<(), CoreError> 
 }
 
 /// Its position and its own access.
-fn here(c: &Connection, page: i64) -> Result<(i64, String), CoreError> {
+pub(super) fn here(c: &Connection, page: i64) -> Result<(i64, String), CoreError> {
     let sql = "SELECT position,CASE WHEN access='read' AND EXISTS(SELECT 1 FROM settings
             WHERE key='page.suggest.'||pages.id) THEN 'suggest' ELSE access END
         FROM pages WHERE id=?1";
-    Ok(c.query_row(sql, [page], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    let (position, access): (i64, String) =
+        c.query_row(sql, [page], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let only: BTreeMap<_, _> = super::suggest::only(c, page)?.into_iter().collect();
+    if access == "none" && !only.is_empty() {
+        return Ok((position, format!("{ONLY}{}", serde_json::to_string(&only)?)));
+    }
+    Ok((position, access))
 }
 
 /// The page that stands below it in the same list. Nothing if it is the last one.

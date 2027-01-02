@@ -24,10 +24,9 @@
         margin: 0;
       }
     }
-    .inbox-suggested {
-      align-items: center;
-      gap: 12px;
-      font-size: 13px;
+    .inbox-parts {
+      padding: 12px 12px 4px;
+      border-right: 1px solid var(--line);
     }
     .pane-item {
       padding: 6px 12px;
