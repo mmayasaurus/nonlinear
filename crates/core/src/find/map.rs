@@ -12,10 +12,12 @@ impl Store {
             crate::crew::still_here(conn, ctx.actor)?;
             let settings = super::settings(conn)?;
             if !settings.enabled || !settings.map {
-                return Err(CoreError::Invalid(
-                    "The page map is off. The owner can turn it on in Preferences under Finding."
-                        .into(),
-                ));
+                let way = if settings.enabled {
+                    "The page map is off. The owner can turn on “Include the page map” in Settings > Search > More options."
+                } else {
+                    "The page map is off. The owner can turn on “Search and briefings” in Settings > Search."
+                };
+                return Err(CoreError::Invalid(way.into()));
             }
             let mut lines = Vec::new();
             pages::visit(

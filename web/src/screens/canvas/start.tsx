@@ -86,7 +86,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onFind
             <h2 id="canvas-start-ask">Ask an agent</h2>
             <p>Describe what you’d like to see. You can change it together afterward.</p>
             {askable.length === 0
-              ? <p>This team has no agents yet. Add one in Crew and accounts.</p>
+              ? <p>This team has no agents yet. Add one in Crew.</p>
               : (
                 <>
                   <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('talk', to) }} off={off} />

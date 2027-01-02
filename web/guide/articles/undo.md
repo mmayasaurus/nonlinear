@@ -11,7 +11,7 @@ Undo records a new entry in `screen:/history` and offers `button:Redo` if you ch
 
 ## Ways to undo
 
-- When you’re not typing in a text field, press `key:undo`. Undo starts with the most recent eligible change in this window, then works backward through your earlier changes. If Nonlinear can’t tell which came last, it asks you to try again.
+- When you’re not typing in a text field, press `key:undo`. Undo starts with the latest change in this window, then works backward through earlier ones. Undo a team or other item that you added before this window opened in `screen:/history`.
 - Press `button:Undo` on the message at the bottom that appears after moving, trashing, or filing an issue.
 - Open the [command menu](guide:command-menu) (`key:command`) and choose `button:Undo last change`, which names the exact change it will revert.
 - Open `screen:/issue/:issue/history` or `screen:/history` to undo any eligible change by you or an agent. Read [See who changed what and undo changes](guide:see-who-changed-what).
@@ -26,9 +26,9 @@ Undo records a new entry in `screen:/history` and offers `button:Redo` if you ch
 
 ## What cannot be undone
 
-- **Claims, answers, deciding checks, and proof:** an agent went on from there. Give the issue another status, leave a comment, end or transfer the claim, or untick the line instead.
+- **Claims, answers, deciding checks, and proof:** an agent went on from there. Change the status, comment, end or transfer the claim, or untick the line instead.
 - For new labels and shared brain entries, use `button:Move to Trash`.
-- Change preferences and hooks back where you set them. Add removed accounts again on `screen:/crew/accounts`. Only a backup can bring back items removed permanently.
+- **Settings, activity updates, removing an AI account, and emptying the trash:** Change settings and activity updates back where you set them. You can add a removed account again in `screen:/settings/accounts`. After you empty Trash, only an earlier backup can restore its contents.
 
 ## Safety checks
 

@@ -215,21 +215,23 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   await expect(saved).toHaveText('The last change wasn’t saved')
 })
 
-test('each switch of Preferences sets what it says, and all of them are off while nothing answers', async ({ page }) => {
-  await open(page, 'Preferences')
+test('each switch of General and Notifications sets what it says, and all of them are off while nothing answers', async ({ page }) => {
+  await open(page, 'PreferencesNotices')
   const finished = page.getByRole('switch', { name: 'Issue completed' })
   await expect(finished).not.toBeChecked()
   await finished.focus()
   await page.keyboard.press('Space')
   await expect(finished).toBeChecked()
   await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
-  await page.getByRole('switch', { name: 'When you log in to this Mac' }).press('Space')
+  expect(await asked(page)).toEqual(['tell finished true', 'tell stuck false'])
+  await open(page, 'Preferences')
+  await page.getByRole('switch', { name: 'Open at login' }).press('Space')
   await button(page, 'Link non').click()
-  expect(await asked(page)).toEqual(['tell finished true', 'tell stuck false', 'at login true', 'link non'])
+  expect(await asked(page)).toEqual(['at login true', 'link non'])
   // What the command is stands behind its "i".
   await expectNotSaid(page, 'Agents use this command to connect to Nonlinear.')
 
-  await open(page, 'Preferences', { off: '' })
+  await open(page, 'PreferencesNotices', { off: '' })
   await finished.focus()
   await page.keyboard.press('Space')
   await expect(finished).not.toBeChecked()
@@ -238,29 +240,29 @@ test('each switch of Preferences sets what it says, and all of them are off whil
 
   // Before the Mac has said whether Nonlinear starts with it, nobody can set it.
   await open(page, 'Preferences', { login: 'unknown' })
-  const atLogin = page.getByRole('switch', { name: 'When you log in to this Mac' })
+  const atLogin = page.getByRole('switch', { name: 'Open at login' })
   await atLogin.focus()
   await page.keyboard.press('Space')
   await expect(page.getByRole('tooltip')).toHaveText('Waiting for your Mac to confirm this setting')
   expect(await asked(page)).toEqual([])
 })
 
-test('Preferences says whether the Mac shows notices, and the focus stays when that changes', async ({ page }) => {
+test('Notifications says whether the Mac shows them', async ({ page }) => {
   await openStill(page, 'PreferencesUnasked')
-  const says = page.locator('.prefs-mac')
-  await expect(says).toContainText('Notifications aren’t enabled yet. Your Mac hasn’t asked for permission.')
+  const says = page.getByRole('region', { name: 'Mac notifications' })
+  await expect(says).toContainText('Your Mac hasn’t asked for permission.')
   await button(page, 'Request permission…').focus()
   await page.keyboard.press('Enter')
   expect(await asked(page)).toEqual(['mac unasked'])
-  // The Mac allows it now: the box goes, and the switches below have the focus.
+  // The Mac allows it now: the row says so, and its button keeps the focus.
   await page.evaluate(() => window.dispatchEvent(new Event('mac-allows')))
-  await expect(says).toHaveCount(0)
+  await expect(says).toContainText('Allowed on this Mac')
   await page.clock.runFor(50)
-  await expect(page.getByRole('group', { name: 'Mac notifications' })).toBeFocused()
+  await expect(button(page, 'Open System Settings…')).toBeFocused()
 
   await open(page, 'PreferencesOff')
-  await expect(says).toContainText('Notifications are off. Notifications from Nonlinear are turned off in its settings.')
-  await button(page, 'Open System Settings').click()
+  await expect(says).toContainText('Turn on Allow notifications in System Settings.')
+  await button(page, 'Open System Settings…').click()
   expect(await asked(page)).toEqual(['mac off'])
 })
 

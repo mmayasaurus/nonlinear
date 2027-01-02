@@ -312,7 +312,8 @@ fn a_move_cannot_put_an_issue_back_into_a_status_of_another_type() {
     let b = two_teams();
     let id = b.issue("One");
     let first = row(&b, &id).status;
-    b.store
+    let waiting = b
+        .store
         .add_status(&owner_ctx(), "TST", "Waiting", "todo")
         .unwrap();
     let other = moved(&b, &id, "OTH");
@@ -336,6 +337,24 @@ fn a_move_cannot_put_an_issue_back_into_a_status_of_another_type() {
     b.store.undo(&owner_ctx(), changed, None).unwrap();
     b.store.undo(&owner_ctx(), movement, None).unwrap();
     assert_eq!(row(&b, &id).status, first);
+
+    // The same for a move within the team. In another team, the type isn't the reason.
+    let moves = set(&b, &id, Field::Status, json!(first), json!(waiting)).unwrap();
+    change_it(
+        &b,
+        What::Status(first),
+        Field::Type,
+        json!("todo"),
+        json!("done"),
+    )
+    .unwrap();
+    let why = || {
+        let error = b.store.undo(&owner_ctx(), moves[0], None).unwrap_err();
+        error.to_string()
+    };
+    assert!(why().contains("status type has changed"), "{}", why());
+    moved(&b, &id, "OTH");
+    assert!(why().contains("belongs to another team"), "{}", why());
 }
 
 /// Whoever may work in the new team keeps it, and for anybody else it is over.

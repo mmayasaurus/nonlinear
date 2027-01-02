@@ -50,7 +50,7 @@ test('what changes something at once says so, and what only opens a choice doesn
 test('while the server is away, everything that changes an issue is off, and the rest isn’t', () => {
   const away = all(undefined, claimed, 'Not now').flatMap(({ commands }) => commands)
   expect(away.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual([
-    'Show history', 'Copy link', 'Copy issue ID', 'Copy as Markdown', 'Copy branch name', 'New issue', 'Search everything', 'Open guide for this screen', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
+    'Show history', 'Copy link', 'Copy issue ID', 'Copy as Markdown', 'Copy branch name', 'New issue', 'Search everything', 'Open guide for this screen', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew', 'Trash',
   ])
 })
 

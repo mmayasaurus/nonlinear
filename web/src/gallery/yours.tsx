@@ -5,7 +5,7 @@ import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
-import { Appearance, type AppearancePart } from '../screens/appearance/appearance.tsx'
+import { Appearance } from '../screens/appearance/appearance.tsx'
 import type { BadFont } from '../screens/appearance/fonts.tsx'
 import { useWholeLook, usualWhole } from '../screens/appearance/wear.ts'
 import { Issues } from '../screens/issues/issues.tsx'
@@ -23,6 +23,7 @@ import { afterMove } from '../screens/yours/favorites.ts'
 import { Favorites, FavoriteStar, OnShiftLine } from '../screens/yours/favorites-list.tsx'
 import { moved } from '../screens/yours/field-values.ts'
 import { saidInTrash } from '../screens/yours/rename.tsx'
+import { TeamPage } from '../screens/team/step.tsx'
 import { TeamFields } from '../screens/yours/team-fields.tsx'
 import type { Filled, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp, WholeLook } from '../screens/yours/made-of.ts'
 import type { IssueYours } from '../screens/yours/of-issue.ts'
@@ -393,13 +394,10 @@ function FieldsOfTeam() {
     drop: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
     name: (id: number, name: string) => { change(id, { name }) },
   })
-  const tabs = [['general', 'General'], ['statuses', 'Statuses'], ['labels', 'Labels'], ['proof', 'Proof'], ['github', 'GitHub'], ['fields', 'Own fields']] as const
   return (
     <Around>
-      <TeamFields
+      <TeamPage place="team-issue-fields"><TeamFields
         team="Nonlinear"
-        tabs={tabs.map(([id, name]) => ({ id, name, href: `#${id}` }))}
-        page="fields"
         fields={all}
         off={off}
         used={(id) => used[id] ?? 0}
@@ -419,14 +417,12 @@ function FieldsOfTeam() {
             setAll((now) => [...now, field])
           })
         }}
-      />
+      /></TeamPage>
     </Around>
   )
 }
 
-const parts = ['colors', 'fonts', 'icons'] as const
-
-/** Appearance, with looks that were saved: `show=look`, and `part=fonts` or `part=icons`. `look=` is
+/** Appearance, with looks that were saved: `show=look`. `look=` is
     `rainy`, `faint` or `fonts`, or it is a theme by itself. */
 function Looks() {
   const mode = from.get('mode')
@@ -439,7 +435,6 @@ function Looks() {
   const [own, setOwn] = useState(from.has('own') ? ownFonts : [])
   const [worn, setWorn] = useState<WholeLook | null>(null)
   const [saving, setSaving] = useState<Saving>('saved')
-  const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
   const [refused, setRefused] = useState<readonly BadFont[]>([])
   const [isLeft, setLeft] = useState(false)
   /** A look that is being saved: what lands once the server has it, or its no. */
@@ -484,8 +479,6 @@ function Looks() {
       <Around>
         {isLeft ? <p>Another page</p> : <Appearance
           saving={saving}
-          part={part}
-          onPart={setPart}
           look={look}
           on={on}
           saved={saved}
@@ -626,10 +619,6 @@ function QuickKeysHere() {
         onAtLogin={() => undefined}
         quick={<QuickShortcut keys={keys} onChange={() => { setOpen(true) }} onNone={off('none')} off={whyOff} />}
         non={{ path: '~/.local/bin/non', linked: true, problem: null }}
-        tells={[]}
-        onTell={() => undefined}
-        mac="allowed"
-        onMac={() => undefined}
         off={whyOff}
       />
       <QuickKeys

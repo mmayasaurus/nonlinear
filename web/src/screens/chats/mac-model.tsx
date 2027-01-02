@@ -52,7 +52,7 @@ export function MacModel({ model, changed, onChanged, onReset = onChanged, onSav
     latest.current = changed
   })
   const words = groups.flatMap(({ settings }) => settings.map(plainSetting)).filter(({ kind }) => kind === 'words')
-  /** What was written here and isn't saved. "Back to the usual" throws it away, with a way back. */
+  /** What was written here and isn't saved. "Reset to starting values" throws it away, with a way back. */
   const drafts = Object.fromEntries(words.flatMap(({ name: key }) => {
     const [text, from] = [changed[key], values[key]]
     return typeof text === 'string' ? [[key, { from: typeof from === 'string' ? from : '', text }]] : []
@@ -84,8 +84,8 @@ export function MacModel({ model, changed, onChanged, onReset = onChanged, onSav
         <div>
           <header>
             <div>
-              {onBack ? <Button look="text" onPress={onBack}>Your own models</Button> :
-                <Leads href={back} className="mac-model-back">Your own models</Leads>}
+              {onBack ? <Button look="text" onPress={onBack}>Local models</Button> :
+                <Leads href={back} className="mac-model-back">Local models</Leads>}
               <h1 ref={head} tabIndex={-1}><Words>{name}</Words></h1>
               <p>{state} What you change counts from its next start.</p>
             </div>
@@ -93,7 +93,7 @@ export function MacModel({ model, changed, onChanged, onReset = onChanged, onSav
               setAnew(anew + 1)
               for (const key of Object.keys(drafts)) drop(key)
               onReset(usualOf(model))
-            }}>Back to the usual</Button>
+            }}>Reset to starting values</Button>
             <span ref={buttons} className="mac-model-save">
               {isRunning && (
                 <Button isDisabled={!canSave} isPending={saving.isSaving} onPress={() => { save(false) }}>
@@ -101,7 +101,7 @@ export function MacModel({ model, changed, onChanged, onReset = onChanged, onSav
                 </Button>
               )}
               <Button look="primary" isDisabled={!canSave} isPending={saving.isSaving} onPress={() => { save(isRunning) }}>
-                {isRunning ? 'Save and start again' : 'Save'}
+                {isRunning ? 'Save and restart model' : 'Save'}
               </Button>
             </span>
           </header>

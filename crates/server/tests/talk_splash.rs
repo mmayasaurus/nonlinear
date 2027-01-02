@@ -1213,7 +1213,7 @@ fn a_model_is_put_away_and_the_program_can_be_somewhere_else() {
     assert!(!is_running(&b.played.pid()));
     assert_eq!(b.ask(json!("models")), json!([]));
     let refused = b.refused(json!({ "mac_start": { "model": model } }));
-    assert!(refused.contains("put away"), "{refused}");
+    assert!(refused.contains("is hidden"), "{refused}");
     change(json!({ "away": false }));
     // The program has gone from its usual place, and the owner says where it is.
     let usual = b.home.path().join(".local/bin/splash");

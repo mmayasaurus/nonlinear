@@ -1,14 +1,12 @@
 import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Icon } from '../../icons/icon.tsx'
-import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { changed } from '../../theme/derive.ts'
 import { themes } from '../../theme/palettes.ts'
-import { PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
+import { PreferencesColumn, PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
 import { ThemeTiles, type Tile } from '../preferences/theme-tiles.tsx'
-import { useSmallWindow } from '../shell/sidebar.tsx'
+import { Section } from '../settings/section.tsx'
 import type { OwnFont, SavedLook, Side, WholeLook } from '../yours/made-of.ts'
 import { OwnColors, type Moved, type Notes } from './colors.tsx'
 import { Fonts, type BadFont } from './fonts.tsx'
@@ -20,17 +18,12 @@ import { useWayBack } from './way-back.ts'
 import { chooseSaved, lostBy, nameOfLook, ownOf, saidLost, themeAlone, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
 import './appearance.css'
 
-export type AppearancePart = 'colors' | 'fonts' | 'icons'
-
 /** So long the hand has to rest, in milliseconds, until a color that is dragged is sent. */
 const RESTS = 500
 
 export interface AppearanceProps {
   saving: Saving | undefined
   written?: Written | undefined
-  /** The part of the page that is open. */
-  part: AppearancePart
-  onPart: (part: AppearancePart) => void
   /** The look as the server has it. */
   look: WholeLook
   /** The saved look that was put on last, if there is one. */
@@ -78,9 +71,10 @@ const withMoved = (look: WholeLook, all: readonly Moved[]) => all.reduce((now, {
 }, look)
 const noneMoved: readonly Moved[] = []
 
-/** Preferences, Appearance: theme and colors, fonts, icons and rows, and the looks that were saved. */
+/** Settings, Appearance: one page with the theme, colors, fonts, icons and row height. At the right
+    of its head are the looks that were saved. */
 export function Appearance(props: AppearanceProps) {
-  const { saving, written, part, onPart, saved, own, off } = props
+  const { saving, written, saved, own, off } = props
   /** What was changed here and hasn't come back yet, and the saved look that it comes from. */
   const [draft, setDraft] = useState<{ look: WholeLook; on: number | null } | null>(null)
   const on = draft ? draft.on : props.on
@@ -179,7 +173,6 @@ export function Appearance(props: AppearanceProps) {
   const moreContrast = useMoreContrast()
   const [side, setSide] = useState<Side | null>(null)
   const edited = side ?? shown
-  const isSmall = useSmallWindow()
   const { name, id, isAsSaved } = nameOfLook(look, saved, on)
   /** Changes the look, and offers to take exactly that back. */
   const setWithUndo = (next: WholeLook, from: number | null, text: string, note: string) => {
@@ -201,10 +194,10 @@ export function Appearance(props: AppearanceProps) {
     const count = Object.keys(parts).length
     setWithUndo({ ...look, fonts: app ? { app } : {} }, on, 'One font now applies everywhere', `${String(count)} ${count === 1 ? 'area had its own font' : 'areas had their own fonts'}.`)
   }
-  const preview = part === 'colors' && (
+  const preview = (
     <Preview
       wears={wearing(look, edited, moreContrast, own)}
-      label={isSmall || edited !== shown ? `Preview in ${edited} mode` : 'How it looks'}
+      label={`Preview in ${edited} mode`}
       isTight={look.rows === 'compact'}
     />
   )
@@ -232,84 +225,56 @@ export function Appearance(props: AppearanceProps) {
   )
   return (
     <div className="prefs looks">
-      <PreferencesHead on="look" saving={saving === 'saved' && (moved.length > 0 || props.isAddingFont) ? (off === undefined ? 'saving' : undefined) : saving} written={written} />
-      <div className="looks-bar">
-        <Segments
-          label="Parts of Appearance"
-          size="medium"
-          value={part}
-          onChange={onPart}
-          choices={[{ id: 'colors', name: 'Theme and colors', icon: 'brush' }, { id: 'fonts', name: 'Fonts', icon: 'text' }, { id: 'icons', name: 'Icons and rows', icon: 'star' }]}
+      <PreferencesHead
+        on="appearance"
+        saving={saving === 'saved' && (moved.length > 0 || props.isAddingFont) ? (off === undefined ? 'saving' : undefined) : saving}
+        written={written}
+        action={<span className="looks-bar-end">
+          <LooksList name={name} saved={saved} on={isAsSaved ? id : null} own={own} onChoose={choose} onName={props.onName} onTrash={props.onTrash} off={off} />
+          {save}
+        </span>}
+      />
+      <PreferencesColumn label="Settings, Appearance" place="preferences-look">
+        <Section name="Theme" bare end={<div data-setting="light-or-dark"><Segments
+          label="Light or dark"
+          value={look.mode}
+          onChange={(mode) => {
+            setSide(null)
+            set({ ...look, mode })
+          }}
+          choices={[{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }, { id: 'mac', name: 'Match my Mac' }]}
+          off={off}
+        /></div>}>
+          <div data-setting="theme"><ThemeTiles
+            tiles={tilesOf(saved, own)}
+            value={id === null || !isAsSaved ? `theme ${look.theme}` : `look ${String(id)}`}
+            onChange={(to) => {
+              const its = saved.find((one) => `look ${String(one.id)}` === to)
+              const theme = to.slice('theme '.length)
+              if (its) choose(its)
+              // The theme below the saved look that is on: that look comes off. It is saved, so nothing is lost.
+              else set(isAsSaved && theme === look.theme ? themeAlone(look) : { ...look, theme }, null)
+            }}
+            off={off}
+          /></div>
+        </Section>
+        <OwnColors
+          look={look}
+          name={name.replace(/, changed$/, '')}
+          shown={shown}
+          side={edited}
+          onSide={setSide}
+          onMove={move}
+          onLook={set}
+          onPlain={toTheme}
+          notes={notes}
+          onNotes={setNotes}
+          preview={preview}
+          off={off}
         />
-        <span className="looks-bar-end">
-          {!isSmall && <span className="looks-quiet">Your look</span>}
-          <LooksList name={name} saved={saved} on={isAsSaved ? id : null} own={own} onChoose={choose} onName={props.onName} onTrash={props.onTrash} save={isSmall && save} off={off} />
-          {!isSmall && save}
-        </span>
-      </div>
-      <Scroller label="Preferences, Appearance" className="looks-scroll">
-        {part === 'fonts' && (
-          <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onName={props.onFontName} onTrash={props.onFontTrash} onOneFont={toOneFont} isSmall={isSmall} off={off} />
-        )}
-        {part === 'icons' && <IconsAndRows look={look} onLook={set} off={off} />}
-        {part === 'colors' && (
-          <div className="looks-both">
-            <div className="looks-left">
-              <section className="looks-section" aria-label="Theme">
-                <div className="looks-section-head">
-                  <h2>Theme</h2>
-                  <div data-setting="light-or-dark"><Segments
-                    label="Light or dark"
-                    value={look.mode}
-                    onChange={(mode) => {
-                      setSide(null)
-                      set({ ...look, mode })
-                    }}
-                    choices={[{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }, { id: 'mac', name: 'Match my Mac' }]}
-                    off={off}
-                  /></div>
-                </div>
-                <p className="looks-quiet">Every theme has light and dark modes. A star marks themes you created.</p>
-                <div data-setting="theme"><ThemeTiles
-                  tiles={tilesOf(saved, own)}
-                  value={id === null || !isAsSaved ? `theme ${look.theme}` : `look ${String(id)}`}
-                  onChange={(to) => {
-                    const its = saved.find((one) => `look ${String(one.id)}` === to)
-                    const theme = to.slice('theme '.length)
-                    if (its) choose(its)
-                    // The theme below the saved look that is on: that look comes off. It is saved, so nothing is lost.
-                    else set(isAsSaved && theme === look.theme ? themeAlone(look) : { ...look, theme }, null)
-                  }}
-                  off={off}
-                /></div>
-              </section>
-              <OwnColors
-                look={look}
-                name={name.replace(/, changed$/, '')}
-                shown={shown}
-                side={edited}
-                onSide={setSide}
-                onMove={move}
-                onLook={set}
-                onPlain={toTheme}
-                notes={notes}
-                onNotes={setNotes}
-                isSmall={isSmall}
-                preview={preview}
-                off={off}
-              />
-            </div>
-            {!isSmall && (
-              <div className="looks-right">
-                {edited !== shown && (
-                  <p className="looks-which"><Icon name={edited === 'dark' ? 'moon' : 'sun'} size={17} />Preview in {edited} mode</p>
-                )}
-                {preview}
-              </div>
-            )}
-          </div>
-        )}
-      </Scroller>
+        <Fonts look={look} onLook={set} own={own} onAddFont={props.onAddFont} isAdding={props.isAddingFont ?? false} refused={props.fontRefused ?? none} onName={props.onFontName} onTrash={props.onFontTrash} onOneFont={toOneFont} off={off} />
+        <IconsAndRows look={look} onLook={set} off={off} />
+      </PreferencesColumn>
     </div>
   )
 }

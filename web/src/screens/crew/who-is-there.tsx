@@ -19,7 +19,6 @@ import { useNow } from '../rooms/use-now.ts'
 import { fromNextStart, programs, runningAs } from './words.ts'
 import { atTime } from '../rooms/words.ts'
 import { Goes } from '../goes.tsx'
-import { FoldersCard } from './folders-page.tsx'
 import { AddAgent, AllRetired, PaidKey, useFocusInCrew, useSelection, whoseWords, type CrewPageProps } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
@@ -70,7 +69,7 @@ type PageProps = CrewPageProps & Partial<WhoIsThereProps>
     whose plan is nearly used up. */
 export function WhoIsThere(props: PageProps) {
   const { members, retired, accounts, links, chosen = null, beside, writing, onAdd, bringingBack = {}, off } = props
-  const { there = [], pauses = [], goingOn = {}, nearly = [], talk, talkHref, stopped = null, projects = [], teams = [], folders, countsProblem, total, drop } = props
+  const { there = [], pauses = [], goingOn = {}, nearly = [], talk, talkHref, stopped = null, projects = [], teams = [], countsProblem, total, drop } = props
   const now = useNow()
   const list = useRef<HTMLElement>(null)
   const { willComeBack } = useFocusInCrew(list, chosen, members)
@@ -158,8 +157,6 @@ export function WhoIsThere(props: PageProps) {
                 <Button href={talkHref} label="Change… how much agents talk with each other">Change…</Button>
               </section>
             )}
-            {folders && <FoldersCard {...folders} />}
-            {props.contextSettings}
           </div>
           {selection.toolbar}
         </section>

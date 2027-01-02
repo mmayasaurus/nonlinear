@@ -7,18 +7,22 @@ import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { addressOfTab, begin, change, current, mirror } from '../tabs/history.ts'
 import { screens } from '../all.ts'
-import { crewPages } from '../crew/settings-search.ts'
 import { PreferencesHead } from '../preferences/head.tsx'
-import { preferencesPages } from '../preferences/settings-search.ts'
 import { tellings } from '../preferences/telling.ts'
-import { isBuilt, type Built } from './screen.ts'
+import { More } from '../settings/section.tsx'
+import { settingById } from '../settings/table.ts'
+import { isBuilt } from './screen.ts'
 import {
+  addressIn,
   afterNavigation,
   bringSetting,
+  buildOutside,
   buildSettingsGroups,
+  buildTeamGroups,
   entryFor,
   findSettings,
   isSettingsScreen,
+  looksForSetting,
   onShiftFrom,
   readReturnPlace,
   settingsTarget,
@@ -28,14 +32,8 @@ import {
 import { SettingsSide } from './settings-side.tsx'
 import { nextAgentAfter } from './sidebar.tsx'
 
-const Nothing = () => null
 
-/** With every page that is drawn, also those that the window doesn't have yet. */
-const todayPages: Readonly<Record<string, Readonly<Record<string, string>>>> = { '/preferences/:page?': preferencesPages, '/crew/:page?': crewPages }
-const todayBuilt: Built[] = screens.flatMap((line) => {
-  const pages = 'address' in line ? todayPages[line.address] : undefined
-  return pages ? [{ ...line, pages, screen: Nothing } as Built] : []
-})
+const built = screens.filter(isBuilt)
 
 const splitPrefs: readonly SettingsGroup[] = [
   {
@@ -62,99 +60,63 @@ const splitPrefs: readonly SettingsGroup[] = [
         name: 'Phones',
         href: '/preferences/phones',
         settings: [
-          { id: 'night', name: 'Notices at night', way: 'Notices at night', words: ['sleep', 'bedtime'] },
-          { id: 'urgent-night', name: 'Urgent still comes through', way: 'Notices at night' },
+          { id: 'night', name: 'Notices at night', section: 'Notices at night', words: ['sleep', 'bedtime'] },
+          { id: 'urgent-night', name: 'Urgent still comes through', section: 'Notices at night' },
         ],
       },
       {
         id: 'accounts',
         name: 'AI accounts',
         href: '/crew/accounts',
-        settings: [{ id: 'quiet-hours', name: 'Quiet hours', way: 'More options', words: ['night', 'agents'] }],
+        settings: [{ id: 'quiet-hours', name: 'Quiet hours', section: 'More options', words: ['night', 'agents'] }],
       },
     ],
   },
 ]
 
-test('buildSettingsGroups makes the two groups of SettingsToday in order, with each page address', () => {
-  const groups = buildSettingsGroups(todayBuilt)
-  expect(groups.map(({ title }) => title)).toEqual(['Preferences', 'Crew and accounts'])
-  expect(groups[0]?.pages.map(({ name, href }) => [name, href])).toEqual([
-    ['General', '/preferences'],
-    ['Appearance', '/preferences/look'],
-    ['Permissions', '/preferences/permissions'],
-    ['Chats', '/preferences/chats'],
-    ['Backups', '/preferences/backups'],
-    ['Practice', '/preferences/practice'],
-    ['Finding', '/preferences/finding'],
-    ['Docs', '/preferences/docs'],
+test('Settings is one list with eleven entries in three groups, and nothing else is one of its screens', () => {
+  const groups = buildSettingsGroups(built)
+  expect(groups.map(({ title, pages }) => [title, pages.filter(({ behind }) => !behind).map(({ name, href }) => `${name} ${href}`)])).toEqual([
+    ['App', ['General /settings', 'Appearance /settings/appearance', 'Notifications /settings/notifications', 'Search /settings/search', 'Backups /settings/backups']],
+    ['Agents', ['Permissions /settings/permissions', 'Chats and memory /settings/chats', 'Rules /settings/rules', 'Tools and skills /settings/tools']],
+    ['AI', ['AI accounts /settings/accounts', 'Local models /settings/models']],
   ])
-  expect(groups[1]?.pages.map(({ name, href }) => [name, href])).toEqual([
-    ['Crew', '/crew'],
-    ['Rules', '/crew/rules'],
-    ['AI accounts', '/crew/accounts'],
-    ['Hooks', '/crew/hooks'],
-    ['Agent names in folders', '/crew/folders'],
-    ['Tools and skills', '/crew/tools'],
-    ['Your own models', '/crew/models'],
-    ['Chat history', '/crew/conversations'],
-    ['Worktrees', '/crew/worktrees'],
-  ])
-  // Only built screens with `settings: true` appear, and no address fallback makes a non-settings screen count.
-  const onlyPrefs = buildSettingsGroups(todayBuilt.filter(({ address }) => address === '/preferences/:page?'))
-  expect(onlyPrefs.map(({ title }) => title)).toEqual(['Preferences'])
-  expect(todayBuilt.every(isSettingsScreen)).toBe(true)
-  expect(isSettingsScreen({ address: '/inbox', name: 'Inbox', screen: Nothing })).toBe(false)
-  expect(isSettingsScreen({ address: '/preferences/:page?', name: 'Preferences', screen: Nothing })).toBe(false)
-  const custom: Built = { address: '/extra/:page?', name: 'Extra', settings: true, pages: { one: 'One' }, screen: Nothing }
-  expect(isSettingsScreen(custom)).toBe(true)
-  expect(buildSettingsGroups([...todayBuilt, custom]).map(({ title }) => title)).toEqual([
-    'Preferences',
-    'Crew and accounts',
-    'Extra',
-  ])
-})
-
-test('the window lists and finds only pages that have real data', () => {
-  const groups = buildSettingsGroups(screens.filter(isBuilt))
-  expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([
-    ['Preferences', ['General', 'Appearance', 'Permissions', 'Chats', 'Backups', 'Practice', 'Finding', 'Docs']],
-    ['Crew and accounts', ['Crew', 'Rules', 'AI accounts', 'Hooks', 'Agent names in folders', 'Tools and skills', 'Your own models', 'Chat history', 'Worktrees']],
-  ])
+  expect(built.filter(isSettingsScreen).map(({ name }) => name)).toEqual([expect.any(Function), 'Settings'])
+  expect(buildSettingsGroups(built.filter((line) => !isSettingsScreen(line)))).toEqual([])
 })
 
 test('findSettings finds pages and settings by name, way, and extra words, with direct names first', () => {
-  const groups = buildSettingsGroups(todayBuilt)
+  const groups = buildSettingsGroups(built)
   expect(findSettings(groups, '')).toEqual([])
   expect(findSettings(groups, '   ')).toEqual([])
   expect(findSettings(groups, 'xyznothinghere')).toEqual([])
 
   // By page name.
   const backups = findSettings(groups, 'Backups')
-  expect(backups[0]).toMatchObject({ kind: 'page', name: 'Backups', way: 'Preferences', href: '/preferences/backups' })
+  expect(backups[0]).toMatchObject({ kind: 'page', name: 'Backups', way: 'App', href: '/settings/backups' })
 
   // By setting name.
   const font = findSettings(groups, 'font')
-  expect(font[0]).toMatchObject({ kind: 'setting', name: 'Font', href: '/preferences/look', settingId: 'font', choices: '?part=fonts' })
+  expect(font[0]).toMatchObject({ kind: 'setting', name: 'Fonts by area', href: '/settings/appearance', settingId: 'fonts-by-area', choices: '?setting=fonts-by-area' })
 
   // By extra words (synonyms), case- and order-insensitive.
   const dark = findSettings(groups, 'mode DARK')
-  expect(dark.some((hit) => hit.settingId === 'light-or-dark' && hit.href === '/preferences/look')).toBe(true)
+  expect(dark.some((hit) => hit.settingId === 'light-or-dark' && hit.href === '/settings/appearance')).toBe(true)
 
   const autostart = findSettings(groups, 'autostart')
-  expect(autostart.some((hit) => hit.settingId === 'start-by-itself' && hit.href === '/preferences')).toBe(true)
+  expect(autostart.some((hit) => hit.settingId === 'start-by-itself' && hit.href === '/settings')).toBe(true)
 
   // As in SettingsFind: three hits for "night" with their ways.
   const night = findSettings(splitPrefs, 'night')
   expect(night.map(({ name, way, href }) => [name, way, href])).toEqual([
-    ['Notices at night', 'Phones, Notices at night', '/preferences/phones'],
+    ['Notices at night', 'Phones', '/preferences/phones'],
     ['Urgent still comes through', 'Phones, Notices at night', '/preferences/phones'],
     ['Quiet hours', 'AI accounts, More options', '/crew/accounts'],
   ])
 
   // Every switch in `tellings`, every font in `fonts`, and every theme in `themes` is found automatically.
-  for (const { name } of tellings) {
-    expect(findSettings(groups, name).some((hit) => hit.settingId === 'tell-me'), name).toBe(true)
+  for (const { id, name } of tellings) {
+    expect(findSettings(groups, name)[0]?.settingId, name).toBe(`tell-me.${id}`)
   }
   for (const { name } of fonts) {
     expect(findSettings(groups, name).some((hit) => hit.settingId === 'font'), name).toBe(true)
@@ -165,14 +127,21 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
 
   // Everyday words, `-` and `/` as spaces, and "colour" for "color".
   for (const [query, expectedId] of [
-    ['an agent is stuck', 'tell-me'],
-    ['somebody finished an issue', 'tell-me'],
-    ['sent back', 'tell-me'],
-    ['merged', 'tell-me'],
-    ['trouble', 'tell-me'],
-    ['needs somebody', 'tell-me'],
-    ['answer', 'tell-me'],
+    ['an agent is stuck', 'tell-me.stuck'],
+    ['somebody finished an issue', 'tell-me.finished'],
+    ['sent back', 'tell-me.sent_back'],
+    ['merged', 'tell-me.pull_merged'],
+    ['trouble', 'tell-me.from_nonlinear'],
+    ['needs somebody', 'tell-me.needs_somebody'],
+    ['answer', 'tell-me.reported'],
     ['sound', 'tell-me'],
+    // What it was called before.
+    ['finding', 'finding.enabled'],
+    ['hooks', 'manage-hooks'],
+    ['agent names in folders', 'ask-about-folders'],
+    ['memory and rules', 'chat-context'],
+    ['bypass permissions', 'permissions'],
+    ['the non command', 'the-command-non'],
     ['inter', 'font'],
     ['nunito', 'font'],
     ['shantell', 'font'],
@@ -201,43 +170,71 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
   }
 
   // Conditional settings carry a plain-English message for when they aren't on the page today.
-  expect(findSettings(groups, 'Go back to an earlier time')[0]?.ifMissing).toBe('No backups to restore yet.')
-  expect(findSettings(groups, 'Retired')[0]?.ifMissing).toBeTruthy()
-  expect(findSettings(groups, 'Ask again')[0]?.ifMissing).toBeTruthy()
+  expect(settingById(findSettings(groups, 'Go back to an earlier time')[0]?.settingId ?? '')?.ifMissing).toBe('No backups to restore yet.')
+  for (const id of ['retired', 'ask-again']) expect(settingById(id)?.ifMissing).toBeTruthy()
+
+  // What moved into the app is found all the same, and says where it opens.
+  const app = buildOutside(built)
+  expect(findSettings(groups, 'Crew and accounts', app).find(({ kind }) => kind === 'app')).toMatchObject({ name: 'Crew', way: 'Opens in the app', href: '/crew' })
+  expect(findSettings(groups, 'new agent', app).find(({ kind }) => kind === 'app')).toMatchObject({ name: 'Add an agent', way: 'Crew · Opens in the app', href: '/crew', choices: '?setting=add-agent' })
+  expect(findSettings(groups, 'worktrees', app).find(({ kind }) => kind === 'app')).toMatchObject({ href: '/worktrees' })
 })
 
-test('a page behind another one has no entry of its own, and the search finds it', () => {
-  const groups = buildSettingsGroups(todayBuilt)
-  // Every page that says so names a page that is there.
-  const behind = groups.flatMap(({ pages }) => pages).filter((page) => 'behind' in page)
-  expect(behind.map(({ name, behind: before }) => [name, before])).toEqual([
-    ['Practice', { name: 'General', href: '/preferences' }],
-    ['Agent names in folders', { name: 'Crew', href: '/crew' }],
-  ])
-  expect(findSettings(groups, 'Linear').some(({ href }) => href === '/preferences/practice')).toBe(true)
-  expect(findSettings(groups, 'Practice')[0]).toMatchObject({ kind: 'page', name: 'Practice', href: '/preferences/practice' })
-
-  const words = findSettings(groups, 'names in folders')
-  expect(words[0]).toMatchObject({ kind: 'page', name: 'Agent names in folders', way: 'Crew and accounts, Crew', href: '/crew/folders' })
-  for (const [query, id] of [
-    ['Ask once for each new folder', 'ask-about-folders'],
-    ['new folder question', 'ask-about-folders'],
-    ['turn off folder', 'ask-about-folders'],
-    ['folders', 'folders'],
-  ] as const) {
-    expect(findSettings(groups, query).find(({ settingId }) => settingId === id), query).toMatchObject({ way: 'Crew and accounts, Agent names in folders', href: '/crew/folders' })
-  }
+test('Practice stands behind General: it has no entry of its own, and the search finds it', () => {
+  const groups = buildSettingsGroups(built)
+  const behind = groups.flatMap(({ pages }) => pages).filter((page) => page.behind)
+  expect(behind.map(({ name, behind: before }) => [name, before])).toEqual([['Practice', { name: 'General', href: '/settings' }]])
+  expect(findSettings(groups, 'Linear').some(({ href }) => href === '/settings/practice')).toBe(true)
 
   const side = (current: string) => renderToStaticMarkup(<SettingsSide groups={groups} current={current} onBack={() => undefined} />)
-  const open = side('/crew/folders')
-  expect(open).not.toContain('href="/crew/folders"')
+  const open = side('/settings/practice')
+  expect(open).not.toContain('href="/settings/practice"')
   // The entry before it is marked, but not as the page that one is on.
-  expect(open).toMatch(/href="\/crew"[^>]*aria-current="true"/)
+  expect(open).toMatch(/href="\/settings"[^>]*aria-current="true"/)
   expect(open).not.toContain('aria-current="page"')
-  expect(side('/crew')).toMatch(/href="\/crew"[^>]*aria-current="page"/)
-  expect(entryFor(groups, '/crew/folders')).toBe('/crew')
-  expect(entryFor(groups, '/crew/hooks')).toBe('/crew/hooks')
+  expect(side('/settings')).toMatch(/href="\/settings"[^>]*aria-current="page"/)
+  expect(entryFor(groups, '/settings/practice')).toBe('/settings')
+  expect(entryFor(groups, '/settings/rules')).toBe('/settings/rules')
   expect(entryFor(groups, '/somewhere')).toBe('/somewhere')
+})
+
+test('a setting that the address names is looked for after a reload and in a new tab, and not on the way back', () => {
+  const path = '/settings/search'
+  const was = { path, named: 'finding.when' }
+  const fresh = { came: 'back', path, isSeen: false, mayFocus: true } as const
+  expect(looksForSetting('finding.when', fresh, was, true)).toBe(true)
+  // Back and forward bring back where one was. Closing a tab leaves the focus with the tabs.
+  expect(looksForSetting('finding.when', { ...fresh, isSeen: true }, { path: '/inbox', named: undefined }, false)).toBe(false)
+  expect(looksForSetting('finding.when', { ...fresh, mayFocus: false }, was, false)).toBe(false)
+  // Another choice on the same page takes no focus, and choosing the setting again does.
+  expect(looksForSetting('finding.when', { ...fresh, came: 'instead' }, was, false)).toBe(false)
+  expect(looksForSetting('finding.when', { ...fresh, came: 'instead' }, was, true)).toBe(true)
+  expect(looksForSetting(undefined, fresh, was, true)).toBe(false)
+})
+
+test('a setting found on the open page keeps the project that the page is about', () => {
+  const groups = buildTeamGroups({ name: 'Test', prefix: 'TST' })
+  const path = '/team/TST/settings/reviews'
+  const hit = findSettings(groups, 'number of reviews')[0]
+  if (!hit) throw new Error('not found')
+  expect(addressIn(hit, { path, choices: '?project=5&setting=team-done' })).toBe(`${path}?setting=team-review-first&project=5`)
+  // From another page it is the whole team, and a form that stood over the page is no part of it.
+  expect(addressIn(hit, { path: '/team/TST/settings/planning', choices: '?project=5' })).toBe(`${path}?setting=team-review-first`)
+  const tools = findSettings(buildSettingsGroups(built), 'refresh tools')[0]
+  if (!tools) throw new Error('not found')
+  expect(addressIn(tools, { path: '/settings/tools', choices: '?show=skills&form=1' })).toBe('/settings/tools?setting=check-tools&show=skills')
+  const side = (at: string) => renderToStaticMarkup(<SettingsSide groups={groups} current={at} choices="?project=5" onBack={() => undefined} />)
+  expect(side(path)).toContain(`href="${path}?project=5"`)
+  expect(side('/team/TST/settings/planning')).not.toContain('project=5')
+})
+
+test('More options stays open, and says why, while a protection in it is off', () => {
+  const more = (stays?: string) => renderToStaticMarkup(<More holds={[]} stays={stays}><p>No memory limit</p></More>)
+  expect(more()).not.toContain('No memory limit')
+  const open = more('More options stays open while the memory limit is off.')
+  expect(open).toContain('<p>No memory limit</p>')
+  expect(open).toContain('More options stays open while the memory limit is off.')
+  expect(open).toContain('aria-expanded="true"')
 })
 
 test('readReturnPlace reads a valid ReturnPlace from history state and ignores malformed values', () => {
@@ -313,9 +310,8 @@ test('onShiftFrom lists only agents on shift with calm or loud states as drawn',
 test('the search box names its results and only the first match is a Tab stop', () => {
   const found = renderToStaticMarkup(
     <SettingsSide
-      title="Preferences"
-      groups={splitPrefs.slice(0, 2)}
-      searchGroups={splitPrefs}
+      title="Settings"
+      groups={splitPrefs}
       current="/preferences"
       initialQuery="night"
       onBack={() => undefined}
@@ -331,45 +327,148 @@ test('the search box names its results and only the first match is a Tab stop', 
   expect(found).toContain('Quiet hours')
   expect(found).toContain('data-dimmed="true"')
   expect(found).not.toContain('aria-current="page"')
-  expect(found).toMatch(/href="\/preferences\/phones"[^>]*tabindex="0"/)
-  expect(found).toMatch(/href="\/crew\/accounts"[^>]*tabindex="-1"/)
+  expect(found).toMatch(/href="\/preferences\/phones\?setting=night"[^>]*tabindex="0"/)
+  expect(found).toMatch(/href="\/crew\/accounts\?setting=quiet-hours"[^>]*tabindex="-1"/)
 })
 
 test('only pages that save preferences show the saving state', () => {
-  const look = renderToStaticMarkup(<PreferencesHead on="look" saving="saved" />)
+  const look = renderToStaticMarkup(<PreferencesHead on="appearance" saving="saved" />)
   expect(look).toContain('Everything is saved')
   const backups = renderToStaticMarkup(<PreferencesHead on="backups" />)
   expect(backups).not.toContain('Everything is saved')
 })
 
-test('a setting that is present but cannot take focus is reported as missing', () => {
-  const setting = { matches: () => true, focus: () => undefined, scrollIntoView: () => undefined }
-  const frame = {
+/** A page with one row, and the little of a browser that leading to it needs. */
+function pageWithRow() {
+  class Box {
+    top = 0
+    isBusy = false
+    takesFocus = true
+    parentElement: Box | null = null
+    isConnected = true
+    scrollTop = 0
+    scrollHeight = 100
+    matches = (what: string) => !what.includes('aria-busy')
+    querySelector = (): unknown => this.isBusy ? this : null
+    contains = (other: unknown): boolean => other === this || (other instanceof Box && other.parentElement !== null && this.contains(other.parentElement))
+    focus = () => { if (this.takesFocus) page.activeElement = this }
+    scrollIntoView = vi.fn()
+  }
+  const body = new Box()
+  const frame = new Box()
+  const scroller = new Box()
+  const row = new Box()
+  scroller.parentElement = frame
+  row.parentElement = scroller
+  const page = { activeElement: body, body }
+  const now: { row: Box | null } = { row }
+  Object.assign(frame, {
     closest: () => null,
-    contains: () => true,
-    querySelector: (selector: string) => selector === '[data-setting="retired"]' ? setting : null,
-    querySelectorAll: () => [],
-  } as unknown as HTMLElement
-  let check: FrameRequestCallback | undefined
+    querySelector: (what: string) => what.includes('data-setting') ? now.row : now.row?.isBusy ? now.row : null,
+  })
+  let onNext: (() => void) | undefined
+  let onChange = () => {}
+  let onSize = () => {}
+  const heard = new Map<string, (event: unknown) => void>()
   const disconnect = vi.fn()
-  vi.stubGlobal('CSS', { escape: (s: string) => s })
-  vi.stubGlobal('document', { activeElement: frame })
-  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  vi.stubGlobal('CSS', { escape: (text: string) => text })
+  for (const name of ['Node', 'Element', 'HTMLElement']) vi.stubGlobal(name, Box)
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('window', {
+    addEventListener: (name: string, hears: (event: unknown) => void) => heard.set(name, hears),
+    removeEventListener: (name: string) => heard.delete(name),
+  })
   vi.stubGlobal('MutationObserver', class {
+    constructor(hears: () => void) { onChange = hears }
     observe = vi.fn()
     disconnect = disconnect
   })
-  vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => {
-    check = next
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(hears: () => void) { onSize = hears }
+    observe = vi.fn()
+    disconnect = vi.fn()
+  })
+  vi.stubGlobal('requestAnimationFrame', (next: () => void) => {
+    onNext = next
     return 1
   })
-  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  vi.stubGlobal('cancelAnimationFrame', () => { onNext = undefined })
+  const missing = vi.fn()
+  const picture = () => {
+    const next = onNext
+    onNext = undefined
+    next?.()
+  }
+  return {
+    Box, body, frame, scroller, row, page, now, missing, disconnect, picture,
+    bring: () => bringSetting(frame as unknown as HTMLElement, { id: 'retired', name: 'Retired' }, missing),
+    /** Something in the page was drawn anew. */
+    changes: () => { onChange(); picture() },
+    grows: () => { onSize() },
+    happens: (type: string, target: unknown) => heard.get(type)?.({ type, target }),
+  }
+}
+
+test('a setting that is present but cannot take focus is reported as missing', () => {
   try {
-    const missing = vi.fn()
-    bringSetting(frame, { id: 'retired', name: 'Retired' }, missing)
-    check?.(0)
-    expect(missing).toHaveBeenCalledWith('Retired isn’t on this page right now.')
-    expect(disconnect).toHaveBeenCalledOnce()
+    const it = pageWithRow()
+    it.row.takesFocus = false
+    it.bring()
+    it.picture()
+    expect(it.missing).toHaveBeenCalledWith('Retired isn’t on this page right now.')
+    expect(it.disconnect).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a setting that still waits is in sight without the focus, and gets that with the answer', () => {
+  try {
+    const it = pageWithRow()
+    it.row.isBusy = true
+    it.bring()
+    it.changes()
+    expect(it.page.activeElement).toBe(it.frame)
+    expect(it.row.scrollIntoView).toHaveBeenCalled()
+    // The answer takes the place of what waited.
+    const answer = new it.Box()
+    answer.parentElement = it.scroller
+    it.now.row = answer
+    it.changes()
+    expect(it.page.activeElement).toBe(answer)
+    expect(it.missing).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a setting stays in sight while more comes in above it, until somebody scrolls, presses or is elsewhere', () => {
+  try {
+    for (const hand of ['wheel', 'scroll', 'pointerdown', 'focus'] as const) {
+      const it = pageWithRow()
+      it.bring()
+      expect(it.page.activeElement).toBe(it.row)
+      it.row.scrollIntoView.mockClear()
+      it.scroller.scrollHeight = 300
+      it.grows()
+      expect(it.row.scrollIntoView, hand).toHaveBeenCalledOnce()
+      // What the page scrolls itself is nobody's hand, nor is the list of the settings beside it.
+      it.happens('scroll', it.scroller)
+      it.happens('wheel', it.body)
+      it.grows()
+      expect(it.row.scrollIntoView, hand).toHaveBeenCalledTimes(2)
+      if (hand === 'focus') {
+        it.page.activeElement = new it.Box()
+        it.changes()
+      } else {
+        if (hand === 'scroll') it.scroller.scrollTop = 50
+        it.happens(hand, it.scroller)
+      }
+      it.grows()
+      it.changes()
+      expect(it.row.scrollIntoView, hand).toHaveBeenCalledTimes(2)
+      expect(it.missing).not.toHaveBeenCalled()
+    }
   } finally {
     vi.unstubAllGlobals()
   }

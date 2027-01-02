@@ -91,7 +91,7 @@ pub fn question() -> Question {
     Question {
         title: "Link non?".into(),
         text: format!(
-            "Agents use the non command to connect to Nonlinear. This creates a link at {SHOWN} \
+            "Agents use the terminal tool (non) to connect to Nonlinear. This creates a link at {SHOWN} \
              and changes nothing else."
         ),
         first: "Link non".into(),
@@ -122,7 +122,7 @@ fn can_link(non: &Path) -> Result<(), String> {
     }
     if !non.is_file() {
         return Err(
-            "This copy of Nonlinear doesn’t include the non command, so it can’t create a link."
+            "This copy of Nonlinear doesn’t include the terminal tool (non), so it can’t create a link."
                 .into(),
         );
     }

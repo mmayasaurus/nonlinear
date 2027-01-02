@@ -37,7 +37,6 @@ function draw(rules: readonly RuleView[], from: string, text: string) {
     known,
     types: ['docs'],
     areas: [],
-    tabs: [],
     rules,
     timesHref: ({ id }) => `#rule-${String(id)}`,
     onSave: () => Promise.resolve(5),
@@ -127,7 +126,6 @@ test('saving a remaining draft of a new rule before the refreshed rule appears i
       known,
       types: ['docs'],
       areas: [],
-      tabs: [],
       rules: [existing],
       timesHref: ({ id }) => `#rule-${String(id)}`,
       onSave,
@@ -176,7 +174,6 @@ test('saving a remaining draft of a new rule before the refreshed rule appears i
       known,
       types: ['docs'],
       areas: [],
-      tabs: [],
       rules: [existing],
       timesHref: ({ id }) => `#rule-${String(id)}`,
       onSave: (draft) => {
@@ -227,7 +224,6 @@ function splitDrafts(initial: Record<string, Draft>, rule: RuleView) {
         known={known}
         types={['docs']}
         areas={[]}
-        tabs={[]}
         rules={[rule]}
         timesHref={({ id }) => `#rule-${String(id)}`}
         onSave={() => Promise.resolve(rule.id)}

@@ -7,7 +7,8 @@ import { stateOf } from '../crew/account-state.tsx'
 import { ACCOUNTS, byCrew, useAskedOnReturn } from '../crew/live-asks.ts'
 import { programs } from '../crew/words.ts'
 import { BY_KEYS, COMPANY_KEYS_OP } from '../keys/live-keys.tsx'
-import { Setting } from '../preferences/head.tsx'
+import { Setting } from '../settings/section.tsx'
+import { SETTINGS } from '../settings/table.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
 import { laterOf, useHowFar, useLeft, type Left } from './how-far.ts'
@@ -15,9 +16,9 @@ import { steps } from './step.tsx'
 
 const places: Record<Left, [address: string, page?: string]> = {
   team: ['/teams/new'],
-  backup: ['/preferences/:page?', 'backups'],
-  accounts: ['/crew/:page?', 'accounts'],
-  agent: ['/crew/:page?'],
+  backup: [SETTINGS, 'backups'],
+  accounts: [SETTINGS, 'accounts'],
+  agent: ['/crew'],
 }
 
 export function LeftForLater() {
@@ -55,7 +56,7 @@ export function LeftForLater() {
   })
   if (!here || skipped.length === 0) return null
   return (
-    <Setting name="Left for later">
+    <Setting id="left-for-later" name="Finish setting up" hint={skipped.length === 1 ? '1 step left.' : `${String(skipped.length)} steps left.`} wide>
       <ul className="prefs-later" ref={list}>
         {skipped.map((id) => {
           const [address, page] = places[id]

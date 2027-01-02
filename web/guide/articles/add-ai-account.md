@@ -7,11 +7,11 @@ gallery: [crew]
 checked: 2026-12-30 9e850f702e
 tried: not yet
 ---
-Choose a program for your agents or connect a service to chat with its models. You can do either during setup or later in `screen:/crew/accounts`.
+Choose a program for your agents or connect a service to chat with its models. You can do either during setup or later in `screen:/settings/accounts`.
 
 ## Steps
 
-1. Open `screen:/crew/accounts` and press `button:Add an account`. Choose a company and press `button:Next`. The companies with a program on your Mac are marked **On this Mac**.
+1. Open `screen:/settings/accounts` and press `button:Add an account`. Choose a company and press `button:Next`. The companies with a program on your Mac are marked **On this Mac**.
 2. For an agent, choose the program or sign-in option. Under **Account name**, enter a unique name. Press `button:Add and sign in…` and follow the prompts in Terminal. If you’re using an existing sign-in, press `button:Add account`, then use `button:Sign in…` on its line if needed.
 3. For chats, choose **API key** and press `button:Set up API key…`. Check the company and cost settings before entering a key in the Mac password window. You can also add a key from the model picker in Chats.
 

@@ -10,11 +10,12 @@ gallery: [ProjectSettings]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen lets you update everything about one project: its name, what it is for, colored mark, state, priority, labels, start and due dates, lead, and the button to move it to Trash. Open it by pressing the project’s name at the top left and choosing `button:Project settings`.
+Project settings has five sections, in order: **Details**, **Permissions**, **Chats and memory**, **Reviews**, and **Trash**. Color, priority, labels and the lead’s name in this project are under **More options** in **Details**. Open it by pressing the project’s name at the top left and choosing `button:Project settings`.
 
 ## Good to know
 
 - Picker and date changes save right away; text fields save when you press Enter (or `key:send` in **Description**) or leave the field. The top right shows whether everything is saved.
-- Labels come from the project’s team; create new ones on `screen:/team/:team/settings/labels`.
+- **Reviews** shows which review settings apply to this project. `button:Open team reviews` opens the team’s settings with this project selected.
+- Labels come from the project’s team; create new ones on `screen:/team/:team/settings/issue-fields`.
 - Moving a project to Trash sends its issues, files, and Shared brain entries to `screen:/trash` together. Review any claims listed before you confirm. They end when you move the project.
 - Decisions answered on this project’s issues that belong to the whole team or to another project stay in the shared brain even if this project goes to the trash.

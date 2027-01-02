@@ -1,16 +1,14 @@
 ---
-title: "Crew and accounts: Hooks"
+title: Activity from each program
 chapter: Working with agents
-screens: [/crew/hooks]
-does: [let-programs-report]
-related: [agents-and-non, crew, ai-accounts]
-words: [signs, settings.json, hooks.json, heartbeat, claude, codex, kimi, grok, muse, mcp, busy]
+related: [let-programs-report, agents-and-non, ai-accounts]
+words: [hooks, signs, settings.json, hooks.json, heartbeat, claude, codex, kimi, grok, muse, mcp, busy]
 files: [web/src/screens/crew/live-hooks.tsx, web/src/screens/crew/hooks-page.tsx, web/src/screens/crew/hooks-change.tsx]
 gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Hooks are small automatic commands inside an AI program’s settings that tell Nonlinear when an agent starts, finishes a step, stops, or leaves. With hooks turned on, Nonlinear knows an agent is still busy so nobody else is given its issue.
+Hooks are commands an AI program runs automatically to tell Nonlinear when an agent starts, finishes a step, stops, or leaves. You find them in **Settings > AI accounts > Activity from each program**. With them turned on, Nonlinear knows an agent is still busy so nobody else is given its issue.
 
 ## Good to know
 

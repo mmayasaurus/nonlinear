@@ -1,43 +1,12 @@
-import type { IconName } from '../../icons/icons.ts'
 import { matches, normalize } from '../../parts/find-words.ts'
-import { plain } from '../../parts/plain.ts'
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
-import { crewSearch } from '../crew/settings-search.ts'
 import { doingFor } from '../crew/words.ts'
-import { preferencesSearch } from '../preferences/settings-search.ts'
-import { addressOf, agentPage, type Built } from './screen.ts'
+import { outside, settingById, settingsHref, settingsPages, SETTINGS, projectSettings, teamSettingById, teamSettingsHref, teamSettingsPages, type TeamSettingsPageId, type OutsideEntry, type SettingEntry, type SettingsPage } from '../settings/table.ts'
+import { agentPage, type Built } from './screen.ts'
 
 // Data and search logic for the settings left list. Kept separate from the React view so every
 // search, return-path, and live-agent rule can be tested cleanly without a browser.
-
-/** One setting on a page, searchable in "Find a setting". */
-export interface SettingEntry {
-  /** Stable identifier for the setting, used to find and focus it on the page. */
-  id: string
-  /** Name shown in search results, e.g. "Your name", "Theme", "Back up now". */
-  name: string
-  /** Optional sub-place inside the page, shown after the page name in results. */
-  way?: string | undefined
-  /** Extra words people may type to find this setting. */
-  words?: readonly string[] | undefined
-  /** The part of the page that it is on, as the address says it: `?part=fonts`. */
-  choices?: string | undefined
-  /** Optional element label on the page to focus, when it differs from `name`. */
-  focusLabel?: string | undefined
-  /** Plain-English message shown if this setting isn't on the page today (e.g. no backups yet). */
-  ifMissing?: string | undefined
-}
-
-/** Searchable metadata standing beside one page of a settings area. */
-export interface SettingsPageMeta {
-  /** The page that this one stands behind, by its name in `pages`. It has no entry of its own in
-      the list then: a line on that page leads to it, and so does the search. While it is open,
-      the entry of that page is the one that is marked. */
-  behindPage?: string
-  words?: readonly string[]
-  settings?: readonly SettingEntry[]
-}
 
 /** One page in a group of the settings list. */
 export interface SettingsPageItem {
@@ -50,6 +19,8 @@ export interface SettingsPageItem {
   settings?: readonly SettingEntry[] | undefined
   /** The page that this one stands behind: it has an entry in the list, and this one has none. */
   behind?: { name: string; href: string } | undefined
+  /** See `SettingsPage`. */
+  keeps?: readonly string[] | undefined
 }
 
 /** A group of settings pages under a muted heading. */
@@ -58,24 +29,20 @@ export interface SettingsGroup {
   pages: readonly SettingsPageItem[]
 }
 
-/** A link at the bottom of the list that leads to the other settings area (for split lists). */
-export interface SettingsOther {
-  icon: IconName
-  name: string
-  href: string
-}
-
 /** One search result shown above the settings list. */
 export interface SettingHit {
   key: string
-  kind: 'page' | 'setting'
+  /** `app`: it stands in the app and not in Settings. */
+  kind: 'page' | 'setting' | 'app'
   name: string
   way: string
+  /** The address of its page. */
   href: string
-  settingId?: string | undefined
+  /** What the address says behind that: the setting. */
   choices?: string | undefined
-  focusLabel?: string | undefined
-  ifMissing?: string | undefined
+  settingId?: string | undefined
+  /** What its page keeps of its address, see `SettingsPage`. */
+  keeps?: readonly string[] | undefined
 }
 
 /** One agent on shift shown in the foot strip of the settings list. */
@@ -97,54 +64,42 @@ export interface ReturnPlace {
   step: number | undefined
 }
 
-/** Searchable words and settings beside each area's pages, in the order shown in SettingsToday. */
-export const pageCatalog: Readonly<Record<string, Readonly<Record<string, SettingsPageMeta>>>> = {
-  '/preferences/:page?': preferencesSearch,
-  '/crew/:page?': crewSearch,
-}
-
-const catalogOrder = Object.keys(pageCatalog)
-
 /** Whether a built screen uses the settings left list instead of the main sidebar. */
 export function isSettingsScreen(screen: Built): boolean {
   return screen.settings === true
 }
 
-/** Builds the settings groups from every built screen marked `settings: true`. */
+/** The pages of the list, in their groups, as far as the window has them. */
 export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] {
-  const rank = (address: string) => {
-    const at = catalogOrder.indexOf(address)
-    return at < 0 ? catalogOrder.length : at
-  }
-  const screens = offered
-    .filter(isSettingsScreen)
-    .map((screen, order) => ({ screen, order }))
-    .sort((a, b) => rank(a.screen.address) - rank(b.screen.address) || a.order - b.order)
-
-  const groups: SettingsGroup[] = []
-  for (const { screen } of screens) {
-    if (!screen.pages) continue
-    const entries = Object.entries(screen.pages)
-    if (entries.length === 0) continue
-    const [first] = entries[0] ?? []
-    const meta = pageCatalog[screen.address] ?? {}
-    const hrefOf = (id: string) => addressOf(screen.address, id === first ? {} : { page: id })
-    const behind = (id: string | undefined) => {
-      const name = id === undefined ? undefined : screen.pages?.[id]
-      return id === undefined || name === undefined ? undefined : { name, href: hrefOf(id) }
+  const here = offered.find(({ address }) => address === SETTINGS)
+  if (!here) return []
+  const all = Object.entries(settingsPages as Readonly<Record<string, SettingsPage>>).filter(([id]) => here.pages && Object.hasOwn(here.pages, id))
+  const hrefOf = (id: string) => settingsHref(id as keyof typeof settingsPages)
+  const groups: { title: string; pages: SettingsPageItem[] }[] = []
+  for (const [id, { name, group: title, behind, words, keeps, settings }] of all) {
+    const before = behind === undefined ? undefined : all.find(([other]) => other === behind)
+    const page: SettingsPageItem = {
+      id, name, href: hrefOf(id), settings,
+      ...(before && { behind: { name: before[1].name, href: hrefOf(before[0]) } }),
+      ...(words && { words }),
+      ...(keeps && { keeps }),
     }
-    const pages: SettingsPageItem[] = entries.map(([id, name]) => ({
-      id,
-      name,
-      href: hrefOf(id),
-      ...(meta[id]?.behindPage !== undefined && { behind: behind(meta[id].behindPage) }),
-      ...(meta[id]?.words && { words: meta[id].words }),
-      ...(meta[id]?.settings && { settings: meta[id].settings }),
-    }))
-    groups.push({ title: typeof screen.name === 'string' ? screen.name : '', pages })
+    const group = groups.find((one) => one.title === title)
+    if (group) group.pages.push(page)
+    else groups.push({ title, pages: [page] })
   }
   return groups
 }
+
+/** The list of one team's settings, under the team's name. */
+export const buildTeamGroups = ({ name, prefix }: { name: string; prefix: string }): SettingsGroup[] => [{
+  title: name,
+  pages: Object.entries(teamSettingsPages).map(([id, page]) => ({ id, ...page, href: teamSettingsHref(prefix, id as TeamSettingsPageId) })),
+}]
+
+/** What people look for in Settings and what stands in the app, if the window has it. */
+export const buildOutside = (offered: readonly Built[]): OutsideEntry[] =>
+  outside.filter(({ screen }) => offered.some(({ address }) => address === screen))
 
 /** The entry of the list that is marked while this page is open: its own, or that of the page
     that it stands behind. */
@@ -152,72 +107,80 @@ export function entryFor(groups: readonly SettingsGroup[], current: string): str
   return groups.flatMap(({ pages }) => pages).find(({ href }) => href === current)?.behind?.href ?? current
 }
 
-/** Finds pages and settings matching all typed words, direct name matches first. */
-export function findSettings(groups: readonly SettingsGroup[], query: string): SettingHit[] {
+/** Finds pages and settings matching all typed words, direct name matches first. `app`: what
+    stands in the app, from `buildOutside`. */
+export function findSettings(groups: readonly SettingsGroup[], query: string, app: readonly OutsideEntry[] = []): SettingHit[] {
   const needle = normalize(query)
   if (needle === '') return []
   const words = needle.split(' ')
   const ranked: { rank: number; order: number; hit: SettingHit }[] = []
-  let order = 0
-
+  const rankOf = (name: string, way: string, own: string, all: string) =>
+    !matches(all, words) ? undefined
+      : normalize(name).startsWith(needle) ? 0
+        : matches(name, words) ? 1
+          : matches(way, words) ? 2
+            : matches(own, words) ? 3
+              : 4
+  const add = (rank: number | undefined, hit: SettingHit) => {
+    if (rank !== undefined) ranked.push({ rank, order: ranked.length, hit })
+  }
   for (const group of groups) {
     for (const page of group.pages) {
       const pageOwn = [page.name, ...(page.words ?? [])].join(' ')
-      const pageAll = [pageOwn, group.title].join(' ')
-      if (matches(pageAll, words)) {
-        const rank = normalize(page.name).startsWith(needle)
-          ? 0
-          : matches(page.name, words)
-            ? 1
-            : matches(pageOwn, words)
-              ? 3
-              : 4
-        ranked.push({
-          rank,
-          order: order++,
-          hit: { key: `page:${page.href}`, kind: 'page', name: page.name, way: page.behind ? `${group.title}, ${page.behind.name}` : group.title, href: page.href },
-        })
-      }
-
-      for (const setting of page.settings ?? []) {
-        const way =
-          setting.way !== undefined
-            ? `${page.name}, ${setting.way}`
-            : group.title !== '' && group.title !== page.name
-              ? `${group.title}, ${page.name}`
-              : page.name
-        const settingOwn = [setting.name, setting.way ?? '', ...(setting.words ?? [])].join(' ')
-        const settingAll = [settingOwn, page.name, ...(page.words ?? []), group.title].join(' ')
-        if (!matches(settingAll, words)) continue
-        const rank = normalize(setting.name).startsWith(needle)
-          ? 0
-          : matches(setting.name, words)
-            ? 1
-            : matches(setting.way ?? '', words)
-              ? 2
-              : matches(settingOwn, words)
-                ? 3
-                : 4
-        ranked.push({
-          rank,
-          order: order++,
-          hit: {
-            key: `setting:${page.href}#${setting.id}`,
-            kind: 'setting',
-            name: setting.name,
-            way,
-            href: page.href,
-            settingId: setting.id,
-            ...(setting.choices !== undefined && { choices: setting.choices }),
-            ...(setting.focusLabel !== undefined && { focusLabel: setting.focusLabel }),
-            ...(setting.ifMissing !== undefined && { ifMissing: setting.ifMissing }),
-          },
+      add(rankOf(page.name, '', pageOwn, `${pageOwn} ${group.title}`),
+        { key: `page:${page.href}`, kind: 'page', name: page.name, way: page.behind ? page.behind.name : group.title, href: page.href })
+      for (const { id, name, section, words: others = [] } of page.settings ?? []) {
+        const own = [name, section ?? '', ...others].join(' ')
+        add(rankOf(name, section ?? '', own, [own, pageOwn, group.title].join(' ')), {
+          key: `setting:${id}`, kind: 'setting', name, href: page.href, settingId: id, choices: choicesFor(id),
+          ...(page.keeps && { keeps: page.keeps }),
+          way: section === undefined || section === name ? page.name : `${page.name}, ${section}`,
         })
       }
     }
   }
-
+  for (const { id, name, section, screen, words: others = [] } of app) {
+    const own = [name, section ?? '', ...others].join(' ')
+    add(rankOf(name, '', own, own), {
+      key: `app:${id}`, kind: 'app', name, href: screen, way: `${section === undefined ? '' : `${section} · `}Opens in the app`,
+      ...(section !== undefined && { settingId: id, choices: choicesFor(id) }),
+    })
+  }
   return ranked.sort((a, b) => a.rank - b.rank || a.order - b.order).map(({ hit }) => hit)
+}
+
+const choicesFor = (id: string) => `?${new URLSearchParams({ setting: id }).toString()}`
+
+/** What the window looks for on the page of a setting. */
+export function targetOf(id: string): SettingTarget | undefined {
+  const setting: SettingEntry | undefined = settingById(id) ?? teamSettingById(id) ?? projectSettings.find((one) => one.id === id)
+  return setting && { id, name: setting.name, ifMissing: setting.ifMissing }
+}
+
+/** Whether the window looks for the setting that an address names. `again`: somebody chose it just now.
+    Going back leads to where one was. An entry that this window hasn't shown yet has no such place:
+    after a reload, in a new window or in a new tab the setting is looked for there, too. */
+export function looksForSetting(
+  named: string | undefined,
+  now: { came: 'new' | 'back' | 'instead'; path: string; isSeen: boolean; mayFocus: boolean },
+  was: { path: string; named: string | undefined },
+  again: boolean,
+): boolean {
+  if (named === undefined) return false
+  if (now.came === 'back') return !now.isSeen && now.mayFocus
+  return again || was.path !== now.path || was.named !== named
+}
+
+/** The address of a page of the list, or of a setting that was found. On the page that is open it
+    keeps what the page is about, such as the project whose reviews it shows. */
+export function addressIn({ href, choices = '', keeps = [] }: Pick<SettingHit, 'href' | 'choices' | 'keeps'>, open: { path: string; choices: string }): string {
+  if (href !== open.path) return href + choices
+  const [now, next] = [new URLSearchParams(open.choices), new URLSearchParams(choices)]
+  for (const name of keeps) {
+    const value = now.get(name)
+    if (value !== null) next.set(name, value)
+  }
+  return next.size === 0 ? href : `${href}?${next.toString()}`
 }
 
 /** Validates a `ReturnPlace` stored in the current history entry's state. */
@@ -289,9 +252,10 @@ const FOCUSABLE =
   '[role=checkbox]:not([tabindex="-1"]), [tabindex="0"]'
 
 /** Picks the primary interactive control inside a matched setting section, preferring a checked
-    radio or a control inside `.prefs-value` over a heading's little "i" button. */
+    radio or a control beside the name of a row over a link in its hint
+    or a heading's little "i" button. */
 function controlInside(root: HTMLElement): HTMLElement {
-  const scope = root.querySelector<HTMLElement>('.prefs-value') ?? root
+  const scope = (root.matches('.set-row') ? root.querySelector<HTMLElement>('.set-value') : root.querySelector<HTMLElement>('.prefs-value')) ?? root
   const checked = scope.querySelector<HTMLElement>('input[type="radio"]:checked, [role="radio"][aria-checked="true"]')
   if (checked) return checked
   const candidates = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)]
@@ -303,16 +267,17 @@ function controlInside(root: HTMLElement): HTMLElement {
 
 /** What `bringSetting` looks for on a settings page. */
 export interface SettingTarget {
-  id?: string | undefined
+  id: string
   name: string
-  focusLabel?: string | undefined
   ifMissing?: string | undefined
 }
 
 const MODIFIER_KEYS = new Set(['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'])
 
-/** Keeps trying to focus a searched setting until the page has finished loading, watching DOM
-    changes as `bringBack` does and giving up as soon as the user types, presses, or leaves.
+/** Leads to a searched setting, and stays with it until whoever came presses, types or scrolls, or leaves.
+
+    A page can be there before its answers are. So the setting may come later, be drawn anew, or be pushed out of
+    sight by what comes in above it. Each time it gets the focus again and is brought back into sight.
 
     How a page signals loading: a page whose content is already there does nothing special (no
     element has `aria-busy="true"`). A page that loads late marks its container with
@@ -327,22 +292,43 @@ export function bringSetting(
   onMissing: (message: string) => void,
 ): () => void {
   const blocked = () => frame.closest('[inert]') !== null
-  if (!blocked()) {
-    if (focusSetting(frame, target)) return () => undefined
-    if (!frame.contains(document.activeElement)) frame.focus()
-  }
-
+  const isLoading = () => frame.querySelector(BUSY) !== null
+  const missingMessage = target.ifMissing ?? `${target.name} isn’t on this page right now.`
   let stopped = false
   let next = 0
-  const isLoading = () => frame.querySelector('[aria-busy="true"]') !== null
-  const missingMessage = target.ifMissing ?? `${target.name} isn’t on this page right now.`
+  let hasArrived = false
+  /** What stays in sight: where the focus is, or the setting that still waits for its answer. */
+  let shown: HTMLElement | undefined
+  let grows: ResizeObserver | undefined
+  /** How far everything around it was scrolled, and how long that was then. */
+  const stood = new Map<Element, { top: number; height: number }>()
+
+  const toSight = () => {
+    if (stopped || !shown?.isConnected) return
+    shown.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    stood.clear()
+    for (let one = shown.parentElement; one && frame.contains(one); one = one.parentElement) stood.set(one, { top: one.scrollTop, height: one.scrollHeight })
+  }
+  const show = (one: HTMLElement) => {
+    if (one !== shown) {
+      shown = one
+      grows?.disconnect()
+      // Before the picture with what came in above is drawn, so that nothing jumps.
+      grows = new ResizeObserver(toSight)
+      for (let around = one.parentElement; around && around !== frame; around = around.parentElement) grows.observe(around)
+    }
+    toSight()
+  }
+  const focusFrame = () => { if (!frame.contains(document.activeElement)) frame.focus() }
 
   const stop = () => {
     if (stopped) return
     stopped = true
     cancelAnimationFrame(next)
     watching.disconnect()
-    for (const name of ['pointerdown', 'keydown'] as const) window.removeEventListener(name, giveUp, true)
+    grows?.disconnect()
+    for (const name of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(name, giveUp, true)
+    window.removeEventListener('scroll', onScroll, true)
   }
 
   const giveUp = (event: Event) => {
@@ -351,22 +337,45 @@ export function bringSetting(
       if (MODIFIER_KEYS.has(key)) return
       if ((event as KeyboardEvent).repeat && key === 'Enter') return
     }
+    // The list of the settings can still roll on after the press there.
+    if (event.type === 'wheel' && !(event.target instanceof Node && frame.contains(event.target))) return
     stop()
   }
+  /** The scrollbar: what is around the setting is as long as before, and stands elsewhere. */
+  const onScroll = ({ target: box }: Event) => {
+    const before = box instanceof Element ? stood.get(box) : undefined
+    if (before && box instanceof Element && box.scrollHeight === before.height && Math.abs(box.scrollTop - before.top) > 1) stop()
+  }
 
+  /** Whether there is nothing more to do for now. */
+  const arrive = (): boolean => {
+    const row = rowOf(frame, target.id)
+    const at = document.activeElement
+    if (hasArrived) {
+      if (at !== row && row?.contains(at)) {
+        toSight()
+        return true
+      }
+      // Something else took the focus, such as a dialog. It is only looked for if it went with what was drawn anew.
+      if (at !== null && at !== document.body && at !== frame && at !== row) {
+        stop()
+        return true
+      }
+    }
+    if (focusSetting(frame, target.id)) {
+      hasArrived = true
+      if (document.activeElement instanceof HTMLElement) show(document.activeElement)
+      return true
+    }
+    focusFrame()
+    if (!row || !isWaiting(row)) return false
+    show(row)
+    return true
+  }
   const check = () => {
-    if (stopped || blocked()) return
-    if (focusSetting(frame, target)) {
-      stop()
-      return
-    }
-    if (isLoading()) {
-      if (!frame.contains(document.activeElement)) frame.focus()
-      return
-    }
-    if (!frame.contains(document.activeElement)) frame.focus()
+    if (stopped || blocked() || arrive() || isLoading()) return
     stop()
-    onMissing(missingMessage)
+    if (!hasArrived) onMissing(missingMessage)
   }
 
   const watching = new MutationObserver(() => {
@@ -383,50 +392,25 @@ export function bringSetting(
     attributes: true,
     attributeFilter: ['aria-busy', 'data-setting', 'aria-label'],
   })
-  for (const name of ['pointerdown', 'keydown'] as const) window.addEventListener(name, giveUp, true)
-  if (!isLoading()) next = requestAnimationFrame(check)
+  for (const name of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(name, giveUp, { capture: true, passive: true })
+  window.addEventListener('scroll', onScroll, true)
+  if ((blocked() || !arrive()) && !isLoading()) next = requestAnimationFrame(check)
 
   return stop
 }
 
-/** Returns true only when the matched control or its row took focus. */
-export function focusSetting(
-  container: HTMLElement,
-  target: { id?: string | undefined; name: string; focusLabel?: string | undefined },
-): boolean {
-  const focus = (el: HTMLElement) => {
-    const dest = el.matches(FOCUSABLE) ? el : controlInside(el)
-    dest.focus()
-    dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    return document.activeElement === dest
-  }
+const BUSY = '[aria-busy="true"]'
+const rowOf = (container: HTMLElement, id: string) => container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`)
+/** What still waits for its answer is drawn anew with it, and the focus would be gone. */
+const isWaiting = (row: HTMLElement) => row.matches(BUSY) || row.querySelector(BUSY) !== null
 
-  if (target.id !== undefined) {
-    const explicit = container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(target.id)}"]`)
-    if (explicit) return focus(explicit)
-  }
-
-  const wanted = plain(target.focusLabel ?? target.name)
-  if (wanted === '') return false
-
-  // 1. Sections / regions / lists whose aria-label matches (all Preferences Setting rows and Backups/Hooks sections).
-  for (const el of container.querySelectorAll<HTMLElement>('section[aria-label], ul[aria-label], div[aria-label]')) {
-    if (plain(el.getAttribute('aria-label') ?? '') === wanted) return focus(el)
-  }
-
-  // 2. Headings matching the setting name.
-  for (const heading of container.querySelectorAll<HTMLElement>('h2, h3')) {
-    if (plain(heading.textContent) === wanted) {
-      return focus(heading.closest<HTMLElement>('section, li') ?? heading)
-    }
-  }
-
-  // 3. Direct focusable controls whose label or visible text matches (e.g. "Back up now", "Add an agent").
-  for (const control of container.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    const label = plain(control.getAttribute('aria-label') ?? '')
-    const text = plain(control.textContent)
-    if (label === wanted || text === wanted) return focus(control)
-  }
-
-  return false
+/** Returns true only when the control of the setting, or its row, took the focus. It goes by `data-setting` and
+    never by a name: while the accounts are still asked for, "Refresh" would be that of a program further down. */
+export function focusSetting(container: HTMLElement, id: string): boolean {
+  const row = rowOf(container, id)
+  if (!row || isWaiting(row)) return false
+  const dest = row.matches(FOCUSABLE) ? row : controlInside(row)
+  dest.focus()
+  dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  return document.activeElement === dest
 }

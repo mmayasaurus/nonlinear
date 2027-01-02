@@ -39,7 +39,7 @@ const RULE = 'Use 1 to 7 letters (A–Z) or digits (0–9), starting with a lett
 
 /** Matches `team_settings::goes_along`, `copy_settings` and `add_team_like` in the core. */
 export const LIKE_NOTE =
-  'Copies statuses, labels, proof rules, review settings by work type, and how issue mentions are linked. Excludes projects, repositories, people, and permissions.'
+  'Copies statuses, labels, estimates, issue link settings, review rules, and reviewers by work type. Projects, repositories, people, and permissions aren’t copied.'
 
 /** The small window that adds a team. "Cancel" and Esc keep what was written. */
 export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsaved, useDrafts }: TeamNewProps) {

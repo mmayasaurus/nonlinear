@@ -121,7 +121,7 @@ export function Talk({ notes, isLoading, changes, people, askable, who, drafting
         )}
       <form className="canvas-talk-write" onSubmit={(event) => { event.preventDefault(); send() }}>
         {askable.length === 0
-          ? <p>This team has no agents yet. Add one in Crew and accounts.</p>
+          ? <p>This team has no agents yet. Add one in Crew.</p>
           : (
             <>
               <div className="canvas-talk-to">

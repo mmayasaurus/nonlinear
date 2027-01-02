@@ -295,7 +295,8 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     }
     let status = then["status"].as_i64().unwrap_or_default();
     let expected = crate::teams::kind_before_move(conn, event.id)?;
-    let status = crate::teams::same_type(conn, status, &expected)?;
+    let status = status_numbered(conn, status)?;
+    crate::teams::same_type(&status, &expected)?;
     let mut over = changed_there(conn, &issue, then, since)?;
 
     let (number, id) = number_in(tx, &issue, team)?;

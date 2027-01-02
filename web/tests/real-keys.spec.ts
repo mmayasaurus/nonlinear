@@ -28,9 +28,9 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
   // As another version may have left it. Bringing up a chat from here mustn't be the end of it.
   const scrambled = 'a layout of another version'
   await nonlinear.call({ window: { set_pref: { key: 'chats.page', value: scrambled } } })
-  const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+  const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
 
-  await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'API keys and spending' })).toBeVisible()
   await button(page, 'Add a key…').click()
 
   const dialog = page.getByRole('dialog', { name: 'Add an API key' })
@@ -67,7 +67,7 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
   await expect(page.getByText(/spent in this chat/)).toBeVisible()
 
   // Remove the key from AI accounts and confirm its spending history stays visible.
-  await page.goto(nonlinear.withKey('/crew/accounts'))
+  await page.goto(nonlinear.withKey('/settings/accounts'))
   await button(page, 'More about Stand-in company key').click()
   await page.getByRole('menuitem', { name: 'Remove…' }).click()
 
@@ -80,7 +80,7 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
 
 test('a local service tracks reply cost, stops when a daily spending limit is reached, and can be removed', async ({ nonlinear, openWindow }) => {
   await enableStandInKeys(nonlinear)
-  const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+  const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
 
   await button(page, 'Add a key…').click()
   const dialog = page.getByRole('dialog', { name: 'Add an API key' })
@@ -88,8 +88,8 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
 
   // Pick the custom service option (always listed last under Company).
   await dialog.getByRole('radiogroup', { name: 'Company' }).getByRole('radio').last().press('Space')
-  await dialog.getByRole('textbox', { name: 'Base URL' }).fill('http://127.0.0.1:9000/v1')
-  await dialog.getByRole('radiogroup', { name: 'Authentication' }).getByRole('radio', { name: 'No key needed' }).press('Space')
+  await dialog.getByRole('textbox', { name: 'Service address (base URL)' }).fill('http://127.0.0.1:9000/v1')
+  await dialog.getByRole('radiogroup', { name: 'Does this service need a key?' }).getByRole('radio', { name: 'No key needed' }).press('Space')
   const price = dialog.getByRole('switch', { name: 'I know the price per million tokens' })
   await price.press('Space')
   await expect(price).toBeChecked()
@@ -130,7 +130,7 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
   await expect(page.getByText(/exceed your daily limit|reached its spending limit/)).toBeVisible()
 
   // Remove the service and verify spending history stays recorded.
-  await page.goto(nonlinear.withKey('/crew/accounts'))
+  await page.goto(nonlinear.withKey('/settings/accounts'))
   await button(page, 'More about Local metered service').click()
   await page.getByRole('menuitem', { name: 'Remove…' }).click()
   const removeDialog = page.getByRole('alertdialog', { name: /Remove “Local metered service”/ })
@@ -146,7 +146,7 @@ test('what an API key cost “today” begins at nothing on a new day', { tag: '
   await nonlinear.call({ window: { save_company_key: { id: null, seen: null, settings: {
     name: 'A key', company: 'openai', limits: { day: { cents: 500 }, month: 'no', month_day: 31 }, service: null, hosts: null, retry_seconds: 300,
   } } } })
-  const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+  const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
   // What the server would say: it counts from the beginning of the day.
   let today = 1_200_000
   await page.route('**/v1/call', async (route) => {

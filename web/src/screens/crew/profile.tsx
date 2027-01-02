@@ -1,3 +1,4 @@
+import { SETTINGS } from '../settings/table.ts'
 import { activeScreen } from '../../parts/panes/active.ts'
 import { useRef, useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -41,7 +42,7 @@ export function Profile({ crew, next, children, onPause, onSignOn, contextSettin
   const rules = useAnswer({ window: { rules_of: { crew: id, project: null } } }, byRules)
   return (
     <div ref={screen} className="crew-screen">
-      <PageHead title={name} behind={{ name: 'Crew', href: addressOf('/crew/:page?') }} />
+      <PageHead title={name} behind={{ name: 'Crew', href: '/crew' }} />
       <Scroller label={name} className="agent-profile" place="agent-profile">
         <header>
           <Portrait name={name} face={portrait} size={96} silent />
@@ -67,7 +68,7 @@ export function Profile({ crew, next, children, onPause, onSignOn, contextSettin
             {built('/usage/:page?', 'work') && <p><TextLink href={addressOf('/usage/:page?', { page: 'work' })}>View work stats for all agents</TextLink></p>}
           </div>
           <div>
-            <h3>Memory and rules</h3>
+            <h3>Memory and rule files</h3>
             {contextSettings}
             <h3>Rules</h3>
             {rules.problem && <p role="alert"><Words>{rules.problem}</Words></p>}
@@ -75,7 +76,7 @@ export function Profile({ crew, next, children, onPause, onSignOn, contextSettin
             {rules.answer?.rules.length === 0 && <p>No rules apply here.</p>}
             {rules.answer?.rules.slice(0, 5).map((rule) => <p key={rule.id}><Words>{rule.words}</Words></p>)}
             {rules.answer && rules.answer.rules.length > 5 && <p>Showing 5 of {rules.answer.rules.length} rules.</p>}
-            {built('/crew/:page?', 'rules') && <Button href={rulesPageOf('gets', String(id))}>View all rules</Button>}
+            {built(SETTINGS, 'rules') && <Button href={rulesPageOf('gets', String(id))}>View all rules</Button>}
           </div>
         </div>
       </Scroller>

@@ -366,7 +366,7 @@ export function KeyFormDialog({
                           <span><Words>{customCompany.name}</Words></span>
                         </RadioButton>
                       </RadioField>
-                      <span className="keys-all-note">Connect any compatible API endpoint by base URL.</span>
+                      <span className="keys-all-note">Connect a compatible AI service using its web address.</span>
                     </div>
                   )}
                 </RadioGroup>
@@ -386,7 +386,7 @@ export function KeyFormDialog({
                     <span className="keys-muted">· {row.settings.service.needs_key ? 'Uses a key' : 'No key'}</span>
                   </>
                 )}
-                {mode === 'edit' && <span className="keys-all-note">To change the company, address, or API format, add a new key.</span>}
+                {mode === 'edit' && <span className="keys-all-note">To change the company, address, or API message format, add a new key.</span>}
               </div>
             )}
 
@@ -396,21 +396,21 @@ export function KeyFormDialog({
                 {mode === 'add' && (
                   <>
                     <Field
-                      label="Base URL"
+                      label="Service address (base URL)"
                       look="medium"
                       placeholder="https://example.com"
                       value={address}
                       onChange={setAddress}
                       error={addressError}
-                      hint="Use the service’s API base URL (often ending in /v1)."
+                      hint="Paste the address from your provider’s guide. It often ends in /v1."
                       off={whileAway(off)}
                       autoComplete="off"
                       spellCheck="false"
                     />
                     <div className="key-limit-head">
-                      <span>API format</span>
+                      <span>API message format</span>
                       <Segments
-                        label="API format"
+                        label="API message format"
                         value={serviceForm}
                         onChange={setServiceForm}
                         off={off}
@@ -422,9 +422,9 @@ export function KeyFormDialog({
                       />
                     </div>
                     <div className="key-limit-head">
-                      <span>Authentication</span>
+                      <span>Does this service need a key?</span>
                       <Segments
-                        label="Authentication"
+                        label="Does this service need a key?"
                         value={needsKey ? 'yes' : 'no'}
                         onChange={(choice) => { setNeedsKey(choice === 'yes') }}
                         off={off}
@@ -548,19 +548,19 @@ export function KeyFormDialog({
                 {moreHostsOpen && (
                   <div className="key-service-box">
                     <Field
-                      label="Only allow these host slugs (optional)"
+                      label="Allowed host IDs (optional)"
                       look="medium"
                       placeholder="host-a, host-b"
-                      hint="Comma-separated host slugs. Leave blank to allow any matching host."
+                      hint="Enter the provider’s host IDs, separated by commas. Leave blank to allow any matching host."
                       value={onlyHosts}
                       onChange={setOnlyHosts}
                       off={whileAway(off)}
                     />
                     <Field
-                      label="Preferred host order (optional)"
+                      label="Preferred host IDs (optional)"
                       look="medium"
                       placeholder="host-a, host-b"
-                      hint="Comma-separated host slugs to try first."
+                      hint="Enter the provider’s host IDs, separated by commas."
                       value={orderHosts}
                       onChange={setOrderHosts}
                       off={whileAway(off)}

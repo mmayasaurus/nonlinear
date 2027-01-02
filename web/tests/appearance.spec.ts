@@ -10,6 +10,24 @@ test.use({ timezoneId: ZONE, viewport: { width: 1440, height: 1000 } })
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const well = (page: Page, id: string) => page.locator(`[data-well=${id}]`)
 const picker = (page: Page) => page.getByRole('group', { name: /^Pick a color for/ })
+/** The picker of the color that is chosen. It hangs on that color, and comes with a press on it. */
+async function openPicker(page: Page) {
+  const one = picker(page)
+  if (await one.count() === 0) await page.locator('[data-well][data-selected]').press('Enter')
+  await expect(one).toBeVisible()
+  return one
+}
+/** Nothing behind the picker can be pressed before it is closed. */
+async function shut(page: Page) {
+  if (await picker(page).count() === 0) return
+  await page.keyboard.press('Escape')
+  await expect(picker(page)).toHaveCount(0)
+}
+/** The fonts of the areas stand under "More options". */
+async function openFonts(page: Page) {
+  const more = button(page, /^More options/)
+  if (await more.getAttribute('aria-expanded') !== 'true') await more.press('Enter')
+}
 /** What the window wears for a color. */
 const wears = (page: Page, color: string) => page.evaluate((color) => getComputedStyle(document.documentElement).getPropertyValue(`--${color}`).trim().toLowerCase(), color)
 const looks = async (page: Page) => (await sent(page)).filter(([what]) => what === 'look').map(([, look]) => look as WholeLook)
@@ -19,7 +37,7 @@ const readable = (page: Page) => page.locator('.looks-readable')
 
 test('a color is typed as a number, and the window wears it at once', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  const field = picker(page).getByRole('textbox', { name: 'Hex color' })
+  const field = (await openPicker(page)).getByRole('textbox', { name: 'Hex color' })
   await field.fill('#744BBB')
   await page.keyboard.press('Enter')
   await expect.poll(() => wears(page, 'acc')).toBe('#744bbb')
@@ -38,7 +56,7 @@ test('with the keys: each step is worn, and it is sent once the hand rests', asy
   await well(page, 'prog').focus()
   await page.keyboard.press('Enter')
   const before = await wears(page, 'prog')
-  await page.getByRole('slider', { name: /^Color/ }).focus()
+  await (await openPicker(page)).getByRole('slider', { name: /^Color/ }).focus()
   for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'prog')).not.toBe(before)
   const now = await wears(page, 'prog')
@@ -53,7 +71,7 @@ test('with the keys: each step is worn, and it is sent once the hand rests', asy
 test('with the pointer in the area: many steps, and one that is sent', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
-  const box = await picker(page).locator('.looks-area').boundingBox()
+  const box = await (await openPicker(page)).locator('.looks-area').boundingBox()
   if (!box) throw new Error('There is no area.')
   await page.mouse.move(box.x + 40, box.y + 30)
   await page.mouse.down()
@@ -69,12 +87,13 @@ test('with the pointer in the area: many steps, and one that is sent', async ({ 
 test('whoever leaves the page before the color was sent keeps it', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
-  await page.getByRole('slider', { name: /^Color/ }).focus()
+  await (await openPicker(page)).getByRole('slider', { name: /^Color/ }).focus()
   // Held down: the key that ends it doesn't come.
   await page.keyboard.down('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
   const now = await wears(page, 'acc')
   expect(await looks(page)).toEqual([])
+  await shut(page)
   await others(page, 'leave')
   await expect(page.getByText('Another page')).toBeVisible()
   await expect.poll(async () => (await lastOwn(page))?.light.acc).toBe(now)
@@ -84,8 +103,9 @@ test('what can’t be read is said, mended, and brought back', async ({ page }) 
   await openYours(page, 'look', { look: 'faint' })
   await expect(readable(page)).toContainText('3 colors have low contrastThey are too pale on the sidebar and on the page.')
   await expect(well(page, 'acc').getByRole('img', { name: 'Hard to read' })).toBeVisible()
-  await expect(picker(page)).toContainText(/Too pale for words: \d\.\d to 1/)
+  await expect((await openPicker(page))).toContainText(/Too pale for words: \d\.\d to 1/)
   const before = await wears(page, 'acc')
+  await shut(page)
   await button(page, 'Improve contrast').focus()
   await page.keyboard.press('Enter')
   await expect(readable(page)).toContainText('All colors now have enough contrast. Accent, In progress and Done are a little darker, and still violet, gold and green.')
@@ -130,17 +150,18 @@ test('the dark side is changed while the window stays light', async ({ page }) =
   await openYours(page, 'look', { look: 'rainy' })
   await page.getByRole('radio', { name: 'Dark mode' }).click()
   await expect(page.getByText('Editing Rainy Sunday in dark mode. Your window stays in light mode.')).toBeVisible()
-  await expect(page.getByText('Preview in dark mode')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')
+  await button(page, 'Preview in dark mode').press('Enter')
   const preview = page.getByRole('img', { name: 'Preview in dark mode' }).locator('.wears')
   await expect(preview).toHaveAttribute('data-theme', 'fleece-dark')
   await expect(preview).toHaveCSS('background-color', 'rgb(31, 26, 53)')
   await expect(preview).toHaveCSS('color', 'rgb(242, 238, 255)')
   const side = await wears(page, 'panel')
+  await page.keyboard.press('Escape')
   await well(page, 'panel').click()
-  await picker(page).getByRole('textbox').fill('#101010')
+  await (await openPicker(page)).getByRole('textbox').fill('#101010')
   await page.keyboard.press('Enter')
-  await expect(preview).toHaveCSS('background-color', 'rgb(16, 16, 16)')
+  await shut(page)
   expect(await wears(page, 'panel')).toBe(side)
   await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
   await expectNoBarriers(page)
@@ -167,8 +188,9 @@ test('another theme and back keeps the own colors, and "Reset to theme" takes th
 
 test('a look is saved with both sides, and has its name at once', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  await picker(page).getByRole('textbox').fill('#744bbb')
+  await (await openPicker(page)).getByRole('textbox').fill('#744bbb')
   await page.keyboard.press('Enter')
+  await shut(page)
   await button(page, 'Save this look…').click()
   await page.getByRole('textbox', { name: 'Look name' }).fill('night SHIFT')
   await page.keyboard.press('Enter')
@@ -230,8 +252,9 @@ test('the saved looks: put on, another name, the trash, and back', async ({ page
 
 test('colors that nobody saved aren’t lost when a saved look is put on', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  await picker(page).getByRole('textbox').fill('#0a7a3c')
+  await (await openPicker(page)).getByRole('textbox').fill('#0a7a3c')
   await page.keyboard.press('Enter')
+  await shut(page)
   await page.getByText('Rainy Sunday', { exact: true }).click()
   await expect.poll(() => wears(page, 'acc')).toBe('#744bbb')
   await expect(page.getByText('Your colors for Fleece weren’t saved as a look.')).toBeVisible()
@@ -251,7 +274,8 @@ test('a look that another window chose shows here, and a no brings back what was
 })
 
 test('each part gets its font, and the window wears it', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const family = (job: string) => page.locator(`[data-job=${job}]`).evaluate((one) => getComputedStyle(one).fontFamily)
   const usual = await family('list')
   await button(page, 'Font for docs and messages: Use app font').focus()
@@ -279,10 +303,12 @@ test('each part gets its font, and the window wears it', async ({ page }) => {
 })
 
 test('a font of one’s own is added and used, and when it goes the usual one is back', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const choose = page.waitForEvent('filechooser')
   await button(page, 'Add a font file…').click()
   await (await choose).setFiles({ name: 'Grandma.ttf', mimeType: 'font/ttf', buffer: readFileSync('fonts/lexend/Lexend.ttf') })
+  await button(page, /^Font for the whole app/).click()
   const own = page.getByRole('option', { name: 'Grandma' })
   await expect(own).toContainText('yours')
   await own.click()
@@ -293,24 +319,26 @@ test('a font of one’s own is added and used, and when it goes the usual one is
 })
 
 test('a file that is no font for this says why, and nothing is sent', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const choose = page.waitForEvent('filechooser')
   await button(page, 'Add a font file…').click()
   await (await choose).setFiles({ name: 'Handwriting.woff2', mimeType: 'font/woff2', buffer: readFileSync('fonts/literata/Literata.woff2') })
   await expect(page.getByRole('alert')).toContainText('Handwriting.woff2 can’t be usedThis is a web font.')
-  await expect(page.getByText('Only add fonts you may use. Nothing has changed.')).toBeVisible()
+  await expect(page.getByText('Only add fonts you have permission to use. Nothing has changed.')).toBeVisible()
   await expectNoBarriers(page)
   await expectSent(page)
   const again = page.waitForEvent('filechooser')
   await button(page, 'Choose another file…').click()
   await (await again).setFiles({ name: 'Grandma.ttf', mimeType: 'font/ttf', buffer: readFileSync('fonts/lexend/Lexend.ttf') })
   await expect(page.getByRole('alert')).toHaveCount(0)
+  await button(page, /^Font for the whole app/).click()
   await expect(page.getByRole('option', { name: 'Grandma' })).toBeVisible()
   await expectFocusKept(page)
 })
 
 test('icons and rows', async ({ page }) => {
-  await openYours(page, 'look', { part: 'icons', theme: 'fleece' })
+  await openYours(page, 'look', { theme: 'fleece' })
   await expectNoBarriers(page)
   await page.getByRole('radio', { name: /^Stamp/ }).focus()
   await page.keyboard.press('Space')
@@ -323,20 +351,20 @@ test('nothing is changed while the server is away, and all of it can be looked a
   await page.getByText('Indigo', { exact: true }).click({ force: true })
   await button(page, 'Save this look…').click({ force: true })
   await page.getByRole('radio', { name: 'Dark mode' }).click()
-  await page.getByRole('radio', { name: 'Fonts' }).click()
+  await openFonts(page)
   await button(page, /^Font for headings/).click({ force: true })
-  await expect(page.locator('.pop:not(.looks-list-here)')).toHaveCount(0)
+  await expect(page.locator('.pop')).toHaveCount(0)
   await expectSent(page)
 })
 
 const STILL = new Date('2026-12-16T15:00:00+01:00')
-const color = (page: Page) => page.getByRole('slider', { name: /^Color/ })
+const color = async (page: Page) => (await openPicker(page)).getByRole('slider', { name: /^Color/ })
 const lastLook = async (page: Page) => (await looks(page)).at(-1)
 
 test('what another window chooses while a color is moved comes in at once, and each theme gets the color that was picked for it', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(STILL)
-  await color(page).focus()
+  await (await color(page)).focus()
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
   const mine = await wears(page, 'acc')
@@ -346,7 +374,7 @@ test('what another window chooses while a color is moved comes in at once, and e
   const its = await wears(page, 'acc')
   expect(await looks(page)).toEqual([])
   // The hand is still on it. From here on it picks for the other theme, and the one before is done.
-  await expect(color(page)).toBeFocused()
+  await expect((await color(page))).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe(its)
   const now = await wears(page, 'acc')
@@ -360,14 +388,15 @@ test('what another window chooses while a color is moved comes in at once, and e
 test('two colors that are moved one right after the other are both kept', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(STILL)
-  await color(page).focus()
+  await (await color(page)).focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
   const accent = await wears(page, 'acc')
+  await shut(page)
   await well(page, 'prog').focus()
   await page.keyboard.press('Enter')
   const before = await wears(page, 'prog')
-  await color(page).focus()
+  await (await color(page)).focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'prog')).not.toBe(before)
   const gold = await wears(page, 'prog')
@@ -380,7 +409,7 @@ test('a color that is moved goes on top of a change that is still on its way', a
   await page.getByText('Madder', { exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'madder-light')
   const before = await wears(page, 'acc')
-  await color(page).focus()
+  await (await color(page)).focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe(before)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'madder-light')
@@ -393,6 +422,7 @@ const said = (page: Page, text: string) => page.getByRole('status').filter({ has
 test('"Reset to theme" gives the focus to the color, says what it did, and can be undone', async ({ page }) => {
   await openYours(page, 'look', { look: 'rainy' })
   await well(page, 'done').click()
+  await shut(page)
   await button(page, 'Reset to theme').focus()
   await page.keyboard.press('Enter')
   await expect.poll(() => wears(page, 'acc')).toBe('#2e4a86')
@@ -406,40 +436,34 @@ test('"Reset to theme" gives the focus to the color, says what it did, and can b
 })
 
 test('"Use one font everywhere" the same, and what comes after it goes into the same message', async ({ page }) => {
-  await openYours(page, 'look', { look: 'fonts', part: 'fonts' })
+  await openYours(page, 'look', { look: 'fonts' })
+  await openFonts(page)
   const before = (await page.locator('[data-job=head]').evaluate((one) => getComputedStyle(one).fontFamily))
   await button(page, 'Use one font everywhere').focus()
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await lastLook(page))?.fonts).toEqual({})
   await expect(button(page, 'Font for the whole app: Atkinson Hyperlegible Next')).toBeFocused()
   await expect(said(page, 'One font now applies everywhere')).toContainText('4 areas had their own fonts.')
-  await page.getByRole('radio', { name: 'Theme and colors' }).click()
-  await picker(page).getByRole('textbox').fill('#0a7a3c')
+  await (await openPicker(page)).getByRole('textbox').fill('#0a7a3c')
   await page.keyboard.press('Enter')
+  await shut(page)
   await button(page, 'Reset to theme').click()
   await expect(button(page, 'Undo')).toHaveCount(1)
   await expect(said(page, 'Restored the default colors for Fleece')).toContainText('Undo brings back what was before that, too.')
   await button(page, 'Undo').click()
   await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
-  await page.getByRole('radio', { name: 'Fonts' }).click()
+  await openFonts(page)
   await expect.poll(() => page.locator('[data-job=head]').evaluate((one) => getComputedStyle(one).fontFamily)).toBe(before)
 })
 
-test('"Keep them" and "Undo" are still there after a look at another part of the page', async ({ page }) => {
+test('"Keep them" and "Undo" stay', async ({ page }) => {
   await openYours(page, 'look', { look: 'faint' })
-  const turn = async () => {
-    await page.getByRole('radio', { name: 'Fonts' }).click()
-    await expect(readable(page)).toHaveCount(0)
-    await page.getByRole('radio', { name: 'Theme and colors' }).click()
-  }
   await button(page, 'Keep them').click()
-  await turn()
   await expect(readable(page)).toContainText('3 colors have low contrast.')
   await expect(page.getByRole('alert')).toHaveCount(0)
   const before = await wears(page, 'acc')
   await button(page, 'Improve contrast').click()
   await expect(readable(page)).toContainText('All colors now have enough contrast.')
-  await turn()
   await button(page, 'Undo').click()
   await expect.poll(() => wears(page, 'acc')).toBe(before)
 })
@@ -480,6 +504,8 @@ test('a name that another look has is refused once', async ({ page }) => {
 
 test('a look whose font is gone says so in the list, and the page shows the usual one', async ({ page }) => {
   await openYours(page, 'look', { part: 'fonts', own: '1' })
+  await openFonts(page)
+  await button(page, /^Font for the whole app/).click()
   await page.getByRole('option', { name: 'By hand' }).click()
   await button(page, 'Save this look…').click()
   await expectKeysInIt(page)
@@ -501,7 +527,7 @@ for (const { width, height } of [{ width: 1440, height: 900 }, { width: 960, hei
     await others(page, 'nameLook', 1, long)
     const opener = button(page, `${long}, your look`)
     await expect(opener).toBeVisible()
-    const bar = page.locator('.looks-bar')
+    const bar = page.locator('.page-head')
     expect(await bar.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
     for (const one of [opener, ...(width > 1000 ? [button(page, 'Save this look…')] : [])]) {
       const box = await one.boundingBox()
@@ -531,14 +557,17 @@ async function dropFiles(page: Page, files: { name: string; bytes: Buffer }[]) {
 }
 
 test('a font file is dropped', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   await dropFiles(page, [{ name: 'Grandma.ttf', bytes: ttf }])
   await expectSent(page, ['font', 'Grandma.ttf'])
+  await button(page, /^Font for the whole app/).click()
   await expect(page.getByRole('option', { name: 'Grandma' })).toBeVisible()
 })
 
 test('several at once: the good ones go out together, and the others are named', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   await dropFiles(page, [{ name: 'A-Regular.ttf', bytes: ttf }, { name: 'A-Web.woff2', bytes: woff }, { name: 'A-Bold.ttf', bytes: ttf }, { name: 'A-Empty.ttf', bytes: Buffer.alloc(0) }])
   await expectSent(page, ['font', 'A-Regular.ttf', 'A-Bold.ttf'])
   const alert = page.getByRole('alert')
@@ -558,7 +587,8 @@ test('several at once: the good ones go out together, and the others are named',
 })
 
 test('headings, the sidebar, lists and buttons each get a font of their own, and nothing else changes', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const all = ['head', 'side', 'list', 'docs', 'button', 'code']
   const families = () => page.evaluate((all) => all.map((job) => getComputedStyle(document.querySelector(`[data-job=${job}]`) as Element).fontFamily), all)
   for (const [job, name] of [['head', 'headings'], ['side', 'the sidebar and menus'], ['list', 'issue lists and cards'], ['button', 'buttons']] as const) {
@@ -577,9 +607,10 @@ test('a page that somebody colors dark has dark scroll bars, and the theme has i
   const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
   await expect.poll(scheme).toBe('light')
   await well(page, 'panel').click()
-  await picker(page).getByRole('textbox').fill('#101010')
+  await (await openPicker(page)).getByRole('textbox').fill('#101010')
   await page.keyboard.press('Enter')
   await expect.poll(scheme).toBe('dark')
+  await shut(page)
   await button(page, 'Reset to theme').click()
   await expect.poll(scheme).toBe('light')
 })
@@ -592,17 +623,19 @@ test.describe('in the smallest window', () => {
     await expect(picker(page)).toHaveCount(0)
     await well(page, 'done').click()
     await expect(page.getByRole('group', { name: 'Pick a color for Done' })).toBeVisible()
-    await picker(page).getByRole('textbox').fill('#0a6a3c')
+    await (await openPicker(page)).getByRole('textbox').fill('#0a6a3c')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await lastOwn(page))?.light.done).toBe('#0a6a3c')
     await page.keyboard.press('Escape')
     await expect(well(page, 'done')).toBeFocused()
+    await shut(page)
     await button(page, 'Rainy Sunday, changed, your look').click()
     await expect(button(page, 'Save this look…')).toBeVisible()
   })
 
   test('the list of fonts hangs on its button', async ({ page }) => {
-    await openYours(page, 'look', { look: 'fonts', part: 'fonts' })
+    await openYours(page, 'look', { look: 'fonts' })
+    await openFonts(page)
     const opener = button(page, 'Font for docs and messages: Literata')
     await opener.click()
     await page.getByRole('option', { name: 'Inter' }).click()
@@ -611,21 +644,21 @@ test.describe('in the smallest window', () => {
     await expect(button(page, 'Add a font file…')).toBeVisible()
   })
 
-  for (const part of ['colors', 'fonts', 'icons']) {
-    test(`nothing is cut off, in a wide font and in the dark: ${part}`, async ({ page }) => {
-      await openYours(page, 'look', { part, mode: 'dark', theme: 'marigold' })
-      await others(page, 'look', { fonts: { app: { built: 'lexend' }, head: { built: 'shantell-sans' } } })
-      await expect(page.locator('html')).toHaveAttribute('data-font', 'lexend')
-      await expectNoBarriers(page)
-      expect(await page.locator('.looks-scroll').evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
-    })
-  }
+  test('nothing is cut off, in a wide font and in the dark', async ({ page }) => {
+    await openYours(page, 'look', { mode: 'dark', theme: 'marigold' })
+    await openFonts(page)
+    await others(page, 'look', { fonts: { app: { built: 'lexend' }, head: { built: 'shantell-sans' } } })
+    await expect(page.locator('html')).toHaveAttribute('data-font', 'lexend')
+    await expectNoBarriers(page)
+    expect(await page.locator('.prefs-scroll').evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
+  })
 })
 
 const pick = (page: Page, name: string) => page.getByText(name, { exact: true }).click()
 const typeColor = async (page: Page, number: string) => {
-  await picker(page).getByRole('textbox').fill(number)
+  await (await openPicker(page)).getByRole('textbox').fill(number)
   await page.keyboard.press('Enter')
+  await shut(page)
 }
 const lost = (page: Page) => page.getByText('Your colors for Fleece weren’t saved as a look.')
 
@@ -644,7 +677,7 @@ test('nor are they if another saved look was on in between', async ({ page }) =>
 })
 
 const headings = async (page: Page, name: string) => {
-  await page.getByRole('radio', { name: 'Fonts' }).click()
+  await openFonts(page)
   await button(page, /^Font for headings/).click()
   await page.getByRole('listbox', { name: 'Font for headings' }).getByRole('option', { name }).click()
   await expect(button(page, `Font for headings: ${name}`)).toBeVisible()
@@ -654,7 +687,6 @@ for (const next of ['Rainy Sunday', 'Paper and ink']) {
   test(`a font that nobody saved comes back with Undo, too: ${next} goes on`, async ({ page }) => {
     await openYours(page, 'look', { look: 'rainy' })
     await headings(page, 'Nunito')
-    await page.getByRole('radio', { name: 'Theme and colors' }).click()
     await expect(button(page, 'Rainy Sunday, changed, your look')).toBeVisible()
     // Its message goes by itself after a while.
     await page.clock.pauseAt(STILL)
@@ -671,11 +703,9 @@ test('all that is one’s own comes back with one Undo, and what is saved is no 
   await openYours(page, 'look', { look: 'rainy' })
   await typeColor(page, '#0a7a3c')
   await headings(page, 'Nunito')
-  await page.getByRole('radio', { name: 'Icons and rows' }).click()
   await page.getByRole('radio', { name: /^Stamp/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('radio', { name: 'Compact' }).click()
-  await page.getByRole('radio', { name: 'Theme and colors' }).click()
   await page.clock.pauseAt(STILL)
   const mine = await lastLook(page)
   await pick(page, 'Rainy Sunday')
@@ -725,7 +755,6 @@ test('a change right after a saved look belongs to that look, before the server 
   await openYours(page, 'look', { look: 'rainy', save: 'saving' })
   await pick(page, 'Night shift')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
-  await page.getByRole('radio', { name: 'Icons and rows' }).click()
   await page.getByRole('radio', { name: 'Compact' }).click()
   await expect.poll(async () => (await sent(page)).map(([, , on]) => on)).toEqual([3, 3])
   await expect(button(page, 'Night shift, changed, your look')).toBeVisible()
@@ -791,25 +820,27 @@ test('a saved look says why it can’t be put on while the server is away', asyn
 })
 
 test('no second font is dropped while one is on its way', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   await others(page, 'adding', true)
   await expect(page.locator('.looks-drop')).toHaveAttribute('data-disabled', 'true')
 })
 
 test('if the core can use none of the files, nothing has changed, and that is said', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const choose = page.waitForEvent('filechooser')
   await button(page, 'Add a font file…').click()
   // It begins as a font does, and there is none in it.
   await (await choose).setFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from([0, 1, 0, 0, 0, 0, 0, 0]) })
   await expect(page.getByRole('alert')).toContainText('Broken.ttf can’t be used')
-  await expect(page.getByText('Only add fonts you may use. Nothing has changed.')).toBeVisible()
+  await expect(page.getByText('Only add fonts you have permission to use. Nothing has changed.')).toBeVisible()
 })
 
 test('a color that is moved when the server goes away goes out once it is back', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(STILL)
-  await color(page).focus()
+  await (await color(page)).focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
   const mine = await wears(page, 'acc')
@@ -836,7 +867,8 @@ test('a file that takes longer to be read doesn’t push out what is said of the
       return part
     }
   })
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const add = async (name: string, by: string) => {
     const choose = page.waitForEvent('filechooser')
     await button(page, by).click()
@@ -862,7 +894,6 @@ test('what somebody changed after a saved look was put on stays when that is und
   await well(page, 'done').click()
   await typeColor(page, '#0a6a3c')
   await headings(page, 'Nunito')
-  await page.getByRole('radio', { name: 'Icons and rows' }).click()
   await page.getByRole('radio', { name: 'Compact' }).click()
   await button(page, 'Undo').click()
   await expect.poll(() => lastLook(page)).toMatchObject({ fonts: { head: { built: 'nunito' } }, rows: 'compact', own: { fleece: { light: { acc: '#0a7a3c', done: '#0a6a3c' }, dark: {} } } })
@@ -883,7 +914,7 @@ test('a color that was picked after "Reset to theme" stays when that is undone',
 test('a color that is moved when somebody leaves the page while the server is away waits, and goes out once it is back', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await page.clock.pauseAt(STILL)
-  await color(page).focus()
+  await (await color(page)).focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
   const mine = await wears(page, 'acc')
@@ -901,12 +932,13 @@ test('a color that is moved when somebody leaves the page while the server is aw
 
 test('the number of a color that is typed when the server goes away waits, and goes out once it is back', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  const field = picker(page).getByRole('textbox')
+  const field = (await openPicker(page)).getByRole('textbox')
   await field.fill('#0a7a3c')
   await others(page, 'away', true)
-  await page.getByText('Every theme has light and dark modes.').click()
+  // A press elsewhere closes the picker.
+  await page.mouse.click(5, 5)
+  await expect(picker(page)).toHaveCount(0)
   await expectSent(page)
-  await expect(field).toHaveValue(/^#0a7a3c$/i)
   // It waits as a color that is moved does: the window wears it, and it goes out by itself.
   await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
   await others(page, 'away', false)
@@ -933,7 +965,8 @@ test('a name for a look that somebody writes when the server goes away stays whe
 })
 
 test('a font that isn’t among those to choose from has its name all the same, if the page shows it', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   await others(page, 'look', { fonts: { app: { built: 'jetbrains-mono' }, head: { built: 'mac' }, side: { built: 'jetbrains-mono' }, code: { built: 'lexend' } } })
   // The whole app never has a font for code, and shows the usual one then.
   await expect(button(page, 'Font for the whole app: Atkinson Hyperlegible Next')).toBeVisible()
@@ -944,14 +977,9 @@ test('a font that isn’t among those to choose from has its name all the same, 
 })
 
 test('only a button that opens a list says that it does', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
-  // Here the list stands beside it all the time.
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const opener = button(page, /^Font for headings/)
-  await opener.click()
-  await expect(opener).toHaveAttribute('aria-current', 'true')
-  await expect(page.locator('.looks-opener[aria-expanded]')).toHaveCount(0)
-  await expect(page.locator('.looks-opener[aria-current]')).toHaveCount(1)
-  await page.setViewportSize({ width: 960, height: 640 })
   await expect(opener).toHaveAttribute('aria-expanded', 'false')
   await opener.click()
   await expect(page.locator('.looks-opener[aria-expanded=true]')).toHaveCount(1)
@@ -1020,15 +1048,16 @@ test('two colors that wait for the server are both kept, and go out together', a
   await page.clock.pauseAt(STILL)
   await well(page, 'prog').click()
   const before = await wears(page, 'prog')
-  await color(page).focus()
+  await (await color(page)).focus()
   await page.keyboard.press('ArrowRight')
   await expect.poll(() => wears(page, 'prog')).not.toBe(before)
   const gold = await wears(page, 'prog')
+  await shut(page)
   await well(page, 'acc').click()
   const field = page.getByRole('group', { name: 'Pick a color for Accent' }).getByRole('textbox')
   await field.fill('#0a7a3c')
   await others(page, 'away', true)
-  await page.getByText('Every theme has light and dark modes.').click()
+  await page.mouse.click(5, 5)
   await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
   await page.clock.runFor(1_000)
   await expectSent(page)
@@ -1055,7 +1084,7 @@ for (const where of ['the page is left', 'the page stays open', 'the theme comes
   test(`a color that waits stays with its theme, whatever another window puts on: ${where}`, async ({ page }) => {
     await openYours(page, 'look', { theme: 'fleece' })
     await page.clock.pauseAt(STILL)
-    await color(page).focus()
+    await (await color(page)).focus()
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
     const mine = await wears(page, 'acc')
@@ -1087,9 +1116,7 @@ test('nothing is said of a color on leaving while the server answers, or if none
 test('a saved look that was put on since stays as it is when something before it is undone', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await typeColor(page, '#0a7a3c')
-  await page.getByRole('radio', { name: 'Icons and rows' }).click()
   await page.getByRole('radio', { name: 'Compact' }).click()
-  await page.getByRole('radio', { name: 'Theme and colors' }).click()
   await page.clock.pauseAt(STILL)
   await pick(page, 'Rainy Sunday')
   await expect(button(page, 'Undo')).toBeVisible()
@@ -1101,11 +1128,12 @@ test('a saved look that was put on since stays as it is when something before it
 
 test('nor of a number that is no color, once its field was left', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  const field = picker(page).getByRole('textbox')
+  const field = (await openPicker(page)).getByRole('textbox')
   await field.fill('#12')
   await expect(field).toHaveValue('#12')
-  await page.getByText('Every theme has light and dark modes.').click()
-  await expect(field).toHaveValue(/#2e4a86/i)
+  await page.mouse.click(5, 5)
+  await expect(picker(page)).toHaveCount(0)
+  await expect((await openPicker(page)).getByRole('textbox')).toHaveValue(/#2e4a86/i)
   await others(page, 'leave')
   await expectNothingSaid(page)
 })
@@ -1114,7 +1142,8 @@ const notSaved = (page: Page, words: string) => page.getByRole('status').filter(
 
 test('a number of a color that was typed and not sent is named when the page is left', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  await picker(page).getByRole('textbox').fill('#0a7a3c')
+  await (await openPicker(page)).getByRole('textbox').fill('#0a7a3c')
+  await shut(page)
   await others(page, 'leave')
   await expect(notSaved(page, '#0a7a3c')).toContainText('You left before pressing Enter.')
   await expectSent(page)
@@ -1122,11 +1151,12 @@ test('a number of a color that was typed and not sent is named when the page is 
 
 test('nor is one gone without a word if Enter did nothing, because the server is away', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
-  const field = picker(page).getByRole('textbox')
+  const field = (await openPicker(page)).getByRole('textbox')
   await field.fill('#0a7a3c')
   await others(page, 'away', true)
   await field.press('Enter')
   await expect(field).toBeFocused()
+  await shut(page)
   await others(page, 'leave')
   await expect(notSaved(page, '#0a7a3c')).toContainText('Unavailable while Nonlinear isn’t responding.')
   await expectSent(page)
@@ -1135,12 +1165,13 @@ test('nor is one gone without a word if Enter did nothing, because the server is
 test('and nothing is said of one that was sent, or that was no color', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   await typeColor(page, '#0a7a3c')
-  const field = picker(page).getByRole('textbox')
+  const field = (await openPicker(page)).getByRole('textbox')
   // Not a whole one. A letter that no number has can't even be typed.
   await field.fill('#12')
   await expect(field).toHaveValue('#12')
   await page.keyboard.press('Enter')
   await expect(field).toHaveValue(/#0a7a3c/i)
+  await shut(page)
   await others(page, 'leave')
   await expectNothingSaid(page)
 })
@@ -1168,26 +1199,23 @@ test('nothing is said of the name of a look that is on its way', async ({ page }
   await expectNothingSaid(page)
 })
 
-test('in a small window the name of a look stays when the list around it closes', async ({ page }) => {
+test('in a small window the name of a look stays when its window closes', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   await openYours(page, 'look', { look: 'rainy' })
-  await button(page, 'Rainy Sunday, your look').click()
   await button(page, 'Save this look…').click()
   const name = page.getByRole('textbox', { name: 'Look name' })
   await name.fill('Violet')
   await page.keyboard.press('Escape')
   await expect(name).toHaveCount(0)
   await expect(button(page, 'Save this look…')).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.mouse.move(5, 5)
-  await button(page, 'Rainy Sunday, your look').click()
   await button(page, 'Save this look…').click()
   await expect(name).toHaveValue('Violet')
 })
 
 test('the button of the font that the list is about looks chosen', async ({ page }) => {
-  await openYours(page, 'look', { part: 'fonts' })
+  await openYours(page, 'look', {})
+  await openFonts(page)
   const ground = (name: RegExp) => button(page, name).evaluate((one) => getComputedStyle(one).backgroundColor)
   await button(page, /^Font for headings/).click()
   await page.mouse.move(5, 5)

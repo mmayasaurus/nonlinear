@@ -4,7 +4,6 @@ import { dayAt } from '../../parts/days.ts'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, usePref, useStore } from '../../store/hooks.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { TriageAnswer } from '../../wire/TriageAnswer.ts'
-import { SettingsLine } from '../../parts/settings.tsx'
 import type { Answered } from '../../store/store.ts'
 import type { InSettings } from '../../wire/InSettings.ts'
 import type { TriageRule } from '../../wire/TriageRule.ts'
@@ -13,11 +12,13 @@ import { useSnoozed } from '../yours/live-snooze.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
+import { Section } from '../settings/section.tsx'
 import { Shown } from './shown.tsx'
 import { useChoices, useFound } from '../issue/screen.tsx'
 import { crewOf } from '../new/draft.ts'
 import { useKept, useScreenKeys, useTeamShown } from '../shell/around.ts'
 import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
+import { teamSettingsHref } from '../settings/table.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { RequiredFields, TriageLine } from '../team/planning.tsx'
@@ -116,7 +117,7 @@ export function LiveTriage() {
   }
   return <Triage {...{ teams, waiting, sent, onSent, known, today, open, onOpen, useDrafts, useAllDrafts, off, onEdit }}
     useKeys={useScreenKeys} row={(id) => store.row(id)} hrefOf={(issue) => addressOf('/issue/:issue', { issue })} write={store.write}
-    settingsHref={teamShown && addressOf('/team/:team/settings/:page?', { team: teamShown })}
+    settingsHref={teamShown && teamSettingsHref(teamShown, 'planning', { setting: 'team-triage' })}
     show={LiveShown}
     onWait={(prefix, waits) => {
       const rule = answer.rules[prefix]
@@ -188,7 +189,7 @@ function counted(issue: InTriage, alike: readonly IssueRow[], crew: readonly { n
   return suggestions
 }
 
-export function TriageSettings({ team, counts, proof }: { team: TeamView; counts: Answered<InSettings>; proof?: boolean }) {
+export function TriageSettings({ team, counts }: { team: TeamView; counts: Answered<InSettings> }) {
   const all = useBasics().crew
   const crew = crewOf(all, team.prefix)
   const save = useSaveRule()
@@ -199,10 +200,10 @@ export function TriageSettings({ team, counts, proof }: { team: TeamView; counts
   const status = statuses.find((one) => !one.hidden) ?? statuses[0]
   if (!status) return null
   if (!rule) {
-    const message = counts.problem ? <Problem>{counts.problem}</Problem> : <p role="status">Loading Triage…</p>
-    return proof ? message : <SettingsLine name="Triage">{message}</SettingsLine>
+    return <Section name="Triage" bare>
+      {counts.problem ? <Problem>{counts.problem}</Problem> : <p role="status" aria-busy="true">Loading Triage…</p>}
+    </Section>
   }
-  if (proof) return <RequiredFields value={rule} off={off} onChange={(to, from) => save(team.prefix, from, to)} />
   const numbers = [...(rule.sorted_by === null ? [] : [rule.sorted_by]), ...(rule.also ?? [])]
   const sorting = numbers.map((id) => ({ id, name: all.find((one) => one.id === id)?.name ?? `Retired agent ${String(id)}` }))
   const unavailable = sorting.filter(({ id }) => !crew.some((one) => one.id === id)).map(({ name }) => name)
@@ -217,5 +218,7 @@ export function TriageSettings({ team, counts, proof }: { team: TeamView; counts
       return edit(changed.map(({ id }) => ({ what: { status: id }, changes: [{ field: 'hidden', from: !from.on, to: !to.on }] })))
     }
     return save(team.prefix, asRule(from), asRule(to))
-  }} />
+  }}>
+    <RequiredFields value={rule} off={off} onChange={(to, from) => save(team.prefix, from, to)} />
+  </TriageLine>
 }

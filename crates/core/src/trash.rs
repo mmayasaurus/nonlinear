@@ -1321,48 +1321,48 @@ fn unchanged_since_add(
     Ok(())
 }
 
-/// Check the entire pair before reversing either half. Otherwise putting the
-/// child back in Trash would itself look like later work on the parent.
+/// Check the entire step before reversing any of it. Otherwise putting a child
+/// back in Trash would itself look like later work on its parent.
 pub(crate) fn check_restored(conn: &Connection, step: &[i64]) -> Result<(), CoreError> {
     let Some(newest) = step.iter().max() else {
         return Ok(());
     };
     // Whoever does a move to Trash again wants it there, as without the undo in between.
-    let first = original_step(conn, *newest)?;
-    let restored: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='put_back')",
-        [first],
-        |r| r.get(0),
-    )?;
-    if !restored {
+    // A batch can hold both, so each event is asked where it comes from.
+    let mut restored = Vec::new();
+    for event in step {
+        let first = original_step(conn, *event)?;
+        if conn
+            .prepare_cached("SELECT 1 FROM events WHERE id=?1 AND op='put_back'")?
+            .exists([first])?
+        {
+            restored.push(*event);
+        }
+    }
+    if restored.is_empty() {
         return Ok(());
     }
     // Undoing this restore and redoing it isn't later work. Nothing else came in between,
     // or that undo would have been refused.
     let since = last_of(conn, *newest)?;
-    let changed = match step {
-        [one] => conn
-            .prepare_cached(
-                "SELECT 1 FROM events e JOIN events newer ON newer.id>?2
-             WHERE e.id=?1 AND e.kind='link.put_back' AND newer.kind GLOB 'link.*'
-             AND newer.before ->> 'link'=e.before ->> 'link'",
-            )?
-            .exists([*one, since])?,
-        [one, two] => conn
-            .prepare_cached(
-                "WITH RECURSIVE pair AS (SELECT * FROM events WHERE id IN (?1,?2)),
+    // Any number of things can come back in one step, and not all of them belong together.
+    let changed = conn
+        .prepare_cached(
+            "WITH RECURSIVE back AS (SELECT e.* FROM json_each(?1) one JOIN events e ON e.id=one.value),
+             issues_back(id) AS (
+                SELECT issue_id FROM back WHERE kind='issue.put_back'
+                INTERSECT SELECT issue_id FROM back WHERE kind='comment.put_back'),
              pages_back(id) AS (
-                SELECT before ->> 'page' FROM pair WHERE kind='page.put_back'
+                SELECT before ->> 'page' FROM back WHERE kind='page.put_back'
+                    AND (SELECT count(*) FROM back WHERE kind='page.put_back')>1
                 UNION SELECT p.id FROM pages p JOIN pages_back b ON p.parent_id=b.id)
-             SELECT 1 FROM events WHERE id>?3 AND (
-               (issue_id IN (SELECT issue_id FROM pair WHERE kind='issue.put_back')
-                AND EXISTS(SELECT 1 FROM pair WHERE kind='comment.put_back'))
-               OR ((SELECT count(*) FROM pair WHERE kind='page.put_back')=2
-                   AND (before ->> 'page' IN pages_back OR after ->> 'page' IN pages_back)))",
-            )?
-            .exists([*one, *two, since])?,
-        _ => false,
-    };
+             SELECT 1 FROM events WHERE id>?2 AND (
+                issue_id IN issues_back
+                OR before ->> 'page' IN pages_back OR after ->> 'page' IN pages_back
+                OR (kind GLOB 'link.*' AND before ->> 'link' IN
+                    (SELECT before ->> 'link' FROM back WHERE kind='link.put_back')))",
+        )?
+        .exists(params![serde_json::to_string(&restored)?, since])?;
     if changed {
         return Err(CoreError::Invalid(
             "Someone changed a restored item. Review it before moving it to Trash.".into(),

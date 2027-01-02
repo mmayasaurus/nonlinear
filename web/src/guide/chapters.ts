@@ -3,6 +3,6 @@ export const chapters = [
   'Issues and the board',
   'Working with agents',
   'Pages and Docs',
-  'Preferences and backups',
+  'Settings and backups',
   'Shortcuts and search',
 ]

@@ -11,7 +11,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { PracticeProgress } from '../../wire/PracticeProgress.ts'
 import type { PracticeTeam } from '../../wire/PracticeTeam.ts'
-import { Setting } from '../preferences/head.tsx'
+import { Setting } from '../settings/section.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
 import { counted, sizeInWords, typeName } from '../said/said.ts'
 import { Teams, Who } from './choose.tsx'
@@ -22,10 +22,8 @@ export function PracticeSetting(props: PracticeProps) {
   const { look, progress, pending, off, send } = props
   const [away, ask] = useState(false)
   const running = progress && progress.phase !== 'done'
-  return <Setting name="Practice">
-    <div className="practice-find" data-setting="practice">
-      <strong>A window and database of its own</strong>
-      <p>A copy from Linear. Nothing touches your real board or Linear.</p>
+  return <Setting id="practice" name="Practice" hint="Try a separate board without changing your work." wide>
+    <div className="practice-find">
       {look && look.teams.length > 0 && <p><TeamNames teams={look.teams} /></p>}
       <div className="practice-line">
         {look && <Open {...props} />}
@@ -231,7 +229,7 @@ export function Practice(props: PracticeProps & {
               </div>
               <p>Copied <When at={look.since} form="at" />. Linear and your real board weren’t changed. Agents in Practice: {look.agents ? 'On' : 'Off'}.</p>
               {report && <Report report={report} missingUrl={props.missingUrl} />}
-              <Foot note="Open Practice, then choose Compare 20 in Preferences, General.">
+              <Foot note="Open Practice, then choose Compare 20 in Settings > General.">
                 {report && <Button off={off} isPending={pending} onPress={() => {
                   send({ practice_save_report: { since: look.since } })
                 }}>Save report…</Button>}

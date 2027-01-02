@@ -412,7 +412,7 @@ test('the last line stays above the editing bar at phone width', async ({ nonlin
   const setting = 'Word count while editing'
   await page.getByText(setting, { exact: true }).click()
   await expect(bar.getByRole('button', { name: '93 words' })).toHaveCount(0)
-  const preferences = await openWindow({ path: '/preferences/docs' })
+  const preferences = await openWindow({ path: '/settings' })
   const count = preferences.getByRole('switch', { name: setting })
   await expect(count).not.toBeChecked()
   await count.press('Space')

@@ -37,7 +37,7 @@ try {
     await app.shows(app.first, `${count} === 1`)
     const pages = [
       '/team/TST/issues', '/mine', '/inbox', '/history', '/projects', '/chats', '/rooms?room=TST-1',
-      '/docs', '/docs?doc=1', '/canvas/1', '/file/1', '/preferences/look', '/crew/crew', '/trash',
+      '/docs', '/docs?doc=1', '/canvas/1', '/file/1', '/settings/appearance', '/crew', '/trash',
       ...Array.from({ length: 14 }, (_, i) => `/issue/TST-${String(i + 1)}`),
     ]
     for (const [i, href] of pages.entries()) {

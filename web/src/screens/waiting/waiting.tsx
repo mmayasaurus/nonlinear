@@ -82,7 +82,7 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   player?: (file: AttachmentView, issue: IssueView) => ReactNode
   /** Behind the issue of a check: "with pull request 27, which is merged". */
   pull?: (issue: string) => string | undefined
-  /** Where the page "Names in folders" is. Without it nothing leads there. */
+  /** Where "Folders that name an agent" is. Without it nothing leads there. */
   foldersHref?: string | undefined
   /** Where "Go to the board" leads while nothing waits. Without it there is no such button. */
   boardHref?: string | undefined
@@ -679,7 +679,7 @@ function Notice({ ask, helpWith, off, returnTo, onTaken, useSend, useUnsaved }: 
   const sentIt = useSentIt(isGoing)
   const acts = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   return (
-    <Opened face={<OurFace />} who="Nonlinear problem">
+    <Opened face={<OurFace />} who="Problem with Nonlinear">
       <div className="opened-main">
         <h2><Words>{what}</Words></h2>
         {advice && <div className="advice"><Markdown text={advice} /></div>}

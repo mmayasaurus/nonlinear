@@ -181,7 +181,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
 }
 
 /// The decision is made once, at the event. All readers see the same line.
-/// With no override the Inbox keeps its usual kinds and the Mac uses Preferences.
+/// With no override the Inbox keeps its usual kinds and the Mac uses Settings.
 #[derive(Default, Copy, Clone)]
 pub(crate) struct Reason {
     pub issue: Option<i64>,

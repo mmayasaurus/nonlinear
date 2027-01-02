@@ -10,7 +10,7 @@ import { sortWaiting } from '../waiting/sort.ts'
 import type { WaitingProps } from '../waiting/waiting.tsx'
 import type { FoldersPageProps } from './folders-page.tsx'
 import { useCrewLinks } from './live-asks.ts'
-import { foldersHref, foldersOver, knowsHowTheyEnded, LiveFolders, lookAgain, useFoldersCard, useFoldersOver, type SeenOpen } from './live-folders.tsx'
+import { foldersOver, knowsHowTheyEnded, LiveFolders, lookAgain, useFoldersOver, type SeenOpen } from './live-folders.tsx'
 
 const NOW = Date.UTC(2026, 11, 28, 12)
 const MINUTE = 60_000
@@ -101,9 +101,7 @@ test('Answer opens the first question from that agent in Waiting, even with a ne
 test('the page waits until both answers are here, and says so if there are none', () => {
   const empty = renderToStaticMarkup(<LiveFolders />)
   expect(empty).toContain('aria-busy="true"')
-  expect(empty).toContain('Agent names in folders')
-  // Behind the page of the crew, also while nothing is there.
-  expect(empty).toContain('href="/crew"')
+  expect(empty).toContain('Folders that name an agent')
   said = { name_folders: { answer: { ask: true, folders: [] } } }
   expect(renderToStaticMarkup(<LiveFolders />)).toContain('aria-busy="true"')
   said = { name_folders: { problem: 'Nonlinear didn’t answer.' } }
@@ -120,12 +118,11 @@ test('the page gets the folders, who has which face, and which questions are ope
   const now: NameFolders = { ask: true, folders: [open, closed, folder(3, true)] }
   said = { name_folders: { answer: now }, ask_list: { answer: [another, ask(open)] } }
   expect(renderToStaticMarkup(<LiveFolders waitingHref="/waiting" />)).toBe('<p>all folders</p>')
-  const { now: shown, crew, isOpen, questionHref, crewHref } = given()
+  const { now: shown, crew, isOpen, questionHref } = given()
   expect(shown).toBe(now)
   expect(crew.map(({ name }) => name)).toEqual(['agent-a', 'agent-z'])
   expect(now.folders.map(isOpen)).toEqual([true, false, false])
   expect(questionHref(open)).toBe('/waiting?open=ask-61')
-  expect(crewHref).toBe('/crew')
   // Without "Waiting on you" nothing leads there.
   renderToStaticMarkup(<LiveFolders />)
   expect(given().questionHref(open)).toBeUndefined()
@@ -138,16 +135,6 @@ test('if nobody knows which questions are open, the folders say it', () => {
     renderToStaticMarkup(<LiveFolders />)
     expect(now.folders.map(given().isOpen)).toEqual([is, false])
   }
-})
-
-test('the card on the page of the crew counts the folders, and those that wait', () => {
-  const Card = () => <>{JSON.stringify(useFoldersCard() ?? 'nothing')}</>
-  const card = () => JSON.parse(renderToStaticMarkup(<Card />).replaceAll('&quot;', '"')) as unknown
-  expect(card()).toBe('nothing')
-  const open = folder(1)
-  said = { name_folders: { answer: { ask: false, folders: [open, folder(2), folder(3, true)] } }, ask_list: { answer: [another, ask(open)] } }
-  expect(card()).toEqual({ ask: false, folders: 3, waiting: 1, href: '/crew/folders' })
-  expect(foldersHref).toBe('/crew/folders')
 })
 
 /** What the page has seen, one look after the other. */
@@ -258,11 +245,11 @@ test('an answered folder stays under Over and isn’t an open question', () => {
   expect(over.map((one) => one.key)).toEqual(['ask-61'])
 })
 
-test('Waiting on you leads to Agent names in folders once that page is there', () => {
+test('Waiting on you leads to Folders that name an agent once that page is there', () => {
   said = { ask_list: { answer: [] } }
-  built.mockImplementation((address, page) => address === '/crew/:page?' && page === 'folders')
+  built.mockImplementation((address, page) => address === '/settings/:page?' && page === 'permissions')
   renderToStaticMarkup(<WaitingOnYou />)
-  expect(waiting.mock.lastCall?.[0].foldersHref).toBe('/crew/folders')
+  expect(waiting.mock.lastCall?.[0].foldersHref).toBe('/settings/permissions?setting=ask-about-folders')
 })
 
 test('without the folders page, another answer is offered while the question is here', () => {

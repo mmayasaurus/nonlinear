@@ -5,7 +5,7 @@ import type { MacShows } from '../../wire/MacShows.ts'
 import { TellMe, TellMeOff } from './tell-me.tsx'
 import type { Happened } from './telling.ts'
 
-// Whether the Mac may show notices of Nonlinear, and the way to allow it: for Preferences, and
+// Whether the Mac may show notices of Nonlinear, and the way to allow it: for Settings, and
 // for the window when something happened that would have been worth one.
 
 /** What the Mac says isn't in the store: no event of ours tells of it, and asking it again is

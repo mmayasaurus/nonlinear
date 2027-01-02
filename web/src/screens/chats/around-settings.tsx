@@ -29,10 +29,12 @@ interface PiecesProps<K extends string> {
   set: readonly Piece<K>[]
   off: string | undefined
   onChange: (set: Piece<K>[]) => void
+  /** Its heading, one below that of the section. */
+  Part: 'h3' | 'h4'
 }
 
 /** The pieces of one side. Each can be off, and they stand in the order of this list. */
-function Pieces<K extends string>({ label, all, set, off, onChange }: PiecesProps<K>) {
+function Pieces<K extends string>({ Part, label, all, set, off, onChange }: PiecesProps<K>) {
   const head = useId()
   const nameOf = (id: string) => all.find((one) => one.id === id)?.name ?? ''
   const moving = useMoving({
@@ -43,7 +45,7 @@ function Pieces<K extends string>({ label, all, set, off, onChange }: PiecesProp
   })
   return (
     <>
-      <h4 id={head}>{label}</h4>
+      <Part className="around-part" id={head}>{label}</Part>
       <div className="team-list">
         <GridList {...moving} aria-labelledby={head} items={set.map((one) => ({ ...one }))} dependencies={[off, set]}>
           {({ id, on }) => (
@@ -69,9 +71,11 @@ export function AroundSettings({ chat }: { chat?: number }) {
   const set = isOwn && chat !== undefined ? readAround(here) : all
   const key = chat === undefined ? AROUND_PREF : aroundOf(chat)
   const save = (to: JsonValue) => { store.setPref(key, to) }
+  // For all chats it is a section of its page. In a chat it stands under the chat's own heading.
+  const [Heading, Part] = chat === undefined ? ['h2', 'h3'] as const : ['h3', 'h4'] as const
   return (
     <section className="around-settings">
-      <h3 data-setting="around">{aroundLabel}</h3>
+      <Heading className="around-head" data-setting="around">{aroundLabel}</Heading>
       {chat !== undefined && (
         <Picker label="In this chat" off={off} caret none="Default" value={isOwn ? 'own' : 'default'}
           choices={[{ id: 'default', name: 'Use chat defaults' }, { id: 'own', name: 'Customize this chat' }]}
@@ -79,8 +83,8 @@ export function AroundSettings({ chat }: { chat?: number }) {
       )}
       <AroundExample set={set} />
       {isOwn && <>
-        <Pieces label="Above the message box" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} />
-        <Pieces label="Below the message box" all={below} set={set.below} off={off} onChange={(to) => { save(keepAround({ ...set, below: to })) }} />
+        <Pieces Part={Part} label="Above the message box" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} />
+        <Pieces Part={Part} label="Below the message box" all={below} set={set.below} off={off} onChange={(to) => { save(keepAround({ ...set, below: to })) }} />
       </>}
       {chat === undefined ? <OwnSuggestions off={off} /> : <HiddenHere chat={chat} off={off} />}
     </section>
@@ -114,7 +118,7 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
   }
   return (
     <>
-      <h4>Your own suggestions</h4>
+      <h3 className="around-part">Your own suggestions</h3>
       {own.length > 0 && <LongList label="Your own suggestions" rows={own}>{(shown) => <ul ref={list} className="team-list" aria-label="Your own suggestions" tabIndex={-1}>
         {shown.map((one) => (
           <li key={one.id} data-key={one.id} className="team-line around-line">
@@ -139,7 +143,7 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
       <Switch label="Send suggested messages immediately" isSelected={atOnce} off={off} onChange={setAtOnce} />
       <p>If you’ve started a message, quoted something or attached a file, you can still edit it before sending. With this off, suggestions always go into your draft.</p>
       {never.some((id) => nameOf(id) !== undefined) && <>
-        <h4>Hidden in all chats</h4>
+        <h3 className="around-part">Hidden in all chats</h3>
         <LongList label="Hidden in all chats" rows={never.filter((id) => nameOf(id) !== undefined)}>
           {(shown) => shown.map((id) => (
             <div key={id} data-key={id} className="around-never"><Words>{nameOf(id) ?? ''}</Words>

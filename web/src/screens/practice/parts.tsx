@@ -16,11 +16,11 @@ import { copyLater } from '../copying.ts'
 import { useRestsForNewWords } from '../crew/rests.ts'
 import { AsNamed } from '../said/folder-name.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
-import { addressOf } from '../shell/screen.ts'
+import { settingsHref } from '../settings/table.ts'
 import './practice.css'
 
-export const general = addressOf('/preferences/:page?')
-export const practice = addressOf('/preferences/:page?', { page: 'practice' })
+export const general = settingsHref('general')
+export const practice = settingsHref('practice')
 export const security = 'https://linear.app/settings/account/security'
 
 export interface Snapshot {

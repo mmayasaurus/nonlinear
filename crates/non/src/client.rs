@@ -195,13 +195,13 @@ pub(crate) fn home() -> Result<PathBuf, String> {
 pub(crate) const REAL_BOARD: &str =
     "You're using the practice copy. Omit --practice to work on the real board.";
 pub(crate) const CLOSED: &str =
-    "The practice copy isn't open. Open it in Preferences, then try again.";
+    "The practice copy isn't open. Choose Open Practice in Settings > General, then try again.";
 
 pub(crate) fn practice_home() -> Result<(PathBuf, bool), String> {
     let data = home()?.canonicalize().map_err(|_| CLOSED)?;
     let folder = nonlinear_wire::practice_folder(&data);
     if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
-        return Err("Create a practice copy in Preferences, then open it.".into());
+        return Err("Create a practice copy in Settings > General, then open it.".into());
     }
     if ServerFile::read(&folder).is_none() {
         return Err(CLOSED.into());

@@ -100,7 +100,7 @@ impl Store {
             if crate::label_settings::copy_labels(tx, source, team)? > 0 {
                 took.push("Labels".into());
             }
-            took.push("Proof rules".into());
+            took.push("Review rules".into());
             if who_checks {
                 took.push("Who checks, by type of work".into());
             }
@@ -270,7 +270,7 @@ pub(crate) fn for_plan(conn: &Connection, team: i64) -> Result<Status, CoreError
          ORDER BY CASE kind WHEN 'backlog' THEN 1 WHEN 'triage' THEN 2 ELSE 3 END, position, id LIMIT 1",
         [team],
     )?
-    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. Go to Team settings > Statuses and show Backlog, Triage or To do.".into()))
+    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. In Team settings, show Backlog or To do under Issue fields > Statuses, or turn on Triage under Planning.".into()))
 }
 
 pub(crate) fn known_kind(kind: &str) -> Result<(), CoreError> {
@@ -597,17 +597,12 @@ pub(crate) fn kind_before_move(conn: &Connection, event: i64) -> Result<String, 
         .query_row([event], |r| r.get(0))?)
 }
 
-pub(crate) fn same_type(
-    conn: &Connection,
-    status: i64,
-    expected: &str,
-) -> Result<Status, CoreError> {
-    let status = status_numbered(conn, status)?;
+pub(crate) fn same_type(status: &Status, expected: &str) -> Result<(), CoreError> {
     if status.kind != expected {
         return Err(CoreError::Invalid(
             "The status type has changed. Check the team’s statuses before moving the issue back."
                 .into(),
         ));
     }
-    Ok(status)
+    Ok(())
 }

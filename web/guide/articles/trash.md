@@ -16,7 +16,7 @@ Trash lists removed items, newest first. You can [restore an item](guide:bring-b
 ## Good to know
 
 - Open `screen:/trash` near the bottom of the sidebar, from the menu on `screen:/team/:team/issues`, or via `key:command`.
-- Retired agents stay under **Retired** on `screen:/crew/crew`, not here.
+- Retired agents stay under **Retired** on `screen:/crew`, not here.
 - `button:Empty Trash` opens a list with nothing selected.
 - Select only the items you want to remove permanently. Review what goes with them before you type **remove** and confirm.
-- **This can’t be undone.** Earlier backups in `screen:/preferences/backups` may still contain copies.
+- **This can’t be undone.** Earlier backups in `screen:/settings/backups` may still contain copies.

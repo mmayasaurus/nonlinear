@@ -105,7 +105,7 @@ const secondTeam: TeamView = {
 
 const allBuilt: AroundAScreen['isBuilt'] = (address, page) => {
   if (address === '/crew/:page?') return false
-  if (address === '/team/:team/settings/:page?') return page === undefined || ['general', 'statuses', 'labels', 'proof', 'github'].includes(page)
+  if (address === '/team/:team/settings/:page?') return page === undefined || ['general', 'planning', 'issue-fields', 'templates', 'reviews', 'github', 'automations'].includes(page)
   if (address === '/project/:project/:page?') return page === undefined || ['issues', 'brain'].includes(page)
   return true
 }

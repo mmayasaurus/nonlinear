@@ -38,6 +38,8 @@
   }
 
   .practice-scroll {
+    /* As in `.settings`: for what only VoiceOver reads. */
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
@@ -85,6 +87,11 @@
   .practice-find {
     gap: 7px;
     padding-top: 6px;
+  }
+
+  /* Its name stands right behind it, not at the left of the row. */
+  .set-value .practice-find .switch {
+    gap: 10px;
   }
 
   .practice-line,

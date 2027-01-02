@@ -23,10 +23,10 @@ use crate::projects::in_this_team;
 use crate::proof::same_choice;
 use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
-use crate::teams::{Way, finishes, status_to_choose, status_value};
+use crate::teams::{Way, finishes, same_type, status_to_choose, status_value};
 use crate::things::{Thing, same};
 use crate::undo::Event;
-use crate::{Actor, Change, CoreError, Field, Tx};
+use crate::{Actor, Change, CoreError, Field, Ms, Tx};
 
 /// What is there, written as an edit takes it.
 pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Value, CoreError> {
@@ -464,17 +464,24 @@ fn set_status(
         return Err(nobody_knows(issue, Field::Status));
     };
     let status = status_to_choose(tx.conn, &issue.as_issue(), then.status)?;
+    let (status_since, kind): (Option<Ms>, Option<String>) = match purpose {
+        Purpose::Change => (None, None),
+        Purpose::TakeBack { event, .. } => tx.conn.query_row(
+            "SELECT before ->> 'status_since', before ->> 'kind' FROM events WHERE id = ?1",
+            [event],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?,
+    };
+    // Only here is it clear that the issue could go there, and isn't there yet.
+    if let Some(kind) = kind
+        && issue.column(tx.conn, "status_id")? != json!(status.id)
+    {
+        same_type(&status, &kind)?;
+    }
     let way = Way {
         order,
         finished_at: then.finished_at,
-        status_since: match purpose {
-            Purpose::Change => None,
-            Purpose::TakeBack { event, .. } => tx.conn.query_row(
-                "SELECT before ->> 'status_since' FROM events WHERE id = ?1",
-                [event],
-                |r| r.get(0),
-            )?,
-        },
+        status_since,
         by_hand: matches!(purpose, Purpose::Change),
         ..Way::default()
     };

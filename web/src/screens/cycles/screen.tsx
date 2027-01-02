@@ -23,6 +23,7 @@ import type { Flow } from '../planning/made-of.ts'
 import type { OnShow, OnShowIssues } from '../planning/pieces.tsx'
 import { useSaidEdit } from '../shell/noted.ts'
 import { entryNow, useGo, useWords } from '../shell/router.tsx'
+import { teamSettingsHref } from '../settings/table.ts'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { CycleNow } from './cycle.tsx'
@@ -42,7 +43,7 @@ export function Cycles({ team }: ScreenProps) {
   if (!team) return null
   return team.cycles ? <Calendar key={team.prefix} team={team} /> : <Screen title="Cycles">
     <Quiet>
-      <Empty title="Cycles are off for this team" icon="cycle" actions={<Button href={addressOf('/team/:team/settings/:page?', { team: team.prefix })}>Open team settings</Button>}>
+      <Empty title="Cycles are off for this team" icon="cycle" actions={<Button href={teamSettingsHref(team.prefix, 'planning', { setting: 'team-cycles' })}>Open team settings</Button>}>
         Turn on cycles in team settings to start planning.
       </Empty>
     </Quiet>

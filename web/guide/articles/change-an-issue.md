@@ -23,4 +23,4 @@ Every part of an issue can be edited directly on `screen:/issue/:issue`, with no
 - **Markdown** is plain text with simple marks (like `#` for headings). `button:Copy branch name` copies a ready-to-use `word:branch` name.
 - If changing **Status** or moving the issue to Trash would end an agent’s `word:claim`, Nonlinear asks first.
 - Most field edits can be undone with `key:undo` or from `screen:/issue/:issue/history`.
-- Select words in the description or a comment and press `button:Quote in a comment` (or pick it from `key:command`) to quote them in the comment box. Choose whether `key:send` or Enter sends comments under **Send with** in `screen:/preferences/general`.
+- Select words in the description or a comment and press `button:Quote in a comment` (or pick it from `key:command`) to quote them in the comment box. Choose whether `key:send` or Enter sends comments under **Send with** in `screen:/settings/general`.

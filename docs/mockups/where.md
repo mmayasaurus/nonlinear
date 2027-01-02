@@ -94,7 +94,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `TableHeading` | Table column heading menu and title pencil | built | `/team/:team/issues`, `/project/:project/issues` (heading-menu.tsx, cells.tsx) | |
 | `TableStates` | Column drag, live width pill, cell states | built | `/team/:team/issues`, `/project/:project/issues` (table.tsx, saving.tsx) | |
 | `FieldNew` | Modal to create a custom team field | built | table/live.tsx, yours/live-fields.tsx, field-new.tsx | |
-| `TeamFields` | Team fields, usage counts, order and Trash | built | `/team/:team/settings/fields` (live-fields.tsx, team-fields.tsx) | |
+| `TeamFields` | Team fields, usage counts, order and Trash | built | `/team/:team/settings/issue-fields` (live-fields.tsx, team-fields.tsx) | |
 | `IssueFields`, `IssueFieldsDark` | Custom fields section on issue right sidebar | built | `/issue/:issue` (screen.tsx, facts.tsx, own-fields.tsx) | |
 | `PlanCalendar`, `PlanCalendarDark` | Month calendar with project bands and side list | built | `/team/:team/issues`, `/project/:project/issues` (calendar.tsx, live.tsx) | |
 | `CalendarWeek`, `CalendarWeekDark`, `CalendarWeekSmall` | Week calendar view with issue cards | built | `/team/:team/issues`, `/project/:project/issues` (calendar.tsx, week.tsx) | |
@@ -137,7 +137,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Reactions` | Emoji reactions and searchable picker on activity | built | `/issue/:issue` (activity.tsx, reactions.tsx, screen.tsx) | |
 | `MenuBarWaiting` | Menu bar popover listing Waiting and Inbox items | not built | menu.rs | The native menu has Quick Add and the summary. Individual Waiting and Inbox items are missing. |
 | `QuickAdd`, `QuickStates`, `QuickStatesDark` | Quick Add and its states | built | /quick, quick/live.tsx, app.rs | Full-screen placement and focus return still need a Mac try. |
-| `KeysChoose`, `KeysAnswers`, `KeysRecord` | Quick Add shortcut and validation states | built | Preferences → General, quick/shortcut.tsx, hotkey.rs | The global shortcut is off in test copies. |
+| `KeysChoose`, `KeysAnswers`, `KeysRecord` | Quick Add shortcut and validation states | built | Settings → General, quick/shortcut.tsx, hotkey.rs | The global shortcut is off in test copies. |
 | `YoursStates` | Edge states for snooze, fields, favorites, Quick-Add | begun | several.tsx, live-fields.tsx, live-favorites.tsx, quick/live.tsx | Several issues are snoozed in one step. The warning about claims isn’t needed: they go on. |
 
 ## Settings, team settings and Crew
@@ -146,16 +146,16 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 
 | Drawings | What it shows | State | Where | Drawn, and missing in what is built |
 |---|---|---|---|---|
-| `SettingsOne`, `SettingsOneSmall` | Settings → General | not built | `settings_one.py` | One list for App, Agents and AI. General includes Writing, Finish setting up and Practice. |
-| `SettingsNotifications` | Settings → Notifications | not built | `settings_one.py` | Suggestions from people go under Issues, projects and pages. Account notices go under Nonlinear and accounts. The link beside the account switch opens notice settings. |
-| `SettingsChats`, `SettingsOneDark` | Settings → Chats and memory | not built | `settings_one.py` | Long conversations, memory and rule files, and how long to keep chats. |
-| `SettingsAccounts` | Settings → AI accounts | not built | `settings_one.py` | All accounts and individual notice levels, plans, keys, spending and activity from each program. |
+| `SettingsOne`, `SettingsOneSmall` | Settings → General | built | `/settings` (settings-side.tsx, general.tsx), from the one table `settings/table.ts` | The list and General are built. “Finish setting up” appears only if something was left for later. |
+| `SettingsNotifications` | Settings → Notifications | begun | `/settings/notifications` (notifications.tsx, telling.ts) | The groups, folds and Mac permission are built. “AI account running low” has no notice behind it yet. |
+| `SettingsChats`, `SettingsOneDark` | Settings → Chats and memory | built | `/settings/chats` (chat-preferences.tsx, fill.tsx) | Long conversations, the message box, memory and rule files, and chat history. |
+| `SettingsAccounts` | Settings → AI accounts | begun | `/settings/accounts` (accounts-page.tsx, keys-section.tsx, hooks-page.tsx) | Plans, keys, spending and activity are on one page. Notices when a plan is nearly used up, for all accounts or one, are missing. |
 | `KeyLimits` | AI accounts → Edit limits… | not built | `settings_one.py` | Monthly limit, two notices, the agent’s reminder and what stops at 100%. |
-| `SettingsSearch` | Settings → Search | not built | `settings_one.py` | Find by meaning and folders to search, with 18 options folded away. |
-| `SettingsAppearanceOne` | Settings → Appearance | not built | `settings_one.py` | Theme, swatches, fonts, icons and row height on one page. More options holds six individual fonts. |
-| `TeamSettingsList` | Team settings → Planning | not built | `settings_one.py` | Seven entries at left. Who reviews Triage, required fields, estimates and cycles on one page. |
-| `TeamReviews` | Team settings → Reviews | not built | `settings_one.py` | What counts as done, who may review, reviews before pull requests and exceptions. |
-| `CrewInApp` | Crew | not built | `settings_one.py` | Main sidebar, work strip and Talk between agents. |
+| `SettingsSearch` | Settings → Search | built | `/settings/search` (finding.tsx) | 17 options are folded away. Search model stays in sight because it can send texts to a company. |
+| `SettingsAppearanceOne` | Settings → Appearance | begun | `/settings/appearance` (appearance/live.tsx, appearance.tsx) | One scroll, with the color picker and the font list as pop-ups. Text size and the menu bar switch don’t exist yet. |
+| `TeamSettingsList` | Team settings → Planning | built | `/team/:team/settings/planning` (team/live.tsx, planning.tsx) | Seven entries at left. Statuses, Labels and Custom fields share “Issue fields”. |
+| `TeamReviews` | Team settings → Reviews | built | `/team/:team/settings/reviews` (proof.tsx, reviewers.tsx) | Pull requests have a menu, because their default follows finished issues. |
+| `CrewInApp` | Crew | built | `/crew` (crew-page.tsx, live-crew.tsx) | Crew is part of the app again, with Talk between agents beside it. |
 | `AccountNearlyFull` | AI account running low | not built | `settings_one.py` | Inbox, suggested handoff and Mac notification for the same account. |
 
 ## Setting up, accounts, preferences
@@ -195,11 +195,11 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `SetupForMe` | Setup: accounts and how you work prompt | not built | | |
 | `SetupForMeAll`, `SetupForMeAllSmall`, `SetupForMeAllDark` | Setup summary with off switches for rights | not built | | |
 | `SetupEnd`, `SetupEndSmall` | Setup end summary and left-for-later list | begun | welcome/left.tsx | General lists skipped steps. No end summary. |
-| `Accounts`, `AccountsDark`, `AccountsSmall` | AI accounts list with sign-in states | built | `/crew/accounts`, accounts-page.tsx | See `SettingsAccounts` for the combined page. |
-| `AccountsAsking` | AI accounts row while signing in | built | `/crew/accounts`, accounts-page.tsx | |
-| `AccountAdd` | Dialog adding another AI account | built | `/crew/accounts`, account-add.tsx | |
-| `Hooks`, `HooksSmall` | Hooks status list with Codex approval steps | built | `/crew/hooks`, hooks-page.tsx | Now under Activity from each program in `SettingsAccounts`. |
-| `HooksAdd`, `HooksAddSmall` | Dialog showing hook lines before adding | built | `/crew/hooks`, hooks-change.tsx | |
+| `Accounts`, `AccountsDark`, `AccountsSmall` | AI accounts list with sign-in states | built | `/settings/accounts`, accounts-page.tsx | See `SettingsAccounts` for the combined page. |
+| `AccountsAsking` | AI accounts row while signing in | built | `/settings/accounts`, accounts-page.tsx | |
+| `AccountAdd` | Dialog adding another AI account | built | `/settings/accounts`, account-add.tsx | |
+| `Hooks`, `HooksSmall` | Hooks status list with Codex approval steps | built | `/settings/accounts`, hooks-page.tsx | Now under Activity from each program in `SettingsAccounts`. |
+| `HooksAdd`, `HooksAddSmall` | Dialog showing hook lines before adding | built | `/settings/accounts`, hooks-change.tsx | |
 | `AgentAdd`, `AgentAddDark`, `AgentAddSmall` | Dialog adding an agent (and taken name) | built | `/crew`, agent-form.tsx | |
 | `AgentSignOn` | Dialog with sign-on text for new agent | built | `/crew`, agent-sign-on.tsx | |
 | `AgentSignOnRun` | Sign-on dialog using `non run` command | built | `/crew`, agent-sign-on.tsx | |
@@ -207,9 +207,9 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AgentMenu` | Agent row overflow menu on Crew | built | `/crew`, agent-menu.tsx | |
 | `AgentRetire`, `AgentRetireSmall` | Dialog confirming retiring an agent | built | `/crew`, agent-retire.tsx | |
 | `AgentRetired` | Retired agents section with Bring back | built | `/crew`, crew-page.tsx | |
-| `AccountMenu` | Overflow menu on an AI account row | built | `/crew/accounts`, accounts-page.tsx | |
-| `AccountRename` | Dialog renaming an AI account | built | `/crew/accounts`, account-rename.tsx | |
-| `AccountRemove`, `AccountRemoveSmall` | Dialog removing account and reassigning agents | built | `/crew/accounts`, account-remove.tsx | |
+| `AccountMenu` | Overflow menu on an AI account row | built | `/settings/accounts`, accounts-page.tsx | |
+| `AccountRename` | Dialog renaming an AI account | built | `/settings/accounts`, account-rename.tsx | |
+| `AccountRemove`, `AccountRemoveSmall` | Dialog removing account and reassigning agents | built | `/settings/accounts`, account-remove.tsx | |
 | `AgentAccount` | Runs-on picker showing usage, reset and model prices | begun | `/crew`, account-state.tsx | Missing model prices. |
 | `CrewMove`, `CrewMoveSmall` | Multi-select agents bar to move accounts | built | `/crew`, crew-page.tsx, live-crew.tsx | |
 | `AccountsSuggest` | AI accounts nearly-full suggestion and choice | not built | | |
@@ -219,11 +219,11 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AccountMoved` | Inbox item after agents moved automatically | not built | | |
 | `UsageAccounts` | Usage tokens broken down by account | built | `/usage`, tokens.tsx | |
 | `TeamGeneral` | Team settings: name, prefix, and trash | built | `/team/:team/settings`, general.tsx | Use the list in `TeamSettingsList` in place of team tabs. |
-| `TeamStatuses`, `TeamStatusesSmall` | Team settings: reorder, rename, hide statuses | built | `/team/:team/settings/statuses`, statuses.tsx | |
-| `StatusAdd` | Dialog adding a status based on kind | built | `/team/:team/settings/statuses`, statuses.tsx | |
-| `TeamLabels`, `TeamLabelsDark` | Team settings: label groups and row menu | built | `/team/:team/settings/labels`, labels.tsx | |
-| `LabelJoin` | Dialog joining one label into another | built | `/team/:team/settings/labels`, join.tsx | |
-| `TeamProof`, `TeamProofSmall` | Team Proof levels and Who checks summary | built | `/team/:team/settings/proof`, proof.tsx | Inline full table instead of `Per project, type or pull requests…` link; no folded `More options` (`Required before moving`, `Branch checks`). Replaced by `TeamReviews`. Triage requirements moved to `TeamSettingsList`. |
+| `TeamStatuses`, `TeamStatusesSmall` | Team settings: reorder, rename, hide statuses | built | `/team/:team/settings/issue-fields`, statuses.tsx | |
+| `StatusAdd` | Dialog adding a status based on kind | built | `/team/:team/settings/issue-fields`, statuses.tsx | |
+| `TeamLabels`, `TeamLabelsDark` | Team settings: label groups and row menu | built | `/team/:team/settings/issue-fields`, labels.tsx | |
+| `LabelJoin` | Dialog joining one label into another | built | `/team/:team/settings/issue-fields`, join.tsx | |
+| `TeamProof`, `TeamProofSmall` | Team Proof levels and Who checks summary | built | `/team/:team/settings/reviews`, proof.tsx | Inline full table instead of `Per project, type or pull requests…` link; no folded `More options` (`Required before moving`, `Branch checks`). Replaced by `TeamReviews`. Triage requirements moved to `TeamSettingsList`. |
 | `ProjectMenu` | Project menu with Rules and Settings on the title and in `/projects` | built | project/top.tsx, project/menu.tsx, projects/live-actions.tsx | |
 | `ProjectSettings`, `ProjectSettingsDark`, `ProjectSettingsSmall` | Project settings: name, goal, mark, state, dates, lead | built | `/project/:project/settings`, settings.tsx | Choose… opens `ProjectImportedChats`. The shared lead picker and per-chat choices are drawn only. `From, to` uses one combined button instead of two separate start/end buttons |
 | `ProjectWho`, `ProjectWhoDark`, `ProjectWhoSmall` | Project settings, People | not built | settings.tsx | Four audiences with counts, one list of teams and people, separate choice for agent conversations. |
@@ -241,14 +241,14 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `UsageTrouble` | Usage when account didn't answer or paid | built | `/usage`, plans.tsx | Missing inline per-account `Ask again` button on the `Didn't answer` row |
 | `UsageEmpty` | Usage before token counting is turned on | built | `/usage`, tokens.tsx | |
 | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` | Usage Work tab: throughput, waits, checks, tables | built | `/usage/work`, work.tsx | |
-| `Preferences`, `PreferencesSmall` | Preferences General: name, login, `non`, Mac notices | built | `/preferences`, general.tsx | The link stays at `~/.local/bin/non`. Replaced by `SettingsOne` and `SettingsNotifications`. |
-| `PreferencesLook`, `PreferencesLookDark` | Preferences Appearance: theme, mode, font, row height | built | `/preferences/look`, preferences/live.tsx → appearance/live.tsx | look.tsx is the gallery version. Replaced by `SettingsAppearanceOne`. |
+| `Preferences`, `PreferencesSmall` | Preferences General: name, login, `non`, Mac notices | built | `/settings`, general.tsx | The link stays at `~/.local/bin/non`. Replaced by `SettingsOne` and `SettingsNotifications`. |
+| `PreferencesLook`, `PreferencesLookDark` | Preferences Appearance: theme, mode, font, row height | built | `/settings/appearance`, preferences/live.tsx → appearance/live.tsx | look.tsx is the gallery version. Replaced by `SettingsAppearanceOne`. |
 | `TellMe`, `TellMeDark`, `TellMeSmall` | Dialog explaining Mac notification prompt before asking | built | tell-me.tsx | |
 | `TellMeOff` | Dialog explaining how to enable Mac notifications | built | tell-me.tsx | |
-| `PreferencesUnasked` | Preferences notices banner before Mac has asked | built | `/preferences`, general.tsx | |
-| `PreferencesOff` | Preferences notices banner when Mac notices off | built | `/preferences`, general.tsx | |
-| `Backups`, `BackupsSmall` | Backups status, places, and grouped snapshots | built | `/preferences/backups`, backups.tsx | |
-| `BackupsTrouble` | Backups when last backup and second disk failed | built | `/preferences/backups`, backups.tsx | |
+| `PreferencesUnasked` | Preferences notices banner before Mac has asked | built | `/settings`, general.tsx | |
+| `PreferencesOff` | Preferences notices banner when Mac notices off | built | `/settings`, general.tsx | |
+| `Backups`, `BackupsSmall` | Backups status, places, and grouped snapshots | built | `/settings/backups`, backups.tsx | |
+| `BackupsTrouble` | Backups when last backup and second disk failed | built | `/settings/backups`, backups.tsx | |
 | `LookInside`, `LookInsideDark`, `LookInsideSmall` | Read-only backup window with top restore bar | built | bars.tsx, live-copy.tsx | |
 | `GoBack` | Dialog confirming restoring a backup | built | go-back.tsx | |
 | `BarTest` | Top amber banner of a test copy | built | bars.tsx | |
@@ -265,33 +265,33 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PreferencesEasyOpen` | Preferences General with both folded sections open | not built | | See `SettingsOne` for the new groups. |
 | `PreferencesEasyChanged` | Folded Preferences showing `2 changed` count | not built | | See `SettingsOne` for the new groups. |
 | `CommandSetting` | Command menu finding a folded Preferences setting | begun | command/settings.ts | Finds and focuses indexed settings. No current values |
-| `SettingsGeneral`, `SettingsGeneralDark`, `SettingsGeneralSmall` | Full Preferences General in grouped left list | begun | `/preferences`, shell.tsx, settings-side.tsx, general.tsx | The grouped list is live. General still lacks the drawn cards. Replaced by `SettingsOne` and `SettingsOneSmall`. |
+| `SettingsGeneral`, `SettingsGeneralDark`, `SettingsGeneralSmall` | Full Preferences General in grouped left list | begun | `/settings`, shell.tsx, settings-side.tsx, general.tsx | The grouped list is live. General still lacks the drawn cards. Replaced by `SettingsOne` and `SettingsOneSmall`. |
 | `SettingsNotices` | Preferences > Notices | not built | | Suggested changes from people start on, those from agents off. Replaced by `SettingsNotifications`. |
-| `SettingsAppearance` | Appearance, custom colors, saved looks, fonts and icons | built | `/preferences/look`, appearance/live.tsx, appearance.tsx | Colors, fonts and icons use tabs. Text size and the menu bar switch and title choices are drawn only. Replaced by `SettingsAppearanceOne`. |
+| `SettingsAppearance` | Appearance, custom colors, saved looks, fonts and icons | built | `/settings/appearance`, appearance/live.tsx, appearance.tsx | Colors, fonts and icons use tabs. Text size and the menu bar switch and title choices are drawn only. Replaced by `SettingsAppearanceOne`. |
 | `SettingsSeeWhat`, `SettingsSeeWhatSmall` | Preferences: Who can see what honesty page | not built | | |
 | `CrewList`, `CrewListSmall` | Crew `Who is there` in left-list frame | replaced | Replaced by `CrewWays`, `CrewNearly`, `FolderWay` | |
 | `CrewAccounts`, `CrewAccountsDark` | AI accounts with Hooks summary card | not built | | Replaced by `SettingsAccounts`. |
 | `SettingsFind` | Settings left list searching `night` with hits | built | settings-side.tsx | Live search works for Stage 1 settings; future split groups (`Phones`, `Quiet hours`) only in gallery. Keep the search behavior with the list in `SettingsOne`. `SettingsSearch` is for search preferences. |
 | `SettingsBeside` | Comparison of left list beside sidebar | not built | | Use the single list in `SettingsOne`. |
-| `SettingsToday` | Stage 1 settings left list on General | built | settings-side.tsx, `/preferences` | General page lacks `More options` folding and `(i)` info icons on notices. The new list is in `SettingsOne`. |
+| `SettingsToday` | Stage 1 settings left list on General | built | settings-side.tsx, `/settings` | General page lacks `More options` folding and `(i)` info icons on notices. The new list is in `SettingsOne`. |
 | `RuleKimi` | Adding Kimi account with careful default picked | not built | | |
 | `RuleKimiPicked`, `RuleKimiDark` | Adding Kimi with autonomous work rule sentence | not built | | |
 | `RuleSwitch` | Auto-move accounts switch off, no rule text | not built | | |
 | `RuleSwitchOn` | Auto-move accounts switch on with rule sentence | not built | | |
 | `RulePrivate`, `RulePrivateSmall` | Public vs private projects choice for key | not built | | |
-| `AddCompany`, `AddCompanyDark`, `AddCompanySmall` | Choose a company when adding an account | built | `/crew/accounts`, account-add.tsx, live-accounts.tsx | |
-| `AddWay`, `AddWayDark` | Adding account: Sign in or API key | built | `/crew/accounts`, account-add.tsx, live-accounts.tsx | |
+| `AddCompany`, `AddCompanyDark`, `AddCompanySmall` | Choose a company when adding an account | built | `/settings/accounts`, account-add.tsx, live-accounts.tsx | |
+| `AddWay`, `AddWayDark` | Adding account: Sign in or API key | built | `/settings/accounts`, account-add.tsx, live-accounts.tsx | |
 | `AddWayOne` | Adding DeepSeek with Sign in unavailable | not built | | |
 | `CompanySays`, `CompanySaysDark` | Four company-rule states side by side | not built | | |
 | `AddWayKimi` | Adding Kimi: default vs Also by itself | not built | | |
 | `AddWayMuse` | Adding Muse with Contributor mode choice | not built | | |
-| `AddWayGlm` | Adding GLM plan key for Claude/Codex | built | `/crew/accounts`, account-add.tsx | |
+| `AddWayGlm` | Adding GLM plan key for Claude/Codex | built | `/settings/accounts`, account-add.tsx | |
 | `AddWayOpenAi`, `AddWayOpenAiSmall` | Adding OpenAI: three ways including ChatGPT | not built | | |
 | `ChatGptAccount` | ChatGPT account detail settings page | not built | | |
 | `ChatGptFull` | ChatGPT chat when plan or share used | not built | | |
 | `AddWhichProgram` | Choosing which program runs DeepSeek | not built | | |
-| `AddWhichSignIn` | Sign in anew or reuse Mac sign-in | built | `/crew/accounts`, account-add.tsx | |
-| `AddNotThere` | Adding account when program is not installed | built | `/crew/accounts`, account-add.tsx | |
+| `AddWhichSignIn` | Sign in anew or reuse Mac sign-in | built | `/settings/accounts`, account-add.tsx | |
+| `AddNotThere` | Adding account when program is not installed | built | `/settings/accounts`, account-add.tsx | |
 | `SignsInForYou` | Account page: may agents sign in automatically | not built | | |
 | `SignedOutAsks`, `SignedOutAsksDark` | Signed-out question asking before agent signs in | not built | | |
 | `SignedOutWantsYou` | Signed-out notice: company wants your password | not built | | |
@@ -307,26 +307,26 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `HooksMany` | Hooks page listing six AI programs | not built | | See Activity from each program in `SettingsAccounts`. |
 | `AgentRunsOn` | Agent Runs-on picker with prices by company | begun | `/crew`, agent-form.tsx, account-state.tsx | Accounts are grouped when there are more than six. Missing model prices. |
 | `UsageNotTold` | Usage page when programs don't report limits | begun | `/usage`, plans.tsx | Shows `"doesn't tell Nonlinear"` line, but missing external `Open <Company>'s page` links |
-| `Keys`, `KeysDark`, `KeysSmall` | API keys sub-page listing keys and spend | built | `/crew/accounts`, keys-section.tsx | Keys are part of Accounts. No separate key pages or folded More options. See `SettingsAccounts` for key rows with notices. |
-| `KeysNone` | AI accounts with empty API keys card | built | `/crew/accounts`, keys-section.tsx | |
+| `Keys`, `KeysDark`, `KeysSmall` | API keys sub-page listing keys and spend | built | `/settings/accounts`, keys-section.tsx | Keys are part of Accounts. No separate key pages or folded More options. See `SettingsAccounts` for key rows with notices. |
+| `KeysNone` | AI accounts with empty API keys card | built | `/settings/accounts`, keys-section.tsx | |
 | `KeyCredit` | API key offering $200 plan credit | not built | | |
-| `KeysAllLimit` | API keys page with shared all-keys limit | built | `/crew/accounts`, keys-section.tsx | No per-key breakdown under the bar or folded More options. |
-| `KeyAdd`, `KeyAddDark`, `KeyAddSmall` | Dialog adding an Anthropic API key | begun | `/crew/accounts`, key-form.tsx | Generic company tile dialog; no `Ends in XXXX`, no company billing link/callout, no folded `More limits` (issue/tests/strictness) |
+| `KeysAllLimit` | API keys page with shared all-keys limit | built | `/settings/accounts`, keys-section.tsx | No per-key breakdown under the bar or folded More options. |
+| `KeyAdd`, `KeyAddDark`, `KeyAddSmall` | Dialog adding an Anthropic API key | begun | `/settings/accounts`, key-form.tsx | Generic company tile dialog; no `Ends in XXXX`, no company billing link/callout, no folded `More limits` (issue/tests/strictness) |
 | `KeyAddFree` | Adding Google key with free-vs-billing choice | not built | | |
 | `KeyAddPrivate` | Adding DeepSeek key: public or private projects | not built | | |
 | `KeyNotTried` | Adding key of untried company at $2 | not built | | |
-| `KeyLimitsDark`, `KeyLimitsSmall` | Earlier limits page, replaced by the `KeyLimits` window | begun | `/crew/accounts`, key-form.tsx | Only Day, Month, and All-keys limits exist; missing `Each issue`, `Tests of your own programs`, and `Hold it exactly` strictness |
-| `KeyNoLimit` | Per-key page set to No limit | begun | `/crew/accounts`, key-form.tsx | Limits open in a dialog. No separate key page or folded More options. |
+| `KeyLimitsDark`, `KeyLimitsSmall` | Earlier limits page, replaced by the `KeyLimits` window | begun | `/settings/accounts`, key-form.tsx | Only Day, Month, and All-keys limits exist; missing `Each issue`, `Tests of your own programs`, and `Hold it exactly` strictness |
+| `KeyNoLimit` | Per-key page set to No limit | begun | `/settings/accounts`, key-form.tsx | Limits open in a dialog. No separate key page or folded More options. |
 | `KeyConfirm` | Native Mac window confirming limit raise/removal | built | crates/server/src/keys/mod.rs | |
 | `KeyUnusual` | High unusual spend alert notice | not built | | |
 | `KeyHandedOver` | Handing an API key to Muse Code | not built | | |
 | `KeyNotAllCounted` | Key page detailing uncounted/estimated requests | not built | | |
 | `KeyTests` | Limit for testing your own programs | not built | | |
-| `KeyWrong` | Rejected API key with wrong-company switch | begun | `/crew/accounts`, key-form.tsx, live-keys.tsx | Saves `waiting` row first; generic error only — no wrong-company detection, `Switch to <Company>`, or console link |
-| `KeyReplace` | Dialog confirming replacing an API key | built | `/crew/accounts`, key-dialogs.tsx | No handoff row for active agents. |
-| `KeyAway` | Dialog confirming removing an API key | built | `/crew/accounts`, key-dialogs.tsx, keys/mod.rs | No list of affected agents, issues and projects. |
+| `KeyWrong` | Rejected API key with wrong-company switch | begun | `/settings/accounts`, key-form.tsx, live-keys.tsx | Saves `waiting` row first; generic error only — no wrong-company detection, `Switch to <Company>`, or console link |
+| `KeyReplace` | Dialog confirming replacing an API key | built | `/settings/accounts`, key-dialogs.tsx | No handoff row for active agents. |
+| `KeyAway` | Dialog confirming removing an API key | built | `/settings/accounts`, key-dialogs.tsx, keys/mod.rs | No list of affected agents, issues and projects. |
 | `KeyFull`, `KeyFullDark` | Waiting on you when key hits limit | begun | `/chats`, trouble.tsx | Shown in chat trouble banner only; not in Waiting on you, no 4 action buttons (`Allow more…`, `No limit`, `Go on on my plan`, `Leave it`) |
-| `KeysPaused` | API keys paused after backup restore | built | `/crew/accounts`, keys-section.tsx | The backup date is missing. Each paused key has its own Review settings button. |
+| `KeysPaused` | API keys paused after backup restore | built | `/settings/accounts`, keys-section.tsx | The backup date is missing. Each paused key has its own Review settings button. |
 | `IssuePaidBy`, `IssuePaidByDark` | Issue side panel choosing plan or key | not built | | |
 | `ProjectPaidBy`, `ProjectPaidBySmall` | Project settings allowing specific API keys | not built | | |
 | `IssueWentOn` | Issue notice after run continued on key | not built | | |
@@ -338,15 +338,15 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `SettingCareful`, `SettingCarefulDark` | Careful default setting before changing | not built | | |
 | `SettingCarefulChanged` | Careful setting after owner changed it | not built | | |
 | `AddOpenRouterWaits` | Waiting for OpenRouter browser OAuth callback | not built | | |
-| `OpenRouterKey`, `OpenRouterKeyDark`, `OpenRouterKeySmall` | OpenRouter key page with limits and hosts | begun | `/crew/accounts`, key-form.tsx | Four host-privacy choices exist in modal; missing per-key page, side-by-side OpenRouter key limit, free-request bar, `All N models` button |
-| `OpenRouterKeyMore` | OpenRouter key page with host options open | begun | `/crew/accounts`, key-form.tsx | Plain comma-separated slug fields + fallback switch only; missing `Leave some out` and `OpenRouter picks / Lowest price / Fastest / My order` |
+| `OpenRouterKey`, `OpenRouterKeyDark`, `OpenRouterKeySmall` | OpenRouter key page with limits and hosts | begun | `/settings/accounts`, key-form.tsx | Four host-privacy choices exist in modal; missing per-key page, side-by-side OpenRouter key limit, free-request bar, `All N models` button |
+| `OpenRouterKeyMore` | OpenRouter key page with host options open | begun | `/settings/accounts`, key-form.tsx | Plain comma-separated slug fields + fallback switch only; missing `Leave some out` and `OpenRouter picks / Lowest price / Fastest / My order` |
 | `PlacesMore` | Places settings with More options open | not built | | |
 | `ProfileMineMore` | Own profile with More options open | not built | | |
 | `AddOpenRouter` | Dialog adding OpenRouter via sign-in or key | not built | | |
-| `ModelList`, `ModelListDark` | Searchable model list with dated token and page prices | begun | `/crew/accounts`, key-models.tsx | Missing price sort, model links, `Free N` count, `Any price`/`Any length` filters, `Chats only` badge, deprecation date, free-request count, and `Make an agent of it` |
+| `ModelList`, `ModelListDark` | Searchable model list with dated token and page prices | begun | `/settings/accounts`, key-models.tsx | Missing price sort, model links, `Free N` count, `Any price`/`Any length` filters, `Chats only` badge, deprecation date, free-request count, and `Make an agent of it` |
 | `ModelRightClick` | Right-click a model in a chat picker | not built | `/chats`, pick.tsx | The menu and the price below the list both offer “More on OpenRouter ↗”. The previous choice stays selected. |
 | `ModelToAgent` | Dialog turning an API model into agent | not built | | |
-| `AddAnother` | Adding custom service with auto-probed API forms | begun | `/crew/accounts`, key-form.tsx | Owner must pick API format manually; no auto-probe `"What was found"` checklist or `Try it again` |
+| `AddAnother` | Adding custom service with auto-probed API forms | begun | `/settings/accounts`, key-form.tsx | Owner must pick API format manually; no auto-probe `"What was found"` checklist or `Try it again` |
 | `OwnModels`, `OwnModelsDark`, `OwnModelsSmall` | Your own models: this Mac and computers | not built | | |
 | `OwnModelsEmpty` | Empty Your own models with four engines | not built | | |
 | `EngineAdd` | Choosing a local engine on this Mac | not built | | |
@@ -391,20 +391,20 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PreferencesInfo` | Preferences settings with little `i` popover open | not built | | |
 | `IssueSteps` | Issue showing its progress through a way | replaced | Replaced by `IssueStepsNow` | |
 | `IssueRunsOn` | Issue side panel showing what it runs on | replaced | Replaced by `IssueRunsOnNow` | |
-| `RulePage`, `RulePageSmall`, `RulePageDark` | Unified Rules page with protections below | begun | `/crew/rules`, house-rules/ | “What protects you”, “More options” and the other ways to keep a rule wait for 6d 45 to 54 |
-| `RulePagePick`, `RulePagePickDark` | Shared For picker on Rules | begun | `/crew/rules`, house-rules/ | Live groups, exceptions and saved teams are drawn only. |
-| `RulePageFirst` | Rules page on first day with examples | begun | `/crew/rules`, house-rules/ | Nonlinear’s own part has no text to read yet |
-| `RulePageNew` | Writing a rule for two targets at once | begun | `/crew/rules`, house-rules/ | No choice yet of how agents hear of it |
+| `RulePage`, `RulePageSmall`, `RulePageDark` | Unified Rules page with protections below | begun | `/settings/rules`, house-rules/ | “What protects you”, “More options” and the other ways to keep a rule wait for 6d 45 to 54 |
+| `RulePagePick`, `RulePagePickDark` | Shared For picker on Rules | begun | `/settings/rules`, house-rules/ | Live groups, exceptions and saved teams are drawn only. |
+| `RulePageFirst` | Rules page on first day with examples | begun | `/settings/rules`, house-rules/ | Nonlinear’s own part has no text to read yet |
+| `RulePageNew` | Writing a rule for two targets at once | begun | `/settings/rules`, house-rules/ | No choice yet of how agents hear of it |
 | `RulePageModel` | Model's company text under Rules More options | not built | | |
 | `CustomPick` | New chat model, effort, custom instructions popover | begun | `/chats`, tune.tsx | Inline instructions link exists; no new-chat empty inline composer flow |
 | `CustomBox`, `CustomBoxDark` | Custom instructions modal for a new chat | begun | `/chats`, tune.tsx | Inline subview in Tune popover; missing `Goes for` scope picker and `Also hears N rules` + `Show them` |
-| `CustomBoxGoes` | Custom instructions scope menu pointing to Rules | begun | `/crew/rules`, house-rules/ | On the page Rules only. The model selector of a chat doesn’t open it |
+| `CustomBoxGoes` | Custom instructions scope menu pointing to Rules | begun | `/settings/rules`, house-rules/ | On the page Rules only. The model selector of a chat doesn’t open it |
 | `CustomRunning` | Custom instructions modal in a running chat | begun | `/chats`, tune.tsx | A pen marks active instructions. No scope picker, list of rules or Turn off button. |
 | `CustomAgent` | New agent form with model, effort, instructions | not built | | |
 | `CustomPhone` | Phone custom instructions sheet | not built | | |
 | `JobWhoNow` | Updated Who does one job with helpers | not built | | |
 | `JobsTurnOnNow` | Updated confirmation before main agent picks | not built | | |
-| `InstructionsSeenNow`, `InstructionsSeenNowSmall`, `InstructionsSeenNowDark` | Everything one agent receives with copy button | begun | `/crew/rules`, house-rules/ | No company’s own text, no part of Nonlinear’s own, no “Look for contradictions” |
+| `InstructionsSeenNow`, `InstructionsSeenNowSmall`, `InstructionsSeenNowDark` | Everything one agent receives with copy button | begun | `/settings/rules`, house-rules/ | No company’s own text, no part of Nonlinear’s own, no “Look for contradictions” |
 | `RevisePane` | Native pane confirming Revise it / Use mine | not built | | |
 | `IssueRunsOnNow` | Issue runs-on with wait-for-plan toggle | not built | | |
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |
@@ -421,21 +421,21 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `CardHeld`, `CardHeldDark` | Board card held by another person | not built | | |
 | `LiveKeyHeld` | Typing notice holding back suspected secret key | not built | | |
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
-| `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/proof`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. Replaced by `TeamReviews`. |
-| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | begun | team/reviewers.tsx | The team and each project can set the number and order of reviews. Rates and average costs aren’t shown. Replaced by `TeamReviews`. |
-| `ReviewersAdd` | Add reviewer | begun | team/reviewers.tsx | Search accounts, models and agents. Prices are shown in pages, with a link to OpenRouter. |
+| `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/reviews`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. Replaced by `TeamReviews`. |
+| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Reviews | begun | team/reviewers.tsx | The team and each project can set the number and order of reviews. Rates and average costs aren’t shown. Replaced by `TeamReviews`. |
+| `ReviewersAdd` | Add reviewer | begun | Team settings > Reviews, team/reviewers.tsx | Search accounts, models and agents. Prices are shown in pages, with a link to OpenRouter. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
-| `PracticeFind` | Practice section in Preferences General | built | `/preferences`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
-| `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/preferences/practice`, practice.tsx | |
-| `PracticeKeyWrong` | Practice step 1 after Linear rejected key | built | `/preferences/practice`, practice.tsx | |
-| `PracticeTeams`, `PracticeTeamsDark` | Practice step 2: choose Linear teams | built | `/preferences/practice`, choose.tsx | Team rows omit project and archived counts. |
-| `PracticeWho`, `PracticeWhoSmall` | Practice step 3: map people and statuses | built | `/preferences/practice`, choose.tsx | |
-| `PracticeRuns`, `PracticeRunsDark` | Practice step 4: live copy progress | built | `/preferences/practice`, practice.tsx | |
-| `PracticeWaits` | Practice step 4 paused on Linear allowance | built | `/preferences/practice`, practice.tsx | |
-| `PracticeReport`, `PracticeReportDark` | Practice step 5: side-by-side Linear report | built | `/preferences/practice`, practice.tsx, report.tsx | Compare 20 opens from General in Practice. The report footer has no button. |
-| `PracticeCompare`, `PracticeCompareSmall` | Compare 20 issues side by side | built | `/preferences/practice` (in Practice), compare.tsx | |
-| `PracticeAgain` | Dialog warning before refilling Practice | built | `/preferences/practice`, parts.tsx | |
-| `PracticeAway` | Dialog confirming throwing Practice away | built | `/preferences/practice`, parts.tsx | |
+| `PracticeFind` | Practice section in Preferences General | built | `/settings`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
+| `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/settings/practice`, practice.tsx | |
+| `PracticeKeyWrong` | Practice step 1 after Linear rejected key | built | `/settings/practice`, practice.tsx | |
+| `PracticeTeams`, `PracticeTeamsDark` | Practice step 2: choose Linear teams | built | `/settings/practice`, choose.tsx | Team rows omit project and archived counts. |
+| `PracticeWho`, `PracticeWhoSmall` | Practice step 3: map people and statuses | built | `/settings/practice`, choose.tsx | |
+| `PracticeRuns`, `PracticeRunsDark` | Practice step 4: live copy progress | built | `/settings/practice`, practice.tsx | |
+| `PracticeWaits` | Practice step 4 paused on Linear allowance | built | `/settings/practice`, practice.tsx | |
+| `PracticeReport`, `PracticeReportDark` | Practice step 5: side-by-side Linear report | built | `/settings/practice`, practice.tsx, report.tsx | Compare 20 opens from General in Practice. The report footer has no button. |
+| `PracticeCompare`, `PracticeCompareSmall` | Compare 20 issues side by side | built | `/settings/practice` (in Practice), compare.tsx | |
+| `PracticeAgain` | Dialog warning before refilling Practice | built | `/settings/practice`, parts.tsx | |
+| `PracticeAway` | Dialog confirming throwing Practice away | built | `/settings/practice`, parts.tsx | |
 
 ## Chats, rooms, code, the orchestrator
 
@@ -460,7 +460,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `UsageLineKey` | Two chats on API keys | not built | `usage_line.py` | Spending against a limit and money left at the company. |
 | `UsageLineWays` | Project lead, room, narrow chat and separate window | not built | `usage_line.py` | In a room the line belongs to the agent using that account. Only you see it. |
 | `ChatAroundSet` | Preferences, Chats, Around the message box | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
-| `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /preferences/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
+| `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /settings/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
 | `ChatFreshSoon` | Refreshes context after this answer | built | `/chats` | “Not now” skips this time. |
 | `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |
 | `ChatHandoff` | Edit the handoff beside the chat | built | `/chats` | The owner’s exact words, the agent’s account and what Nonlinear added. Corrections go with the next message. |
@@ -684,8 +684,8 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `FolderAsk`, `FolderAskDark`, `FolderAskSmall` | Waiting on you: confirm agent in folder | `built` | `/waiting`, folder.tsx, folder-name.tsx | |
 | `FolderAskTwo` | Two folder questions in Waiting on you | `built` | `/waiting`, folder.tsx, waiting.tsx | |
 | `FolderAnswered` | Answered folder question states (Yes and No) | `built` | `/waiting`, folder.tsx | |
-| `FolderSettings`, `FolderSettingsSmall` | Crew > Names in folders switch and list | `built` | `/crew/folders`, folders-page.tsx, live-folders.tsx | |
-| `FolderSettingsEmpty` | Names in folders empty state with tooltip | `built` | `/crew/folders`, folders-page.tsx | |
+| `FolderSettings`, `FolderSettingsSmall` | Crew > Names in folders switch and list | `built` | `/settings/permissions`, folders-page.tsx, live-folders.tsx | |
+| `FolderSettingsEmpty` | Names in folders empty state with tooltip | `built` | `/settings/permissions`, folders-page.tsx | |
 | `FolderWay` | Crew page with "Names in folders" card | `built` | `/crew`, crew-page.tsx, folders-page.tsx | |
 | `FolderNotice` | macOS notification for agent in new folder | `built` | words_tests.rs (`InboxKind::NewFolder`) | |
 
@@ -749,7 +749,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AlsoGitHub` | Issue marked Also on GitHub with sync note | not built | | |
 | `Stranger`, `StrangerDark` | Issue from outside GitHub before letting it in | not built | | |
 | `StrangerIn` | Stranger's issue after pressing Let it in | not built | | |
-| `TeamProofChecks` | Team Proof with GitHub checks and PR reviewer row | begun | `/team/:team/settings/proof` (proof.tsx) | The reviewer picker is live. The GitHub checks note and folded More options are missing. See `TeamReviews` for the new layout. |
+| `TeamProofChecks` | Team Proof with GitHub checks and PR reviewer row | begun | `/team/:team/settings/reviews` (proof.tsx) | The reviewer picker is live. The GitHub checks note and folded More options are missing. See `TeamReviews` for the new layout. |
 | `PullOutside`, `PullOutsideDark` | Fork/outside PR shown on issue without moving status | built | issue/issue-page.tsx, pulls.tsx | |
 | `PullThreadsAccount` | Review conversations across issues | begun | issue/pulls.tsx | For conversations on one issue, use `GitHubOnIssueOpen`. Keep this drawing for the list across issues. |
 | `PullIssueFixed` | Pull request details and manual linking | begun | issue/issue-page.tsx, pulls.tsx | `GitHubOnIssue` replaces the pull request block. Keep this drawing for linking and unlinking by hand. |
@@ -828,17 +828,17 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ShareDetail` | Single share detail page with Stop sharing | not built | | |
 | `HeldBack` | Secret held back notice in Inbox and issue | not built | | |
 | `Tools`, `ToolsDark`, `ToolsSmall` | Tools and skills tab with connected tools | replaced | | Replaced by `ToolsUpdated` |
-| `ToolsMore` | Tools tab with folded More options open | begun | `/crew/tools` (tools.tsx) | Past grouping answers, folder-only entries and unknown lists. Hub settings remain. |
+| `ToolsMore` | Tools tab with folded More options open | begun | `/settings/tools` (tools.tsx) | Past grouping answers, folder-only entries and unknown lists. Hub settings remain. |
 | `ToolOpen` | Opened tool detail with three permission groups | replaced | | Replaced by `ToolOpenTwoGroups` |
 | `ToolEverywhere` | Signing into one tool across all accounts | not built | | |
-| `ToolEverywhereEach` | Tool sign-in showing separate-account option open | begun | `/crew/tools` (tools.tsx) | Per-account instructions only. No sign-in or installation action. |
+| `ToolEverywhereEach` | Tool sign-in showing separate-account option open | begun | `/settings/tools` (tools.tsx) | Per-account instructions only. No sign-in or installation action. |
 | `ToolKey` | Adding a tool with a manually pasted key | not built | | |
 | `ToolAdd` | Suggested tool preview before adding | replaced | | Replaced by `ToolAddChecked` |
-| `SkillsFirst` | First-look Skills screen importing from accounts | begun | `/crew/tools` (tools.tsx) | Skills found in accounts, with origin and agents. Import is missing. |
+| `SkillsFirst` | First-look Skills screen importing from accounts | begun | `/settings/tools` (tools.tsx) | Skills found in accounts, with origin and agents. Import is missing. |
 | `Skills` | Skills library list with per-skill controls | not built | | |
 | `SkillsMore` | Skills library with folded max-per-run option open | not built | | |
 | `IssueSkills` | Skills used and opened by an issue run | not built | | |
-| `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | begun | `/crew/tools` (tools.tsx) | Local inventory and grouping questions. No live checks, borrowed sign-ins or hub. |
+| `ToolsUpdated`, `ToolsUpdatedSmall` | Updated Tools tab with same-tool check, app sign-ins | begun | `/settings/tools` (tools.tsx) | Local inventory and grouping questions. No live checks, borrowed sign-ins or hub. |
 | `ToolStore`, `ToolStoreDark`, `ToolStoreSmall` | Find more in Tools and skills | not built | | Suggestions and the Registry switch move here from `ToolsUpdated`. GitHub is already set up through `gh`. Oak Reports needs a key. |
 | `ToolStoreOpen` | Setting up a database tool | not built | | One sign-in for three AIs, with a choice of where to use it. |
 | `ToolStoreSteps` | Setting up a Claude Code plug-in | not built | | Paste the key in Nonlinear’s own panel. Import both skills into Codex. |
@@ -954,7 +954,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `GuideSearch` | Guide search hits explaining other-app term match | built | panel.tsx, search.ts | No Ask footer. |
 | `GuideNothing` | Guide search no-match screen with fallback options | built | panel.tsx | No `Ask about …` card. |
 | `GuideAsk` | Guide AI answer citing two articles and Practice | not built | | |
-| `GuideSettings` | Preferences General beside open guide panel | built | `/preferences` (general.tsx), panel.tsx | No `Show me` card or `Ask` footer (deferred); Preferences itself is Stage 1b layout until Stage 13 |
+| `GuideSettings` | Preferences General beside open guide panel | built | `/settings` (general.tsx), panel.tsx | No `Show me` card or `Ask` footer (deferred); Preferences itself is Stage 1b layout until Stage 13 |
 | `GuideBook`, `GuideBookDark` | Read-only How Nonlinear works book inside Docs | not built | | |
 | `GuideKeys` | Shortcuts dialog with `⌘?` and footer guide button | built | shortcuts.tsx | No `Read in Docs` link in footer (deferred to Docs task) |
 | `GuidePalette` | `⌘K` command menu with `From the guide` last | built | command-menu.tsx, commands.tsx | |

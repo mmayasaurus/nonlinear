@@ -273,7 +273,7 @@ pub(crate) fn who(
     let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
     if named.is_some() && matches!(command, Command::Pause { .. } | Command::Resume { .. }) {
         return Err(Failed::new(
-            "Only the owner can do this. Use Crew and accounts in the app.",
+            "Only the owner can do this. Use Crew in the app.",
         ));
     }
     if needs_somebody(command) && named.is_none() {

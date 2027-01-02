@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect } from 'react'
 import { letterOf, tabDigit } from '../../keys.ts'
 import { undoNewest } from '../../parts/toast.tsx'
 import { current } from '../tabs/history.ts'
@@ -147,9 +147,6 @@ export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettin
     const press = (event: MouseEvent) => {
       onPress(event)
     }
-    const go = (event: Event) => {
-      onGo(event)
-    }
     const tab = (event: Event) => { onTab(event) }
     const tabKey = (event: KeyboardEvent) => { onTabKey(event) }
     window.addEventListener('nonlinear:tab', tab)
@@ -160,7 +157,6 @@ export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettin
     window.addEventListener('pointerdown', onStart, true)
     window.addEventListener('click', press, true)
     window.addEventListener('auxclick', press, true)
-    window.addEventListener('nonlinear:go', go)
     return () => {
       window.removeEventListener('nonlinear:tab', tab)
       window.removeEventListener('keydown', tabKey, true)
@@ -169,6 +165,16 @@ export function useOwnKeys({ to, back, forward, tabs, newTab, closeTab, isSettin
       window.removeEventListener('pointerdown', onStart, true)
       window.removeEventListener('click', press, true)
       window.removeEventListener('auxclick', press, true)
+    }
+  }, [])
+  // Before `NotSaved`, which stands inside the window and would listen first. It answers only what nobody
+  // took, and would say that the window stays, while it goes.
+  useLayoutEffect(() => {
+    const go = (event: Event) => {
+      onGo(event)
+    }
+    window.addEventListener('nonlinear:go', go)
+    return () => {
       window.removeEventListener('nonlinear:go', go)
     }
   }, [])

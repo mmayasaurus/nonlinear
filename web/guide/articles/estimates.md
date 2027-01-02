@@ -13,7 +13,7 @@ Use your team’s scale to estimate an issue or ask agents to vote.
 
 ## Steps
 
-1. Open `screen:/team/:team/settings/general` and choose a scale under **Estimates**. Set a limit to suggest splitting larger issues into sub-issues.
+1. Open `screen:/team/:team/settings/planning` and choose a **Scale** under **Estimates**. Set a limit to suggest splitting larger issues into sub-issues.
 2. On an issue, choose the value beside **Estimate** or press `key:estimate`. The shortcut also works on a focused issue in a list. For several issues from the same team, select them and press `key:estimate` or choose `button:Set estimate…` from the selection bar’s menu.
 3. Choose an estimate or select `button:Ask agents to vote…`. To start a vote, choose agents and a **Voting deadline**, then select `button:Start vote`.
 4. You can vote too. On the issue, choose an estimate and click `button:Vote`. You can change your vote until voting ends.

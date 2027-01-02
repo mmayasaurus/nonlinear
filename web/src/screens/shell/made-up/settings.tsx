@@ -14,7 +14,7 @@ import { toast } from '../../../parts/toast.tsx'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
-import { SampleCrewContext, useSampleChatPreferences } from '../../../gallery/crew-context.tsx'
+import { useSampleChatPreferences } from '../../../gallery/crew-context.tsx'
 import { WhoIsThere } from '../../crew/who-is-there.tsx'
 import { AroundSettings } from '../../chats/around-settings.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
@@ -22,18 +22,19 @@ import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
 import { HouseRulesPage } from '../../house-rules/house-rules.tsx'
 import { KeysSection } from '../../keys/keys-section.tsx'
-import { DocsPreferences } from '../../preferences/docs.tsx'
+import { WordCount } from '../../preferences/docs.tsx'
 import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
 import { Permissions } from '../../preferences/permissions.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
-import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
+import { Appearance } from '../../appearance/appearance.tsx'
 import { usualWhole } from '../../appearance/wear.ts'
 import type { WholeLook } from '../../yours/made-of.ts'
-import { useChoice } from '../router.tsx'
 import { tellings, type Telling } from '../../preferences/telling.ts'
 import { QuickShortcut } from '../../quick/quick-keys.tsx'
 import { useAddress } from '../router.tsx'
+import { Notifications } from '../../preferences/notifications.tsx'
+import type { SettingsPageId } from '../../settings/table.ts'
 import type { ScreenProps } from '../screen.ts'
 
 const initialParams = new URLSearchParams(window.location.search)
@@ -49,7 +50,7 @@ const crewLinks: CrewLinks = {
   pull: ({ number }) => `https://example.com/pull/${String(number)}`,
   agent: (id) => `/crew/${String(id)}`,
   questions: ({ name }) => `/waiting?agent=${name}`,
-  accounts: '/crew/accounts',
+  accounts: '/settings/accounts',
 }
 const nothing = () => undefined
 const emptyDrafting: Drafting = {
@@ -94,10 +95,10 @@ function useLoaded(delay: number, key: string): boolean {
   return delay <= 0 || loadedKey === key
 }
 
-export function MadeUpPreferences({ page }: ScreenProps) {
+export function MadeUpSettings({ page = 'general' }: ScreenProps) {
   const mode = useSettingsMode()
   const chatPreferences = useSampleChatPreferences(<AroundSettings />)
-  const pageId = page === 'look' || page === 'permissions' || page === 'chats' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
+  const pageId = page as SettingsPageId
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -105,7 +106,6 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   const [look, setLook] = useState<WholeLook>(usualWhole)
-  const [part, setPart] = useChoice<AppearancePart>('part', 'colors', ['colors', 'fonts', 'icons'])
 
   if (!isLoaded) {
     return (
@@ -115,17 +115,20 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
-  if (page === 'permissions') return <Permissions />
+  if (page === 'permissions') return <Permissions saving="saved" folders={<FoldersInSettings askHref="/waiting?open=ask-" isEmpty={mode === 'empty'} />} />
   if (page === 'chats') return chatPreferences
-  if (page === 'finding') return <LiveFinding />
-  if (page === 'docs') return <DocsPreferences saving="saved" />
+  if (page === 'search') return <LiveFinding />
+  if (page === 'notifications') return (
+    <Notifications saving="saved" mac="allowed" onMac={nothing} tells={tells} onTell={(what, on) => {
+      setTells(on ? [...tells, what] : tells.filter((one) => one !== what))
+    }} />
+  )
+  if (page === 'rules' || page === 'accounts' || page === 'tools' || page === 'models') return <AboutAgents page={page} isEmpty={mode === 'empty'} />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />
-  if (page === 'look') {
+  if (page === 'appearance') {
     return (
       <Appearance
         saving="saved"
-        part={part}
-        onPart={setPart}
         look={look}
         on={null}
         saved={[]}
@@ -184,12 +187,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
       onSendWith={setSendWith}
       practice={<PracticeExample page="Find" off={undefined} />}
       non={{ path: '~/.local/bin/non', linked: true, problem: null }}
-      tells={tells}
-      onTell={(what, on) => {
-        setTells(on ? [...tells, what] : tells.filter((one) => one !== what))
-      }}
-      mac="allowed"
-      onMac={nothing}
+      wordCount={<WordCount />}
     />
   )
 }
@@ -217,13 +215,9 @@ function MadeUpRules() {
   )
 }
 
-export function MadeUpCrew({ page }: ScreenProps) {
-  const mode = useSettingsMode()
-  const pageId = page === 'rules' || page === 'accounts' || page === 'hooks' || page === 'folders' || page === 'tools' || page === 'models' || page === 'conversations' || page === 'worktrees' ? page : 'crew'
-  const isLoaded = useLoaded(useSettingsDelay(), pageId)
-  if (!isLoaded) return <CrewScreen page={pageId} isLoading />
+/** The pages of Settings that are about agents and AI. */
+function AboutAgents({ page, isEmpty }: { page: 'rules' | 'accounts' | 'tools' | 'models'; isEmpty: boolean }) {
   if (page === 'rules') return <MadeUpRules />
-  const isEmpty = mode === 'empty'
   if (page === 'accounts') {
     return (
       <AccountsPage
@@ -241,6 +235,7 @@ export function MadeUpCrew({ page }: ScreenProps) {
             onAllLimit={nothing}
           />
         }
+        activity={<HooksPage places={hookPlaces} onAdd={nothing} onTakeAway={nothing} onLookAgain={nothing} />}
         crew={members.map(({ crew }) => crew)}
         writing={isEmpty ? accountWriting : emptyDrafting}
         askedAt={isEmpty ? null : now}
@@ -255,32 +250,24 @@ export function MadeUpCrew({ page }: ScreenProps) {
       />
     )
   }
-  if (page === 'hooks') {
-    return (
-      <HooksPage
-        places={hookPlaces}
-        onAdd={nothing}
-        onTakeAway={nothing}
-        onLookAgain={nothing}
-      />
-    )
-  }
   if (page === 'models') return <CrewScreen page="models" action={<Button data-setting="add-model" onPress={nothing}>Add a model</Button>}>
     <Settings label="On this Mac" place="models">
       <SettingsLine name="No models yet" state="Choose a model file and the program that runs it." />
     </Settings>
   </CrewScreen>
-  if (page === 'conversations') return <CrewScreen page="conversations">
-    <Settings label="On this Mac" place="keep-conversations">
-      <SettingsLine name="How long to keep conversations" action={<Button data-setting="keep-conversations" onPress={nothing}>For good</Button>} />
-    </Settings>
-  </CrewScreen>
-  if (page === 'folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?open=ask-" isEmpty={isEmpty} />
-  if (page === 'worktrees') return <WorktreesInSettings empty={isEmpty} />
-  if (page === 'tools') return <ToolsInSettings isEmpty={isEmpty} />
+  return <ToolsInSettings isEmpty={isEmpty} />
+}
+
+export function MadeUpWorktrees() {
+  return <WorktreesInSettings empty={useSettingsMode() === 'empty'} />
+}
+
+export function MadeUpCrew() {
+  const isEmpty = useSettingsMode() === 'empty'
+  const isLoaded = useLoaded(useSettingsDelay(), 'crew')
+  if (!isLoaded) return <CrewScreen page="crew" isLoading />
   return (
     <WhoIsThere
-      contextSettings={<SampleCrewContext />}
       members={members}
       retired={isEmpty ? [] : retired}
       accounts={accounts}
@@ -293,7 +280,6 @@ export function MadeUpCrew({ page }: ScreenProps) {
       onShowSignOn={nothing}
       onRetire={nothing}
       onBringBack={nothing}
-      folders={{ ask: true, folders: isEmpty ? 0 : 5, waiting: isEmpty ? 0 : 1, href: '/crew/folders' }}
       talk="little"
       talkHref="#talk"
     />

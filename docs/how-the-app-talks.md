@@ -38,11 +38,12 @@ and what they can do next. Stop there. Read the message aloud where it appears.
 | Waiting on you | To answer, To check, Answers relayed by agents, From Nonlinear, Closed. Use Answer, Change answer, or Close without answering. |
 | Inbox | While you were away, Worth a look, Went well, Before that, Mark all as read |
 | Shared brain | How to work here, Rules, Decisions, What agents have learned |
-| Crew and accounts | Crew, Rules, AI accounts, Hooks, Agent names in folders. Rules are for agents. What Nonlinear does by itself is an automation. Agents sign on. People sign in to accounts. |
+| Settings | One list. App has General, Appearance, Notifications, Search and Backups. Agents has Permissions, Chats and memory, Rules, and Tools and skills. AI has AI accounts and Local models. Write a way there as Settings > General > Writing. Rules are for agents. What Nonlinear does by itself is an automation. |
+| Crew | The agents, in the app itself. Agents sign on. People sign in to accounts. |
 | Agents | Name, Account, Strengths, Teams. On shift, Free, Working, Checking, Resting, Plan exhausted, Not on shift. Retire or Reactivate. |
-| Preferences | General, Appearance, Backups, Practice. Open at login, Send with, Mac notifications, Match my Mac, System font, Row height. |
-| Team settings | Statuses, Labels, Proof, GitHub. Use Status type, Ungrouped, Merge labels…, Add a repository, Unlink. |
-| Project settings | Name, Description, Mark, State, Priority, Dates, Lead. Use Start date and End date for a project, Due date for an issue. |
+| On the pages of Settings | Search by meaning, Keep chats for, Open at login, Send with, Mac notifications, Match my Mac, System font, Row height, Search and briefings, Folders that name an agent, Memory and rule files, Activity from each program, More options. Use Default only for a choice that comes from somewhere else, with its value and where it comes from. |
+| Team settings | General, Planning, Issue fields, Templates, Reviews, GitHub, Automations. Issue fields has Statuses, Labels and Custom fields. Use Status type, Ungrouped, Merge labels…, Add a repository, Unlink. |
+| Project settings | Details, Permissions, Chats and memory, Reviews, Trash. Details has Name, Description, State, Dates, Lead, Color, Priority and Labels. Use Start date and End date for a project, Due date for an issue. |
 | Planning | Initiatives, Cycles, Estimates, Templates, Recurring issues, Triage rules |
 | Triage | Found by your agents, Sent from outside, Snoozed. Accept, Decline…, Duplicate…, Snooze… |
 | Conversations | Chats, Rooms, Models, Model settings. Distinguish a chat reply, an issue comment, and a message to an agent. |

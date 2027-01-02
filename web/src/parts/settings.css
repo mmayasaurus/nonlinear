@@ -14,6 +14,12 @@
       margin: 0 auto;
     }
 
+    /* Its first heading needs less room than an introduction. */
+    @media (min-height: 701px) {
+      &:has(> div > .set-section:first-child) {
+        padding-top: 26px;
+      }
+    }
     @media (max-height: 700px) {
       padding: 20px 24px;
     }

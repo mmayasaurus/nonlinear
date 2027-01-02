@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { OwnField } from '../../wire/OwnField.ts'
@@ -10,6 +9,7 @@ import { usualView, type Condition, type OwnBy } from '../issues/view.ts'
 import { useGo } from '../shell/router.tsx'
 import { IssuesBehind } from '../usage/behind.tsx'
 import { aboutOf } from '../panes/store.ts'
+import { Section } from '../settings/section.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { readField } from '../table/field-draft.ts'
@@ -65,7 +65,7 @@ export function openTeamTable(go: ReturnType<typeof useGo>, team: TeamView, cond
   go.to(addressOf('/team/:team/issues', { team: team.prefix }) + '?view=table')
 }
 
-export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly PageTab[] }) {
+export function LiveFields({ team }: { team: TeamView }) {
   const store = useStore()
   const { fields, problem, loading } = useFields(team.prefix)
   const finished = useFinished(true)
@@ -76,14 +76,13 @@ export function LiveFields({ team, tabs }: { team: TeamView; tabs: readonly Page
   const filled = (field: number) => rows.filter((row) => row.fields?.[String(field)] !== undefined)
   const shown = fields.find(({ id }) => id === behind)
   const { dialog, onAdd, open, sending, save, undoing, off } = useFieldEditor(team, fields)
-  if (loading) return <>
-    <PageHead title={`${team.name} settings`} tabs={tabs} page="fields" />
-    {problem ? <Refused what="Couldn’t load custom fields.">{problem}</Refused> : <p role="status">Loading custom fields…</p>}
-  </>
+  if (loading) return <Section name="Custom fields" bare>
+    {problem ? <Refused what="Couldn’t load custom fields.">{problem}</Refused> : <p role="status" aria-busy="true">Loading custom fields…</p>}
+  </Section>
   return (
     <>
       <Refused what="Couldn’t refresh custom fields.">{problem}</Refused>
-      <TeamFields team={team.name} tabs={tabs} page="fields" fields={fields} off={off}
+      <TeamFields team={team.name} fields={fields} off={off}
         used={(field) => filled(field).length}
         issuesOf={(id) => () => {
           const field = fields.find((one) => one.id === id)

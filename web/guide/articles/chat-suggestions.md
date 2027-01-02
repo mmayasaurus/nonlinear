@@ -12,7 +12,7 @@ Choose what appears above and below the message box and in what order.
 
 ## Steps
 
-1. Open `screen:/preferences/chats` and go to **Around the message box**.
+1. Open `screen:/settings/chats` and go to **Around the message box**.
 2. Turn each item on or off.
 3. Drag an item by its handle to move it. With the keyboard, focus the handle, press Enter, use the arrow keys to move the item, then press Enter again.
 4. To add a suggestion, choose when it should appear, enter the message and choose `button:Add`.

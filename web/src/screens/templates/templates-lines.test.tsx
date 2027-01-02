@@ -279,7 +279,6 @@ test('when another window removes the focused template, focus moves to the next 
     syncLines(templates)
     const tree = Templates({
       team: team as TeamView,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],
@@ -332,7 +331,6 @@ test('Enter on a newly focused template waits 0.4s after another window removes 
     syncLines(templates)
     const tree = Templates({
       team: team as TeamView,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],
@@ -383,7 +381,6 @@ test('putting a template in the trash in this window does not hold back keys on 
     syncLines(templates)
     const tree = Templates({
       team: team as TeamView,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],

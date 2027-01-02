@@ -290,7 +290,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
         one('inbox', 'Inbox', 'inbox'),
         one('mine', 'My issues', 'person'),
         one('all', 'All issues', 'list'),
-        one('crew', 'Crew and accounts', 'crew'),
+        one('crew', 'Crew', 'crew'),
         one('trash', 'Trash', 'trash'),
       ],
     },

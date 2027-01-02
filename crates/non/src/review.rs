@@ -48,7 +48,7 @@ pub(crate) fn status(page: ReviewPage) -> String {
     }
     let state = match page.state {
         ReviewState::Waiting => {
-            "Waiting for a reviewer. Check Proof in Team settings or ask again with --request."
+            "Waiting for a reviewer. Check Team settings > Reviews or ask again with --request."
         }
         ReviewState::Reading => "The reviewer is reading the change.",
         ReviewState::Mending => "The writer is answering findings.",
