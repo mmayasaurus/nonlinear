@@ -1,3 +1,4 @@
+import { LongChat } from '../chats/context.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { useClock } from '../../parts/ago.tsx'
@@ -120,6 +121,7 @@ function Plans() {
   return (
     <>
       <Usage
+        longChat={<LongChat />}
         {...props}
         span={period}
         unit={unit}

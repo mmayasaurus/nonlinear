@@ -1,0 +1,77 @@
+@layer screens {
+  .handoff-layout {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    container: handoff / inline-size;
+  }
+
+  .chat-handoff {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 min(40%, 420px);
+    min-width: 0;
+    border-inline-start: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 13px;
+
+    header, footer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+    }
+
+    header { border-bottom: 1px solid var(--line); }
+    header strong { flex: 1; }
+    footer { border-top: 1px solid var(--line); }
+    > div {
+      padding: 16px;
+      overflow: auto;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    section, h3, p { margin: 0 0 10px; }
+    h3, h4 { font-size: inherit; }
+    h4 { margin: 0 0 4px; }
+    .handoff-added {
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--well);
+      margin-bottom: 12px;
+    }
+  }
+
+  @container handoff (width < 640px) {
+    .chat-handoff {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+  }
+
+  .chat-refresh, .chat-boundary {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .chat-boundary { text-align: center; }
+  .chat-boundary .chat-day { gap: 5px; }
+
+  .chat-refresh {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 14px;
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      max-height: 5em;
+      overflow: auto;
+    }
+  }
+}

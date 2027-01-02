@@ -220,6 +220,7 @@ const calls: Record<string, (id: string) => string> = {
   'chat leave_offer': () => 'Declining a proposal',
   'chat say': () => 'What you said in a chat',
   'chat go_on': () => 'Letting a model go on',
+  'chat refresh': () => 'Refreshing context',
   'chat ask_again': () => 'Asking a model again',
   'chat mac_add': () => 'A new model of your own',
   'chat mac_change': () => 'A change to a model of your own',
@@ -238,7 +239,7 @@ const calls: Record<string, (id: string) => string> = {
   link_pull: (id) => `A pull request link on ${id}`,
   trust_author: () => 'People you trust on GitHub',
   same_tool: () => 'How your tools are grouped',
-  set_chat_context: () => 'Memory and rule files',
+  set_chat_context: () => 'Chat settings',
 }
 
 /** The parts of a new issue that isn't filed yet, by the names of their drafts. */

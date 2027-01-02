@@ -39,6 +39,7 @@ const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>
   'screens/folders/write-file.tsx': { abouts: ['folder-5'], fields: ['file path/one.md'] },
   'screens/docs/page-notes.tsx': { abouts: ['page-100'], fields: ['page note 2 3 4', 'page note 2 3 4 for'] },
   'screens/crew/own-models.tsx': { abouts: ['crew'], fields: ['model 4'] },
+  'screens/chats/context.tsx': { abouts: ['owner', 'project-2', 'crew-4', 'chat-5'], fields: ['long chat tokens', 'long chat percent'] },
   'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop'), 'about', answerDraft(3)] },
   'screens/plan/assign.tsx': { abouts: ['project-2'], fields: ['kind', 'name', 'who', 'face', 'place', 'model', 'effort'].map((part) => `lead ${part}`) },
   'screens/plan/project.tsx': { abouts: ['project-2'], fields: ['lead notes', 'note 4 tick 0', 'note 4 title 0'] },

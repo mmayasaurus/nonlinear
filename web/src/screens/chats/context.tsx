@@ -1,12 +1,15 @@
 import { useRef, type ComponentType, type ReactNode } from 'react'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useBasics, useNotNow, usePrefValue, useSend } from '../../store/hooks.tsx'
+import { useBasics, useDrafts, useNotNow, usePrefValue, useSend } from '../../store/hooks.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { About } from '../said/about.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
+import { programs } from '../crew/words.ts'
+import type { Fill } from '../../wire/Fill.ts'
+import { Reminder } from './fill.tsx'
 import './context.css'
 
 interface Level {
@@ -32,15 +35,18 @@ function useChange(key: string, value: JsonValue) {
   const off = useNotNow()
   // A second window can change the choice while this list is open.
   const opened = useRef(value)
+  const save = (to: JsonValue, from: JsonValue, then?: () => void) => {
+    send({ window: { set_chat_context: { key, from, to } } }, (events) => {
+      if (events?.length) undoing.changed('Chat settings changed.', events, [])
+      then?.()
+    })
+  }
   return {
     off: off ?? (isSaving ? 'Saving…' : undefined),
     refused,
     onOpenChange: (open: boolean) => { if (open) opened.current = value },
-    change: (to: Choice | number) => {
-      send({ window: { set_chat_context: { key, from: opened.current, to } } }, (events) => {
-        if (events?.length) undoing.changed('Chat settings changed.', events, [])
-      })
-    },
+    save,
+    change: (to: Choice | number) => { save(to, opened.current) },
   }
 }
 
@@ -58,19 +64,32 @@ function useLayer(key: string, source: string) {
 }
 
 // The same order as ChatContext::read. Each field has its own nearest explicit choice.
-function useSetting({ level: { project, agent, chat }, works, field }: SettingProps) {
-  const base = `chat-context.${works ? 'work' : 'talk'}.${field}.`
+function useLayers({ project, agent, chat }: Level, base: string) {
   const all = useLayer(base + 'all', 'all agents')
   const inProject = useLayer(`${base}project.${String(project)}`, 'this project')
   const forAgent = useLayer(`${base}agent.${String(agent)}`, 'this agent')
   const here = useLayer(`${base}chat.${String(chat)}`, 'this chat')
-  const first: Choice = field === 'ask' ? 'follow' : works ? 'app' : 'off'
   const layers = [all]
   if (project !== undefined) layers.push(inProject)
   if (agent !== undefined) layers.push(forAgent)
   if (chat !== undefined) layers.push(here)
   const layer = layers.pop() ?? all
-  const parent = layers.reverse().find(({ value }) => value && value !== 'above') ?? all
+  const parent = layers.reverse().find(({ raw }) => raw !== null && raw !== 'above') ?? all
+  return { layer, parent, all }
+}
+
+export function LongChat({ level = {}, fill, program }: { level?: Level; fill?: Fill | undefined; program?: string }) {
+  const { layer, parent, all } = useLayers(level, 'chat-context.long.at.')
+  const { save, off, refused } = useChange(layer.key, layer.raw)
+  const about = level.chat !== undefined ? `chat-${String(level.chat)}` : level.agent !== undefined ? `crew-${String(level.agent)}` :
+    level.project !== undefined ? `project-${String(level.project)}` : 'owner'
+  const writing = useDrafts(about)
+  return <Reminder reportsShortening={level.program !== undefined} raw={layer.raw} parent={layer === all ? undefined : parent} {...{ save, off, refused, writing, fill, program }} />
+}
+
+function useSetting({ level, works, field }: SettingProps) {
+  const { layer, parent, all } = useLayers(level, `chat-context.${works ? 'work' : 'talk'}.${field}.`)
+  const first: Choice = field === 'ask' ? 'follow' : works ? 'app' : 'off'
   const current = layer.value ?? (layer === all ? first : 'above')
   const inherited = layer === all ? undefined : { value: parent.value ?? first, source: parent.source }
   return { ...layer, current, inherited }
@@ -174,11 +193,12 @@ export function CrewContext({ control }: { control?: ComponentType<SettingProps>
     <section className="crew-context" data-setting="chat-context">
       <h2>Memory and rules for all agents</h2>
       <ContextDefaults control={control} />
+      {!control && <LongChat />}
     </section>
   )
 }
 
-export function ChatContext({ row }: { row: ChatRow }) {
+export function ChatContext({ row, fill }: { row: ChatRow; fill?: Fill | undefined }) {
   const { crew } = useBasics()
   const key = `chat-context.agent.${String(row.id)}`
   const raw = usePrefValue(key) ?? null
@@ -187,9 +207,10 @@ export function ChatContext({ row }: { row: ChatRow }) {
   const missing = which !== 0 && agent === undefined
   const { change, onOpenChange, off, refused } = useChange(key, raw)
   const program = 'account' in row.place ? row.place.account.program : undefined
-  if (program !== 'claude' && program !== 'codex') return <p>Memory and rule files aren’t available for this model in Nonlinear.</p>
+  const level = { project: row.work?.project ?? row.lead_project, agent, chat: row.id, program }
+  const reminder = <LongChat level={level} fill={fill} program={program ? programs[program].name : row.model} />
   return (
-    <section aria-label="Memory and rules" className="chat-context">
+    <section aria-label="Chat settings" className="chat-context">
       {(crew.length > 0 || missing) && (
         <div className="context-setting">
           <span>Use settings from</span>
@@ -198,6 +219,8 @@ export function ChatContext({ row }: { row: ChatRow }) {
           <Refused what="Not changed.">{refused}</Refused>
         </div>
       )}
+      {!missing && reminder}
+      {program !== 'claude' && program !== 'codex' ? <p>Memory and rule files aren’t available for this model in Nonlinear.</p> : <section className="chat-context" aria-label="Memory and rules">
       {missing ? <p>This agent is no longer available. Memory and rule files are off. Choose another agent or No agent to change these settings.</p> :
         <Pair level={{ project: row.work?.project, agent, chat: row.id, program }} works={!!row.work} />}
       {program === 'claude' && <p>{claude}</p>}
@@ -206,6 +229,7 @@ export function ChatContext({ row }: { row: ChatRow }) {
       {row.work && <p>To allow more, open the mode below the message box and choose Memory and rule files.</p>}
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>
+      </section>}
     </section>
   )
 }

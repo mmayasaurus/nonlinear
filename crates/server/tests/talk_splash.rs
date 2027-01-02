@@ -220,7 +220,23 @@ fn a_model_is_picked_started_by_a_message_and_answers() {
     );
     // One start for both, and no line about a copy.
     assert_eq!(b.played.read("starts"), "x\n");
-    assert_eq!(b.s.store.chat(chat, None).unwrap().said.len(), 4);
+    let page = b.s.store.chat(chat, None).unwrap();
+    assert_eq!(page.said.len(), 4);
+    assert_eq!(page.fill.unwrap().used, Some(9));
+    assert_eq!(
+        page.said[3].turn_use.as_ref().unwrap().earlier as usize,
+        "Hello?".chars().count() + ANSWER.chars().count()
+    );
+    assert_eq!(
+        page.said[3]
+            .turn_use
+            .as_ref()
+            .unwrap()
+            .tokens
+            .unwrap()
+            .total,
+        9
+    );
     let view = b.model(model);
     assert_eq!(view["chats"], json!([chat]));
     assert_eq!(view["state"]["running"]["memory"], 1234);

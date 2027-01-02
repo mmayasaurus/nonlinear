@@ -1,6 +1,8 @@
 // The one place in this folder that takes something from the page of the chats.
 
 export { chatHref, waitsFor } from '../chats/chat.tsx'
+export { ContextUsed } from '../chats/fill.tsx'
+export { useHandoff } from '../chats/handoff.tsx'
 export { Fine } from '../chats/fine.tsx'
 export { accountOf } from '../chats/words.ts'
 export { Where } from '../chats/where.tsx'

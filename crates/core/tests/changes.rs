@@ -1813,6 +1813,38 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             "Chat number 1: the answer stopped before its end",
         )],
     );
+    use nonlinear_wire::RefreshAction;
+    let refresh = |last, action| b.store.refresh_action(&owner(), 1, last, &action).unwrap();
+    says(
+        &|| refresh(again.get(), RefreshAction::Now),
+        &[("owner", "chat.refresh", "", it)],
+    );
+    let pending = || b.store.refresh_pending(1).unwrap().unwrap();
+    let note = pending().note;
+    let line = json!({"source": b.store.chat(1,None).unwrap().said[0].id, "text":"Hello?"});
+    let handoff = json!({"aim":line,"requests":[line],"decisions":line,"done":line,
+        "open":line,"failed":line,"next":line});
+    b.store
+        .refresh_written(
+            1,
+            note,
+            &handoff.to_string(),
+            &[],
+            &b.store.refresh_transcript(1, None, 0).unwrap(),
+        )
+        .unwrap();
+    says(
+        &|| refresh(note, RefreshAction::Accept(String::new())),
+        &[("owner", "chat.refresh", "", it)],
+    );
+    says(
+        &|| {
+            b.store
+                .refresh_accept(1, &pending(), Some("second"), None)
+                .unwrap()
+        },
+        &[("system", "chat.refreshed", "", it)],
+    );
     says(
         &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
         &[("owner", "chat.name", "", it)],
