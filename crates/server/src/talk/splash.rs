@@ -67,7 +67,7 @@ impl Engine for Splash {
         Ok(Vec::new())
     }
 
-    fn reach(&self, _: &MacModel) -> Result<Reach, EngineError> {
+    fn reach(&self, _: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
         // Its start says where it is.
         Err(EngineError::NotRunning)
     }

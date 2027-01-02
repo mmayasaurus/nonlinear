@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use nonlinear_wire::{
-    CREW_FILE, LATELY_FILE, OWNER_FILE, READ_FILE, SERVER_FILE, Snapshot, TABS_FILE,
+    CREW_FILE, LATELY_FILE, OWNER_FILE, PANES_FILE, READ_FILE, SERVER_FILE, Snapshot, TABS_FILE,
 };
 
 use crate::backup_keep::{BACKUPS, OF_THE_MAC, snapshots_in};
@@ -35,7 +35,7 @@ pub const PROJECT_RULES: &str = "project-rules.json";
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 20] = [
+const ONCE_THERE_IS_ONE: [&str; 21] = [
     nonlinear_wire::STOP_FILE,
     "finding.db",
     "finding.db-journal",
@@ -55,6 +55,7 @@ const ONCE_THERE_IS_ONE: [&str; 20] = [
     READ_FILE,
     LATELY_FILE,
     TABS_FILE,
+    PANES_FILE,
     PROJECT_RULES,
     // Written when a server takes calls, and taken away when it stops.
     SERVER_FILE,

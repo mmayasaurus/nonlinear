@@ -1,4 +1,4 @@
-import { use, type ReactElement, type ReactNode, type Ref } from 'react'
+import { createContext, use, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Button as Pressed, type ButtonProps as PressedProps } from 'react-aria-components/Button'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../icons/icon.tsx'
@@ -11,6 +11,9 @@ import { Leads, type Leading } from './link.tsx'
 import { AllOff, useOff, type CanBeOff } from './off.tsx'
 import './press.ts'
 import './button.css'
+
+// A head can leave just the icon when the words no longer fit.
+export const HeadButtons = createContext(false)
 
 type MayBeOffProps = PressedProps &
   CanBeOff & {
@@ -33,6 +36,8 @@ interface ButtonLook {
   label?: string
   /** Goes before the words: an icon by its name, or a mark. */
   icon?: IconName | ReactElement
+  /** In a narrow head show this icon alone. With true, keep the usual icon. */
+  compactIcon?: IconName | true
   /** The keys that do the same, such as `⌘ Enter`. */
   keys?: string
 }
@@ -41,8 +46,8 @@ type ButtonProps = ButtonLook & ((Base & { href?: undefined }) | Leading)
 /** A button that may be off. React Aria's `isPending` does what that needs: it keeps the
     focus and the pointer, and nothing that is pressed gets through, not even to a menu that
     the button opens. */
-export function MayBeOff({ off, again = false, ...rest }: MayBeOffProps) {
-  const { isOff, whileOff, describedBy, why } = useOff(off)
+export function MayBeOff({ off, again = false, caption, ...rest }: MayBeOffProps & { caption?: string | undefined }) {
+  const { isOff, whileOff, describedBy, why } = useOff(off, false, caption)
   return (
     <>
       <Pressed
@@ -64,11 +69,15 @@ export function Button({
   look = 'secondary',
   size = 'medium',
   icon,
+  compactIcon,
   keys,
   label,
   ...rest
 }: ButtonProps) {
   const className = `button button-${look} button-${size}`
+  const inHead = use(HeadButtons)
+  const compact = (typeof compactIcon === 'string' || (!!icon && (inHead || compactIcon))) && typeof children === 'string'
+  const name = compact ? label ?? children : label
   const words = (
     <>
       <AnyWords inRow>{children}</AnyWords>
@@ -79,21 +88,26 @@ export function Button({
       )}
     </>
   )
+  const caption = compact ? <span className="button-caption">{words}</span> : words
   const isAllOff = use(AllOff) !== undefined
+  const mark = typeof compactIcon === 'string' ? <span className="button-compact"><Icon name={compactIcon} size={16} /></span> : <Lead icon={icon} />
   if (rest.href !== undefined) {
-    return (
-      <Leads href={rest.href} label={label} className={className}>
-        <Lead icon={icon} />
-        {words}
-      </Leads>
-    )
+    const Link = compact ? CompactLink : Leads
+    return <Link href={rest.href} label={name} className={className}>{mark}{caption}</Link>
   }
   return (
-    <MayBeOff {...rest} aria-label={label} className={className}>
-      {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : <Lead icon={icon} />}
-      {words}
+    <MayBeOff {...rest} aria-label={keys ? label : name} caption={compact ? name : undefined} className={className}>
+      {rest.isPending && rest.off === undefined && !isAllOff ? <Working /> : mark}
+      {caption}
+      {/* With a shortcut the words name the button. Keep them for VoiceOver in the icon-only view. */}
+      {compact && keys && !label && <span className="button-compact unseen">{children}</span>}
     </MayBeOff>
   )
+}
+
+function CompactLink(props: Parameters<typeof Leads>[0]) {
+  const { whileOff, why } = useOff(undefined, true, props.label)
+  return <><Leads {...props} {...whileOff} />{why}</>
 }
 
 interface IconButtonProps extends Base {

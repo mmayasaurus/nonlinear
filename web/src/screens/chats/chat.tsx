@@ -43,6 +43,8 @@ import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
 import { chatName, FREE, whereItRuns, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
+import { useHandoff } from './handoff.tsx'
+import { ContextUsed } from './fill.tsx'
 import { TEXT_ONLY, whyHeld, Write } from './write.tsx'
 import './chat.css'
 
@@ -92,10 +94,11 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
   const quotes = opens === 'sees' ? readQuotesDraft(writing) : []
   const along = composeWithQuotes(quotes, words)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
+  const drop = useThrowAway(writing)
+  const handoff = useHandoff({ page, does, saving, writing, drop, off: modelOff, box, reveal: tools.reveal, returnTo: field })
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
   const chosen = other.open
-  const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
   /** Answers to closed questions and settings this model no longer has. */
@@ -216,8 +219,6 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               />
             }
           >
-            <Destinations href={chatHref(chat.id)} />
-            <MenuRule />
             {moves}
             {moves !== undefined && <MenuRule />}
             {!copy && <MenuItem icon="write" off={off} onAction={() => {
@@ -227,6 +228,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>}
             {tools.menu}
+            {!copy && does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context…</MenuItem>}
             {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             {!copy && <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>}
             {!copy && !('mac' in chat.place) && <MenuItem
@@ -238,6 +240,8 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
             </MenuItem>}
             <MenuRule />
             <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
+            <MenuRule />
+            <Destinations href={chatHref(chat.id)} />
           </Menu>
           {putAway}
         </span>
@@ -254,11 +258,11 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
             </>
           )}
           <ol>
-            {said.flatMap((one, i) => [
+            {said.flatMap((one, i) => page.refresh?.note === one.id && one.by === 'note' ? [] : [
               tools.day(i, one.at),
               <Said
                 key={one.id}
-                one={one} {...tools.message(one.id)}
+                one={one} {...tools.message(one.id)} onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined}
                 outside={copy}
                 model={chat.model}
                 waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
@@ -292,6 +296,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
       {/* Right above the line to write in, so it is seen wherever one reads. */}
       <div className="chat-nos">
         {tools.workQuestion}
+        {handoff.notice}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
@@ -318,6 +323,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
           }
           foot={
             <>
+              <ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />
               {projectFoot}
               {tools.workFoot ?? ('key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
@@ -364,6 +370,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
         if (mayAttach(dropped, folders, textOnly ? TEXT_ONLY : modelOff)) does.onAddFiles(dropped)
       }}
     >
+      <div className="handoff-layout">
       {!copy && sidebar ? (
         <SideLayout
           controller={sidebar.controller}
@@ -385,6 +392,8 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
         talkColumn
       )}
 
+      {handoff.panel}
+      </div>
       {opens === 'work' && (
         <Dialog
           isOpen

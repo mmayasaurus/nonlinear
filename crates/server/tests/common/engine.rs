@@ -277,6 +277,12 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
             .to_string()
             .into_response();
     }
+    if played.has("sequence") {
+        let replies: Value = serde_json::from_str(&played.read("sequence")).unwrap();
+        if let Some(reply) = replies[played.asked().len().to_string()].as_str() {
+            return reply.to_owned().into_response();
+        }
+    }
     if played.has("answer") {
         let answer = played.read("answer");
         let (status, body) = answer.split_once('\n').unwrap();

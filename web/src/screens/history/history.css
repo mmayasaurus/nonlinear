@@ -255,4 +255,31 @@
       color: var(--mut);
     }
   }
+
+  @container past (width < 520px) {
+    .past-all {
+      padding-inline: 12px;
+    }
+    .past-line, .past-all[data-wide] .past-line {
+      grid-template-columns: 26px minmax(0, 1fr) auto;
+      column-gap: 8px;
+    }
+    .past-what, .past-values {
+      grid-column: 2 / -1;
+    }
+    .past-when, .past-undo {
+      grid-row: 3;
+    }
+    .past-when {
+      grid-column: 2;
+      text-align: left;
+    }
+    .past-undo {
+      grid-column: 3;
+    }
+    .past-head .segments {
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+  }
 }

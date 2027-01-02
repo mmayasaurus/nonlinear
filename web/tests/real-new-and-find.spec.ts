@@ -1317,6 +1317,15 @@ test.describe('the command menu about issues', () => {
   }
   const has = (nonlinear: Nonlinear, id: string, what: Partial<Awaited<ReturnType<typeof there>>>) => expect.poll(() => there(nonlinear, id)).toMatchObject(what)
 
+  // An issue row offers the same four links first as its right-click menu.
+  const markStatus = async (page: Page) => {
+    for (const name of ['Open in new tab', 'Open beside', 'Pin to sidebar', 'Copy link']) {
+      await expect(line(page, name)).toHaveAttribute('data-focused', 'true')
+      await page.keyboard.press('ArrowDown')
+    }
+    await expect(line(page, /^Change status/)).toHaveAttribute('data-focused', 'true')
+  }
+
   test('one in the list: a choice opens at its line, and what changes it at once needs more than Enter', async ({ nonlinear, openWindow }) => {
     const [first, second] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the fleece')]
     const page = await openList(openWindow)
@@ -1324,7 +1333,7 @@ test.describe('the command menu about issues', () => {
     await row(page, first).focus()
     await openMenu(page)
     await expect(menu(page).getByText(`${first}, Dye the wool`)).toBeVisible()
-    // The first line is marked. It only opens a choice.
+    await markStatus(page)
     await page.keyboard.press('Enter')
     await expect(menu(page)).toHaveCount(0)
     const statuses = page.getByRole('menu', { name: `Status of ${first}` })
@@ -1341,6 +1350,7 @@ test.describe('the command menu about issues', () => {
     await seen(page)
     await row(page, first).focus()
     await openMenu(page)
+    await markStatus(page)
     await page.keyboard.press('Enter')
     await expect(statuses).toBeVisible()
     await page.mouse.move(3, 3)
@@ -1479,8 +1489,7 @@ test.describe('the command menu about issues', () => {
     await row(list, id).focus()
     await openMenu(list)
     await expect(line(list, /^Change status/)).toBeVisible()
-    // It is the first line, as always, so it is the one that Enter does.
-    await expect(line(list, /^Change status/)).toHaveAttribute('data-focused', 'true')
+    await markStatus(list)
   })
 
   test('several that are selected change together, and in one step back', async ({ nonlinear, openWindow }) => {

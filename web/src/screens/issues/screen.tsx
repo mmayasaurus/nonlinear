@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { Notifications } from '../yours/bell.tsx'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { capsFor, issueViews } from '../../keys.ts'
@@ -6,10 +7,10 @@ import { ViewActions, useSavedViews } from '../yours/saved-views.tsx'
 import type { SavedView } from '../../wire/SavedView.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { useClock } from '../../parts/ago.tsx'
-import { Button, IconButton } from '../../parts/button.tsx'
+import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
-import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { MenuItem } from '../../parts/actions/offer.tsx'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -56,19 +57,13 @@ export function TeamIssues({ team }: ScreenProps) {
   const hasHistory = isBuilt('/history')
   const hasTrash = isBuilt('/trash')
   if (!team) return null
-  const right = (canAdd || hasHistory || hasTrash) && (
-    <>
-      {canAdd && <Button look="primary" icon="plus" off={off} onPress={() => { go.to('/new') }}>New issue</Button>}
-      {(hasHistory || hasTrash) && (
-        <Menu label="All issues" width={190} button={<IconButton icon="more" label="More" size={32} iconSize={18} />}>
-          {hasHistory && <MenuItem icon="away" href="/history">History</MenuItem>}
-          {hasTrash && <MenuItem icon="trash" href="/trash">Trash</MenuItem>}
-        </Menu>
-      )}
-    </>
-  )
+  const right = canAdd && <Button look="primary" icon="plus" off={off} onPress={() => { go.to('/new') }}>New issue</Button>
+  const menu = (hasHistory || hasTrash) && <>
+    {hasHistory && <MenuItem icon="away" href="/history">History</MenuItem>}
+    {hasTrash && <MenuItem icon="trash" href="/trash">Trash</MenuItem>}
+  </>
   return (
-    <Screen title="All issues" right={right}>
+    <Screen title="All issues" right={right} menu={menu}>
       <Place place={`team-${String(team.id)}`} label={`Issues of ${team.name}`} kept="Kept for this team" team={team} />
     </Screen>
   )
@@ -191,7 +186,7 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
     if (!focusAfterSwitch.current) return
     // The layout and the pull request list have separate choices in the address.
     if (showingPulls && focusAfterSwitch.current !== 'pulls') { showPulls(''); return }
-    const main = document.querySelector('main')
+    const main = activeMain()
     const selected = focusAfterSwitch.current === 'pulls' ? main?.querySelector<HTMLElement>('.issues-bar > [data-pulls]')
       : focusAfterSwitch.current === 'segment' && main?.querySelector<HTMLElement>(`${switcher} .segment[data-selected]`)
     focusAfterSwitch.current = null

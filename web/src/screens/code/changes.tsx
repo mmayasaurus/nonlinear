@@ -1,3 +1,4 @@
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -218,7 +219,9 @@ function threadsIn(rows: readonly Row[], places: readonly ReviewThread[]) {
 
 function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified, notes, threads }: ChangesProps) {
   const canMark = onQuote !== undefined || notes !== undefined
-  const wide = useMedia('(min-width: 1201px)') && !forceUnified
+  const pane = usePaneSize()
+  const wideWindow = useMedia('(min-width: 1201px)')
+  const wide = (pane ? pane.width >= 1201 : wideWindow) && !forceUnified
   const beside = wide && side === 'two'
   const [lines, setLines] = useState(() => named(now ?? ''))
   const [opened, open] = useState<ReadonlySet<string>>(new Set())

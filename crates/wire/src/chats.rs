@@ -148,6 +148,63 @@ pub enum ChatWait {
     Problem(String),
 }
 
+/// A source is always a message in this chat, never a model-supplied link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct HandoffLine {
+    pub source: i64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ChatHandoff {
+    pub aim: HandoffLine,
+    pub requests: Vec<HandoffLine>,
+    pub decisions: HandoffLine,
+    pub done: HandoffLine,
+    pub open: HandoffLine,
+    pub failed: HandoffLine,
+    pub next: HandoffLine,
+    #[serde(default)]
+    pub added: Vec<HandoffLine>,
+    #[serde(default)]
+    pub corrections: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum RefreshStage {
+    Waiting,
+    Writing,
+    Review,
+    Taking,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Refresh {
+    pub note: i64,
+    pub stage: RefreshStage,
+    pub preview: bool,
+    pub automatic: bool,
+    pub handoff: Option<ChatHandoff>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum RefreshAction {
+    Now,
+    Skip,
+    Accept(String),
+    Correct { revision: u32, words: String },
+    GoBack { boundary: i64 },
+}
+
 /// One message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -171,6 +228,12 @@ pub struct ChatSaid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub ask: Option<crate::AskView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub turn_use: Option<TurnUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub handoff: Option<ChatHandoff>,
 }
 
 /// Who said something.
@@ -245,6 +308,18 @@ pub struct ChatPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub limit_at: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub fill: Option<Fill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub refresh: Option<Refresh>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub boundary: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub can_go_back: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +558,11 @@ pub enum ChatOp {
     MacDismiss {
         picked: u32,
     },
+    Refresh {
+        chat: i64,
+        last: i64,
+        action: RefreshAction,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -575,4 +655,53 @@ pub enum ChatNews {
         chat: i64,
         state: ChatState,
     },
+}
+
+/// A snapshot, never the amount billed for a turn or accumulated by a thread.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Fill {
+    pub used: Option<u32>,
+    pub of: Option<u32>,
+    pub cutoff: Option<u32>,
+    pub parts: Vec<(FillPart, u32)>,
+    pub shortened: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum FillPart {
+    Instructions,
+    Tools,
+    Talk,
+    Pictures,
+    Files,
+    OursAdded,
+}
+
+/// Only reported amounts. Unknown input stays unassigned. Output includes reasoning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TurnTokens {
+    pub total: u64,
+    pub output: Option<u64>,
+    pub reread: Option<u64>,
+}
+
+/// The answer supplies the chat, turn number, time and actual model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TurnUse {
+    pub place: ChatPlace,
+    pub project: Option<i64>,
+    pub agent: Option<i64>,
+    pub requested: String,
+    pub tokens: Option<TurnTokens>,
+    // Count our additions in characters. They have no separate tokenizer.
+    pub instructions: u32,
+    pub project_text: u32,
+    pub earlier: u32,
+    pub files: u32,
+    pub file_text: u32,
 }

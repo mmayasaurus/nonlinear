@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { PAUSE, useGoesAway } from '../../parts/hanging.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
-import { bringUp, empty, intoWindow, saves } from './layout.ts'
+import { bringUp, empty, intoWindow, saves } from '../../parts/panes/layout.ts'
 import { OwnWindow } from './own-window.tsx'
 
 vi.mock('../../parts/button.tsx', () => ({

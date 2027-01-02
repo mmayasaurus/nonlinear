@@ -72,7 +72,7 @@ export function onIssue(
   crew: readonly CrewView[],
   act: (does: OnIssue) => void,
   off?: string,
-  { hasHistory = true, canMove = true, canLook = false, hasEstimate = false, tabs, pin, href }: { tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; href?: string | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean; hasEstimate?: boolean } = {},
+  { hasHistory = true, canMove = true, canLook = false, hasEstimate = false, tabs, pin, href, inList = false }: { inList?: boolean; tabs?: OpenTabs | undefined; pin?: FavoriteAction | undefined; href?: string | undefined; hasHistory?: boolean; canMove?: boolean; canLook?: boolean; hasEstimate?: boolean } = {},
 ): CommandGroup {
   const { id, title, claim, status_kind, priority, flags } = issue
   const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -85,10 +85,12 @@ export function onIssue(
     one({ what, issue: id }, what, words, icon, { caps: capsFor(what) })
   const who = claim && crew.find(({ name }) => name === claim.crew)
   const isFlagged = flags.includes('flagged')
+  const links = destinations(href ?? addressOf('/issue/:issue', { issue: id }), tabs, pin)
   return {
     title: `${id}, ${title}`,
     icon: <StatusMark kind={status_kind} size={15} silent />,
     commands: [
+      ...(inList ? links : []),
       opens('status', 'Change status', <StatusMark kind={status_kind} size={17} silent />),
       opens('priority', 'Change priority', <PriorityMark level={priority} silent />),
       opens('label', 'Add a label', 'tag'),
@@ -112,7 +114,7 @@ export function onIssue(
       ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Preview issue', 'text', { off: undefined, caps: capsFor('look') })] : []),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show history', 'away', { off: undefined })] : []),
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move to another team…', 'folder')] : []),
-      ...destinations(href ?? addressOf('/issue/:issue', { issue: id }), tabs, pin),
+      ...(!inList ? links : []),
       ...issueCopies([id]).slice(1),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one({ what: 'branch', issue: id }, 'branch', 'Copy branch name', 'pr', { off: undefined }),

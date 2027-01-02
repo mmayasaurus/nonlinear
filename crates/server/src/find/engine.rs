@@ -131,7 +131,7 @@ impl Engine {
             }
             run.reach.clone()
         } else {
-            engine.reach(&model).map_err(|_| CHOOSE)?
+            engine.reach(&model).map_err(|_| CHOOSE)?.0
         };
         if let Door::Here(addr) = &reach.door
             && (!addr.ip().is_loopback() || reach.only.is_none())

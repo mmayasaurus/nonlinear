@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
@@ -415,7 +416,7 @@ interface TextProps {
 
 /** Opens the description to write in it, as its button does. */
 export const writeDescription = () => {
-  document.querySelector<HTMLElement>('[data-text=description] > .issue-text-tools button, [data-text=description] > button')?.click()
+  activeScreen().querySelector<HTMLElement>('[data-text=description] > .issue-text-tools button, [data-text=description] > button')?.click()
 }
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, onClosed, none, foot, comment }: TextProps) {

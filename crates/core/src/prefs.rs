@@ -143,6 +143,21 @@ impl Store {
                             .into(),
                     ));
                 }
+                // A correction can settle while the last draft save is in flight.
+                if let Some(chat) = key.strip_prefix("draft.chat-")
+                    .and_then(|s| s.strip_suffix(".handoff correction"))
+                    .and_then(|id| id.parse::<i64>().ok())
+                    && let Some(draft) = as_draft(&value)
+                    && tx.conn.prepare_cached(
+                        "SELECT 1 FROM chat_said s, json_each(s.handoff,'$.corrections') edit
+                         WHERE s.chat_id=?1 AND s.id=?2 AND edit.value=?3"
+                    )?.exists((chat,draft.from,draft.text))?
+                {
+                    if let Some(before) = believed {
+                        put_away_if(tx, key, before)?;
+                    }
+                    return Ok(());
+                }
                 // As a window is shown it.
                 let now = stored.map(stored_draft);
                 let text_now = now.as_ref().and_then(as_draft).map(|draft| draft.text);
@@ -306,6 +321,19 @@ pub(crate) fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreEr
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
+/// Only consume what was submitted. Another window may have typed on.
+pub(crate) fn put_away_if(tx: &Tx, key: &str, sent: &str) -> Result<(), CoreError> {
+    if pref(tx.conn, key)?
+        .as_ref()
+        .and_then(as_draft)
+        .is_some_and(|d| d.text == sent)
+    {
+        save_pref(tx.conn, tx.now, key, "null")?;
+        tx.event("draft.set", None, Value::Null, json!({ "pref": key }))?;
+    }
+    Ok(())
+}
+
 /// A draft as it is kept. Nonlinear only writes JSON there. What isn't is shown as it is,
 /// as the text of the draft: it may be somebody's words, and nothing of them is hidden.
 fn stored_draft(stored: String) -> Value {
@@ -375,11 +403,24 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     if about == "initiative-0"
         || about == "sidebar"
         || ["welcome", "add-team"].contains(&about)
+        || (about == "tab-layout"
+            && (without_copy_number(field) == "name" || field.starts_with("rename ")))
         || (about == "owner"
             && (matches!(without_copy_number(field), "name" | "waits_for_me")
                 || field.starts_with("finding.")))
     {
         return Ok(Absent);
+    }
+    if matches!(
+        without_copy_number(field),
+        "long chat tokens" | "long chat percent" | "long chat after"
+    ) {
+        if about == "owner" {
+            return Ok(Absent);
+        }
+        if let Some(crew) = about.strip_prefix("crew-") {
+            return Ok(crew.parse().map_or(Unknown, |id| Item(TrashKind::Crew, id)));
+        }
     }
     if about == "chat" {
         return Ok(without_copy_number(field)
@@ -676,6 +717,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (
             Item(Project, 2),
             &[
+                "draft.project-2.long chat percent",
+                "draft.project-2.long chat tokens",
                 "draft.project-2.view-name",
                 "draft.project-2.name",
                 "draft.project-2.goal",
@@ -710,6 +753,13 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.room-project-2.become m41",
             ],
         ),
+        (
+            Item(Crew, 4),
+            &[
+                "draft.crew-4.long chat percent",
+                "draft.crew-4.long chat tokens",
+            ],
+        ),
         (Item(View, 2), &["draft.saved-2.view-name"]),
         (Item(Fact, 3), &["draft.fact-3.text", "draft.fact-3.text.2"]),
         (Item(Label, 4), &["draft.label-4.name"]),
@@ -718,6 +768,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             &[
                 "draft.chat.5",
                 "draft.chat.5-2",
+                "draft.chat-5.long chat percent",
+                "draft.chat-5.long chat tokens",
                 "draft.chat-5.words",
                 "draft.chat-5.about",
                 "draft.chat-5.answer 3",
@@ -756,6 +808,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.comment 99",
                 "draft.TST-1.become c99",
                 "draft.ask-8.answer 8",
+                "draft.owner.long chat percent",
+                "draft.owner.long chat tokens",
                 "draft.sidebar.new",
                 "draft.review-7.review",
                 "draft.review-7.reply thread-1",
@@ -765,6 +819,8 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",
                 "draft.owner.waits_for_me",
+                "draft.tab-layout.name",
+                "draft.tab-layout.rename 12345678-1234-1234-1234-123456789abc",
                 "draft.welcome.team",
                 "draft.welcome.team-2",
                 "draft.welcome.prefix",

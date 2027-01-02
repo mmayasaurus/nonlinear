@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Notifications } from '../yours/bell.tsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
@@ -76,7 +77,7 @@ const Review = lazy(() => import('../code/review.tsx'))
 function IssueTabs({ issue: { id, pulls }, view, pull }: { issue: IssueView; view: 'issue' | 'code' | 'review'; pull?: number | undefined }) {
   const review = pull ?? pulls.find((p) => p.work && (p.state === 'open' || p.state === 'draft'))?.work?.id ?? pulls.find((p) => p.work)?.work?.id
   const href = addressOf('/issue/:issue', { issue: id })
-  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
+  const tabs = useGoesAway<HTMLElement>(() => activeScreen().querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
   return (
     <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
       <Leads className="page-tab" href={href} current={view === 'issue'}>Issue</Leads>
@@ -479,7 +480,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onOpenFact={setOpenFact}
         question={askNumber}
         underReport={(ask) => {
-          const here = () => document.querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)
+          const here = () => activeScreen().querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)
           return <Said key={askKey(ask)} inline ask={ask} crew={everybody} ownLine={here} returnTo={here}
             about={() => ({ title: issue.title, hasProject: issue.project !== null })} {...{ off, useSend, useUnsaved, useDrafts }} />
         }}

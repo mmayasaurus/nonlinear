@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { Keeper } from './keeping.ts'
-import { asTab, beside, bringUp, closeTab, floatAt, leaves, moveFloat, readPage, saves, setLine, type Change } from './layout.ts'
+import { asTab, beside, bringUp, closeTab, floatAt, leaves, moveFloat, readPage, saves, setLine, type Change } from '../../parts/panes/layout.ts'
 
 /** A server with one preference, as the store shows it: each window sees its own change at once,
     until the server has taken it, and then what the server has. Nothing goes on by itself. */

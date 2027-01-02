@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
-import { restKeys } from '../../parts/hanging.ts'
+import { restKeys } from '../hanging.ts'
 import { floatAt, LEAST, leaves, putAt, targetHere, type Box, type Change, type Room, type TargetHere, type View } from './layout.ts'
 
 // Moving a chat with the pointer: by its head or by its tab. It ends in the same changes as the
@@ -35,6 +35,10 @@ interface Carrying {
   /** Where the chats stand, and the row of their tabs. */
   places: () => HTMLElement | null
   tabs: RefObject<HTMLElement | null>
+  /** Window tabs reorder in the same row and never become floating chats. */
+  onTabDrop?: (id: number, x: number, y: number) => void
+  /** A saved group can also offer its tabs to the surrounding window. */
+  onOutside?: (chat: number, x: number, y: number) => void
   onDrop: (chat: number, lands: Lands) => void
   /** The chat that was carried went away before it was let go. */
   onGone?: (chat: number) => void
@@ -56,7 +60,7 @@ interface Begun {
 type Grip = 'tab' | 'head' | 'corner'
 
 /** What a press begins, and what is carried just now. */
-export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Carrying) {
+export function useCarry({ view, room, places, tabs, onTabDrop, onOutside, onDrop, onGone, after }: Carrying) {
   const [begun, setBegun] = useState<Begun | null>(null)
   const [carried, setCarried] = useState<Carried | null>(null)
   /** The same, and already what the page hasn't drawn yet. On a busy Mac Shift or letting go can come
@@ -81,12 +85,12 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
     const page = places()?.getBoundingClientRect()
     const row = tabs.current?.getBoundingClientRect()
     if (!page || !room) return undefined
-    if (row && y < row.bottom && y > row.top && x > row.left && x < row.right) return one.by === 'tab' ? undefined : { at: 'tabs' }
+    if (row && y < row.bottom && y > row.top && x > row.left && x < row.right) return one.by === 'tab' && !onTabDrop ? undefined : { at: 'tabs' }
     const [left, top] = [x - page.left, y - page.top]
     if (left < 0 || top < 0 || left > room.width || top > room.height) return undefined
     // One that floats goes on floating, and with Shift it lands. One that stands does it the
     // other way round.
-    if (from ? !isShift : isShift) {
+    if (!onTabDrop && (from ? !isShift : isShift)) {
       return floatsAt(one.chat, from ? { ...from, left: from.left + x - one.x, top: from.top + y - one.y } : { left: left - 120, top: top - 20, width: 510, height: 480 }, after)
     }
     return placeAt(view, one.chat, room, left, top, after)
@@ -120,7 +124,9 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
     const cannotDrop = isDone && now !== null && !isHeld(begun)
     if (isDone && now && !cannotDrop) {
       const lands = up ? landsAt(begun, up.clientX, up.clientY, up.shiftKey) : now.lands
-      if (lands) onDrop(now.chat, lands)
+      if (lands?.at === 'tabs' && begun.by === 'tab' && onTabDrop) onTabDrop(now.chat, up?.clientX ?? now.x, up?.clientY ?? now.y)
+      else if (lands) onDrop(now.chat, lands)
+      else if (begun.by !== 'corner') onOutside?.(now.chat, up?.clientX ?? now.x, up?.clientY ?? now.y)
     }
     // The press that comes with letting go is the end of the move, and no press on a tab. Neither
     // is it after Esc, also if nothing had moved yet.
@@ -199,6 +205,7 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
 
   return {
     carried: isGone ? null : carried,
+    byHead: begun?.by === 'head',
     begin: (chat: number, event: { clientX: number; clientY: number; button: number }, by: Grip) => {
       if (event.button !== 0 || !view.page.tabs.includes(chat)) return
       const isFloat = view.page.floats.some((one) => one.chat === chat)

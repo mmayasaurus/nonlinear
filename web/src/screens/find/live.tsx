@@ -8,7 +8,7 @@ import { useSaidEdit } from '../shell/noted.ts'
 import { useSnoozing } from '../yours/live-snooze.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { Around, useIsBuilt, useKept } from '../shell/around.ts'
-import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
+import { useEntryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { hitChoices, MOST, withPlace, type Found, type HitChoice } from './hits.ts'
 import { FactInFull } from './fact.tsx'
 import { isFact, leadsTo, placeOfHit } from './leads.ts'
@@ -129,6 +129,7 @@ export function LiveSearch() {
 function useTyped() {
   const [inAddress, setInAddress] = useWords('words')
   const { entry } = useAddress()
+  const entryNow = useEntryNow()
   // Kept with the entry of the history: a key can lead away before the words stand in the address,
   // and by then the address is another one's.
   const [typed, setTyped] = useKept('typed', inAddress)

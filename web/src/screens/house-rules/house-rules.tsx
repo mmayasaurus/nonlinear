@@ -260,7 +260,7 @@ function NewRule({ props, choices, scope, saving, writing, isWriting, setWriting
     <section ref={part} className="house-part" aria-label="What should be different?">
       <div className="house-head">
         <h2>What should be different?</h2>
-        <Button look="text" size="small" off={offToWrite(off)} onPress={() => { setLarge(true) }}>Custom instructions…</Button>
+        <Button compactIcon="write" look="text" size="small" off={offToWrite(off)} onPress={() => { setLarge(true) }}>Custom instructions…</Button>
       </div>
       <div data-setting="new-rule">
         {isWriting ? <Composer {...shared} onLarger={() => { setLarge(true) }} autoFocus /> : (
