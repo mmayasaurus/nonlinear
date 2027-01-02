@@ -848,7 +848,8 @@ pub(crate) fn maker_of(
     Ok(family.as_deref().and_then(crate::permissions::maker))
 }
 
-/// The makers of the AIs that wrote an issue's work, as far as they are known.
+/// The makers of the AIs that wrote an issue's work, as far as they are known. Every shift that
+/// had the work counts with the model it ran, also after another agent took the issue over.
 pub(crate) fn makers(conn: &Connection, issue: i64) -> Result<BTreeSet<&'static str>, CoreError> {
     let writer = holder(conn, issue)?.filter(|one| !one.check);
     let sql = format!("SELECT id FROM crew WHERE {WORKED_ON_IT} ORDER BY id");
@@ -856,12 +857,19 @@ pub(crate) fn makers(conn: &Connection, issue: i64) -> Result<BTreeSet<&'static 
         .prepare(&sql)?
         .query_map([issue], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
+    let mut shifts = conn.prepare(
+        "SELECT DISTINCT session_id FROM claims WHERE issue_id=?1 AND crew_id=?2 AND kind='work'",
+    )?;
     let mut makers = BTreeSet::new();
     for crew in worked {
-        if writer.as_ref().is_none_or(|one| one.crew != crew)
-            && let Some(maker) = maker_of(conn, crew, None)?
-        {
-            makers.insert(maker);
+        let its: Vec<String> = shifts
+            .query_map([issue, crew], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        for session in &its {
+            makers.extend(maker_of(conn, crew, Some(session))?);
+        }
+        if its.is_empty() {
+            makers.extend(maker_of(conn, crew, None)?);
         }
     }
     if let Some(one) = writer

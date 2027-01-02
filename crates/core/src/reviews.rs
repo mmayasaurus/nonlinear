@@ -148,7 +148,7 @@ struct Record {
     // Recorded when Chats actually takes a key request, never just on queueing.
     // Older records only named the model. Keep those receipts too.
     sent: Vec<(String, String)>,
-    paid: Vec<(String, Reviewer)>,
+    paid: Vec<(String, Reviewer, usize)>,
     checking_change: i64,
     page: ReviewPage,
     rule: Option<ReviewRule>,
@@ -478,12 +478,16 @@ impl Record {
                 old.order
                     .iter()
                     .zip(&choice.order)
-                    .take(choice.count as usize)
                     .take_while(|(a, b)| a == b)
                     .count()
             });
-        self.credits
-            .retain(|one| one.target == *target && one.line.is_some_and(|line| line < prefix));
+        // A line below the number stood in for one above it, so it counts like any other.
+        let mut kept: Vec<_> = std::mem::take(&mut self.credits)
+            .into_iter()
+            .filter(|one| one.target == *target && one.line.is_some_and(|line| line < prefix))
+            .collect();
+        kept.sort_by_key(|one| one.line);
+        self.credits = kept.into_iter().take(choice.count as usize).collect();
     }
 
     fn completed(&self) -> u32 {
@@ -515,9 +519,9 @@ impl Record {
         })
     }
 
-    // Match receipts to their lines before using position. Moving two lines of the same
-    // model with different effort must not bill the first one again. A changed setting or
-    // key by itself never buys another read. Identical lines consume one receipt apiece.
+    // A receipt belongs to the line that it was paid for. If that one moved, it belongs to the
+    // same line elsewhere, and if its effort or key changed, to whatever stands in its place.
+    // Only then does the first line of this model take it: nothing buys a second read.
     fn sent_already(
         &self,
         place: crate::ChatPlace,
@@ -542,16 +546,20 @@ impl Record {
             .enumerate()
             .filter(|(_, who)| same_model(who))
             .collect();
-        let mut unmatched = 0;
-        for (at, who) in &self.paid {
-            if at == &step && same_model(who) {
-                if let Some(index) = lines.iter().position(|(_, one)| *one == who) {
-                    lines.remove(index);
-                } else {
-                    unmatched += 1;
-                }
-            }
+        let mut receipts: Vec<_> = self
+            .paid
+            .iter()
+            .filter(|(at, who, _)| at == &step && same_model(who))
+            .collect();
+        for (is_same, is_here) in [(true, true), (true, false), (false, true)] {
+            receipts.retain(|(_, who, was)| {
+                let its = lines
+                    .iter()
+                    .position(|(at, one)| (!is_same || *one == who) && (!is_here || at == was));
+                its.map(|index| lines.remove(index)).is_none()
+            });
         }
+        let mut unmatched = receipts.len();
         for (at, model) in &self.sent {
             if model == name
                 && (at == &step
@@ -2063,7 +2071,7 @@ pub(crate) fn before_sending(conn: &Connection, said: i64) -> Result<(), CoreErr
                 .and_then(|rule| rule.order.get(line))
                 .ok_or_else(invalid)?;
             let mut paid = record.paid;
-            paid.push((step, who.clone()));
+            paid.push((step, who.clone(), line));
             conn.execute(
                 "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.paid',json(?1)) WHERE id=?2",
                 params![serde_json::to_string(&paid)?,id],

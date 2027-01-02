@@ -1049,7 +1049,11 @@ fn each_line_reviews_with_its_own_effort() {
     let (_, said, _) = b.store.review_message(&id).unwrap().unwrap();
     b.store.chat_take(said).unwrap().unwrap();
     b.store.chats_were_cut_off().unwrap();
-    relist(&b, extra, list(2, json!([line(None), line(Some("xhigh"))])));
+    let swapped = list(2, json!([line(None), line(Some("xhigh"))]));
+    relist(&b, extra, swapped.clone());
+    // Another effort on the line that was sent doesn't make the other one the paid one.
+    let changed = list(2, json!([line(None), line(Some("high"))]));
+    relist(&b, swapped, changed);
     b.store.review(&a.ctx(), &id, &ask(&next)).unwrap();
     assert_eq!(page().effort.as_deref(), Some("Use account setting"));
     model_answers(&b, &id, nothing_found);
@@ -1220,6 +1224,38 @@ fn another_maker_is_preferred_until_the_owner_decides() {
     assert_eq!(page().state, ReviewState::Reading);
 }
 
+/// An agent of one company can run a model of another. What it ran while it had the work still
+/// counts once somebody else has the issue.
+#[test]
+fn the_maker_of_an_earlier_shift_reviews_nothing_if_the_owner_said_so() {
+    let (b, id, a, other, target) = example(1);
+    let key = test_key(&b);
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO run_models(run,at,model,said_by)
+         SELECT coalesce(program_run,external_id),1,'gemini-test','file' FROM sessions
+         WHERE crew_id=(SELECT id FROM crew WHERE name='agent-a')",
+    );
+    let third = b.agent("agent-c", "three");
+    let mut strict = list(
+        1,
+        json!([{"model":{"place":{"key":{"id":key}},"name":"google/gemini-test"}},{"agent":other.id}]),
+    );
+    strict["rules"][0]["same_maker"] = json!(false);
+    relist(
+        &b,
+        list(1, json!([{"agent":a.id},{"agent":other.id}])),
+        strict,
+    );
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.store.claim(&third.ctx(), &id, false, &[]).unwrap();
+    b.store.review(&third.ctx(), &id, &ask(&target)).unwrap();
+    let page = b.store.reviews(&third.ctx(), &id).unwrap();
+    assert_eq!(page.by.as_deref(), Some("agent-b"));
+    assert!(page.skipped[0].contains("same company"));
+}
+
 #[test]
 fn a_project_and_a_type_have_their_own_number_of_reviews() {
     use nonlinear_core::testing::owner_ctx;
@@ -1260,6 +1296,9 @@ fn a_project_and_a_type_have_their_own_number_of_reviews() {
         {"project":null,"type":"Docs","count":0},
         {"project":project,"type":null,"count":2}
     ]);
+    let mut twice = numbers.clone();
+    twice["numbers"][1] = json!({"project":null,"type":"docs","count":3});
+    assert!(change_it(&b, team(), Field::Reviewers, was.clone(), twice).is_err());
     relist(&b, was, numbers.clone());
     assert_eq!(needs(), [0, 0, 2, 2]);
     // The list itself stays in one place, so a change there counts for the project too.

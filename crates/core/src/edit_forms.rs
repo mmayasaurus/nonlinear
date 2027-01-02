@@ -90,6 +90,13 @@ pub(crate) fn object<T: DeserializeOwned>(value: &Value) -> Option<T> {
     serde_json::from_value(object).ok()
 }
 
+/// The type of a number of reviews as `team_settings::tidied` saves it: “Docs” and “docs” are one.
+fn as_saved(one: &nonlinear_wire::ReviewNumber) -> Option<String> {
+    crate::issues::clean_type(one.kind.as_deref())
+        .ok()
+        .flatten()
+}
+
 /// A status in either form.
 pub(crate) fn status(value: &Value) -> Option<StatusThen> {
     match number(value) {
@@ -247,13 +254,10 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
                 }) && list.numbers.iter().enumerate().all(|(at, one)| {
                     (one.project.is_some() || one.kind.is_some())
                         && one.project.is_none_or(|id| id > 0)
-                        && one
-                            .kind
-                            .as_ref()
-                            .is_none_or(|kind| !kind.trim().is_empty() && kind != "*")
-                        && list.numbers[..at]
-                            .iter()
-                            .all(|other| (other.project, &other.kind) != (one.project, &one.kind))
+                        && (one.kind.is_none() || as_saved(one).is_some_and(|kind| kind != "*"))
+                        && list.numbers[..at].iter().all(|other| {
+                            (other.project, as_saved(other)) != (one.project, as_saved(one))
+                        })
                 })
             }),
             "one list per project or team, each with a positive number of reviews, and one \
