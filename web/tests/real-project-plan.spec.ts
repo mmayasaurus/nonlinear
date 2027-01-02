@@ -83,7 +83,7 @@ test('a project opens on its plan, where a milestone is added, filled and follow
   await expect(words).toHaveValue('')
   await page.locator('.toast').filter({ hasText: 'Discarded the project update draft.' }).getByRole('button', { name: 'Undo' }).click()
   await expect(words).toHaveValue('The dye is here, and it is blue.')
-  await page.getByRole('button', { name: /^Draft,/ }).click()
+  await page.getByRole('button', { name: 'agent-a Draft' }).click()
   await page.getByRole('option', { name: 'My draft' }).click()
   await expect(words).toHaveValue('')
   // Looking at another draft is no change that somebody made.
