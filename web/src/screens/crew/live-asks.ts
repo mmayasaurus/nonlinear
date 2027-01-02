@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react'
 import { useClock } from '../../parts/ago.tsx'
+import { dayAt } from '../../parts/days.ts'
 import type { Drafting } from '../../parts/drafts.ts'
 import { restKeys } from '../../parts/hanging.ts'
 import { whatIsOnItsWay } from '../../parts/on-its-way.ts'
@@ -78,6 +79,19 @@ export function useAskedEvery(op: Look, milliseconds: number) {
     if (before.turn === turn || before.milliseconds !== milliseconds) return
     askAgain(store, op)
   }, [store, op, turn, milliseconds])
+}
+
+/** Asks again when another day begins, for what counts from midnight on. A Mac that slept over it comes
+    to the same: the clock tells of the new day, or the window connects anew and asks for everything. */
+export function useAskedEachDay(op: Look) {
+  const store = useStore()
+  const today = useClock(dayAt)
+  const last = useRef(today)
+  useEffect(() => {
+    if (last.current === today) return
+    last.current = today
+    askAgain(store, op)
+  }, [store, op, today])
 }
 
 /** Asks again when somebody comes back to this window: from Terminal, or from an editor. */

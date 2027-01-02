@@ -1026,7 +1026,7 @@ async fn what_is_next() {
         .ok();
     assert_eq!(
         top,
-        json!({"waiting":other.store.open_asks().unwrap().len(), "waits_for_me":null, "held_agents":0})
+        json!({"waiting":other.store.open_asks().unwrap().len(), "teams":[], "waits_for_me":null, "held_agents":0})
     );
 }
 

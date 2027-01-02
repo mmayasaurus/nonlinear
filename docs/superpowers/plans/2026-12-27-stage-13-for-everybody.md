@@ -1204,6 +1204,8 @@ Modify `crates/core/src/{examples,setup}.rs`, `crates/wire/src/{setup,window}.rs
 
 ### Task 16: The attack, and the yes
 
+**Before this task:** the audit for needless rules once more, over the whole app. It is the last task, 19, of [Needless rules](2027-01-01-needless-rules.md). What it finds is mended first, so that the attack tries the app as it will be.
+
 - [ ] **Step 1: A fresh agent, and one of another model family:** a second Mac that isn't the owner's; a made-up agent's command that runs; a connection that is cut and still says "Works"; a file, a text or an agent that turns on something that the owner didn't give away, or gives itself more; a first setting or a limit that the owner can't change; a file that brings a rule in without its being read; "Practice" reaching a real agent that wasn't let in; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
 - [ ] **Step 2 (owner):** Read one page: what was tried, what was mended, what stays open, and where people stopped that is still so. **Only your yes puts the setup in place of the four windows,** and only you decide whether anybody is told about Nonlinear. **Commit:** `git commit -m "docs: record what stage 13 proved"`
 

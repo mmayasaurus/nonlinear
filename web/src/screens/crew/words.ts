@@ -37,6 +37,13 @@ export function runningAs({ crew, plan }: Pick<CrewMember, 'crew' | 'plan'>): Cr
   return plan ? { ...crew, account: plan.account, family: plan.family } : crew
 }
 
+/** What an agent was moved to while it works. Its run stays where it began, and without a word of this the
+    move would look as if nothing had come of it. */
+export function fromNextStart({ crew, plan }: Pick<CrewMember, 'crew' | 'plan'>): string | undefined {
+  if (!plan || crew.account === plan.account) return undefined
+  return crew.account === null ? 'Choose an account before its next start' : `Switches to ${crew.account} at its next start`
+}
+
 // A resting agent still holds its issues. They don’t mean it’s working.
 export function doingFor({ work, crew, plan }: CrewMember, isAskedToStop = false): Doing {
   if (plan?.resting && !isAskedToStop) {

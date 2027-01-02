@@ -90,7 +90,17 @@ With that yes, another port of the same address still got nothing. Nobody had to
 
 ## 5. Passkeys by QR code
 
-`webauthn-authenticator-rs` 0.6.3 with `cable`. **No phone has scanned a code yet,** so Task 4b waits for the minute with the owner.
+`webauthn-authenticator-rs` 0.6.3 with `cable`. **Seen on 2027-01-01, with an iPhone of the owner's:** it made a passkey for our page and signed in with it, and the signature was right. **So Task 4b can be built.**
+
+| Try | Phone found over Bluetooth, after the code was shown | The answer, after the code was shown |
+|---|---|---|
+| "Make one and sign in": make it | 6.2 seconds | 11.5 seconds: made, and our page accepted it |
+| The same: sign in with a second code | 9.6 seconds | 12.6 seconds: signed in |
+| "Only ask" | 12.3 seconds | 26.5 seconds: `Unknown` |
+
+Most of the time until the phone is found goes into scanning. From then on the connection stood within two seconds.
+
+- **What `Unknown` means, read** (`src/cable/tunnel.rs`, `recv`): a message came that is no answer of the phone's, such as the one that closes the connection. The library doesn't tell them apart. The run fits that: after "waiting for the phone" it never came to "Processing", which stands before each real answer. A phone that says that it has no passkey gives `Ctap2NoCredentials` instead. There was none to offer in that try, so an iPhone probably just closes the connection then, and it may do the same after "Cancel". The words for it mustn't claim to know which.
 
 - **State, read:** released 2026-12-10, last change 2026-12-29. Its page says: "This implementation is incomplete, and has not been reviewed for cryptographic security."
 - **License and packages, seen here:** MPL-2.0, which we allow. 48 packages are new to us, all with a license on our list. No OpenSSL on a Mac.
@@ -113,7 +123,7 @@ In `/Volumes/GameDev/nonlinear-builds/web-trial-src`, outside the repository. On
 
 | Open | Who |
 |---|---|
-| Does the phone answer to our code, and how fast | The owner, one minute with an iPhone: `open PasskeyTrial.app`. Task 4b waits for it |
+| Passkeys with an Android phone, at a public page, and without Bluetooth | The builder of Task 4b. The security of the library's part for phones has not been reviewed by anybody, as its makers say |
 | How a press of ours differs from a hand | The owner, one press and one letter: `./trial.sh real`. Nothing waits for it |
 | Websites for people | The owner's second yes, after Task 6 |
 | An hour hidden, covered or minimized, VoiceOver, the strip `pane` above a site, a proxy of the Mac, fetching ahead | Whoever builds Tasks 3a and 4 |

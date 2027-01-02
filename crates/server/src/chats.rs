@@ -1234,6 +1234,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
         // The core may turn a blank answer into an empty one on the last save.
         book.last.insert(chat, (answer.id, answer.piece + 1));
         app.talks.news.send_replace(());
+        app.talks.ended.notify_all();
     }
     if app.store.work_stopped() {
         app.own.runs.stop_except(|model| {
