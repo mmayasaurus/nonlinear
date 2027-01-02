@@ -48,10 +48,10 @@ export function standsAs({ width, height, customData }: { width?: unknown; heigh
 }
 
 /** Beside the name of a screen: what was picked, in words. */
-export const pickedSaid = (isPicked: boolean, canvas: CanvasRow): string => {
+export const pickedSaid = (isPicked: boolean, canvas: CanvasRow, acknowledged = false): string => {
   if (!isPicked || !canvas.picked) return ''
   const version = canvas.picked.kept?.version
-  if (canvas.picked_now?.changed === true && version !== undefined && version !== canvas.picked_now.version) return `, version ${String(version)} picked`
+  if (canvas.picked_now?.changed === true && version !== undefined && (acknowledged || version !== canvas.picked_now.version)) return `, version ${String(version)} picked`
   if (!canvas.picked.kept) return ', picked, version unknown'
   return canvas.picked_now?.changed === true ? ', changed since you picked it' : ', picked'
 }

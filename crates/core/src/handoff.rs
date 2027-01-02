@@ -13,6 +13,7 @@ const LOOKUPS: usize = 5;
 pub struct Transcript {
     pub text: String,
     omitted: usize,
+    shortened: usize,
     sources: std::collections::BTreeSet<i64>,
 }
 
@@ -75,6 +76,18 @@ fn clear(conn: &Connection, chat: i64, job: &Refresh, words: &str) -> Result<(),
     Ok(())
 }
 
+pub(crate) fn begin(tx: &Tx, chat: i64, preview: bool) -> Result<Refresh, CoreError> {
+    let job = Refresh {
+        note: add_note(tx, chat, "Writing a handoff…")?,
+        automatic: false,
+        preview,
+        stage: RefreshStage::Writing,
+        handoff: None,
+    };
+    save(tx, chat, &job)?;
+    Ok(job)
+}
+
 pub(crate) fn cancel(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     if let Some(job) = pending(tx.conn, chat)? {
         clear(tx.conn, chat, &job, FAILED)?;
@@ -91,8 +104,29 @@ pub(crate) fn supersede(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The handoff that a switch of the AI began. The owner asks for every other one with a
+/// look at it first, or it begins by itself.
+pub fn of_a_switch(job: &Refresh) -> bool {
+    !job.automatic && !job.preview
+}
+
+/// The switch is done already, so what goes on outside of this chat can't hold up its handoff.
+fn after_switch(conn: &Connection, chat: i64) -> Result<bool, CoreError> {
+    Ok(pending(conn, chat)?.is_some_and(|job| of_a_switch(&job)))
+}
+
+/// Only this chat counts. Its agent can have a question open in an issue.
+pub(crate) fn between_replies(conn: &Connection, chat: i64) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT 1 FROM chat_said WHERE chat_id=?1 AND (state='coming' OR ({}))",
+        chats::OPEN_ASK
+    );
+    Ok(!conn.prepare_cached(&sql)?.exists([chat])?)
+}
+
 fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreError> {
-    if let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
+    if !after_switch(conn, chat)?
+        && let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
         && conn
             .prepare_cached("SELECT 1 FROM asks WHERE crew_id=?1 AND closed_at IS NULL")?
             .exists([agent])?
@@ -108,11 +142,11 @@ fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreErro
     )?.exists([chat])?))
 }
 
-fn file_closed(conn: &Connection, project: Option<i64>) -> Result<bool, CoreError> {
-    Ok(project.is_none() || !conn.prepare_cached("SELECT 1 FROM code_drafts d JOIN issues i ON i.id=d.issue_id WHERE i.project_id=?1 AND d.kept IS NOT NULL")?.exists([project])?)
+fn file_closed(conn: &Connection, chat: i64, project: Option<i64>) -> Result<bool, CoreError> {
+    Ok(project.is_none() || after_switch(conn, chat)? || !conn.prepare_cached("SELECT 1 FROM code_drafts d JOIN issues i ON i.id=d.issue_id WHERE i.project_id=?1 AND d.kept IS NOT NULL")?.exists([project])?)
 }
 
-fn last(conn: &Connection, chat: i64) -> Result<i64, CoreError> {
+pub(crate) fn last(conn: &Connection, chat: i64) -> Result<i64, CoreError> {
     Ok(conn.query_row(
         "SELECT coalesce(max(id),0) FROM chat_said WHERE chat_id=?1",
         [chat],
@@ -175,6 +209,30 @@ fn record(tx: &Tx, chat: i64, note: i64, h: &ChatHandoff) -> Result<(), CoreErro
         crate::prefs::put_away_if(tx, &format!("draft.chat-{chat}.handoff correction"), words)?;
     }
     Ok(())
+}
+
+/// How a message that is too long for the writer begins and ends. Whole lines where there are some,
+/// because only those can be quoted.
+fn excerpt(text: &str, most: usize) -> String {
+    let head = text.floor_char_boundary(most / 2);
+    let head = text[..head].rfind('\n').unwrap_or(head);
+    let tail = text.ceil_char_boundary(text.len().saturating_sub(most / 2).max(head));
+    let tail = text[tail..].find('\n').map_or(tail, |at| tail + at + 1);
+    // What comes from elsewhere is never shown without the mark that says so.
+    let tail = if [nonlinear_wire::OUTSIDE, nonlinear_wire::FROM_A_FILE]
+        .iter()
+        .any(|mark| text[head..].contains(mark))
+    {
+        text.len()
+    } else {
+        tail
+    };
+    format!(
+        "{}\n[{} characters of this message are left out here]\n{}",
+        &text[..head],
+        text[head..tail].chars().count(),
+        &text[tail..]
+    )
 }
 
 pub(crate) fn handoff_words(h: &ChatHandoff) -> String {
@@ -300,17 +358,27 @@ fn archive_later(tx: &Tx, chat: i64, note: i64, copy: i64) -> Result<(), CoreErr
     chats::said_of(tx, "chat.brought", copy)
 }
 
+fn chat_seed(c: &Connection, chat: i64) -> Result<Option<String>, CoreError> {
+    boundary(c, chat)?
+        .map(|n| seed(&read(c, chat, n)?))
+        .transpose()
+}
+
+// An account program doesn't report its new context size before its first turn.
+// Use the same fallback as refresh_transcript, including any earlier handoff.
+pub(crate) fn needs_handoff(c: &Connection, chat: i64) -> Result<bool, CoreError> {
+    let seed = chat_seed(c, chat)?.unwrap_or_default();
+    let (copy, shortened) = crate::chat_says::so_far(c, chat, i64::MAX, HANDOFF_BYTES)?;
+    Ok(shortened || seed.len() + copy.len() > HANDOFF_BYTES)
+}
+
 impl Store {
     pub fn previous_session(&self, chat: i64) -> Result<Option<String>, CoreError> {
         self.read(|c| previous(c, chat)?.ok_or_else(changed))
     }
 
     pub fn chat_seed(&self, chat: i64) -> Result<Option<String>, CoreError> {
-        self.read(|c| {
-            boundary(c, chat)?
-                .map(|n| seed(&read(c, chat, n)?))
-                .transpose()
-        })
+        self.read(|c| chat_seed(c, chat))
     }
 
     pub fn refresh_pending(&self, chat: i64) -> Result<Option<Refresh>, CoreError> {
@@ -362,18 +430,7 @@ impl Store {
                     {
                         return Err(changed());
                     }
-                    let note = add_note(tx, chat, "Writing a handoff…")?;
-                    save(
-                        tx,
-                        chat,
-                        &Refresh {
-                            note,
-                            automatic: false,
-                            preview: true,
-                            stage: RefreshStage::Writing,
-                            handoff: None,
-                        },
-                    )?;
+                    begin(tx, chat, true)?;
                 }
                 RefreshAction::Skip => {
                     if let Some(job) = old.filter(|j| j.note == seen) {
@@ -432,7 +489,7 @@ impl Store {
             if automatic && crate::fill::due_preview(c, chat, project)?.is_none() {
                 return Err(changed());
             }
-            Ok(quiet(c, chat, automatic)? && file_closed(c, project)?)
+            Ok(quiet(c, chat, automatic)? && file_closed(c, chat, project)?)
         })
     }
 
@@ -453,7 +510,7 @@ impl Store {
                 clear(c, chat, &job, FAILED)?;
                 return Ok(None);
             }
-            if quiet(c, chat, true)? && file_closed(c, project)? {
+            if quiet(c, chat, true)? && file_closed(c, chat, project)? {
                 chats::check_lead(c, &chats::writable(c, chat)?.row)?;
                 job.note = add_note(tx, chat, "Writing a handoff…")?;
                 job.stage = RefreshStage::Writing;
@@ -496,25 +553,51 @@ impl Store {
             )?;
             let mut selected = std::collections::BTreeMap::new();
             let mut room = budget.saturating_sub(2); // brackets
-            let mut omitted = 0;
+            let (mut omitted, mut shortened) = (0, 0);
             let mut rows = sql.query((chat, start))?;
             while let Some(row) = rows.next()? {
-                let id = row.get::<_, i64>(0)?;
-                if row.get::<_, i64>(1)? <= room as i64 {
-                    let line = message.query_row((id, chat), |r| {
-                        Ok(json!({
-                            "source":id, "by":r.get::<_,String>(0)?, "text":r.get::<_,String>(1)?,
-                            "state":r.get::<_,String>(2)?, "files":r.get::<_,String>(3)?
-                        })
-                        .to_string())
-                    })?;
-                    if line.len() <= room {
-                        room = room.saturating_sub(line.len() + 1); // next comma
-                        selected.insert(id, line);
-                        continue;
+                let (id, size) = (row.get::<_, i64>(0)?, row.get::<_, i64>(1)?);
+                // One that fills more than half by itself is read in part, or the writer would never
+                // hear of the longest. Less than this says nothing.
+                let part = room.min(budget / 4);
+                let may_cut = size > budget as i64 / 2 && part >= 1024;
+                if size > room as i64 && !may_cut {
+                    omitted += 1;
+                    continue;
+                }
+                let (by, words, state, files) = message.query_row((id, chat), |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                })?;
+                let as_line = |text: &str| {
+                    json!({"source":id, "by":by, "text":text, "state":state, "files":files})
+                        .to_string()
+                };
+                let mut line = as_line(&words);
+                let mut is_cut = false;
+                if line.len() > room && may_cut {
+                    is_cut = true;
+                    let mut most = part;
+                    // JSON escapes and the names of files take room as well.
+                    loop {
+                        line = as_line(&excerpt(&words, most));
+                        if line.len() <= part || most == 0 {
+                            break;
+                        }
+                        most /= 2;
                     }
                 }
-                omitted += 1;
+                if line.len() > room {
+                    omitted += 1;
+                    continue;
+                }
+                shortened += usize::from(is_cut);
+                room = room.saturating_sub(line.len() + 1); // next comma
+                selected.insert(id, line);
             }
             if selected.is_empty() {
                 return Err(changed());
@@ -525,6 +608,7 @@ impl Store {
                 text: format!("[{}]", lines.join(",")),
                 sources,
                 omitted,
+                shortened,
             })
         })
     }
@@ -593,11 +677,16 @@ impl Store {
                 })?
                 .collect::<Result<_, _>>()?;
             let source = recent.first().ok_or_else(changed)?.source;
-            if input.omitted > 0 {
-                h.added.push(HandoffLine {
-                    source,
-                    text: format!("Messages left out of the handoff request · {}", input.omitted),
-                });
+            for (what, many) in [
+                ("Messages left out of the handoff request", input.omitted),
+                ("Long messages shortened in the handoff request", input.shortened),
+            ] {
+                if many > 0 {
+                    h.added.push(HandoffLine {
+                        source,
+                        text: format!("{what} · {many}"),
+                    });
+                }
             }
             h.added.extend(facts.iter().map(|text| HandoffLine {
                 source,
@@ -680,7 +769,7 @@ impl Store {
                 || job.stage != RefreshStage::Taking
                 || last(c, chat)? != job.note
                 || !quiet(c, chat, job.automatic)?
-                || !file_closed(c, project)?
+                || !file_closed(c, chat, project)?
                 || (job.automatic && crate::fill::due_preview(c, chat, project)?.is_none())
                 || session.is_some_and(|id| id.is_empty() || Some(id) == was.their_id.as_deref())
             {
