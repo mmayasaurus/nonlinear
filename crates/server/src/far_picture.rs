@@ -3,7 +3,6 @@
 //! agent, or somebody that it read. So it may lead to nothing on this Mac or its network, and
 //! what comes back is only shown if it is a picture.
 use std::io::Read;
-use std::net::IpAddr;
 use std::time::Duration;
 
 use base64::Engine;
@@ -20,30 +19,9 @@ use ureq::{
     },
 };
 
-const MOST: u64 = 15 * 1024 * 1024;
+use crate::web::is_public;
 
-/// Whether an address belongs to the internet, and to no network of somebody's own.
-fn is_public(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(v) => {
-            let [a, b, c, _] = v.octets();
-            !(v.is_loopback()
-                || v.is_private()
-                || v.is_link_local()
-                || v.is_multicast()
-                || v.is_documentation()
-                || matches!(a, 0 | 240..)
-                || (a == 100 && (64..128).contains(&b))
-                || (a == 192 && b == 0 && c == 0)
-                || (a == 198 && (b == 18 || b == 19)))
-        }
-        // All that is given out so far, without the ones that carry an address of the older kind.
-        IpAddr::V6(v) => {
-            let [a, b, ..] = v.segments();
-            (0x2000..0x4000).contains(&a) && a != 0x2002 && !(a == 0x2001 && b < 0x200)
-        }
-    }
-}
+const MOST: u64 = 15 * 1024 * 1024;
 
 /// Looks at the addresses that the connection then uses, also after each redirect.
 #[derive(Debug)]
