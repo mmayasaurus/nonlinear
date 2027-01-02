@@ -702,6 +702,31 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::Finding,
         WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
+        WindowOp::CodeRuns {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
+        WindowOp::CodeRunText {
+            run: uuid::Uuid::nil(),
+        },
+        WindowOp::CodeRunPane {
+            id: "TST-1".into(),
+            folder: word.into(),
+            kind: nonlinear_wire::CodeRunKind::Run,
+            write: false,
+        },
+        WindowOp::CodeRunStop {
+            run: uuid::Uuid::nil(),
+        },
+        WindowOp::CodeRunLast {
+            run: uuid::Uuid::nil(),
+        },
+        WindowOp::CodeRunSend {
+            id: "TST-1".into(),
+            run: uuid::Uuid::nil(),
+            shown: uuid::Uuid::nil(),
+            say: word.into(),
+        },
         WindowOp::WorkStop,
         WindowOp::StopAll { after_step: false },
         WindowOp::ResumeAll { event: 0 },

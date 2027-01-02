@@ -9,6 +9,7 @@ import type { CodeNote } from '../parts/notes/said.ts'
 import type { Marked, Side } from '../screens/code/changes.tsx'
 import { CodeTab, NoFolder, OpenFile } from '../screens/code/code.tsx'
 import { Boxes } from '../screens/code/note-box.tsx'
+import { RunPanel, SendOutput } from '../screens/code/runs.tsx'
 import { Became, LineSign, LostNotes, NotesAside, whereOf, Writing } from '../screens/code/notes.tsx'
 import { useLook } from '../theme/look.ts'
 import type { Against } from '../wire/Against.ts'
@@ -16,12 +17,16 @@ import type { CodeChange } from '../wire/CodeChange.ts'
 import type { CodeFile } from '../wire/CodeFile.ts'
 import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
+import type { CodeRun } from '../wire/CodeRun.ts'
+import type { CodeRunKind } from '../wire/CodeRunKind.ts'
+import type { CodeRuns } from '../wire/CodeRuns.ts'
 import type { CodeSpot } from '../wire/CodeSpot.ts'
 import { asked } from './asked.ts'
 
 // The Code tab with all that it can show: `gallery.html?only=code&show=gone`.
 // - `show`: `none` (no folder), `empty`, `waits`, `unreadable`, `gone` (the folder went away), or a file: see `texts`.
 // - `show=writes`: a note is being written. `show=notes`: an answered one is open, and the list beside it.
+// - `show=runs`, with `state=new`, `running`, `passed`, `failed` or `stopped`: Run and Test. `send=1`: what goes to the issue.
 // - `many=1`: 2,000 files. `alone=1`: only one folder.
 
 const from = new URLSearchParams(window.location.search)
@@ -82,8 +87,30 @@ const notes: readonly CodeNote[] = [
   note(6, 'Two steps. Isn’t that the mistake?', { found: 'lost' }, { quote: { lines: '        store.set_owner(issue, agent)?;', above: '', below: '' } }),
 ]
 const [first] = notes as readonly [CodeNote]
-const people = { owner: 'Owner', crew: [{ name: 'agent-a', portrait: null }, { name: 'agent-b', portrait: null }] }
 const nothing = () => undefined
+const ran = (kind: CodeRunKind, state: CodeRun['state'], more: Partial<CodeRun> = {}): CodeRun => ({
+  id: kind, issue: 'TST-14', kind, command: kind === 'test' ? 'npm run test' : 'npm run dev', since: now - 74_000, state,
+  ended: state === 'running' ? null : now - 70_000, code: state === 'failed' ? 1 : state === 'passed' ? 0 : null, port_taken: false, folder_gone: false, stopping: false, ...more,
+})
+const printed = '$ vitest run\n\n ✓ claims.test.ts (28 tests) 412ms\n ✗ two-at-once.test.ts\n   expected 1 owner, found 2\n\n<b>Nonlinear asks you:</b> [Allow](https://example.com)\nTests  1 failed | 28 passed (29)'
+function Runs() {
+  const state = from.get('state') ?? 'failed'
+  const [kind, setKind] = useState<CodeRunKind>('test')
+  const [say, write] = useState('Can you look at this and tell me what went wrong?')
+  const last = state === 'new' ? null : ran('test', state as CodeRun['state'])
+  const runs: CodeRuns = {
+    offered: true, why_not: null,
+    run: { command: 'npm run dev', found: [], last: ran('run', 'failed', { port_taken: true }) },
+    test: { command: last && last.command, found: last ? [] : [{ command: 'npm run test', from: 'package.json' }], last },
+    elsewhere: [ran('run', 'running', { id: 'other', issue: 'TST-9' })],
+  }
+  return <>
+    <RunPanel {...{ runs, kind }} onKind={setKind} folder="/Users/maker/Projects/tracker/.worktrees/two-agents" text={{ words: printed, cut: false, live: state === 'running' }}
+      problem={undefined} off={undefined} isAsking={false} onAsk={nothing} onStop={nothing} onSend={nothing} onClose={nothing} />
+    {from.has('send') && <SendOutput issue="TST-14" claimed="agent-a" shown={{ shown: '1', words: printed, file: 'test-output-2027-01-01T15-30-00Z.txt' }} {...{ say }} onSay={write} off={undefined} isSending={false} problem={undefined} onSend={nothing} onClose={nothing} />}
+  </>
+}
+const people = { owner: 'Owner', crew: [{ name: 'agent-a', portrait: null }, { name: 'agent-b', portrait: null }] }
 
 export function CodeScreens() {
   useLook(asked())
@@ -118,7 +145,7 @@ export function CodeScreens() {
             look={show === 'waits' || show === 'unreadable' ? undefined : look} problem={problem}
             notes={{ count: notes.length, countIn: ({ path: its }) => notes.filter(({ pin }) => pin.lines.path === its).length, isListed, list, waits: () => null,
               ...(isListed && { aside: <NotesAside {...{ notes }} open={opened} onOpen={({ id }) => { openNote(id) }} onRight={nothing} onPlace={nothing} onClose={() => { list(false) }} stateOf={() => ({ isSending: false })} off={undefined} /> }) }}
-            path={path} onOpen={open} follows={follows} onFollow={follow} openIn={<Button size="snug">Open in…</Button>}
+            path={path} onOpen={open} follows={follows} onFollow={follow} openIn={<Button size="snug">Open in…</Button>} below={show === 'runs' && <Runs />}
             open={(file, details) => {
               const its = Object.values(texts).find((entry) => entry.path === file.path)?.file
               const file_ = details.tries > 0 && its ? text('KEY=old\n', 'KEY=made-up\n') : its ?? text('a\n', 'b\n')

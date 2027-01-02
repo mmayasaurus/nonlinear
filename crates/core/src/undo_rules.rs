@@ -315,6 +315,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Open an earlier version of the file and choose Restore as new version."),
     ),
     (
+        "attach_printed",
+        Err("Move the comment and the file to Trash on the issue instead."),
+    ),
+    (
         "attach_to_page",
         Err("Take the file out of the text of the page instead."),
     ),

@@ -60,6 +60,11 @@ pub enum WorkChoice {
     HideRules,
     SaveMemory,
     SkipMemory,
+    /// The words in the field are the command that is meant.
+    Written,
+    RunIt,
+    RunTests,
+    ChangeCommand,
 }
 
 impl WorkChoice {
@@ -96,6 +101,10 @@ impl WorkChoice {
             Self::HideRules => "Hide",
             Self::SaveMemory => "Save",
             Self::SkipMemory => "Don’t save",
+            Self::Written => "Continue",
+            Self::RunIt => "Run",
+            Self::RunTests => "Run tests",
+            Self::ChangeCommand => "Change command…",
         }
     }
 }
@@ -113,7 +122,7 @@ pub struct WorkAnswer {
 }
 
 impl WorkPane {
-    fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
+    pub(crate) fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
         Ok(desk
             .show_pane(self)
             .map_err(Refusal::invalid)?
@@ -242,14 +251,14 @@ pub(super) fn available(app: &App, place: ChatPlace) -> bool {
 
 // Quote the same characters the rest of the app detects, preserving the difference
 // between a real newline and somebody typing a backslash followed by n.
-fn visible_lines(text: &str) -> String {
+pub(crate) fn visible_lines(text: &str) -> String {
     text.split('\n')
         .map(|s| format!("  | {}", visible(s)))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     visible_up_to(text, usize::MAX).0
 }
 

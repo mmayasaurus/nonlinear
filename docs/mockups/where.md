@@ -579,7 +579,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `CodeError` | Compiler error inline card with plain explanation | `not built` | | Diagnostic banner, inline fix card, and error counts |
 | `CodeTerminal` | Embedded terminal pane below issue code | `not built` | | Bottom command pane with terminal and "Send it to the issue…" |
 | `CodeApp` | Running app preview beside issue code | `not built` | | Right-hand live app view with Stop and "Point at something and write a note" |
-| `CodeTests` | Plain-English test results pane below code | `not built` | | Bottom Tests tab with plain explanations and "Ask … to look at it" |
+| `CodeTests` | Plain-English test results pane below code | `begun` | `/issue/:issue?view=code`, runs.tsx | The command, its state in words and its output. No list of single tests, and no line in the code. Only in the trial app. |
 | `ShowMe`, `ShowMeDark`, `ShowMeSmall` | Plain-English and visual summary of code changes | `not built` | | Entire "Show me what changed" view, proof checklist, and video/approve actions |
 | `AskLook` | Command approval pane for a read-only command | `not built` | | Native command-approval pane (read-only) |
 | `AskSend`, `AskSendDark`, `AskSendSmall` | Command approval requiring tick before sending out | `not built` | | Native command-approval pane with send-out checkbox gate |
@@ -1054,7 +1054,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CodeJoinProposal` | Review the proposed join | not built | choices_more.py |  |
 | `CodeJoinOld` | The file changed again | not built | choices_more.py |  |
 | `AskAnotherWay` | Refuse with a reason | not built | choices_more.py |  |
-| `CodeSendResult` | Send a test result | not built | choices_more.py |  |
+| `CodeSendResult` | Send a test result | `begun` | `/issue/:issue?view=code`, runs.tsx | Goes to the issue as a comment with a file. Not a note on a line, and no “Who does it”. |
 | `CodePassedSince` | A test passed since the note | not built | choices_more.py |  |
 | `CodeSendRemark` | Send a remark from the editor | not built | choices_more.py |  |
 | `CodeFixOld` | A correction for an older version | not built | choices_more.py |  |

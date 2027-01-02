@@ -88,13 +88,15 @@ export interface CodeTabProps {
   editor?: ReactNode
   /** The buttons of the work folder. */
   openIn: ReactNode
+  /** What runs in the work folder, below the files. */
+  below?: ReactNode
   /** The notes on the code, for those pages that show them. `aside` takes the place of the list of files. */
   notes?: Pick<CodeNotes, 'count' | 'countIn' | 'isListed' | 'list' | 'waits'> & { missing?: string | undefined; aside?: ReactNode; loose?: ReactNode; lost?: ReactNode } | undefined
   /** Draws the open file, below what stands at its top. */
   open: (file: CodeChange, details: Details) => ReactNode
 }
 
-export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, editor, open, notes }: CodeTabProps) {
+export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue, crew, folders, folder, onFolder, against, onAgainst, look, problem, path, onOpen, follows, onFollow, openIn, editor, open, notes, below }: CodeTabProps) {
   const box = useGoesAway<HTMLDivElement>()
   const narrow = useMedia(compact ? '(max-width: 1199px)' : '(max-width: 1100px)')
   const [smallPane, setSmallPane] = useState(false)
@@ -239,6 +241,7 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
         </div>
         {notes?.aside}
       </div>
+      {below}
     </div>
   )
 }

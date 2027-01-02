@@ -880,6 +880,37 @@ pub enum WindowOp {
         next: Option<Uuid>,
         offset: Option<usize>,
     },
+    /// Run and Test in one work folder. Answers `CodeRuns`.
+    CodeRuns {
+        id: String,
+        folder: String,
+    },
+    /// Answers `CodeRunText`.
+    CodeRunText {
+        run: Uuid,
+    },
+    /// Asks the Mac to show the pane for Run or Test, which the owner answers there. `write` begins
+    /// with the field for the command. A page can neither say the command nor the answer.
+    CodeRunPane {
+        id: String,
+        folder: String,
+        kind: crate::CodeRunKind,
+        write: bool,
+    },
+    CodeRunStop {
+        run: Uuid,
+    },
+    /// The last 200 lines, to be looked at before they go anywhere. Answers `CodeRunLast`.
+    CodeRunLast {
+        run: Uuid,
+    },
+    /// Puts exactly what was shown on the issue, as a file from outside, with the owner's words.
+    CodeRunSend {
+        id: String,
+        run: Uuid,
+        shown: Uuid,
+        say: String,
+    },
     /// Only the lists on disk. Answers ToolInventory.
     Tools,
     /// Change a previous answer only if it is still the one shown.

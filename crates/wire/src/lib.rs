@@ -97,8 +97,9 @@ pub use chats::{
 };
 pub use code::{
     Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
-    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion,
-    NotePlace,
+    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeRun,
+    CodeRunFound, CodeRunKind, CodeRunLast, CodeRunSlot, CodeRunState, CodeRunText, CodeRuns,
+    CodeVersion, NotePlace,
 };
 pub use company_keys::*;
 pub use crew::{

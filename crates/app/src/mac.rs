@@ -581,8 +581,10 @@ define_class!(
     }
 );
 
+/// With `write` there is a field that has these words in it at first.
 pub fn work_pane(
     pane: &nonlinear_server::WorkPane,
+    write: Option<&str>,
 ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
     use nonlinear_server::{WorkAnswer, WorkChoice};
     use objc2_app_kit::NSTextView;
@@ -603,7 +605,7 @@ pub fn work_pane(
     let frame = |y, height| NSRect::new(NSPoint::new(0., y), NSSize::new(460., height));
     let view = NSView::initWithFrame(NSView::alloc(main), frame(0., 260.));
     let scroll = NSTextView::scrollableTextView(main);
-    scroll.setFrame(if deny {
+    scroll.setFrame(if deny || write.is_some() {
         frame(36., 224.)
     } else {
         frame(0., 260.)
@@ -621,6 +623,16 @@ pub fn work_pane(
         field.setPlaceholderString(Some(&NSString::from_str(
             "Reason if you don’t allow it (optional)",
         )));
+        view.addSubview(&field);
+    }
+    if let Some(words) = write {
+        field.setPlaceholderString(Some(&NSString::from_str("Type a command")));
+        field.setStringValue(&NSString::from_str(words));
+        // A long command moves along in its line, and none of it goes out of sight below.
+        field.setUsesSingleLineMode(true);
+        if let Some(cell) = field.cell() {
+            cell.setScrollable(true);
+        }
         view.addSubview(&field);
     }
     alert.setAccessoryView(Some(&view));
@@ -669,7 +681,7 @@ pub fn work_pane(
         .and_then(|i| i.checked_sub(1))
         .ok_or(CANNOT_OPEN)?;
     let choice = *pane.choices.get(index).ok_or(CANNOT_OPEN)?;
-    let reason = if choice == WorkChoice::Deny {
+    let reason = if choice == WorkChoice::Deny || write.is_some() {
         field.stringValue().to_string()
     } else {
         String::new()

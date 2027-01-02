@@ -87,6 +87,7 @@ pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
 // A second server in this program, for a backup or for Practice.
+pub use code::runs::Runs;
 pub use find::read_pdf;
 pub use inside::{Looked, open as look_into};
 pub use inventory::skills;
@@ -264,9 +265,15 @@ pub async fn serve_until(
         // The owner's own models take the same time to end as the chats do.
         chats.store.pause_pdfs();
         chats.finder.stop();
+        if let Some(window) = &chats.settings.window {
+            window.runs.begin_the_end();
+        }
         chats.own.runs.begin_the_end();
         let ended = chats.stop_chats();
         chats.own.runs.wait_for_the_end();
+        if let Some(window) = &chats.settings.window {
+            window.runs.wait_for_the_end();
+        }
         ended
     });
     app.copies.give_way();

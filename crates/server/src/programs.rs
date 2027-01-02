@@ -709,6 +709,11 @@ impl Asked {
         }
     }
 
+    /// Ends whatever is left of its group, and says what the program itself ended with.
+    pub(crate) fn code(&mut self) -> Option<i32> {
+        self.end()
+    }
+
     fn end(&mut self) -> Option<i32> {
         if !self.is_over {
             let _ = kill_process_group(Pid::from_child(&self.program), Signal::KILL);

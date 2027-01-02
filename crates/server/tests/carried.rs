@@ -298,6 +298,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
+            | WindowOp::CodeRuns { .. } | WindowOp::CodeRunText { .. } | WindowOp::CodeRunPane { .. } | WindowOp::CodeRunStop { .. } | WindowOp::CodeRunLast { .. } | WindowOp::CodeRunSend { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
