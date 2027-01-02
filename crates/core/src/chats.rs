@@ -113,9 +113,12 @@ impl Store {
         };
         self.write(ctx, op, input, |tx| {
             if let Some((project, crew)) = lead {
-                if !crate::orchestrator::active(tx.conn, project)?.is_some_and(|role| role.crew == crew) {
+                if !crate::orchestrator::active(tx.conn, project)?
+                    .is_some_and(|role| role.crew == crew)
+                {
                     return Err(CoreError::Forbidden(
-                        "The project’s orchestrator changed. Open the project and choose again.".into(),
+                        "The project’s orchestrator changed. Open the project and choose again."
+                            .into(),
                     ));
                 }
                 if let Some(chat) = current_chat(tx.conn, project, crew)? {
@@ -124,30 +127,41 @@ impl Store {
                     return Ok(chat);
                 }
             }
-            let (place, name) = chosen(new)?;
-            let model = model_name(name)?;
-            let mut tuning = usual_of(tx.conn, place, &model)?;
-            if let Some(change) = change {
-                tuning = tuning.changed(change);
-                never_by_itself(&tuning)?;
-            }
-            let tuning = as_text(&tuning)?;
-            let (program, account, mac_model) = columns_of(place);
-            let chat = next_chat(tx.conn, self.dir(), in_copies)?;
-            tx.conn.execute(
-                "INSERT INTO chats(id, program, account, mac_model, model, tuning, created_at, used_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-                params![chat, program, account, mac_model, model, tuning, tx.now],
-            )?;
-            if let Some((project, crew)) = lead {
-                tx.conn.execute(
-                    "UPDATE chats SET lead_project = ?1, lead_crew = ?2 WHERE id = ?3",
-                    (project, crew, chat),
-                )?;
-            }
-            said_of(tx, "chat.new", chat)?;
-            Ok(chat)
+            self.begin_chat(tx, in_copies, new, change, lead)
         })
+    }
+
+    pub(crate) fn begin_chat(
+        &self,
+        tx: &Tx,
+        in_copies: i64,
+        new: Option<&NewChat>,
+        change: Option<&Tuning>,
+        lead: Option<(i64, i64)>,
+    ) -> Result<i64, CoreError> {
+        let (place, name) = chosen(new)?;
+        let model = model_name(name)?;
+        let mut tuning = usual_of(tx.conn, place, &model)?;
+        if let Some(change) = change {
+            tuning = tuning.changed(change);
+            never_by_itself(&tuning)?;
+        }
+        let tuning = as_text(&tuning)?;
+        let (program, account, mac_model) = columns_of(place);
+        let chat = next_chat(tx.conn, self.dir(), in_copies)?;
+        tx.conn.execute(
+            "INSERT INTO chats(id, program, account, mac_model, model, tuning, created_at, used_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![chat, program, account, mac_model, model, tuning, tx.now],
+        )?;
+        if let Some((project, crew)) = lead {
+            tx.conn.execute(
+                "UPDATE chats SET lead_project = ?1, lead_crew = ?2 WHERE id = ?3",
+                (project, crew, chat),
+            )?;
+        }
+        said_of(tx, "chat.new", chat)?;
+        Ok(chat)
     }
 
     /// Gives a chat a name. Without one it is called by its first words again.

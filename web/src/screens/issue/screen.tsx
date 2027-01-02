@@ -63,6 +63,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
 import { crewNowOf } from './holder.tsx'
+import { CommitReviews } from './commit-reviews.tsx'
 import { useGitOnIssue } from './git.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
@@ -441,6 +442,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
       <PagesAround value={pageOf}>
       <IssuePage
         git={git}
+        reviews={<CommitReviews key={id} id={id} />}
         ask={<Ask project={issue.project} issue={id} />}
         bell={<Notifications what={{ issue: id }} name={id} inProject={issue.project !== null} />}
         tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}

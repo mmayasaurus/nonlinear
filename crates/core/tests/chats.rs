@@ -3598,6 +3598,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_said.plan_question",
             "chat_said.plan_reply",
             "chat_said.previous",
+            "chat_said.review_issue",
             "chat_said.said_by",
             "chat_said.state",
             "chat_said.turn_use",

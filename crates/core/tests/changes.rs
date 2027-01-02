@@ -2358,6 +2358,18 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         common::edits::change_it(b, What::Team("TST".into()), Field::Estimates, from, to).unwrap()
     };
     record(&|| drop(estimates("off", "any")));
+    record(&|| {
+        drop(
+            common::edits::change_it(
+                b,
+                What::Team("TST".into()),
+                Field::Reviewers,
+                json!(null),
+                json!({"rules":[{"project":null,"count":1,"on":true,"take_next":true,"order":[]}]}),
+            )
+            .unwrap(),
+        )
+    });
     // A vote, from asking for it to making nothing of it.
     let sized = b.issue("How big?");
     record(&|| {
@@ -2549,6 +2561,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let work = b.issue("New working copy");
     let who = b.unseen(&reader);
     b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    record(&|| common::review(b, &who, &work, "a/c"));
+    record(&|| {
+        b.store
+            .told(who.id, &b.store.notice_for(who.id).unwrap().unwrap())
+            .unwrap()
+    });
     let place = b.dir.path().join("working");
     record(&|| {
         b.store

@@ -139,6 +139,8 @@ mod remains;
 mod replies;
 mod restore;
 mod retired;
+mod reviews;
+pub use reviews::ReviewSource;
 mod room;
 mod rooms;
 mod rows;
