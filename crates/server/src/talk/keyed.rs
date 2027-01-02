@@ -58,6 +58,18 @@ struct Conversation {
     turn: Option<Arc<Turn>>,
 }
 
+pub(crate) fn context_limit(store: &nonlinear_core::Store, id: i64, name: &str) -> Option<u32> {
+    store
+        .key_models(id)
+        .ok()?
+        .models
+        .iter()
+        .find(|m| m.name == name)?
+        .reads?
+        .try_into()
+        .ok()
+}
+
 pub(crate) fn talk(id: i64, run: &ChatToRun) -> Result<Box<dyn Talk>, TalkError> {
     Ok(Box::new(Conversation {
         id,
@@ -127,6 +139,9 @@ impl Request {
         let id = self.turn.id;
         let to = &self.said.answer;
         let app = to.app.upgrade().ok_or(http::AWAY)?;
+        if app.store.work_stopped() {
+            return Ok(super::STOPPED);
+        }
         let key = app.store.company_key(id).map_err(|e| e.to_string())?;
         let settings = &key.row.settings;
         let seen = key.row.changed_at;
@@ -206,6 +221,9 @@ impl Request {
             let mut waited = Duration::ZERO;
             loop {
                 let app = to.app.upgrade().ok_or(http::AWAY)?;
+                if app.store.work_stopped() {
+                    return Ok(super::STOPPED);
+                }
                 let current = app.store.company_key(id).map_err(|e| e.to_string())?.row;
                 if current.state != KeyState::Saved || current.changed_at != seen {
                     return Err("The key settings changed. Review them and try again.".into());
@@ -225,10 +243,14 @@ impl Request {
                 if !to.send(Heard::Now(ChatState::Writes)) {
                     return Ok(Heard::TurnEnded);
                 }
+                if to.stopped() {
+                    return Ok(super::STOPPED);
+                }
                 let bytes = serde_json::to_vec(&body).map_err(|_| http::BROKEN)?;
                 let mut response =
                     service.request(&self.turn.agent, path, Some((&bytes, &mut sent)), false)?;
                 if response.status().is_success() {
+                    super::fill::included(&self.said, &question);
                     return self.listen(&service, form, response, &mut count, |count, longest| {
                         let room = room?;
                         let reached = (longest && capped)
@@ -289,6 +311,11 @@ impl Request {
             }
         })();
         if let Some(app) = to.app.upgrade() {
+            if sent && let Some(tokens) = count.tokens(form) {
+                let name = count.answered_as.as_ref().unwrap_or(name);
+                let of = context_limit(&app.store, id, name);
+                super::fill::sent(to, tokens, of);
+            }
             let bill = sent.then(|| count.cost(id, form, row, name, &rates, input_guess));
             app.store
                 .settle(hold, bill)
@@ -342,6 +369,13 @@ impl Request {
                             }
                         }
                     }
+                    Piece::Model(name)
+                        if (key.is_empty() || !name.contains(key))
+                            && nonlinear_core::is_a_models_name(&name) =>
+                    {
+                        count.answered_as = Some(name.clone());
+                        self.said.answer.send(Heard::AnsweredAs(name));
+                    }
                     Piece::Tool(_) => {
                         return Err("This model requested a tool. Choose a chat model.".into());
                     }
@@ -381,6 +415,11 @@ impl Request {
                     if pieces.is_empty() && !counted {
                         continue;
                     }
+                    // Stop or a removed key can close the chat as soon as the
+                    // words arrive. Keep the counts sent with them first.
+                    if counted && let Some(tokens) = count.tokens(form) {
+                        self.said.answer.send(Heard::TurnTokens(tokens));
+                    }
                     hear(pieces, count)?;
                     if counted {
                         count.bytes = 0;
@@ -413,6 +452,9 @@ impl Request {
 // Some compatible services ignore stream:true and return a single JSON answer.
 fn whole(form: Form, value: &Value) -> Vec<Piece> {
     let mut pieces = Vec::new();
+    if let Some(name) = value["model"].as_str() {
+        pieces.push(Piece::Model(name.into()));
+    }
     let mut text = |part: &Value| {
         if let Some(s) = part.as_str() {
             pieces.push(Piece::Words(s.into()))

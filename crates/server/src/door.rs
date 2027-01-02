@@ -280,6 +280,14 @@ impl App {
                 nonlinear_wire::CopyKind::Backup { .. } | nonlinear_wire::CopyKind::Practice { .. }
             )
         ) {
+            let marker = if store.work_stopped() {
+                store.save_stop_file()
+            } else {
+                store.prepare_stop_file()
+            };
+            if marker.is_err() {
+                settings.log.line("Nonlinear couldn’t prepare the stop file. Check the data folder and available space.");
+            }
             let kept = &store.found().kept_chat_folders;
             if !kept.is_empty() {
                 let numbers = kept
@@ -298,7 +306,13 @@ impl App {
                 crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
                 interrupted_through = store.read(|conn| {
-                    let sql = "SELECT coalesce(max(id), 0) FROM chat_said WHERE state = 'coming'";
+                    // A refresh can be waiting for review after the last answer ended.
+                    // Save its number now, leaving later work alone when the warning clears.
+                    let sql = "SELECT coalesce(max(id), 0) FROM (
+                        SELECT max(id) AS id FROM chat_said WHERE state = 'coming'
+                        UNION ALL
+                        SELECT json_extract(refresh, '$.note') FROM chats WHERE refresh IS NOT NULL
+                    )";
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
@@ -640,7 +654,11 @@ impl App {
                 false => app.store.notice_after(crew, Some(&spot), said.as_deref()),
             }
         };
-        blocking(look).await.ok()?.ok()?
+        let notice = blocking(look).await.ok()?.ok()?;
+        if notice.as_ref().is_some_and(|n| n.stop.is_some()) {
+            self.live.name(nonlinear_core::Part::Crew);
+        }
+        notice
     }
 }
 

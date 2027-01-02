@@ -10,6 +10,7 @@ import { issueId } from '../pieces.ts'
 import { toggleBox } from './commands.ts'
 import { fileIn, type PageFile } from './files.tsx'
 import { FOLD, signOf } from './markdown.ts'
+import { PAGE_NAME, pageLevels } from './levels.ts'
 
 /** What the window knows of something that a text names. */
 export interface Named {
@@ -276,23 +277,17 @@ export const atCursor = (hint: string) =>
     },
   })
 
-/** The level that each heading has on the page. The name of the page stands above all of them, so the
-    largest one of the text comes right below that, and none leaves a level out. */
 function levelsOf(doc: Node): DecorationSet {
   const all: { pos: number; node: Node; level: number }[] = []
   doc.descendants((node, pos) => {
     if (node.type.name === 'heading') all.push({ pos, node, level: Number(node.attrs['level']) })
     return !node.isTextblock
   })
-  /** The headings that the next one stands in. */
-  const above: number[] = []
-  return DecorationSet.create(doc, all.map(({ pos, node, level }) => {
-    while ((above.at(-1) ?? 0) >= level) above.pop()
-    above.push(level)
-    return Decoration.node(pos, pos + node.nodeSize, { class: `markdown-title markdown-title-${String(Math.min(level, 3))}` }, { level: Math.min(PAGE_NAME + above.length, 6) })
-  }))
+  const levels = pageLevels(all.map(({ level }) => level))
+  return DecorationSet.create(doc, all.map(({ pos, node, level }, i) =>
+    Decoration.node(pos, pos + node.nodeSize, { class: `markdown-title markdown-title-${String(Math.min(level, 3))}` }, { level: levels[i] ?? PAGE_NAME + 1 }),
+  ))
 }
-const PAGE_NAME = 2
 const levelIn = (all: readonly Decoration[]) => {
   const { level } = (all.find(({ spec }: { spec: { level?: number } }) => spec.level !== undefined)?.spec ?? {}) as { level?: number }
   return level ?? PAGE_NAME + 1

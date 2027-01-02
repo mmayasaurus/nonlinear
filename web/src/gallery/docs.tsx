@@ -274,7 +274,7 @@ export function DocsScreens() {
                 hrefOf={hrefOf}
                 crew={crew.map((one) => one.name)}
                 onOwner={(id, owner) => does(id, { page_owner: { page: id, owner } }, () => ({ owner }))}
-                onAccess={(id, access) => does(id, { access: { page: id, access } }, () => ({ private: access === 'none', only_owner_writes: access !== 'write' }))}
+                onAccess={(id, access) => does(id, { access: { page: id, access } }, () => ({ private: access === 'none', only_owner_writes: access !== 'write', suggests: access === 'suggest' }))}
                 onCheck={(id, until, how) => does(id, { check_page: { page: id, until, how } }, () => ({ checked: { until }, checked_at: Date.now(), needs_work: null }))}
                 onKeepWords={(id, words) => does(id, { needs_work: { page: id, words } }, () => ({ needs_work: { text: words, at: Date.now() } }))}
                 onIssue={async (id, words) => {

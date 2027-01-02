@@ -249,9 +249,9 @@ def check():
                 f'{c.spot(p, n)}<div><strong>{part}</strong><div style="margin: 4px 0">{why}</div>{fix}</div></li>')
     parts = c.ul(finding(1, "Tell me about", "The text is too light."),
                  finding(2, "Quiet hours", "The days are cut off at 390 px."),
-                 finding(3, "Save changes", "This blue isn’t in the project’s look.", button("Preview Accent", LINK)))
+                 finding(3, "Save changes", "This blue isn’t in the project’s styles.", button("Preview Accent", LINK)))
     side = (f'<aside style="width: 312px; border-left: 1px solid var(--line); {PANE}">'
-            f'<strong style="font-size: 17px">3 things to look at</strong>{desc("Version 3 · Phone · 390 px")}{parts}'
+            f'<strong style="font-size: 17px">3 findings</strong>{desc("Version 3 · Phone · 390 px")}{parts}'
             f'{button("Ask for a fix", PRIM, "CanvasChat")}</aside>')
     return workspace(p, "Check this screen", centered(screen(p, "check")), side)
 
@@ -354,7 +354,7 @@ canvas31 = [
      ("CanvasBefore", "Four edits before saving a version", partial(hand, "before"), False)],
     [("CanvasPlay", "Play through screens", play, False), ("CanvasWidths", "A note at tablet width", widths, False),
      ("CanvasWidthsSmall", "A note at tablet width, small window", partial(widths, small=True), True),
-     ("CanvasCheck", "Three things to look at", check, False)],
+     ("CanvasCheck", "Three findings", check, False)],
     [("CanvasCompare", "What changed in alternative B", compare, False),
      ("CanvasPicked", "Changed since you picked it", partial(compare, True), False),
      ("CanvasBuild", "Build from the pick", build, False)],

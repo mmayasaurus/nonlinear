@@ -376,6 +376,12 @@ test('Play follows hand and agent links, scrolls, and leaves a note on the scree
   await play.locator('.canvas-scroll').press('End')
   const again = frame.contentFrame().getByText('Again')
   await expect(again).toBeInViewport()
+  // It glides there. A press before it stands still would land beside the link.
+  await expect(async () => {
+    const was = await again.boundingBox()
+    await page.waitForTimeout(100)
+    expect(await again.boundingBox()).toEqual(was)
+  }).toPass()
   const at = await again.boundingBox()
   if (!at) throw new Error('Missing link')
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
@@ -424,4 +430,34 @@ test('at 10% the selection has one menu, Play keeps the zoom and tidying the scr
   await page.locator('.canvas-drawing .excalidraw-container, .canvas-drawing .excalidraw').first().focus()
   await page.keyboard.press(undo)
   await expect.poll(third).toMatchObject({ x: 200, y: 900 })
+})
+
+test('a suggested project size previews as one hand edit and Check follows Undo', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Check', exact: true }).click()
+  const panel = page.getByRole('complementary', { name: 'Check' })
+  const clock = inside(page, 0).getByText('2:47', { exact: true })
+  const line = panel.locator('[data-key]').filter({ hasText: '2:47' }).filter({ hasText: '28px' }).last()
+  await expect(clock).toHaveCSS('font-size', '58px')
+  await line.getByRole('button', { name: 'Use suggested style' }).click()
+  await expect(clock).toHaveCSS('font-size', '28px')
+  await expect(panel.getByText('These results include unsaved changes.')).toBeVisible()
+  await expect(line).toBeHidden()
+  await page.getByRole('button', { name: 'Undo screen edit' }).click()
+  await expect(clock).toHaveCSS('font-size', '58px')
+  await expect(line).toBeVisible()
+
+  await open(page, { backup: '1' })
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Check', exact: true }).click()
+  for (const words of ['Use suggested style', 'Ask for a fix…', 'Not a problem']) {
+    const action = line.getByRole('button', { name: words })
+    await expect(action).toHaveAccessibleName(new RegExp(words + '.*2:47'))
+    await expect(action).toHaveAccessibleDescription('This is a backup. Nothing can be changed in it.')
+    await action.press('Enter')
+  }
+  await expect(clock).toHaveCSS('font-size', '58px')
+  await expect(line).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Ask for a fix' })).toHaveCount(0)
 })

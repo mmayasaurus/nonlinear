@@ -788,7 +788,10 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Page => "page.trash",
         TrashKind::Canvas => "canvas.trash",
         TrashKind::Note => "note.trash",
-        TrashKind::Chat => "chat.trash",
+        TrashKind::Chat => {
+            crate::handoff::cancel(tx, one.id)?;
+            "chat.trash"
+        }
         TrashKind::Look => "look.trash",
         TrashKind::Font => "font.trash",
         _ => "team.trash",

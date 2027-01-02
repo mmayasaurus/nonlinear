@@ -42,8 +42,9 @@ export interface Destination {
   send: (what: ToSend) => Promise<unknown>
 }
 
-export function SendTo({ startsLinked, parts, first, draw, keep, seen, look, places, chatFoot, onFind, drafting, onSent, onClose, returnTo, off }: {
+export function SendTo({ check, startsLinked, parts, first, draw, keep, seen, look, places, chatFoot, onFind, drafting, onSent, onClose, returnTo, off }: {
   /** Somebody came to link it, and not to send a picture. */
+  check: (part: Part) => string | undefined
   startsLinked: boolean
   parts: readonly Part[]
   first: Part
@@ -105,6 +106,7 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, look, pla
       onClose()
     })
   }
+  const summary = to?.group === 'Chats' ? check(part) : undefined
   const groups = [...new Set(places.map(({ group }) => group))]
   return (
     <Dialog
@@ -123,6 +125,7 @@ export function SendTo({ startsLinked, parts, first, draw, keep, seen, look, pla
     >
       <div className="canvas-form" inert={isSending}>
         <WhatToTake {...{ parts, draw }} value={part} onChange={setPart} />
+        {summary && <p className="canvas-form-says" role="status">{summary}</p>}
         <div className="canvas-form-line">
           <span>To</span>
           <span ref={chooser}>

@@ -85,6 +85,8 @@ fn seen_by(op: &Op) -> fn() {
         | Op::PageVersions { .. }
         | Op::NewPage(_)
         | Op::WritePage(_)
+        | Op::Suggestions { .. }
+        | Op::AnswerSuggestions(_)
         | Op::CheckPage { .. }
         | Op::PageWrong { .. }
         | Op::IssuesBlock { .. }
@@ -238,6 +240,9 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::CrewTalk
             | WindowOp::SetCrewTalk { .. }
             | WindowOp::Pauses
+            | WindowOp::WorkStop
+            | WindowOp::StopAll { .. }
+            | WindowOp::ResumeAll { .. }
             | WindowOp::WaitingOnYou => what_is_next,
             WindowOp::PreviewUndo { .. } => what_is_taken_back,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -1206,6 +1211,7 @@ async fn what_is_read() {
             change: nonlinear_wire::PageAction::Access {
                 private: false,
                 only_owner_writes: true,
+                suggests: false,
             },
         },
     )
@@ -2048,6 +2054,7 @@ async fn a_question_and_its_answers() {
     assert_eq!(notice.asks[0].ask, number);
     // One about something else leaves it due.
     let nothing = Notice {
+        stop: None,
         screens: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),

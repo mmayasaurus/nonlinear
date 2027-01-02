@@ -71,6 +71,7 @@ fn a_private_parent_takes_its_pages_and_files_out_of_every_count() {
             &PageAction::Access {
                 private,
                 only_owner_writes: false,
+                suggests: false,
             },
         )
         .unwrap()
@@ -392,6 +393,7 @@ fn meaning_is_only_for_the_visible_version_and_exact_words_still_come_first() {
             &PageAction::Access {
                 private,
                 only_owner_writes: false,
+                suggests: false,
             },
         )
         .unwrap()

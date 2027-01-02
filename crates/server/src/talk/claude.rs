@@ -323,6 +323,9 @@ impl Talk for Chat {
                     if stop.load(Ordering::SeqCst) {
                         return Err(TalkError::Failed);
                     }
+                    if to.stopped() {
+                        return Ok(super::STOPPED);
+                    }
                     let events = link.listen("", to.said)?;
                     link.send(json!({
                         "type":"user",
@@ -627,6 +630,14 @@ fn receive(
             return Ok(tool());
         }
         match line["type"].as_str() {
+            Some("system") if line["subtype"] == "compact_boundary" => {
+                if let Some(id) = line["uuid"].as_str().filter(|id| !id.is_empty()) {
+                    to.send(Heard::Shortened {
+                        id: id.into(),
+                        before: super::fill::number(&line["compact_metadata"]["pre_tokens"]),
+                    });
+                }
+            }
             Some("system") if line["subtype"] == "api_retry" => partial.clear(),
             Some("tool_progress") => {
                 let call = line["tool_use_id"]
@@ -804,6 +815,15 @@ fn receive(
                 }
             }
             Some("assistant") => {
+                if let Some(fill) = super::fill::claude(&line["context_usage"]) {
+                    to.send(Heard::Fill(fill));
+                }
+                if let Some(name) = line["message"]["model"]
+                    .as_str()
+                    .filter(|name| *name != model)
+                {
+                    to.send(Heard::AnsweredAs(name.into()));
+                }
                 match line["error"].as_str() {
                     Some("authentication_failed" | "oauth_org_not_allowed") => {
                         return Err(TalkError::SignIn);
@@ -923,6 +943,21 @@ fn receive(
                 }
                 if !shown && let Some(text) = line["result"].as_str() {
                     to.send(Heard::Words(text.into()));
+                }
+                let mut count = crate::keys::count::Count::default();
+                count.hear(forms::Form::Messages, &line["usage"]);
+                if let Some(tokens) = count.tokens(forms::Form::Messages) {
+                    to.send(Heard::TurnTokens(tokens));
+                }
+                // The summary uses the last response locally. Full detail
+                // can make extra token-counting requests.
+                let request = json!({"type":"control_request","request":{"subtype":"get_context_usage","detail":"summary"}});
+                if let Ok(reply) =
+                    link.ask_for(request, stop, std::time::Duration::from_millis(500))
+                    && reply["response"]["subtype"] == "success"
+                    && let Some(fill) = super::fill::claude(&reply["response"]["response"])
+                {
+                    to.send(Heard::Fill(fill));
                 }
                 return Ok(Heard::TurnEnded);
             }

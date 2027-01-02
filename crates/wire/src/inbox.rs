@@ -67,6 +67,8 @@ pub enum InboxKind {
     VoteEnded,
     Activity,
     InView,
+    /// An agent suggested changes to a page. One line for each page and author, as long as one waits.
+    PageSuggested,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -74,7 +76,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 21] = [
+    pub const ALL: [InboxKind; 22] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -96,6 +98,7 @@ impl InboxKind {
         InboxKind::VoteEnded,
         InboxKind::Activity,
         InboxKind::InView,
+        InboxKind::PageSuggested,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -122,6 +125,7 @@ impl InboxKind {
             InboxKind::UpdateDrafted => "update_drafted",
             InboxKind::PageNote => "page_note",
             InboxKind::VoteEnded => "vote_ended",
+            InboxKind::PageSuggested => "page_suggested",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -155,6 +159,7 @@ impl InboxKind {
             | InboxKind::UpdateDrafted
             | InboxKind::PageNote
             | InboxKind::VoteEnded
+            | InboxKind::PageSuggested
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -184,6 +189,7 @@ impl InboxKind {
             | InboxKind::UpdateDrafted
             | InboxKind::PageNote
             | InboxKind::VoteEnded
+            | InboxKind::PageSuggested
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -201,6 +207,21 @@ pub struct PageNoteLink {
     pub project: Option<i64>,
     pub name: String,
     pub note: i64,
+    /// It isn't a note but a suggestion, whose thread the owner has written in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+    pub suggestion: bool,
+}
+
+/// A page with suggestions of the agent that the line is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageSuggestedLink {
+    pub id: i64,
+    pub project: Option<i64>,
+    pub name: String,
+    /// How many of them wait.
+    pub waiting: u32,
 }
 
 /// One thing that happened. It has no words of its own: `by` and `text` are read from what
@@ -256,6 +277,9 @@ pub struct InboxLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub view: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page_suggested: Option<PageSuggestedLink>,
 }
 
 /// Which lines to give.
@@ -263,8 +287,10 @@ pub struct InboxLine {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum InboxFilter {
-    /// What stands in the Inbox: what happened, and needs no answer and no check.
+    /// What happened, and needs no answer and no check. Suggestions have a list of their own.
     Happened,
+    /// What agents suggest for pages, as long as it waits.
+    Suggested,
     /// Those too that stand under "Waiting on you".
     Everything,
 }
@@ -280,7 +306,8 @@ pub struct Numbers {
     /// and issues that only the owner can accept. An answer that an agent passed on isn't
     /// in it.
     pub waiting: u32,
-    /// The lines of the Inbox that weren't read. Nothing that waits is among them.
+    /// The lines of the Inbox that weren't read, with those about suggestions. Nothing that waits is
+    /// among them.
     pub unread: u32,
 }
 

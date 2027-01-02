@@ -58,6 +58,18 @@ fn telling_later(from_backup: bool) {
     };
     let b = Bench::new();
     let old = writing(&b.store);
+    // A handoff has a later note of its own, with no answer still streaming.
+    let reviewing = writing(&b.store);
+    let answer = b.store.chat(reviewing, None).unwrap().said[1].id;
+    b.store.chat_said(answer, SaidState::Whole).unwrap();
+    b.store
+        .refresh_action(
+            &owner_ctx(),
+            reviewing,
+            answer,
+            &nonlinear_wire::RefreshAction::Now,
+        )
+        .unwrap();
     let from = if from_backup {
         b.store.back_up().unwrap().dir
     } else {
@@ -127,6 +139,9 @@ fn telling_later(from_backup: bool) {
         from_backup
     );
     assert_eq!(state(old), SaidState::Stopped);
+    let interrupted = store.chat(reviewing, None).unwrap();
+    assert!(interrupted.refresh.is_none());
+    assert!(interrupted.said[2].words.contains("continues as before"));
     jobs.round();
     assert_eq!(state(new), SaidState::Coming);
     assert_eq!(store.open_asks().unwrap().len(), notices.len());

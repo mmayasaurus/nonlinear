@@ -97,6 +97,8 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0036_git_work.sql")),
     TableFile::new(include_str!("migrations/0037_docs_changes.sql")),
     TableFile::new(include_str!("migrations/0038_other_talks.sql")),
+    TableFile::new(include_str!("migrations/0039_chat_fill.sql")),
+    TableFile::new(include_str!("migrations/0040_chat_handoff.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -122,6 +124,7 @@ pub(crate) type BeforePause<'a> = &'a dyn Fn() -> Result<(), CoreError>;
 pub(crate) type BeforeDocsExchange = Box<dyn FnOnce(&File) + Send>;
 
 pub struct Store {
+    pub(crate) work_gate: crate::stop_all::Gate,
     pauses: Mutex<Pauses>,
     // Closed in this order: the readers, the writer, then the folder's lock.
     readers: Readers,
@@ -216,6 +219,7 @@ pub(crate) struct Call<'a> {
 
 /// One change in progress.
 pub struct Tx<'a> {
+    pub(crate) work_gate: &'a crate::stop_all::Gate,
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
@@ -269,8 +273,10 @@ impl<'a> Tx<'a> {
         now: Ms,
         limits: Limits,
         shifts: &'a RefCell<Vec<crate::brief::Shift>>,
+        work_gate: &'a crate::stop_all::Gate,
     ) -> Self {
         Tx {
+            work_gate,
             conn,
             ctx,
             now,
@@ -373,6 +379,7 @@ impl Store {
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
         Ok(Store {
+            work_gate: crate::stop_all::Gate::open(&writer, &home.dir, clock.now())?,
             readers,
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
@@ -915,6 +922,14 @@ impl Store {
 
     /// The server saves its sign of life without waiting for scheduled issues.
     pub fn housekeeping(&self) -> Result<(), CoreError> {
+        if self.work_stopped() {
+            // Neither copy has to wait for the other to become writable.
+            let _ = self.save_stop_file();
+            self.save_stop(&Ctx {
+                actor: Actor::Owner,
+                ..SYSTEM
+            })?;
+        }
         self.save_doubted();
         // With the words of answers in chats that still wait, if there are any.
         self.save_words(true).map(|_| ())
@@ -944,7 +959,14 @@ impl Store {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let shifts = RefCell::default();
-            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let tx = Tx::new(
+                &transaction,
+                &SYSTEM,
+                self.now(),
+                self.limits,
+                &shifts,
+                &self.work_gate,
+            );
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
             Ok((value, news))
@@ -963,7 +985,14 @@ impl Store {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let shifts = RefCell::default();
-            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let tx = Tx::new(
+                &transaction,
+                &SYSTEM,
+                self.now(),
+                self.limits,
+                &shifts,
+                &self.work_gate,
+            );
             housekeeping(&tx)?;
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
@@ -991,7 +1020,14 @@ impl Store {
         let run = |conn: &mut Connection| {
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let shifts = RefCell::default();
-            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let tx = Tx::new(
+                &transaction,
+                &SYSTEM,
+                self.now(),
+                self.limits,
+                &shifts,
+                &self.work_gate,
+            );
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
             Ok::<_, CoreError>((value, news))
@@ -1101,13 +1137,31 @@ impl Store {
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         let shifts = RefCell::default();
-        housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits, &shifts))?;
+        housekeeping(&Tx::new(
+            &outer,
+            &SYSTEM,
+            now,
+            self.limits,
+            &shifts,
+            &self.work_gate,
+        ))?;
         // Asking is a sign of life, whatever the answer turns out to be.
-        claims::asked(&Tx::new(&outer, ctx, now, self.limits, &shifts))?;
+        claims::asked(&Tx::new(
+            &outer,
+            ctx,
+            now,
+            self.limits,
+            &shifts,
+            &self.work_gate,
+        ))?;
 
         let kept = shifts.borrow().len();
         let mut inner = outer.savepoint()?;
-        match change(&Tx::new(&inner, ctx, now, self.limits, &shifts), asked, f) {
+        match change(
+            &Tx::new(&inner, ctx, now, self.limits, &shifts, &self.work_gate),
+            asked,
+            f,
+        ) {
             Ok(value) => {
                 // This also covers indirect revocation through Trash or team membership.
                 for grant in self
@@ -1122,7 +1176,7 @@ impl Store {
                     }
                 }
                 inner.commit()?;
-                let wake = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts);
+                let wake = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts, &self.work_gate);
                 let since = newest_event(&outer)?;
                 crate::snooze::wake_due(&wake)?;
                 if newest_event(&outer)? > since {

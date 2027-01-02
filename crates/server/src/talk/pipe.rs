@@ -263,7 +263,16 @@ impl Link {
         self.write.try_send(line).map_err(|_| TalkError::Failed)
     }
 
-    pub fn ask(&self, mut line: Value, stop: &AtomicBool) -> Result<Value, TalkError> {
+    pub fn ask(&self, line: Value, stop: &AtomicBool) -> Result<Value, TalkError> {
+        self.ask_for(line, stop, Duration::from_secs(12))
+    }
+
+    pub fn ask_for(
+        &self,
+        mut line: Value,
+        stop: &AtomicBool,
+        wait: Duration,
+    ) -> Result<Value, TalkError> {
         if stop.load(Ordering::Relaxed) {
             return Err(TalkError::Failed);
         }
@@ -280,7 +289,7 @@ impl Link {
         })?;
         let since = Instant::now();
         let result = loop {
-            if stop.load(Ordering::Relaxed) || since.elapsed() >= Duration::from_secs(12) {
+            if stop.load(Ordering::Relaxed) || since.elapsed() >= wait {
                 break Err(TalkError::Failed);
             }
             match reply.recv_timeout(Duration::from_millis(50)) {
