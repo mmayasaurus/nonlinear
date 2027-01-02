@@ -660,14 +660,6 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
         let (mut from, mut to) = (from.clone(), event.before["fields"][name].clone());
-        if field == Field::Status
-            && let (Some(column), Some(expected)) = (
-                event.before["column"].as_i64(),
-                event.before["kind"].as_str(),
-            )
-        {
-            crate::teams::same_type(conn, column, expected)?;
-        }
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
         }

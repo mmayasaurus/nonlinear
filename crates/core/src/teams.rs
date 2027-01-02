@@ -597,17 +597,12 @@ pub(crate) fn kind_before_move(conn: &Connection, event: i64) -> Result<String, 
         .query_row([event], |r| r.get(0))?)
 }
 
-pub(crate) fn same_type(
-    conn: &Connection,
-    status: i64,
-    expected: &str,
-) -> Result<Status, CoreError> {
-    let status = status_numbered(conn, status)?;
+pub(crate) fn same_type(status: &Status, expected: &str) -> Result<(), CoreError> {
     if status.kind != expected {
         return Err(CoreError::Invalid(
             "The status type has changed. Check the team’s statuses before moving the issue back."
                 .into(),
         ));
     }
-    Ok(status)
+    Ok(())
 }

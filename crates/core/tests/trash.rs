@@ -3849,7 +3849,7 @@ fn undo_of_an_addition_follows_the_request_and_protects_later_work() {
         .store
         .undo(&owner_ctx(), print("green"), None)
         .unwrap_err();
-    assert!(error.to_string().contains("new version"), "{error}");
+    assert!(error.to_string().contains("new file version"), "{error}");
     change_it(
         &b,
         What::Comment(comment),
@@ -3938,10 +3938,20 @@ fn restore_both_checks_the_rows_shown_and_takes_both_back_at_once() {
     };
     let page = make("Above", None);
     let sub = make("Below", Some(page));
+    // Something else can come back in the same step. The two are protected all the same.
+    let (third, fourth) = (b.issue("Third"), b.issue("Fourth"));
     let mut restored = Vec::new();
     for pair in [
-        these(&[(TrashKind::Comment, &comment), (TrashKind::Issue, &issue)]),
-        these(&[(TrashKind::Page, &sub), (TrashKind::Page, &page)]),
+        these(&[
+            (TrashKind::Comment, &comment),
+            (TrashKind::Issue, &issue),
+            (TrashKind::Issue, &third),
+        ]),
+        these(&[
+            (TrashKind::Page, &sub),
+            (TrashKind::Page, &page),
+            (TrashKind::Issue, &fourth),
+        ]),
     ] {
         for one in &pair {
             trash(&b, one.kind, &one.id);
@@ -3964,11 +3974,11 @@ fn restore_both_checks_the_rows_shown_and_takes_both_back_at_once() {
     let mut again = Vec::new();
     for event in restored {
         let undo = b.store.undo(&owner_ctx(), event, None).unwrap();
-        assert_eq!(trashed(&b).len(), 2);
+        assert_eq!(trashed(&b).len(), 3);
         b.store.undo(&owner_ctx(), undo.events[0], None).unwrap();
         // The first line of the history still takes both back after a redo.
         let undo = b.store.undo(&owner_ctx(), event, None).unwrap();
-        assert_eq!(trashed(&b).len(), 2);
+        assert_eq!(trashed(&b).len(), 3);
         again.push(
             b.store
                 .undo(&owner_ctx(), undo.events[0], None)
