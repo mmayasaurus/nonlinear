@@ -210,6 +210,20 @@ pub(crate) fn never_by_itself(tuning: &Tuning) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// The one setting that a line in the list of reviewers changes, as a new chat takes it.
+pub(crate) fn of_effort(effort: &nonlinear_wire::ReviewEffort) -> Tuning {
+    Tuning([(effort.setting.clone(), json!(effort.value))].into())
+}
+
+pub(crate) fn fits_effort(effort: &nonlinear_wire::ReviewEffort) -> bool {
+    let tuning = of_effort(effort);
+    let all = [&effort.setting, &effort.value, &effort.label];
+    all.iter().all(|text| !text.trim().is_empty())
+        && effort.label.len() <= crate::sizes::NAME
+        && never_by_itself(&tuning).is_ok()
+        && as_text(&tuning).is_ok()
+}
+
 /// The letters of a name, small, so that it is the same however it is written.
 fn letters(name: &str) -> String {
     let letters = name.chars().filter(|c| c.is_alphanumeric());

@@ -234,14 +234,30 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
                         && rule.order.iter().all(|who| match who {
                             nonlinear_wire::Reviewer::Agent(id) => *id > 0,
                             nonlinear_wire::Reviewer::Account(_) => true,
-                            nonlinear_wire::Reviewer::Model { place, name } => {
+                            nonlinear_wire::Reviewer::Model {
+                                place,
+                                name,
+                                effort,
+                            } => {
                                 !matches!(place, nonlinear_wire::ChatPlace::Brought {})
                                     && crate::chats::model_name(name).is_ok()
+                                    && effort.as_ref().is_none_or(crate::chat_tuning::fits_effort)
                             }
                         })
+                }) && list.numbers.iter().enumerate().all(|(at, one)| {
+                    (one.project.is_some() || one.kind.is_some())
+                        && one.project.is_none_or(|id| id > 0)
+                        && one
+                            .kind
+                            .as_ref()
+                            .is_none_or(|kind| !kind.trim().is_empty() && kind != "*")
+                        && list.numbers[..at]
+                            .iter()
+                            .all(|other| (other.project, &other.kind) != (one.project, &one.kind))
                 })
             }),
-            "one list per project or team, each with a positive number of reviews",
+            "one list per project or team, each with a positive number of reviews, and one \
+             number for each project or type of work that differs",
         ),
         Field::Estimates => (
             object::<nonlinear_wire::Estimates>(value).is_some_and(|estimates| {

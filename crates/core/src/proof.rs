@@ -1,7 +1,7 @@
 //! Handoffs, done-means, proof, checks, done and stuck: when work counts as
 //! done, and who can accept it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::{ChecksIt, WhoChecks, name_key};
 use rusqlite::{Connection, OptionalExtension, named_params, params};
@@ -827,6 +827,51 @@ pub(crate) fn may_review(conn: &Connection, issue: &Found, crew: i64) -> Result<
     Ok(())
 }
 
+/// Whose model an agent is. What its program said about the shift counts before the family
+/// that it has in Crew: Claude by way of another service is still Claude.
+pub(crate) fn maker_of(
+    conn: &Connection,
+    crew: i64,
+    session: Option<&str>,
+) -> Result<Option<&'static str>, CoreError> {
+    if let Some(session) = session
+        && let Some(model) = crate::resting::model_of(conn, session)?
+        && let Some(maker) = crate::permissions::maker(&model)
+    {
+        return Ok(Some(maker));
+    }
+    let family: Option<String> = conn
+        .query_row("SELECT family FROM crew WHERE id = ?1", [crew], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(family.as_deref().and_then(crate::permissions::maker))
+}
+
+/// The makers of the AIs that wrote an issue's work, as far as they are known.
+pub(crate) fn makers(conn: &Connection, issue: i64) -> Result<BTreeSet<&'static str>, CoreError> {
+    let writer = holder(conn, issue)?.filter(|one| !one.check);
+    let sql = format!("SELECT id FROM crew WHERE {WORKED_ON_IT} ORDER BY id");
+    let worked: Vec<i64> = conn
+        .prepare(&sql)?
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut makers = BTreeSet::new();
+    for crew in worked {
+        if writer.as_ref().is_none_or(|one| one.crew != crew)
+            && let Some(maker) = maker_of(conn, crew, None)?
+        {
+            makers.insert(maker);
+        }
+    }
+    if let Some(one) = writer
+        && let Some(maker) = maker_of(conn, one.crew, Some(&one.session))?
+    {
+        makers.insert(maker);
+    }
+    Ok(makers)
+}
+
 /// Refuses a claim to check an issue to whoever may not check it. It only
 /// reads, so that `next` can ask it too. `now` decides who is on shift.
 pub(crate) fn may_take_check(
@@ -1017,6 +1062,24 @@ pub(crate) fn who_checks(
         (false, false) => From::Team,
     };
     Ok((who, from))
+}
+
+/// Where a team's exceptions say "No review" for pull requests, each as its project and type.
+/// Somebody chose that before reviews came before a pull request, and it still means none.
+/// A line that only goes by its finished issues says nothing about pull requests here.
+pub(crate) fn pulls_without_review(
+    conn: &Connection,
+    team: i64,
+) -> Result<Vec<(Option<i64>, Option<String>)>, CoreError> {
+    let sql = format!(
+        "SELECT nullif(project_id, {WHOLE_TEAM}), nullif(type, '{EVERY_TYPE}') FROM who_checks
+         WHERE team_id = ?1 AND pulls = '{}' AND (project_id <> {WHOLE_TEAM} OR type <> '{EVERY_TYPE}')",
+        WhoChecks::Nobody.word()
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_map([team], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?)
 }
 
 /// Who checks the work of one issue, and the line that says so in words.

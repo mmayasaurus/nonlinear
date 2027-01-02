@@ -63,6 +63,9 @@ function reminder(question: string): string | undefined {
   return undefined
 }
 
+/** As `tell_owner` in the core's reviews.rs begins it. */
+const NO_REVIEWER = /^No reviewer is available for (\S+)\. /
+
 /** "Waiting on you", of all teams, with what the store has. */
 export function WaitingOnYou() {
   const store = useStore()
@@ -105,6 +108,15 @@ export function WaitingOnYou() {
   const backups = useLook(asks.some(offersFolder) ? { window: 'backups' } : undefined, { parts: ['backups'] })
   const second = useChooseSecond(backups?.answer?.second?.folder ?? null)
   const helpWith = (ask: AskView) => {
+    // Asking again and skipping stand on the issue itself.
+    const unread = NO_REVIEWER.exec(ask.question)?.[1]
+    if (unread !== undefined) {
+      const issue = store.calledNow(unread)
+      return {
+        note: 'This notice closes when a reviewer starts or you skip the reviews. If you close it, you’ll see it again only for a new commit.',
+        ...(hasPage && { actions: <Button look="primary" href={addressOf('/issue/:issue', { issue })}>Open {issue}</Button> }),
+      }
+    }
     const note = reminder(ask.question)
     if (!note && !/\bbackups?\b/i.test(ask.question)) return undefined
     return {

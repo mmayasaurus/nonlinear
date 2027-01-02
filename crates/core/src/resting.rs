@@ -172,12 +172,24 @@ fn keep(tx: &Tx, rests: &[Rest]) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn model_of(conn: &Connection, session: &str) -> Result<Option<String>, CoreError> {
+pub(crate) fn model_of(conn: &Connection, session: &str) -> Result<Option<String>, CoreError> {
     Ok(conn
         .prepare_cached(
             "SELECT model FROM run_models WHERE run=(
         SELECT coalesce(program_run,external_id) FROM sessions WHERE id=?1)
         AND model IS NOT NULL ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([session], |r| r.get(0))
+        .optional()?)
+}
+
+/// How hard the program of a shift thinks, as it said it last.
+pub(crate) fn effort_of(conn: &Connection, session: &str) -> Result<Option<String>, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT effort FROM run_models WHERE run=(
+        SELECT coalesce(program_run,external_id) FROM sessions WHERE id=?1)
+        AND effort IS NOT NULL ORDER BY id DESC LIMIT 1",
         )?
         .query_row([session], |r| r.get(0))
         .optional()?)

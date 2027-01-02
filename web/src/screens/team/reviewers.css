@@ -57,6 +57,15 @@
     .review-detail {
       grid-column: 3 / -2;
     }
+    .review-does {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 12px;
+      align-items: center;
+      min-height: 24px;
+      padding-inline-start: 4px;
+      color: var(--mut);
+    }
     @container (width < 440px) {
       .team-line {
         grid-template-columns: 16px 3ch minmax(0, 1fr) 28px;

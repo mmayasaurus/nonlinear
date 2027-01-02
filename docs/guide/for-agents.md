@@ -197,6 +197,8 @@ repeat the command with `--anyway` if yours is different work.
    Reviewers see text even when Git marks it as binary. Nonlinear excludes files whose names suggest
    they might contain passwords. The review and merge confirmation list those files and any binary
    files reviewers couldn’t read. Neither type of file blocks the rest of the review.
+   One agent or model can have several reviews. Each one starts from the whole current change, as if
+   there had been no earlier one. Your answers to findings go to the review that found them.
    Returning agents see what changed. A model starting a new chat gets the full current patch
    because an earlier review may have left no notes.
    For review findings or verdicts, set `answer` to the JSON text in the review tool. The writer keeps the claim.

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { Fragment, useLayoutEffect, useRef } from 'react'
 import { restKeys, useSentIt } from '../../parts/hanging.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -7,9 +7,11 @@ import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Ask } from '../../parts/popup.tsx'
 import { useAnswer } from '../../store/hooks.tsx'
+import type { ReviewPage } from '../../wire/ReviewPage.ts'
 import type { ReviewRound } from '../../wire/ReviewRound.ts'
 import type { ReviewVerdict } from '../../wire/ReviewVerdict.ts'
 import { Problem } from '../panes/sending.tsx'
+import { counted } from '../said/said.ts'
 import { useGitChange } from '../team/git-work.ts'
 import { UnreadableFiles, useConfirmation } from './git.tsx'
 
@@ -39,6 +41,24 @@ function result(verdict: ReviewVerdict) {
   return <>Doesn’t apply · <Words>{verdict.doesnt_apply}</Words></>
 }
 
+/** Who found how much, who has to do something about it, and who comes after that. */
+function Now({ page }: { page: ReviewPage }) {
+  const { state, by, effort, rounds, required, next = [] } = page
+  const writer = page.writer ?? 'the writer'
+  const last = rounds.at(-1)
+  const found = last && `${last.by} found ${counted(last.findings.length, 'problem')}`
+  const now = state === 'mending' && found ? `${found}. ${page.writer ?? 'The writer'} is fixing ${last.findings.length === 1 ? 'it' : 'them'}.`
+    : state === 'checking' && by ? `${by} is checking what ${writer} did about ${last?.findings.length === 1 ? 'the problem' : 'the problems'}.`
+      : state === 'reading' && by ? `${by} is reading the change.` : undefined
+  const isGoing = required > 0 && (now !== undefined || next.length > 0)
+  return <>
+    {now && <p className="review-now"><strong><Words>{now}</Words></strong>{effort && state !== 'mending' && <> · Effort: <Words>{effort}</Words></>}</p>}
+    {isGoing && <p>Next: {next.length > 0
+      ? next.map((one, i) => <Fragment key={i}>{i > 0 && ', then '}<Words>{one.name}</Words>{one.effort && <> (effort: <Words>{one.effort}</Words>)</>}</Fragment>)
+      : 'the pull request'}.</p>}
+  </>
+}
+
 /** Nobody has settled it yet, so it never waits behind "Show more". */
 const needsLook = (verdict: ReviewVerdict | null | undefined) => !verdict || verdict === 'still_there'
 const isOpen = ({ findings, verdicts }: ReviewRound) => findings.some((_, id) => needsLook(verdicts[id]))
@@ -48,7 +68,7 @@ function Round({ round, current }: { round: ReviewRound; current: string | undef
   const open = rows.filter(({ verdict }) => verdict === 'still_there').length
   return (
     <div className="commit-round">
-      <strong>Review {round.number} · <Words>{round.by}</Words></strong>{open > 0 && <> · {open} still open</>}
+      <strong>Review {round.number} · <Words>{round.by}</Words></strong>{round.effort && <> · Effort: <Words>{round.effort}</Words></>}{rows.length > 0 && <> · {counted(rows.length, 'problem')} found</>}{open > 0 && <> · {open} still open</>}
       {round.target.commit !== current && <Target target={round.target} />}
       {rows.length ? <LongList label="Findings" rows={rows} keep={({ verdict }) => needsLook(verdict)}>
         {(shown) => shown.map(({ id, finding, answer, verdict }) => (
@@ -84,7 +104,7 @@ export function CommitReviews({ id }: { id: string }) {
   }, [open])
   if (problem) return <Problem>{problem}</Problem>
   if (!answer || (!answer.target && !answer.rounds.length && !answer.skipped.length)) return null
-  const { target, revision, required, state, by, skipped, rounds, number } = answer
+  const { target, revision, required, state, skipped, rounds, number } = answer
   const waiting = target !== null && required > 0 && state !== 'passed' && state !== 'bypassed'
   const retry = revision > 0 && required > 0 && (state === 'waiting' || (state === 'open' && rounds.at(-1)?.checked && rounds.at(-1)?.verdicts.length === 0))
   const history = rounds.map((round, index) => ({ id: index, round })).reverse()
@@ -93,7 +113,8 @@ export function CommitReviews({ id }: { id: string }) {
       <div className="pull-report">
         <h3 tabIndex={-1}>Review before pull requests</h3>
         {target && <>
-          <header><strong>{status[state]}</strong> {required > 0 && <span>Review {number} of {required}</span>} {by && (state === 'reading' || state === 'checking') && <Words>{by}</Words>}</header>
+          <header><strong>{status[state]}</strong> {required > 0 && <span>Review {number} of {required}</span>}</header>
+          <Now page={answer} />
           <Target target={target} />
           <UnreadableFiles names={answer.unreadable} protectedFiles={answer.protected} nothingShown={answer.nothing_shown} />
           {waiting && <p>The writer can’t open or update the pull request until the review passes or you skip it.</p>}

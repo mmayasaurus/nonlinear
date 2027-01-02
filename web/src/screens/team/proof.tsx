@@ -7,12 +7,14 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { areOn, exceptionsOf, hasOwnList, numberAbove, numberAt, reviewsName, withNumber, type Exception } from '../../store/review-numbers.ts'
 import { isSamePlace, lineNow, nearest, whoChoices, whoName, type Place } from '../../store/who-checks.ts'
+import { same } from '../../store/shown.ts'
+import type { Change } from '../../wire/Change.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { SetFor } from '../../wire/SetFor.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { WhoChecks } from '../../wire/WhoChecks.ts'
-import type { WhoChecksLine } from '../../wire/WhoChecksLine.ts'
 import type { FromStore } from '../panes/store.ts'
 import { Section, Setting } from '../settings/section.tsx'
 import { TeamPage } from './step.tsx'
@@ -103,14 +105,18 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
   const list = useNextLine()
   const lines = team.who_checks
   const own = lineNow(lines, { project: null, type: null })
-  const others = lines.filter(({ project, type }) => project !== null || type !== null)
-  /** One line gets another choice, or goes with `null`. What it expects to find is what the page shows. */
-  const set = (place: Place, issues: WhoChecks | null, pulls?: WhoChecks | null) => {
+  const others = exceptionsOf(team, new Map(projects.map(({ id, name }) => [id, name])))
+  /** One line gets another choice, or goes with `null`. What it expects to find is what the page shows.
+      `count` is how many reviews come before a pull request there, and `null` goes by what is above. */
+  const set = (place: Place, issues: WhoChecks | null, pulls?: WhoChecks | null, count?: number | null) => {
+    if (off !== undefined) return
     const from = lineNow(lines, place)
     // Changing the issue reviewer keeps the pull request choice. Removing the line removes both.
     const to = { ...from, issues, pulls: issues === null ? null : pulls === undefined ? from.pulls : pulls }
-    if (off !== undefined || (from.issues === issues && from.pulls === to.pulls)) return
-    edit([{ what: { team: team.prefix }, changes: [{ field: 'who_checks', from: { ...from }, to }] }]).catch(quietly)
+    const changes: Change[] = from.issues === issues && from.pulls === to.pulls ? [] : [{ field: 'who_checks', from: { ...from }, to }]
+    const list = count === undefined ? undefined : withNumber(team, place, count ?? undefined)
+    if (list !== undefined && !same(list, team.reviewers ?? null)) changes.push({ field: 'reviewers', from: team.reviewers ?? null, to: list })
+    if (changes.length) edit([{ what: { team: team.prefix }, changes }]).catch(quietly)
   }
   const nameOf = (place: Place) => {
     const project = projects.find(({ id }) => id === place.project)?.name ?? 'A project'
@@ -144,11 +150,12 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
               key={keyOf(line)}
               line={line}
               name={nameOf(line)}
+              team={team}
               canChange={line.project === null || ofTeam === null || ofTeam.some(({ id }) => id === line.project)}
               color={projects.find(({ id }) => id === line.project)?.color}
               level={line.type === null ? undefined : ways.find(({ id }) => id === levelOf(line.type ?? OTHERS))}
               off={off}
-              onChange={(issues, pulls) => { set(line, issues, pulls) }}
+              onChange={(issues, pulls, count) => { set(line, issues, pulls, count) }}
             />
           ))}
           {others.length === 0 && <li className="team-list-none">No exceptions yet. All projects and work types use the team’s reviewer settings.</li>}
@@ -169,17 +176,30 @@ const abouts: Record<SetFor, string> = {
 
 interface OtherProps {
   canChange: boolean
-  line: WhoChecksLine
+  team: TeamView
+  line: Exception
   name: string
   color: string | null | undefined
   /** The level of proof that its type has by the rules above, if the line is about one type. */
   level: (typeof ways)[number] | undefined
   off: string | undefined
-  onChange: (issues: WhoChecks | null, pulls?: WhoChecks | null) => void
+  onChange: (issues: WhoChecks | null, pulls?: WhoChecks | null, count?: number | null) => void
 }
 
+/** Stands for "as above" in the two lists of numbers. */
+const ABOVE = -1
+const numberChoices = (above: number | undefined, now = 0) => [
+  ...(above === undefined ? [] : [{ id: ABOVE, name: `Default · ${reviewsName(above)}` }]),
+  ...[...new Set([0, 1, 2, 3, now])].map((id) => ({ id, name: reviewsName(id) })),
+]
+
 /** One project or type of work that has another choice than its team. */
-function Other({ line, name, color, level, canChange, off, onChange }: OtherProps) {
+function Other({ team, line, name, color, level, canChange, off, onChange }: OtherProps) {
+  // With reviews before pull requests, who may look at an open one says nothing here.
+  const isReviewed = areOn(team, line.project)
+  const count = numberAt(team, line)
+  const hasList = hasOwnList(team, line)
+  const above = nearest(team.who_checks, line)
   return (
     <li className="team-line who-line" data-key={keyOf(line)}>
       <span className="who-line-mark">{line.project === null ? <Icon name="docs" size={16} color="mut" /> : <ProjectMark color={color} />}</span>
@@ -188,26 +208,37 @@ function Other({ line, name, color, level, canChange, off, onChange }: OtherProp
         {!canChange && <span>This project has left the team. You can remove this exception. </span>}
         <span>{abouts[kindOf(line)]}</span>{' '}
         {line.issues === 'nobody' && level?.id !== 'checks' && <span className="who-line-loud">An agent can mark the work done without another review.</span>}{' '}
+        {isReviewed && count === 0 && <span className="who-line-loud">Pull requests open without a review.</span>}{' '}
+        {isReviewed && hasList && <span>This project has its own reviewers.</span>}{' '}
         {/* The choice is for the level "Another agent". Whoever set another one for this type hears it. */}
-        {level?.id === 'checks' && (
+        {line.issues !== null && level?.id === 'checks' && (
           <span>This type is at “Checks”. {line.issues === 'nobody' ? 'Another agent reviews the work if any requirement isn’t marked as met.' : 'Applies only if any requirement isn’t marked as met.'}</span>
         )}
-        {level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
+        {line.issues !== null && level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
       </span>
       <div className="who-reviewers">
         <div>
           <span aria-hidden="true">Finished issues</span>
-          <Picker label={`Who checks: ${name}`} caret none="Who checks" choices={whoChoices} value={line.issues}
-            isDisabled={!canChange} off={off} side="bottom end" onChange={(issues) => { onChange(issues) }} />
+          {/* A line that is only about pull requests goes by the nearest one for finished issues. */}
+          <Picker<WhoChecks | 'above'> label={`Who checks: ${name}`} caret none="Who checks"
+            choices={line.issues === null || (isReviewed && count !== undefined && !hasList) ? [{ id: 'above', name: line.issues === null ? `Default · ${whoName(above.who)}` : 'Default' }, ...whoChoices] : whoChoices}
+            value={line.issues ?? 'above'} isDisabled={!canChange} off={off} side="bottom end"
+            // An old "No review" for pull requests goes with the line, so its number is written down first.
+            onChange={(to) => { if (to === 'above') onChange(null, null, count); else onChange(to) }} />
         </div>
         <div>
-          <span aria-hidden="true">Pull requests</span>
-          <Picker<WhoChecks | 'same'> label={`Who checks pull requests: ${name}`} caret none="Who checks" choices={pullChoices(line.issues)}
-            value={line.pulls ?? 'same'} isDisabled={!canChange} off={off} side="bottom end"
-            onChange={(to) => { onChange(line.issues, to === 'same' ? null : to) }} />
+          <span aria-hidden="true">{isReviewed ? 'Reviews before pull requests' : 'Pull requests'}</span>
+          {isReviewed
+            ? <Picker label={`Reviews before pull requests: ${name}`} caret none="Reviews"
+                choices={numberChoices(hasList ? undefined : numberAbove(team, line), count)} value={count ?? ABOVE}
+                isDisabled={!canChange} off={off} side="bottom end"
+                onChange={(to) => { if (to === ABOVE) onChange(line.issues, line.pulls === 'nobody' ? null : line.pulls, null); else onChange(line.issues, undefined, to) }} />
+            : <Picker<WhoChecks | 'same'> label={`Who checks pull requests: ${name}`} caret none="Who checks" choices={pullChoices(line.issues ?? above.who)}
+                value={line.pulls ?? 'same'} isDisabled={!canChange || line.issues === null} off={off} side="bottom end"
+                onChange={(to) => { onChange(line.issues, to === 'same' ? null : to) }} />}
         </div>
       </div>
-      <Button look="quiet" off={off} label={`Remove: ${name}`} onPress={() => { onChange(null) }}>Remove</Button>
+      <Button look="quiet" off={off} label={`Remove: ${name}`} onPress={() => { onChange(null, null, hasList ? undefined : null) }}>Remove</Button>
     </li>
   )
 }
@@ -218,7 +249,7 @@ const EVERY = 0
 interface AddingProps extends Pick<WhoProps, 'team' | 'types' | 'off'> {
   projects: Projects | null
   onClose: () => void
-  onAdd: (place: Place, issues: WhoChecks) => void
+  onAdd: (place: Place, issues: WhoChecks | null, pulls: undefined, count: number | undefined) => void
 }
 
 /** A small window to give a project, a type of work, or a type in a project another choice. */
@@ -226,10 +257,14 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
   const [project, setProject] = useState(EVERY)
   const [type, setType] = useState(OTHERS)
   const [who, setWho] = useState<WhoChecks | null>(null)
+  const [count, setCount] = useState(ABOVE)
   const place: Place = { project: project === EVERY ? null : project, type: type === OTHERS ? null : type }
   const isWhole = place.project === null && place.type === null
   const now = nearest(team.who_checks, place)
-  const isThere = !isWhole && team.who_checks.some((line) => isSamePlace(line, place))
+  const isReviewed = areOn(team, place.project)
+  const reviews = numberAt(team, place)
+  const isThere = !isWhole && (team.who_checks.some((line) => isSamePlace(line, place)) || (team.reviewers?.numbers ?? []).some((one) => isSamePlace(one, place)))
+  const nothing = who === null && (!isReviewed || count === ABOVE)
   const setFor: Record<SetFor, string> = {
     team: `all of ${team.name}`,
     type: 'this type in every project',
@@ -247,10 +282,10 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
           <Button onPress={onClose}>Cancel</Button>
           <Button
             look="primary"
-            isDisabled={isWhole || who === null}
+            isDisabled={isWhole || nothing}
             off={off}
             onPress={() => {
-              if (who !== null) onAdd(place, who)
+              onAdd(place, who ?? lineNow(team.who_checks, place).issues, undefined, isReviewed && count !== ABOVE ? count : undefined)
               onClose()
             }}
           >
@@ -282,6 +317,10 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
           onChange={setType}
         />
         <Picker label={HEAD} showLabel look="field" size="medium" none="Choose who checks" choices={whoChoices} value={who} onChange={setWho} />
+        {isReviewed && !isWhole && (
+          <Picker label="Reviews before pull requests" showLabel look="field" size="medium" none="Reviews"
+            choices={[{ id: ABOVE, name: `Leave as it is · ${reviewsName(reviews ?? numberAbove(team, place))}` }, ...numberChoices(undefined)]} value={count} onChange={setCount} />
+        )}
         <p className="who-new-now" role="status">
           {isWhole
             ? `Choose a project, a type of work, or both. For all of ${team.name}, use “Who may review” on this page.`

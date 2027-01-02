@@ -1,8 +1,8 @@
 ---
 title: Say what counts as done and who checks an agent’s work
 chapter: Working with agents
-words: [who checks, proof rules, verification, review, exception, project rule, only me]
-files: [web/src/screens/team/live.tsx, web/src/screens/team/proof.tsx, web/src/store/who-checks.ts, crates/core/src/proof.rs]
+words: [number of reviews, no review for docs, who checks, proof rules, verification, review, exception, project rule, only me]
+files: [web/src/screens/team/live.tsx, web/src/screens/team/proof.tsx, web/src/store/who-checks.ts, web/src/store/review-numbers.ts, crates/core/src/proof.rs]
 gallery: [TeamProof]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
@@ -15,7 +15,7 @@ Configure how thoroughly finished work must be checked in a team—by issue type
 2. Under **What counts as done**, pick a level for each type of work (**Docs**, **Chores**, **Bugs**, **Features**, **Everything else**, and any custom type that already has a rule): `button:Checks`, `button:Another agent`, or `button:You`.
 3. Under **Who checks an agent’s work**, choose the team’s default for issues set to **Another agent**: `button:Different model if available`, `button:Any other agent`, `button:Only me`, or `button:No review`.
 4. To choose a different reviewer for a project, a work type, or both, press `button:Add…` under **Exceptions**.
-5. Pick a **Project**, a **Type of work**, or both, choose **Who checks an agent’s work**, and press `button:Add exception` (or `button:Save changes` if that line already exists).
+5. Pick a **Project**, a **Type of work**, or both. Choose **Who checks an agent’s work**, **Reviews before pull requests** if those are on, or both. Then press `button:Add exception` (or `button:Save changes` if that line already exists).
 6. To edit an exception later, open the checker menu on its row and pick a new choice. To remove it, press `button:Remove`.
 
 ## Good to know
@@ -23,4 +23,5 @@ Configure how thoroughly finished work must be checked in a team—by issue type
 - Nonlinear uses the first match in this order: type of work in a project, then the project, then the type in the team, then the team itself.
 - For issues at **Another agent**, choosing `button:No review` means **Done** relies only on the agent saying it finished, with no second check. Issues at **You** or with **I want to see it** still wait for you.
 - Exceptions don’t apply to **You**. For **Checks**, they apply only if a requirement isn’t marked as met. In that case, **No review** falls back to **Different model if available**.
+- With reviews before pull requests on, an exception can have its own number of them. **No review** lets pull requests open without one. Who reviews still comes from the team’s list, or from the project’s own.
 - Every change here saves immediately and can be undone with `key:undo`.

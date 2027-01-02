@@ -92,11 +92,29 @@ pub(crate) fn status(page: ReviewPage) -> String {
     for skipped in page.skipped {
         lines.push(quoted_from(&skipped, true));
     }
+    if !page.next.is_empty() {
+        let next: Vec<_> = page
+            .next
+            .iter()
+            .map(|one| match &one.effort {
+                Some(effort) => format!("{} (effort: {effort})", one.name),
+                None => one.name.clone(),
+            })
+            .collect();
+        lines.push(quoted_from(&format!("Next: {}", next.join(", ")), true));
+    }
     for round in page.rounds {
         lines.push(quoted_from(
             &format!(
-                "Round {} by {} at {}",
-                round.number, round.by, round.target.commit
+                "Round {} by {}{} at {}",
+                round.number,
+                round.by,
+                round
+                    .effort
+                    .as_ref()
+                    .map(|effort| format!(" (effort: {effort})"))
+                    .unwrap_or_default(),
+                round.target.commit
             ),
             true,
         ));

@@ -318,8 +318,8 @@ export const teamSettingsPages = {
     settings: [
       { id: 'team-done', name: 'What counts as done', section: 'What counts as done', words: ['proof', 'who reviews completed work', 'requirements', 'checks'] },
       { id: 'team-who-reviews', name: 'Who checks an agent’s work', section: 'Who may review', words: ['another agent', 'pull requests', 'only me', 'no review', 'different model'] },
-      { id: 'team-review-first', name: 'Review before pull requests', section: 'Review before pull requests', words: ['reviewers', 'number of reviews', 'automatic', 'paid'] },
-      { id: 'team-exceptions', name: 'Exceptions', section: 'Exceptions', words: ['exceptions by project or work type', 'override'] },
+      { id: 'team-review-first', name: 'Review before pull requests', section: 'Review before pull requests', words: ['reviewers', 'number of reviews', 'automatic', 'paid', 'effort', 'skip the AI that wrote it', 'use the next available reviewer', 'same model twice'] },
+      { id: 'team-exceptions', name: 'Exceptions', section: 'Exceptions', words: ['exceptions by project or work type', 'override', 'number of reviews', 'no review for docs'] },
     ],
   },
   github: {
