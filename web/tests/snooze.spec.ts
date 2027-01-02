@@ -200,13 +200,12 @@ test('"Later today" isn’t sent when five o’clock is over by then', async ({ 
   await expectFocusKept(page)
 })
 
-test('nor after the question about a claim stood open for so long, and the claim stays', async ({ page }) => {
+test('nor for an issue that an agent has, and the claim stays', async ({ page }) => {
   await openYours(page, 'issue', {}, LATE)
   await page.keyboard.press('h')
-  await line(page, /^Later today/).click()
-  await expect(button(page, 'End claim and snooze')).toBeVisible()
+  await expect(line(page, /^Later today/)).toBeVisible()
   await page.clock.fastForward('03:00')
-  await button(page, 'End claim and snooze').press('Enter')
+  await line(page, /^Later today/).press('Enter')
   await expect(over(page)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Claimed by agent-a', exact: true })).toBeVisible()
   await expectSent(page)
