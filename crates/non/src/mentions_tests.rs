@@ -109,6 +109,7 @@ fn filled(words: &[String]) -> Vec<OsString> {
                 "save"
                     | "merge"
                     | "--after"
+                    | "--at"
                     | "canvas"
                     | "--canvas"
                     | "--file"

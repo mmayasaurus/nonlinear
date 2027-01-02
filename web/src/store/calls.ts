@@ -267,6 +267,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   place_note: null
   change_part: ScreenSaved | null
   screen_back: ScreenSaved
+  canvas_back: Drawn
   ask_screens: ScreensAsked
   ask_opinions: number[]
   add_team: number
@@ -710,6 +711,7 @@ const ownerKinds = {
   place_note: 'changes',
   change_part: 'changes',
   screen_back: 'changes',
+  canvas_back: 'changes',
   ask_screens: 'changes',
   ask_opinions: 'changes',
   add_team: 'changes',

@@ -12,6 +12,7 @@ import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
+import { designSaid } from './picked.ts'
 import { beginningOf } from './said.ts'
 import { usePicture } from './sketch.tsx'
 
@@ -94,7 +95,7 @@ export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, note
   const make = () => {
     for (const row of chosen) {
       const title = titleFor(row)
-      const description = row.note ? describe(row.note, canvas) : [picked?.why, `The design is “${picked?.name ?? ''}” on canvas ${String(canvas.id)}, “${canvas.title}”.`].filter(Boolean).join('\n\n')
+      const description = row.note ? describe(row.note, canvas) : picked ? designSaid(picked, canvas) : ''
       send(row.key, async () => {
         try {
           await onMake({ note: row.note, title: title.trim(), description, anyway: alike.has(row.key) })

@@ -88,6 +88,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::CanvasBack { .. }) => ("canvas back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
         Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
@@ -678,6 +679,7 @@ pub(crate) async fn answer(
                     | Op::Owner(
                         OwnerOp::ChangePart(_)
                             | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::CanvasBack { .. }
                             | OwnerOp::AskScreens(_)
                             | OwnerOp::AskOpinions(_)
                     )
@@ -1395,8 +1397,12 @@ impl Asked<'_> {
                 version,
                 part,
                 to_save,
+                beside,
             } => value(if to_save == Some(true) {
+                // First: nothing else that is asked for skips this check.
                 store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else if let Some(other) = beside {
+                store.screen_beside(ctx.actor, canvas, &thing, version, other)
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),
@@ -2076,7 +2082,11 @@ impl Asked<'_> {
                 canvas,
                 thing,
                 version,
-            } => value(store.screen_back(ctx, canvas, thing, version)),
+                seen,
+            } => value(store.screen_back(ctx, canvas, thing, version, seen)),
+            OwnerOp::CanvasBack { canvas, to, seen } => {
+                value(store.canvas_back(ctx, canvas, to, seen))
+            }
             OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
             OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),

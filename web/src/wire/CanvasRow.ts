@@ -2,6 +2,7 @@
 import type { CanvasLink } from "./CanvasLink.ts";
 import type { CanvasOf } from "./CanvasOf.ts";
 import type { CanvasPick } from "./CanvasPick.ts";
+import type { PickedNow } from "./PickedNow.ts";
 
 export type CanvasRow = { id: number, of: CanvasOf, title: string, change: number, 
 /**
@@ -16,6 +17,10 @@ who: Array<string>,
  * Only in a list too: how many things are on it.
  */
 things: number, picked: CanvasPick | null, 
+/**
+ * What became of the picked design since. Nothing if the pick doesn't say which version it was.
+ */
+picked_now?: PickedNow, 
 /**
  * The issue that was made of the picked design.
  */
