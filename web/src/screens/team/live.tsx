@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { listed } from '../../parts/listed.ts'
@@ -205,11 +206,11 @@ function LabelsPage({ team }: { team: TeamView }) {
   const returnTo = () => {
     if (virtual.current) return virtual.current.returnTo()
     const list = '[data-place="team-labels"]'
-    return near.returnTo() ?? [...document.querySelectorAll<HTMLElement>(`${list} [data-key]`)].at(-1) ?? document.querySelector<HTMLElement>(`${list} .team-list-more button`)
+    return near.returnTo() ?? [...activeScreen().querySelectorAll<HTMLElement>(`${list} [data-key]`)].at(-1) ?? activeScreen().querySelector<HTMLElement>(`${list} .team-list-more button`)
   }
   const ask = (what: 'join' | 'trash', { id }: LabelView) => {
     // Its line can be gone before the question has closed.
-    near.note(document.querySelector(`[data-place="team-labels"] [data-key="${String(id)}"]`))
+    near.note(activeScreen().querySelector(`[data-place="team-labels"] [data-key="${String(id)}"]`))
     setAsking({ what, label: id })
   }
   const close = () => {

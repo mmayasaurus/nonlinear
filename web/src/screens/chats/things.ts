@@ -4,7 +4,7 @@ import type { Command, CommandGroup } from '../command/commands.tsx'
 import {
   closeTab, directly, dockAgain, fillPage, floatAt, inTabs, leaves, moveFloat, putAt, putAway, stepped, targetHere, targetsFor, whereItStands,
   type Box, type Change, type Room, type Side, type Target, type View,
-} from './layout.ts'
+} from '../../parts/panes/layout.ts'
 
 // What can be done with a chat's place, as lines: "Arrange", the menu of a chat and the command
 // menu all have them from here, with the same words. Dockview's own way to move something by the
@@ -110,7 +110,7 @@ export function thingsFor(chat: number, { view, room, nameOf, act, away, goTo, o
     steps, stands,
     others: [
       line('next', 'Next chat', 'chevron', () => { if (next !== undefined) goTo(next) }, { off: all.length < 2 ? 'It is the only one here' : undefined }),
-      line('put away', 'Put it away, it stays in the tabs', 'away', () => { away(chat, putAway(chat), false) }),
+      line('put away', 'Hide pane, keep tab', 'away', () => { away(chat, putAway(chat), false) }),
       line('close', 'Close tab', 'close', () => { away(chat, closeTab(chat), true) }),
     ],
     places: isFloat || page.fills !== null ? [] : targetsFor(view, chat, room).map((target) =>

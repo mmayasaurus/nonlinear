@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { use, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Boxes } from '../../parts/boxes.tsx'
@@ -98,14 +99,14 @@ export function EstimatePick({ isVotedOn, ...props }: EstimatePickProps) {
 }
 
 /** The vote that runs on this issue. Whatever stood here for it gives the focus to it. */
-export const runningVote = () => document.querySelector<HTMLElement>('[data-vote-runs]')
+export const runningVote = () => activeScreen().querySelector<HTMLElement>('[data-vote-runs]')
 
 function Pick({ value, estimates, onEstimate, asks = false, onAsked, off, ...voting }: Omit<EstimatePickProps, 'isVotedOn'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   /** The owner has just started the vote that takes the place of this button. */
   const started = useRef(false)
-  const next = () => runningVote() ?? document.querySelector<HTMLElement>('[data-fact=status] button')
+  const next = () => runningVote() ?? activeScreen().querySelector<HTMLElement>('[data-fact=status] button')
   const button = useGoesAway<HTMLButtonElement>(next, () => started.current || undefined)
   const { now, sent } = useGoesOn(value)
   /** What stands in the small window, and what stood there when it opened. */
@@ -186,7 +187,7 @@ export function SizeChoices({ value, estimates, onPick, onAsk, inMenu }: SizeCho
 }
 
 /** What says how big the issue is, on its page: what was about that gives the focus to it. */
-export const estimateButton = () => document.querySelector<HTMLElement>('[data-fact=estimate] button')
+export const estimateButton = () => activeScreen().querySelector<HTMLElement>('[data-fact=estimate] button')
 
 interface TooBigProps {
   value: number

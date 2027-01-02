@@ -5,7 +5,7 @@ import { Store } from '../../store/store.ts'
 import type { ChatNews } from '../../wire/ChatNews.ts'
 import { finishCopy } from './live.tsx'
 import { Keeper } from './keeping.ts'
-import { asTab, beside, bringUp, closeTab, readPage, saves, type Change } from './layout.ts'
+import { asTab, beside, bringUp, closeTab, readPage, saves, type Change } from '../../parts/panes/layout.ts'
 
 // The same rule as in `keeping.test.ts`, with the store that the window really has: two of them,
 // at one server that answers by a list.

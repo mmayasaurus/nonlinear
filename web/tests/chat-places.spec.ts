@@ -172,7 +172,7 @@ for (const by of ['head', 'tab'] as const) {
 for (const [what, isShift, changes] of [
   ['the window gets lower', true, (page: Page) => page.setViewportSize({ width: BIG.width, height: BIG.height - 60 })],
   ['the window gets narrower', false, (page: Page) => page.setViewportSize({ width: BIG.width - 120, height: BIG.height })],
-  ['another window puts one away', false, async (page: Page) => { await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] }, last: ['put away'] })) }],
+  ['another window hides one', false, async (page: Page) => { await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] }, last: ['put away'] })) }],
 ] as const) {
   test(`a chat that is held still is shown where it lands now, after ${what}`, async ({ page }) => {
     await page.setViewportSize(BIG)
@@ -216,7 +216,7 @@ test('a chat takes the place of another one, goes into the tabs, and floats', as
   await expect(tab(page, SECOND)).toHaveAttribute('aria-selected', 'false')
   // Its head to the tabs.
   await carry(page, head(page, LETTER), page.getByRole('tablist'), { x: 0.5, y: 0.5 })
-  await expect(page.locator('.chats-held')).toContainText('Only in the tabs')
+  await expect(page.locator('.chats-held')).toContainText('Keep tab open, hide pane')
   await page.mouse.up()
   await expect(chat(page, LETTER)).toBeHidden()
   await expect(tab(page, LETTER)).toBeVisible()
@@ -240,7 +240,7 @@ test('a chat takes the place of another one, goes into the tabs, and floats', as
   expect(said).toEqual([])
 })
 
-test('a floating chat carried over the tabs shows “Only in the tabs” before it is put away', async ({ page }) => {
+test('a floating chat carried over the tabs shows “Keep tab open, hide pane” before it is hidden', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many', { kept: JSON.stringify({
     v: 1, tabs: [5, 1, 6], places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] },
@@ -252,27 +252,27 @@ test('a floating chat carried over the tabs shows “Only in the tabs” before 
   await carry(page, head(page, LETTER), chat(page, SECOND), { x: 0.6, y: 0.5 })
   await expect(held).toHaveCount(0)
   await expect(landing(page)).toHaveCount(0)
-  // Over the tab row, the held chip appears with “Only in the tabs”.
+  // Over the tab row, the held chip appears with “Keep tab open, hide pane”.
   const tabsBox = await page.getByRole('tablist').boundingBox()
   if (!tabsBox) throw new Error('There is no tab row.')
   await page.mouse.move(tabsBox.x + tabsBox.width / 2, tabsBox.y + tabsBox.height / 2, { steps: 4 })
   await expect(held).toContainText(LETTER)
-  await expect(held).toContainText('Only in the tabs')
+  await expect(held).toContainText('Keep tab open, hide pane')
   await expect(landing(page)).toHaveCount(0)
-  // Outside both the room and the tab row, the held chip stays without “Only in the tabs”.
+  // Outside both the room and the tab row, the held chip stays without “Keep tab open, hide pane”.
   const newBtn = await page.getByRole('button', { name: 'New chat', exact: true }).boundingBox()
   if (!newBtn) throw new Error('There is no New chat button.')
   await page.mouse.move(newBtn.x + newBtn.width / 2, newBtn.y + newBtn.height / 2, { steps: 4 })
   await expect(held).toContainText(LETTER)
-  await expect(held).not.toContainText('Only in the tabs')
+  await expect(held).not.toContainText('Keep tab open, hide pane')
   // Back over the room without Shift, live floating resumes.
   const roomBox = await page.locator('.chats-room').boundingBox()
   if (!roomBox) throw new Error('There is no room.')
   await page.mouse.move(roomBox.x + roomBox.width * 0.5, roomBox.y + roomBox.height * 0.5, { steps: 4 })
   await expect(held).toHaveCount(0)
-  // Back over the tab row and release: puts it away into the tabs.
+  // Back over the tab row and release: hides the pane and keeps its tab open.
   await page.mouse.move(tabsBox.x + tabsBox.width / 2, tabsBox.y + tabsBox.height / 2, { steps: 4 })
-  await expect(held).toContainText('Only in the tabs')
+  await expect(held).toContainText('Keep tab open, hide pane')
   await page.mouse.up()
   await expect(chat(page, LETTER)).toBeHidden()
   await expect(tab(page, LETTER)).toBeVisible()
@@ -467,8 +467,8 @@ test('a chat that is moved isn’t built anew: words, focus, the place in it and
   await page.keyboard.up('Shift')
   await expect(chat(page, WRITES).getByRole('button', { name: 'Put it back beside the others' })).toBeVisible()
   await isAsItWas('floating', 6)
-  // Put away, and brought up again: only the keyboard was somewhere else meanwhile.
-  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  // Hidden and shown again: only the keyboard was somewhere else meanwhile.
+  await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).click()
   await expect(chat(page, WRITES)).toBeHidden()
   await tell(page, 'gallery-words', 'Word 7. ')
   await tab(page, WRITES).click()
@@ -477,7 +477,7 @@ test('a chat that is moved isn’t built anew: words, focus, the place in it and
   expect(said).toEqual([])
 })
 
-test('the last chat on the page keeps everything when it is put away, as every other one does', async ({ page }) => {
+test('the last chat on the page keeps everything when it is hidden, as every other one does', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many/writes')
   const box = chat(page, WRITES).getByRole('group', { name: 'What was said' })
@@ -498,7 +498,7 @@ test('the last chat on the page keeps everything when it is put away, as every o
   const all = page.locator('.chat')
   for (const way of ['its cross', 'another window'] as const) {
     const before = await kept(page) as { last: string[] }
-    if (way === 'its cross') await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+    if (way === 'its cross') await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).click()
     else await tell(page, 'gallery-kept', JSON.stringify({ ...before, places: null, now: null, last: [...before.last, 'put away'] }))
     await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
     await expect(chat(page, WRITES)).toBeHidden()
@@ -521,7 +521,7 @@ test('the last chat on the page keeps everything when it is put away, as every o
   await page.keyboard.press(undo)
   await expect(line(page, WRITES)).toHaveValue('')
   // Once its tab is gone, or it stands in a window of its own, it isn't there any more.
-  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).click()
   await expect(all).toHaveCount(1)
   const now = await kept(page) as { last: string[] }
   await tell(page, 'gallery-kept', JSON.stringify({ ...now, windows: [2], last: [...now.last, 'in a window'] }))
@@ -530,7 +530,7 @@ test('the last chat on the page keeps everything when it is put away, as every o
   await page.waitForTimeout(500)
   await tab(page, WRITES).click()
   await expect(all).toHaveCount(1)
-  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).click()
   await tab(page, WRITES).focus()
   await page.keyboard.press('Delete')
   await expect(page.getByRole('tab')).toHaveCount(0)
@@ -555,7 +555,7 @@ test('a chat that got another width while nobody saw it is still read at the sam
     one.scrollTop += (there?.getBoundingClientRect().top ?? 0) - one.getBoundingClientRect().top - 5
   })
   await expect.poll(top).toBe('Line 20.')
-  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).click()
   await expect(chat(page, WRITES)).toBeHidden()
   // It comes up in a place that is far wider.
   await line(page, SECOND).focus()
@@ -594,7 +594,7 @@ test('a chat goes to every side by the keyboard too, and it says where it stands
   expect(said).toEqual([])
 })
 
-test('floating, filling the page, the next chat, putting away and closing go by the keyboard too', async ({ page }) => {
+test('floating, filling the page, the next chat, hiding and closing go by the keyboard too', async ({ page }) => {
   await page.setViewportSize(BIG)
   const said = await open(page, 'many/second,runs,letter')
   const now = nowSaid(page)
@@ -615,7 +615,7 @@ test('floating, filling the page, the next chat, putting away and closing go by 
   await expect(chat(page, SECOND)).toBeVisible()
   await arrange(page, 'Next chat')
   await expect(line(page, SECOND)).toBeFocused()
-  await arrange(page, 'Put it away, it stays in the tabs')
+  await arrange(page, 'Hide pane, keep tab')
   await expect(chat(page, SECOND)).toBeHidden()
   // The button is still there, so nobody is taken away from it.
   await expect(page.getByRole('button', { name: 'Arrange' })).toBeFocused()
@@ -909,12 +909,12 @@ test('with a chat that floats, “Next chat”, a tab and “New chat” still l
   await expect.soft(line(page, 'New chat')).toBeFocused()
 })
 
-test('with a chat that floats, whoever puts one away or closes it goes on in another one', async ({ page }) => {
+test('with a chat that floats, whoever hides one or closes it goes on in another one', async ({ page }) => {
   const isInALine = () => page.evaluate(() => document.activeElement?.matches('.chat-write textarea'))
   await openWithOneFloating(page)
-  await chat(page, SECOND).getByRole('button', { name: 'Put away, it stays in the tabs' }).press('Enter')
+  await chat(page, SECOND).getByRole('button', { name: 'Hide pane, keep tab' }).press('Enter')
   await expect(chat(page, SECOND)).toBeHidden()
-  await expect.soft.poll(isInALine, { message: 'after one was put away' }).toBe(true)
+  await expect.soft.poll(isInALine, { message: 'after one was hidden' }).toBe(true)
   // By the cross of its tab, while somebody writes in it.
   await openWithOneFloating(page)
   await line(page, SECOND).focus()
@@ -968,7 +968,7 @@ test('Tab leads to the tabs, to the chats and to the lines between them', async 
   }
   // One stop in the row of tabs, and none in what Dockview has for itself.
   expect(passed.filter((one) => one === 'tab').length).toBeLessThanOrEqual(2)
-  expect(passed).toEqual(expect.arrayContaining(['tab', 'Arrange', 'separator', 'write', 'Put away, it stays in the tabs']))
+  expect(passed).toEqual(expect.arrayContaining(['tab', 'Arrange', 'separator', 'write', 'Hide pane, keep tab']))
   expect(passed.filter((one) => one === 'tabpanel' || one === 'tablist')).toEqual([])
 })
 
@@ -1163,7 +1163,7 @@ test('when Arrange, Fill the page, or Start a chat disappears externally while f
   const said = await open(page, 'many/runs')
   await page.clock.pauseAt(Date.now() + 60_000)
 
-  // Arrange disappears when another window puts away the only shown chat -> New chat gets focus and keys rest.
+  // Arrange disappears when another window hides the only visible chat -> New chat gets focus and keys rest.
   const arrangeBtn = page.getByRole('button', { name: 'Arrange' })
   const newChat = page.getByRole('button', { name: 'New chat', exact: true })
   await arrangeBtn.focus()
@@ -1278,12 +1278,11 @@ test('the line between two chats is dragged, and moved by the arrow keys in step
   expect(said).toEqual([])
 })
 
-/** What can come in at any moment: more of an answer, a chat that goes, and another window that puts
-    one away. */
+/** What can come in at any moment: more of an answer, a chat that goes, and another window that hides one. */
 const comesIn = {
   'an answer goes on': (page: Page) => tell(page, 'gallery-words', 'More of it. '),
   'a chat in the tabs goes to the trash': (page: Page) => tell(page, 'gallery-chat-goes', '6'),
-  'another window puts one away': async (page: Page) => {
+  'another window hides one': async (page: Page) => {
     await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: { along: 'across', parts: [{ is: 2, share: 0.5 }, { is: 1, share: 0.5 }] }, last: ['put away'] }))
   },
 } as const
@@ -1551,7 +1550,7 @@ for (const [how, from] of [['moved by its head', 'head'], ['made bigger by its c
     await stands(page, [SECOND], (box) => isSame(box, to), 'in the hand')
     await tell(page, 'gallery-words', 'More of it. ')
     await tell(page, 'gallery-chat-goes', '6')
-    // Another window puts the chat below it away.
+    // Another window hides the chat below it.
     await tell(page, 'gallery-kept', JSON.stringify({ ...await kept(page) as object, places: 2, last: ['put away'] }))
     await picture(page)
     await picture(page)
@@ -1661,11 +1660,11 @@ test('of a page that is broken, what is left opens, and the broken one is set as
   for (const one of await page.getByRole('region', { name: /^Chat: / }).all()) await expect(one).toBeInViewport({ ratio: 0.99 })
 })
 
-test('the cross at a chat puts it away, the cross at a tab closes it, and neither stops an answer', async ({ page }) => {
+test('the cross at a chat hides it, the cross at a tab closes it, and neither stops an answer', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/writes,second')
   await line(page, WRITES).focus()
-  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).press('Enter')
+  await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).press('Enter')
   await expect(chat(page, WRITES)).toBeHidden()
   // Whoever pressed it goes on in the other one.
   await expect(line(page, SECOND)).toBeFocused()
@@ -1758,7 +1757,7 @@ const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard:
 
 for (const [what, takesAway] of [
   ['the chat goes to the trash in another window', (page: Page) => tell(page, 'gallery-chat-goes', '1')],
-  ['another window puts the chat away', async (page: Page) => { await tell(page, 'gallery-kept', JSON.stringify({ ...(await kept(page)) as object, places: 5, now: 5, last: ['anew'] })) }],
+  ['another window hides the chat', async (page: Page) => { await tell(page, 'gallery-kept', JSON.stringify({ ...(await kept(page)) as object, places: 5, now: 5, last: ['anew'] })) }],
 ] as const) {
   test(`nothing that somebody types does anything after ${what}`, async ({ page }) => {
     const isKept = what.startsWith('another')
@@ -1858,7 +1857,7 @@ test('two windows delayed for eleven seconds while waiting to save still keep bo
 })
 
 for (const how of ['at once', 'one right after the other'] as const) {
-  test(`when another window puts all chats away ${how}, the keyboard goes from their line to the page`, async ({ page }) => {
+  test(`when another window hides all chats ${how}, the keyboard goes from their line to the page`, async ({ page }) => {
     await page.setViewportSize(BIG)
     await open(page, 'many/runs,second')
     await page.getByRole('separator').focus()
@@ -1882,7 +1881,7 @@ test('the keyboard stays somewhere when another window takes away the line that 
   await open(page, 'two/runs,second+letter')
   const [one, other] = [page.getByRole('main', { name: 'Window 1' }), page.getByRole('main', { name: 'Window 2' })]
   await one.locator('[role=separator][aria-orientation=horizontal]').focus()
-  const putAway = (name: string) => chat(other, name).getByRole('button', { name: 'Put away, it stays in the tabs' }).evaluate((button: HTMLElement) => { button.click() })
+  const putAway = (name: string) => chat(other, name).getByRole('button', { name: 'Hide pane, keep tab' }).evaluate((button: HTMLElement) => { button.click() })
   await putAway(LETTER)
   await expect(chat(one, LETTER)).toBeHidden()
   await expect(one.getByRole('separator')).toBeFocused()
@@ -1902,7 +1901,7 @@ for (const isOwn of [false, true]) {
     const stands = () => upright.getAttribute('aria-valuenow')
     await one.locator('[role=separator][aria-orientation=horizontal]').focus()
     await chat(isOwn ? one : page.getByRole('main', { name: 'Window 2' }), LETTER)
-      .getByRole('button', { name: 'Put away, it stays in the tabs' })
+      .getByRole('button', { name: 'Hide pane, keep tab' })
       .evaluate((button: HTMLElement) => { button.click() })
     await expect(upright).toBeFocused()
     const before = await stands()
@@ -2162,7 +2161,7 @@ for (const { theme, mode } of twoPalettes) {
 test('nothing is cut off or too small to be pressed on the page without a chat, with one behind it', async ({ page }) => {
   await page.setViewportSize(SMALL)
   await open(page, 'many/writes')
-  await chat(page, WRITES).getByRole('button', { name: 'Put away, it stays in the tabs' }).click()
+  await chat(page, WRITES).getByRole('button', { name: 'Hide pane, keep tab' }).click()
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
   await expectNothingCutOff(page)
   await expectBigEnough(page)

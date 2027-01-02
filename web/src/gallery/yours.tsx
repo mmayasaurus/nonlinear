@@ -282,7 +282,13 @@ function SnoozedList() {
 const Heading = () => <h1 className="unseen">Gallery: one’s own</h1>
 
 /** The sidebar as the window has it, with every entry that there will be. */
-const built = screens.flatMap((line): Built[] => ('address' in line ? [{ ...line, screen: () => null }] : []))
+// The gallery has no live store for the sidebar’s counts.
+const built = screens.flatMap((line): Built[] => {
+  if (!('address' in line)) return []
+  const example: Built = { ...line, screen: () => null }
+  delete example.useCount
+  return [example]
+})
 const later = [0, 1].map((at): ProjectView => {
   const [one] = known.projects
   if (!one) throw new Error('The made-up team has no project.')

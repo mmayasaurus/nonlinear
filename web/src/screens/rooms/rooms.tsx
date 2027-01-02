@@ -304,7 +304,7 @@ function RoomHead({ here, mark, controls, page, hidesSettled = false, onHideSett
       ) : <p>{many}{makers !== '' && <span className="room-makers">{makers}</span>}{here.agents.length > 0 && kindOf(here.room) !== 'pair' && ', and you'}</p>}
       {hasAny && onHideSettled && <Switch label="Hide resolved" isSelected={hidesSettled} onChange={onHideSettled} />}
       {id !== undefined && known && (
-        <Button href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
+        <Button compactIcon href={known.href} icon={<StatusMark kind={here.status ?? known.status} size={16} silent />}>{`Open ${id}`}</Button>
       )}
       {tools}
       {sidebar && (

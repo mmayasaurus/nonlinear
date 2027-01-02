@@ -67,9 +67,9 @@ export function FilePage(props: FilePageProps) {
         </nav>
         <h1 title={name}><Words>{name}</Words></h1>
         {!damaged && <WhileHere className="file-does" returnTo={fileAction}>
-          <Button size="snug" off={off} onPress={onSave}>Save as…</Button>
-          {opensOnMac(name) && <Button size="snug" off={off} onPress={onOpen}>Open</Button>}
-          <Button size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
+          <Button compactIcon="file" size="snug" off={off} onPress={onSave}>Save as…</Button>
+          {opensOnMac(name) && <Button compactIcon="window" size="snug" off={off} onPress={onOpen}>Open</Button>}
+          <Button compactIcon="folder" size="snug" off={off} onPress={onShowInFinder}>Show in Finder</Button>
         </WhileHere>}
         {use(Around)?.favorite}
         {more !== undefined && <Menu label="More" width={260} button={<IconButton data-action-button icon="more" iconSize={18} label="More" />}>{more}</Menu>}

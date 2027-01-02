@@ -481,4 +481,22 @@
     min-height: 30px;
     padding-block: 1px;
   }
+
+  @container prefs (width < 560px) {
+    .prefs-column {
+      padding-inline: 14px;
+    }
+    .prefs-line {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .prefs-line > h2, .prefs-value {
+      width: 100%;
+    }
+    .prefs-value .segments {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+  }
 }

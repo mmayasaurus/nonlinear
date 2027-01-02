@@ -7,7 +7,7 @@ import { useSaidHere } from '../../screens/panes/said-here.ts'
 import { useUndoing } from '../../screens/shell/undoing.tsx'
 import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
-import { Destinations } from './actions.tsx'
+import { Destinations, WithDestinations } from './actions.tsx'
 
 export function useTrashCanvas({ id, title }: CanvasRow, after?: () => void) {
   const say = useSaidHere(true)
@@ -35,9 +35,7 @@ export function CanvasLines({ canvas, act, onTrash, off, readOnly, hasProject, l
 }) {
   const href = canvasHref(canvas.id)
   const open = (what: CanvasAction) => act ? { onAction: () => { act(what) } } : { href: `${href}?panel=${what}` }
-  return <>
-    <Destinations href={href} />
-    <MenuRule />
+  return <WithDestinations page={!!act} href={href}>
     <MenuItem icon="text" off={readOnly} {...open('rename')}>Rename</MenuItem>
     <MenuItem icon="file" off={off} {...open('save')}>Save as…</MenuItem>
     <MenuItem icon="send" off={off} {...open('send')}>Send to…</MenuItem>
@@ -45,7 +43,7 @@ export function CanvasLines({ canvas, act, onTrash, off, readOnly, hasProject, l
     <MenuItem icon="brush" off={hasProject ? undefined : 'This canvas isn’t in a project.'} {...open('look')}>Colors and fonts…</MenuItem>
     <MenuRule />
     <MenuItem icon="trash" off={off} onAction={onTrash}>Move to Trash</MenuItem>
-  </>
+  </WithDestinations>
 }
 
 export function CanvasInList({ canvas }: { canvas: CanvasRow }) {
