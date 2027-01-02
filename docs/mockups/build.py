@@ -33,6 +33,7 @@ LATER.append(rows(("context_refresh", "refresh31")))
 LATER.append(rows(("opinions", "opinions31")))
 LATER.append(rows(("pop_out", "popout")))  # Task 14e: keep something in view, or pop it out
 LATER.append(rows(("settings_one", "unified")))
+LATER.append(rows(("usage_line", "usage_lines")))
 PHONE = [rows(("phone", "P")), rows(("phone_more", "P2"))]  # stage 2, and what the later stages add to the phone
 on_phone = lambda r: all(isinstance(small, tuple) and small[0] < 500 for *_, small in r)
 PHONE += [[r for group in LATER for r in group if on_phone(r)]]

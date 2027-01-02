@@ -26,6 +26,7 @@ The approved look, and the scripts that draw it.
 - `files.py`: the files of an issue: a picture, a PDF, text, a film, sound, what is only shown as text or not at all, adding several, a proof that is in the trash
 - `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, the menu of All issues, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
 - `chats.py`: Chats: you and one AI at a time, on an AI account or on this Mac, several beside each other
+- `usage_line.py` draws [account limits in chats](#account-limits-in-chats).
 - `chat_states.py`: chats when something comes in between, finding one, files that go along, adding a model of this Mac
 - `phone.py`: stage 2, the phone: pairing, Waiting on you, Inbox, issues, no internet, the locked screen, its settings; the crew; and on the Mac the page Phones, Notices at night (off at first) and the bell of an issue
 - `phone_more.py`: stage 2 and stage 9h (Task 21), the missing and updated phone screens (set `phone2`): `PhonesNow` (+ Dark, + Small) in the grouped left-list Preferences frame with the four permission levels per phone, Notices at night (off at first), folded More options and away-from-Mac note; `PhoneLevelPane` confirming a phone's level in the Mac window; `PhonesCancelNow` listing what came from that phone (agents first, then undoable changes) and the 30-day rule; `PhonesReplace` ("Is this in the place of an older phone?"); `PhonesNoKey` (copied to another Mac and missing key in Keychain); `PhonesFilesWrong` (+ Dark) stopping sending and taking when online files don't match, offering "Put our files up again…" only after looking at Cloudflare; `MailWaits` in Inbox with "Do it" and "Leave it"; `ProjectBell` with its three levels; updated `PhoneListNow` (NON-21 as Stuck) and `PhoneSettingsNow` (Notices at night off at first, answer wait 5 sec / Other… / Not at all, Guide row, folded 30 days / Never, and Disconnect this phone explaining how to cancel on the Mac); 3-phone flows `PhonePairTrouble` (camera refused, unknown box keeping local data, Mac put back), `PhoneCopyLimits` (4 KB cut text and Mac-only files, waiting mail "Do it again" / "Leave it", accept came too late), and `PhoneChatWays` (Give and start naming branch and folder, read-only below 3rd level with Stop, chats off for a repository); `PhoneChat` (+ Dark) with load earlier, yesterday stamp, redacted secret, waiting message and Stop; and the four remaining 320 × 568 small screens (`PhoneWaitsSmall`, `PhoneInboxSmall`, `PhoneListSmall`, `PhoneIssueSmall`)
@@ -799,6 +800,20 @@ Token use shares its bars and the Tokens / At API prices switch with Usage and s
 | The handoff failed and the conversation continues | `ChatFreshFailed` |
 
 “When a conversation gets long” is one setting in Chats and Token use. It starts at “Remind me at 80% full”. The reminder says “This chat is 80% full” with “Refresh context” beside it. The manual action is “Refresh context now”. In `context_refresh.py` the owner chose to wait for two shortenings and then reach 80% again. “Handoff” opens the side panel. The arrow beside it offers “Go on with the old conversation” while that is still possible.
+
+### Account limits in chats
+
+| More AI programs, Task 10 | Drawings |
+| --- | --- |
+| 90% of the 5-hour limit, with suggestions and running commands | `UsageLine`, `UsageLineSmall` |
+| 95% of the weekly limit, with Details open | `UsageLineMore`, `UsageLineDark` |
+| Nothing left, with the draft still in the box | `UsageLineNone` |
+| A key’s spending limit and a balance reported by the company | `UsageLineKey` |
+| Project lead, room, narrow chat and separate window | `UsageLineWays` |
+
+The warning and Details open upward. The message box stays put. If several limits run low, the line names the one that starts anew first. × hides it until the next threshold or reset. When nothing is left, it stays. “Switch AI…” appears only when another account can take over.
+
+In a room, only you see the line under the agent’s message. It never goes to an AI. “Show usage warnings in chats” starts on in Settings > Chats and memory. The Inbox and Mac notices are in `AccountNearlyFull`.
 
 ### Set `opinions31` · Ask for opinions
 
