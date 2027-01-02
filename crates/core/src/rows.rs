@@ -441,7 +441,7 @@ fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, Claim
 
 fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
     let mut statement =
-        conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses ORDER BY position, id")?;
+        conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses WHERE trashed_at IS NULL ORDER BY position, id")?;
     let mut rows = statement.query([])?;
     let mut statuses: Hangs<StatusView> = Hangs::new();
     while let Some(r) = rows.next()? {

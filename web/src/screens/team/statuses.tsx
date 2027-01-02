@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { StatusMark } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Opens } from '../../parts/numbers.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -25,6 +26,8 @@ import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
 
 export interface StatusesProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useField' | 'edit'> {
   team: TeamView
+  unused?: readonly number[] | undefined
+  onTrash?: (id: number) => void
   onIssues: (status: StatusView) => void
   /** How many issues each has. Nothing until the server has said it. */
   counts: readonly HowMany[] | undefined
@@ -45,6 +48,8 @@ export function Statuses(props: StatusesProps) {
   const [isAdding, setAdding] = useState(false)
   const isBegun = textOf(props.useDrafts(aboutOf({ team: team.prefix })), NAME).trim() !== ''
   const { statuses } = team
+  const types = new Map<string, StatusView>()
+  for (const status of statuses) if (!types.has(status.kind)) types.set(status.kind, status)
   const list = useRef<HTMLDivElement>(null)
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(
@@ -85,9 +90,9 @@ export function Statuses(props: StatusesProps) {
             {...lettersAreShortcuts}
             aria-label={`Statuses of ${team.name}`}
             items={statuses}
-            dependencies={[counts, off, statuses]}
+            dependencies={[counts, off, statuses, props.unused]}
           >
-            {(status) => <Row key={status.id} {...props} status={status} issues={counts && (counts.find(({ id }) => id === status.id)?.issues ?? 0)} />}
+            {(status) => <Row key={status.id} {...props} types={types} status={status} issues={counts && (counts.find(({ id }) => id === status.id)?.issues ?? 0)} />}
           </GridList>
           <div className="team-list-more">
             <Button look="quiet" size="medium" icon="plus" off={offToWrite(off)} label={isBegun ? 'Resume draft: add a status' : undefined} onPress={() => { setAdding(true) }}>
@@ -102,8 +107,11 @@ export function Statuses(props: StatusesProps) {
   )
 }
 
-function Row({ onIssues, team, status, issues, off, edit, useField, useUnsaved }: StatusesProps & { status: StatusView; issues: number | undefined }) {
+function Row({ types, unused, onTrash, onIssues, team, status, issues, off, edit, useField, useUnsaved }: StatusesProps & { types: ReadonlyMap<string, StatusView>; status: StatusView; issues: number | undefined }) {
   const { id, name, kind, hidden } = status
+  const needed = hasToShow(status, team.statuses)
+  const keep = needed || !team.statuses.some((other) => other.id !== id && other.kind === kind)
+    ? 'The team needs another status of this type first.' : off
   const writing = useField({ status: id }, 'name', name)
   const isSaving = isBeingSaved(useUnsaved({ status: id }))
   const [isOpen, setOpen] = useState(false)
@@ -119,7 +127,7 @@ function Row({ onIssues, team, status, issues, off, edit, useField, useUnsaved }
         <Opens label={`${counted(issues, 'issue')} with ${name}: show the issues`} onPress={() => { onIssues(status) }}>{counted(issues, 'issue')}</Opens>
       )}</span>
       <span className="team-line-shown">
-        {hasToShow(status, team.statuses) ? 'Always shown' : (
+        {needed ? 'Always shown' : (
           <Switch
             label={`${name} is shown`}
             isSelected={!hidden}
@@ -132,6 +140,16 @@ function Row({ onIssues, team, status, issues, off, edit, useField, useUnsaved }
           </Switch>
         )}
       </span>
+      <Menu label={name} width={220} button={<IconButton icon="more" label={`More about ${name}`} size={30} iconSize={18} />}>
+        <SubMenu label="Change type" off={issues ? 'Move the issues to another status first.' : keep}>
+          <MenuSection label="Status type" value={kind} onChange={(to) => {
+            if (to !== kind) edit([{ what: { status: id }, changes: [{ field: 'type', from: kind, to }] }]).catch(quietly)
+          }}>
+            {[...types.values()].map((one) => <MenuItem key={one.kind} id={one.kind} icon={<StatusMark kind={one.kind} silent />}>{one.name}</MenuItem>)}
+          </MenuSection>
+        </SubMenu>
+        {unused?.includes(id) && onTrash && <MenuItem icon="trash" off={keep} onAction={() => { onTrash(id) }}>Move to Trash…</MenuItem>}
+      </Menu>
     </GridListItem>
   )
 }

@@ -478,10 +478,28 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         canvases={<IssueCanvases issue={id} />}
         webLinks={<WebLinks answer={links} problem={webLinks.problem} writing={writing}
           again={() => { askAgain(store, linksCall) }}
-          onAdd={(address, close) => {
+          onAdd={(address, close, restore) => {
             const url = textOf(writing, 'web link')
             const title = textOf(writing, 'link title')
             const link = { id, url: url.trim(), title: title.trim() || address.hostname }
+            if (restore) {
+              once('web link', () => {
+                onLeave('web link')
+                const { answer } = send('web link', url, { owner: { restore_shown: [{ kind: 'link', id: restore.id, event: restore.event }] } }, (back) => {
+                  undoing.changed('Restored the web link.', back?.events ?? [], [id])
+                  const now = store.drafts(id)
+                  if (textOf(now, 'web link') !== url || textOf(now, 'link title') !== title) return
+                  if (!title || title.trim() === restore.title) {
+                    writing.putAway('web link', url)
+                    writing.putAway('link title', title)
+                  }
+                  close()
+                })
+                undoing.sent(answer)
+                return answer
+              })
+              return
+            }
             once('web link', () => send('web link', url, { window: { add_link: link } }, () => {
               // The two fields belong together, even if only one changed while saving.
               const now = store.drafts(id)

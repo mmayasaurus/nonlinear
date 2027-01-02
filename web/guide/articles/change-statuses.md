@@ -22,4 +22,5 @@ Give a team’s statuses any names and order you like, hide optional columns you
 - Renaming or reordering a status does not change how Nonlinear treats it—the built-in meaning stays shown beside each name.
 - At least one **To do**, **In progress**, **Needs a check**, and **Done** status must stay shown, so those show **Always shown** instead of a switch.
 - A new status gets the same mark as the kind you chose and stands right after it. You can base a new status on **Backlog**, **To do**, **In progress**, **In review**, **Needs a check**, **Done**, or **Canceled**.
-- Renaming, reordering, and hiding can be undone with `key:undo`. A newly added status cannot be undone or deleted—hide it instead.
+- Open **…** beside a status and choose **Change type** when no issue has it. Each team needs one of every type for issues moving between teams.
+- If no issue has ever used a status you added, choose `button:Move to Trash…` in that menu. You can also undo adding it with `key:undo`.

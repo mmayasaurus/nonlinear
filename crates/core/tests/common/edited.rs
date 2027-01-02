@@ -404,6 +404,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     );
     #[rustfmt::skip]
     let status = vec![
+        (Field::Type, json!("todo"), json!("review"), "status.type", "todo", "review"),
         (Field::Name, json!("Soon"), json!("Next"), "status.rename", "Soon", "Next"),
         (Field::Hidden, no(), yes(), "status.hidden", "Shown", "Hidden"),
         (Field::Position, json!(3), json!(0), "status.position", "Place 4", "Place 1"),

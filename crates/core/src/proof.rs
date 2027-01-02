@@ -666,7 +666,7 @@ fn work_to_check(conn: &Connection, issue: i64) -> Result<Vec<i64>, CoreError> {
              (SELECT op IS NOT 'check' FROM events WHERE issue_id = issues.id AND {moved}
                   AND (kind = 'issue.team' OR before ->> 'kind' IS NOT after ->> 'kind')
               ORDER BY id DESC LIMIT 1))",
-        moved = crate::pull_moves::MOVED
+        moved = crate::teams::status_moved()
     );
     Ok(conn
         .prepare_cached(&sql)?

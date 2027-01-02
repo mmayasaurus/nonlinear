@@ -270,7 +270,7 @@ fn status_where(
 ) -> Result<Option<Status>, CoreError> {
     Ok(conn
         .query_row(
-            &format!("SELECT id, name, kind, hidden, EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id) FROM statuses WHERE {condition}"),
+            &format!("SELECT id, name, kind, hidden, EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id) FROM statuses WHERE trashed_at IS NULL AND {condition}"),
             values,
             |r| {
                 Ok(Status {
@@ -543,4 +543,51 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
         json!({ "team": id, "prefix": prefix, "name": name }),
     )?;
     Ok(id)
+}
+
+/// A team move records the status number. Its type at the time is the one
+/// before its first later change, or today's type if there hasn't been one.
+pub(crate) fn kind_at(event: &str, side: &str) -> String {
+    format!(
+        "(SELECT coalesce((
+        SELECT change.before ->> '$.fields.type' FROM events change
+        WHERE change.kind GLOB 'status.*' AND change.kind='status.type'
+          AND change.after ->> 'status'=statuses.id AND change.id>{event}.id
+        ORDER BY change.id LIMIT 1), statuses.kind)
+        FROM statuses WHERE statuses.id={event}.{side} ->> 'status')"
+    )
+}
+
+/// A move between teams need not change the kind of an issue's status.
+pub(crate) fn status_moved() -> String {
+    format!(
+        "(events.kind='issue.status' OR events.kind='issue.team' AND {} IS NOT {})",
+        kind_at("events", "before"),
+        kind_at("events", "after")
+    )
+}
+
+pub(crate) fn kind_before_move(conn: &Connection, event: i64) -> Result<String, CoreError> {
+    let sql = format!(
+        "SELECT {} FROM events WHERE id=?1",
+        kind_at("events", "before")
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([event], |r| r.get(0))?)
+}
+
+pub(crate) fn same_type(
+    conn: &Connection,
+    status: i64,
+    expected: &str,
+) -> Result<Status, CoreError> {
+    let status = status_numbered(conn, status)?;
+    if status.kind != expected {
+        return Err(CoreError::Invalid(
+            "That status has changed type. Check the team’s statuses before moving the issue back."
+                .into(),
+        ));
+    }
+    Ok(status)
 }

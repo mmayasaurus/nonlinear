@@ -307,6 +307,34 @@ fn a_moved_issue_has_a_status_of_the_same_kind() {
     }
 }
 
+#[test]
+fn a_move_cannot_put_an_issue_back_into_a_status_of_another_type() {
+    let b = two_teams();
+    let id = b.issue("One");
+    let first = row(&b, &id).status;
+    b.store
+        .add_status(&owner_ctx(), "TST", "Waiting", "todo")
+        .unwrap();
+    let other = moved(&b, &id, "OTH");
+    let movement = newest_event(&b);
+    change_it(
+        &b,
+        What::Status(first),
+        Field::Type,
+        json!("todo"),
+        json!("done"),
+    )
+    .unwrap();
+    let changed = newest_event(&b);
+    let b = common::bin::restart(b);
+    let error = b.store.undo(&owner_ctx(), movement, None).unwrap_err();
+    assert!(error.to_string().contains("changed type"), "{error}");
+    assert_eq!(row(&b, &other).status_kind, "todo");
+    b.store.undo(&owner_ctx(), changed, None).unwrap();
+    b.store.undo(&owner_ctx(), movement, None).unwrap();
+    assert_eq!(row(&b, &id).status, first);
+}
+
 /// Whoever may work in the new team keeps it, and for anybody else it is over.
 #[test]
 fn a_claim_goes_along_if_its_agent_may_work_there() {

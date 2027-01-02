@@ -147,7 +147,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
             (&[Part::Teams, Part::Inbox], Others::None)
         }
-        "automation.skip" | "automation.save" | "template.save" => (&[Part::Teams], Others::None),
+        "automation.skip" | "automation.unskip" | "automation.save" | "template.save" => {
+            (&[Part::Teams], Others::None)
+        }
         "automation.trash" | "automation.put_back" => {
             (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
         }
@@ -199,7 +201,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             ],
             Others::Naming,
         ),
+        "status.trash" | "status.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "status.add"
+        | "status.type"
         | "status.hidden"
         | "status.position"
         | "status.rename"
@@ -373,7 +377,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // A reply can be to a suggestion, which shows with its page.
         "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox, Part::Pages], Others::None),
-        "note.issue" | "note.pin" | "note.place" | "note.settle" | "note.seen" => {
+        "note.issue" | "note.pin" | "note.place" | "note.state" | "note.settle" | "note.seen" => {
             (&[Part::Notes], Others::None)
         }
         "note.trash" | "note.put_back" => (

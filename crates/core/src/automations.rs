@@ -312,7 +312,53 @@ fn save(
     Ok(to.id)
 }
 
+fn reverse_skip(tx: &Tx, event: &Event) -> Result<String, CoreError> {
+    let rule = event.after["automation"].as_i64().ok_or_else(stale)?;
+    let to = event.before["at"].as_i64().ok_or_else(stale)?;
+    let from = event.after["at"].as_i64().ok_or_else(stale)?;
+    if from.min(to) <= tx.now {
+        return Err(CoreError::Invalid(
+            "The scheduled time has passed. Check the next date in Automations.".into(),
+        ));
+    }
+    let team = tx
+        .conn
+        .query_row(
+            "SELECT team_id FROM automations WHERE id=?1 AND trashed_at IS NULL",
+            [rule],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(stale)?;
+    if !list(tx.conn, team)?
+        .iter()
+        .any(|a| a.id == rule && a.on && a.next_at == Some(from))
+        || tx
+            .conn
+            .prepare_cached(
+                "SELECT 1 FROM events WHERE id>?1 AND kind GLOB 'automation.*'
+             AND (before ->> 'automation'=?2 OR after ->> 'automation'=?2)",
+            )?
+            .exists((event.id, rule))?
+    {
+        return Err(CoreError::Invalid(
+            "This schedule changed or ran since then. Check the next date in Automations.".into(),
+        ));
+    }
+    set_next(tx.conn, rule, Some(to))?;
+    let (kind, message) = if to < from {
+        ("automation.unskip", "Restored the skipped date.")
+    } else {
+        ("automation.skip", "Skipped the scheduled issue.")
+    };
+    tx.event(kind, None, event.after.clone(), event.before.clone())?;
+    Ok(message.into())
+}
+
 pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
+    if matches!(event.kind.as_str(), "automation.skip" | "automation.unskip") {
+        return reverse_skip(tx, event);
+    }
     let read = |side: &Value| {
         shown(
             tx.conn,
@@ -1365,7 +1411,7 @@ impl Store {
                     };
                     row.team = crate::claims::team_prefix(conn, team)?;
                     row.status = status;
-                    row.status_kind = crate::teams::status_numbered(conn, status)?.kind;
+                    row.status_kind = crate::teams::kind_before_move(conn, event.id)?;
                     row.project = event.before["project"].as_i64();
                     row.labels = event.before["labels"]
                         .as_array()

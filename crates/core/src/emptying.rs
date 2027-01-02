@@ -721,6 +721,10 @@ impl Going {
                 "SELECT id FROM templates WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::Status,
+                "SELECT id FROM statuses WHERE team_id IN (SELECT value FROM json_each(:teams)) AND emptied_at IS NULL",
+            ),
+            (
                 TrashKind::Label,
                 "SELECT id FROM labels WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -1347,9 +1351,9 @@ const BLANK: &[(TrashKind, &str)] = &[
         // No two statuses of a team have the same name, not even for a moment, and somebody can
         // have called one by the number of another. No name that anybody gives begins with a
         // space: see `readable_name`.
-        TrashKind::Team,
-        "UPDATE statuses SET name = ' ' || id
-         WHERE team_id IN (SELECT value FROM json_each(:these))",
+        TrashKind::Status,
+        "UPDATE statuses SET name = ' ' || id, trashed_at = coalesce(trashed_at,:now), emptied_at = :now
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (TrashKind::Note, "DELETE FROM inbox WHERE kind='page_note' AND event_id IN
         (SELECT id FROM events WHERE kind IN ('note.add','note.answer') AND after ->> 'note' IN (SELECT value FROM json_each(:these)))"),
@@ -2460,6 +2464,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Milestone,
         TrashKind::Automation,
         TrashKind::HouseRule,
+        TrashKind::Status,
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
@@ -2538,12 +2543,6 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         conn.execute(
             "DELETE FROM cycles WHERE team_id IN (SELECT value FROM json_each(?1))",
             [going.list(TrashKind::Team)],
-        )?;
-        blank(
-            conn,
-            "kind LIKE 'status.%' AND coalesce(after ->> 'status', before ->> 'status') IN
-                 (SELECT id FROM statuses WHERE team_id IN (SELECT value FROM json_each(?2)))",
-            going.list(TrashKind::Team),
         )?;
     }
     Ok(())

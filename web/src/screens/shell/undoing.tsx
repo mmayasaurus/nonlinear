@@ -14,7 +14,7 @@ import type { ChangedSince } from '../../wire/ChangedSince.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { undoneBy } from './undone-by.ts'
-import { saysNoWayBack, wayBack } from './way-back.ts'
+import { hasEventBeside, saysNoWayBack, wayBack } from './way-back.ts'
 import { useLook } from '../find/look.ts'
 import { anything } from '../history/anything.ts'
 import { MOST as PAGE, useHistoryLines } from '../history/reader.ts'
@@ -467,12 +467,28 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   // somebody saves here now. What goes back at the first try is told by the screen that sends it.
   useLayoutEffect(() => store.hears((op, how) => {
     const way = wayBack(op)
-    if (way === undefined || (way === 'goes back' && (how === 'first' || isUndo(op)))) return undefined
+    const beside = hasEventBeside(op)
+    if (way === undefined || (!beside && way === 'goes back' && (how === 'first' || isUndo(op)))) return undefined
     const data = store.whichData()
     return {
       sent: (answer) => { waitFor(answer, data) },
-      saved: (answer) => {
-        const events = eventsIn(answer)
+      saved: (answer, undoEvent) => {
+        if (beside) {
+          // Never use an item number as an event, even on a retry.
+          if (undoEvent === undefined) return
+          if (typeof op === 'object' && ('attach' in op || 'attach_to_page' in op) && answer && typeof answer === 'object' && 'version' in answer && answer.version !== 1) {
+            note({ event: null, issues: [], data, instead: 'This added a file version. Open Versions and restore an earlier version instead.' })
+            return
+          }
+          const about = store.basics()
+          const issues = typeof op === 'object' && 'comment' in op ? [op.comment.id]
+            : typeof op === 'object' && 'attach' in op ? [op.attach.issue]
+              : typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'add_link' in op.window ? [op.window.add_link.id]
+                : typeof op === 'object' && 'say' in op && typeof op.say.room === 'object' && 'issue' in op.say.room ? [op.say.room.issue] : []
+          note({ event: undoEvent, issues, data, text: about && nameOfChange(op, about, store.calledNow) })
+          return
+        }
+        const events = undoEvent === undefined ? eventsIn(answer) : [undoEvent]
         if (way === 'none' || (way === 'after answer' && wayBack(op, events) === 'none')) {
           note({ event: null, issues: [], data, op })
           return

@@ -168,6 +168,7 @@ fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
         TrashKind::File => "attachments",
         TrashKind::Link => "links",
         TrashKind::Project => "projects",
+        TrashKind::Status => "statuses",
         TrashKind::Label => "labels",
         TrashKind::Fact => "brain",
         TrashKind::Crew => "crew",
@@ -909,10 +910,11 @@ fn has_the_name(why: &str) -> bool {
 
 /// A filing isn't taken back once something has happened to the issue, whoever did it.
 fn has_happened(why: &str) -> bool {
-    why.starts_with("You can’t undo creating ")
-        && why.ends_with(
-            " Move it to Trash instead. You’ll see what else will move before you confirm.",
-        )
+    why.starts_with("You can’t undo adding ") && why.contains("changed or used it since")
+        || why.starts_with("You can’t undo creating ")
+            && why.ends_with(
+                " Move it to Trash instead. You’ll see what else will move before you confirm.",
+            )
 }
 
 /// The first label might have been brought back by hand since the later join.
@@ -1615,6 +1617,8 @@ proptest! {
         for team in ["OTH", "THI"] {
             b.store.add_team(&owner_ctx(), team, team).unwrap();
         }
+        // Keep the three destinations of the walk. Team creation now has Undo too.
+        let setup = newest_event(&b);
         // It answers to this one wherever it goes.
         let id = b.issue("One");
         let now = || {
@@ -1685,7 +1689,7 @@ proptest! {
                     }
                 }
                 OfOne::TakeBack(which) => {
-                    let lines = lines_after(&b, 0);
+                    let lines = lines_after(&b, setup);
                     let can: Vec<_> = lines.iter().filter(|line| line.can_undo).collect();
                     let Some(line) = one_of(&can, which) else {
                         continue;

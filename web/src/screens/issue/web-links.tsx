@@ -19,7 +19,7 @@ interface WebLinksProps {
   problem: string | undefined
   again: () => void
   writing: Writing
-  onAdd: (address: URL, close: () => void) => void
+  onAdd: (address: URL, close: () => void, restore?: import('../../store/store.ts').Unsaved['linkInTrash']) => void
   onRemove: (id: number) => void
 }
 
@@ -49,7 +49,9 @@ export function WebLinks({ answer, problem, again, writing, onAdd, onRemove }: W
     if (writing.saving['web link']?.state === 'refused') writing.onLeave('web link')
     writing.write(field, text)
   }
-  const note = <SavingNote place="web link" writing={writing} isWriting />
+  const saving = writing.saving['web link']
+  const restore = saving?.state === 'refused' && saving.sent === url ? saving.linkInTrash : undefined
+  const note = restore && saving?.state === 'refused' ? <p role="status"><Words>{saving.says}</Words> <Words>{restore.title}</Words></p> : <SavingNote place="web link" writing={writing} isWriting />
   const add = (
     <StillWrites>
       <FieldAsk
@@ -60,8 +62,8 @@ export function WebLinks({ answer, problem, again, writing, onAdd, onRemove }: W
         answers={(close) => <>
           <Button look="quiet" onPress={close}>Cancel</Button>
           <Button look="primary" off={off} isDisabled={!address || !!error} isPending={isOnItsWay(writing, 'web link')} onPress={() => {
-            if (address && !error) onAdd(address, close)
-          }}>Add link</Button>
+            if (address && !error) onAdd(address, close, restore)
+          }}>{restore ? 'Restore it' : 'Add link'}</Button>
         </>}
       >
         <Field off={off} label="Web address" value={url} error={error} onChange={(text) => { change('web link', text) }} />

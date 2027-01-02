@@ -540,7 +540,7 @@ fn a_circle_stops_both_rules_and_each_failure_is_told_once() {
 #[test]
 fn waking_files_only_one_and_skipping_survives_another_tick() {
     use nonlinear_wire::{IssueShape, IssueTemplate};
-    let b = Bench::quick();
+    let mut b = Bench::quick();
     let template = IssueTemplate {
         team: Some("TST".into()),
         name: "Review".into(),
@@ -598,6 +598,15 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
     assert!(next >= due + 5 * 86_400_000 - 3_600_000);
     b.store.skip_automation(&owner_ctx(), id, next).unwrap();
     assert!(b.store.skip_automation(&owner_ctx(), id, next).is_err());
+    let skipped = common::newest_event(&b);
+    b = common::bin::restart(b);
+    let restored = undo(&b, skipped).unwrap();
+    assert_eq!(
+        b.store.automations(Actor::Owner, "TST").unwrap()[0].next_at,
+        Some(next)
+    );
+    assert!(undo(&b, skipped).is_err());
+    let skipped_again = undo(&b, restored.events[0]).unwrap().events[0];
     b.clock.advance(86_400_000);
     b.store.tick().unwrap();
     assert_eq!(b.store.automation_runs("TST").unwrap().len(), 1);
@@ -606,6 +615,7 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
         .unwrap();
     b.clock.set(at);
     b.store.tick().unwrap();
+    assert!(undo(&b, skipped_again).is_err());
     let new = &b.store.automation_runs("TST").unwrap()[0];
     let issue = new.issue.as_deref().unwrap();
     let agent = b.agent("agent-a", "test");

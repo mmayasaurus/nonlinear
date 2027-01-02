@@ -17,4 +17,4 @@ This screen lets you customize the statuses an issue moves through from top to b
 - Every status belongs to an underlying kind (shown beside its name) that decides how Nonlinear behaves—such as moving an issue to **In review** when a `word:pull request` opens. Renaming or reordering a status keeps that behavior intact.
 - Each row shows how many issues currently sit in that status.
 - At least one **To do**, **In progress**, **Needs a check**, and **Done** status must stay shown so issues always have somewhere to go.
-- Statuses cannot be deleted; hide any extra status you no longer want on your board.
+- Open **…** beside a status to change its type while it’s empty. If no issue has ever used a status you added, you can also move it to Trash.

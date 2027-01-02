@@ -1046,7 +1046,8 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   window first, and once there are none left, the owner's last one in the history. The command menu
   names which one that is, and asks about it with `undoLast(here, true)`. `./shell/tells.test.ts`
   finds a change that a screen sends and tells nobody of, if the core can take it back.
-- **After what can't be taken back**, such as something new, no screen has to tell anybody: the
+- **For calls in `eventBeside`** the server returns the event of the request in `undo_event` beside the usual answer. The store tells ⌘Z, including on retries. Never use an item number as an event.
+- **After what can't be taken back**, such as adding an account, no screen has to tell anybody: the
   store does. ⌘Z says once that it can't, and leaves the change before it alone.
   `./shell/way-back.ts` has the words for each call. A new call doesn't compile until it stands
   there, and a test compares the list with the core's own. "Put it in the trash instead" stands

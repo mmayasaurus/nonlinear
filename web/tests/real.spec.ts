@@ -949,7 +949,7 @@ test.describe('the page of an issue', () => {
   })
 
   test('a web link opens outside the issue and can be removed and restored', async ({ nonlinear, openWindow }) => {
-    const { id, page } = await opened({ nonlinear, openWindow })
+    const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
     const url = 'https://example.com/notes'
     await button(page, 'Add web link').click()
     await field(page, 'Web address').fill(url)
@@ -966,6 +966,15 @@ test.describe('the page of an issue', () => {
     expect(await nonlinear.call({ links: { id } })).toEqual([])
     await undo(page)
     await expect(link).toBeVisible()
+    await button(page, 'Remove web link, Notes').press('Enter')
+    await expect(link).toHaveCount(0)
+    await button(page, 'Add web link').click()
+    await field(page, 'Web address').fill(url)
+    await button(page, /^Add link$/).press('Enter')
+    await button(page, 'Restore it').click()
+    await expect(link).toBeVisible()
+    await undo(page)
+    await expect(link).toHaveCount(0)
   })
 
   test('it is tied to another issue and to one above it, goes to another team, and its old address leads on', async ({ nonlinear, openWindow }) => {

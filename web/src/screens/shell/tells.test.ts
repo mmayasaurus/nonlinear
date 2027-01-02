@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { dayAt, later } from '../../parts/days.ts'
-import { saysNoWayBack, wayBack, waysBack } from './way-back.ts'
+import { eventBeside, saysNoWayBack, wayBack, waysBack } from './way-back.ts'
 
 // ⌘Z takes back the last change of this window, so it has to know each one. One that it isn't told
 // of would be passed over, and it would take back the change before. This reads the screens and
@@ -19,7 +19,7 @@ const helpers = ['shell/noted.ts', 'shell/undoing.tsx', 'issue/means-changes.ts'
 /** Lines that tell nobody of a change, in the source of one file. What follows the name of a field
     is what the call is about: "place" in there is a place, and not the call of that name. */
 function silentIn(source: string): string[] {
-  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ (?:chats: \{ )?)?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
+  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ (?:chats: \{ )?)?(?:${canGoBack.filter((name) => !eventBeside.has(name)).join('|')}): |'(?:un)?relate')`)
   // A form that gives `sent` to `useSend` tells of all that it sends.
   const doesItsForm = /\buseSend\(undoing\.sent\)/.test(source)
   const lines = source.split('\n')
@@ -36,7 +36,7 @@ function silentIn(source: string): string[] {
 
 test('the list of what can be taken back is found in the core', () => {
   expect(canGoBack).toEqual(expect.arrayContaining(['edit', 'trash', 'put_back', 'relate', 'unrelate', 'move_to_team', 'join_labels', 'place', 'file_issue']))
-  expect(canGoBack).not.toContain('comment')
+  expect(canGoBack).toEqual(expect.arrayContaining([...eventBeside]))
 })
 
 const screens = join(import.meta.dirname, '..')
@@ -64,7 +64,7 @@ test('⌘Z is told what was saved by whatever stays with the change, and not by 
 /** Those that the core calls something else than whoever sends them. */
 const inTheCore: Partial<Record<string, string>> = {
   submit: 'create_issue', triage_rule: 'set_triage_rule', create: 'create_issue', file_issue: 'create_issue', note_to_issue: 'create_issue', pick_to_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',
-  change_hooks: 'note_hooks',
+  restore_shown: 'put_back', change_hooks: 'note_hooks',
   'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again', 'chat refresh': 'refresh_action',
   'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
@@ -102,12 +102,12 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^You can['’]t undo (?:creating|adding)\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'duplicate_page', 'learn', 'new_page', 'resolve', 'save_look',
+    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_note', 'canvas_new', 'chat mac_add', 'chat new', 'decide_from', 'learn', 'resolve', 'save_look',
   ])
 })
 
 test('“Move it to Trash instead” is said only where this window can do that', () => {
-  const kinds = { add_docs_folder: 'docs_folder', new_page: 'page', duplicate_page: 'page', canvas_new: 'canvas', add_note: 'note', comment: 'comment', decide_from: 'fact', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
+  const kinds = { add_docs_folder: 'docs_folder', canvas_new: 'canvas', add_note: 'note', decide_from: 'fact', learn: 'fact', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
   const can = (kind: string) => sources.some(({ source }) => new RegExp(String.raw`(?:\btrash: \[|\bwhat=\{)\{ kind: '${kind}'`).test(source))
   for (const [call, kind] of Object.entries(kinds)) {
     const way = waysBack[call as keyof typeof kinds]

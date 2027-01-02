@@ -199,6 +199,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::HouseRule => "SELECT NULL, coalesce(body ->> 'words', '') FROM house_rules WHERE id = ?1",
         TrashKind::Milestone => "SELECT NULL, name FROM milestones WHERE id = ?1",
         TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
+        TrashKind::Status => "SELECT NULL, name FROM statuses WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
@@ -240,6 +241,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
              'note.trash', 'docs_folder.trash', 'page.trash', 'project.trash', 'team.trash', 'template.trash', 'automation.trash', 'initiative.trash', 'view.trash', 'own_field.trash')
          UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'house_rule.trash'
          UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'milestone.trash'
+         UNION ALL SELECT kind, issue_id, before, actor, id FROM events WHERE kind = 'status.trash'
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -392,7 +394,24 @@ fn of_kind(
                 }
             }
         }
+        let restore_with = if matches!(kind, TrashKind::Comment | TrashKind::Page)
+            && let Some(above) = binned.lies_in(conn)?
+            && matches!(
+                (kind, above.kind),
+                (TrashKind::Comment, TrashKind::Issue) | (TrashKind::Page, TrashKind::Page)
+            )
+            && above.is_there_by_itself()
+            && above.lies_in(conn)?.is_none()
+        {
+            Some(nonlinear_wire::TrashId {
+                kind: above.kind,
+                id: shown_id(conn, &above)?,
+            })
+        } else {
+            None
+        };
         items.push(TrashItem {
+            restore_with,
             kind,
             id,
             shared_projects,

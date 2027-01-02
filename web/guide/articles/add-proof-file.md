@@ -22,4 +22,4 @@ You can attach screenshots, videos, logs, or other files to an issue—either in
 - You can play a film or sound up to 200 MB right in a comment or check. For a PDF, press its name to read it and copy text.
 - Each file can be up to 500 MB. Folders cannot be attached directly; attach the files inside or compress the folder into a zip file first.
 - Pasted pictures get a name with the date and time automatically, so pasting a second one does not overwrite the first as a new version.
-- Adding a file cannot be undone with `key:undo`. To remove it, open `screen:/issue/:issue/file/:file` and move it to Trash from the menu.
+- Press `key:undo` to move a new file to `screen:/trash` before anyone uses it or adds another version. To bring back an earlier version, open **Versions** on `screen:/issue/:issue/file/:file`.

@@ -64,6 +64,17 @@ impl Store {
         })
     }
 
+    /// The event of this request, even on a retry or when another window has saved since.
+    /// The item number in the answer is unrelated to its history number.
+    pub fn owner_event(&self, request: Uuid) -> Result<Option<i64>, CoreError> {
+        self.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT min(id) FROM events WHERE request_id=?1 AND actor='owner' AND step IS NOT NULL",
+                [request.to_string()], |row| row.get(0),
+            )?)
+        })
+    }
+
     /// The issues that these requests of the owner's filed, and what has become of each, all at
     /// one moment. It goes by the history, so it still knows after an answer was forgotten.
     pub fn made_by(&self, requests: &[Uuid]) -> Result<Vec<MadeIssue>, CoreError> {

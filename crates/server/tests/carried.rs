@@ -186,7 +186,10 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
             OwnerOp::UndoSince { .. } | OwnerOp::Undo { .. } => what_is_taken_back,
-            OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
+            OwnerOp::Trash(_)
+            | OwnerOp::PutBack(_)
+            | OwnerOp::RestoreShown(_)
+            | OwnerOp::EmptyTrash(_) => what_goes_away,
             OwnerOp::SetLook(_)
             | OwnerOp::SaveLook { .. }
             | OwnerOp::RenameLook { .. }
@@ -1092,16 +1095,15 @@ async fn what_is_read() {
         )),
     )
     .await;
-    let page: i64 = ask(
-        &s,
-        &s.owner(),
-        Op::NewPage(nonlinear_wire::NewPage {
-            name: "Notes".into(),
-            text: "First".into(),
-            ..Default::default()
-        }),
-    )
-    .await;
+    let request = Uuid::new_v4();
+    let new = json!(Op::NewPage(nonlinear_wire::NewPage {
+        name: "Notes".into(),
+        text: "First".into(),
+        ..Default::default()
+    }));
+    let saved = s.repeat(&window, request, new.clone()).await;
+    let event = saved.body["undo_event"].as_i64().unwrap();
+    let page = saved.ok().as_i64().unwrap();
     let _: Vec<nonlinear_wire::PageLine> = ask(
         &s,
         &s.owner(),
@@ -1132,6 +1134,10 @@ async fn what_is_read() {
     let versions: Vec<nonlinear_wire::PageVersion> =
         ask(&s, &s.owner(), Op::PageVersions { page }).await;
     assert_eq!(versions.len(), 2);
+    // A retry after a later edit still points Undo at the original creation.
+    let again = s.repeat(&window, request, new).await;
+    assert_eq!(again.body["undo_event"], event);
+    assert_eq!(again.ok(), page);
     let edited: nonlinear_wire::PageView = ask(&s, &window, read(page)).await;
     assert_eq!(edited.line.at, v.line.at + 1000);
     assert_eq!(edited.line.writer, versions[0].author);

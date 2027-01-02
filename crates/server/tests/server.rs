@@ -743,6 +743,9 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),
+        OwnerOp::RestoreShown(vec![ShownInTrash {
+            kind: TrashKind::Issue, id: issue().id, event: 1, shared_projects: vec![],
+        }]),
         OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(vec![ShownInTrash {
             kind: TrashKind::Fact,
             id: "1".into(),

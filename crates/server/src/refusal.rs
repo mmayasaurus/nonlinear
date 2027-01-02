@@ -150,6 +150,10 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "changed": changed, "shown": shown }),
                 nothing_done: false,
             },
+            CoreError::LinkInTrash { id, event, title } => Refusal {
+                detail: json!({ "link_in_trash": { "id": id.to_string(), "event": event, "title": title } }),
+                ..Refusal::new(StatusCode::CONFLICT, words)
+            },
             CoreError::Held { message, held } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,

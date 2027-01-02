@@ -155,6 +155,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
         let before = newest_event(&b);
         b.store.trash(&owner_ctx(), kind, &id).unwrap();
         let mut item = TrashItem {
+            restore_with: None,
             kind,
             id,
             title: title.into(),
@@ -394,6 +395,10 @@ fn putting_back_restores_every_link() {
         }
         all
     };
+    let status = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Later", "todo")
+        .unwrap();
     let before = there(&b);
     let mut kinds = Vec::new();
     for (kind, one) in [
@@ -402,6 +407,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Link, link.to_string()),
         (TrashKind::Comment, comment.to_string()),
         (TrashKind::Fact, fact.to_string()),
+        (TrashKind::Status, status.to_string()),
         (TrashKind::Label, label.to_string()),
         (TrashKind::Project, project.to_string()),
         (TrashKind::Team, "TST".into()),
@@ -919,10 +925,10 @@ fn whoever_took_another_issue_since_isnt_retired() {
     assert_eq!(held[0].id, second);
 }
 
-/// Only an issue goes with a claim on it. Whoever puts away a whole project looks first.
+/// A stale window must not end even the same agent's next claim.
 #[test]
-fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {
-    let b = Bench::quick();
+fn a_project_or_a_team_takes_only_the_claims_the_owner_saw() {
+    let mut b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let project = b
         .store
@@ -949,6 +955,31 @@ fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {
             let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.trash_all(ctx, &these));
             assert_eq!(held::<()>(Err(e)).1[0].id, id);
         }
+        let shown = || {
+            common::bin::seen(
+                &b,
+                TrashId {
+                    kind,
+                    id: it.clone(),
+                },
+            )
+        };
+        let stale = shown();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        b.clock.advance(1000);
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        assert!(b.store.trash_all(&owner_ctx(), &[stale]).is_err());
+        assert!(b.shown(&id).is_some());
+        let events = b.store.trash_all(&owner_ctx(), &[shown()]).unwrap();
+        b = common::bin::restart(b);
+        let back = b.store.undo(&owner_ctx(), events[0], None).unwrap();
+        let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        assert!(b.store.view_issue(&id).is_err());
+        b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+        assert!(b.shown(&id).is_none());
+        assert_eq!(b.store.view_issue(&id).unwrap().status, "In progress");
+        b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     }
 }
 
@@ -988,8 +1019,7 @@ fn a_project_takes_what_is_in_it_along() {
     let (words, who) = held::<()>(Err(e));
     assert_eq!(
         words,
-        "The project \"Look and feel\" can't be moved to Trash right now: agent-a has TST-1, agent-c \
-         has TST-2. Wait until they are done, or end their claims first. Nothing was changed."
+        "The claims have changed. Review who is working on each issue and try again."
     );
     let before = b
         .store
@@ -3690,4 +3720,170 @@ fn a_sender_receipt_expires_even_when_the_file_stays_attached() {
         0
     );
     assert_eq!(files(b.dir.path()), ["Shared"]);
+}
+
+#[test]
+fn undo_of_an_addition_follows_the_request_and_protects_later_work() {
+    let mut b = Bench::quick();
+    let issue = b.issue("First");
+    let mut made = Vec::new();
+    let ctx = owner_ctx();
+    let comment = b.store.comment(&ctx, &issue, "First words").unwrap();
+    made.push((TrashKind::Comment, newest_event(&b)));
+    b.store
+        .add_link(&owner_ctx(), &issue, "https://example.org", "More")
+        .unwrap();
+    made.push((TrashKind::Link, newest_event(&b)));
+    attach(&b, &owner_ctx(), &issue, "first.txt", b"one");
+    made.push((TrashKind::File, newest_event(&b)));
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("First"))
+        .unwrap();
+    made.push((TrashKind::Project, newest_event(&b)));
+    b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    made.push((TrashKind::Team, newest_event(&b)));
+    let page = b
+        .store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "First".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    made.push((TrashKind::Page, newest_event(&b)));
+    let status = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Later", "todo")
+        .unwrap();
+    made.push((TrashKind::Status, newest_event(&b)));
+    b = common::bin::restart(b);
+    assert_eq!(
+        b.store.owner_event(ctx.request_id.unwrap()).unwrap(),
+        Some(made[0].1)
+    );
+    let mut again = Vec::new();
+    for (kind, event) in made {
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(trashed(&b)[0].kind, kind);
+        assert!(b.store.undo(&owner_ctx(), event, None).is_err());
+        let back = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+        assert!(trashed(&b).is_empty());
+        again.push(back.events[0]);
+    }
+    change_it(
+        &b,
+        What::Comment(comment),
+        Field::Body,
+        json!("First words"),
+        json!("Next words"),
+    )
+    .unwrap();
+    attach(&b, &owner_ctx(), &issue, "first.txt", b"two");
+    assert!(!b.store.history(None, None, 1).unwrap()[0].can_undo);
+    let mut child = new_issue("In the project");
+    child.project = Some(project);
+    create(&b, child);
+    b.store
+        .add_status(&owner_ctx(), "TST2", "Later", "todo")
+        .unwrap();
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Inside".into(),
+                parent: Some(page),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    change_it(
+        &b,
+        What::Status(status),
+        Field::Type,
+        json!("todo"),
+        json!("review"),
+    )
+    .unwrap();
+    for i in [0, 2, 3, 4, 5, 6] {
+        let error = b
+            .store
+            .undo(&owner_ctx(), again[i], Some("yes"))
+            .unwrap_err();
+        assert!(error.to_string().contains("changed or used"), "{error}");
+    }
+    assert!(trashed(&b).is_empty());
+}
+
+#[test]
+fn restore_both_checks_the_rows_shown_and_takes_both_back_at_once() {
+    let mut b = Bench::quick();
+    let issue = b.issue("First");
+    let comment = b.store.comment(&owner_ctx(), &issue, "Keep this").unwrap();
+    let make = |name: &str, parent| {
+        b.store
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: name.into(),
+                    parent,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    let page = make("Above", None);
+    let sub = make("Below", Some(page));
+    let mut restored = Vec::new();
+    for pair in [
+        these(&[(TrashKind::Comment, &comment), (TrashKind::Issue, &issue)]),
+        these(&[(TrashKind::Page, &sub), (TrashKind::Page, &page)]),
+    ] {
+        for one in &pair {
+            trash(&b, one.kind, &one.id);
+        }
+        let child = trashed(&b)
+            .into_iter()
+            .find(|one| one.kind == pair[0].kind && one.id == pair[0].id)
+            .unwrap();
+        assert_eq!(child.restore_with, Some(pair[1].clone()));
+        let old = shown(&b.store, &pair);
+        put_back(&b, pair[1].kind, &pair[1].id);
+        trash(&b, pair[1].kind, &pair[1].id);
+        assert!(b.store.restore_shown(&owner_ctx(), &old).is_err());
+        let now = shown(&b.store, &pair);
+        let back = b.store.restore_shown(&owner_ctx(), &now).unwrap();
+        assert!(b.store.restore_shown(&owner_ctx(), &now).is_err());
+        restored.push(back.events[0]);
+    }
+    b = common::bin::restart(b);
+    let mut again = Vec::new();
+    for event in restored {
+        let undo = b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(trashed(&b).len(), 2);
+        again.push(
+            b.store
+                .undo(&owner_ctx(), undo.events[0], None)
+                .unwrap()
+                .events[0],
+        );
+        assert!(trashed(&b).is_empty());
+    }
+    b.store.comment(&owner_ctx(), &issue, "New work").unwrap();
+    b.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "More".into(),
+                parent: Some(sub),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for event in again {
+        assert!(b.store.undo(&owner_ctx(), event, None).is_err());
+    }
+    assert!(trashed(&b).is_empty());
 }

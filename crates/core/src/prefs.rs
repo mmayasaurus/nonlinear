@@ -562,14 +562,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         "label" => TrashKind::Label,
         "saved" => TrashKind::View,
         "project" => TrashKind::Project,
-        "status" => {
-            let team = conn
-                .query_row("SELECT team_id FROM statuses WHERE id = ?1", [id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            return Ok(team.map_or(Absent, |id| Item(TrashKind::Team, id)));
-        }
+        "status" => TrashKind::Status,
         "ask" => {
             let issue = conn
                 .query_row("SELECT issue_id FROM asks WHERE id = ?1", [id], |r| {
@@ -683,6 +676,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.become c1-2",
             ],
         ),
+        (Item(Status, 1), &["draft.status-1.name"]),
         (
             Item(Team, 1),
             &[
@@ -694,7 +688,6 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.team-TST.new project goal",
                 "draft.team-TST.new project mark",
                 "draft.team-TST.new project lead",
-                "draft.status-1.name",
                 "draft.template-1-new.Title",
                 "draft.template-1-new.Text",
                 "draft.template-1-new.Done means",
