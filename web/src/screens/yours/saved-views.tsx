@@ -142,8 +142,12 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       // Only the saved view has an address. Favorites can change separately in another window.
       if (folder !== 'skip') favorites?.putIn(viewAddress(id), folder === 'top' ? null : folder)
       setFolder('skip')
-      if (old) setBase({ ...next, revision: next.revision + 1 })
-      else {
+      if (old) {
+        const now = { ...next, revision: next.revision + 1 }
+        setBase(now)
+        // Whoever has gone elsewhere meanwhile finds the view as it is saved now.
+        if (changedFrom(place, data)) keepChangedFrom(place, data, same(changesOf(place, data), sent) ? undefined : now)
+      } else {
         // The changes have a view of their own now. This one is as it was saved, unless somebody
         // has changed more meanwhile.
         if (saved && same(changesOf(place, data), sent)) keepChangedFrom(place, data, undefined)
