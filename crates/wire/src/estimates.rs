@@ -103,14 +103,17 @@ pub fn shirt_size(name: &str) -> Option<f64> {
     Some(FIBONACCI[at])
 }
 
-/// Somebody who was asked, and no more than whether they have voted: nobody sees a number
-/// before the vote is over, the owner neither.
+/// Somebody who was asked. Nobody sees a number before the vote is over, the owner neither.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AskedToVote {
     /// The name of a crew member.
     pub crew: String,
     pub has_voted: bool,
+    // Only the owner waiting for opinions sees delivery of a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub received: Option<bool>,
 }
 
 /// What the owner said in a vote. Only the owner gets it.
