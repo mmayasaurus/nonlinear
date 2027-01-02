@@ -4498,6 +4498,8 @@ async fn a_reviewer_that_only_reads_says_so() {
     assert!(next["task"].as_str().unwrap().contains("Read only"));
     assert_eq!(s.store.reviews(&owner_ctx(), &id).unwrap().skipped.len(), 1);
     assert_eq!(fake.ended().len(), 3);
+}
+
 fn stop_all(after_step: bool) -> Value {
     json!({"window":{"stop_all":{"after_step":after_step}}})
 }
