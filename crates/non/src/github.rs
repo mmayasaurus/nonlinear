@@ -60,6 +60,35 @@ impl<'a> GitHub<'a> {
         Ok(repo)
     }
 
+    /// Read the name and tip together. This never updates a local ref.
+    pub fn review_tip(&self, known: i64, expected: &str) -> Result<String, Failed> {
+        let (owner, name) = self
+            .repo
+            .split_once('/')
+            .ok_or_else(|| Failed::new(UNREADABLE))?;
+        let answer = graphql(
+            "query ReviewBase($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { databaseId defaultBranchRef { name target { oid } } } }",
+            json!({"owner":owner,"name":name}),
+        )?;
+        let repo = &answer["data"]["repository"];
+        let branch = &repo["defaultBranchRef"];
+        if repo["databaseId"] != known || branch["name"] != expected {
+            return Err(Failed::new(
+                "The repository or its default branch changed. Refresh GitHub in Nonlinear and request a new review.",
+            ));
+        }
+        oid(&branch["target"]["oid"])
+    }
+
+    /// Both IDs are pinned. Keep commit messages and file contents out of the reply.
+    pub fn merge_base(&self, tip: &str, head: &str) -> Result<String, Failed> {
+        let comparison = get(
+            &format!("repos/{}/compare/{tip}...{head}?per_page=1", self.repo),
+            &["--jq", "{merge_base_commit: {sha: .merge_base_commit.sha}}"],
+        )?;
+        oid(&comparison["merge_base_commit"]["sha"])
+    }
+
     /// Only a pull request from this repository itself can take this push.
     pub fn open_pull(&self, branch: &str, base: &str) -> Result<Option<u32>, Failed> {
         let (owner, _) = self
@@ -254,6 +283,14 @@ fn number(row: &Value) -> Result<u32, Failed> {
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
         .filter(|n| *n > 0)
+        .ok_or_else(|| Failed::new(UNREADABLE))
+}
+
+fn oid(value: &Value) -> Result<String, Failed> {
+    value
+        .as_str()
+        .and_then(|s| nonlinear_wire::object_id(s.as_bytes()))
+        .map(str::to_owned)
         .ok_or_else(|| Failed::new(UNREADABLE))
 }
 

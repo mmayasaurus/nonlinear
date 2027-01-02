@@ -203,6 +203,15 @@ pub enum Op {
         show: Option<i64>,
     },
     Roadmap,
+    /// Review of a branch before its pull request. Answers a ReviewPage.
+    Reviews {
+        id: String,
+    },
+    /// A change to the review. Answers the numbers of its events.
+    Review {
+        id: String,
+        change: crate::ReviewAction,
+    },
     /// The votes on an issue. Without one those that wait for the caller, and for the owner all
     /// that run or that nothing was made of yet, 20 issues at a time. `rounds`: at most so many
     /// that are over, and ten without it. `after`: the `next` of the part before. Answers

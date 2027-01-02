@@ -223,6 +223,7 @@ export interface StatusTimes {
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   tabs?: ReactNode
+  reviews?: ReactNode
   git?: {
     start: StartPlace | null | undefined
     where: ReactNode

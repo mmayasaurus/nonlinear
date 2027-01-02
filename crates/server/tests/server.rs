@@ -944,6 +944,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         screens: Vec::new(),
         picks: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -1030,6 +1031,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Roadmap, true),
+        (Op::Reviews { id: id() }, true),
+        (
+            Op::Review {
+                id: id(),
+                change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+            },
+            false,
+        ),
         (
             Op::Votes {
                 id: None,
@@ -1625,7 +1634,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
-            (Op::Rooms, _) => assert_eq!(answer.status, 403),
+            (Op::Rooms | Op::Reviews { .. }, _) => assert_eq!(answer.status, 403),
             (Op::Repo { .. }, _) => assert_eq!(answer.status, 404),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
@@ -1740,9 +1749,9 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
-            // No vote runs.
+            // No vote and no review runs.
             Op::Opinion { .. } => 404,
-            Op::Vote { .. } => 400,
+            Op::Vote { .. } | Op::Review { .. } => 400,
             // There is no such folder.
             Op::Folder { .. } | Op::EditFolder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
@@ -1795,6 +1804,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Next { .. }
             | Op::Check { .. }
             | Op::Judge { .. }
+            | Op::Review { .. }
             | Op::Vote { .. }
             | Op::Folder { .. }
             | Op::EditFolder { .. } => 400,

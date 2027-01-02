@@ -188,6 +188,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  reviews: import('../wire/ReviewPage.ts').ReviewPage
+  review: number[]
   opinions: import('../wire/OpinionsPage.ts').OpinionsPage
   opinion: null
   votes: import('../wire/VotesPage.ts').VotesPage
@@ -634,6 +636,8 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  reviews: 'looks',
+  review: 'changes',
   opinions: 'looks',
   opinion: 'changes',
   votes: 'looks',
