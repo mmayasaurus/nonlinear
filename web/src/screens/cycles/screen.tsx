@@ -11,7 +11,7 @@ import type { CycleProgress } from '../../wire/CycleProgress.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { toCycle } from '../issues/edits.ts'
 import { PickIssue } from '../map/tie-menus.tsx'
-import { useNewIssues } from '../new/live.tsx'
+import { useNewBelongsTo, useNewHere } from '../new/live.tsx'
 import { Place } from '../issues/screen.tsx'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
@@ -35,6 +35,7 @@ function flow(cycle: Cycle): Flow {
 const issueHref = (issue: string) => addressOf('/issue/:issue', { issue })
 
 export function Cycles({ team }: ScreenProps) {
+  useNewBelongsTo(team && !team.cycles ? { team: team.prefix } : undefined)
   if (!team) return null
   return team.cycles ? <Calendar key={team.prefix} team={team} /> : <Screen title="Cycles">
     <Quiet>
@@ -50,10 +51,11 @@ function Calendar({ team }: { team: TeamView }) {
   const [choice] = useWords('cycle')
   const selected = Number(choice)
   const requested = Number.isSafeInteger(selected) ? selected : 0
-  const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, parts: ['teams', 'trash'] })
+  // An issue of an earlier cycle can be reopened in another team by now.
+  const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, anyIssue: requested > 0, parts: ['teams', 'trash'] })
   const path = addressOf('/team/:team/cycles', { team: prefix })
   const cycleHref = (id: number) => `${path}?cycle=${String(id)}`
-  const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn } = useMemo(() => {
+  const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn, reopened } = useMemo(() => {
     const all = answer ?? []
     const current = all.find((one) => one.state === 'running')
     const planned = all.filter((one) => one.state === 'next')
@@ -64,7 +66,7 @@ function Calendar({ team }: { team: TeamView }) {
       all, current, upcoming, planned, past, cycle,
       ids: new Set(cycle && [...cycle.left, ...cycle.done, ...cycle.canceled]),
       left: new Set(cycle?.left), done: new Set(cycle?.done), moved: new Set(cycle?.moved),
-      movedOn: new Map(cycle?.moves),
+      movedOn: new Map(cycle?.moves), reopened: new Map(cycle?.reopened?.map(([id, at]) => [id, dayAt(at)])),
     }
   }, [answer, choice, requested])
   const rows = useRows(cycle?.state === 'over' ? {} : { team: prefix })
@@ -86,7 +88,9 @@ function Calendar({ team }: { team: TeamView }) {
   const undoing = useUndoing()
   const edit = useSaidEdit()
   const sayHere = useSaidHere()
-  const filing = useNewIssues()
+  const newIssue = useNewHere()
+  // Nothing new comes into one that is over, or while "Finished" has nothing to show.
+  useNewBelongsTo({ team: prefix, cycle: cycle && cycle.state !== 'over' && !(choice === 'finished' && !past.length) ? cycle.id : undefined })
   const chooseButton = useRef<HTMLButtonElement>(null)
   const [choosing, choose] = useState<Pick<Cycle, 'id' | 'state'>>()
   const [picked, pick] = useState<Behind | null>(null)
@@ -134,10 +138,6 @@ function Calendar({ team }: { team: TeamView }) {
     <CycleOver {...common} cycle={null} running={running} next={next} />
   </>
   const title = `Cycle ${String(cycle.number)}`
-  const newIssue = () => {
-    filing.begin('', { team: prefix, cycle: cycle.id, project: null, priority: 0, parent: null })
-    go.to(`/new?cycle=${String(cycle.id)}`)
-  }
   const waiting = rows.filter((row) => row.cycle === cycle.id && left.has(row.id)
     && ['todo', 'progress', 'review', 'needs_check'].includes(row.status_kind))
   const confirmDates = () => {
@@ -183,7 +183,7 @@ function Calendar({ team }: { team: TeamView }) {
         issues={{ ...issues, movedOn, onNew: undefined, newInStatus: undefined, empty: <Empty icon="cycle" title="No issues left in this cycle" /> }}
         past={past.map((one) => ({ cycle: show(one), all: one.total, done: one.completed }))}
         cycleHref={cycleHref} issueHref={issueHref} canceled={cycle.canceled}
-        reopened={rows.flatMap((row) => done.has(row.id) && row.finished_at === null ? [{ issue: row.id, on: dayAt(row.status_since) }] : [])}
+        reopened={rows.flatMap((row) => done.has(row.id) && row.finished_at === null ? [{ issue: row.id, on: reopened.get(row.id) }] : [])}
         carried={cycle.carried} canceledCount={cycle.canceled_count}
         moved={{ to: show(target ?? cycle), issues: cycle.moved, rows: target && target.state !== 'over' ? rows.filter((row) => row.cycle === target.id && moved.has(row.id)) : [] }}
         onTakeOut={(id) => {
