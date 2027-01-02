@@ -1313,12 +1313,7 @@ fn nobody_left_asks() {
     b.store.sign_off(&a.ctx()).unwrap();
     b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
     assert!(notices().is_empty());
-    let trashed = b.store.history(Some(&id), None, 20).unwrap();
-    let trashed = trashed
-        .iter()
-        .find(|line| line.what == "issue.trash")
-        .unwrap();
-    common::asked::undo(&b, trashed.event).unwrap();
+    common::asked::undo(&b, common::newest_event(&b)).unwrap();
     b.store.view_issue(&id).unwrap();
     b.store.tick().unwrap();
     assert_eq!(notices().len(), 1);
