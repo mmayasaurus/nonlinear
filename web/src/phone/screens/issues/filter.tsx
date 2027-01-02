@@ -1,12 +1,17 @@
 import { useMemo, useState } from 'react'
+import { Input } from 'react-aria-components/Input'
+import { SearchField } from 'react-aria-components/SearchField'
+import { Icon } from '../../../icons/icon.tsx'
 import { choicesFor, conditionBy, counted, filterKinds, kindOf, withCondition } from '../../../screens/issues/choices.tsx'
 import type { FilterBy, Known, View } from '../../../screens/issues/view.ts'
 import type { IssueRow } from '../../../wire/IssueRow.ts'
 import { useFocusBack } from '../../../parts/hanging.ts'
+import { finds, showMore, soFar } from '../../../parts/later.tsx'
 import { Goes } from '../../parts/goes.tsx'
 import { Pick as PickList } from '../../parts/pick.tsx'
 import { Big, Line } from '../../parts/press.tsx'
 import { Sheet } from '../../parts/sheet.tsx'
+import '../search/search.css'
 
 interface FilterProps {
   isOpen: boolean
@@ -63,17 +68,30 @@ function Values({ by, view, onView, rows, known, today }: Pick<FilterProps, 'vie
   const choices = useMemo(() => choicesFor(by, rows, known), [by, rows, known])
   const counts = useMemo(() => counted(by, choices, rows, today, view.finished), [by, choices, rows, today, view.finished])
   const condition = conditionBy(view.filter, by)
+  const [sought, setSought] = useState({ typed: '', asked: 0 })
+  const value = choices.filter(({ values }) => values.some((value) => condition.any.includes(value))).map(({ id }) => id)
+  const { shown, left, ask } = soFar(choices, sought.typed, sought.asked, ({ id }) => value.includes(id))
+  const name = kindOf(by, known).name
   return (
-    <PickList
-      label={kindOf(by, known).name}
-      several
-      choices={choices.map(({ id, name, icon, group }) => ({ id, name, icon, group, right: counts.get(id) ?? 0 }))}
-      value={choices.filter(({ values }) => values.some((value) => condition.any.includes(value))).map(({ id }) => id)}
-      onPick={(id, isOn) => {
-        const values = choices.find((one) => one.id === id)?.values ?? []
-        const others = condition.any.filter((value) => !values.includes(value))
-        onView({ ...view, filter: withCondition(view.filter, { ...condition, any: isOn ? [...others, ...values] : others }) })
-      }}
-    />
+    <>
+      {choices.some(({ later }) => later) && (
+        <SearchField className="search-box" aria-label={`Find: ${name.toLowerCase()}`} value={sought.typed} onChange={(typed) => { setSought((now) => ({ ...now, typed })) }}>
+          <Icon name="search" size={22} color="mut" />
+          <Input placeholder="Find" enterKeyHint="search" autoComplete="off" />
+        </SearchField>
+      )}
+      <PickList
+        label={name}
+        several
+        choices={shown.filter((choice) => finds(choice, sought.typed)).map(({ id, name, icon, group }) => ({ id, name, icon, group, right: counts.get(id) ?? 0 }))}
+        value={value}
+        onPick={(id, isOn) => {
+          const values = choices.find((one) => one.id === id)?.values ?? []
+          const others = condition.any.filter((value) => !values.includes(value))
+          onView({ ...view, filter: withCondition(view.filter, { ...condition, any: isOn ? [...others, ...values] : others }) })
+        }}
+      />
+      {left > 0 && <Big onPress={() => { setSought((now) => ({ ...now, asked: ask })) }}>{showMore(left)}</Big>}
+    </>
   )
 }

@@ -214,6 +214,14 @@ pub enum Op {
         #[cfg_attr(feature = "types", ts(optional))]
         show: Option<i64>,
     },
+    /// The plan of a team as a list. `after`: the `next` of the part before, or 0 for the first ones.
+    /// Without it the last 10 that are over come first. Answers `CyclesPage`.
+    CyclesPage {
+        team: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        after: Option<i64>,
+    },
     Roadmap,
     /// Review of a branch before its pull request. Answers a ReviewPage.
     Reviews {
@@ -340,12 +348,22 @@ pub enum Op {
     Projects,
     /// The overview of a project, by its number or its name.
     ProjectPlan {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        before: Option<i64>,
         project: String,
+    },
+    /// Correct a published project update. Only its author and the owner may do this.
+    EditUpdate {
+        project: String,
+        revision: i64,
+        health: crate::ProjectHealth,
+        text: String,
     },
     /// Writes the draft of an update for a project. The owner publishes it.
     DraftUpdate {
         project: String,
-        /// The draft that the owner began with, if there was one. An agent doesn't say it.
+        /// The draft revision being edited, if there was one.
         #[serde(default)]
         over: Option<i64>,
         health: crate::ProjectHealth,
@@ -817,6 +835,10 @@ pub enum OwnerOp {
         starts_on: String,
         ends_on: String,
         from: (String, String),
+        // The adjacent cycles as the preview showed them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        beside: Option<Vec<(i64, String, String)>>,
     },
     /// Asks these crew members how big each of the issues is, apart from each other. Without
     /// `until` the vote ends when the owner says so. Answers the numbers of the votes.
@@ -849,6 +871,10 @@ pub enum OwnerOp {
         events: Vec<i64>,
     },
     SaveTemplate {
+        /// The defaults the owner agreed to replace, as they saw them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        replace: Option<Vec<(i64, String, crate::DefaultFor)>>,
         from: Option<crate::IssueTemplate>,
         to: crate::IssueTemplate,
     },

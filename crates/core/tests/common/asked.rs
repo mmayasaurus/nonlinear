@@ -35,6 +35,11 @@ pub fn lines_after(b: &Bench, at: i64) -> Vec<HistoryLine> {
 /// the number that stands for it, because a column can be numbered anew.
 pub fn all(b: &Bench) -> Value {
     let mut all = all_there_is(b);
+    // Taking back a new draft keeps its row for Redo.
+    all["updates"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|one| one["trashed_at"].is_null());
     for team in all["teams"].as_array_mut().unwrap() {
         team["next_number"].take();
     }

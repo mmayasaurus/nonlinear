@@ -32,7 +32,7 @@ export function sortInbox(lines: readonly NewsLine[], began: number) {
 }
 
 /** What happened, in words. It is in the past, because it can be over by now. */
-export function sayInbox(line: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'reason' | 'page_suggested'>): string {
+export function sayInbox(line: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'reason' | 'page_suggested' | 'update'>): string {
   const { reason, kind, count } = line
   if (kind === 'in_view') {
     const issues = `${String(count)} ${count === 1 ? 'issue' : 'issues'}`
@@ -42,7 +42,7 @@ export function sayInbox(line: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' |
   return reason ? `${what} · ${reason}` : what
 }
 
-function activity({ kind, by, pull, count, checked, circle, page_suggested: page }: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'page_suggested'>): string {
+function activity({ kind, by, pull, count, checked, circle, page_suggested: page, update }: Pick<NewsLine, 'kind' | 'by' | 'pull' | 'count' | 'checked' | 'circle' | 'page_suggested' | 'update'>): string {
   const who = by ?? 'Somebody'
   const often = count > 1 ? `, ${String(count)} times` : ''
   switch (kind) {
@@ -52,6 +52,7 @@ function activity({ kind, by, pull, count, checked, circle, page_suggested: page
     case 'finished': return checked ? `${who} checked it, and it passed` : happenedInWords({ what: kind, by })
     case 'pull_merged': return pull === null ? happenedInWords({ what: kind, by }) : `Pull request ${String(pull)} was merged`
     case 'page_suggested': return `${who} suggested ${page?.waiting === 1 ? '1 change' : `${String(page?.waiting ?? count)} changes`}`
+    case 'update_drafted': return update === undefined ? `${happenedInWords({ what: kind, by })}${often}` : `${who} edited a project update`
     case 'other': return 'This version of Nonlinear doesn’t recognize this activity.'
     default: return `${happenedInWords({ what: kind, by })}${often}`
   }

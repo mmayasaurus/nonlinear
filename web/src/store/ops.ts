@@ -282,6 +282,7 @@ export function savedForm(op: Op): {
   checks: boolean
 } | undefined {
   if (typeof op === 'string') return
+  if ('edit_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.edit_update.project}`, checks: true }
   if ('draft_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.draft_update.project}`, checks: true }
   if (!('owner' in op) || typeof op.owner === 'string') return
   const { owner } = op

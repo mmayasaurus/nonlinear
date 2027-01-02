@@ -274,8 +274,10 @@ export interface SettingTarget {
 
 const MODIFIER_KEYS = new Set(['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'])
 
-/** Keeps trying to focus a searched setting until the page has finished loading, watching DOM
-    changes as `bringBack` does and giving up as soon as the user types, presses, or leaves.
+/** Leads to a searched setting, and stays with it until whoever came presses, types or scrolls, or leaves.
+
+    A page can be there before its answers are. So the setting may come later, be drawn anew, or be pushed out of
+    sight by what comes in above it. Each time it gets the focus again and is brought back into sight.
 
     How a page signals loading: a page whose content is already there does nothing special (no
     element has `aria-busy="true"`). A page that loads late marks its container with
@@ -290,22 +292,43 @@ export function bringSetting(
   onMissing: (message: string) => void,
 ): () => void {
   const blocked = () => frame.closest('[inert]') !== null
-  if (!blocked()) {
-    if (focusSetting(frame, target.id)) return () => undefined
-    if (!frame.contains(document.activeElement)) frame.focus()
-  }
-
+  const isLoading = () => frame.querySelector(BUSY) !== null
+  const missingMessage = target.ifMissing ?? `${target.name} isn’t on this page right now.`
   let stopped = false
   let next = 0
-  const isLoading = () => frame.querySelector('[aria-busy="true"]') !== null
-  const missingMessage = target.ifMissing ?? `${target.name} isn’t on this page right now.`
+  let hasArrived = false
+  /** What stays in sight: where the focus is, or the setting that still waits for its answer. */
+  let shown: HTMLElement | undefined
+  let grows: ResizeObserver | undefined
+  /** How far everything around it was scrolled, and how long that was then. */
+  const stood = new Map<Element, { top: number; height: number }>()
+
+  const toSight = () => {
+    if (stopped || !shown?.isConnected) return
+    shown.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    stood.clear()
+    for (let one = shown.parentElement; one && frame.contains(one); one = one.parentElement) stood.set(one, { top: one.scrollTop, height: one.scrollHeight })
+  }
+  const show = (one: HTMLElement) => {
+    if (one !== shown) {
+      shown = one
+      grows?.disconnect()
+      // Before the picture with what came in above is drawn, so that nothing jumps.
+      grows = new ResizeObserver(toSight)
+      for (let around = one.parentElement; around && around !== frame; around = around.parentElement) grows.observe(around)
+    }
+    toSight()
+  }
+  const focusFrame = () => { if (!frame.contains(document.activeElement)) frame.focus() }
 
   const stop = () => {
     if (stopped) return
     stopped = true
     cancelAnimationFrame(next)
     watching.disconnect()
-    for (const name of ['pointerdown', 'keydown'] as const) window.removeEventListener(name, giveUp, true)
+    grows?.disconnect()
+    for (const name of ['pointerdown', 'keydown', 'wheel'] as const) window.removeEventListener(name, giveUp, true)
+    window.removeEventListener('scroll', onScroll, true)
   }
 
   const giveUp = (event: Event) => {
@@ -314,22 +337,45 @@ export function bringSetting(
       if (MODIFIER_KEYS.has(key)) return
       if ((event as KeyboardEvent).repeat && key === 'Enter') return
     }
+    // The list of the settings can still roll on after the press there.
+    if (event.type === 'wheel' && !(event.target instanceof Node && frame.contains(event.target))) return
     stop()
   }
+  /** The scrollbar: what is around the setting is as long as before, and stands elsewhere. */
+  const onScroll = ({ target: box }: Event) => {
+    const before = box instanceof Element ? stood.get(box) : undefined
+    if (before && box instanceof Element && box.scrollHeight === before.height && Math.abs(box.scrollTop - before.top) > 1) stop()
+  }
 
-  const check = () => {
-    if (stopped || blocked()) return
+  /** Whether there is nothing more to do for now. */
+  const arrive = (): boolean => {
+    const row = rowOf(frame, target.id)
+    const at = document.activeElement
+    if (hasArrived) {
+      if (at !== row && row?.contains(at)) {
+        toSight()
+        return true
+      }
+      // Something else took the focus, such as a dialog. It is only looked for if it went with what was drawn anew.
+      if (at !== null && at !== document.body && at !== frame && at !== row) {
+        stop()
+        return true
+      }
+    }
     if (focusSetting(frame, target.id)) {
-      stop()
-      return
+      hasArrived = true
+      if (document.activeElement instanceof HTMLElement) show(document.activeElement)
+      return true
     }
-    if (isLoading()) {
-      if (!frame.contains(document.activeElement)) frame.focus()
-      return
-    }
-    if (!frame.contains(document.activeElement)) frame.focus()
+    focusFrame()
+    if (!row || !isWaiting(row)) return false
+    show(row)
+    return true
+  }
+  const check = () => {
+    if (stopped || blocked() || arrive() || isLoading()) return
     stop()
-    onMissing(missingMessage)
+    if (!hasArrived) onMissing(missingMessage)
   }
 
   const watching = new MutationObserver(() => {
@@ -346,17 +392,23 @@ export function bringSetting(
     attributes: true,
     attributeFilter: ['aria-busy', 'data-setting', 'aria-label'],
   })
-  for (const name of ['pointerdown', 'keydown'] as const) window.addEventListener(name, giveUp, true)
-  if (!isLoading()) next = requestAnimationFrame(check)
+  for (const name of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(name, giveUp, { capture: true, passive: true })
+  window.addEventListener('scroll', onScroll, true)
+  if ((blocked() || !arrive()) && !isLoading()) next = requestAnimationFrame(check)
 
   return stop
 }
 
+const BUSY = '[aria-busy="true"]'
+const rowOf = (container: HTMLElement, id: string) => container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`)
+/** What still waits for its answer is drawn anew with it, and the focus would be gone. */
+const isWaiting = (row: HTMLElement) => row.matches(BUSY) || row.querySelector(BUSY) !== null
+
 /** Returns true only when the control of the setting, or its row, took the focus. It goes by `data-setting` and
     never by a name: while the accounts are still asked for, "Refresh" would be that of a program further down. */
 export function focusSetting(container: HTMLElement, id: string): boolean {
-  const row = container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`)
-  if (!row) return false
+  const row = rowOf(container, id)
+  if (!row || isWaiting(row)) return false
   const dest = row.matches(FOCUSABLE) ? row : controlInside(row)
   dest.focus()
   dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })

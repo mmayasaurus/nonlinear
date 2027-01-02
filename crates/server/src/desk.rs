@@ -250,6 +250,9 @@ pub struct MacNotice {
     pub issue: Option<String>,
     /// The issue's title. Anybody may have written it.
     pub title: Option<String>,
+    /// An agent corrected a project update that is out.
+    #[serde(default)]
+    pub corrected: bool,
 }
 
 impl From<WorthNotice> for MacNotice {
@@ -266,6 +269,7 @@ impl From<WorthNotice> for MacNotice {
             issue,
             title,
             outside: _,
+            corrected,
         } = worth;
         MacNotice {
             account,
@@ -276,6 +280,7 @@ impl From<WorthNotice> for MacNotice {
             by,
             issue,
             title,
+            corrected,
         }
     }
 }

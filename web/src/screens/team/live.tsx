@@ -118,12 +118,13 @@ function PlanningPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const off = useNotNow()
   const counts = useCounts(team.prefix)
+  const { answer: cycles } = useAnswer(team.cycles ? { cycles: { team: team.prefix, show: 0 } } : undefined, { team: team.prefix, parts: ['teams', 'trash'] })
   return (
     <TeamPage place="team-planning">
       <TriageSettings team={team} counts={counts} />
       <EstimatesLine off={off} value={team.estimates ?? { scale: 'off', longer: false, zero: false, split_above: null }}
         onChange={(to, from) => edit([{ what: { team: team.prefix }, changes: [{ field: 'estimates', from: { ...from }, to: { ...to } }] }])} />
-      <CyclesLine off={off} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
+      <CyclesLine off={off} planned={cycles} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
         onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
           field: 'cycles',
           from: was.on ? { weeks: was.weeks, weekday: was.weekday, ahead: was.ahead, carry: was.carry ?? true } : null,

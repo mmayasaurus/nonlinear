@@ -409,20 +409,34 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         &[],
     );
 
-    let draft = b
-        .store
-        .draft_update(
-            &owner_ctx(),
-            "1",
-            None,
-            nonlinear_wire::ProjectHealth::OnTrack,
-            "First",
-        )
-        .unwrap();
+    let health = nonlinear_wire::ProjectHealth::OnTrack;
+    let draft = Cell::new(0);
+    says(
+        &|| {
+            draft.set(
+                b.store
+                    .draft_update(&owner_ctx(), "1", None, health, "First")
+                    .unwrap(),
+            )
+        },
+        &[],
+    );
     says(
         &|| {
             b.store
-                .discard_update(&owner_ctx(), 1, draft, None)
+                .discard_update(&owner_ctx(), 1, draft.get(), None)
+                .unwrap();
+        },
+        &[],
+    );
+    b.store
+        .publish_update(&owner_ctx(), 1, None, health, "First")
+        .unwrap();
+    let revision = newest_event(&b);
+    says(
+        &|| {
+            b.store
+                .edit_update(&owner_ctx(), "1", revision, health, "Second")
                 .unwrap();
         },
         &[],
@@ -558,7 +572,7 @@ const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.mergi
     label.pick_one label.unjoin owner.name owner.pause crew.talk chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.look project.name project.orchestrator project.orchestrator_face
     project.orchestrator_model project.orchestrator_tuning project.priority project.shown_name
-    project.starts_on project.state project.waits_for update.discard milestone.save status.hidden status.position status.rename
+    project.starts_on project.state project.waits_for update.draft update.edit update.discard milestone.save status.hidden status.position status.rename
     team.name team.proof_rules team.related_by_name team.repos template.save house_rule.save team.triage team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
@@ -579,7 +593,7 @@ const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
     proof.add pull.change pull.new pull.verdict repo.name repo.default_branch repo.approve room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
-    session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
+    session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.publish
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change docs_folder.permission docs_folder.kept docs_folder.written page.new page.version page.change page.check page.wrong page.settle page.suggest page.suggest_why page.suggest_answer

@@ -19,4 +19,4 @@ updates: UpdatesPage, draft: UpdateDraft | null,
 /**
  * What was counted since the last one.
  */
-since: UpdateFacts, };
+since: UpdateFacts, other_drafts: Array<UpdateDraft>, };
