@@ -44,11 +44,20 @@ const MOST = 3
 const YOUNG = 5_000
 
 let shown: readonly Shown[] = []
+/** What is in sight. A message that comes during a press could push what is pressed away, or lie
+    on it, and the press would be lost. So it comes right after it. */
+let inSight = shown
+let isPressing = false
 let last = 0
 const listeners = new Set<() => void>()
 
 function set(next: readonly Shown[]) {
   shown = next
+  if (!isPressing) tellAll()
+}
+
+function tellAll() {
+  inSight = shown
   for (const tell of listeners) tell()
 }
 
@@ -127,40 +136,60 @@ function onChange(tell: () => void) {
   }
 }
 
+const bars = new Set<HTMLElement>()
+
+function tellHowFarAbove() {
+  const { style, dataset } = document.documentElement
+  if (bars.size === 0) {
+    style.removeProperty('--toasts-above')
+    delete dataset['barBelow']
+    return
+  }
+  dataset['barBelow'] = ''
+  // Where a bar stands while nothing stays. What stays moves the whole page up, and the bar with it.
+  const moved = Math.max(0, reach - 8)
+  const above = [...bars].map((bar) => window.innerHeight - bar.getBoundingClientRect().top - moved - 20)
+  style.setProperty('--toasts-above', `${String(Math.max(0, ...above.map(Math.round)))}px`)
+}
+
 /** For a bar at the bottom of the window that has buttons, such as the one for several issues:
     messages come above it and not on top of it, and lie behind what its buttons
-    open. Only one at a time. */
+    open. Two pages side by side each have one: the messages stay above both. */
 export function useBelowToasts(bar: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const { current } = bar
     if (!current) return
-    const { style, dataset } = document.documentElement
-    dataset['barBelow'] = ''
-    const watching = new ResizeObserver(() => {
-      style.setProperty('--toasts-above', `${String(Math.max(0, Math.round(window.innerHeight - current.getBoundingClientRect().top - 20)))}px`)
-    })
+    bars.add(current)
+    const watching = new ResizeObserver(tellHowFarAbove)
     watching.observe(current)
     return () => {
       watching.disconnect()
-      style.removeProperty('--toasts-above')
-      delete dataset['barBelow']
+      bars.delete(current)
+      tellHowFarAbove()
     }
   }, [bar])
 }
 
-/** Tells the page how high what stays reaches, from the bottom of the window. */
+/** How high what stays reaches, as the page was told last. */
+let reach = 0
+
+/** Tells the page how high what stays reaches, from the bottom of the window. Above a bar the
+    messages that only pass by count too: the page ends above all of them, and the bar with it. */
 function tellHowHigh(place: HTMLElement) {
+  // The page would move away under the pointer, and the press would be lost.
+  if (isPressing) return
   const first = place.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
-  const { bottom } = getComputedStyle(place)
-  const reach = first ? place.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
-  document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
+  place.toggleAttribute('data-low', first !== null)
+  const from = document.documentElement.dataset['barBelow'] === undefined ? first?.offsetTop ?? 0 : 0
+  reach = first ? Math.ceil(place.offsetHeight - from + Number.parseFloat(getComputedStyle(place).bottom)) : 0
+  document.documentElement.style.setProperty('--stays-below', `${String(reach)}px`)
 }
 
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what
     is put into a place that it knows already. `children` stay above them, such as a
     `NotSavedBar`, and no toast ever pushes those out. */
 export function Toasts({ children }: { children?: ReactNode }) {
-  const all = useSyncExternalStore(onChange, () => shown, () => shown)
+  const all = useSyncExternalStore(onChange, () => inSight, () => inSight)
   const { now, waiting } = staying(all)
   const place = useRef<HTMLElement>(null)
   // What stays here until somebody does something about it would lie on the foot of a dialog,
@@ -178,8 +207,41 @@ export function Toasts({ children }: { children?: ReactNode }) {
     if (!current) return
     const watching = new ResizeObserver(() => { tellHowHigh(current) })
     watching.observe(current)
+    const listening = new AbortController()
+    const { signal } = listening
+    let longest: ReturnType<typeof setTimeout> | undefined
+    const over = () => {
+      clearTimeout(longest)
+      isPressing = false
+      if (inSight !== shown) tellAll()
+      if (!signal.aborted) tellHowHigh(current)
+    }
+    let from = { x: 0, y: 0 }
+    window.addEventListener('pointerdown', ({ button, ctrlKey, clientX, clientY }) => {
+      clearTimeout(longest)
+      from = { x: clientX, y: clientY }
+      // The menu of the browser doesn't say when the button is let go.
+      isPressing = button === 0 && !ctrlKey
+      // Nor does the browser always say it. Nothing waits longer than a slow press takes.
+      if (isPressing) longest = setTimeout(over, 1000)
+    }, { capture: true, signal })
+    // Whoever moves something presses no button.
+    window.addEventListener('pointermove', ({ clientX, clientY }) => {
+      if (isPressing && Math.hypot(clientX - from.x, clientY - from.y) > 5) over()
+    }, { capture: true, signal })
+    // The click comes after the pointer is let go, and a message to oneself after the click. After a drag there is none.
+    const after = new MessageChannel()
+    after.port1.onmessage = over
+    for (const end of ['pointerup', 'pointercancel', 'dragstart']) {
+      window.addEventListener(end, () => { after.port2.postMessage(null) }, { capture: true, signal })
+    }
     return () => {
       watching.disconnect()
+      listening.abort()
+      after.port1.close()
+      clearTimeout(longest)
+      isPressing = false
+      reach = 0
       document.documentElement.style.removeProperty('--stays-below')
     }
   }, [])

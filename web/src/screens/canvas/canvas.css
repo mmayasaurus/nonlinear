@@ -207,7 +207,7 @@
   }
   .canvas-naming {
     display: block;
-    width: min(320px, 40vw);
+    width: min(320px, 100%);
     font-size: 14px;
     font-weight: 400;
   }
@@ -235,7 +235,7 @@
   .canvas-into-button {
     display: flex;
   }
-  @container screen (max-width: 860px) {
+  @container pane (max-width: 860px) {
     .canvas-here > :nth-child(2) {
       display: none;
     }
@@ -1187,7 +1187,16 @@
     }
   }
 
-  @media (width < 1100px) {
+  @container pane (width < 1100px) {
+    .canvas-tools {
+      width: max-content;
+      max-width: calc(100% - 16px);
+    }
+    .canvas-bar, .canvas-marking, .canvas-marking .segments {
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 100%;
+    }
     .canvas-side {
       position: absolute;
       top: 0;

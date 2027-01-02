@@ -51,9 +51,9 @@ export function FileFrame({ name, edited, editing, isUnsaved, isSaving, onUndo, 
           {!editing && isUnsaved && <><span className="file-unsaved" aria-hidden="true" />Not saved yet</>}
         </span>
         {actions}
-        <Button look="quiet" size="snug" icon="undo" again isDisabled={!canUndo} off={off} onPress={onUndo}>Undo</Button>
-        <Button size="snug" onPress={onOpenIn}>Open in…</Button>
-        <Button look="primary" size="snug" keys="⌘S" off={off} isPending={isSaving} isDisabled={!isUnsaved && !isSaving} onPress={save}>Save</Button>
+        <Button compactIcon look="quiet" size="snug" icon="undo" again isDisabled={!canUndo} off={off} onPress={onUndo}>Undo</Button>
+        <Button compactIcon="window" size="snug" onPress={onOpenIn}>Open in…</Button>
+        <Button look="primary" size="snug" compactIcon="check" keys="⌘S" off={off} isPending={isSaving} isDisabled={!isUnsaved && !isSaving} onPress={save}>Save</Button>
       </div>
       {children}
       {editing ?? <SaveBar right={footRight}>{foot}</SaveBar>}

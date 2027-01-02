@@ -1,8 +1,9 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useEffect, useRef, type RefObject } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 
 const visible = (...places: string[]) =>
-  places.map((one) => document.querySelector<HTMLElement>(one)).find((one) => one?.checkVisibility() === true)
+  places.map((one) => activeScreen().querySelector<HTMLElement>(one)).find((one) => one?.checkVisibility() === true)
 
 /** What is open in the list, or the list. Where there is no room for one, what is open. */
 export const toList: ReturnTo = () => visible('.folder-list [aria-current]', '.folder-list [role=treegrid]', '.folder-open')

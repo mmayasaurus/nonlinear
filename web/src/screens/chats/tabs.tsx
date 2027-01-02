@@ -1,6 +1,11 @@
+import { useStore } from '../../store/hooks.tsx'
+import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { ChatState } from '../../wire/ChatState.ts'
+import { openChat } from './list.ts'
+import { MovePane } from '../tabs/panes.tsx'
 import { chatHref } from './chat.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
@@ -34,6 +39,7 @@ interface TabsProps {
   onPress: (chat: number) => void
   onClose: (chat: number) => void
   onHold: (chat: number, event: PointerEvent) => void
+  returnTo?: ReturnTo
   ref?: Ref<HTMLDivElement>
 }
 
@@ -43,7 +49,7 @@ const MORE = 46
 
 /** The open chats, in a row. Several can be chosen, because several stand on the page. The
     arrows go from one to the next, Enter brings it up, and Delete closes it. */
-export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: TabsProps) {
+export function Tabs({ tabs, now, carried, onPress, onClose, onHold, returnTo, ref }: TabsProps) {
   const row = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   /** The one that Tab leads to, if an arrow went to another one than `now`. */
@@ -55,7 +61,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   /** What stood in the row at the previous draw, so a gone tab knows its neighbor. */
   const prev = useRef<{ tabs: readonly TabHere[]; here: readonly TabHere[] }>({ tabs: [], here: [] })
   const fallback = () =>
-    row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main')
+    returnTo?.() ?? row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main') ?? document.getElementById('content')
 
   useEffect(() => {
     if (!row.current) return
@@ -121,7 +127,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
     event.preventDefault()
   }
   return (
-    <div className="chat-tabs" ref={ref}>
+    <div className="chat-tabs" ref={ref} hidden={tabs.length === 0}>
       <div ref={row} className="chat-tabs-row">
         {here.length > 0 && (
           <div role="tablist" aria-label="Open chats" aria-multiselectable="true">
@@ -249,7 +255,9 @@ function Tab({ tab: { chat, runs, says: what, isShown, hasWindow }, isNow, isSto
       <Title lines={1}>{chatName(chat)}</Title>
       {hasWindow && <Icon name="window" size={14} color="mut" label="In a window of its own" />}
       <Mark says={what} />
-      <Actions inside name={chatName(chat)} href={chatHref(chat.id)} />
+      <Actions inside name={chatName(chat)} href={chatHref(chat.id)}>
+        <MovePane href={chatHref(chat.id)} />
+      </Actions>
       {/* Delete does the same, and "Arrange" has a line for it: a button in a tab is
           one that VoiceOver can't reach. */}
       <span
@@ -296,4 +304,24 @@ function Mark({ says: what }: { says: TabSays | undefined }) {
   if (what === undefined) return null
   if (what === 'asks' || what === 'waits') return <Icon name="waiting" size={17} color="ask" label={says[what]} />
   return <span role="img" aria-label={says[what]} title={says[what]} className="chat-tab-dot" data-says={what} />
+}
+
+export function saysOf(state: ChatState, isAsking: boolean, isNew: boolean): TabSays | undefined {
+  if (isAsking) return 'asks'
+  if (typeof state === 'object') return 'waits'
+  if (state !== 'quiet') return state
+  return isNew ? 'new' : undefined
+}
+
+/** Reuse the conversation's answer. A tab alone never opens a server watch. */
+export function ChatTabLabel({ id, pinned, fallback }: { id: number; pinned: boolean; fallback: string }) {
+  const store = useStore()
+  const page = useSyncExternalStore(store.subscribe, () => store.answered(openChat(id)).answer) as ChatPage | null | undefined
+  const row = page?.chat
+  const name = row ? chatName(row) : fallback
+  return <>
+    {row ? <Icon {...placeIcon(row.place)} size={16} /> : <Icon name="comment" size={16} />}
+    {pinned ? <span className="unseen">{name}, pinned</span> : <Title lines={1}>{name}</Title>}
+    {row && <Mark says={saysOf(row.state, row.work?.asking || row.has_open_ask, false)} />}
+  </>
 }

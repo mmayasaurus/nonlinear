@@ -21,7 +21,7 @@ async function open(page: Page, hash: string, more = '') {
 
 test('Esc closes settings, then stops once and keeps the answer and the draft', async ({ page }) => {
   await open(page, 'many/writes')
-  await button(page, 'Put away, it stays in the tabs').click()
+  await button(page, 'Hide pane, keep tab').click()
   await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
   await button(page, 'New chat').press('Escape')
   expect(await did(page)).not.toContain('stop')

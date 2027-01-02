@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { howItStands } from '../screens/guide/use-guide.ts'
+import { PaneClose } from './panes/active.ts'
 import { GuideButton } from './guide-button.tsx'
 
 interface FrameProps extends ComponentProps<'main'> {
@@ -22,8 +23,9 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
     const box = outside.current
     if (!main || !box || !open) return
     let head: Element | null = null
-    const sizes = new ResizeObserver(measure)
-    function measure() {
+    let pending = 0
+    const sizes = new ResizeObserver(() => { measure(true) })
+    function measure(defer = false) {
       if (!main || !box) return
       const card = main.querySelector('.start-page') ?? main
       const next = headOf(main)
@@ -32,9 +34,17 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
         head = next
         if (head) sizes.observe(head)
       }
-      setHow(howItStands(card.clientWidth))
-      if (head) box.style.setProperty('--guide-top', String(head.getBoundingClientRect().bottom - box.getBoundingClientRect().top) + 'px')
-      else box.style.removeProperty('--guide-top')
+      const mode = howItStands(card.clientWidth)
+      const top = head && head.getBoundingClientRect().bottom - box.getBoundingClientRect().top
+      const apply = () => {
+        setHow(mode)
+        if (top === null) box.style.removeProperty('--guide-top')
+        else box.style.setProperty('--guide-top', String(top) + 'px')
+      }
+      // Putting the guide beside the list changes the width of the observed main.
+      cancelAnimationFrame(pending)
+      if (defer) pending = requestAnimationFrame(apply)
+      else apply()
     }
     sizes.observe(main)
     // A screen can turn into an error page, finish loading, or lose its file to the trash without
@@ -43,6 +53,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
     changes.observe(main, { childList: true, subtree: true })
     measure()
     return () => {
+      cancelAnimationFrame(pending)
       sizes.disconnect()
       changes.disconnect()
       box.style.removeProperty('--guide-top')
@@ -68,7 +79,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
       }
       below.push(...document.querySelectorAll('[data-of-page]'))
       for (const one of below) {
-        if (!(one instanceof HTMLElement) || one.inert || one.matches('[data-guide-sign]')) continue
+        if (!(one instanceof HTMLElement) || one.inert || one.matches('[data-guide-sign], [data-pane-close]')) continue
         one.inert = true
         covered.add(one)
       }
@@ -87,6 +98,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
         {children}
         {/* Hidden while the screen has a shared head, which has one of its own. */}
         <GuideButton />
+        {use(PaneClose)}
       </main>
       {panel}
     </div>

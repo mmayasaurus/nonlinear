@@ -1,6 +1,6 @@
 import { offToWrite } from '../away.ts'
 import { MenuItem, MenuRule } from './offer.tsx'
-import { Destinations } from './actions.tsx'
+import { Destinations, WithDestinations } from './actions.tsx'
 
 interface RoomProps {
   href: string
@@ -13,15 +13,13 @@ interface RoomProps {
 }
 
 export function RoomActions({ href, search, mark, hide, settled, hides, off }: RoomProps) {
-  return <>
-    <Destinations href={href} />
-    <MenuRule />
+  return <WithDestinations page={!!search} href={href}>
     <MenuItem icon="search" onAction={search} {...(!search && { href: href + '&find=1' })}>Search this room</MenuItem>
     <MenuItem icon="check" off={off ?? (mark ? undefined : hides !== undefined ? 'No unread messages' : 'Open the room first')} onAction={mark}>Mark all as read</MenuItem>
     <MenuItem icon="away" off={settled ? undefined : hides !== undefined ? 'No resolved messages' : 'Open the room first'} onAction={settled}>{hides ? 'Show resolved' : 'Hide resolved'}</MenuItem>
     {hide && <MenuRule />}
     {hide && <MenuItem icon="close" off={off} onAction={hide}>Hide from Rooms list</MenuItem>}
-  </>
+  </WithDestinations>
 }
 
 export function NoticeActions({ issue, read, off }: { issue?: string | undefined; read?: (() => void) | undefined; off?: string | undefined }) {

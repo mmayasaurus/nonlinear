@@ -360,4 +360,15 @@
     border-radius: 2px;
     background: var(--ink);
   }
+
+  @container screen (width < 520px) {
+    .cycle-room[data-above] .cycle-side {
+      flex-direction: column;
+
+      > section {
+        flex: none;
+        padding: 8px 12px;
+      }
+    }
+  }
 }

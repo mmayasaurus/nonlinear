@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
@@ -124,7 +125,9 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
   const busy = isBusy(chat)
   const stopped = useRef(false)
   useLayoutEffect(() => { stopped.current = false }, [busy, saving?.stop?.refused])
+  const paneActive = usePaneActive()
   const key = useEffectEvent((event: KeyboardEvent) => {
+    if (!paneActive) return
     if (!event.metaKey && event.key !== 'Escape' && event.key !== 'End') return
     if (event.defaultPrevented || isComposing(event) || !(event.target instanceof Element)) return
     if (document.querySelector('.veil, .pop, .picture-editor') ?? event.target.closest('[role=dialog], [role=menu], [role=alertdialog]')) return
@@ -132,8 +135,9 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
     if (!area || !visible(area)) return
     if (!area.contains(event.target)) {
       if (area.matches('.lead-talk') || event.target.closest('.chat, .lead-talk') !== null || !event.target.matches('main, body, .chats-head *')) return
-      const current = document.querySelector('.chat[data-now]')
-      const active = current && visible(current) ? current : Array.from(document.querySelectorAll('.chat')).find(visible)
+      const scope = area.closest('main') ?? document
+      const current = scope.querySelector('.chat[data-now]')
+      const active = current && visible(current) ? current : Array.from(scope.querySelectorAll('.chat')).find(visible)
       if (!active?.contains(area)) return
     }
     if (isKeyFor('chat-find', event)) find()
