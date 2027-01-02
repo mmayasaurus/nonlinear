@@ -548,6 +548,69 @@
     gap: 8px;
     margin-bottom: 18px;
   }
+  .docs-suggestions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 18px;
+    padding: 10px 0;
+    border-block: 1px solid var(--line);
+    font-size: 14px;
+  }
+  .docs-suggestions > .suggested-list {
+    margin-bottom: 18px;
+  }
+  .docs-suggestions-show {
+    margin-inline-start: auto;
+  }
+  .docs-suggestions-both {
+    /* The cards stand below the text as soon as it would be narrower than this. */
+    display: flex;
+    flex-wrap: wrap;
+    gap: 26px;
+
+    > .page-text {
+      flex: 8 1 320px;
+      min-width: 0;
+    }
+    > aside {
+      flex: 1 1 258px;
+      min-width: 0;
+      display: grid;
+      align-content: start;
+      justify-items: start;
+      gap: 12px;
+
+      > ul {
+        width: 100%;
+      }
+    }
+  }
+  .docs-page-inside:has(.docs-suggestions-both) {
+    max-width: 980px;
+  }
+  .docs-suggestions-inbox {
+    display: grid;
+    gap: 12px;
+    max-width: 660px;
+  }
+  .docs-deciders {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+
+    p {
+      margin: 6px 0;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+  }
   .docs-strip {
     display: flex;
     flex-wrap: wrap;

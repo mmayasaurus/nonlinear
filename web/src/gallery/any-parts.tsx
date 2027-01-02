@@ -15,6 +15,7 @@ import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Counted } from '../parts/counted.tsx'
 import { LongList, More, RestOf } from '../parts/long-list.tsx'
 import { Windowed } from '../parts/windowed.tsx'
+import { Suggested } from '../parts/suggested.tsx'
 import { Words as LongWords } from '../parts/long-words.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { NotSavedList, type NotSavedLine } from '../parts/not-saved.tsx'
@@ -199,6 +200,15 @@ const graph = (more: { name?: string; column?: string; what?: string; asTable?: 
   />
 )
 
+const suggested = (text: string, isOpen: boolean) => (
+  <ul>
+    <Suggested isOpen={isOpen} showsText onOpen={nothing} people={{ owner: 'You', crew: [] }}
+      one={{ id: 1, revision: 1, author: text, at: 0, why: text, places: [{ was: '', now: text }], changed: [], sections: [], refused: false, helped: [], replies: [], decided: null, may_decide: true }}
+      useDrafts={() => ({ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing })}
+      onAnswer={() => Promise.resolve()} onReply={() => Promise.resolve()} />
+  </ul>
+)
+
 export const places: Record<string, Words> = {
   'Boxes, a choice': (text) => <Boxes label="Boxes" choices={[{ id: 'a', name: text }]} value={null} onChange={nothing} />,
   'Boxes, the first letters': (text) => <Boxes label="Boxes" choices={[{ id: 'a', name: 'One', short: text }]} value={null} onChange={nothing} />,
@@ -256,6 +266,8 @@ export const places: Record<string, Words> = {
   'Graph, the name of a line': (text) => graph({ name: text }),
   'Graph, what isn’t known': (text) => graph({ what: text }),
   'Graph as a table, a column': (text) => graph({ column: text, asTable: true }),
+  'Suggested': (text) => suggested(text, true),
+  'Suggested, closed': (text) => suggested(text, false),
   'Keys': (text) => <Keys press={[text]} />,
   'LongList': (text) => <LongList label="Lines" rows={[text]} problem={text}>{() => <RestOf names={[text]} />}</LongList>,
   'Counted': (text) => <Counted label="Lines" count={1} preview={text}><More onPress={nothing} /></Counted>,
