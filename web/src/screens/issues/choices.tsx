@@ -1,7 +1,9 @@
 import type { ReactElement } from 'react'
 import type { IconName } from '../../icons/icons.ts'
 import { FlagMark, flagKinds, flagName, LabelDot, PriorityMark, priorities, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { STEP, useSoFar, type MayWait } from '../../parts/later.tsx'
 import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { number as inWords } from '../../parts/number.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { ownName, isRecent, statusesOf, valuesOf, words } from './arrange.ts'
 import { finishes } from './flags.ts'
@@ -18,10 +20,9 @@ export const NONE = ' '
 export const MANY = 8
 
 /** A line of a menu. It can stand for several values: a status of two teams, for example. */
-export interface Choice {
+export interface Choice extends MayWait {
   id: string
   values: readonly Value[]
-  name: string
   icon: IconName | ReactElement
   /** Lines of one group stand together, under this title. */
   group?: string | undefined
@@ -86,8 +87,10 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
         .map((name) => one(name, whoName(name), <Face name={name} known={known} />)).concat(none('No owner'))
     case 'priority': return priorities.map((level) => one(level, priorityName(level), <PriorityMark level={level} silent />))
     case 'label': return [...labelChoices(known), none('No label')]
-    case 'cycle': return [...known.teams.flatMap((team) => cycleChoices(team, true).map(({ id, name }) =>
-      one(id, known.teams.length > 1 ? `${team.prefix} · ${name}` : name, 'cycle'))), none('No cycle')]
+    case 'cycle': return [...known.teams.flatMap((team) => cycleChoices(team, true).map(({ id, name, text, later }) => {
+      const its = known.teams.length > 1 ? `${team.prefix} · ` : ''
+      return { ...one(id, its + name, 'cycle'), text: text && its + text, later }
+    })), none('No cycle')]
     case 'estimate': {
       const sizes = new Set([...scalesOf(known).flatMap((scale) => stepsOf(scale).map(({ value }) => value)), ...rows.flatMap(({ estimate }) => estimate ?? [])])
       return [...[...sizes].sort((a, b) => a - b).map((size) => one(size, sizeIn(known, size), 'number')), none('No estimate')]
@@ -115,8 +118,17 @@ export function labelChoices({ labels }: Known): Choice[] {
   return [...groups.flatMap((name) => labels.filter(({ group }) => group === name)), ...labels.filter(({ group }) => group === null)].map(line)
 }
 
-export function cycleChoices(team: Known['teams'][number] | undefined, includeFinished = false) {
-  return (team?.cycle_choices ?? []).flatMap(([id, number, over]) => !includeFinished && over ? [] : [{ id, name: `Cycle ${String(number)}` }])
+/** Every cycle of a team by its name, also the last one of a plan for years: those after the next hundred
+    wait. Of the finished ones all with `true`, or only the one with this `id`. */
+export function cycleChoices(team: Known['teams'][number] | undefined, finished: boolean | number | null = false) {
+  let ahead = 0
+  return (team?.cycle_choices ?? []).flatMap(([id, number, over]) => {
+    if (over && finished !== true && finished !== id) return []
+    if (!over) ahead++
+    const name = `Cycle ${String(number)}`
+    // Somebody may write "1,204" too.
+    return [{ id, name, text: number > 999 ? `${name}, Cycle ${inWords(number)}` : undefined, later: ahead > STEP + 1 }]
+  })
 }
 
 export function projectChoices({ projects }: Known): Choice[] {
@@ -136,11 +148,23 @@ export function counted(by: FilterBy, choices: readonly Choice[], rows: readonly
 
 /** The lines of a menu, each group of them under its title. */
 export function lines(choices: readonly Choice[], right?: ReadonlyMap<string, number>, off?: string, some: readonly string[] = []) {
-  return choices.map(({ id, name, icon }) => (
-    <MenuItem key={id} id={id} text={name} icon={icon} right={right?.get(id)} off={off} some={some.includes(id)}>
+  return choices.map(({ id, name, text = name, icon }) => (
+    <MenuItem key={id} id={id} text={text} icon={icon} right={right?.get(id)} off={off} some={some.includes(id)}>
       {name}
     </MenuItem>
   ))
+}
+
+/** Lines to choose one from. */
+export function OneOfThem({ label, choices, value, onChange, off }: {
+  label: string
+  choices: readonly Choice[]
+  value: string | null
+  onChange: (id: string) => void
+  off?: string | undefined
+}) {
+  const { shown, more } = useSoFar(choices, value === null ? [] : [value])
+  return <><MenuSection label={label} value={value} onChange={onChange}>{lines(shown, undefined, off)}</MenuSection>{more}</>
 }
 
 /** Lines to tick, in sections by their groups. */
@@ -163,7 +187,8 @@ export function TickSections({
   right?: ReadonlyMap<string, number>
   off?: string | undefined
 }) {
-  const named = choices.filter(({ id }) => id !== NONE)
+  const { shown, more } = useSoFar(choices, some ? [...value, ...some] : value)
+  const named = shown.filter(({ id }) => id !== NONE)
   const groups = [...new Set(named.map(({ group }) => group))]
   const section = (its: readonly Choice[], key: string, called: { label: string } | { title: string }) => {
     const mine = value.filter((id) => its.some((choice) => choice.id === id))
@@ -185,6 +210,7 @@ export function TickSections({
   return (
     <>
       {groups.map((group) => section(named.filter((choice) => choice.group === group), group ?? '', group === undefined ? { label } : { title: group }))}
+      {more}
       {named.length > 0 && last.length > 0 && <MenuRule />}
       {last.length > 0 && section(last, NONE, { label: last[0]?.name ?? label })}
     </>

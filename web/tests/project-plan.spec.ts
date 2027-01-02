@@ -322,6 +322,8 @@ test('a milestone is added, changed and moved right there, and a month means its
 test('a milestone that changes in another window while it is written here says so, and keeps both words', async ({ page }) => {
   await open(page, 'ProjectPlan')
   const edit = async () => {
+    // The page draws what somebody else changed a moment later.
+    await expect(button(page, /^More about/)).toHaveCount(1)
     await button(page, /^More about/).click()
     await page.getByRole('menuitem', { name: /edit/i }).click()
   }

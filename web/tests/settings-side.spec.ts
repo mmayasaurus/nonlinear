@@ -531,6 +531,7 @@ for (const size of ['usual', 'least'] as const) {
         await expect(nav(page).locator('a[data-setting-nav]')).toHaveText(entries)
         await expect(nav(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')
         await expect.poll(() => isOn(page, id)).toBe(true)
+        await expect(page.locator(`[data-setting="${id}"]`).first()).toBeInViewport()
         await expectWellMade(page)
         await page.reload()
         await expect.poll(() => isOn(page, id)).toBe(true)
@@ -538,6 +539,38 @@ for (const size of ['usual', 'least'] as const) {
         await page.close()
       })
     }
+  })
+}
+
+for (const scrolls of [false, true]) {
+  test(`what comes in above a setting ${scrolls ? 'moves nothing once somebody has scrolled' : 'leaves it in sight'}`, async ({ openWindow }) => {
+    const page = await openWindow({ path: '/settings', size: 'least' })
+    await waitForKeys(heading(page, 'General'))
+    let answer = () => {}
+    const waits = new Promise<void>((resolve) => { answer = resolve })
+    await page.route('**/v1/call', async (route) => {
+      const { op } = route.request().postDataJSON() as { op: unknown }
+      if (JSON.stringify(op) === '{"window":"finding"}') await waits
+      await route.fallback()
+    })
+    await findBox(page).fill('Words per passage')
+    await findBox(page).press('Enter')
+    await expect.poll(() => isOn(page, 'finding.words')).toBe(true)
+    const row = page.locator('[data-setting="finding.words"]')
+    await expect(row).toBeInViewport()
+    const above = page.getByRole('heading', { name: 'Search by meaning', exact: true }).first()
+    await expect(above).toHaveCount(0)
+    const box = page.locator('.prefs-scroll')
+    if (scrolls) {
+      await box.hover()
+      await page.mouse.wheel(0, -5_000)
+      await expect.poll(() => box.evaluate((one) => one.scrollTop)).toBe(0)
+    }
+    answer()
+    await expect(above).toBeAttached()
+    await page.waitForTimeout(300)
+    if (scrolls) expect(await box.evaluate((one) => one.scrollTop)).toBe(0)
+    else await expect(row).toBeInViewport()
   })
 }
 

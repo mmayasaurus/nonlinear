@@ -48,7 +48,7 @@ export interface TeamFieldsProps {
 export function TeamFields({ team, onAdd, off, ...list }: TeamFieldsProps) {
   const add = useRef<HTMLButtonElement>(null)
   return (
-    <Section name="Custom fields" setting="team-fields" place="team-fields" bare note={<>All issues in {team} include these fields. You can also filter by them and show them in the table.</>}>
+    <Section name="Custom fields" setting="team-fields" place="team-fields" bare note={<>All issues in <Words>{team}</Words> include these fields. You can also filter by them and show them in the table.</>}>
           <div className="fields-all">
             {list.fields.length > 0 && <p className="fields-may" aria-hidden="true">Agents may fill this in</p>}
             <div className="settings-list">

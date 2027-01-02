@@ -786,7 +786,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::CycleDates {
             cycle: 1, from: ("2027-01-04".into(), "2027-01-10".into()),
-            starts_on: "2027-01-04".into(), ends_on: "2027-01-09".into(),
+            starts_on: "2027-01-04".into(), ends_on: "2027-01-09".into(), beside: None,
         },
         OwnerOp::SaveAutomation {
             from: None,
@@ -842,6 +842,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             not_a_key: true,
         },
         OwnerOp::SaveTemplate {
+            replace: None,
             from: None,
             to: nonlinear_wire::IssueTemplate {
                 name: "Bug".into(),
@@ -1074,6 +1075,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Cycles {
                 team: "TST".into(),
                 show: None,
+            },
+            true,
+        ),
+        (
+            Op::CyclesPage {
+                team: "TST".into(),
+                after: None,
             },
             true,
         ),
@@ -1431,9 +1439,19 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Projects, true),
         (
             Op::ProjectPlan {
+                before: None,
                 project: "1".into(),
             },
             true,
+        ),
+        (
+            Op::EditUpdate {
+                project: "1".into(),
+                revision: 1,
+                health: nonlinear_wire::ProjectHealth::AtRisk,
+                text: "A correction.".into(),
+            },
+            false,
         ),
         (
             Op::DraftUpdate {
@@ -1794,6 +1812,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No update has been published yet.
+            Op::EditUpdate { .. } => 400,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
@@ -1847,6 +1867,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No update has been published yet.
+            Op::EditUpdate { .. } => 400,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,
@@ -4344,6 +4366,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ProjectCourse { .. }
         | WindowOp::ProjectDay { .. }
         | WindowOp::ProjectUpdates { .. }
+        | WindowOp::UpdateVersions { .. }
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }

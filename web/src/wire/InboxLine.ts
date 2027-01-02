@@ -21,7 +21,7 @@ room?: RoomId,
 /**
  * The project that it is about, for an update.
  */
-project?: number, id: number, 
+project?: number, update?: number, id: number, 
 /**
  * When it happened, or happened last.
  */

@@ -465,7 +465,7 @@ test.describe('Preferences', () => {
     await macSays(page, 'ask_for_notices', () => says)
     await page.reload()
     const issues = page.getByRole('region', { name: 'Issues and projects' })
-    const drafts = issues.getByRole('switch', { name: 'Project update drafts' })
+    const drafts = issues.getByRole('switch', { name: 'Project update drafts and edits' })
     await expect(drafts).toHaveCount(0)
     await issues.getByRole('button', { name: /^More options/ }).press('Enter')
     await drafts.press('Space')
@@ -473,7 +473,7 @@ test.describe('Preferences', () => {
     await expect(drafts).toBeFocused()
     // What it means stands at the name, before the switch.
     await drafts.press('Shift+Tab')
-    await expect(page.getByRole('button', { name: 'About Project update drafts' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'About Project update drafts and edits' })).toBeFocused()
     await expect(issues.getByText('Off for this group')).toBeVisible()
     const finished = page.getByRole('switch', { name: 'Issue completed' })
     await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()

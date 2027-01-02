@@ -33,7 +33,7 @@ test('the next cycle says how much is planned, and what will come on top', async
   expect(await called(page)).toEqual(['onShow cycle 7 open now', 'onBegin'])
 })
 
-test('its two days are one change, and it never begins before the other one ends', async ({ page }) => {
+test('its two days are one change, and only Start now can start it today', async ({ page }) => {
   await open(page, 'CycleNext')
   await enter(page, 'Last day: January 3')
   await expect(page.getByRole('menuitemradio', { name: /No end yet/ })).toHaveCount(0)
@@ -43,8 +43,8 @@ test('its two days are one change, and it never begins before the other one ends
   await expect(button(page, 'Last day: January 10')).toBeFocused()
 
   await enter(page, 'First day: December 21')
-  await page.keyboard.type('Dec 18 2026')
-  await expect(page.getByText('Enter a valid date.')).toBeVisible()
+  await page.keyboard.type('Dec 16 2026')
+  await expect(page.getByText('Choose December 17 or later.')).toBeVisible()
   await page.keyboard.press('Enter')
   expect(await called(page)).toHaveLength(1)
   // One that begins after its end takes the end along, and stays as long as it was.

@@ -18,7 +18,7 @@ import { MoreOptions } from '../team/step.tsx'
 import { useNarrow } from '../usage/narrow.ts'
 import { About } from './about.tsx'
 import { Goal } from './goal.tsx'
-import { DraftWaits, Update, UpdateInShort } from './latest.tsx'
+import { DraftWaits, Update, UpdateInShort, type OnVersions } from './latest.tsx'
 import { Milestones, type MilestonesProps } from './milestones.tsx'
 import { OnTheTimeline, WaitsNote } from './waits.tsx'
 import { overlaps, waitsFor } from './overlap.ts'
@@ -58,6 +58,8 @@ export interface OverviewProps {
   isGoalSaving: boolean
   /** The drafts of this project: a milestone, and the next update. */
   writing: Drafting
+  updateFields?: readonly string[]
+  onVersions?: OnVersions
   /** The views of `Plan` that are there. The overview always is. */
   ways: readonly PlanWay[]
   onWay: (way: PlanWay) => void
@@ -135,8 +137,8 @@ function Inside(props: OverviewProps) {
         </div>
         <aside aria-label="About the project" className="overview-side">
           {props.waiting
-            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={['update', 'update health'].some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} isOnItsWay={props.isUpdateOnItsWay === true} onWrite={onWriteUpdate} roomHref={props.roomHref} />
-            : <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />}
+            ? <DraftWaits ref={whole} {...props.waiting} {...{ planned, today, onShowIssues, off }} lastDay={update} crew={props.crew} isBegun={(props.updateFields ?? ['update', 'update health']).some((name) => props.writing.drafts[name] !== undefined)} onPublish={props.onPublish} isOnItsWay={props.isUpdateOnItsWay === true} onWrite={onWriteUpdate} roomHref={props.roomHref} />
+            : <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onVersions={props.onVersions} onWrite={onWriteUpdate} off={off} />}
           <About {...props} />
         </aside>
       </div>

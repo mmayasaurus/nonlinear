@@ -87,6 +87,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::Automation => "Automation".into(),
         InboxKind::Activity => format!("{who} updated an issue"),
         InboxKind::InView => "Issues added to a saved view".into(),
+        InboxKind::UpdateDrafted if one.corrected => format!("{who} edited a project update"),
         InboxKind::UpdateDrafted => format!("{who} drafted a project update"),
         InboxKind::PageNote => format!("{who} added a note or reply on a page"),
         InboxKind::OpinionsEnded => "The last round of opinions ended.".into(),
