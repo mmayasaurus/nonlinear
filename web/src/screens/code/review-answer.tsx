@@ -150,7 +150,7 @@ export function ReviewDrafts({ issue, review, pull, off, refresh, loading, child
       <SendReview {...{ review, pull, items, writing, about, off, refresh }}>
         {issue && <UnsentNotes issue={issue.id} places={places} />}
         <YouWereWriting {...writing} heading="Unsent review drafts"
-          gone={(name) => !loading && lost.has(name) ? 'This draft can’t be included because the review, file or thread is unavailable.' : null} />
+          gone={(name) => !loading && lost.has(name) ? 'This draft can’t be included because the review, file or conversation is unavailable.' : null} />
       </SendReview>
     </Answer>
   )
@@ -224,7 +224,7 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
           else edit(!open)
         }}>Write a review comment</Button>
         {items.length > 0 && <Button size="snug" aria-expanded={expanded} onPress={() => { expand(!expanded) }}>Choose what to send</Button>}
-        <Button look="primary" off={off ?? (count ? undefined : 'Write a reply, add a review comment or mark a thread as resolved.')} isPending={isSending} onPress={publish}>
+        <Button look="primary" off={off ?? (count ? undefined : 'Write a reply, add a review comment or mark a conversation as resolved.')} isPending={isSending} onPress={publish}>
           {count ? `Send ${String(count)} to GitHub…` : 'Send to GitHub…'}
         </Button>
       </div>}

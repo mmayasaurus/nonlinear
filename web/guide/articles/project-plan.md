@@ -2,7 +2,7 @@
 title: A project’s plan
 chapter: Issues and the board
 screens: [/project/:project/plan]
-does: [change-project-settings]
+does: [change-project-settings, orchestrator]
 related: [project, project-settings, inbox]
 words: [overview, milestone, update, on track, at risk, off track, progress, health, dependency, goal]
 files: [web/src/screens/project/, web/src/screens/planning/course.tsx, web/src/screens/planning/lines.ts, crates/core/src/updates.rs, web/src/screens/project/pace.ts, crates/core/src/milestones.rs, crates/core/src/next.rs]
