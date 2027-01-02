@@ -163,7 +163,7 @@ function Engine({ engine, name, choose, off }: { engine: number | null; name: st
   // The choice lets a program read every text, so it is always in sight, and so is what Nonlinear can’t see, also before somebody chooses.
   return (
     <Setting id="finding.engine" name="Search model" hint={engine === null
-      ? `To use an existing program, add ${name ?? 'the search model'} to it and start the program on this Mac. Selecting it gives the program access to your text and searches. Nonlinear can’t tell whether it sends them elsewhere.`
+      ? `To use a program you already have, add ${name ?? 'the search model'} to it and start it on this Mac. Choosing the model gives the program access to your text and searches. Nonlinear can’t tell whether the program sends them elsewhere.`
       : `${isGone ? 'That model is no longer available. Choose another model. ' : ''}${warning}`}>
       <Picker search={models.length >= 12 ? 'Find a model' : undefined} label="Search model" none="Choose a model" look="plain" caret off={off} value={engine ?? 0}
         choices={[{ id: 0, name: 'The two downloads' }, ...models.map((m) => ({ id: m.id, name: `${m.name} · ${m.line}` }))]}

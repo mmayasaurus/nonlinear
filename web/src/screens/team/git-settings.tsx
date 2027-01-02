@@ -265,13 +265,13 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
   }
   return (
     <div className="git-rules">
-      <strong>Names to ignore</strong>
+      <strong>File and folder names to ignore</strong>
       <p>Enter one name per line, without a path.</p>
       {lists.map(({ name, label, hint, draft, saved }, index) => (
         <div key={name}>
           {draft && draft.from !== saved && (
             <WhileHere role="status" returnTo={(area) => area.querySelector('textarea')}>
-              <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
+              <p>The saved names changed while you were editing. Copy any you still need into your draft.</p>
               {saved ? <SavedNames saved={saved} from={draft.from} /> : <p>No names are saved.</p>}
             </WhileHere>
           )}

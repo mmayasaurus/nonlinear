@@ -145,7 +145,7 @@ export const settingsPages = {
     words: ['agents', 'without asking', 'project access', 'bypass permissions', 'full access'],
     settings: [
       { id: 'permissions', name: 'What agents can do without asking', words: ['all chats', 'ask me before anything', 'ask me for the risky things', 'go ahead', 'apply to all'] },
-      { id: 'by-ai', name: 'By AI', section: 'By AI', words: ['permissions by ai', 'when a project and an ai don’t match', 'when project and ai permissions differ', 'stricter'], ifMissing: 'To set permissions by AI, add accounts for at least two AIs that can work in projects.' },
+      { id: 'by-ai', name: 'By AI', section: 'By AI', words: ['permissions by ai', 'when a project and an ai don’t match', 'when project and ai permissions differ', 'stricter'], ifMissing: 'To set permissions separately for each AI, add accounts for at least two AIs that can work in projects.' },
       { id: 'permission-projects', name: 'Projects', section: 'Projects', words: ['project permissions'], ifMissing: 'You have no projects yet.' },
       { id: 'permission-chats', name: 'Chats', section: 'Chats', words: ['chat permissions'] },
       { id: 'permission-teams', name: 'Teams', section: 'Teams', words: ['team permissions', 'by team'] },
