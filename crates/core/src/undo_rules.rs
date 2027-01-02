@@ -168,6 +168,26 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "end_vote",
         Err("The estimates were shown when this vote ended. Start another vote instead."),
     ),
+    (
+        "ask_about_idea",
+        Err("Agents may have received the request. End the round instead."),
+    ),
+    (
+        "request_opinions",
+        Err("Agents may have received the request. End the round instead."),
+    ),
+    (
+        "opinion",
+        Err("You can change your answer until the round ends."),
+    ),
+    (
+        "end_opinions",
+        Err("The round has ended. Ask again instead."),
+    ),
+    (
+        "choose_summary_writer",
+        Err("Choose another agent before the summary arrives."),
+    ),
     ("settle_vote", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
@@ -206,6 +226,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
     ("create_many", Ok(())),
+    ("build_opinion", Ok(())),
     ("take_offer", Ok(())),
     ("leave_offer", Ok(())),
     ("edit", Ok(())),
@@ -671,6 +692,8 @@ impl Verdict {
         let mut list = false;
         let mut put_back = false;
         let mut automated_trash = false;
+        // An opinion plan edits an existing issue and files new ones in the same step.
+        let mut plan_parts = HashSet::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -700,6 +723,14 @@ impl Verdict {
             {
                 continue;
             }
+            if source == Some("build_opinion")
+                && matches!(
+                    kind.as_str(),
+                    "issue.create" | "issue.trash" | "issue.put_back"
+                )
+            {
+                plan_parts.extend(issue);
+            }
             worn.push(wears(&kind));
             joined |= is_of_a_join(&kind);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
@@ -707,6 +738,8 @@ impl Verdict {
             let along = row.get::<_, bool>(5)?;
             // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
+                // The sub-issue goes to Trash with its initial status.
+                (Some("build_opinion"), "issue.status") => Way::None,
                 (Some("undo" | "undo_since"), "check.wait") => Way::Verdict,
                 // A batch can mix a check with edits to other issues.
                 (_, "comment.trash" | "comment.put_back") if source == Some("check") => {
@@ -769,7 +802,10 @@ impl Verdict {
             issues.extend(issue);
             if kind == "issue.create" {
                 // A list answers only with IDs. Its one Undo lives in the history.
-                list = matches!(op.as_deref(), Some("create_many" | "take_offer"));
+                list = matches!(
+                    op.as_deref(),
+                    Some("create_many" | "take_offer" | "build_opinion")
+                );
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
@@ -818,7 +854,7 @@ impl Verdict {
         // An issue that lost its claim to the trash gets its status back.
         // An automation can put an issue in the trash after an unrelated edit.
         // That edit still has to go back after the issue comes out.
-        if is_of_the_trash(&ways) && !automated_trash {
+        if is_of_the_trash(&ways) && !automated_trash && plan_parts.is_empty() {
             moved.retain(|(_, issue)| binned.contains(issue));
             for ((id, way), worn) in ways.iter_mut().zip(worn) {
                 // Where two labels were joined, the one that went into the trash had nothing
@@ -846,7 +882,7 @@ impl Verdict {
             && undone_by.is_none()
             && let Some(first) = original_step(conn, step)?
             && conn.query_row(
-                "SELECT op IN ('create_issue', 'create_many') OR (op='take_offer' AND kind='issue.create')
+                "SELECT op IN ('create_issue', 'create_many', 'build_opinion') OR (op='take_offer' AND kind='issue.create')
                  FROM events WHERE id = ?1",
                 [first],
                 |r| r.get::<_, bool>(0),
@@ -860,7 +896,15 @@ impl Verdict {
         } else if refused.is_none()
             && undone_by.is_none()
             && let Some(first) = filing
-            && crate::trash::changed_since_filing(conn, &issues, Some(first))?
+            && crate::trash::changed_since_filing(
+                conn,
+                if plan_parts.is_empty() {
+                    &issues
+                } else {
+                    &plan_parts
+                },
+                Some(first),
+            )?
         {
             Some(if issues.len() == 1 {
                 remove_one
@@ -994,11 +1038,11 @@ fn original_action(conn: &Connection, event: i64) -> Result<Option<(i64, String)
                    ON e.issue_id=back.issue AND e.step=back.step WHERE e.undoes IS NOT NULL)
          SELECT e.id, e.op FROM back JOIN events e ON e.issue_id=back.issue AND e.step=back.step
          JOIN events it ON it.id=?1
-         WHERE (e.op='automation_run' OR (e.op IN ('check','judge') AND e.kind='comment.add'))
+         WHERE (e.op IN ('automation_run', 'build_opinion') OR (e.op IN ('check','judge') AND e.kind='comment.add'))
            AND CASE
              WHEN it.kind IN ('comment.trash','comment.put_back') THEN e.kind='comment.add'
                AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment')
-             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash'
+             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash' OR (e.op='build_opinion' AND e.kind='issue.create')
              WHEN it.kind IN ('issue.snooze','issue.snooze_time') THEN e.kind=it.kind AND e.after=it.after
              WHEN it.kind='issue.status' THEN e.kind=it.kind AND e.after->>'column'=it.after->>'column'
              WHEN it.kind='issue.team' THEN e.kind=it.kind AND e.after->>'team'=it.after->>'team'
