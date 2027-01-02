@@ -242,8 +242,7 @@ fn correct(
     text: &str,
 ) -> Result<i64, CoreError> {
     Thing::find(tx.conn, &What::Project(project))?;
-    let stale =
-        || CoreError::Invalid("This update changed. Read it again before editing it.".into());
+    let stale = || CoreError::Invalid("This update has changed. Review it before editing.".into());
     let (id, author, was, previous): (i64, String, String, String) = tx
         .conn
         .query_row(
@@ -260,7 +259,7 @@ fn correct(
         .ok_or_else(stale)?;
     if tx.ctx.actor != Actor::Owner && tx.ctx.actor.author()? != author {
         return Err(CoreError::Forbidden(
-            "Only the author or the owner can correct this update. Ask one of them to edit it."
+            "Only the author or the owner can edit this update. Ask either one to make the correction."
                 .into(),
         ));
     }
@@ -371,7 +370,7 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
         let words: UpdateWords = serde_json::from_value(event.before.clone())?;
         let stands = still(tx, &event.after, "out")?;
         correct(tx, project, stands, words.health, &words.text)?;
-        return Ok("Restored the earlier update.".into());
+        return Ok("Restored the previous version of the update.".into());
     }
     if event.kind == "update.draft" {
         let stands = still(tx, &event.after, "draft")?;
@@ -381,7 +380,7 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
             let words: UpdateWords = serde_json::from_value(event.before.clone())?;
             save_draft(tx, project, Some(stands), words.health, &words.text)?;
         }
-        return Ok("Took back the draft change.".into());
+        return Ok("Undid the change to the draft.".into());
     }
     let mut draft = event.after["draft"].as_i64().ok_or_else(newer)?;
     let away = event.before["discarded"] == true;
@@ -420,7 +419,7 @@ fn still(tx: &crate::Tx, left: &Value, state: &str) -> Result<i64, CoreError> {
 
 fn newer() -> CoreError {
     CoreError::Invalid(
-        "This update was changed, discarded or published after that. Review it on the project’s Updates tab."
+        "This update has since been edited, discarded, or published. Review it on the project’s Updates tab."
             .into(),
     )
 }
@@ -473,8 +472,8 @@ fn current_draft(
             return another_draft();
         }
         CoreError::Invalid(
-            "Your draft was changed or discarded. Read it with non projects and the project, then add \
-             --over with the version shown there. If no draft is shown, leave out --over."
+            "Your draft was changed or discarded. Run `non projects PROJECT` to check it. If a draft \
+             appears, use `--over VERSION` with the version shown. Otherwise, omit `--over`."
                 .into(),
         )
     };

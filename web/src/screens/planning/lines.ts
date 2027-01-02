@@ -65,7 +65,7 @@ export function whenFinished(pace: Pace | NoPace, around: Around): { before: str
   if ('too_short' in pace) {
     const { weeks } = pace.too_short
     if (needs - weeks > Math.floor(daysTo('9999-12-31', today) / 7) - 1) {
-      return none('It’s too early to estimate a finish date.', ` So far, ${number(weeks)} of ${number(needs)} full weeks.`)
+      return none('It’s too early to estimate a finish date.', ` Full weeks of data so far: ${number(weeks)} of ${number(needs)}.`)
     }
     const from = readOn(around, weeks)
     const away = daysTo(from, today)
@@ -74,7 +74,7 @@ export function whenFinished(pace: Pace | NoPace, around: Around): { before: str
   }
   if ('more_comes_than_goes' in pace) {
     const { weeks, added, done } = pace.more_comes_than_goes
-    if (weeks === 0) return none('There are no recent full weeks of work to estimate from.')
+    if (weeks === 0) return none('There aren’t any recent full weeks of work to base an estimate on.')
     if (added.length === 0 && done.length === 0) return none(`Nothing was added or finished in the last ${weeksOf(weeks)}.`)
     const said = `In the last ${weeksOf(weeks)}, ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
     return none(added.length === done.length ? 'Work is added as fast as it’s completed.' : 'Work is added faster than it’s completed.', ` ${said} At this rate, the work won’t finish.`)

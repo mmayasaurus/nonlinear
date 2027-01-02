@@ -388,7 +388,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     if (update) {
       const [kind, id] = update.split(' ')
       return {
-        title: kind === 'correction' ? `An edit to an update of ${called}` : `An update of ${called}`,
+        title: kind === 'correction' ? `Changes to a project update for ${called}` : `A project update for ${called}`,
         words: textOf(update),
         at: { screen: '/project/:project/:page?', parts: { project: what.project }, choices: { way: 'updates', [kind === 'correction' ? 'correction' : 'draft']: id ?? '0' } },
         ...(!its && { isGone: true }),

@@ -217,7 +217,7 @@ function Calendar({ team }: { team: TeamView }) {
         {after && newStart && <li>Cycle {after.number}<span>{range(newStart, later(after.ends_on, { days: shift }), today)}</span></li>}
       </ul>
       {!early && before?.state === 'running' && newEnd && before.ends_on !== newEnd && <p>The current cycle will end on {dayInWords(newEnd, today, 'plain')} instead of {dayInWords(before.ends_on, today, 'plain')}.</p>}
-      {shift > 0 && <p>All later cycles will move {shift} days later to keep their full length.</p>}
+      {shift > 0 && <p>All following cycles will start {shift} {shift === 1 ? 'day' : 'days'} later and keep their full length.</p>}
       {!shift && after && dates.from.ends_on !== dates.to.ends_on && <p>Cycle {after.number} will start the next day and keep its end date.</p>}
       {refused && <Problem>{refused}</Problem>}
     </Dialog>}

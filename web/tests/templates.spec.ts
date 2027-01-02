@@ -78,7 +78,7 @@ test('choosing a different default names the old one and waits for confirmation'
   await openStill(page)
   await inList(page).getByRole('button', { name: 'Bug', exact: true }).press('Enter')
   await page.getByRole('radio', { name: 'My agents' }).press('Enter')
-  const question = page.getByRole('dialog', { name: /Replace it/ })
+  const question = page.getByRole('dialog', { name: 'Replace the default template?' })
   await expect(question).toContainText('Found on the way')
   await expect(sent(page)).toHaveCount(0)
   await question.getByRole('button', { name: 'Replace' }).press('Enter')

@@ -382,7 +382,7 @@ impl Show {
                 " · Edited"
             };
             blocks.push(format!(
-                "Update {}{edited}: {}, by {}, {} · To correct your own update use --correct {}\n{}",
+                "Update {}{edited}: {}, by {}, {} · To correct your own update, use `--correct {}`\n{}",
                 update.id, update.health.called(), self.who(&update.drafted_by),
                 self.at(update.at), update.revision, quoted_from(&update.text, false)
             ));
@@ -397,9 +397,9 @@ impl Show {
         if plan.updates.more
             && let Some(last) = plan.updates.updates.last()
         {
-            blocks.push(format!("For earlier updates use --before {}", last.id));
+            blocks.push(format!("For earlier updates, use `--before {}`", last.id));
         }
-        blocks.push("Use on-track, at-risk or off-track for the health of an update.".into());
+        blocks.push("Set `--health` to `on-track`, `at-risk`, or `off-track`.".into());
         let facts = &plan.since;
         let since = if one.said.is_none() {
             "the project began"
@@ -430,7 +430,7 @@ impl Show {
         });
         if let Some(draft) = &plan.draft {
             blocks.push(format!(
-                "Draft by {} for the owner to review: {} · To revise it use --over {}\n{}",
+                "Draft by {} for the owner to review: {} · To revise this draft, use `--over {}`\n{}",
                 self.who(&draft.drafted_by),
                 draft.health.called(),
                 draft.id,

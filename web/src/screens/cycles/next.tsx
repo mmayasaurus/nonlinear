@@ -78,7 +78,7 @@ function Inside({ previous, next, plannedCycles, onSelect, carry, cycle, planned
       const over = days.sent(now)
       onDays(now, days.now).then(over, over)
     }} />
-  const why = running && running.cycle.starts_on >= today ? 'The current cycle needs at least one day.' : undefined
+  const why = running && running.cycle.starts_on >= today ? 'The current cycle must last at least one day.' : undefined
   const begin = <Button isDisabled={!running} off={off ?? why} onPress={onBegin}>Start now…</Button>
   return (
     <OneCycle>

@@ -557,7 +557,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
               onChange={chooseDefault}
             />
           </div>
-          {replace && <Confirm anchor={defaults} isOpen title={replace.old.length === 1 ? 'Replace it?' : 'Replace both defaults?'}
+          {replace && <Confirm anchor={defaults} isOpen title={replace.old.length === 1 ? 'Replace the default template?' : 'Replace both defaults?'}
             about={replace.old.map((one) => one.name)} onClose={() => { ask(undefined) }}
             answers={<>
               <Button look="primary" off={off} onPress={() => {

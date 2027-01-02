@@ -20,7 +20,7 @@ pub(crate) fn today(now: Ms) -> Result<Date, CoreError> {
 fn plus(day: Date, n: i64) -> Result<Date, CoreError> {
     let outside = || {
         CoreError::Invalid(
-            "Those dates go beyond the calendar. Choose fewer weeks or cycles.".into(),
+            "Those dates are beyond the supported range. Choose fewer weeks or cycles.".into(),
         )
     };
     day.checked_add(Span::new().try_days(n).map_err(|_| outside())?)
@@ -809,7 +809,7 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     // move a start into the past or trigger an early close.
     let passed = || {
         CoreError::Invalid(
-            "The earlier dates no longer fit. Some of those days have passed, or the cycles around them changed. \
+            "You can’t restore the earlier dates. Some have passed, or the adjacent cycles have changed. \
              Choose new dates in Cycles."
                 .into(),
         )

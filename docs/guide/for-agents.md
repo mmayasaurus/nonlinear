@@ -70,7 +70,7 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
 - **Projects:** `non projects Shop` shows the goal, milestones, dependencies, latest update and counts since
   that update. Use `non update Shop --health on-track "…"` to save your own draft for the owner to publish.
   Read it again with `non projects Shop`. Add `--over VERSION` to revise the draft, or `--correct VERSION`
-  to correct a published update you wrote. Use the version shown beside the words you read.
+  to correct a published update you wrote. Use the version number shown beside the draft or update you read.
   Earlier versions stay visible. Use `non projects Shop --before UPDATE` for older updates.
   Describe any blockers and next steps. Use `non edit` with `--milestone` to assign an issue to a milestone.
 - **Proof:** `--line` is the number of a line under "Done means", as the brief shows it. Show

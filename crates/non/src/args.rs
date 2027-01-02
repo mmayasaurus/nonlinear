@@ -342,7 +342,7 @@ pub(crate) enum Command {
         after_help = "Example:\n  non projects 3"
     )]
     Projects {
-        /// Show updates older than this update number
+        /// Show updates published before this update
         #[arg(long, value_name = "UPDATE", requires = "name")]
         before: Option<i64>,
         /// Number or name. Leave it out to list all of them
@@ -361,7 +361,7 @@ pub(crate) enum Command {
         /// Correct your published update at this version
         #[arg(long, value_name = "VERSION", conflicts_with = "over")]
         correct: Option<i64>,
-        /// Save over this version of your draft
+        /// Replace this version of your draft
         #[arg(long, value_name = "VERSION")]
         over: Option<i64>,
         /// Number or name from non projects
