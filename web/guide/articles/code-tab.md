@@ -1,7 +1,7 @@
 ---
 title: The Code tab and Changes sidebar
 chapter: Working with agents
-related: [issue, rooms, chats]
+related: [issue, edit-code, run-and-test]
 keys: [chat]
 words: [code, diff, changes, quote, lines, worktree, note, annotate, comment on code]
 files: [web/src/screens/code/code.tsx, web/src/screens/code/changes.tsx, web/src/screens/code/screen.tsx, web/src/screens/code/notes.tsx, web/src/parts/side-tabs/code-tabs.tsx, web/src/screens/code/use-notes.tsx]
