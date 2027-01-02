@@ -57,16 +57,21 @@ def warning(p, words=HOURS, opened=False, narrow=False, key=False):
             f'line-height: 20px; padding: 3px 0; {message}">{icon}<span>{text}</span></div>{actions}{close}</div></div>')
 
 
-def UsageLine(words=HOURS, small=False, mode="Light"):
+def UsageLine(words=HOURS, small=False, mode="Light", sent=False):
     p = Page()
     # All of this grows into the scrollable conversation. The field and its foot stay put.
     above = chat.suggestions(p) + chat.running(p) + warning(p, words, opened=words == WEEK)
     box = chat.field(p, chat.work_line(small), above, focus=words == EMPTY)
-    if words == EMPTY:
+    if words == EMPTY and not sent:
         box = swap(box, f'{MUT}">{CARET}Write to Merino', f'color: var(--ink)">Try it with 200 agents at once.{CARET}')
         # It can be sent, and waits in the chat until then.
         box = swap(box, 'aria-label="Send" title="Send"', 'aria-label="Send" title="Send. It waits until 4:10 PM"')
     items = chat.exchange(p, short=small)
+    if sent:
+        items.append(f'<li style="align-self: flex-end; max-width: 78%; text-align: right"><span style="display: inline-block; '
+                     f'padding: 9px 13px 10px; border-radius: 12px 12px 3px 12px; background: var(--soft); --ko: var(--soft); '
+                     f'font-size: 15px; line-height: 1.5; text-align: left">Try it with 200 agents at once.</span><br>'
+                     f'<span style="{SMALL}; {MUT}">Waits until 4:10 PM</span></li>')
     html = chat.window(p, "Account limits in a chat", chat.chat(p, items, box, compact=small), small, mode)
     return swap(html, WINDOW, WINDOW + "; max-width: 960px; max-height: 640px") if small else html
 
@@ -94,7 +99,7 @@ def UsageLineKey():
         said(p, "it", "The first. You can check who got there first. Who’s faster depends on the task."),
         said(p, "you", "What if the first one stops answering?"),
         said(p, "it", "Let the claim expire so another agent can take the issue."),
-    ], "Just talks. It can’t open files or run commands.", keys.spend_pill(p, "$0.32", "this chat · OpenRouter"),
+    ], "Just talks. It can’t open files or run commands.", keys.spend_pill(p, "$0.32", "this chat · OpenRouter", href="OpenRouterKey.dc.html"),
         ("GPT-6.3-Astra", "Medium"))
     left = above_field(left, warning(p, "$4.20 of your $5.00 limit is used.", key=True))
     right = above_field(right, warning(p, "$3.80 left at OpenRouter.", key=True))
@@ -158,7 +163,8 @@ def UsageLineWays():
 usage_lines = [
     [("UsageLine", "The 5-hour limit", UsageLine, False),
      ("UsageLineMore", "All limits on this account", lambda: UsageLine(WEEK), False),
-     ("UsageLineNone", "The next message will wait", lambda: UsageLine(EMPTY), False)],
+     ("UsageLineNone", "The next message will wait", lambda: UsageLine(EMPTY), False),
+     ("UsageLineWaits", "A message that waits", lambda: UsageLine(EMPTY, sent=True), False)],
     [("UsageLineKey", "A spending limit and a balance", UsageLineKey, False),
      ("UsageLineWays", "Project lead, room, tiled chats and a separate window", UsageLineWays, (1440, 1100))],
     [("UsageLineDark", "All limits on this account, dark", lambda: UsageLine(WEEK, mode="Dark"), False),

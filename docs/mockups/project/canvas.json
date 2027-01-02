@@ -13996,6 +13996,16 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "UsageLineWaits.dc.html": {
+   "x": 4560,
+   "y": 316270,
+   "w": 1440,
+   "h": 900,
+   "title": "A message that waits",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "UsageLineKey.dc.html": {
    "x": 0,
    "y": 317400,
@@ -16263,6 +16273,7 @@
   "UsageLine.dc.html",
   "UsageLineMore.dc.html",
   "UsageLineNone.dc.html",
+  "UsageLineWaits.dc.html",
   "UsageLineKey.dc.html",
   "UsageLineWays.dc.html",
   "UsageLineDark.dc.html",

@@ -456,6 +456,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `UsageLine`, `UsageLineSmall` | 90% of the 5-hour limit | not built | `usage_line.py` | Below suggestions and commands. The message box stays put. |
 | `UsageLineMore`, `UsageLineDark` | 95% of the weekly limit | not built | `usage_line.py` | Details shows all three limits, how much is used and when each starts anew. |
 | `UsageLineNone` | The next message will wait | not built | `usage_line.py` | The draft stays. “Switch AI…” is the main action. No ×. |
+| `UsageLineWaits` | A message that waits | not built | `usage_line.py` | Under the message: “Waits until 4:10 PM”. The box is empty again and the line stays. |
 | `UsageLineKey` | Two chats on API keys | not built | `usage_line.py` | Spending against a limit and money left at the company. |
 | `UsageLineWays` | Project lead, room, narrow chat and separate window | not built | `usage_line.py` | In a room the line belongs to the agent using that account. Only you see it. |
 | `ChatAroundSet` | Preferences, Chats, Around the text field | begun | /preferences/chats | Context use, reminders and refresh are built. “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |

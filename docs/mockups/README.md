@@ -808,6 +808,7 @@ Token use shares its bars and the Tokens / At API prices switch with Usage and s
 | 90% of the 5-hour limit, with suggestions and running commands | `UsageLine`, `UsageLineSmall` |
 | 95% of the weekly limit, with Details open | `UsageLineMore`, `UsageLineDark` |
 | Nothing left, with the draft still in the box | `UsageLineNone` |
+| The same after sending: the message stands in the chat and says until when it waits | `UsageLineWaits` |
 | A key’s spending limit and a balance reported by the company | `UsageLineKey` |
 | Project lead, room, narrow chat and separate window | `UsageLineWays` |
 
