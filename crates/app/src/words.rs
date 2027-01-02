@@ -89,6 +89,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::InView => "Issues added to a saved view".into(),
         InboxKind::UpdateDrafted => format!("{who} drafted a project update"),
         InboxKind::PageNote => format!("{who} added a note or reply on a page"),
+        InboxKind::OpinionsEnded => "The last round of opinions ended.".into(),
         InboxKind::VoteEnded => "Voting ended. Open the issue to review the results.".into(),
         InboxKind::PageSuggested => format!("{who} suggested changes to a page"),
         InboxKind::Triage => "New in Triage".into(),
@@ -133,6 +134,7 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::UpdateDrafted
         | InboxKind::PageNote
         | InboxKind::VoteEnded
+        | InboxKind::OpinionsEnded
         | InboxKind::PageSuggested
         | InboxKind::Triage
         | InboxKind::PullMerged
