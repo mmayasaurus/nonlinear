@@ -827,6 +827,7 @@ fn words(
         }
         "house_rule.save" => return its(text("words"), Text::Own),
         // The words are on the project's page.
+        "update.edit" => return its(text("text"), Text::Own),
         "update.draft" | "update.publish" | "update.discard" => {
             let name = match number("project") {
                 Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,
@@ -1015,9 +1016,12 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "vote.told" | "canvas.heard" | "code.heard" | "crew.key" => crew()?,
+        | "review.told" | "opinion.told" | "opinion.writer" | "vote.told" | "canvas.heard"
+        | "code.heard" | "crew.key" => crew()?,
         // Who was asked and who has voted, never what anybody said.
-        "vote.ask" => people(conn, &side["asked"])?,
+        "issue.review" => text("summary"),
+        "opinion.ask" | "vote.ask" => people(conn, &side["asked"])?,
+        "opinion.say" | "opinion.summary" => None,
         "vote.say" => side["again"].as_bool().map(|again| {
             if again {
                 "Changed vote"
@@ -1026,7 +1030,7 @@ fn words(
             }
             .to_owned()
         }),
-        "vote.end" => number("voted")
+        "opinion.end" | "vote.end" => number("voted")
             .zip(number("of"))
             .map(|(n, of)| format!("{n} of {of} responded")),
         "vote.settle" => side["settled"].as_bool().map(|settled| {
@@ -1201,7 +1205,7 @@ fn words(
         }
         "chat.refresh" | "chat.refreshed" | "chat.brought" | "chat.again" | "chat.model"
         | "chat.name" | "chat.new" | "chat.say" | "chat.tune" | "chat.offer_choice"
-        | "chat.took_offer" => number("chat").map(chat_number),
+        | "chat.took_offer" | "chat.chapter" | "chat.branch" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {
             let how = match side["state"].as_str() {
                 Some("whole") => "the answer is there",

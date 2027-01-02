@@ -6,7 +6,10 @@ mod rule_files;
 use super::{App, Book, ChatPlace, Ctx, Part, Refusal, ReplyTo, TalkError, lock};
 use crate::{Desk, states};
 use nonlinear_core::code::{CodeRoot, Fenced, holds_passwords};
-use nonlinear_core::{ChatContext, MemoryAsk};
+use nonlinear_core::{
+    ChatContext, MemoryAsk,
+    permissions::{self, Permission},
+};
 use nonlinear_wire::{AiProgram, ChatOp, ChatWork, hides_in, repository_at};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,7 +19,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CHANGED: &str =
     "The folder or its settings changed. Choose Just talk, then choose the folder again.";
@@ -60,6 +63,11 @@ pub enum WorkChoice {
     HideRules,
     SaveMemory,
     SkipMemory,
+    /// The words in the field are the command that is meant.
+    Written,
+    RunIt,
+    RunTests,
+    ChangeCommand,
 }
 
 impl WorkChoice {
@@ -73,7 +81,7 @@ impl WorkChoice {
             Self::JustTalk => "Just talk",
             Self::ThisChat => "This chat…",
             Self::ThisProject => "This project…",
-            Self::Everywhere => "All projects…",
+            Self::Everywhere => "All chats…",
             Self::Ask => ASK,
             Self::Risky => RISKY,
             Self::Go => GO,
@@ -96,6 +104,10 @@ impl WorkChoice {
             Self::HideRules => "Hide",
             Self::SaveMemory => "Save",
             Self::SkipMemory => "Don’t save",
+            Self::Written => "Continue",
+            Self::RunIt => "Run",
+            Self::RunTests => "Run tests",
+            Self::ChangeCommand => "Change command…",
         }
     }
 }
@@ -113,7 +125,7 @@ pub struct WorkAnswer {
 }
 
 impl WorkPane {
-    fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
+    pub(crate) fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
         Ok(desk
             .show_pane(self)
             .map_err(Refusal::invalid)?
@@ -131,18 +143,33 @@ impl WorkPane {
 
 #[derive(Default)]
 pub(super) struct Rights {
-    all: Option<WorkChoice>,
-    projects: BTreeMap<i64, WorkChoice>,
     commands: BTreeSet<(Folder, String)>,
+}
+
+/// What the program reported since its message was sent. It says which changes are its own.
+#[derive(Default)]
+struct Turn {
+    before: Option<i64>,
+    steps: nonlinear_core::TurnSteps,
+    /// By the number that the program gave each command: since when, and whether it runs tests.
+    running: BTreeMap<String, (nonlinear_core::Ms, bool)>,
+    after: Option<i64>,
 }
 
 #[derive(Default)]
 struct Here {
+    turn: Turn,
+    /// Every file that this chat changed since it got the folder.
+    own: BTreeSet<String>,
+    facts: Option<nonlinear_wire::WorkFacts>,
+    untested: bool,
+    tested: Option<nonlinear_core::Ms>,
+    latest: i64,
     approved: ChatContext,
+    started_with: permissions::Decision,
     warned: bool,
     rules: rule_files::Active,
     larger_copies: bool,
-    mode: Option<WorkChoice>,
     commands: BTreeSet<String>,
     session: Option<(nonlinear_core::ChatContext, String)>,
     earlier: BTreeMap<i64, (ChatContext, String)>,
@@ -224,6 +251,36 @@ pub struct Work {
     here: Mutex<Here>,
 }
 
+pub(crate) fn confirm_permissions(app: &App, question: String, apply: bool) -> Result<(), Refusal> {
+    let _turn = app.busy.with_dialog("chat work pane")?;
+    let desk = app
+        .settings
+        .window
+        .as_ref()
+        .map(|w| w.desk.as_ref())
+        .filter(|_| trial(app))
+        .ok_or_else(|| {
+            Refusal::forbidden("Project permissions are available only in the trial app. Open a trial copy to use them.")
+        })?;
+    let pane = WorkPane {
+        title: if apply {
+            "Apply to all?"
+        } else {
+            "Change permissions?"
+        },
+        text: format!(
+            "{question}\n\nGo ahead lets agents delete files and send data outside this Mac without asking. You’ll still be asked before signing in, closing accounts or granting access to folders on your Mac."
+        ),
+        choices: vec![WorkChoice::Confirm],
+    };
+    pane.show(desk)?.ok_or_else(|| {
+        let mut why = Refusal::invalid("Permissions stayed the same. Choose again to change them.");
+        why.detail = Value::from("permissions_cancelled");
+        why
+    })?;
+    Ok(())
+}
+
 pub(super) fn available(app: &App, place: ChatPlace) -> bool {
     matches!(
         place,
@@ -231,7 +288,11 @@ pub(super) fn available(app: &App, place: ChatPlace) -> bool {
             program: AiProgram::Claude | AiProgram::Codex,
             ..
         }
-    ) && !app.is_only_looked_at()
+    ) && trial(app)
+}
+
+pub(super) fn trial(app: &App) -> bool {
+    !app.is_only_looked_at()
         && !app.is_practice()
         && app.settings.places.is_some()
         && app
@@ -243,14 +304,14 @@ pub(super) fn available(app: &App, place: ChatPlace) -> bool {
 
 // Quote the same characters the rest of the app detects, preserving the difference
 // between a real newline and somebody typing a backslash followed by n.
-fn visible_lines(text: &str) -> String {
+pub(crate) fn visible_lines(text: &str) -> String {
     text.split('\n')
         .map(|s| format!("  | {}", visible(s)))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     visible_up_to(text, usize::MAX).0
 }
 
@@ -317,6 +378,62 @@ impl Folder {
     }
 }
 
+/// A text about the code needs no tests.
+fn is_code(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').is_some_and(|(_, kind)| {
+        !matches!(
+            &*kind.to_ascii_lowercase(),
+            "md" | "txt" | "rst" | "adoc" | "png" | "jpg" | "jpeg" | "gif" | "svg" | "pdf" | "log"
+        )
+    })
+}
+
+/// Whether a command runs tests, by the words that the usual programs have for it.
+fn runs_tests(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|'])
+        .map(|part| part.split_whitespace().collect::<Vec<_>>())
+        .any(|words| {
+            words.iter().enumerate().any(|(i, word)| {
+                let program = word.rsplit('/').next().unwrap_or(word);
+                matches!(
+                    program,
+                    "pytest"
+                        | "vitest"
+                        | "jest"
+                        | "rspec"
+                        | "phpunit"
+                        | "ctest"
+                        | "tox"
+                        | "nextest"
+                ) || (matches!(
+                    program,
+                    "cargo"
+                        | "npm"
+                        | "pnpm"
+                        | "yarn"
+                        | "bun"
+                        | "deno"
+                        | "go"
+                        | "swift"
+                        | "make"
+                        | "just"
+                        | "mix"
+                        | "dotnet"
+                        | "gradle"
+                        | "gradlew"
+                        | "mvn"
+                        | "rake"
+                        | "zig"
+                ) && words[i + 1..]
+                    .iter()
+                    .take(3)
+                    .any(|next| *next == "test" || *next == "t" || next.starts_with("test:")))
+            })
+        })
+}
+
 fn project_name(app: &App, ctx: &Ctx, id: i64) -> Result<String, Refusal> {
     app.store
         .projects(ctx)?
@@ -375,20 +492,59 @@ impl Work {
         )
     }
 
-    fn mode(&self, rights: &Rights) -> WorkChoice {
-        // A Codex workspace can run commands before asking. It always needs a
-        // separate native choice, and never inherits broader permission.
-        if self.codex() {
-            return WorkChoice::Risky;
-        }
-        lock(&self.here)
-            .mode
-            .or_else(|| rights.projects.get(&self.folder.project).copied())
-            .or(rights.all)
-            .unwrap_or(WorkChoice::Ask)
+    fn permission(&self, app: &App) -> permissions::Decision {
+        let decision = app
+            .store
+            .chat_permission(self.chat, self.project())
+            .unwrap_or_else(|_| permissions::Decision {
+                source: "Unavailable".into(),
+                ..Default::default()
+            });
+        self.effective(decision)
     }
 
-    pub(super) fn view(&self, rights: &Rights) -> ChatWork {
+    // Codex has its own native workspace grant. Its further questions always ask.
+    pub(super) fn effective(&self, mut decision: permissions::Decision) -> permissions::Decision {
+        if self.codex() && decision.mode == Permission::Ask && !decision.expired {
+            decision.mode = Permission::Risky;
+            decision.source = "Codex workspace".into();
+        }
+        decision
+    }
+
+    pub(super) fn starting(&self, app: &App) {
+        let decision = self.permission(app);
+        lock(&self.here).started_with = decision;
+    }
+
+    // No tool is approved by a startup flag. The private pipe stays in the loop
+    // even for Go ahead, so each step can see a shorter grant or a changed default.
+    pub(crate) fn needs_restart(&self, app: &App) -> bool {
+        let now = self.permission(app);
+        let mut here = lock(&self.here);
+        if now.mode == Permission::Go {
+            here.started_with = now;
+            return false;
+        }
+        now.expired && (!here.started_with.expired || here.started_with.source != now.source)
+    }
+
+    pub(super) fn asking(&self) -> bool {
+        lock(&self.here).question.is_some()
+    }
+
+    pub(super) fn view(&self, decision: permissions::Decision) -> ChatWork {
+        let permissions::Decision {
+            mode,
+            source,
+            until,
+            expired,
+        } = decision;
+        // Two locks in one expression would both be held, and the second would wait for good.
+        let (asking, facts) = {
+            let here = lock(&self.here);
+            (here.question.is_some(), here.facts)
+        };
         ChatWork {
             path: visible(&self.path().to_string_lossy()),
             own_copy: true,
@@ -401,8 +557,12 @@ impl Work {
                     .and_then(|n| n.to_str())
                     .unwrap_or_default(),
             ),
-            mode: self.mode(rights).label().into(),
-            asking: lock(&self.here).question.is_some(),
+            mode: mode.label().into(),
+            source: Some(source),
+            until,
+            expired,
+            asking,
+            facts,
         }
     }
 
@@ -582,7 +742,7 @@ impl Work {
 
     pub(super) fn handoff(&self, app: &App) -> Result<Vec<String>, TalkError> {
         self.check(app)?;
-        let view = self.view(&app.talks.book().rights);
+        let view = self.view(self.permission(app));
         let mut facts = vec![
             format!("Work folder · {}", view.folder),
             format!(
@@ -593,7 +753,7 @@ impl Work {
         if let Some(branch) = nonlinear_wire::branch_at(self.path()) {
             facts.push(format!("Branch · {}", visible(&branch)));
         }
-        match crate::code::uncommitted(app, &self.root) {
+        match crate::code::uncommitted(app, &self.root, None) {
             Ok(names) => facts.extend(
                 names
                     .iter()
@@ -708,9 +868,129 @@ impl Work {
                 .is_some_and(|a| a.id == said && a.ending.is_none() && a.stopping.is_none())
     }
 
-    pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &AtomicBool) {
-        if let Some(app) = to.app.upgrade()
-            && !stop.load(Ordering::SeqCst)
+    /// A step wrote this file, by the path that the program gave.
+    pub(crate) fn wrote(&self, path: &Value) {
+        let Some(name) = path.as_str() else { return };
+        let full = self.path().join(name);
+        let real = destination(&full).unwrap_or(full);
+        let root = self.path();
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        if let Ok(inside) = real.strip_prefix(&root)
+            && let Some(name) = inside.to_str()
+        {
+            let mut here = lock(&self.here);
+            here.untested |= is_code(name);
+            here.turn.steps.named.insert(name.to_owned());
+        }
+    }
+
+    pub(crate) fn command_began(&self, id: &str, command: &Value, now: nonlinear_core::Ms) {
+        let tests = command.as_str().is_some_and(runs_tests);
+        let turn = &mut lock(&self.here).turn;
+        turn.running.insert(id.to_owned(), (now, tests));
+    }
+
+    /// It has to be allowed first. Until then it does nothing, and a no leaves it at that.
+    pub(crate) fn command_waits(&self, id: &str) {
+        lock(&self.here).turn.running.remove(id);
+    }
+
+    pub(crate) fn command_ended(&self, id: &str, now: nonlinear_core::Ms) {
+        let mut here = lock(&self.here);
+        if let Some((since, tests)) = here.turn.running.remove(id) {
+            here.turn.steps.commands.push((since, Some(now)));
+            // Also if they failed: then the agent knows, and nobody has to ask for them.
+            if tests {
+                here.untested = false;
+                here.tested = Some(now);
+            }
+        }
+    }
+
+    fn count(&self, app: &App, said: i64, mut turn: Turn) {
+        let (Some(before), Some(after)) = (turn.before, turn.after) else {
+            return;
+        };
+        turn.steps
+            .commands
+            .extend(turn.running.values().map(|(since, _)| (*since, None)));
+        let mut budget = nonlinear_core::TurnBudget::default();
+        let mut own = BTreeSet::new();
+        let mut code = None;
+        let result =
+            app.store
+                .turn_changes(before, after, &turn.steps, &mut budget, |path, at, ours| {
+                    if ours {
+                        own.insert(path.to_owned());
+                    }
+                    if is_code(path) {
+                        code = code.max(at);
+                    }
+                });
+        let saved = result.and_then(|changed| {
+            let Some(changed) = changed else {
+                return Ok(());
+            };
+            // A failed final save is retried with the same report.
+            let gate = app.talks.gate(self.chat);
+            let _one = lock(&gate);
+            let mut book = app.talks.book();
+            if let Some(report) = book
+                .answers
+                .get_mut(&self.chat)
+                .filter(|answer| answer.id == said)
+                .and_then(|answer| answer.report.as_mut())
+            {
+                report.usage.changed = Some(changed);
+                return Ok(());
+            }
+            drop(book);
+            app.store.save_turn_changes(said, changed)
+        });
+        if saved.is_err() {
+            app.settings
+                .log
+                .line("Couldn't list the files that a chat changed. The files are kept.");
+        }
+        {
+            let mut here = lock(&self.here);
+            here.own.extend(own);
+            here.untested |= code > here.tested;
+            here.latest = here.latest.max(said);
+        }
+        app.live.name(Part::Chats);
+        let names = if Instant::now() < budget.until
+            && budget.bytes > 0
+            && !lock(&self.here).own.is_empty()
+        {
+            crate::code::uncommitted(app, &self.root, Some(&budget)).ok()
+        } else {
+            None
+        };
+        let mut here = lock(&self.here);
+        let untested = here.untested;
+        if here.latest == said {
+            here.facts = Some(nonlinear_wire::WorkFacts {
+                uncommitted: names
+                    .is_some_and(|names| names.iter().any(|name| here.own.contains(name))),
+                untested: here.untested,
+            });
+        } else if let Some(facts) = &mut here.facts {
+            facts.untested = untested;
+        }
+        drop(here);
+        app.live.name(Part::Chats);
+    }
+
+    pub(crate) fn after(
+        &self,
+        to: &ReplyTo,
+        turn: i64,
+        stop: &AtomicBool,
+        end: crate::talk::Heard,
+    ) {
+        let Some(app) = to.app.upgrade() else { return };
+        if !stop.load(Ordering::SeqCst)
             && let Err(TalkError::Says(why)) = self.keep(&app, turn, Some(to.said), stop)
             && !stop.load(Ordering::SeqCst)
         {
@@ -722,6 +1002,19 @@ impl Work {
                 answer.note = Some(why);
             }
         }
+        // Sending the end can start the next turn. Take this turn's steps with us.
+        let finished = {
+            let book = app.talks.book();
+            self.live(&book, to.said)
+                .then(|| std::mem::take(&mut lock(&self.here).turn))
+        };
+        let Some(finished) = finished.filter(|turn| turn.after.is_some()) else {
+            to.send(end);
+            return;
+        };
+        let _counting = app.store.counting_turn(to.said);
+        to.send(end);
+        self.count(&app, to.said, finished);
     }
 
     // Before the turn there is only a starting request. Afterwards the
@@ -760,6 +1053,23 @@ impl Work {
             &options,
         )
         .map_err(copy_problem)?;
+        match answer {
+            None => {
+                lock(&self.here).turn = Turn {
+                    before: Some(saved.state),
+                    ..Turn::default()
+                }
+            }
+            Some(said) => {
+                let book = app.talks.book();
+                if !self.live(&book, said) {
+                    return Err(TalkError::Failed);
+                }
+                let mut here = lock(&self.here);
+                here.turn.after = Some(saved.state);
+                here.turn.steps.recent = saved.recent;
+            }
+        }
         let mut large = false;
         let mut other = false;
         for (_, reason) in saved.left_out {
@@ -900,7 +1210,7 @@ pub(super) fn show(
             .copied()
             .collect::<Vec<_>>()
             .join(", ");
-        let mode = work.mode(&app.talks.book().rights);
+        let mode = work.permission(app).mode;
         let policy = if work.codex() {
             "Codex can’t ask before every step. It can read files outside this folder, edit files here and run commands here without asking. This choice is for this chat only."
         } else {
@@ -936,7 +1246,9 @@ pub(super) fn show(
             let gate = app.talks.gate(chat);
             let _one = lock(&gate);
             let book = app.talks.book();
-            if !current(&book, chat, None) || !idle(&book, chat) || work.mode(&book.rights) != mode
+            if !current(&book, chat, None)
+                || !idle(&book, chat)
+                || work.permission(app).mode != mode
             {
                 return Err(Refusal::invalid(
                     "Wait for the reply to finish or press Stop, then choose the folder again.",
@@ -1018,7 +1330,7 @@ impl Work {
             return Ok(());
         }
 
-        let mode = self.mode(&app.talks.book().rights);
+        let mode = self.permission(app).mode;
         let wanted = app
             .store
             .chat_to_run_in(self.chat, Some(self.project()))?
@@ -1093,6 +1405,14 @@ impl Work {
         if scope == Review {
             return self.review_commands(app, desk);
         }
+        let level = match scope {
+            ThisChat => format!("chat.{}", self.chat),
+            ThisProject => format!("project.{}", self.project()),
+            Everywhere => "all".into(),
+            _ => return Err(stale()),
+        };
+        let key = format!("{}{level}", permissions::PREFIX);
+        let was = app.store.pref(&key)?.unwrap_or(Value::Null);
         let mut choices = vec![Ask, Risky, Go];
         if scope != Everywhere {
             choices.push(Inherit);
@@ -1100,7 +1420,7 @@ impl Work {
         let pane = WorkPane {
             title: "What may run without asking?",
             text: format!(
-                "{}\n\n{} · Until you quit\n\nAsk me for the risky things lets the program read and change existing files in this folder. Commands still ask unless you’ve allowed them.\n\nGo ahead can remove files and send things out without asking. Other chats can inherit this choice.",
+                "{}\n\n{} · Saved until you change it\n\nWith “Ask me for the risky things,” the program can read and edit existing files in this folder. It asks before running commands you haven’t already allowed.\n\nWith “Go ahead,” the program can delete files and send data outside this Mac without asking. Other chats can use this setting too.",
                 self.description(),
                 scope.label().trim_end_matches('…')
             ),
@@ -1109,23 +1429,23 @@ impl Work {
         let Some(answer) = pane.show(desk)? else {
             return Ok(());
         };
-        let choice = (answer.choice != Inherit).then_some(answer.choice);
-        let mut book = app.talks.book();
-        if !current(&book, self.chat, Some(self)) {
+        let choice = match answer.choice {
+            Ask => "ask",
+            Risky => "risky",
+            Go => "go",
+            Inherit => "above",
+            _ => return Err(stale()),
+        };
+        if !current(&app.talks.book(), self.chat, Some(self)) {
             return Err(stale());
         }
-        match scope {
-            ThisChat => lock(&self.here).mode = choice,
-            ThisProject => {
-                book.rights.projects.remove(&self.folder.project);
-                if let Some(choice) = choice {
-                    book.rights.projects.insert(self.folder.project, choice);
-                }
-            }
-            Everywhere => book.rights.all = choice,
-            _ => return Err(stale()),
-        }
-        drop(book);
+        let ctx = Ctx {
+            actor: nonlinear_core::Actor::Owner,
+            session: None,
+            request_id: None,
+        };
+        app.store
+            .set_chat_context(&ctx, &key, &was, &Value::from(choice))?;
         app.live.name(Part::Chats);
         Ok(())
     }
@@ -1244,10 +1564,20 @@ impl Work {
         file.take(4096).read_to_end(&mut head).is_ok() && !holds_passwords(name, &head)
     }
 
-    fn allowed(&self, rights: &Rights, command: Option<&str>, ordinary_file: bool) -> bool {
-        let mode = self.mode(rights);
-        mode == WorkChoice::Go
-            || (mode == WorkChoice::Risky && ordinary_file)
+    fn allowed(
+        &self,
+        app: &App,
+        rights: &Rights,
+        command: Option<&str>,
+        ordinary_file: bool,
+    ) -> bool {
+        let decision = self.permission(app);
+        if self.codex() || decision.expired {
+            return false;
+        }
+        let mode = decision.mode;
+        mode == Permission::Go
+            || (mode == Permission::Risky && ordinary_file)
             || command.is_some_and(|cmd| {
                 lock(&self.here).commands.contains(cmd)
                     || rights
@@ -1367,7 +1697,8 @@ impl Work {
             }
             if note.exact
                 && (policy == MemoryAsk::Never
-                    || (policy == MemoryAsk::Follow && self.allowed(&book.rights, None, true)))
+                    || (policy == MemoryAsk::Follow
+                        && self.allowed(&app, &book.rights, None, true)))
             {
                 return Ok(Ok(()));
             }
@@ -1437,7 +1768,8 @@ impl Work {
             if app.store.work_stopped() {
                 return Ok(Err("Everything is stopped.".into()));
             }
-            if matches!(check, MemoryCheck::Other) && self.allowed(&book.rights, command, ordinary)
+            if matches!(check, MemoryCheck::Other)
+                && self.allowed(&app, &book.rights, command, ordinary)
             {
                 return Ok(Ok(()));
             }

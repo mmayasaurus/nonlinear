@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { isSendWith, SEND_WITH_PREF, type SendWith } from '../../keys.ts'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
+import { Permissions } from './permissions.tsx'
 import { DocsPreferences } from './docs.tsx'
 import { LiveAppearance } from '../appearance/live.tsx'
 import { LongChat } from '../chats/context.tsx'
+import { AroundSettings } from '../chats/around-settings.tsx'
 import { ChatPreferences } from './chat-preferences.tsx'
 import { LiveBackups } from '../backups/live.tsx'
 import { LeftForLater } from '../welcome/left.tsx'
@@ -22,7 +24,8 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
-  if (page === 'chats') return <ChatPreferences><LongChat /></ChatPreferences>
+  if (page === 'permissions') return <Permissions />
+  if (page === 'chats') return <ChatPreferences><LongChat /><AroundSettings /></ChatPreferences>
   if (page === 'finding') return <LiveFinding />
   if (page === 'docs') return <Docs />
   if (page === 'practice') return <LivePractice />

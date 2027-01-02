@@ -59,3 +59,11 @@ test('an issue ID prefix counts as written only if it isn’t the one made from 
   expect(texts('REC')).toEqual(['Recipe book'])
   expect(texts('COOK').sort()).toEqual(['COOK', 'Recipe book'])
 })
+
+test('two windows can change the review count and the list for the same project', () => {
+  const rule = { project: 1, on: true, count: 1, take_next: true, order: [{ agent: 1 }] }
+  const from = { rules: [rule] }
+  const now = { rules: [{ ...rule, order: [...rule.order, { agent: 2 }] }] }
+  const change = { field: 'reviewers' as const, from, to: { rules: [{ ...rule, count: 2 }] } }
+  expect(rebase(change, now).to).toEqual({ rules: [{ ...now.rules[0], count: 2 }] })
+})

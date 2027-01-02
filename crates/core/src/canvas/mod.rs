@@ -12,7 +12,9 @@ mod shot;
 pub(crate) mod spots;
 mod undo;
 
-use nonlinear_wire::{CanvasChange, CanvasOf, CanvasRow, CanvasThing, CanvasView, NewCanvas};
+use nonlinear_wire::{
+    CanvasChange, CanvasOf, CanvasPick, CanvasRow, CanvasThing, CanvasView, NewCanvas,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -21,7 +23,7 @@ use crate::issues::{clean_title, find_issue, issue_name};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
-pub(crate) use pick::{becomes, now, set, tidied};
+pub(crate) use pick::{becomes, now, set, tidied, unheard};
 pub(crate) use screens::{designer, last_version, to_fill, versions};
 pub use shot::CanvasTarget;
 pub(crate) use undo::undo_event;
@@ -101,6 +103,11 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
         Some(issue) => CanvasOf::Issue(issue_name(conn, issue)?),
         None => CanvasOf::Project(project.ok_or_else(missing)?),
     };
+    let picked: Option<CanvasPick> = picked.map(|pick| serde_json::from_str(&pick)).transpose()?;
+    let picked_now = match &picked {
+        Some(pick) => pick::since(conn, id, project, pick)?,
+        None => None,
+    };
     Ok(Canvas {
         row: CanvasRow {
             id,
@@ -112,7 +119,8 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
             at: made,
             who: Vec::new(),
             things: 0,
-            picked: picked.map(|pick| serde_json::from_str(&pick)).transpose()?,
+            picked,
+            picked_now,
             picked_issue: visible_issue_id(conn, actor, filed)?,
             project,
             links: match actor {

@@ -16,7 +16,7 @@ pub(super) struct Version {
     pub(super) how: String,
     pub(super) author: String,
     pub(super) at: i64,
-    previous: u32,
+    pub previous: u32,
 }
 
 pub(super) fn version(
@@ -160,6 +160,26 @@ fn starting(tx: &Tx, w: &WritePage) -> Result<Option<Version>, CoreError> {
     Ok((w.from.as_ref().is_none_or(|s| *s == v.sha)).then_some(v))
 }
 
+/// The version that a suggestion of the owner's window began from. What the window had can also be a
+/// text that never was the page, such as their own words of a moment ago, or one from after a backup.
+/// Then it is kept beside the page, as the suggestion itself is, so that nothing of it is lost.
+fn began_from(tx: &Tx, page: i64, old: &Version, start: &str) -> Result<Version, CoreError> {
+    let sha = hex(&Sha256::digest(start.as_bytes()));
+    let known: Option<u32> = tx.conn.query_row(
+        "SELECT max(version) FROM page_versions WHERE page_id=?1 AND sha=?2",
+        params![page, sha],
+        |r| r.get(0),
+    )?;
+    let number = match known {
+        Some(number) => number,
+        None => {
+            let how = (super::suggest::SUGGESTED, &*tx.ctx.actor.author()?);
+            record(tx, page, Some(old), start, how, 0)?
+        }
+    };
+    version(tx.conn, page, Some(number))
+}
+
 impl Store {
     pub fn write_page(&self, ctx: &Ctx, w: &WritePage) -> Result<Wrote, CoreError> {
         self.write(ctx, "write_page", w, |tx| {
@@ -170,7 +190,11 @@ impl Store {
                 return Err(CoreError::Invalid("Only the owner’s window can send the original text without a hash. Read the page and try again.".into()));
             }
             let old = version(tx.conn, page, None)?;
-            let source = if w.start.is_none() { starting(tx, w)? } else { None };
+            let source = match &w.start {
+                None => starting(tx, w)?,
+                Some(start) if suggests => Some(began_from(tx, page, &old, start)?),
+                Some(_) => None,
+            };
             let Some(base) = w.start.as_deref().or_else(|| source.as_ref().map(|v| v.text.as_str())) else { return Ok(Wrote::WhichStart) };
             let mut sent = edit(base, w)?;
             if suggests {
@@ -378,6 +402,7 @@ pub(super) fn becomes_current(
     text: &str,
     author: &str,
 ) -> Result<(), CoreError> {
+    super::since::keep_reading(tx, page)?;
     tx.conn.execute("UPDATE pages SET current_version=?2,changed_by=CASE WHEN checked_by<>?3 THEN ?3 ELSE changed_by END WHERE id=?1", params![page, n, author])?;
     links(tx.conn, page, text)
 }
@@ -623,6 +648,13 @@ pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), Core
         }
         PageAction::TakeBack { version: n } => {
             taken_back(tx.conn, page, &old, *n)?.ok_or_else(stale)?
+        }
+        PageAction::TakeBackSince {
+            since,
+            places,
+            from,
+        } if *from == old.sha => {
+            super::since::without(tx.conn, page, &old, *since, places)?.ok_or_else(stale)?
         }
         PageAction::Settle { id, how, from } if *from == old.sha => {
             let b = beside(tx.conn, page)?

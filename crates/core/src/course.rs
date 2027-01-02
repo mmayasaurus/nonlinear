@@ -103,6 +103,21 @@ struct One {
 }
 
 impl One {
+    // Moving an old issue here today doesn't give the project its earlier weeks.
+    fn first_here(&self) -> Ms {
+        let mut here = self.here;
+        let mut first = self.created_at;
+        for change in self.past.iter().rev() {
+            if let Some(before) = change.here {
+                if here && !before {
+                    first = change.at;
+                }
+                here = before;
+            }
+        }
+        if here { self.created_at } else { first }
+    }
+
     /// How it stood right before a moment. Each time an earlier one than before. Nothing if it wasn't in the
     /// project, or counts nowhere.
     fn at(&mut self, moment: Ms, trashings: &Trashings) -> Option<Stands> {
@@ -241,6 +256,16 @@ fn running(conn: &Connection, project: i64) -> Result<Vec<(Ms, bool)>, CoreError
     Ok(spans)
 }
 
+// The intervals are newest first. A pause for even part of a week excludes it.
+fn rested(spans: &[(Ms, bool)], since: Ms, until: Ms) -> bool {
+    let mut end = Ms::MAX;
+    spans.iter().any(|(from, runs)| {
+        let touches = *from < until && end > since;
+        end = *from;
+        touches && !runs
+    })
+}
+
 fn course(
     conn: &Connection,
     project: i64,
@@ -254,6 +279,7 @@ fn course(
         |r| r.get(0),
     )?;
     let nothing = ProjectCourse {
+        whole_weeks: 0,
         points: Vec::new(),
         begun_known_from: None,
         emptied,
@@ -262,7 +288,7 @@ fn course(
         day_of(now, zone),
         issues
             .iter()
-            .map(|one| one.created_at)
+            .map(One::first_here)
             .min()
             .and_then(|at| day_of(at, zone)),
     ) else {
@@ -273,11 +299,27 @@ fn course(
     let mut sunday = today
         .nth_weekday(-1, Weekday::Sunday)
         .map_err(|error| CoreError::Internal(error.to_string()))?;
-    while sunday > first && days.len() <= WEEKS as usize {
-        days.push(sunday);
-        sunday = sunday
+    // Keep counting before the graph starts, without replaying the issues there.
+    let spans = running(conn, project)?;
+    let mut whole_weeks = 0;
+    let mut remaining = spans.as_slice();
+    while sunday > first {
+        if days.len() <= WEEKS as usize {
+            days.push(sunday);
+        }
+        let previous = sunday
             .checked_sub(1.week())
             .map_err(|error| CoreError::Internal(error.to_string()))?;
+        if previous >= first
+            && let (Some(since), Some(until)) = (
+                end_of(previous, Some(today), zone),
+                end_of(sunday, Some(today), zone),
+            )
+        {
+            remaining = &remaining[remaining.partition_point(|(from, _)| *from >= until)..];
+            whole_weeks += u32::from(!rested(remaining, since, until));
+        }
+        sunday = previous;
     }
     if days.len() <= WEEKS as usize && first < days[days.len() - 1] {
         days.push(first);
@@ -288,7 +330,6 @@ fn course(
         .filter_map(|one| one.imported_at)
         .max()
         .and_then(|at| day_of(at, zone));
-    let spans = running(conn, project)?;
     let mut points: Vec<CoursePoint> = Vec::new();
     let mut later: Option<(Ms, Vec<Option<Stands>>)> = None;
     let trashings = trashings(conn)?;
@@ -314,12 +355,7 @@ fn course(
                 }
                 is_settled[i] |= now.is_some() && !(is_done && *before == Some(Stands::Done));
             }
-            let mut end = Ms::MAX;
-            point.rested = spans.iter().any(|(from, runs)| {
-                let touches = *from < *until && end > ends;
-                end = *from;
-                touches && !runs
-            });
+            point.rested = rested(&spans, ends, *until);
         }
         let count = |what| u32::try_from(stand.iter().filter(|one| **one == Some(what)).count());
         let (begun, done) = (
@@ -348,6 +384,7 @@ fn course(
             .map(|day| day.to_string())
             .filter(|day| begins.is_some_and(|first| *day > first)),
         points,
-        ..nothing
+        whole_weeks,
+        emptied,
     })
 }

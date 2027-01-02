@@ -3,6 +3,8 @@
 
 mod asked;
 mod automation;
+mod opinions;
+pub use opinions::*;
 mod estimates;
 pub use estimates::*;
 mod planning;
@@ -91,15 +93,17 @@ pub use call::{
 pub use canvas::*;
 pub use canvas_shot::*;
 pub use chats::{
-    BY_ITSELF, ChatFile, ChatFind, ChatHandoff, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace,
-    ChatPurpose, ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork,
-    Fill, FillPart, HandoffLine, ModelView, NewChat, NewChatFile, Refresh, RefreshAction,
-    RefreshStage, SaidBy, SaidState, Tuning, TurnTokens, TurnUse,
+    BY_ITSELF, ChatChapter, ChatFile, ChatFind, ChatFrom, ChatHandoff, ChatList, ChatNews, ChatOp,
+    ChatPage, ChatPlace, ChatPurpose, ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState,
+    ChatStep, ChatWait, ChatWork, Fill, FillPart, HandoffLine, ModelView, NewChat, NewChatFile,
+    PermissionSettings, Refresh, RefreshAction, RefreshStage, SaidBy, SaidState, Tuning,
+    TurnChanged, TurnFile, TurnTokens, TurnUse, WorkFacts,
 };
 pub use code::{
     Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
-    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeVersion,
-    NotePlace,
+    CodeFolder, CodeHit, CodeHits, CodeHow, CodeKind, CodeLate, CodeLook, CodeQuery, CodeRun,
+    CodeRunFound, CodeRunKind, CodeRunLast, CodeRunSlot, CodeRunState, CodeRunText, CodeRuns,
+    CodeVersion, NotePlace,
 };
 pub use company_keys::*;
 pub use crew::{
@@ -126,9 +130,9 @@ pub use notes::*;
 pub use offers::*;
 pub use old_talks::*;
 pub use own_models::{
-    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacCatalog, MacChange,
-    MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
-    RunsWhere, UNTIL_QUIT,
+    CHATS_AT_ONCE, CHATS_KEEP, CHATS_SUGGESTIONS, EngineKind, EngineView, MODELS_AT_ONCE, MORE,
+    MacCatalog, MacChange, MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState,
+    MacWarning, OwnTokens, OwnUse, RunsWhere, UNTIL_QUIT,
 };
 pub use pages::*;
 pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
@@ -160,7 +164,9 @@ pub use show::{Show, counted, not_seen, size, size_down};
 pub use shown::{
     hides_in, is_plain, is_readable_line, line_shown, stripped, text_shown, write_json,
 };
-pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
+pub use text::{
+    Hidden, as_seen, folded, hidden_in, holds_passwords, is_hidden, is_invisible, name_key,
+};
 pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
@@ -198,3 +204,6 @@ pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.
 pub type Ms = i64;
+
+mod reviews;
+pub use reviews::*;

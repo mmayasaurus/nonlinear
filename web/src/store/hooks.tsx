@@ -103,6 +103,10 @@ export function useSameIssue(id: string): string {
 }
 
 /** The exact saved value for changes which compare it again in the transaction. */
+export function usePreferences() {
+  return useSeen((store) => store.preferences())
+}
+
 export function usePrefValue(key: string) {
   return useSeen(({ pref }) => pref(key))
 }

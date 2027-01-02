@@ -681,6 +681,28 @@ test('an answer that got lost: it is sent again as the same request, and done on
   }
 })
 
+test('what somebody suggests for a page is kept and never goes into the page by itself', async () => {
+  const server = one()
+  const store = await open(server)
+  const other = await open(server)
+  server.byHand.add('write_page')
+  // An edit that isn't saved yet, and then a suggestion in the same window.
+  store.write('page-1', store.pageDraft, 'My edit', 'First')
+  store.write('page-1', store.pageSuggestion, 'My suggestion', 'First')
+  expect(store.leave()).toBe('saving')
+  const done = { done: { at: 2, version: 2, sha: 'a', text: null, beside: [], cuts: null } }
+  expect(held(server).call.op).toMatchObject({ write_page: { start: 'First', text: 'My edit' } })
+  held(server).answer(done)
+  await until('the window to close', () => store.leave('ask') === 'done')
+  store.savePage(1)
+  expect(server.held).toHaveLength(0)
+  expect(server.sent.filter(({ op }) => typeof op === 'object' && 'write_page' in op)).toHaveLength(1)
+  // Another window finds it, and has one of its own all the same.
+  await until('the suggestion in the other window', () => !!other.drafts('page-1').drafts[store.pageSuggestion])
+  expect(other.drafts('page-1').drafts).toMatchObject({ [store.pageSuggestion]: { from: 'First', text: 'My suggestion' } })
+  expect(other.pageSuggestion).not.toBe(store.pageSuggestion)
+})
+
 test('closing a window saves the last page edit even while an earlier one is in flight', async () => {
   const server = one()
   const store = await open(server)

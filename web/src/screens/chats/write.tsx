@@ -31,6 +31,8 @@ interface WriteProps {
   isBusy: boolean
   /** Why nothing can be sent now. What is written stays. */
   notNow: string | undefined
+  /** Shared with whatever else sends here, so that two presses never send twice. */
+  guard?: ReturnType<typeof useSendGuard>
   /** This model takes no pictures. */
   noPictures: boolean
   textOnly?: boolean
@@ -53,7 +55,7 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
 export const TEXT_ONLY = 'This chat only accepts text. Paste the part you want to discuss.'
 
 /** The line to write in, with what goes along above it. */
-export function Write({ said = [], to, writing, files, saving, isBusy, notNow, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
+export function Write({ said = [], to, writing, files, saving, isBusy, notNow, guard: shared, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const message = useMessage(writing, field, said)
   const around = use(AllOff)
@@ -71,7 +73,8 @@ export function Write({ said = [], to, writing, files, saving, isBusy, notNow, n
 
   const isNothing = isEmpty && why === undefined && around === undefined
   const sending = useKeepsFocus<HTMLDivElement>(isNothing, () => field.current)
-  const guard = useSendGuard(isSaving)
+  const own = useSendGuard(isSaving)
+  const guard = shared ?? own
 
   const send = () => {
     // A key sends as little as the button does.

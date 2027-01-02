@@ -5,6 +5,7 @@ import type { Had } from '../src/wire/Had.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
 import { inLooks, pointAt, press } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
+import { waitForKeys } from './real-parts.ts'
 
 // The window around every screen, tried with screens that are made up:
 // src/screens/shell/made-up/screens.tsx. "My issues" and "Usage and stats" have no screen
@@ -785,7 +786,7 @@ test('the old ID of an issue that went to another team leads to the new one', as
 test('an issue goes to another team while “New issue” stands over its page: that stays, and the page under it has the new address after', async ({ nonlinear, openWindow }) => {
   await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
   const page = await openWindow({ ...shell, path: '/issue/TST-4' })
-  await expect(heading(page, 'TST-4')).toBeVisible()
+  await waitForKeys(heading(page, 'TST-4'))
   await page.keyboard.press('c')
   const title = page.getByRole('dialog', { name: 'New issue' }).getByLabel('Title')
   await title.pressSequentially('Card the')

@@ -10,7 +10,7 @@ pub use files::{FileForExport, file_addresses};
 pub(crate) use files::{files_only_in, readable_by_hash, readable_with};
 pub(crate) use place::moved_back;
 mod tree;
-pub(crate) use tree::{LIVE, allowed_projects, for_note, visit, visit_pages};
+pub(crate) use tree::{LIVE, allowed_projects, can_read, for_note, visit, visit_pages};
 
 pub(crate) fn note_text(
     c: &rusqlite::Connection,
@@ -36,6 +36,7 @@ mod numbers;
 mod pieces;
 mod places;
 mod side_by_side;
+mod since;
 mod spelling;
 mod suggest;
 pub(crate) use suggest::{IS_ONE as IS_SUGGESTION, decides_no_more, may_reply};

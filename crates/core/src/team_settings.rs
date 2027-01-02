@@ -84,6 +84,7 @@ fn team_column(field: Field) -> Option<&'static str> {
         Field::ProofRules => "proof_rules",
         Field::Cycles => "cycles",
         Field::Estimates => "estimates",
+        Field::Reviewers => "reviewers",
         Field::Repos => "repos",
         Field::RelatedByName => "related_by_name",
         _ => return None,
@@ -96,7 +97,7 @@ pub(crate) fn goes_along(setting: Field) -> bool {
     use Field::*;
     match setting {
         ProofRules | RelatedByName | Estimates => true,
-        Cycles | Cycle | Name | WhoChecks | Repos => false,
+        Reviewers | Cycles | Cycle | Name | WhoChecks | Repos => false,
         // Fields of other things, not settings on the team.
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
@@ -148,6 +149,7 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
         Field::Name => team.column(conn, "name"),
         Field::ProofRules => stored("proof_rules"),
         Field::Cycles => stored("cycles"),
+        Field::Reviewers => stored("reviewers"),
         Field::Estimates => stored("estimates"),
         Field::Repos => stored("repos"),
         Field::RelatedByName => Ok(json!(team.column(conn, "related_by_name")? == json!(1))),
@@ -189,6 +191,34 @@ pub(crate) fn set_team(
     let (before, after) = (team_now(tx.conn, team, *field)?, to.clone());
     if before == after {
         return Ok(());
+    }
+    if *field == Field::Reviewers && !after.is_null() {
+        let list: nonlinear_wire::Reviewers = serde_json::from_value(after.clone())?;
+        let old: Option<nonlinear_wire::Reviewers> = serde_json::from_value(before.clone())?;
+        for rule in &list.rules {
+            if let Some(id) = rule.project
+                && !old.as_ref().is_some_and(|was| was.rules.contains(rule))
+                && !crate::projects::belongs_to(
+                    tx.conn,
+                    &Thing::find(tx.conn, &What::Project(id))?,
+                    Some(team.id),
+                )?
+            {
+                return Err(CoreError::Invalid(
+                    "That project isn’t on this team. Choose another project.".into(),
+                ));
+            }
+            if rule
+                .order
+                .iter()
+                .enumerate()
+                .any(|(i, who)| rule.order[..i].contains(who))
+            {
+                return Err(CoreError::Invalid(
+                    "This reviewer is already on the list. Choose another reviewer.".into(),
+                ));
+            }
+        }
     }
     team.store(tx, column, &after)?;
     if *field == Field::Cycles {

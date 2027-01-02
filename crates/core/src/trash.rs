@@ -579,6 +579,9 @@ impl Binned {
             "UPDATE {} SET trashed_at = ?1 WHERE id = ?2",
             table(self.kind)
         );
+        if since.is_some() {
+            crate::reviews::removing(tx, self.kind, self.id)?;
+        }
         tx.conn.execute(&sql, params![since, self.id])?;
         if self.kind == TrashKind::View {
             // On return, start with what fits then. Nothing waits in the trash.
@@ -773,6 +776,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             return Ok(());
         }
         TrashKind::Team => {
+            crate::permissions::revoke(tx, "team", one.id)?;
             pass_projects(tx.conn, one.id, Lead::Trash)?;
             // Only projects with no other live team still have this lead.
             let mut projects = tx
@@ -800,9 +804,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::HouseRule
         | TrashKind::Template
         | TrashKind::Milestone
-        | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
+        TrashKind::Chat => crate::permissions::revoke(tx, "chat", one.id)?,
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -1185,7 +1189,7 @@ fn added_in(conn: &Connection, one: &Binned, event: &Event) -> Result<Option<i64
     let first = original_step(conn, event.id)?;
     Ok(conn.query_row(
         "SELECT step FROM events WHERE step=?1 AND kind=?2 AND after ->> ?3=?4
-         AND op IN ('comment','say','add_project','add_team','add_team_like','add_status','new_page','duplicate_page','attach','attach_to_page','add_link')",
+         AND op IN ('comment','say','add_project','add_team','add_team_like','add_status','new_page','duplicate_page','attach','attach_printed','attach_to_page','add_link')",
         params![first,kind,in_events(one.kind),one.id], |r| r.get(0)
     ).optional()?)
 }
@@ -1202,7 +1206,8 @@ fn unchanged_since_add(
     let used = match one.kind {
         TrashKind::Comment => "EXISTS(SELECT 1 FROM comments WHERE answers=?1)
             OR EXISTS(SELECT 1 FROM brain WHERE from_comment=?1)
-            OR EXISTS(SELECT 1 FROM reactions WHERE comment_id=?1)",
+            OR EXISTS(SELECT 1 FROM reactions WHERE comment_id=?1)
+            OR EXISTS(SELECT 1 FROM votes WHERE opinions ->> '$.source.room.post.comment'=?1)",
         TrashKind::File => "EXISTS(SELECT 1 FROM comments WHERE attachment_id=?1)
             OR EXISTS(SELECT 1 FROM done_means WHERE attachment_id=?1)
             OR EXISTS(SELECT 1 FROM page_files f WHERE f.attachment_id=?1 AND (
@@ -1213,6 +1218,7 @@ fn unchanged_since_add(
             OR EXISTS(SELECT 1 FROM notes WHERE pin_kind='page' AND pin_ref IN made)
             OR EXISTS(SELECT 1 FROM page_links WHERE to_page IN made AND page_id NOT IN made)
             OR EXISTS(SELECT 1 FROM text_page_links WHERE to_page IN made)
+            OR EXISTS(SELECT 1 FROM votes WHERE opinions ->> '$.source.page.id' IN made)
             OR EXISTS(SELECT 1 FROM later WHERE after ->> 'page' IN made OR before ->> 'page' IN made
                 OR (kind='page.move' AND (before ->> 'parent' IN made OR after ->> 'parent' IN made)))",
         TrashKind::Project => "EXISTS(SELECT 1 FROM issues WHERE project_id=?1)
@@ -1222,12 +1228,20 @@ fn unchanged_since_add(
             OR EXISTS(SELECT 1 FROM project_links WHERE first_id=?1 OR then_id=?1)
             OR EXISTS(SELECT 1 FROM initiative_projects WHERE project=?1)
             OR EXISTS(SELECT 1 FROM chats WHERE lead_project=?1)
+            OR EXISTS(SELECT 1 FROM who_checks WHERE project_id=?1)
+            OR EXISTS(SELECT 1 FROM teams t, json_each(t.reviewers,'$.rules') r
+                WHERE r.value ->> '$.project'=?1)
+            OR EXISTS(SELECT 1 FROM later WHERE kind='owner.chat_context'
+                AND (after ->> 'key' GLOB 'chat-context.*.project.' || ?1
+                    OR after ->> 'key' GLOB 'chat-context.*.project.' || ?1 || '.*'))
             OR EXISTS(SELECT 1 FROM later WHERE before ->> '$.fields.project'=?1 OR after ->> '$.fields.project'=?1)",
         TrashKind::Team => "EXISTS(SELECT 1 FROM issues WHERE team_id=?1)
             OR EXISTS(SELECT 1 FROM projects WHERE team_id=?1)
             OR EXISTS(SELECT 1 FROM project_teams WHERE team_id=?1)
             OR EXISTS(SELECT 1 FROM crew_teams WHERE team_id=?1)
             OR EXISTS(SELECT 1 FROM cycles WHERE team_id=?1)
+            OR EXISTS(SELECT 1 FROM later WHERE kind='owner.chat_context'
+                AND after ->> 'key' GLOB 'chat-context.*.team.' || ?1)
             OR EXISTS(SELECT 1 FROM later WHERE kind GLOB 'status.*'
                 AND after ->> 'status' IN (SELECT id FROM statuses WHERE team_id=?1))",
         // Issues are looked at by `can_trash_status`.

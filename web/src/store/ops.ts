@@ -6,6 +6,7 @@ import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { Part } from '../wire/Part.ts'
+import type { Reviewers } from '../wire/Reviewers.ts'
 import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
@@ -13,6 +14,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { prefixFrom } from '../screens/welcome/prefix.ts'
 import { lookPref } from '../theme/look.ts'
 import { callName, kindOf } from './calls.ts'
+import { same } from './shown.ts'
 import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
@@ -72,6 +74,27 @@ export function claimIn(value: JsonValue): Had | null {
 /** What a change wants once something else stands there. Proof, cycle and estimate settings go out as a whole.
     Only the settings picked here replace what another window chose. */
 export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
+  if (field === 'reviewers') {
+    const list = (value: JsonValue) => (value as Reviewers | null)?.rules ?? []
+    const before = list(from)
+    const after = list(to)
+    const changed = new Set([...before, ...after].map(({ project }) => project).filter((project) =>
+      !same(before.find((one) => one.project === project), after.find((one) => one.project === project)),
+    ))
+    const current = list(now)
+    const edits = after.filter((one) => changed.has(one.project)).map((rule) => {
+      const old = before.find((one) => one.project === rule.project) ?? before.find((one) => one.project === null)
+      const here = current.find((one) => one.project === rule.project)
+      if (!old || !here) return rule
+      // A reorder replaces the list as a whole. Keep independent choices from the other window.
+      return {
+        ...here,
+        ...Object.fromEntries(Object.entries(rule).filter(([key, value]) => !same(old[key as keyof typeof old], value))),
+      }
+    })
+    const rules = [...current.filter((one) => !changed.has(one.project)), ...edits]
+    return rules.length ? { rules } : null
+  }
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
   if ((field !== 'proof_rules' && field !== 'cycles' && field !== 'estimates') || !isTable(from) || !isTable(to) || !isTable(now)) return to
   return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
@@ -255,6 +278,7 @@ export function savedForm(op: Op): {
   checks: boolean
 } | undefined {
   if (typeof op === 'string') return
+  if ('edit_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.edit_update.project}`, checks: true }
   if ('draft_update' in op) return { part: 'projects', read: 'project_plan', thing: `update ${op.draft_update.project}`, checks: true }
   if (!('owner' in op) || typeof op.owner === 'string') return
   const { owner } = op
@@ -332,6 +356,7 @@ export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
 export function issuesOf(op: Op): string[] {
   if (typeof op === 'object') {
     if ('check' in op) return [op.check.id]
+    if ('review' in op) return [op.review.id]
     if ('owner' in op && typeof op.owner === 'object' && 'end_claim' in op.owner) return [op.owner.end_claim.id]
     if ('say' in op && typeof op.say.room === 'object' && 'issue' in op.say.room) return [op.say.room.issue]
     if ('comment' in op) return [op.comment.id]
@@ -357,6 +382,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return 'pages'
   if ('window' in op && typeof op.window === 'object') {
     if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window || 'write_docs_text' in op.window) return 'pages'
+    if ('chats' in op.window && typeof op.window.chats === 'object' && 'suggestion' in op.window.chats) return 'prefs'
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
     if ('change_hooks' in op.window || 'set_crew_talk' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'

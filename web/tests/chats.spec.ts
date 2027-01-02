@@ -46,6 +46,24 @@ const option = (page: Page, name: string | RegExp) => page.getByRole('option', {
 const toEnd = (page: Page) =>
   page.getByRole('group', { name: 'What was said' }).evaluate((one) => Math.round(one.scrollHeight - one.scrollTop - one.clientHeight))
 
+test('Show more reaches the last file changed by a reply', async ({ page }) => {
+  const errors = await open(page, 'chats/second', { changed: '1' })
+  await press(page, /405 files changed/)
+  const files = page.getByRole('list', { name: 'Changed files' }).getByRole('listitem')
+  await expect(files).toHaveCount(12)
+  await press(page, 'Show 100 more')
+  await press(page, 'Show 100 more')
+  expect(await did(page)).toEqual([])
+  await press(page, 'Show 100 more')
+  await expect(files).toHaveCount(312)
+  await press(page, 'Show 93 more')
+  await expect(files.last()).toContainText('file-405.ts')
+  expect(await did(page)).toEqual([['turn files', 300], ['turn files', 400]])
+  await press(page, 'Show fewer')
+  await expect(files).toHaveCount(12)
+  expect(errors).toEqual([])
+})
+
 // ---------------------------------------------------------------- A new chat
 
 test('Enter in “New chat” starts the model that was used last', async ({ page }) => {
@@ -119,12 +137,12 @@ test('each limit of a plan says what is left, the tightest first, or that nobody
   await expect(group('Ollama')).toContainText('Costs money by use')
 })
 
-test('“Work in a project” comes later where no model can do it', async ({ page }) => {
+test('“Work in a project” is available only in the trial app when no model can do it here', async ({ page }) => {
   await open(page, 'chats')
   await press(page, 'New chat')
   const work = page.getByRole('radio', { name: /Work in a project/ })
   await expect(work).toBeDisabled()
-  await expect(page.getByRole('dialog')).toContainText('Comes later')
+  await expect(page.getByRole('dialog')).toContainText('Available only in the trial app')
 })
 
 test('May I? sends the owner to the Mac without giving the page a yes or losing a draft', async ({ page }) => {
@@ -135,9 +153,9 @@ test('May I? sends the owner to the Mac without giving the page a yes or losing 
   await press(page, 'Review request…')
   expect(await did(page)).toEqual([['work pane', null]])
   await expect(field(page)).toBeFocused()
-  const mode = button(page, 'Ask me before anything…')
+  const mode = button(page, 'Project access…')
   expect(await mode.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(28)
-  await press(page, 'Ask me before anything…')
+  await press(page, 'Project access…')
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Allow once')
   expect(said).toEqual([])
@@ -872,7 +890,7 @@ test('the line below says where the words go, and never more than somebody knows
     ['money', 'Runs at Ollama. What you write goes there, and it counts toward your account there. Just talks. It can’t open files or run anything. Costs money by use.'],
   ] as const) {
     await open(page, `chats/${name}`)
-    if (name === 'second') await expect(foot.locator(':scope > div')).toHaveText([says, 'Codex · This week · 9% left'])
+    if (name === 'second') await expect(foot.locator(':scope > div').filter({ hasText: /\S/ })).toHaveText([says, 'Codex · This week · 9% left'])
     else await expect(foot).toHaveText(says)
   }
   // Only what the server says today.
@@ -1362,11 +1380,11 @@ test('Tab gets from what was said to all that can be done in a chat', async ({ p
   await open(page, 'chats/runs')
   await button(page, 'More about How a claim runs out').focus()
   const seen: string[] = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 13; i++) {
     await page.keyboard.press('Tab')
     seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
   }
-  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy reply', 'Continue', 'Ask again', 'Copy error', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
+  expect(seen).toEqual(['What was said', 'Copy your message', 'New chat from your message', 'More about your message', 'Copy reply', 'New chat from this reply', 'More about this reply', 'Continue', 'Ask again', 'Copy error', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
 })
 
 const screens: [string, string, ((page: Page) => Promise<void>)?][] = [

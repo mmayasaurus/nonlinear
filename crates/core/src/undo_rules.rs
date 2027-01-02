@@ -67,10 +67,11 @@ pub(crate) enum Way {
     Template,
     HouseRule,
     Milestone,
-    DiscardUpdate,
+    Update,
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
+    Review,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -101,6 +102,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_undo", Ok(())),
     ("canvas_screen", Ok(())),
     ("screen_back", Ok(())),
+    ("canvas_back", Ok(())),
     ("change_part", Ok(())),
     ("canvas_picture", Ok(())),
     (
@@ -160,19 +162,38 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "end_vote",
         Err("The estimates were shown when this vote ended. Start another vote instead."),
     ),
+    ("review", Ok(())),
+    (
+        "ask_about_idea",
+        Err("Agents may have received the request. End the round instead."),
+    ),
+    (
+        "request_opinions",
+        Err("Agents may have received the request. End the round instead."),
+    ),
+    (
+        "opinion",
+        Err("You can change your answer until the round ends."),
+    ),
+    (
+        "end_opinions",
+        Err("The round has ended. Ask again instead."),
+    ),
+    (
+        "choose_summary_writer",
+        Err("Choose another agent before the summary arrives."),
+    ),
     ("settle_vote", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
     ("discard_update", Ok(())),
-    (
-        "draft_update",
-        Err("You can’t undo a draft update. Edit the draft instead."),
-    ),
+    ("draft_update", Ok(())),
+    ("edit_update", Ok(())),
     (
         "publish_update",
-        Err("Someone may have read this update. Publish a new update to correct it."),
+        Err("Someone may have read this update. Edit it on the project’s Updates tab."),
     ),
     ("set_triage_rule", Ok(())),
     ("merge_rules", Ok(())),
@@ -198,6 +219,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
     ("create_many", Ok(())),
+    ("build_opinion", Ok(())),
     ("take_offer", Ok(())),
     ("leave_offer", Ok(())),
     ("edit", Ok(())),
@@ -303,6 +325,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "attach_text",
         Err("Open an earlier version of the file and choose Restore as new version."),
     ),
+    ("attach_printed", Ok(())),
     ("attach_to_page", Ok(())),
     ("react", Err("Select the same reaction again to remove it.")),
     ("set_field", Ok(())),
@@ -381,6 +404,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              the answer if it shouldn't come.",
         ),
     ),
+    ("chat_branch", Err(NEW)),
+    ("chat_chapter", Err(OF_A_CHAT)),
     ("chat_rename", Err(OF_A_CHAT)),
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),
@@ -480,6 +505,13 @@ const CAME_ALONG: &str = "This was part of another change. Undo that change to u
 /// What `events` have for a row that was emptied from the trash.
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
+/// For a query that reads an event long after it was written, such as a notice that nobody has heard
+/// yet: its row may have been emptied since, with the number of what it was about. Without this, one
+/// such row fails the whole query, and with it everything else that somebody was to hear.
+pub(crate) fn still_says(event: &str) -> String {
+    format!("{event}.after <> '{GONE}'")
+}
+
 /// The way back from an event of this kind, if the call that made it can be taken back.
 pub(crate) fn way(kind: &str) -> Way {
     if kind != "issue.own"
@@ -517,12 +549,11 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
-        // What was put into a draft right before that was discarded comes back with it.
-        "update.draft" => Way::None,
-        "update.discard" => Way::DiscardUpdate,
+        "update.draft" | "update.discard" | "update.edit" => Way::Update,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
         "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
@@ -662,6 +693,8 @@ impl Verdict {
         let mut put_back = false;
         let mut automated_trash = false;
         let mut team_trash = false;
+        // An opinion plan edits an existing issue and files new ones in the same step.
+        let mut plan_parts = HashSet::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -691,6 +724,14 @@ impl Verdict {
             {
                 continue;
             }
+            if source == Some("build_opinion")
+                && matches!(
+                    kind.as_str(),
+                    "issue.create" | "issue.trash" | "issue.put_back"
+                )
+            {
+                plan_parts.extend(issue);
+            }
             worn.push(wears(&kind));
             joined |= is_of_a_join(&kind);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
@@ -698,6 +739,10 @@ impl Verdict {
             let along = row.get::<_, bool>(5)?;
             // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
+                // Undo restores unsaved words along with the discarded draft.
+                (Some("discard_update"), "update.draft") => Way::None,
+                // The sub-issue goes to Trash with its initial status.
+                (Some("build_opinion"), "issue.status") => Way::None,
                 (Some("undo" | "undo_since"), "check.wait") => Way::Verdict,
                 // A batch can mix a check with edits to other issues.
                 (_, "comment.trash" | "comment.put_back") if source == Some("check") => {
@@ -725,7 +770,7 @@ impl Verdict {
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,
                 _ if along => Way::None,
-                (Some("comment" | "say"), "comment.add")
+                (Some("comment" | "say" | "attach_printed"), "comment.add")
                 | (Some("add_team" | "add_team_like"), "team.add")
                 | (Some("add_project"), "project.add")
                 | (Some("add_link"), "link.add")
@@ -734,7 +779,11 @@ impl Verdict {
                 // Only the root of a copy goes to Trash. Its children follow it.
                 (Some("duplicate_page"), "page.new") if id == step => Way::Trash,
                 (Some("duplicate_page"), "page.new" | "page.move") => Way::None,
-                (Some("attach" | "attach_to_page"), "attachment.add") if row.get(11)? => Way::Trash,
+                (Some("attach" | "attach_to_page" | "attach_printed"), "attachment.add")
+                    if row.get(11)? =>
+                {
+                    Way::Trash
+                }
                 // The first picture goes to Trash with the canvas. Redo brings both back.
                 (Some("canvas_picture"), "canvas.new") => Way::Trash,
                 (Some("canvas_picture"), "canvas.change")
@@ -762,6 +811,9 @@ impl Verdict {
                         "The note’s previous status wasn’t recorded. Open the note to resolve or reopen it.",
                     )),
                     Some(("say", _)) if kind == "comment.add" => None,
+                    Some(("attach_printed", _)) if kind == "attachment.add" && way != Way::Trash => {
+                        Some(Refusal::Other("This added a comment and a new version of a file. Move the comment to Trash, and open Versions to restore an earlier file."))
+                    }
                     Some(("attach" | "attach_to_page", _)) if kind == "attachment.add" && way != Way::Trash => {
                         Some(Refusal::Other("This added a new version of a file. Open Versions to restore an earlier one."))
                     }
@@ -771,7 +823,7 @@ impl Verdict {
                     Some(_) => None,
                 }
             });
-            if way == Way::Verdict
+            if matches!(way, Way::Verdict | Way::Review)
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
             {
@@ -780,7 +832,10 @@ impl Verdict {
             issues.extend(issue);
             if kind == "issue.create" {
                 // A list answers only with IDs. Its one Undo lives in the history.
-                list = matches!(op.as_deref(), Some("create_many" | "take_offer"));
+                list = matches!(
+                    op.as_deref(),
+                    Some("create_many" | "take_offer" | "build_opinion")
+                );
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
@@ -839,6 +894,7 @@ impl Verdict {
         // edits. Keep those edits when that batch is itself taken back.
         if is_of_the_trash(&ways)
             && !automated_trash
+            && plan_parts.is_empty()
             && !conn
                 .prepare_cached(
                     "WITH RECURSIVE prior(step) AS (
@@ -875,7 +931,7 @@ impl Verdict {
             && undone_by.is_none()
             && let Some(first) = original_step(conn, step)?
             && conn.query_row(
-                "SELECT op IN ('create_issue', 'create_many') OR (op='take_offer' AND kind='issue.create')
+                "SELECT op IN ('create_issue', 'create_many', 'build_opinion') OR (op='take_offer' AND kind='issue.create')
                  FROM events WHERE id = ?1",
                 [first],
                 |r| r.get::<_, bool>(0),
@@ -889,7 +945,15 @@ impl Verdict {
         } else if refused.is_none()
             && undone_by.is_none()
             && let Some(first) = filing
-            && crate::trash::changed_since_filing(conn, &issues, Some(first))?
+            && crate::trash::changed_since_filing(
+                conn,
+                if plan_parts.is_empty() {
+                    &issues
+                } else {
+                    &plan_parts
+                },
+                Some(first),
+            )?
         {
             Some(if issues.len() == 1 {
                 remove_one
@@ -1035,11 +1099,11 @@ fn original_action(conn: &Connection, event: i64) -> Result<Option<(i64, String)
                    ON e.issue_id=back.issue AND e.step=back.step WHERE e.undoes IS NOT NULL)
          SELECT e.id, e.op FROM back JOIN events e ON e.issue_id=back.issue AND e.step=back.step
          JOIN events it ON it.id=?1
-         WHERE (e.op='automation_run' OR (e.op IN ('check','judge') AND e.kind='comment.add'))
+         WHERE (e.op IN ('automation_run', 'build_opinion') OR (e.op IN ('check','judge') AND e.kind='comment.add'))
            AND CASE
              WHEN it.kind IN ('comment.trash','comment.put_back') THEN e.kind='comment.add'
                AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment')
-             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash'
+             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash' OR (e.op='build_opinion' AND e.kind='issue.create')
              WHEN it.kind IN ('issue.snooze','issue.snooze_time') THEN e.kind=it.kind AND e.after=it.after
              WHEN it.kind='issue.status' THEN e.kind=it.kind AND e.after->>'column'=it.after->>'column'
              WHEN it.kind='issue.team' THEN e.kind=it.kind AND e.after->>'team'=it.after->>'team'

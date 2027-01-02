@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::accounts::{command, ended, model, words};
 use super::pipe::{Event, Link, Process};
 use super::steps::{self, Outcome, Phase, Steps};
-use super::{Heard, Said, Talk, TalkError};
+use super::{Heard, Said, Talk, TalkError, now_ms};
 use crate::Places;
 use crate::chats::runner::{MemoryCheck, Work};
 use crate::programs::allowances;
@@ -614,17 +614,19 @@ impl Talk for Chat {
                     link.leave(&id, to.said);
                     result
                 })();
-                if let Some(work) = work {
-                    work.after(&to, before, &active.stop);
-                }
-                if matches!(result, Err(TalkError::NoLength)) {
+                let end = if matches!(result, Err(TalkError::NoLength)) {
                     servers.refused_length(account, model);
                     if let Some(app) = to.app.upgrade() {
                         app.talks.look_again();
                     }
-                    to.send(Heard::Problem(NO_LENGTH.into()));
+                    Heard::Problem(NO_LENGTH.into())
                 } else {
-                    to.send(result.unwrap_or_else(ended));
+                    result.unwrap_or_else(ended)
+                };
+                if let Some(work) = work {
+                    work.after(&to, before, &active.stop, end);
+                } else {
+                    to.send(end);
                 }
             })
             .map_err(|_| TalkError::Failed)?;
@@ -634,6 +636,10 @@ impl Talk for Chat {
     fn stop_turn(&mut self) -> Result<(), TalkError> {
         self.active.stop.store(true, Ordering::SeqCst);
         self.active.interrupt(&self.server.link, &self.id)
+    }
+    fn pid(&self) -> Option<u32> {
+        // Without work one program answers several chats.
+        self.work.as_ref().map(|_| self.server.pid())
     }
     fn has_ended(&self) -> bool {
         self.server.ended()
@@ -738,6 +744,9 @@ impl Workspace<'_> {
                 return Err(version());
             }
             self.items.propose(id, item.clone()).ok_or_else(version)?;
+            if item["type"] == "commandExecution" {
+                self.work.command_began(id, &item["command"], now_ms());
+            }
             doing
         } else {
             let (outcome, words) = match item["status"].as_str() {
@@ -752,6 +761,20 @@ impl Workspace<'_> {
             let earlier = self.items.finish(id, at, outcome).ok_or_else(version)?;
             if !same_step(earlier, item) {
                 return Err(TalkError::Says("Codex reported a different step from the one it proposed. Check your files before trying again.".into()));
+            }
+            self.work.command_ended(id, now_ms());
+            if item["type"] == "fileChange" && outcome != Outcome::Declined {
+                for change in item["changes"].as_array().into_iter().flatten() {
+                    for path in [
+                        &change["path"],
+                        &change["move_path"],
+                        &change["movePath"],
+                        &change["kind"]["move_path"],
+                        &change["kind"]["movePath"],
+                    ] {
+                        self.work.wrote(path);
+                    }
+                }
             }
             // A refusal was already shown when we sent the decision.
             let Some(words) = words else { return Ok(()) };
@@ -768,7 +791,7 @@ impl Workspace<'_> {
         turn: &str,
         to: &super::ReplyTo,
         stop: &AtomicBool,
-    ) -> Result<(), TalkError> {
+    ) -> Result<Option<Heard>, TalkError> {
         let p = &line["params"];
         let id = &line["id"];
         if !(id.is_i64() || id.as_str().is_some_and(|s| !s.is_empty()))
@@ -779,6 +802,7 @@ impl Workspace<'_> {
             return Err(version());
         }
         let item_id = p["itemId"].as_str().ok_or_else(version)?;
+        let running = self.items.has_running();
         let item = self.items.ask(item_id).ok_or_else(version)?;
         let (tool, input) = match line["method"].as_str() {
             Some("item/commandExecution/requestApproval") if item["type"] == "commandExecution" => {
@@ -820,10 +844,20 @@ impl Workspace<'_> {
             }
             _ => return Err(version()),
         };
+        let command = (tool == "Command").then(|| item["command"].clone());
+        self.work.command_waits(item_id);
         let ended = || stop.load(Ordering::SeqCst) || self.link.closed();
+        let restart = self
+            .work
+            .needs_restart(to.app.upgrade().as_deref().ok_or(TalkError::Failed)?);
+        if restart && !running {
+            return Ok(Some(Heard::PermissionsEnded));
+        }
         // Never answer a grouped network request or grant access to a directory,
         // change a rule, or accept for the session in place of a single step.
-        let refusal = if !p["networkApprovalContext"].is_null() {
+        let refusal = if restart {
+            Some("Go ahead ended. Wait for the current step to finish.")
+        } else if !p["networkApprovalContext"].is_null() {
             Some("Codex asked for network access. Nonlinear doesn’t allow it.")
         } else if !p["grantRoot"].is_null() {
             Some("Codex asked for access to a whole folder. Nonlinear doesn’t allow it.")
@@ -849,8 +883,12 @@ impl Workspace<'_> {
         }
         let yes = refusal.is_none();
         self.items.answer(item_id, yes).ok_or_else(version)?;
+        if let Some(command) = command.filter(|_| yes) {
+            self.work.command_began(item_id, &command, now_ms());
+        }
         self.link
-            .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))
+            .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))?;
+        Ok(None)
     }
 }
 
@@ -907,7 +945,9 @@ fn receive(
             let Some(workspace) = access.as_mut() else {
                 return Ok(tool());
             };
-            workspace.approval(&line, turn, to, stop)?;
+            if let Some(end) = workspace.approval(&line, turn, to, stop)? {
+                return Ok(end);
+            }
             continue;
         }
         if scope == Scope::Step {

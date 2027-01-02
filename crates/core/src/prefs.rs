@@ -26,6 +26,11 @@ impl Store {
                 "Open Memory and rules, then choose the setting again.".into(),
             ));
         }
+        if crate::chat_points::is_ours(key) {
+            return Err(CoreError::Invalid(
+                "Open the chat to change its chapters.".into(),
+            ));
+        }
         if key.starts_with(DRAFT) {
             return Err(CoreError::Invalid(
                 "A draft is kept with `set_draft`, which says what its window believes is \
@@ -209,6 +214,37 @@ impl Store {
                 "pref.set"
             };
             tx.event(kind, None, Value::Null, json!({ "pref": key }))
+        })
+    }
+
+    /// Apply just one addition or removal to the list as it stands in this transaction.
+    pub fn chat_suggestion(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        put: Option<&(String, String)>,
+    ) -> Result<(), CoreError> {
+        const KEY: &str = nonlinear_wire::CHATS_SUGGESTIONS;
+        crate::chats::owner_only(ctx)?;
+        self.write(ctx, "set_pref", &(KEY, id, put), |tx| {
+            let mut list = pref(tx.conn, KEY)?.unwrap_or_else(|| json!([]));
+            let rows = list
+                .as_array_mut()
+                .ok_or_else(|| CoreError::Invalid("Couldn’t read your suggestions.".into()))?;
+            let at = rows.iter().position(|one| one["id"] == id);
+            match (at, put) {
+                (None, Some((when, words))) => {
+                    rows.push(json!({ "id": id, "when": when, "words": words }));
+                }
+                (Some(i), None) => {
+                    rows.remove(i);
+                }
+                _ => return Ok(()),
+            }
+            let text = list.to_string();
+            fits(KEY, &list, &text)?;
+            save_pref(tx.conn, tx.now, KEY, &text)?;
+            tx.event("pref.set", None, Value::Null, json!({ "pref": KEY }))
         })
     }
 
@@ -399,6 +435,23 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((about, field)) = key.strip_prefix(DRAFT).and_then(|key| key.split_once('.')) else {
         return Ok(Unknown);
     };
+    if about == "opinions" {
+        use nonlinear_wire::{OpinionSource, SaidId};
+        let Some(place) = without_copy_number(field).strip_prefix("opinion ") else {
+            return Ok(Unknown);
+        };
+        let source = place.strip_suffix(" time").unwrap_or(place);
+        return Ok(match serde_json::from_str::<OpinionSource>(source) {
+            Ok(OpinionSource::Page { id, .. }) => Item(TrashKind::Page, id),
+            Ok(OpinionSource::Chat { chat, .. }) => Item(TrashKind::Chat, chat),
+            Ok(OpinionSource::Room { post, .. }) => match post {
+                SaidId::Message(id) => Item(TrashKind::Message, id),
+                SaidId::Comment(id) => Item(TrashKind::Comment, id),
+            },
+            Err(_) if source == "idea" => Absent,
+            Err(_) => Unknown,
+        });
+    }
     // No item in the trash can own these, whatever the stored value looks like.
     if about == "initiative-0"
         || about == "sidebar"
@@ -406,8 +459,10 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         || (about == "tab-layout"
             && (without_copy_number(field) == "name" || field.starts_with("rename ")))
         || (about == "owner"
-            && (matches!(without_copy_number(field), "name" | "waits_for_me")
-                || field.starts_with("finding.")))
+            && (matches!(
+                without_copy_number(field),
+                "name" | "waits_for_me" | "chat suggestion"
+            ) || field.starts_with("finding.")))
     {
         return Ok(Absent);
     }
@@ -430,6 +485,11 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((kind, name)) = about.split_once('-') else {
         return Ok(Unknown);
     };
+    // A review belongs to a GitHub pull request. An issue linked to it can
+    // disappear without taking the review (or its unsent words) along.
+    if kind == "review" && name.parse::<i64>().is_ok_and(|id| id > 0) {
+        return Ok(Absent);
+    }
     if kind == "initiative" {
         return Ok(name
             .parse()
@@ -653,6 +713,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.room file",
                 "draft.TST-1.code quotes",
                 "draft.TST-1.comment-2",
+                "draft.TST-1.output comment",
                 "draft.TST-1.answer 3",
                 "draft.TST-1.check 30",
                 "draft.TST-1.send back 30",
@@ -766,6 +827,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.chat-5.name",
                 "draft.chat-5.instructions",
                 "draft.chat-5.line stop",
+                "draft.chat-5.chapter 3",
             ],
         ),
         (
@@ -799,10 +861,18 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.long chat percent",
                 "draft.owner.long chat tokens",
                 "draft.sidebar.new",
+                "draft.review-7.review",
+                "draft.review-7.reply thread-1",
+                "draft.review-7.resolve thread-1",
+                "draft.review-7.leave out reply thread-1",
+                "draft.review-7.leave out resolve thread-1",
+                "draft.review-7.leave out review",
                 "draft.owner.name",
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",
                 "draft.owner.waits_for_me",
+                "draft.opinions.opinion idea",
+                "draft.opinions.opinion idea time",
                 "draft.tab-layout.name",
                 "draft.tab-layout.rename 12345678-1234-1234-1234-123456789abc",
                 "draft.welcome.team",
@@ -810,6 +880,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
+                "draft.owner.chat suggestion",
                 "draft.template-99-new.Title",
                 "draft.rules-99.new",
                 "draft.rule-new.words",
@@ -901,8 +972,26 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
     ];
-    // A kind of room that nobody knows yet could keep a copy of anything.
+    // A copied idea and its deadline share the source, including a draft kept beside another.
     b.store.read(|conn| {
+        for (source, expected) in [
+            (json!({"page":{"id":100,"project":null}}), Item(Page, 100)),
+            (json!({"chat":{"chat":5,"said":3}}), Item(Chat, 5)),
+            (
+                json!({"room":{"room":"everyone","post":{"message":41}}}),
+                Item(Message, 41),
+            ),
+            (
+                json!({"room":{"room":{"issue":"TST-1"},"post":{"comment":1}}}),
+                Item(Comment, 1),
+            ),
+        ] {
+            for suffix in ["", " time-2"] {
+                let key = format!("draft.opinions.opinion {source}{suffix}");
+                assert_eq!(draft_of(conn, &key)?, expected, "{key}");
+            }
+        }
+        // A kind of room that nobody knows yet could keep a copy of anything.
         for name in [
             "draft.room-later-1.comment",
             "draft.room-everyone-2.comment",

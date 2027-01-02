@@ -79,7 +79,8 @@ export function langOfPath(path: string): string | undefined {
   return LANG_BY_EXT[name.slice(dot + 1).toLowerCase()]
 }
 
-/** File-name patterns that commonly contain passwords, private keys, or API secrets. */
+/** File-name patterns that commonly contain passwords, private keys, or API secrets. What is added
+    here belongs into `may_hold_keys` in crates/server/src/code/leads.rs, too. */
 const SECRET_NAME = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.pypirc|\.netrc|\.pgpass|\.htpasswd|htpasswd|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|.*\.(?:pem|key|p12|pfx|jks|keystore)|.*(?:secret|secrets|credential|credentials|password|passwd|private[_-]?key).*)$/i
 
 /** Content patterns that strongly indicate a real key, token, or credential value. */

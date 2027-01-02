@@ -6,6 +6,7 @@ import type { CycleSettings } from '../wire/CycleSettings.ts'
 import type { Estimates } from '../wire/Estimates.ts'
 import type { CanvasPick } from '../wire/CanvasPick.ts'
 import { lookPref } from '../theme/look.ts'
+import type { Reviewers } from '../wire/Reviewers.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
@@ -28,6 +29,7 @@ const fields: Record<Field, string> = {
   cycles: 'cycle settings',
   estimate: 'estimate',
   estimates: 'setting for estimates',
+  reviewers: 'reviewers before pull requests',
   due_on: 'due date',
   project: 'project',
   milestone: 'milestone',
@@ -123,7 +125,14 @@ const calls: Record<string, (id: string) => string> = {
   judge: () => 'A Triage decision',
   save_initiative: () => 'An initiative',
   cycle_dates: () => 'Cycle dates',
+  build_opinion: () => 'A plan from the opinions',
+  ask_about_idea: () => 'A request for opinions',
+  request_opinions: () => 'A request for opinions',
+  opinion: () => 'An opinion or summary',
+  end_opinions: () => 'The end of an opinion round',
+  choose_summary_writer: () => 'Choosing who writes the summary',
   ask_for_vote: () => 'A vote on an estimate',
+  review: (id) => `Review of ${id}`,
   vote: (id) => `Your vote on ${id}`,
   end_vote: () => 'The end of a vote',
   settle_vote: () => 'Dismissing vote results',
@@ -133,6 +142,7 @@ const calls: Record<string, (id: string) => string> = {
   save_template: () => 'An issue template',
   save_house_rule: () => 'A rule',
   save_milestone: () => 'A milestone',
+  edit_update: () => 'A project update',
   draft_update: () => 'A project update draft',
   discard_update: () => 'Discard project update draft',
   publish_update: () => 'A project update',
@@ -165,7 +175,7 @@ const calls: Record<string, (id: string) => string> = {
   attach_text: () => 'A file edit on an issue',
   edit_folder: () => 'A file edit in a shared folder',
   new_page: () => 'A new page',
-  write_page: () => 'A page edit',
+  write_page: () => 'A page edit or suggestion',
   answer_suggestions: () => 'An answer to a suggestion',
   code_draft: (id) => `A code draft for ${id}`,
   check_page: () => 'A page check',
@@ -180,6 +190,7 @@ const calls: Record<string, (id: string) => string> = {
   canvas_picture: () => 'A picture on a canvas',
   change_part: () => 'A change to a screen',
   screen_back: () => 'Going back to an older version',
+  canvas_back: () => 'Restoring an earlier canvas',
   ask_screens: () => 'A request for versions',
   ask_opinions: () => 'A request for opinions',
   add_note: () => 'A new note',
@@ -194,6 +205,7 @@ const calls: Record<string, (id: string) => string> = {
   add_project: () => 'A new project',
   add_status: () => 'A new status',
   add_link: (id) => `A web link on ${id}`,
+  code_run_send: (id) => `Command output on ${id}`,
   restore_shown: () => 'Restoring items from Trash',
   follow: () => 'Notifications',
   view_bell: () => 'Saved view notifications',
@@ -292,7 +304,7 @@ const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ w
 const begin = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** A short value as a person calls it. Nothing if that takes more than a word. */
-export function nameOfValue(field: Field, value: JsonValue, { teams, projects }: Named, today: string): string | undefined {
+export function nameOfValue(field: Field, value: JsonValue, { teams, projects, crew, retired }: Named, today: string): string | undefined {
   if (field === 'status') {
     const status = statusNumber(value)
     if (typeof status === 'number') return nameOfStatus(status, teams)
@@ -303,6 +315,15 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
     return `${weeks === 1 ? '1 week' : `${String(weeks)} weeks`}, starting ${weekdayName(weekday)}, ${String(ahead)} ahead, ${carry ? 'move' : 'leave'} unfinished issues`
   }
   if (field === 'estimates') return scaleName(value as unknown as Estimates)
+  if (field === 'reviewers') {
+    if (!value) return 'off'
+    return (value as Reviewers).rules.map(({ project, count, on, order, take_next }) => {
+      const where = project === null ? 'Whole team' : projects.find(({ id }) => id === project)?.name ?? `Project ${String(project)}`
+      const names = order.map((who) => 'agent' in who ? [...crew, ...retired].find(({ id }) => id === who.agent)?.name ?? 'Removed agent'
+        : 'model' in who ? who.model.name : who.account.id === null ? 'Usual account' : `Account ${String(who.account.id)}`)
+      return on ? [where, count === 1 ? '1 review' : `${String(count)} reviews`, ...names, take_next ? 'Ask the next reviewer' : 'Wait for the selected reviewer'].join(' · ') : `${where} · off`
+    }).join(' / ')
+  }
   if (field === 'who_checks') {
     const line = asLine(value)
     return line && lineInWords(line, new Map(projects.map(({ id, name }) => [id, name])))

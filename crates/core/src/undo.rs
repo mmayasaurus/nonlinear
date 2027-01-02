@@ -250,7 +250,7 @@ pub(crate) fn reverse(
             Way::Template => said
                 .also
                 .push((None, crate::templates::take_back(tx, &event)?)),
-            Way::DiscardUpdate => said
+            Way::Update => said
                 .also
                 .push((None, crate::updates::take_back(tx, &event)?)),
             Way::Milestone => said
@@ -259,6 +259,9 @@ pub(crate) fn reverse(
             Way::Triage => said
                 .also
                 .push((None, crate::triage::take_back(tx, &event)?)),
+            Way::Review => said
+                .also
+                .push((None, crate::reviews::take_back(tx, &event)?)),
             Way::Settled => said.also.push((None, crate::votes::take_back(tx, &event)?)),
             Way::Verdict => {
                 let put_back = event.kind == "comment.trash";

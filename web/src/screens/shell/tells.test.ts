@@ -36,7 +36,7 @@ function silentIn(source: string): string[] {
 
 test('the list of what can be taken back is found in the core', () => {
   expect(canGoBack).toEqual(expect.arrayContaining(['edit', 'trash', 'put_back', 'relate', 'unrelate', 'move_to_team', 'join_labels', 'place', 'file_issue']))
-  expect(canGoBack).toEqual(expect.arrayContaining([...eventBeside]))
+  expect(canGoBack).toEqual(expect.arrayContaining([...eventBeside].map((name) => inTheCore[name] ?? name)))
 })
 
 const screens = join(import.meta.dirname, '..')
@@ -64,13 +64,14 @@ test('⌘Z is told what was saved by whatever stays with the change, and not by 
 /** Those that the core calls something else than whoever sends them. */
 const inTheCore: Partial<Record<string, string>> = {
   submit: 'create_issue', triage_rule: 'set_triage_rule', create: 'create_issue', file_issue: 'create_issue', note_to_issue: 'create_issue', pick_to_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',
-  restore_shown: 'put_back', change_hooks: 'note_hooks',
+  restore_shown: 'put_back', change_hooks: 'note_hooks', code_run_send: 'attach_printed',
   'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again', 'chat refresh': 'refresh_action',
-  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
+  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat branch': 'chat_branch', 'chat chapter': 'chat_chapter', 'chat suggestion': 'set_pref', 'chat usual': 'set_tuning_usual',
   'chat keep_conversations': 'keep_conversations', 'chat bring_in': 'bring_in', 'chat mac_llama': 'mac_llama',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
   edit_folder: 'write_docs_text',
+  issue_for_pull: 'create_issue',
 }
 
 test('⌘Z stops at a proposal that ended a claim before reaching an earlier edit', () => {
@@ -102,7 +103,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^You can['’]t undo (?:creating|adding)\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_note', 'canvas_new', 'chat mac_add', 'chat new', 'decide_from', 'learn', 'resolve', 'save_look',
+    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_note', 'canvas_new', 'chat branch', 'chat mac_add', 'chat new', 'decide_from', 'learn', 'resolve', 'save_look',
   ])
 })
 

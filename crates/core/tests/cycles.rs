@@ -3,7 +3,7 @@
 mod common;
 use common::edits::{change_it, drag, row, set, status};
 use nonlinear_core::{
-    Actor, Field, What,
+    Actor, Clock, Field, What,
     testing::{Bench, owner_ctx},
 };
 use serde_json::{Value, json};
@@ -72,9 +72,20 @@ fn two_ends_while_asleep() {
     b.store.tick().unwrap();
     assert_eq!(row(&b, &open).cycle, Some(first[2].id));
     assert_eq!(row(&b, &done).cycle, Some(first[0].id));
+    assert!(
+        b.store.cycles(Actor::Owner, "TST").unwrap()[0]
+            .reopened
+            .is_empty()
+    );
+    let reopened = (done.clone(), b.clock.now());
     drag(&b, &done, status(&b, "TST", "todo"), None).unwrap();
+    // It is begun again a day later. It was reopened when it was reopened.
+    b.clock.sleep(common::DAY);
+    drag(&b, &done, status(&b, "TST", "progress"), None).unwrap();
     let now = b.store.cycles(Actor::Owner, "TST").unwrap();
     assert_eq!(now.len(), 5);
+    assert_eq!(now[0].reopened, [reopened]);
+    assert!(now[1..].iter().all(|cycle| cycle.reopened.is_empty()));
     assert_eq!(now[0].days.last().unwrap().done, 1);
     assert_eq!(now[0].days.iter().find(|day| day.all == 2).unwrap().done, 0);
     assert_eq!(now[0].done, std::slice::from_ref(&done));
@@ -624,4 +635,205 @@ fn switched_on_again_the_same_day_the_next_cycles_follow_the_new_settings() {
         assert_eq!(day(&pair[0].ends_on).tomorrow().unwrap(), begins);
         assert_eq!(begins.until(day(&pair[1].ends_on)).unwrap().get_days(), 13);
     }
+}
+
+/// As an import leaves one: no event says when it became done.
+#[test]
+fn what_was_done_from_the_start_says_when_it_was_reopened() {
+    let b = Bench::quick();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    )
+    .unwrap();
+    let first = b.store.cycles(Actor::Owner, "TST").unwrap()[0].id;
+    let id = b.issue("Done from the start");
+    let (done, now) = (status(&b, "TST", "done"), b.clock.now());
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE issues SET status_id=?1,finished_at=?2", [done, now])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    set(&b, &id, Field::Cycle, json!(null), json!(first)).unwrap();
+    b.clock.sleep(8 * common::DAY);
+    b.store.tick().unwrap();
+    let at = b.clock.now();
+    drag(&b, &id, status(&b, "TST", "todo"), None).unwrap();
+    b.clock.sleep(common::DAY);
+    drag(&b, &id, status(&b, "TST", "progress"), None).unwrap();
+    let now = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(now[0].reopened, [(id, at)]);
+}
+
+#[test]
+fn moving_a_later_cycle_changes_only_its_neighbors() {
+    let b = Bench::quick();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":4,"carry":true}),
+    )
+    .unwrap();
+    let before = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let selected = &before[2];
+    let first = selected
+        .starts_on
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .yesterday()
+        .unwrap()
+        .to_string();
+    let last = selected
+        .ends_on
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .tomorrow()
+        .unwrap()
+        .to_string();
+    let from = (selected.starts_on.clone(), selected.ends_on.clone());
+    let events = b
+        .store
+        .cycle_dates(&owner_ctx(), selected.id, &first, &last, &from)
+        .unwrap();
+    let after = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[4], before[4]);
+    assert_eq!(
+        after[1]
+            .ends_on
+            .parse::<jiff::civil::Date>()
+            .unwrap()
+            .tomorrow()
+            .unwrap()
+            .to_string(),
+        first
+    );
+    assert_eq!(
+        after[3]
+            .starts_on
+            .parse::<jiff::civil::Date>()
+            .unwrap()
+            .yesterday()
+            .unwrap()
+            .to_string(),
+        last
+    );
+    assert!(
+        b.store
+            .cycle_dates(&owner_ctx(), selected.id, &first, &last, &from)
+            .is_err()
+    );
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap(), before);
+}
+
+#[test]
+fn the_running_cycle_keeps_its_start_and_can_end_today() {
+    let (b, _, _) = planned();
+    // Make sure today is neither the first nor the last day.
+    let days = b.store.cycles(Actor::Owner, "TST").unwrap()[0].days.len();
+    b.clock.sleep((9 - days as i64) * common::DAY);
+    b.store.tick().unwrap();
+    let all = || b.store.cycles(Actor::Owner, "TST").unwrap();
+    let before = all();
+    let (running, next) = (&before[1], &before[2]);
+    let today = &running.days.last().unwrap().day;
+    let tomorrow = today
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .tomorrow()
+        .unwrap()
+        .to_string();
+    let from = (running.starts_on.clone(), running.ends_on.clone());
+    assert!(
+        b.store
+            .cycle_dates(&owner_ctx(), running.id, today, &running.ends_on, &from)
+            .is_err()
+    );
+    assert!(
+        b.store
+            .cycle_dates(&owner_ctx(), running.id, &from.0, &from.0, &from)
+            .is_err()
+    );
+    let changed = b
+        .store
+        .cycle_dates(&owner_ctx(), running.id, &from.0, today, &from)
+        .unwrap();
+    let shortened = all();
+    assert_eq!(shortened[1].ends_on, *today);
+    assert_eq!(shortened[2].starts_on, tomorrow);
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(all(), before);
+    let changed = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            next.id,
+            &tomorrow,
+            &next.ends_on,
+            &(next.starts_on.clone(), next.ends_on.clone()),
+        )
+        .unwrap();
+    assert_eq!(all(), shortened);
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(all(), before);
+}
+
+#[test]
+fn a_long_plan_keeps_its_boundaries_and_undo() {
+    let b = Bench::quick();
+    let weekly = json!({"weeks":1,"weekday":1,"ahead":200,"carry":true});
+    let team = What::Team("TST".into());
+    change_it(&b, team.clone(), Field::Cycles, Value::Null, weekly.clone()).unwrap();
+    let plan = || {
+        b.store
+            .cycles_showing(Actor::Owner, "TST", Some(0))
+            .unwrap()
+    };
+    let before = plan();
+    assert_eq!(before.len(), 201);
+    let running = &before[0];
+    let (first, last) = (&running.starts_on, &running.ends_on);
+    let changed = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            running.id,
+            first,
+            &before[13].ends_on,
+            &(first.clone(), last.clone()),
+        )
+        .unwrap();
+    let later = plan();
+    assert_eq!(later[1].starts_on, before[14].starts_on);
+    assert_eq!(later[150].ends_on, before[163].ends_on);
+    let undone = b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(plan(), before);
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+    assert_eq!(plan(), later);
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(plan(), before);
+    let quarterly = json!({"weeks":13,"weekday":1,"ahead":300,"carry":true});
+    change_it(&b, team.clone(), Field::Cycles, weekly, quarterly.clone()).unwrap();
+    let after = plan();
+    assert_eq!(after.len(), 301);
+    assert_eq!(after[1].ends_on, before[13].ends_on);
+    assert!(
+        change_it(
+            &b,
+            team,
+            Field::Cycles,
+            quarterly,
+            json!({"weeks":4294967295_u32,"weekday":1,"ahead":300,"carry":true})
+        )
+        .is_err()
+    );
+    assert_eq!(plan(), after);
 }

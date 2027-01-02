@@ -201,6 +201,10 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     b.store
         .set_chat_context(&owner_ctx(), key, &Value::Null, &json!("read"))
         .unwrap();
+    let grant = "chat-context.work.permission.chat.1";
+    b.store
+        .set_chat_context(&owner_ctx(), grant, &Value::Null, &json!("go"))
+        .unwrap();
     let older = b.store.back_up().unwrap().dir.join("nonlinear.db");
     b.store.fold_in_the_log().unwrap();
     let with_log = stopped_hard(&b);
@@ -227,6 +231,7 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     assert_eq!([next(&restored), next(&with_log)], [3, 3]);
     let store = open(restored.path());
     assert!(!store.chat_to_run(1).unwrap().context.memory);
+    assert_eq!(store.pref(grant).unwrap(), Some(json!("ask")));
     assert_eq!(
         store.pref("chat-context.work.ask.all").unwrap(),
         Some(json!("always"))
@@ -1823,6 +1828,369 @@ fn in_what_was_said_so_far_no_answer_can_pass_for_the_owners_words() {
 }
 
 #[test]
+fn an_agent_never_switches_go_ahead_on() {
+    use nonlinear_core::permissions::{APPLY, PREFIX, Permission};
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let all = format!("{PREFIX}all");
+    let here = format!("{PREFIX}chat.{chat}");
+    let there = format!("{PREFIX}project.{project}");
+    for key in [&here, &there, &all, &format!("{PREFIX}ai.ChatGPT")] {
+        assert!(
+            b.store
+                .set_chat_context(&agent.ctx(), key, &Value::Null, &json!("go"))
+                .is_err()
+        );
+        assert!(b.store.set_pref(&owner_ctx(), key, json!("go")).is_err());
+    }
+    let permissions = || b.store.chat_permission(chat, project).unwrap().mode;
+    assert_eq!(permissions(), Permission::Ask);
+    assert!(
+        b.store
+            .set_chat_context(&owner_ctx(), &all, &Value::Null, &json!(-1))
+            .is_err()
+    );
+    assert_eq!(b.store.pref(&all).unwrap(), None);
+    let mut saved = json!({});
+    for (key, value) in [(&here, "ask"), (&there, "risky"), (&all, "go")] {
+        b.store
+            .set_chat_context(&owner_ctx(), key, &Value::Null, &json!(value))
+            .unwrap();
+        saved[key] = json!(value);
+    }
+    assert_eq!(permissions(), Permission::Ask);
+    assert!(
+        b.store
+            .permission_question(APPLY, &saved, &json!("go"))
+            .unwrap()
+            .unwrap()
+            .contains("(2)")
+    );
+    assert!(
+        b.store
+            .set_chat_context(&agent.ctx(), APPLY, &saved, &json!("go"))
+            .is_err()
+    );
+    let events = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &saved, &json!("go"))
+        .unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(permissions(), Permission::Go);
+
+    // Apply again without restoring either cleared exception.
+    let ai = format!("{PREFIX}ai.ChatGPT");
+    b.store
+        .set_chat_context(&owner_ctx(), &ai, &Value::Null, &json!("ask"))
+        .unwrap();
+    let next = json!({(&all): "go", (&ai): "ask"});
+    assert!(
+        b.store
+            .permission_question(APPLY, &next, &json!("go"))
+            .unwrap()
+            .unwrap()
+            .contains("(1)")
+    );
+    let again = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &next, &json!("go"))
+        .unwrap();
+    assert_eq!(again.len(), 1);
+    assert_eq!(b.store.pref(&ai).unwrap(), None);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(permissions(), Permission::Ask);
+    assert_eq!(b.store.pref(&there).unwrap(), Some(json!("risky")));
+    let until = json!(b.store.now() + 1);
+    b.store
+        .set_chat_context(&owner_ctx(), &there, &json!("risky"), &until)
+        .unwrap();
+    saved[&there] = until;
+    let events = b
+        .store
+        .set_chat_context(&owner_ctx(), APPLY, &saved, &json!("go"))
+        .unwrap();
+    b.clock.advance(1);
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(b.store.pref(&there).unwrap(), Some(json!("expired")));
+    assert_eq!(permissions(), Permission::Ask);
+}
+
+#[test]
+fn a_chat_with_its_own_answer_keeps_it_when_all_go_ahead() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let first = new_chat(&b);
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let here = format!("{PREFIX}chat.{first}");
+    let all = format!("{PREFIX}all");
+    let until = json!(b.store.now() + 60_000);
+    b.store
+        .set_chat_context(&owner_ctx(), &here, &Value::Null, &until)
+        .unwrap();
+    b.store
+        .set_chat_context(&owner_ctx(), &all, &Value::Null, &json!("go"))
+        .unwrap();
+    let read = |chat| b.store.chat_permission(chat, project).unwrap();
+    assert_eq!(read(first).until, until.as_i64());
+    assert_eq!(read(first).source, "This chat");
+    b.clock.advance(60_000);
+    assert_eq!(read(first).mode, Permission::Ask);
+    assert!(read(first).expired);
+    let stale = b.store.permission_question(&here, &until, &json!("risky"));
+    assert!(invalid(stale).contains("Go ahead ended"));
+    let next = new_chat(&b);
+    assert_eq!(read(next).mode, Permission::Go);
+    assert_eq!(read(next).source, "All chats");
+    assert_eq!(b.store.pref(&here).unwrap(), Some(json!("expired")));
+    assert!(
+        b.store
+            .permission_question(&here, &json!("expired"), &json!("above"))
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn the_strictest_team_of_the_project_or_agent_counts() {
+    use nonlinear_core::permissions::PREFIX;
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let agent = b.agent("agent-a", "one").id;
+    let chat = new_chat(&b);
+    let main = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    let set = |key: &str, value: Value| {
+        let before = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &before, &value)
+            .unwrap();
+    };
+    let team = |id, value: &str| set(&format!("{PREFIX}team.{id}"), json!(value));
+    let source = |expected| {
+        let decision = b.store.chat_permission(chat, project).unwrap();
+        assert_eq!(decision.mode, expected);
+        decision.source
+    };
+    use nonlinear_core::permissions::Permission::{Ask, Risky};
+    set(&format!("chat-context.agent.{chat}"), json!(agent));
+    team(other, "go");
+    assert_eq!(source(Ask), "All chats");
+    set(
+        &format!("chat-context.talk.rules.team.{other}"),
+        json!("app"),
+    );
+    assert!(!b.store.chat_to_run(chat).unwrap().context.rules);
+
+    let partner = b.store.add_team(&owner_ctx(), "TST3", "Third").unwrap();
+    common::seed(
+        &b,
+        "team.edit",
+        &format!(
+            "INSERT INTO crew_teams VALUES({agent},{other});
+        INSERT INTO project_teams(project_id,team_id) VALUES({project},{partner})"
+        ),
+    );
+    assert!(b.store.chat_to_run(chat).unwrap().context.rules);
+    set(&format!("{PREFIX}all"), json!("risky"));
+    assert_eq!(source(Risky), "All chats");
+    let ai = format!("{PREFIX}ai.ChatGPT");
+    set(&ai, json!("ask"));
+    assert_eq!(source(Ask), "set for ChatGPT");
+    set(&ai, Value::Null);
+    team(main, "go");
+    team(other, "ask");
+    assert_eq!(source(Ask), "Second");
+    team(other, "go");
+    team(main, "risky");
+    assert_eq!(
+        source(Risky),
+        b.store
+            .basics(nonlinear_core::CopyKind::Test)
+            .unwrap()
+            .teams
+            .iter()
+            .find(|t| t.id == main)
+            .unwrap()
+            .name
+    );
+    team(partner, "ask");
+    assert_eq!(source(Ask), "Third");
+    team(partner, "go");
+    team(other, "ask");
+    assert_eq!(source(Ask), "Second");
+    trash(&b, TrashKind::Team, "TST2");
+    assert_eq!(source(Ask), "agent-a");
+    set(&format!("chat-context.agent.{chat}"), json!(0));
+    team(partner, "ask");
+    assert_eq!(source(Ask), "Third");
+}
+
+#[test]
+fn expiry_never_uncovers_another_go_ahead() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let agent = b.agent("agent-a", "one").id;
+    let chat = new_chat(&b);
+    let team = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    let set = |key: &str, value: Value| {
+        let from = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &value)
+            .unwrap();
+    };
+    set(&format!("chat-context.agent.{chat}"), json!(agent));
+    let choice = |scope: &str, value| set(&format!("{PREFIX}{scope}"), value);
+    let read = || b.store.chat_permission(chat, project).unwrap();
+    let ai = "ai.ChatGPT";
+    let project = format!("project.{project}");
+    let team = format!("team.{team}");
+    // A small wall-clock correction cannot buy time, including time asleep.
+    let start = b.store.now();
+    choice("all", json!(start + 10_000));
+    b.clock.sleep(8_000);
+    b.clock.advance(-4_000);
+    assert_eq!(read().mode, Permission::Go);
+    b.clock.advance(2_000);
+    assert!(read().expired);
+    b.store.housekeeping().unwrap();
+    assert_eq!(
+        b.store.pref(&format!("{PREFIX}all")).unwrap(),
+        Some(json!("expired"))
+    );
+    let switch = || {
+        b.store
+            .permission_question(
+                &format!("chat-context.agent.{chat}"),
+                &json!(agent),
+                &json!(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(switch(), None);
+    choice("all", json!(b.store.now() + 60_000));
+    choice(&format!("agent.{agent}"), json!("ask"));
+    assert!(switch().is_some());
+    choice(&format!("agent.{agent}"), Value::Null);
+    choice(&project, json!(b.store.now() + 30_000));
+    b.clock.advance(20_000);
+    b.clock.advance(-6_000);
+    assert!(read().expired);
+    assert!(!b.store.permission_clock_ready());
+    b.store.housekeeping().unwrap();
+    assert!(b.store.permission_clock_ready());
+    choice(&project, Value::Null);
+    assert!(read().expired);
+    let scopes = [
+        "all",
+        ai,
+        &team,
+        &project,
+        &format!("agent.{agent}"),
+        &format!("chat.{chat}"),
+    ];
+    for scope in scopes {
+        choice(scope, json!(b.store.now() + 60_000));
+        assert_eq!(read().mode, Permission::Go, "{scope}");
+        b.clock.advance(60_000);
+        assert!(read().expired, "{scope}");
+        assert_eq!(read().mode, Permission::Ask);
+        choice(scope, json!("go"));
+    }
+    for scope in scopes.into_iter().rev() {
+        choice(scope, Value::Null);
+    }
+    let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
+    let second = format!("team.{other}");
+    choice(&team, json!("go"));
+    choice(&second, json!("ask"));
+    assert_eq!(read().mode, Permission::Go);
+    choice(&second, Value::Null);
+    assert_eq!(read().mode, Permission::Go);
+    choice(&team, Value::Null);
+    for local in [&project, &team] {
+        for (winner, other, tie) in [(ai, local.as_str(), "ai"), (local.as_str(), ai, "project")] {
+            set("chat-context.match", json!(tie));
+            choice(winner, json!("go"));
+            choice(other, json!(b.store.now() + 1));
+            b.clock.advance(1);
+            assert!(read().expired);
+            choice(winner, Value::Null);
+            choice(other, Value::Null);
+        }
+    }
+}
+
+#[test]
+fn each_of_the_three_wins_when_chosen() {
+    use nonlinear_core::permissions::{PREFIX, Permission};
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    // The account is the same. Use the model's family even through a different program.
+    let chat = chat_with(&b, ON_AN_ACCOUNT, "google/gemini-3");
+    let read = || b.store.chat_permission(chat, project).unwrap();
+    let set = |key: &str, to: &str| {
+        let from = b.store.pref(key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), key, &from, &json!(to))
+            .unwrap();
+    };
+    let local = format!("{PREFIX}project.{project}");
+    let ai = format!("{PREFIX}ai.Gemini");
+    set(&local, "go");
+    set(&ai, "ask");
+    assert_eq!(read().mode, Permission::Ask);
+    assert_eq!(read().source, "set for Gemini");
+    set("chat-context.match", "project");
+    assert_eq!(read().mode, Permission::Go);
+    assert_eq!(read().source, "This project");
+    set("chat-context.match", "ai");
+    assert_eq!(read().mode, Permission::Ask);
+    set(&local, "ask");
+    set(&ai, "go");
+    assert_eq!(read().mode, Permission::Go);
+    set("chat-context.match", "strict");
+    assert_eq!(read().mode, Permission::Ask);
+    // A project can name one AI. A chat's own choice beats both.
+    set(&format!("{local}.ai.Gemini"), "risky");
+    assert_eq!(read().mode, Permission::Risky);
+    assert_eq!(
+        b.store.chat_permission(new_chat(&b), project).unwrap().mode,
+        Permission::Ask
+    );
+    set(&format!("{PREFIX}chat.{chat}"), "go");
+    assert_eq!(read().mode, Permission::Go);
+    assert_eq!(read().source, "This chat");
+}
+
+#[test]
 fn memory_and_rules_follow_the_nearest_choice_for_each_kind_of_chat() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -3230,10 +3598,14 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_said.plan_question",
             "chat_said.plan_reply",
             "chat_said.previous",
+            "chat_said.review_issue",
             "chat_said.said_by",
             "chat_said.state",
             "chat_said.turn_use",
             "chat_said.words",
+            "chat_turn_files.file",
+            "chat_turn_files.position",
+            "chat_turn_files.said_id",
             "chats.account",
             "chats.boundary",
             "chats.copies",
@@ -3596,6 +3968,7 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
                 earlier: 0,
                 files: 0,
                 file_text: 0,
+                changed: None,
                 tokens: None,
             },
             readings: vec![
@@ -3682,6 +4055,28 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
     assert_eq!(answer(930, 1400, failed()), 4);
     assert_eq!(read(940, 1500), 5);
     assert_eq!(read(950, 1600), 5);
+    // A team can supply the reminder, but an AI cannot.
+    set(&key, json!("above"));
+    set(&format!("long.at.agent.{agent}"), json!("above"));
+    set(&format!("long.at.project.{project}"), json!("above"));
+    let team = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    set(&format!("long.at.team.{team}"), json!({"percent":90}));
+    assert!(
+        b.store
+            .set_chat_context(
+                &owner_ctx(),
+                "chat-context.long.at.ai.ChatGPT",
+                &Value::Null,
+                &json!("off")
+            )
+            .is_err()
+    );
+    assert_eq!(read(950, 1700), 6);
     take(&b, say(&b, chat, "Go on"));
     assert_eq!(b.store.chats_were_cut_off().unwrap(), 1);
     assert_eq!(page(&b.store, chat).fill.unwrap().used, None);
@@ -3897,4 +4292,277 @@ fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
     )
     .unwrap();
     assert_eq!(s.pref(&key).unwrap().unwrap()["text"], "Three");
+}
+
+#[test]
+fn two_windows_change_different_suggestions() {
+    let b = Bench::quick();
+    let put = |id: &str| {
+        b.store
+            .chat_suggestion(&owner_ctx(), id, Some(&("always".into(), id.into())))
+            .unwrap();
+    };
+    put("one");
+    put("two");
+    b.store.chat_suggestion(&owner_ctx(), "one", None).unwrap();
+    assert_eq!(
+        b.store.pref("chats.suggestions").unwrap(),
+        Some(json!([{"id":"two","when":"always","words":"two"}]))
+    );
+}
+
+#[test]
+fn a_reply_and_its_copies_page_through_every_changed_file() {
+    use nonlinear_core::fill::Report;
+    use nonlinear_wire::{CodeHow, TurnChanged, TurnFile, TurnUse};
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let id = take(&b, say(&b, chat, "Go on"));
+    let report = Report {
+        session: None,
+        resumed: false,
+        skip_refresh: false,
+        thread_total: None,
+        readings: vec![],
+        answered_as: None,
+        usage: TurnUse {
+            place: ON_AN_ACCOUNT,
+            project: None,
+            agent: None,
+            requested: "model-a".into(),
+            instructions: 0,
+            project_text: 0,
+            earlier: 0,
+            files: 0,
+            file_text: 0,
+            changed: None,
+            tokens: None,
+        },
+    };
+    let counting = s.counting_turn(id);
+    assert!(
+        s.chat_said_with_report(id, SaidState::Whole, "Yes".into(), None, Some(&report))
+            .unwrap()
+    );
+    let early = s.chat_branch(&owner_ctx(), chat, id).unwrap();
+    let files: Vec<_> = (0..405)
+        .map(|i| TurnFile {
+            path: format!("file-{i:03}"),
+            how: CodeHow::New,
+            lines: Some((1, 0)),
+            about: None,
+        })
+        .collect();
+    s.save_turn_changes(
+        id,
+        TurnChanged {
+            before: 1,
+            after: 2,
+            count: 405,
+            added: 405,
+            removed: 0,
+            by_command: false,
+            at_least: false,
+            about: None,
+            files: files.clone(),
+        },
+    )
+    .unwrap();
+    drop(counting);
+    let late = s.chat_branch(&owner_ctx(), chat, id).unwrap();
+    for chat in [chat, early, late] {
+        let page = page(s, chat);
+        let answer = page.said.last().unwrap();
+        let said = answer.id;
+        let turn = answer.turn_use.as_ref().unwrap().changed.as_ref().unwrap();
+        assert_eq!((turn.count, turn.added), (405, 405));
+        assert_eq!(turn.files, files[..300]);
+        let stored: i64 = s
+            .read(|c| {
+                Ok(c.query_row(
+            "SELECT json_array_length(turn_use,'$.changed.files') FROM chat_said WHERE id=?1",
+            [said], |r| r.get(0),
+        )?)
+            })
+            .unwrap();
+        assert_eq!(stored, 300);
+        assert_eq!(s.turn_files(chat, said, 250).unwrap(), files[250..350]);
+        assert_eq!(s.turn_files(chat, said, 300).unwrap(), files[300..400]);
+        assert_eq!(s.turn_files(chat, said, 400).unwrap(), files[400..]);
+        assert_eq!(
+            s.turn_file_states(chat, said, "file-404").unwrap(),
+            Some((1, 2))
+        );
+        assert_eq!(s.turn_file_states(chat, said, "file-405").unwrap(), None);
+    }
+    assert!(s.turn_files(late, id, 300).is_err());
+}
+
+#[test]
+fn a_new_chat_from_here_has_nothing_that_came_after() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let (first, one) = asked(&b, chat, "First question", "First answer");
+    // Both are sent before either is answered, so the second stands above the first answer.
+    let second = say(&b, chat, "Second question");
+    let third = say(&b, chat, "Third question");
+    let two = take(&b, second);
+    add(&b.store, &[(two, "Second answer")]);
+    assert!(b.store.chat_said(two, SaidState::Whole).unwrap());
+    b.store
+        .chat_chapter(&owner_ctx(), chat, first, "", "Beginning")
+        .unwrap();
+    b.store
+        .chat_chapter(&owner_ctx(), chat, third, "", "Later")
+        .unwrap();
+    b.store.chat_their_id(chat, Some("theirs")).unwrap();
+    let before = page(&b.store, chat);
+
+    let new = b.store.chat_branch(&owner_ctx(), chat, two).unwrap();
+    let copied: Vec<_> = said(&b.store, new).into_iter().map(|(_, w, _)| w).collect();
+    assert_eq!(
+        copied,
+        [
+            "First question",
+            "First answer",
+            "Second question",
+            "Second answer"
+        ]
+    );
+    let told = b.store.chat_so_far(new, 10_000).unwrap();
+    assert!(
+        told.contains("Second answer") && !told.contains("Third"),
+        "{told}"
+    );
+    let now = page(&b.store, new);
+    assert_eq!(now.chapters.len(), 1);
+    assert_eq!(now.chapters[0].said, now.said[0].id);
+    let from = now.from.unwrap();
+    assert_eq!(
+        (from.chat, from.said, from.here),
+        (chat, two, Some(now.said[3].id))
+    );
+    // What a program calls the old conversation never becomes this chat's own.
+    assert_eq!(b.store.chat_to_run(new).unwrap().their_id, None);
+
+    // the_old_chat_stays_whole: all of it, and it says where the new one is.
+    let after = page(&b.store, chat);
+    assert_eq!(after.said, before.said);
+    assert_eq!(after.chapters, before.chapters);
+    assert_eq!(
+        b.store.chat_to_run(chat).unwrap().their_id.as_deref(),
+        Some("theirs")
+    );
+    assert_eq!(
+        (
+            after.branches.len(),
+            after.branches[0].chat,
+            after.branches[0].said
+        ),
+        (1, new, two)
+    );
+    asked(&b, new, "Only in the new one", "Yes");
+    assert_eq!(page(&b.store, chat).said, before.said);
+    // An earlier answer leaves the rest out, and what waits can't be a beginning.
+    let early = b.store.chat_branch(&owner_ctx(), chat, one).unwrap();
+    assert_eq!(said(&b.store, early).len(), 2);
+    invalid(b.store.chat_branch(&owner_ctx(), chat, third));
+    // Nobody else's, and for good with the trash.
+    trash(&b, TrashKind::Chat, new);
+    assert_eq!(page(&b.store, chat).branches.len(), 1);
+
+    // Once the queued question has been sent, the earlier turn's later answer still
+    // wasn't there when the question was written.
+    let three = take(&b, third);
+    let queued = b.store.chat_branch(&owner_ctx(), chat, third).unwrap();
+    let copied = said(&b.store, queued);
+    assert_eq!(copied.len(), 4);
+    assert_eq!(copied.last().unwrap().1, "Third question");
+    assert!(b.store.chat_said(three, SaidState::Stopped).unwrap());
+}
+
+#[test]
+fn a_new_chat_from_here_and_chapters_follow_a_refresh_and_the_way_back() {
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let claude = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: None,
+    };
+    let chat = chat_with(&b, claude, "model-a");
+    let (first, one) = asked(&b, chat, "Keep both.", "Done.");
+    s.chat_their_id(chat, Some("old")).unwrap();
+    let early = s.chat_branch(&owner_ctx(), chat, one).unwrap();
+    assert_eq!(s.chat_branch_of(early).unwrap().as_deref(), Some("old"));
+    // With another account it begins with the copied words.
+    let other = s.chat_branch(&owner_ctx(), chat, one).unwrap();
+    let second = nonlinear_wire::NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    let second = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: s.add_account(&owner_ctx(), &second, "second").unwrap(),
+    };
+    s.chat_set_model(&owner_ctx(), other, &second, "model-a")
+        .unwrap();
+    assert_eq!(s.chat_branch_of(other).unwrap(), None);
+
+    s.refresh_action(&owner_ctx(), chat, one, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let note = job().note;
+    let input = s.refresh_transcript(chat, None, 0).unwrap();
+    s.refresh_written(chat, note, &handoff_for(first), &[], &input)
+        .unwrap();
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Accept(String::new()),
+    )
+    .unwrap();
+    s.refresh_accept(chat, &job(), Some("new"), None).unwrap();
+    // The new session was told of the handoff, which came after the message.
+    assert_eq!(s.chat_branch_of(early).unwrap(), None);
+
+    let (_, two) = asked(&b, chat, "And then?", "Later.");
+    let name = |said, name| s.chat_chapter(&owner_ctx(), chat, said, "", name).unwrap();
+    name(one, "Before");
+    name(two, "After");
+    let late = s.chat_branch(&owner_ctx(), chat, two).unwrap();
+    let now = page(s, late);
+    let copied = now.said.iter().find(|line| line.handoff.is_some()).unwrap();
+    assert_eq!(now.boundary, Some(copied.id));
+
+    let last = page(s, chat).said.last().unwrap().id;
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        last,
+        &RefreshAction::GoBack { boundary: note },
+    )
+    .unwrap();
+    let moved = s.said_at(&owner_ctx(), two).unwrap().unwrap().chat;
+    assert_ne!(moved, chat);
+    let names = |chat| -> Vec<_> {
+        let all = page(s, chat).chapters;
+        all.into_iter().map(|one| (one.said, one.name)).collect()
+    };
+    name(first, "Start");
+    assert_eq!(
+        names(chat),
+        [(first, "Start".into()), (one, "Before".into())]
+    );
+    assert_eq!(names(moved), [(two, "After".into())]);
+    assert_eq!(page(s, late).from.unwrap().chat, moved);
+
+    // The owner went back, so a new chat doesn't begin with that handoff either.
+    let (_, three) = asked(&b, chat, "Again?", "Yes.");
+    let again = s.chat_branch(&owner_ctx(), chat, three).unwrap();
+    assert_eq!(page(s, again).boundary, None);
 }

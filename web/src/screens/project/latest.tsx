@@ -53,7 +53,18 @@ export function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'u
   const days = range(dayAt(facts.from), dayAt(facts.to), today)
   return (
     <>
-      <p><HealthWord health={health} size={17} /></p>
+      <p><HealthWord health={health} size={17} />{Boolean(update.previous?.length) && ' · Edited'}</p>
+      {Boolean(update.previous?.length) && (
+        <details>
+          <summary>Earlier versions</summary>
+          {update.previous?.map((old, index) => (
+            <div key={index} className="update-text">
+              <HealthWord health={old.health} />
+              <Markdown text={old.text} />
+            </div>
+          ))}
+        </details>
+      )}
       {health === 'on_track' && late.map((step) => (
         <p key={step.id} className="update-late">
           <Icon name="calendar" size={17} color="prog" />

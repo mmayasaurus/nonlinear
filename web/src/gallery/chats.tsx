@@ -28,6 +28,7 @@ import type { ChatRow } from '../wire/ChatRow.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { ChatSaid } from '../wire/ChatSaid.ts'
 import type { ModelView } from '../wire/ModelView.ts'
+import type { TurnFile } from '../wire/TurnFile.ts'
 import type { Tuning } from '../wire/Tuning.ts'
 import { asked as look } from './asked.ts'
 import { accounts, away, big, models as allModels, more, picture, samples, setup, type Sample } from './chats-samples.ts'
@@ -91,10 +92,22 @@ interface Kept {
   /** The last piece of the answer that is coming. */
   piece: number
 }
+const turnFiles: TurnFile[] = asked.has('changed') ? Array.from({ length: 405 }, (_, i) => ({
+  path: `file-${String(i + 1)}.ts`, how: 'new', lines: [1, 0],
+})) : []
+function withFiles(page: ChatPage): ChatPage {
+  if (!turnFiles.length || page.chat.id !== 1) return page
+  const { place, model } = page.chat
+  const said = page.said.map((one) => one !== page.said.at(-1) ? one : { ...one, turn_use: {
+    place, project: null, agent: null, requested: model, tokens: null, instructions: 0, project_text: 0, earlier: 0, files: 0, file_text: 0,
+    changed: { before: 1, after: 2, count: turnFiles.length, added: turnFiles.length, removed: 0, by_command: false, at_least: false, files: turnFiles.slice(0, 300) },
+  } })
+  return { ...page, said }
+}
 const keep = (sample: Sample): Kept => ({
   page: asked.has('may')
-    ? { ...sample.page, chat: { ...sample.page.chat, work: { project: 1, path: '/worktree', branch: 'main', own_copy: true, folder: 'worktree', asking: true, mode: 'Ask me before anything' } } }
-    : sample.page,
+    ? { ...sample.page, chat: { ...sample.page.chat, work: { project: 1, path: '/worktree', branch: 'main', own_copy: true, folder: 'worktree', asking: true, expired: false, mode: 'Ask me before anything' } } }
+    : withFiles(sample.page),
   drafts: sample.typed === undefined ? {} : { [WORDS]: { from: '', text: sample.typed } },
   files: sample.files ?? [], saving: {}, second: {}, known: asked.has('two') ? sample.page : undefined, sample, piece: 0,
 })
@@ -254,6 +267,10 @@ function All({ place }: { place: string }) {
       })
     }
     const does: ChatDoes = {
+      onMoreFiles: (_, from) => {
+        did('turn files', from)
+        return Promise.resolve(turnFiles.slice(from, from + 100))
+      },
       onWork: (project) => {
         did('work pane', project)
         change(id, (it) => {

@@ -72,7 +72,9 @@ const NONE: [(&str, &str); 24] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 9] = [
+const NOT_GIVEN: [(&str, &str); 11] = [
+    ("review", "file"),
+    ("review", "request"),
     ("page", "raw"),
     ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
@@ -89,7 +91,8 @@ const NOT_GIVEN: [(&str, &str); 9] = [
 
 /// Every agent reads each input at each start. These work, and an answer or the guide of
 /// `canvas look` names them where they help.
-const UNSAID: [(&str, &str); 7] = [
+const UNSAID: [(&str, &str); 8] = [
+    ("canvas", "at"),
     ("canvas shot", "plain"),
     ("canvas shot", "selected"),
     ("canvas shot", "seen"),
@@ -305,12 +308,14 @@ impl Tool {
                         | ("set", "field" | "value" | "clear")
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
+                        | ("review", "stop" | "answer")
                         | ("votes", "after")
+                        | ("opinions", "limit" | "live_offset")
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")
-                        | ("projects", "name")
-                        | ("update", "text")
+                        | ("projects", "name" | "before")
+                        | ("update", "text" | "health" | "over" | "correct")
                         | (
                             "page",
                             "page"

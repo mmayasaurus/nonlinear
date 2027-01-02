@@ -21,6 +21,7 @@ export const idOfNew = (about: string) => (about.startsWith(NEW) ? about.slice(N
 export type Begins = Pick<IssueDraft, 'team' | 'project' | 'priority' | 'parent' | 'cycle'> & Partial<Pick<IssueDraft, 'status' | 'dueOn' | 'milestone' | 'owners'>>
 
 const LINE = '- '
+export const linesOut = (lines: IssueDraft['doneMeans']) => lines.map(({ text }) => LINE + text).join('\n')
 
 // The core keeps the file as long as the draft. After a reload the window looks for the same
 // line as `file_in` in crates/core/src/prefs.rs, with the name as well as the hash.
@@ -59,7 +60,7 @@ export function textsOf(draft: IssueDraft): Texts {
   return {
     title: draft.title,
     description: draft.description,
-    done_means: draft.doneMeans.map(({ text }) => LINE + text).join('\n'),
+    done_means: linesOut(draft.doneMeans),
     picks: picksOf(draft),
   }
 }
@@ -97,7 +98,7 @@ const once = <T>(all: readonly T[]) => [...new Set(all)]
 /** The lines of "Done means". Each has the `id` of the one that stood there `before`, as far as
     somebody added or took away none: by it the keyboard stays in its line. */
 export function linesIn(text: string, before: IssueDraft['doneMeans'] = []): IssueDraft['doneMeans'] {
-  if (before.map((one) => LINE + one.text).join('\n') === text) return before
+  if (linesOut(before) === text) return before
   const lines = text.split('\n').filter((line) => line.trim() !== '')
   return lines.map((line, i) => ({
     id: (before.length === lines.length ? before[i]?.id : undefined) ?? `line-${String(i)}`,

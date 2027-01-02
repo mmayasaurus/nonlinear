@@ -121,6 +121,7 @@ fn two_writers_keep_their_words_and_retries_do_not_write_twice() {
             private: true,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -174,6 +175,7 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
             private: true,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -185,6 +187,7 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
         private: false,
         only_owner_writes: false,
         suggests: false,
+        from: None,
     };
     assert!(s.change_page(&owner_ctx(), child, &share).is_err());
     let inside = s
@@ -639,6 +642,7 @@ fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
         private: false,
         only_owner_writes: false,
         suggests: false,
+        from: None,
     };
     s.change_page(&owner_ctx(), secret, &open).unwrap();
     assert_eq!([reads(inside), reads(deep)], [true, true]);
@@ -649,6 +653,7 @@ fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
         private: true,
         only_owner_writes: false,
         suggests: false,
+        from: None,
     };
     let undone = |events: Vec<i64>| s.undo(&owner_ctx(), events[0], None).unwrap().message;
     let out = go(deep, None, None).unwrap();
@@ -1018,6 +1023,7 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
             private: true,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -1092,6 +1098,7 @@ fn only_a_change_of_text_or_name_changes_who_edited_the_page_and_when() {
             private: false,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -1129,6 +1136,7 @@ fn only_a_change_of_text_or_name_changes_who_edited_the_page_and_when() {
             private: false,
             only_owner_writes: false,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();

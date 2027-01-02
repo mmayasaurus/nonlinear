@@ -1,0 +1,60 @@
+query Details(
+  $owner: String!, $name: String!, $number: Int!, $firstPage: Boolean!,
+  $threads: String, $reviews: String, $comments: String, $checks: String,
+  $withThreads: Boolean!, $withReviews: Boolean!, $withComments: Boolean!, $withChecks: Boolean!
+) {
+  rateLimit { cost limit remaining resetAt }
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    databaseId
+    isPrivate
+    deployments(first: 30, orderBy: {field: CREATED_AT, direction: DESC}) @include(if: $firstPage) {
+      nodes { commitOid latestStatus { state environmentUrl } }
+    }
+    pullRequest(number: $number) {
+      id
+      number
+      updatedAt
+      headRefOid
+      baseRefOid
+      changedFiles
+      merged @include(if: $firstPage)
+      mergeCommit @include(if: $firstPage) { parents(first: 2) { totalCount nodes { oid } } }
+      body @include(if: $firstPage)
+      reviewThreads(first: 50, after: $threads) @include(if: $withThreads) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id path subjectType diffSide startDiffSide isResolved isOutdated
+          line startLine originalLine originalStartLine
+          comments(first: 10) {
+            totalCount
+            pageInfo { hasNextPage endCursor }
+            nodes { id diffHunk author { __typename login } viewerDidAuthor createdAt body }
+          }
+        }
+      }
+      reviews(first: 100, after: $reviews) @include(if: $withReviews) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { id state author { __typename login } viewerDidAuthor createdAt body }
+      }
+      comments(first: 100, after: $comments) @include(if: $withComments) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { __typename login } viewerDidAuthor createdAt body }
+      }
+      statusCheckRollup @include(if: $withChecks) {
+        contexts(first: 100, after: $checks) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            __typename
+            ... on CheckRun { id name status conclusion startedAt completedAt }
+            ... on StatusContext { id context state }
+          }
+        }
+      }
+    }
+  }
+}

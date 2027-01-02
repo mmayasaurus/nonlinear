@@ -1,3 +1,4 @@
+import { useAskOpinions } from '../opinions/asking.ts'
 import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
@@ -11,8 +12,10 @@ import { StillWrites } from '../../parts/off.tsx'
 import { AWAY, ONLY_HERE, offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { stillThere } from '../../parts/changed.ts'
+import { ChangedPassages } from '../../parts/changed-passages.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { few } from '../../parts/listed.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { PageHref, Slot } from '../../parts/markdown.tsx'
@@ -36,6 +39,10 @@ import { counted } from '../said/said.ts'
 import { About, useAboutFocus } from './about-page.tsx'
 import { Both } from './both.tsx'
 import { ChangeStrip } from './change-strip.tsx'
+import { SuggestFoot, Unsent } from './suggesting.tsx'
+import { isSuggestedWhy, isSuggestion } from '../../store/pages.ts'
+import { Segments } from '../../parts/segments.tsx'
+import { useInFront } from './in-front.ts'
 import { useEditing } from './editing.ts'
 import { PageFoot } from './page-foot.tsx'
 import { Edited } from './edited.tsx'
@@ -43,7 +50,7 @@ import { Check } from './check.tsx'
 import { markResult, passageOf } from '../find/passage.ts'
 import { LeftOutStrip, leftOutSlots } from './left-out.tsx'
 import { toast } from '../../parts/toast.tsx'
-import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, PageView } from './made-of.ts'
+import type { Access, OpenPage, Passage, PageBeside, PageChanges, PageLine, PageView, PageFor } from './made-of.ts'
 import { NameInPlace } from './name-in-place.tsx'
 import { OnlyMe } from './only-me.tsx'
 import { patterns } from './patterns.ts'
@@ -100,7 +107,11 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { onLeaveOut, page, name, text, isSaving, about, problem: notLoaded, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
+  const { onLeaveOut, page, name, suggesting, isSaving: isPageSaving, about, problem: notLoaded, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
+  const isSuggesting = suggesting?.isOn === true
+  // In "Suggesting" the same editor writes another draft. The page's own one stays as it was.
+  const text = isSuggesting ? suggesting.text : props.text
+  const isSaving = isPageSaving && !isSuggesting
   const { id, owner, checked, here, beside, left_out: leftOut, needs_work: needsWork } = page
   const what = note ? 'note' : 'page'
   // Only what is still there: the owner can have written in one of the places since.
@@ -146,8 +157,9 @@ export function Article(props: ArticleProps) {
   const needsReview = due !== null || (!note && typeof checked === 'object' && 'wrong' in checked)
   // The marks say where in this very text something was changed, and so do the questions. In words
   // of the owner's that the server doesn't have yet, nobody could say that.
-  const canMark = !isAsText && text.value === page.text
-  const isMarked = changed !== null && canMark && !isHidden
+  const isSaved = text.value === page.text
+  const canMark = !isAsText && isSaved
+  const since = props.since
   /** The next question of this kind below one, and only if there is none the last one above it. */
   const nextTo = ({ id, line }: PageBeside) => {
     const others = beside.filter((one) => one.id !== id).sort((one, other) => one.line - other.line)
@@ -193,8 +205,81 @@ export function Article(props: ArticleProps) {
       : note && !note.readOnly ? says : isSaving ? 'Saving…' : text.isWritten ? 'Not saved yet' : 'Saved'
   const Review = props.suggestions?.panel
   const waiting = props.suggestions?.waiting ?? 0
-  if (waiting > 0 && reviews === undefined && edit.session) setReviews(false)
+  if (waiting > 0 && reviews === undefined && (edit.session || isSuggesting)) setReviews(false)
   const isReviewed = Review !== undefined && canMark && (reviews ?? (waiting > 0 && !edit.session && !page.found))
+  const mayWrite = text.enter !== undefined && offToWrite(textOff) === undefined
+  /** Whether somebody wants to see them. In the editor they are marked while it can be written in, and
+      above a text with all its signs they stand by themselves. */
+  const wants = changed !== null && !isHidden && !isReviewed && !isSuggesting && (!isAsText || since !== undefined)
+  const isMarked = wants && isSaved
+  /** While somebody writes, those that are there stay at their words. */
+  const isShown = wants && (isSaved || mayWrite)
+  /** As it is when an answer comes, and not when something was sent. */
+  const latest = useRef(suggesting)
+  useLayoutEffect(() => {
+    latest.current = suggesting
+  })
+  /** The marks that were in front of the owner, of which version. */
+  const inFront = useRef({ of: '', marks: new Set<number>() })
+  const marksOf = `${String(changed?.version)} ${String(changed?.places.length)}`
+  const isWhole = changed?.places.length === page.changed?.places.length
+  /** Why nothing of it can be decided yet. */
+  const notReady = !since ? undefined : !since.isCurrent || !isWhole ? 'The page is still loading the latest changes.' : isSaved ? undefined : 'Wait for your text to save.'
+  useInFront(around, {
+    // In a look at a backup nothing can be noted.
+    isOn: since !== undefined && offToWrite(textOff) === undefined && (page.changed === null ? isSaved && !edit.session && !isReviewed && !isSuggesting : isMarked && isWhole),
+    marks: page.changed !== null,
+    of: `${String(isAsText)} ${marksOf} ${page.text === '' ? 'empty' : String(page.at)}`,
+    onSeen: (marks) => {
+      if (inFront.current.of !== marksOf) inFront.current = { of: marksOf, marks: new Set() }
+      for (const one of marks) inFront.current.marks.add(one)
+      const places = changed?.places ?? []
+      const isSeen = (key: string) => places.every((place, i) => place.key !== key || inFront.current.marks.has(i + 1))
+      const keys = [...new Set(places.flatMap(({ key }) => key ?? []))].filter(isSeen)
+      since?.onSaw(keys)
+    },
+  })
+  const lastPlace = useRef(0)
+  const nextPlace = () => {
+    const all = [...new Set([...around.current?.querySelectorAll<HTMLElement>('[data-changed]') ?? []].map((one) => Number(one.dataset['changed'])))].sort((a, b) => a - b)
+    const next = all.find((one) => one > lastPlace.current) ?? all[0]
+    if (next === undefined) return
+    lastPlace.current = next
+    around.current?.querySelector(`[data-changed="${String(next)}"]`)?.scrollIntoView({ block: 'center' })
+  }
+  /** Each place is in sight, or would be if somebody went there. What isn't drawn yet, nobody can have seen. */
+  const notInSight = () => {
+    const drawn = new Set([...around.current?.querySelectorAll<HTMLElement>('[data-changed]') ?? []].map((one) => one.dataset['changed']))
+    if (!changed?.places.every((_, i) => drawn.has(String(i + 1)))) return 'Some changes aren’t highlighted yet. Try again in a moment.'
+    if (!around.current?.querySelector('[data-changed][data-cut], [data-changed] [data-cut]')) return undefined
+    return isAsText || !writes ? 'Only part of a long change is visible. Choose “Show full passage” first.' : 'Only part of a long change is visible. Choose “Show as text” to see it all first.'
+  }
+  const takeBack = async (version: number) => {
+    if (!since) return props.onTakeBack(id, version)
+    const why = notInSight()
+    if (why) throw new Error(why)
+    return { stayed: await since.onTakeBack() }
+  }
+  const markRead = since && (() => {
+    const why = notInSight()
+    if (why) toast({ text: 'Nothing was marked as read.', note: why })
+    else since.onRead()
+  })
+  const onMode = (mode: 'editing' | 'suggesting') => {
+    if (!suggesting || (mode === 'suggesting') === isSuggesting) return
+    // What was written in the page belongs to the page, and is saved there as ever.
+    if (!isSuggesting) text.saveTyped()
+    text.startFrom?.(undefined)
+    edit.end()
+    setIn(null)
+    setReviews(false)
+    suggesting.onMode(mode === 'suggesting')
+  }
+  const discard = (draft: string) => {
+    const names = [draft, `why-${draft}`].filter((one) => writing.drafts[one])
+    for (const one of names) (drop ?? writing.throwAway)(one)
+    suggesting?.text.startFrom?.(undefined)
+  }
   const write = (next: string) => {
     edit.typed(next)
     text.onChange(next)
@@ -251,11 +336,10 @@ export function Article(props: ArticleProps) {
     pageNames: text.pageNames,
     issues: text.issues,
   } : undefined
-  const mayWrite = enter !== undefined && offToWrite(textOff) === undefined
   const onward = () => {
     const field = around.current?.querySelector<HTMLElement>('.page-editor:not([hidden]) .page-write, .page-plain textarea')
     // Enter can come before the page editor has loaded. The plain field can take the next letter now.
-    if (!field && writes && !isMarked) setAsText(begins)
+    if (!field && writes) setAsText(begins)
     return field
   }
   // By the text that is saved, or each key would go through all of a long one.
@@ -270,7 +354,7 @@ export function Article(props: ArticleProps) {
   }, [value, box])
   // A read-only selection needn't have keyboard focus. Only take N if
   // both ends are in this text and nobody is typing elsewhere.
-  const readOnly = !isAsText && (!writes || isMarked || isReviewed)
+  const readOnly = !isAsText && (!writes || isReviewed)
   const active = usePaneActive()
   const readNote = useEffectEvent((event: KeyboardEvent) => {
     if (!active) return
@@ -294,10 +378,22 @@ export function Article(props: ArticleProps) {
   }, [readOnly, hasNotes])
   const early = useRef<{ before: string; after: string; at: number }>(null)
   const placed = { pages, slots: above === 0 ? inText : inText.map((one) => ({ ...one, line: Math.max(0, one.line - above) })) }
-  const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Access) => props.onAccess(id, to) } as const
+  // The same list as long as nothing changes, or a long text would be read anew with each key.
+  const marked = useMemo(() => changed?.places.map(({ line, was, now }) => ({ line: line - above, was, now })) ?? [], [changed, above])
+  const who = changed?.people && changed.people.length > 1 ? (place: number) => {
+    const by = changed.places[place - 1]?.by ?? [changed.by]
+    return (
+      <span className="page-place-who" role="img" aria-label={few(by.map(whoIs))}>
+        {by.slice(0, 2).map((name) => <Portrait key={name} name={name} face={faceOf(name)} size={20} silent />)}
+      </span>
+    )
+  } : undefined
+  const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Exclude<Access, 'some'>) => props.onAccess(id, to, page.kept_access) } as const
+  const { onAccessFor } = props
+  const only = onAccessFor && { crew, agents: page.only ?? [], onSet: (agents: PageFor[]) => onAccessFor(id, agents, page.kept_access ?? '') }
   return (
     <>
-      <article ref={box} className="docs-page" aria-label={page.name} data-about={isAboutOpen || undefined}>
+      <article data-actions={!note || undefined} ref={box} className="docs-page" aria-label={page.name} data-about={isAboutOpen || undefined}>
         <Scroller label={page.name} className="docs-page-scroll">
           <div className="docs-page-inside">
             {onList && (
@@ -305,7 +401,7 @@ export function Article(props: ArticleProps) {
                 <IconButton icon="list" iconSize={19} label="Show the list of pages" onPress={onList} />
               </span>
             )}
-            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onward={onward} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={textOff} />
+            <NameInPlace writing={name} name={page.name} startsHere={isNew} back={nameWords} onward={onward} onWriting={(isWriting) => { setIn(isWriting ? 'name' : null) }} off={isSuggesting ? 'Choose Editing to rename this page.' : textOff} />
             <div className="docs-page-facts">
               <span className="docs-fact">
                 {owner !== null && <Portrait name={owner === 'owner' ? ownerName : owner} face={faceOf(owner)} owner={owner === 'owner'} silent />}
@@ -317,10 +413,13 @@ export function Article(props: ArticleProps) {
                 {says}
               </span>}
               <span className="docs-page-acts">
+                {suggesting && !note && mayWrite && (
+                  <Segments label="Page mode" choices={[{ id: 'editing', name: 'Editing' }, { id: 'suggesting', name: 'Suggesting' }]} value={isSuggesting ? 'suggesting' : 'editing'} onChange={onMode} />
+                )}
                 {/* A page that nobody else sees has this button below, beside what it says about that. */}
                 {!page.private && (
                   <span className="docs-fact">
-                    {!note && <span className="docs-access">Agents {accessInWords(accessOf(page)).toLowerCase()}</span>}
+                    {!note && <span className="docs-access">{page.only_some ? 'Only some agents have access' : `Agents ${accessInWords(accessOf(page)).toLowerCase()}`}</span>}
                     <Button look="quiet" size="snug" icon="person" onPress={() => { setSharing(true) }}>Share…</Button>
                   </span>
                 )}
@@ -373,11 +472,11 @@ export function Article(props: ArticleProps) {
                 moves on every minute. */}
             <p role="status" className="unseen">
               {/* With each change it is new, or the same words again would say nothing. */}
-              {changed && <span key={changed.version}><Words>{`${whoIs(changed.by)} changed ${placesInWords(changed.places.length)} in this ${what}.`}</Words></span>}
+              {changed && <span key={changed.version}><Words>{`${few((changed.people ?? [changed.by]).map(whoIs))} changed ${placesInWords(changed.places.length)} in this ${what}.`}</Words></span>}
               {leftOut && <span key={`out ${String(leftOut.version)}`}><Words>{` ${whoIs(leftOut.by)} removed ${piecesInWords(leftOut.pieces.map((piece) => piece.text))} that you wrote.`}</Words></span>}
               {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{one.author === 'owner' ? ' You changed the same passage in two windows.' : ` You and ${whoIs(one.author)} changed the same passage.`}</Words></span>)}
             </p>
-            {page.private && <OnlyMe {...sharing} />}
+            {page.private && <OnlyMe {...sharing} onSome={only && (() => { setSharing(true) })} />}
             {needsReview && !isLater && (
               <Check
                 page={id}
@@ -398,29 +497,45 @@ export function Article(props: ArticleProps) {
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
-              gone={(where) => (where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before someone else checked it` : null)}
+              gone={(where) => (isSuggestion(where) ? null : isSuggestedWhy(where) ? (writing.drafts[where.slice('why-'.length)] ? null : 'about why, after your suggestion was sent') : where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before someone else checked it` : null)}
             />
-            {leftOut && onLeaveOut && (
+            {suggesting && <Unsent names={suggesting.unsent} returnTo={toName} onDiscard={discard} onContinue={(draft) => {
+              onMode('suggesting')
+              edit.end()
+              suggesting.text.startFrom?.(undefined)
+              suggesting.onContinue(draft)
+            }} />}
+            {/* The page's own words, if the server hasn't got them yet. */}
+            {isSuggesting && <NotSavedYet writing={props.text} what="Your page edit" isQuiet={false} isSaving={isPageSaving} returnTo={toName} off={textOff} />}
+            {leftOut && (since ?? onLeaveOut) && (
               <LeftOutStrip
                 key={leftOut.version}
                 leftOut={leftOut}
                 face={faceOf(leftOut.by)}
-                onPutBack={() => props.onPutPiecesBack(id, leftOut.version)}
-                onLeave={() => onLeaveOut(id, leftOut.version)}
+                onPutBack={() => since?.onPutBack() ?? props.onPutPiecesBack(id, leftOut.version)}
+                onLeave={() => since?.onLeaveOut() ?? onLeaveOut?.(id, leftOut.version) ?? Promise.resolve()}
                 returnTo={toName}
-                off={textOff}
+                off={textOff ?? (since?.isCurrent === false ? notReady : undefined)}
               />
             )}
             {changed && (
               <ChangeStrip
                 change={changed}
                 face={faceOf(changed.by)}
-                isShown={isMarked}
-                onShow={canMark ? (isShown) => { setHidden(!isShown) } : undefined}
-                onTakeBack={(version) => props.onTakeBack(id, version)}
+                isShown={isShown}
+                onShow={!isSuggesting && (isAsText ? since : canMark || writes) ? (isShown) => {
+                  // Once it was read nothing is left to come back to.
+                  if (!isShown && changed.isRead && notReady === undefined) since?.onRead()
+                  else setHidden(!isShown)
+                  if (isShown) setReviews(false)
+                } : undefined}
+                onNext={nextPlace}
+                onRead={changed.isRead || !isShown ? undefined : markRead}
+                onTakeBack={since && !isShown ? undefined : takeBack}
                 isWritten={text.isWritten}
                 returnTo={toName}
-                off={textOff}
+                noUndo={since?.noUndo}
+                off={textOff ?? notReady}
               />
             )}
             {note && !isAsText && <Properties properties={note.properties} />}
@@ -457,8 +572,10 @@ export function Article(props: ArticleProps) {
                     <span>This page is long. The editor can get slow.</span>
                   </div>
                 )}
+                {isShown && <ChangedPassages places={changed.places} who={who} />}
                 <StillWrites>
                   <PlainText
+                    key={isSuggesting ? suggesting.name : 'page'}
                     name={page.name}
                     text={value}
                     onText={(now) => {
@@ -479,10 +596,12 @@ export function Article(props: ArticleProps) {
                   />
                 </StillWrites>
                 </>
-              ) : isReviewed ? null : isMarked ? (
-                <ChangedText name={page.name} text={cut(page.text)} places={changed.places.map((place) => ({ ...place, line: place.line - above }))} {...placed} />
+              ) : isReviewed ? null : isMarked && !writes ? (
+                <ChangedText name={page.name} text={cut(page.text)} places={marked} {...placed} who={who} />
               ) : (
                 <PageText
+                  // The editor keeps its own text, and each mode has another one.
+                  key={isSuggesting ? suggesting.name : 'page'}
                   name={page.name}
                   text={cut(text.value)}
                   onText={(now) => {
@@ -491,11 +610,13 @@ export function Article(props: ArticleProps) {
                   writes={writes}
                   pages={pages}
                   areLinesOurs={canMark}
+                  marks={isShown ? (isSaved ? marked : 'stay') : undefined}
+                  who={who}
                   {...((canMark || writes) && placed)}
                 />
               )}
             </div>
-            {writes && !isMarked && !isReviewed && text.value.trim() === '' && (
+            {writes && !isReviewed && !isSuggesting && text.value.trim() === '' && (
               <div className="docs-patterns" role="group" aria-label="Begin with">
                 <span>Begin with</span>
                 {patterns.map(({ name: its, text: words }) => (
@@ -514,10 +635,18 @@ export function Article(props: ArticleProps) {
             )}
             </BlocksAround>
             </FilesAround>
-            {!edit.session && <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />}
+            {!edit.session && !isSuggesting && <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />}
           </div>
         </Scroller>
-        {edit.session && (
+        {isSuggesting && <SuggestFoot key={suggesting.name} {...{ suggesting, edit }} off={textOff} onDiscard={() => { discard(suggesting.name) }} onSent={(sent) => {
+          // The answer can come late, and whoever writes somewhere else by then keeps what they write in.
+          const { isOn, name: now, text: { value: words, isWritten } } = latest.current ?? suggesting
+          if (!isOn || now !== suggesting.name || (isWritten && words !== sent)) return
+          // Their words are in the page's suggestions now, and that is where they look for them.
+          edit.end()
+          setReviews(true)
+        }} />}
+        {edit.session && !isSuggesting && (
           <PageFoot edit={edit} page={note ? undefined : page}>
             {text.isWritten && (isRefused || (!isSaving && isIn !== 'text')) ? (
               <SaveIt writing={text} what="Your text" isSaving={isSaving} onSave={text.saveShown} returnTo={toName} off={textOff} />
@@ -541,7 +670,7 @@ export function Article(props: ArticleProps) {
           onCheck={props.onCheck}
         />
       )}
-      <Share {...sharing} project={props.project} isOpen={isSharing} onClose={() => { setSharing(false) }}
+      <Share {...sharing} only={only} project={props.project} isOpen={isSharing} onClose={() => { setSharing(false) }}
         crew={crew} deciders={page.deciders ?? []} onDeciders={props.onDeciders && ((agents) => props.onDeciders?.(id, agents) ?? Promise.resolve())} />
     </>
   )
@@ -606,6 +735,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'o
 }
 
 function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, onVersions, onExport, onTrash, returnTo, note, off, isAsText, onSuggestions, onBegin, onAsText, onLetters }: MoreProps) {
+  const ask = useAskOpinions()
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -623,7 +753,7 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
   const trash = note ? 'your Mac’s Trash' : 'Trash'
   const it = inside === 0 ? 'it' : 'them'
   return (
-    <span ref={around} className="docs-page-more" data-actions={!note || undefined}>
+    <span ref={around} className="docs-page-more">
       <Menu label={`More about this ${what}`} width={220} button={<IconButton data-action-button ref={button} onFocus={onFocus} icon="more" label={`More about this ${what}`} iconSize={18} />}>
         <MenuItem
           icon={isAsText ? 'file' : 'text'}
@@ -638,6 +768,9 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
+        {!note && ask && <MenuItem icon="comment" off={off} onAction={() => {
+          ask({ idea: page.name, project: page.project, source: { page: { id: page.id, project: page.project } } })
+        }}>Ask for opinions…</MenuItem>}
         {!note && <MenuItem icon="undo" onAction={onVersions}>Versions</MenuItem>}
         {onSuggestions && <MenuItem icon="comment" onAction={onSuggestions}>Suggestions</MenuItem>}
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}

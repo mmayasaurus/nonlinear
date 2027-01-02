@@ -2417,6 +2417,16 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .publish_update(&owner_ctx(), project, Some(draft), fine, WORD)
         .unwrap();
+    let revision = b
+        .store
+        .project_plan(&owner_ctx(), &shop)
+        .unwrap()
+        .updates
+        .updates[0]
+        .revision;
+    b.store
+        .edit_update(&a.ctx(), &shop, revision, fine, &format!("{WORD} again"))
+        .unwrap();
     b.store
         .draft_update(&a.ctx(), &shop, None, fine, WORD)
         .unwrap();
@@ -2606,12 +2616,17 @@ fn every_column_with_a_text_is_thought_of() {
     .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
-            ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
+            ("issue_fields", "value") | ("issues", "commit_reviews") => {
+                format!("json_quote('{WORD}' || rowid)")
+            }
             // Each of these two tables has a single row and no rowid.
             ("clones" | "trusted", _) | ("issues", "title") => format!("'{WORD}'"),
             ("house_rules" | "house_rule_versions", _) => continue,
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("chats", "refresh") => format!("'{review}'"),
+            ("chat_turn_files", "file") => {
+                format!("json_object('path','{WORD}','how','new','lines',null)")
+            }
             ("teams", "repos")
             | ("repos", "disposable" | "lock_files")
             | ("asks", "choices")
@@ -2624,7 +2639,13 @@ fn every_column_with_a_text_is_thought_of() {
             // No two statuses have the same name, and no two versions the same place.
             _ => format!("'{WORD}' || rowid"),
         };
-        let sql = format!("UPDATE {table} SET {name} = {value}");
+        let sql = if table == "chat_turn_files" {
+            format!(
+                "INSERT INTO chat_turn_files(said_id, position, file) VALUES({coming}, 300, {value})"
+            )
+        } else {
+            format!("UPDATE {table} SET {name} = {value}")
+        };
         b.store
             .write(&owner_ctx(), "seed", &(), |tx| {
                 assert!(tx.conn.execute(&sql, [])? > 0, "no row in {table}");
@@ -3810,6 +3831,25 @@ fn undo_of_an_addition_follows_the_request_and_protects_later_work() {
         assert!(trashed(&b).is_empty());
         again.push(back.events[0]);
     }
+    // Output sent from Run and Test is a comment and its file. They go and come back together.
+    let print = |words: &str| {
+        b.store
+            .attach_printed(&owner_ctx(), &issue, "output.txt", words, "See the file.")
+            .unwrap();
+        newest_event(&b)
+    };
+    let sent = print("red");
+    for _ in 0..2 {
+        let undone = b.store.undo(&owner_ctx(), sent, None).unwrap();
+        assert_eq!(trashed(&b).len(), 2);
+        b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+        assert!(trashed(&b).is_empty());
+    }
+    let error = b
+        .store
+        .undo(&owner_ctx(), print("green"), None)
+        .unwrap_err();
+    assert!(error.to_string().contains("new version"), "{error}");
     change_it(
         &b,
         What::Comment(comment),

@@ -30,7 +30,12 @@ export function useTableChoice(place: string, snapshot?: JsonValue) {
   return useViewPref<TableChoice>(`table.${place}`, tableFrom, snapshot)
 }
 
-type LiveTableProps = IssuesProps & { place: string; choice: ReturnType<typeof useTableChoice> }
+type LiveTableProps = IssuesProps & {
+  place: string
+  choice: ReturnType<typeof useTableChoice>
+  /** The columns that the page begins with, if not those of every table. */
+  usualTable?: TableChoice | undefined
+}
 
 export function TeamTable({ team, ...props }: LiveTableProps & { team: TeamView }) {
   const { dialog, onAdd } = useFieldEditor(team, props.known.fields ?? noFields)
@@ -40,13 +45,13 @@ export function TeamTable({ team, ...props }: LiveTableProps & { team: TeamView 
   </>
 }
 
-export function LiveTable({ place, choice, onAddField, ...props }: LiveTableProps & { onAddField?: () => void }) {
+export function LiveTable({ place, choice, usualTable, onAddField, ...props }: LiveTableProps & { onAddField?: () => void }) {
   const store = useStore()
   const fields = props.known.fields ?? noFields
   const [table, keep] = choice
   const [folded, fold] = useViewPref(`table.folded.${place}`, (value) => asKept(value, none, strings))
   const another = useTable({
-    view: props.view, onView: props.onView, fields, table, onTable: keep, onAddField,
+    view: props.view, onView: props.onView, fields, table, usualTable, onTable: keep, onAddField,
     folded, onFolded: (next) => { fold([...next]) },
     drafts: {
       of: (id, column) => store.drafts(id).drafts[column],

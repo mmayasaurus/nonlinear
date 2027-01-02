@@ -14,6 +14,8 @@ Read these before you change anything. The project owner is "the owner".
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
+- **No needless refusals.** Before you write a refusal, a limit or an extra step, ask: what does it protect? Words,
+  files, keys, money, or what only the owner may do. Nothing: leave it out ([examples with reasons](docs/superpowers/plans/2027-01-01-needless-rules.md)).
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
   If the sandbox denies a connection to the server in `server.json`, `non` says so and
   suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
@@ -97,10 +99,11 @@ Read these before you change anything. The project owner is "the owner".
   that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Six exceptions, because they would bury the real history:
+  an `events` row. Seven exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
   and whose brief it was, and which full version of a page a shift last read
-  so its next edit can be merged, readings of usage (how much of an AI plan is used,
+  so its next edit can be merged, what of a page the owner had in front of them (`page.read.` in the settings,
+  written only by `saw_page`, and before their own words become the page), readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   drafts in the Code editor (including an interrupted save and when the old file was closed),
   what the program notes for itself (which second copy is under way after
@@ -131,7 +134,7 @@ Read these before you change anything. The project owner is "the owner".
   program calls its own copy of a chat, which model answers there, and with which model a
   run worked and how hard it thought), and
   the words of an answer in a chat as they come, at most twice a second for all
-  chats together, with a line of Nonlinear's own in a chat. The owner's message
+  chats together, with a line of Nonlinear's own in a chat and the files that an answer changed. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
   The background check records `docs.copy.*` without history so it skips copies that are
@@ -485,6 +488,21 @@ nowhere else: in no file, database, log, answer or message.
   those are, before the owner says yes.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
+
+## Run and Test
+
+`crates/server/src/code/runs.rs` starts the owner's own commands in a work folder, and
+`commands.rs` beside it keeps them. `docs/notes/stage-11-threats.md` says who could try what.
+
+- **Only an answer in the Mac's question writes, changes or starts a command,** each time. Never
+  give a call a field for a command or for a yes, and never keep a command in the database: an
+  undo, an import or a backup could bring it back.
+- What the project's files offer is only an offer. What a command leads to is found in
+  `leads.rs` alone, and is kept with the yes. Whoever teaches it another program follows only what is
+  sure, and lets everything else end in `Lost`, which the question says each time.
+- What is printed stays in memory, and leaves the server only as the plain lines of `Screen`. Draw
+  it as text, never as Markdown, and make no links of it.
+- It is offered where `has_work_pane` says so, and nowhere else.
 
 ## The owner's own models
 
@@ -1419,6 +1437,14 @@ When you build a screen:
   `frames.ts`, from a real frame: only there the styles are worked out, and the page's own policy refuses
   them elsewhere. A screen that is pasted, on the same canvas too, is one of its own: `bring` copies its HTML,
   and its history starts there.
+- **A version is the same screen later, and an alternative is another idea,** which is a screen of its own. A pick
+  (`CanvasPick`) keeps in `kept` what the owner saw: the version, the size, the mode and the styles. Only the
+  owner moves it. Whether the canvas shows something else by now is worked out in `since` in `canvas/pick.rs` and
+  nowhere else, and a pick from before `kept` says that its version is unknown. `tell` there says which agents
+  hear of it. Two of anything side by side is `compare.tsx`. Which part is which comes from the core
+  (`ScreenView::beside`), and what looks different is measured in `differences.ts`. The name and the star of
+  a version stand in the shape (`customData.versions`), so history and undo have them already. Bringing back
+  an earlier canvas (`canvas_back`) never takes away what was added since.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

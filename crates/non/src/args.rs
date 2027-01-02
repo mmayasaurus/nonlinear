@@ -167,6 +167,9 @@ pub(crate) enum Command {
         /// Canvas number
         #[arg(required = true, value_name = "NUMBER")]
         id: Option<i64>,
+        /// Show the drawing as it was after this change
+        #[arg(long, value_name = "CHANGE")]
+        at: Option<i64>,
     },
     /// Read page, canvas and code notes with replies
     #[command(
@@ -246,6 +249,65 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
+    /// Request, read or answer a review before a pull request
+    #[command(
+        after_help = "Run --request in the issue’s worktree. Read the review to see the expected JSON format.\n\nExample:\n  non review ABC-12 --file answer.json"
+    )]
+    Review {
+        /// Issue ID
+        id: String,
+        /// Ask for a review of this branch before a pull request
+        #[arg(long, conflicts_with_all = ["file","answer","stop"])]
+        request: bool,
+        /// A JSON answer in a file, or - for standard input
+        #[arg(long, conflicts_with_all = ["answer","stop"])]
+        file: Option<PathBuf>,
+        /// JSON in the form shown in the review
+        #[arg(long, conflicts_with = "stop")]
+        answer: Option<String>,
+        /// Stop reviewing this change
+        #[arg(long)]
+        stop: bool,
+    },
+    /// Read opinion requests and the answers from closed rounds
+    #[command(after_help = "Example:\n  non opinions ABC-12")]
+    Opinions {
+        /// The issue
+        id: String,
+        /// How many requests to show at once (default 10)
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: Option<u32>,
+        /// Skip this many requests, newest first
+        #[arg(long)]
+        live_offset: Option<u32>,
+    },
+    /// Give an opinion or write a summary. Use - to read JSON from stdin
+    #[command(
+        after_help = format!(r#"Read only the selected material. Do not claim the issue or change anything.
+Use do_it, do_it_but or dont. Explain why in two or three sentences. Give the steps, a size on the team’s scale and the biggest risk.
+List links to the files and pages you read. Use [] if you read nothing.
+In the second round, explain why you changed your mind, if you did. In a summary, cite crew numbers on every line. Ask up to three questions that only the owner can answer.
+
+Answer JSON:
+  {}
+Summary JSON:
+  {}
+
+Example:
+  non opinion ABC-12 1 --answer -"#, nonlinear_wire::OPINION_ANSWER, nonlinear_wire::OPINION_SUMMARY)
+    )]
+    Opinion {
+        /// The issue
+        id: String,
+        /// The request number shown by non opinions
+        round: i64,
+        /// Your answer as JSON
+        #[arg(long, required_unless_present = "summary", conflicts_with = "summary")]
+        answer: Option<String>,
+        /// Your summary as JSON
+        #[arg(long)]
+        summary: Option<String>,
+    },
     /// List issues awaiting your vote or show voting results for one issue
     #[command(
         after_help = "Other people’s estimates stay hidden until voting ends.\n\nExample:\n  non votes ABC-12"
@@ -342,6 +404,9 @@ pub(crate) enum Command {
         after_help = "Example:\n  non projects 3"
     )]
     Projects {
+        /// Show updates published before this update
+        #[arg(long, value_name = "UPDATE", requires = "name")]
+        before: Option<i64>,
         /// Number or name. Leave it out to list all of them
         #[arg(help = "Number or name", value_name = "PROJECT")]
         name: Vec<String>,
@@ -349,12 +414,18 @@ pub(crate) enum Command {
     /// Draft an update on how a project is going. The owner reviews and publishes it
     ///
     /// Nonlinear adds what was done, added, sent back and stuck since the last update, so write
-    /// what the numbers don't say. A new draft replaces the last one.
+    /// what the numbers don't say. Each author has a separate draft. See non projects PROJECT for version numbers.
     #[command(
-        about = "Draft a project update for the owner",
+        about = "Draft or correct an update",
         after_help = "Example:\n  non update 3 --health at-risk \"The import stops after the first page.\""
     )]
     Update {
+        /// Correct your published update at this version
+        #[arg(long, value_name = "VERSION", conflicts_with = "over")]
+        correct: Option<i64>,
+        /// Replace this version of your draft
+        #[arg(long, value_name = "VERSION")]
+        over: Option<i64>,
         /// Number or name from non projects
         #[arg(value_name = "PROJECT")]
         project: String,

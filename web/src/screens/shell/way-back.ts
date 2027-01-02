@@ -33,6 +33,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   canvas_picture: 'goes back',
   change_part: 'goes back',
   screen_back: 'goes back',
+  canvas_back: 'goes back',
   ask_screens: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Remove the empty screens from the canvas instead.' },
   ask_opinions: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Resolve its notes instead.' },
   add_note: isNew('Move it to Trash instead.'),
@@ -48,9 +49,16 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   submit: 'goes back',
   judge: 'goes back',
   cycle_dates: 'goes back',
+  build_opinion: 'goes back',
+  ask_about_idea: { ...isGone, why: 'Agents may have received the request.', instead: 'End the round instead.' },
+  request_opinions: { ...isGone, why: 'Agents may have received the request.', instead: 'End the round instead.' },
+  opinion: 'passed over',
+  end_opinions: { ...isGone, why: 'The round has ended.', instead: 'Ask again instead.' },
+  choose_summary_writer: { ...isGone, instead: 'Choose another agent before the summary arrives.' },
   ask_for_vote: { ...isGone, why: 'An agent may have heard of this vote already.', instead: 'End the vote instead.' },
   vote: { ...isGone, why: 'You can’t undo a vote.', instead: 'Vote again before it ends.' },
   end_vote: { ...isGone, why: 'The estimates were shown when this vote ended.', instead: 'Start another vote instead.' },
+  review: 'goes back',
   settle_vote: 'goes back',
   save_initiative: 'goes back',
   save_automation: 'goes back',
@@ -59,9 +67,10 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   save_template: 'goes back',
   save_house_rule: 'goes back',
   save_milestone: 'goes back',
-  draft_update: 'passed over',
+  draft_update: 'goes back',
+  edit_update: 'goes back',
   discard_update: 'goes back',
-  publish_update: { ...isGone, why: 'Someone may have read this update.', instead: 'Publish a new update to correct it.' },
+  publish_update: { ...isGone, why: 'Someone may have read this update.', instead: 'Edit it on the project’s Updates tab.' },
   triage_rule: 'goes back',
   create: 'goes back',
   create_many: 'goes back',
@@ -122,6 +131,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_label_to_team: isNew('Move it to Trash instead.'),
   add_status: 'goes back',
   attach: 'goes back',
+  code_run_send: 'goes back',
   attach_to_page: 'goes back',
   attach_text: { ...isGone, instead: 'Open an earlier version of the file and choose Restore as new version.' },
   save_look: isNew('Move it to Trash instead.'),
@@ -163,6 +173,9 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat tune': 'passed over',
   'chat model': 'passed over',
   'chat rename': 'passed over',
+  'chat branch': isNew('Move it to Trash instead.'),
+  'chat chapter': 'passed over',
+  'chat suggestion': 'passed over',
   'chat usual': 'passed over',
   'chat mac_change': 'passed over',
   sign_on: 'passed over',
@@ -184,11 +197,12 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   trust_author: 'goes back',
   same_tool: 'goes back',
   set_chat_context: 'goes back',
+  issue_for_pull: 'goes back',
 }
 
 // These replies keep the item number (or no value) in ok. The store reports the
 // matching history event beside it, including when a request had to be sent again.
-export const eventBeside = new Set<string>(['comment', 'attach', 'attach_to_page', 'add_project', 'add_team', 'new_page', 'duplicate_page', 'add_link', 'add_status', 'settle_note', 'skip_automation'])
+export const eventBeside = new Set<string>(['comment', 'attach', 'code_run_send', 'attach_to_page', 'add_project', 'add_team', 'new_page', 'duplicate_page', 'add_link', 'add_status', 'settle_note', 'skip_automation'])
 export function hasEventBeside(op: Op): boolean {
   if (typeof op === 'object' && 'say' in op) return typeof op.say.room === 'object' && 'issue' in op.say.room
   return eventBeside.has(changeName(op))

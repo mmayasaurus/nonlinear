@@ -1057,7 +1057,10 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<Account>, CoreError> {
     Ok(Kept::read(conn)?.list())
 }
 
-fn with_number(conn: &Connection, which: WhichAccount) -> Result<Option<Account>, CoreError> {
+pub(crate) fn with_number(
+    conn: &Connection,
+    which: WhichAccount,
+) -> Result<Option<Account>, CoreError> {
     let mut all = all(conn)?.into_iter();
     Ok(all.find(|one| one.which() == which))
 }

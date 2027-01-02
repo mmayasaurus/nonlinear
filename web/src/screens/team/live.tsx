@@ -33,6 +33,7 @@ import { LabelJoin } from './join.tsx'
 import { canJoin } from './label-groups.ts'
 import { Labels, type LabelLines } from './labels.tsx'
 import { TeamNew } from './new.tsx'
+import { ReviewSettings } from './reviewers.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
 import '../panes/panes.css'
@@ -122,7 +123,7 @@ function ProofPage({ team }: { team: TeamView }) {
     const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
-  return <Proof triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
+  return <Proof reviewers={(pulls) => <ReviewSettings pulls={pulls} {...{ team, ofTeam, off, edit }} />} triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {

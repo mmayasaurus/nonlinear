@@ -27,6 +27,9 @@ use crate::{accounts, github, hooks, removed, usage};
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
 
+/// The Mac uses a scrollable plain text view for this confirmation.
+pub const SEND_REVIEW: &str = "Send to GitHub";
+
 /// How long the line above a dialog can be, in characters.
 const WHY: usize = 200;
 /// The same for an address, in bytes.
@@ -44,6 +47,8 @@ pub struct Window {
     pub quick_key: String,
     pub desk: Arc<dyn Desk>,
     pub tabs: Arc<crate::Tabs>,
+    /// What the owner has started with Run and Test.
+    pub runs: Arc<crate::Runs>,
     pub copy: CopyKind,
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
@@ -60,6 +65,7 @@ impl Window {
             quick_key: new_key(STARTS)?,
             desk,
             tabs: Arc::default(),
+            runs: Arc::default(),
             copy,
             server: Default::default(),
             linear_port: None,
@@ -131,6 +137,8 @@ pub(crate) async fn answer(
                 | WindowOp::ProjectUpdates { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
+                | WindowOp::PageSince { .. }
+                | WindowOp::SawPage { .. }
                 | WindowOp::PageNamedIn { .. }
                 | WindowOp::PageFile { .. }
                 | WindowOp::PagesMap { .. }
@@ -732,6 +740,29 @@ pub(crate) async fn answer(
             }).await
         }
 
+        WindowOp::ReviewQueue {team,project,page} => at_the_store(app, move |app| value(app.store.review_queue(&team,project,&page))).await,
+        WindowOp::IssueForPull {team,project,pull,head,title,anyway} => at_the_store(app, move |app| {
+            let new = nonlinear_wire::NewIssue {
+                team:Some(team), project, title, outside:true, ..Default::default()
+            };
+            value(app.store.issue_for_pull(&ctx,new,pull,head,anyway))
+        }).await,
+        WindowOp::SendReview(batch) => {
+            takes_its_time(link);
+            let turn = Arc::new(app.busy.with_dialog("send GitHub review")?);
+            let pending = app.github.prepare_review(&app, batch).await?;
+            if let Some(words) = pending.question() {
+                let yes = ask(&app, window, Arc::clone(&turn), nothing_first,
+                    move |desk, ()| Ok(desk.yes(&words, SEND_REVIEW))).await.map_err(|why| pending.stopped(why))?;
+                if !yes {
+                    return Err(pending.stopped(Refusal::invalid("Nothing was sent. Your unsent drafts are still here.")));
+                }
+            }
+            app.github.send_review(&app, pending).await?;
+            Ok(Value::Null)
+        }
+        WindowOp::PullReview {pull,head} => value_of(app.github.review(&app,pull,head).await),
+        WindowOp::ReviewFile {pull,head,base,path,anyway} => value_of(app.github.review_file(&app,pull,head,base,path,anyway).await),
         WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
         WindowOp::GitWork {team,page} => at_the_store(app,move |app|value(app.store.git_work_page(&team, page.as_ref()))).await,
         WindowOp::SharedWork {issue} => at_the_store(app,move |app|value(app.store.shared_work(&issue))).await,
@@ -1202,6 +1233,12 @@ pub(crate) async fn answer(
         WindowOp::IssuePageLinks { id } => {
             at_the_store(app, move |app| value(app.store.issue_page_links(&ctx, &id))).await
         }
+        WindowOp::PageSince { page, read } => {
+            at_the_store(app, move |app| value(app.store.page_since(&ctx, page, read.as_ref()))).await
+        }
+        WindowOp::SawPage { page, version, places } => {
+            at_the_store(app, move |app| value(app.store.saw_page(&ctx, page, version, &places))).await
+        }
         WindowOp::PageNamedIn { page } => {
             at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await
         }
@@ -1666,6 +1703,35 @@ pub(crate) async fn answer(
             })
             .await?
         }
+        WindowOp::CodeRuns { id, folder } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::code::runs::look(&app, &id, &folder).map(|runs| json!(runs))
+            })
+            .await?
+        }
+        WindowOp::CodeRunText { run } => Ok(json!(crate::code::runs::text(&app, run)?)),
+        WindowOp::CodeRunPane { id, folder, kind, write } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("run pane")?;
+            blocking(move || {
+                let _turn = turn;
+                app.in_place()?;
+                crate::code::runs::pane(&app, &id, &folder, kind, write).map(|()| Value::Null)
+            })
+            .await?
+        }
+        WindowOp::CodeRunStop { run } => {
+            crate::code::runs::stop(&app, run)?;
+            Ok(Value::Null)
+        }
+        WindowOp::CodeRunLast { run } => Ok(json!(crate::code::runs::last(&app, run)?)),
+        WindowOp::CodeRunSend { id, run, shown, say } => {
+            at_the_store(app, move |app| {
+                Ok(json!(crate::code::runs::send(app, &ctx, &id, run, shown, &say)?))
+            })
+            .await
+        }
         WindowOp::CodeFind { id, folder, query, next, offset } => {
             blocking(move || {
                 app.in_place()?;
@@ -1690,7 +1756,17 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::SetChatContext { key, from, to } => {
-            at_the_store(app, move |app| value(app.store.set_chat_context(&ctx, &key, &from, &to))).await
+            takes_its_time(link);
+            let link = link.cloned();
+            blocking(move || {
+                app.in_place()?;
+                if !app.store.has_answered(&ctx)? && let Some(question) = app.store.permission_question(&key, &from, &to)? {
+                    crate::chats::runner::confirm_permissions(&app, question, key == nonlinear_core::permissions::APPLY)?;
+                    still_waiting(&app, link.as_ref())?;
+                }
+                app.in_place()?;
+                value(app.store.set_chat_context(&ctx, &key, &from, &to))
+            }).await?
         }
         WindowOp::SameTool { pair, same } => {
             at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await
@@ -1788,10 +1864,22 @@ async fn confirm_save(
 }
 
 /// The owner may take as long as they like, and the connection stays for that.
-fn takes_its_time(link: Option<&Link>) {
+pub(crate) fn takes_its_time(link: Option<&Link>) {
     if let Some(link) = link {
         link.takes_its_time();
     }
+}
+
+// The call runs on after a disconnected window, including while the Mac
+// waits for the owner. A late yes cannot authorize a change in that case.
+pub(crate) fn still_waiting(app: &App, link: Option<&Link>) -> Result<(), Refusal> {
+    if app.live.is_over() {
+        return Err(CoreError::Stopping.into());
+    }
+    if link.is_some_and(Link::disconnected) {
+        return Err(Refusal::cut_off());
+    }
+    Ok(())
 }
 
 pub(crate) async fn ask_pause(
@@ -1902,7 +1990,7 @@ async fn ask<T: Send + 'static, R: Send + 'static>(
 
 /// The address on the web that the Mac may open for this one. Everything else is refused: the
 /// Mac opens other addresses with other programs, and some of those do what the address says.
-fn may_leave(url: &str) -> Result<String, Refusal> {
+pub(crate) fn may_leave(url: &str) -> Result<String, Refusal> {
     if url.len() > ADDRESS {
         return Err(Refusal::invalid(format!(
             "That address is too long, so nothing was opened. Nonlinear opens addresses of up to \

@@ -57,5 +57,11 @@ export function useEditing(root: RefObject<HTMLElement | null>, text: string, pe
     begin().write(previous, next)
     if (held !== undefined) hold(undefined)
   }
-  return { begin, typed, hold, session, foot, root, shown, blockAt }
+  /** Another text comes into the same place. What is counted begins anew with it. */
+  const end = () => {
+    setInside(false)
+    setSession(undefined)
+    hold(undefined)
+  }
+  return { begin, typed, hold, end, session, foot, root, shown, blockAt }
 }

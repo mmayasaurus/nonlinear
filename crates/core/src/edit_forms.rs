@@ -224,6 +224,25 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
             "a number from 0 up, or null for none",
         ),
+        Field::Reviewers => (
+            none || object::<nonlinear_wire::Reviewers>(value).is_some_and(|list| {
+                let mut projects = std::collections::HashSet::new();
+                list.rules.iter().all(|rule| {
+                    rule.count > 0
+                        && projects.insert(rule.project)
+                        && rule.project.is_none_or(|id| id > 0)
+                        && rule.order.iter().all(|who| match who {
+                            nonlinear_wire::Reviewer::Agent(id) => *id > 0,
+                            nonlinear_wire::Reviewer::Account(_) => true,
+                            nonlinear_wire::Reviewer::Model { place, name } => {
+                                !matches!(place, nonlinear_wire::ChatPlace::Brought {})
+                                    && crate::chats::model_name(name).is_ok()
+                            }
+                        })
+                })
+            }),
+            "one list per project or team, each with a positive number of reviews",
+        ),
         Field::Estimates => (
             object::<nonlinear_wire::Estimates>(value).is_some_and(|estimates| {
                 estimates
@@ -239,10 +258,9 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         ),
         Field::Cycle => (none || number(value).is_some(), "a cycle number or null"),
         Field::Cycles => (
-            none || object::<nonlinear_wire::CycleSettings>(value).is_some_and(|s| {
-                (1..=8).contains(&s.weeks) && s.weekday < 7 && (1..=15).contains(&s.ahead)
-            }),
-            "a weekday, 1 to 8 weeks, 1 to 15 cycles ahead and whether unfinished issues move on",
+            none || object::<nonlinear_wire::CycleSettings>(value)
+                .is_some_and(|s| s.weeks > 0 && s.weekday < 7 && s.ahead > 0),
+            "a weekday, positive whole numbers of weeks and cycles ahead, and whether unfinished issues move on",
         ),
         Field::Project => (
             none || number(value).is_some(),

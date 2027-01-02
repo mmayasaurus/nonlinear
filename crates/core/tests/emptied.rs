@@ -806,7 +806,7 @@ fn emptying_reads_all_the_drafts_in_one_query() {
     let queries = heard.lock().unwrap();
     let reads: Vec<_> = queries
         .iter()
-        .filter(|s| s.starts_with("SELECT") && s.contains("FROM prefs"))
+        .filter(|s| s.starts_with("SELECT") && s.contains("FROM prefs") && s.contains("draft."))
         .collect();
     assert_eq!(reads.len(), 1, "{reads:?}");
 }

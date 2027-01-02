@@ -4,7 +4,7 @@
 use crate::{
     Actor, CoreError, Ctx, Field, Ms, Store, Tx, days, edit_events::Said, store::newest_event,
 };
-use jiff::{ToSpan, civil::Date, tz::TimeZone};
+use jiff::{Span, civil::Date, tz::TimeZone};
 use nonlinear_wire::{Cycle, CycleDay, CycleProgress, CycleSettings, CycleState};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -18,7 +18,13 @@ pub(crate) fn today(now: Ms) -> Result<Date, CoreError> {
 }
 
 fn plus(day: Date, n: i64) -> Result<Date, CoreError> {
-    day.checked_add(n.days()).map_err(|_| invalid())
+    let outside = || {
+        CoreError::Invalid(
+            "Those dates are beyond the supported range. Choose fewer weeks or cycles.".into(),
+        )
+    };
+    day.checked_add(Span::new().try_days(n).map_err(|_| outside())?)
+        .map_err(|_| outside())
 }
 
 // Shortening the horizon hides unused dates. Keep the way to any issue
@@ -94,13 +100,13 @@ pub(crate) fn assign(
         .save(tx, "issue.cycle")
 }
 
-fn open(conn: &Connection, team: i64) -> Result<Vec<(i64, String, String)>, CoreError> {
+fn open(conn: &Connection, team: i64, limit: i64) -> Result<Vec<(i64, String, String)>, CoreError> {
     let mut q = conn.prepare(
         "SELECT id,starts_on,ends_on FROM cycles
-         WHERE team_id=?1 AND end_event IS NULL ORDER BY number",
+         WHERE team_id=?1 AND end_event IS NULL ORDER BY number LIMIT ?2",
     )?;
     Ok(
-        q.query_map([team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        q.query_map([team, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?,
     )
 }
@@ -117,7 +123,7 @@ pub(crate) fn configure(
     value: &Value,
 ) -> Result<(), CoreError> {
     let now = today(tx.now)?;
-    let planned = open(tx.conn, team)?;
+    let planned = open(tx.conn, team, 1)?;
     if value.is_null() {
         // Keep today's work together if the owner switches back on. Undoing
         // the initial setup leaves no finished cycle behind.
@@ -169,8 +175,8 @@ pub(crate) fn configure(
         return fill(tx, team, &settings);
     }
     let mut start = plus(now, -offset(now, &settings))?;
-    let mut future = planned.as_slice();
-    if let Some(((id, begins, ends), rest)) = planned.split_first()
+    let mut keep = None;
+    if let Some((id, begins, ends)) = planned.first()
         && !before.is_null()
         && *begins <= now.to_string()
     {
@@ -182,15 +188,12 @@ pub(crate) fn configure(
             if start <= now {
                 start = plus(start, 7)?;
             }
-            if start > plus(begins.parse().map_err(|_| invalid())?, 56)? {
-                return Err(invalid());
-            }
             tx.conn.execute(
                 "UPDATE cycles SET ends_on=?1 WHERE id=?2",
                 params![plus(start, -1)?.to_string(), id],
             )?;
         }
-        future = rest;
+        keep = Some(*id);
     } else {
         let previous: Option<String> = tx.conn.query_row(
             "SELECT max(ends_on) FROM cycles WHERE team_id=?1 AND end_event IS NOT NULL",
@@ -204,13 +207,29 @@ pub(crate) fn configure(
             start = plus(last.parse().map_err(|_| invalid())?, 1)?;
         }
     }
-    for (id, _, _) in future {
-        let last = plus(start, width - offset(start, &settings) - 1)?;
-        tx.conn.execute(
-            "UPDATE cycles SET starts_on=?1,ends_on=?2 WHERE id=?3",
-            params![start.to_string(), last.to_string(), id],
-        )?;
-        start = plus(last, 1)?;
+    let mut read = tx.conn.prepare(
+        "SELECT id,number FROM cycles WHERE team_id=?1 AND end_event IS NULL
+         AND number>?2 AND id IS NOT ?3 ORDER BY number LIMIT 128",
+    )?;
+    let mut write = tx
+        .conn
+        .prepare("UPDATE cycles SET starts_on=?1,ends_on=?2 WHERE id=?3")?;
+    let mut after = 0_i64;
+    loop {
+        let portion = read
+            .query_map(params![team, after, keep], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        if portion.is_empty() {
+            break;
+        }
+        for (id, number) in portion {
+            let last = plus(start, width - offset(start, &settings) - 1)?;
+            write.execute(params![start.to_string(), last.to_string(), id])?;
+            start = plus(last, 1)?;
+            after = number;
+        }
     }
     if planned.is_empty() {
         add(tx, team, start, &settings)?;
@@ -219,26 +238,58 @@ pub(crate) fn configure(
 }
 
 fn fill(tx: &Tx, team: i64, settings: &CycleSettings) -> Result<(), CoreError> {
-    let planned = open(tx.conn, team)?;
-    let final_day = &planned.last().ok_or_else(invalid)?.2;
-    let mut start = plus(final_day.parse().map_err(|_| invalid())?, 1)?;
-    for _ in planned.len()..=usize::from(settings.ahead) {
-        start = add(tx, team, start, settings)?;
+    let (count, last_number, last_day): (i64, i64, String) = tx.conn.query_row(
+        "SELECT count(*),max(number),ends_on FROM cycles WHERE team_id=?1 AND end_event IS NULL",
+        [team],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let missing = i64::from(settings.ahead) + 1 - count;
+    if missing > 0 {
+        let start = plus(last_day.parse().map_err(|_| invalid())?, 1)?;
+        append(tx, team, last_number, start, settings, missing)?;
     }
     Ok(())
 }
 
-fn add(tx: &Tx, team: i64, start: Date, settings: &CycleSettings) -> Result<Date, CoreError> {
-    let next = plus(
-        start,
-        7 * i64::from(settings.weeks) - offset(start, settings),
+fn add(tx: &Tx, team: i64, start: Date, settings: &CycleSettings) -> Result<(), CoreError> {
+    let last = tx.conn.query_row(
+        "SELECT coalesce(max(number),0) FROM cycles WHERE team_id=?1",
+        [team],
+        |r| r.get(0),
     )?;
-    tx.conn.execute(
+    append(tx, team, last, start, settings, 1)
+}
+
+// Check the far end before doing any work. Keep only one portion in memory,
+// and save the whole plan in the same change as its settings.
+fn append(
+    tx: &Tx,
+    team: i64,
+    mut number: i64,
+    mut start: Date,
+    settings: &CycleSettings,
+    mut count: i64,
+) -> Result<(), CoreError> {
+    let width = 7 * i64::from(settings.weeks);
+    plus(start, width.saturating_mul(count) - offset(start, settings))?;
+    let mut insert = tx.conn.prepare_cached(
         "INSERT INTO cycles(team_id,number,starts_on,ends_on)
-        SELECT ?1,coalesce(max(number),0)+1,?2,?3 FROM cycles WHERE team_id=?1",
-        params![team, start.to_string(), plus(next, -1)?.to_string()],
+         SELECT ?1,?2+key+1,value->>0,value->>1 FROM json_each(?3)",
     )?;
-    Ok(next)
+    let mut portion = Vec::new();
+    while count > 0 {
+        let n = count.min(128);
+        portion.clear();
+        for _ in 0..n {
+            let next = plus(start, width - offset(start, settings))?;
+            portion.push([start.to_string(), plus(next, -1)?.to_string()]);
+            start = next;
+        }
+        insert.execute(params![team, number, serde_json::to_string(&portion)?])?;
+        number += n;
+        count -= n;
+    }
+    Ok(())
 }
 
 // On restore, one event covers every planned cycle through this one.
@@ -362,7 +413,7 @@ fn end_cycles_through(
 // unplanned weeks and carry each open issue directly to today's cycle.
 fn resume(tx: &Tx, team: i64, settings: &CycleSettings, saved: Ms) -> Result<(), CoreError> {
     let day = today(tx.now)?;
-    let planned = open(tx.conn, team)?;
+    let planned = open(tx.conn, team, -1)?;
     let Some((_, _, last)) = planned.last() else {
         return Ok(());
     };
@@ -374,7 +425,7 @@ fn resume(tx: &Tx, team: i64, settings: &CycleSettings, saved: Ms) -> Result<(),
         start = start.max(plus(aligned, days / width * width)?);
         add(tx, team, start, settings)?;
     }
-    let planned = open(tx.conn, team)?;
+    let planned = open(tx.conn, team, -1)?;
     let day = day.to_string();
     let (past, now) = planned.split_at(planned.partition_point(|c| c.2 < day));
     if let Some((id, _, last)) = past.last() {
@@ -447,7 +498,7 @@ pub(crate) fn advance(tx: &Tx, restored: Option<Ms>) -> Result<(), CoreError> {
             continue;
         }
         loop {
-            let planned = open(tx.conn, team)?;
+            let planned = open(tx.conn, team, 2)?;
             let Some((id, _, last)) = planned.first() else {
                 break;
             };
@@ -499,6 +550,7 @@ fn empty(id: i64, number: i64, starts_on: String, ends_on: String, state: CycleS
         canceled: vec![],
         moved: vec![],
         left: vec![],
+        reopened: vec![],
     }
 }
 
@@ -578,6 +630,9 @@ impl Store {
                 } else {
                     history(conn, cycle, day, None)?;
                 }
+                if cycle.state == CycleState::Over {
+                    cycle.reopened = reopened(conn, &cycle.done)?;
+                }
                 names(conn, cycle, &allowed)?;
             }
             Ok(all)
@@ -615,32 +670,31 @@ fn dates(
     let now = today(tx.now)?;
     let first: Date = start.parse().map_err(|_| invalid())?;
     let last: Date = end.parse().map_err(|_| invalid())?;
-    if first < now
-        || last < first
-        || last > plus(first, 55)?
-        || first.to_string() != start
-        || last.to_string() != end
-    {
+    if last < now || last < first || first.to_string() != start || last.to_string() != end {
         return Err(invalid());
     }
-    let team: i64 = tx
+    let (team, number): (i64, i64) = tx
         .conn
-        .query_row(
-            "SELECT c.team_id FROM cycles c JOIN teams t ON t.id=c.team_id
+        .prepare_cached(
+            "SELECT c.team_id,c.number FROM cycles c JOIN teams t ON t.id=c.team_id
          WHERE c.id=?1 AND c.starts_on=?2 AND c.ends_on=?3 AND c.end_event IS NULL
            AND t.cycles IS NOT NULL AND t.trashed_at IS NULL",
-            params![id, from.0, from.1],
-            |r| r.get(0),
-        )
+        )?
+        .query_row(params![id, from.0, from.1], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?
-        .ok_or_else(invalid)?;
-    let planned = open(tx.conn, team)?;
-    let i = planned.iter().position(|c| c.0 == id).ok_or_else(invalid)?;
-    if from.0 <= now.to_string() || i > 1 {
+        .ok_or_else(|| {
+            CoreError::Invalid("The cycle changed. Review its dates and try again.".into())
+        })?;
+    let neighbor = |n: i64| -> Result<Option<(i64, String, String)>, CoreError> {
+        Ok(tx.conn.prepare_cached(
+            "SELECT id,starts_on,ends_on FROM cycles WHERE team_id=?1 AND number=?2 AND end_event IS NULL",
+        )?.query_row([team,n], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?)
+    };
+    let running = from.0 <= now.to_string();
+    if running && start != from.0 || !running && first < now {
         return Err(invalid());
     }
-    if i == 1 {
-        let (previous, begins, old_end) = &planned[0];
+    if let Some((previous, begins, old_end)) = neighbor(number - 1)? {
         if first == now {
             if begins.as_str() >= start {
                 return Err(invalid());
@@ -651,15 +705,15 @@ fn dates(
             let settings: CycleSettings = serde_json::from_str(&settings)?;
             end_cycles_through(
                 tx,
-                *previous,
+                previous,
                 settings.carry.then_some(id),
                 &plus(first, -1)?.to_string(),
                 None,
                 true,
             )?;
-        } else if *old_end != plus(first, -1)?.to_string() {
+        } else if old_end != plus(first, -1)?.to_string() {
             let begins: Date = begins.parse().map_err(|_| invalid())?;
-            if first <= begins || first > plus(begins, 56)? {
+            if first <= begins {
                 return Err(invalid());
             }
             tx.conn.execute(
@@ -671,15 +725,21 @@ fn dates(
         // There is no running cycle whose end we can move to make room.
         return Err(invalid());
     }
-    if let Some((next, old_start, next_end)) = planned.get(i + 1) {
-        let new_start = plus(last, 1)?.to_string();
-        if new_start > *next_end || plus(last, 56)?.to_string() < *next_end {
-            return Err(invalid());
-        }
-        if new_start != *old_start {
+    if let Some((next, old_start, next_end)) = neighbor(number + 1)? {
+        let new_start = plus(last, 1)?;
+        if new_start.to_string() > next_end {
+            // The next cycle would disappear. Move all later ones by the
+            // same amount, last boundary first. Undo visits them in reverse.
+            if tx.call.is_some_and(|call| call.undoes.is_some()) {
+                return Err(invalid());
+            }
+            let old: Date = old_start.parse().map_err(|_| invalid())?;
+            let shift = i64::from(old.until(new_start).map_err(|_| invalid())?.get_days());
+            shift_later(tx, team, number, shift)?;
+        } else if new_start.to_string() != old_start {
             tx.conn.execute(
                 "UPDATE cycles SET starts_on=?1 WHERE id=?2",
-                params![new_start, next],
+                params![new_start.to_string(), next],
             )?;
         }
     }
@@ -687,7 +747,7 @@ fn dates(
         "UPDATE cycles SET starts_on=?1,ends_on=?2 WHERE id=?3",
         params![start, end, id],
     )?;
-    if first == now {
+    if !running && first == now {
         let settings: String =
             tx.conn
                 .query_row("SELECT cycles FROM teams WHERE id=?1", [team], |r| r.get(0))?;
@@ -701,13 +761,61 @@ fn dates(
     )
 }
 
+fn shift_later(tx: &Tx, team: i64, number: i64, shift: i64) -> Result<(), CoreError> {
+    let mut read = tx.conn.prepare(
+        "SELECT id,number,starts_on,ends_on FROM cycles
+         WHERE team_id=?1 AND number>?2 AND number<?3 AND end_event IS NULL ORDER BY number DESC LIMIT 128",
+    )?;
+    let mut write = tx
+        .conn
+        .prepare_cached("UPDATE cycles SET starts_on=?1,ends_on=?2 WHERE id=?3")?;
+    let mut until = i64::MAX;
+    loop {
+        let portion = read
+            .query_map([team, number, until], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        if portion.is_empty() {
+            break;
+        }
+        for (id, n, start, end) in portion {
+            until = n;
+            let moved =
+                |day: &str| plus(day.parse().map_err(|_| invalid())?, shift).map(|d| d.to_string());
+            let last = moved(&end)?;
+            write.execute(params![moved(&start)?, last, id])?;
+            // A cycle.dates event moves its neighbors' shared boundaries too.
+            // Its start is moved by the event for the preceding cycle.
+            tx.event(
+                "cycle.dates",
+                None,
+                json!({"cycle":id,"dates":[start,end]}),
+                json!({"cycle":id,"dates":[start,last]}),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
     let (start, end): (String, String) = serde_json::from_value(event.before["dates"].clone())?;
-    if start <= today(tx.now)?.to_string() {
-        return Err(CoreError::Invalid(
-            "The old start date is today or earlier. Choose a future date for the next cycle."
+    // Changing an end can be undone while the cycle runs. Undo must never
+    // move a start into the past or trigger an early close.
+    let passed = || {
+        CoreError::Invalid(
+            "You can’t restore the earlier dates. Some have passed, or the adjacent cycles have changed. \
+             Choose new dates in Cycles."
                 .into(),
-        ));
+        )
+    };
+    if start <= today(tx.now)?.to_string() && event.after["dates"][0] != start {
+        return Err(passed());
     }
     dates(
         tx,
@@ -715,7 +823,11 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
         &start,
         &end,
         &serde_json::from_value(event.after["dates"].clone())?,
-    )?;
+    )
+    .map_err(|why| match why {
+        CoreError::Invalid(_) => passed(),
+        other => other,
+    })?;
     Ok("Changed the cycle dates.".into())
 }
 
@@ -885,6 +997,44 @@ fn history(
     Ok(())
 }
 
+// The frozen result doesn't know what came after it. The time of the present status isn't
+// it either: an issue can go on to another one after it was opened again.
+fn reopened(conn: &Connection, done: &[String]) -> Result<Vec<(String, Ms)>, CoreError> {
+    let mut changes = conn.prepare_cached(&format!(
+        "SELECT e.issue_id,e.at,
+            CASE WHEN e.kind='issue.team' THEN {was}
+                 ELSE e.before->>'kind' END,
+            CASE WHEN e.kind='issue.team' THEN {became}
+                 ELSE e.after->>'kind' END
+         FROM issues i JOIN statuses s ON s.id=i.status_id JOIN events e ON e.issue_id=i.id
+         WHERE i.id IN (SELECT value FROM json_each(?1)) AND i.emptied_at IS NULL
+           AND s.kind NOT IN ('done','canceled','duplicate')
+           AND e.kind IN ('issue.status','issue.team')
+         ORDER BY e.issue_id,e.id",
+        was = crate::teams::kind_at("e", "before"),
+        became = crate::teams::kind_at("e", "after"),
+    ))?;
+    let mut rows = changes.query([serde_json::to_string(done)?])?;
+    let mut all: Vec<(String, Ms)> = Vec::new();
+    let finished = |kind: Option<String>| {
+        kind.map(|kind| matches!(kind.as_str(), "done" | "canceled" | "duplicate"))
+    };
+    while let Some(row) = rows.next()? {
+        let (issue, at): (i64, Ms) = (row.get(0)?, row.get(1)?);
+        let name = issue.to_string();
+        // A status of another team can be gone. Then nobody knows, and the day is left out.
+        match (finished(row.get(2)?), finished(row.get(3)?)) {
+            (Some(true), Some(false)) => all.push((name, at)),
+            (Some(false), Some(false)) => {}
+            _ => {
+                // The changes come issue by issue, so only the last one can be this one's.
+                all.pop_if(|(id, _)| *id == name);
+            }
+        }
+    }
+    Ok(all)
+}
+
 // Only the issue numbers and their status are needed for a neighboring tab.
 fn members(conn: &Connection, c: &mut Cycle) -> Result<(), CoreError> {
     let mut q = conn.prepare_cached(
@@ -952,5 +1102,6 @@ fn names(conn: &Connection, c: &mut Cycle, allowed: &[(i64, String)]) -> Result<
         d.changes.retain_mut(|(id, _)| resolve(id));
     }
     c.moves.retain_mut(|(id, _)| resolve(id));
+    c.reopened.retain_mut(|(id, _)| resolve(id));
     Ok(())
 }

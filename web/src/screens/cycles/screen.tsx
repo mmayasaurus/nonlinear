@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { dayInWords, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import { dayAt, later } from '../../parts/days.ts'
+import { dayAt, daysTo, later } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { IssuesBehind, type Behind } from '../usage/behind.tsx'
@@ -11,7 +11,7 @@ import type { CycleProgress } from '../../wire/CycleProgress.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { toCycle } from '../issues/edits.ts'
 import { PickIssue } from '../map/tie-menus.tsx'
-import { useNewIssues } from '../new/live.tsx'
+import { useNewBelongsTo, useNewHere } from '../new/live.tsx'
 import { Place } from '../issues/screen.tsx'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
@@ -24,7 +24,7 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { CycleNow } from './cycle.tsx'
 import { range } from '../planning/words.ts'
-import { CycleDateButtons, CycleNext, type CycleDays } from './next.tsx'
+import { CycleDateButtons, CycleNext, firstAllowed, type CycleDays } from './next.tsx'
 import { CycleOver } from './over.tsx'
 
 const show = (cycle: Cycle) => ({ ...cycle, name: null, note: '' })
@@ -35,6 +35,7 @@ function flow(cycle: Cycle): Flow {
 const issueHref = (issue: string) => addressOf('/issue/:issue', { issue })
 
 export function Cycles({ team }: ScreenProps) {
+  useNewBelongsTo(team && !team.cycles ? { team: team.prefix } : undefined)
   if (!team) return null
   return team.cycles ? <Calendar key={team.prefix} team={team} /> : <Screen title="Cycles">
     <Quiet>
@@ -50,10 +51,11 @@ function Calendar({ team }: { team: TeamView }) {
   const [choice] = useWords('cycle')
   const selected = Number(choice)
   const requested = Number.isSafeInteger(selected) ? selected : 0
-  const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, parts: ['teams', 'trash'] })
+  // An issue of an earlier cycle can be reopened in another team by now.
+  const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, anyIssue: requested > 0, parts: ['teams', 'trash'] })
   const path = addressOf('/team/:team/cycles', { team: prefix })
   const cycleHref = (id: number) => `${path}?cycle=${String(id)}`
-  const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn } = useMemo(() => {
+  const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn, reopened } = useMemo(() => {
     const all = answer ?? []
     const current = all.find((one) => one.state === 'running')
     const planned = all.filter((one) => one.state === 'next')
@@ -64,7 +66,7 @@ function Calendar({ team }: { team: TeamView }) {
       all, current, upcoming, planned, past, cycle,
       ids: new Set(cycle && [...cycle.left, ...cycle.done, ...cycle.canceled]),
       left: new Set(cycle?.left), done: new Set(cycle?.done), moved: new Set(cycle?.moved),
-      movedOn: new Map(cycle?.moves),
+      movedOn: new Map(cycle?.moves), reopened: new Map(cycle?.reopened?.map(([id, at]) => [id, dayAt(at)])),
     }
   }, [answer, choice, requested])
   const rows = useRows(cycle?.state === 'over' ? {} : { team: prefix })
@@ -86,18 +88,21 @@ function Calendar({ team }: { team: TeamView }) {
   const undoing = useUndoing()
   const edit = useSaidEdit()
   const sayHere = useSaidHere()
-  const filing = useNewIssues()
+  const newIssue = useNewHere()
+  // Nothing new comes into one that is over, or while "Finished" has nothing to show.
+  useNewBelongsTo({ team: prefix, cycle: cycle && cycle.state !== 'over' && !(choice === 'finished' && !past.length) ? cycle.id : undefined })
   const chooseButton = useRef<HTMLButtonElement>(null)
   const [choosing, choose] = useState<Pick<Cycle, 'id' | 'state'>>()
   const [picked, pick] = useState<Behind | null>(null)
-  const [dates, setDates] = useState<{ from: CycleDays; to: CycleDays; id: number }>()
+  const [dates, setDates] = useState<{ from: CycleDays; to: CycleDays; id: number; early?: boolean; day: string }>()
   const { send, refused, forget, isSaving: saving } = useSend(undoing.sent)
   // A cycle can turn over while the picker or the date confirmation is open.
   if (choosing && (cycle?.id !== choosing.id || cycle.state !== choosing.state)) choose(undefined)
-  if (dates && (cycle?.id !== dates.id || cycle.state !== 'next')) setDates(undefined)
+  if (dates && (cycle?.id !== dates.id || cycle.state === 'over' || dates.day !== today)) setDates(undefined)
   if (!cycle) return <Screen title="Cycles">{problem ? <Problem>{problem}</Problem> : <p role="status">Loading cycles…</p>}</Screen>
   const running = current ? show(current) : null
   const next = upcoming ? show(upcoming) : null
+  const before = all.find((one) => one.number === cycle.number - 1 && one.state !== 'over')
   const after = all.find((one) => one.number === cycle.number + 1)
   const target = all.find((one) => one.id === cycle.moved_to)
   const recent = past.filter((one) => one.total).slice(0, 3).map((one) => one.completed)
@@ -134,10 +139,6 @@ function Calendar({ team }: { team: TeamView }) {
     <CycleOver {...common} cycle={null} running={running} next={next} />
   </>
   const title = `Cycle ${String(cycle.number)}`
-  const newIssue = () => {
-    filing.begin('', { team: prefix, cycle: cycle.id, project: null, priority: 0, parent: null })
-    go.to(`/new?cycle=${String(cycle.id)}`)
-  }
   const waiting = rows.filter((row) => row.cycle === cycle.id && left.has(row.id)
     && ['todo', 'progress', 'review', 'needs_check'].includes(row.status_kind))
   const confirmDates = () => {
@@ -151,24 +152,20 @@ function Calendar({ team }: { team: TeamView }) {
       if (early) go.to(path)
     })
   }
-  const early = dates?.to.starts_on === today
+  const early = dates?.early === true
   const newEnd = dates && later(dates.to.starts_on, { days: -1 })
   const newStart = dates && later(dates.to.ends_on, { days: 1 })
-  const overlaps = after && newStart && newStart > after.ends_on
-  const tooLong = dates && (
-    dates.to.ends_on > later(dates.to.starts_on, { days: 55 }) ||
-    (running && dates.to.starts_on > later(running.starts_on, { days: 56 })) ||
-    (after && after.ends_on > later(dates.to.ends_on, { days: 56 }))
-  )
+  const shift = after && newStart && newStart > after.ends_on ? daysTo(newStart, after.starts_on) : 0
   return <>
     {problem && <Problem>{problem}</Problem>}
     <Place key={cycle.id} cycle={cycle.id} team={cycle.state === 'over' ? undefined : team} place={`cycle-${String(cycle.id)}`} label={title} kept="Kept for this cycle" include={ids} renderIssues={(issues) => {
       if (cycle.state === 'running') return <CycleNow {...common} cycle={show(cycle)} issues={{ ...issues, movedOn, onNew: newIssue }} flow={flow(cycle)}
+        onEndChange={() => { forget(); setDates({ id: cycle.id, from: cycle, to: { starts_on: cycle.starts_on, ends_on: cycle.ends_on }, day: today }) }}
         came={{ ...cycle, in_the_break: [] }} usual={usual} carry={team.cycles?.carry}
         next={next && { cycle: next, planned: next.total }}
         {...chooser} />
       if (cycle.state === 'next') return <CycleNext {...common} nextHref={cycleHref(cycle.id)}
-        plannedCycles={planned.map((one) => ({ id: one.id, name: `Cycle ${String(one.number)}`, note: range(one.starts_on, one.ends_on, today) }))}
+        previous={before} plannedCycles={planned.map((one) => ({ id: one.id, name: `Cycle ${String(one.number)}`, note: range(one.starts_on, one.ends_on, today) }))}
         onSelect={(id) => { go.to(cycleHref(id)) }}
         chooser={chooser} cycle={show(cycle)} planned={cycle.total} issues={{
         ...issues, movedOn, onNew: newIssue, empty: <Empty title="No issues planned yet" icon="cycle"
@@ -177,13 +174,13 @@ function Calendar({ team }: { team: TeamView }) {
         </Empty>,
       }} usual={usual} carry={team.cycles?.carry}
         running={running && { cycle: running, open: running.left.length }}
-        onDays={(to, from) => { forget(); setDates({ id: cycle.id, from, to }); return Promise.resolve() }}
-        onBegin={() => { forget(); setDates({ id: cycle.id, from: cycle, to: { starts_on: today, ends_on: cycle.ends_on } }) }} />
+        onDays={(to, from) => { forget(); setDates({ id: cycle.id, from, to, day: today }); return Promise.resolve() }}
+        onBegin={() => { forget(); setDates({ id: cycle.id, day: today, early: true, from: cycle, to: { starts_on: today, ends_on: cycle.ends_on } }) }} />
       return <CycleOver {...common} cycle={show(cycle)} running={running} next={next} flow={flow(cycle)}
         issues={{ ...issues, movedOn, onNew: undefined, newInStatus: undefined, empty: <Empty icon="cycle" title="No issues left in this cycle" /> }}
         past={past.map((one) => ({ cycle: show(one), all: one.total, done: one.completed }))}
         cycleHref={cycleHref} issueHref={issueHref} canceled={cycle.canceled}
-        reopened={rows.flatMap((row) => done.has(row.id) && row.finished_at === null ? [{ issue: row.id, on: dayAt(row.status_since) }] : [])}
+        reopened={rows.flatMap((row) => done.has(row.id) && row.finished_at === null ? [{ issue: row.id, on: reopened.get(row.id) }] : [])}
         carried={cycle.carried} canceledCount={cycle.canceled_count}
         moved={{ to: show(target ?? cycle), issues: cycle.moved, rows: target && target.state !== 'over' ? rows.filter((row) => row.cycle === target.id && moved.has(row.id)) : [] }}
         onTakeOut={(id) => {
@@ -208,20 +205,20 @@ function Calendar({ team }: { team: TeamView }) {
     {dates && <Dialog isOpen title={early ? `Start cycle ${String(cycle.number)} now?` : `Change dates for cycle ${String(cycle.number)}?`} onClose={() => { if (!saving) setDates(undefined) }}
       sub={`Currently ${range(dates.from.starts_on, dates.from.ends_on, today)}`}
       actions={<><Button onPress={() => { setDates(undefined) }} isDisabled={saving}>Cancel</Button>
-        <Button look="primary" off={off} isPending={saving} isDisabled={!!overlaps || !!tooLong || (dates.to.starts_on === dates.from.starts_on && dates.to.ends_on === dates.from.ends_on)} onPress={confirmDates}>{early ? 'Start now' : 'Change dates'}</Button></>}>
+        <Button look="primary" off={off} isPending={saving} isDisabled={(dates.to.starts_on === dates.from.starts_on && dates.to.ends_on === dates.from.ends_on)} onPress={confirmDates}>{early ? 'Start now' : 'Change dates'}</Button></>}>
       {!early && <CycleDateButtons value={dates.to} today={today} off={off}
-        fixedStart={!running} least={running ? later(running.ends_on, { days: 1 }) : dates.from.starts_on}
+        fixedStart={!before} least={firstAllowed(before, today)}
         onPick={(to) => { forget(); setDates({ ...dates, to }) }} />}
       {early && running && <p>This ends the current cycle and can’t be undone. {team.cycles?.carry ? 'Open issues will move here, except those in Backlog or Triage.' : 'Open issues will stay in the previous cycle.'}</p>}
       <h3 className="cycle-says">What changes</h3>
       <ul className="cycle-preview">
-        {running && newEnd && <li>Cycle {running.number}<span>{range(running.starts_on, newEnd, today)}</span></li>}
+        {before && newEnd && <li>Cycle {before.number}<span>{range(before.starts_on, newEnd, today)}</span></li>}
         <li aria-current="true">Cycle {cycle.number}<span>{range(dates.to.starts_on, dates.to.ends_on, today)}</span></li>
-        {after && newStart && !overlaps && <li>Cycle {after.number}<span>{range(newStart, after.ends_on, today)}</span></li>}
+        {after && newStart && <li>Cycle {after.number}<span>{range(newStart, later(after.ends_on, { days: shift }), today)}</span></li>}
       </ul>
-      {tooLong && <Problem>Choose dates that keep each cycle within eight weeks.</Problem>}
-      {overlaps && <Problem>{`Choose an earlier end date so cycle ${String(after.number)} has at least one day.`}</Problem>}
-      {!overlaps && after && dates.from.ends_on !== dates.to.ends_on && <p>Cycle {after.number} will start the next day and keep its end date.</p>}
+      {!early && before?.state === 'running' && newEnd && before.ends_on !== newEnd && <p>The current cycle will end on {dayInWords(newEnd, today, 'plain')} instead of {dayInWords(before.ends_on, today, 'plain')}.</p>}
+      {shift > 0 && <p>All following cycles will start {shift} {shift === 1 ? 'day' : 'days'} later and keep their full length.</p>}
+      {!shift && after && dates.from.ends_on !== dates.to.ends_on && <p>Cycle {after.number} will start the next day and keep its end date.</p>}
       {refused && <Problem>{refused}</Problem>}
     </Dialog>}
   </>

@@ -890,23 +890,35 @@ fn empty(
     going.all_chosen(tx.conn, chosen)?;
     for (kind, scope) in [
         (TrashKind::Chat, "chat"),
+        (TrashKind::Team, "team"),
         (TrashKind::Project, "project"),
         (TrashKind::Crew, "agent"),
     ] {
         for id in going.of(kind) {
             for mode in ["work", "talk"] {
-                for field in ["memory", "rules", "ask"] {
+                for field in ["memory", "rules", "ask", "permission"] {
                     tx.conn.execute(
                         "DELETE FROM prefs WHERE key=?1",
                         [format!("chat-context.{mode}.{field}.{scope}.{id}")],
                     )?;
                 }
             }
+            if kind == TrashKind::Project {
+                tx.conn.execute(
+                    "DELETE FROM prefs WHERE key GLOB ?1",
+                    [format!(
+                        "{}project.{id}{}*",
+                        crate::permissions::PREFIX,
+                        crate::permissions::BY_AI
+                    )],
+                )?;
+            }
             tx.conn.execute(
                 "DELETE FROM prefs WHERE key=?1",
                 [format!("chat-context.long.at.{scope}.{id}")],
             )?;
             if kind == TrashKind::Chat {
+                crate::chat_points::take_out(tx.conn, id)?;
                 tx.conn.execute(
                     "DELETE FROM prefs WHERE key=?1",
                     [format!("chat-context.agent.{id}")],
@@ -1106,7 +1118,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
-        "UPDATE issues SET title = '', description = '', type = NULL, area = NULL, bell = NULL,
+        "UPDATE issues SET title = '', description = '', commit_reviews = NULL, type = NULL, area = NULL, bell = NULL,
              stuck_reason = NULL, stuck_at = NULL, stuck_by = NULL, estimate = NULL,
              starts_on = NULL, due_on = NULL, cycle_id = NULL, project_id = NULL, parent_id = NULL, touches = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now), trashed_with = NULL
@@ -1343,7 +1355,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         // Which agents are limited to it stays, or they could work in every team.
         TrashKind::Team,
-        "UPDATE teams SET name = '', cycles = NULL, estimates = '{\"longer\":false,\"scale\":\"off\",\"split_above\":null,\"zero\":false}', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
+        "UPDATE teams SET name = '', reviewers = NULL, cycles = NULL, estimates = '{\"longer\":false,\"scale\":\"off\",\"split_above\":null,\"zero\":false}', related_by_name = 0, repos = '[]', proof_rules = '{}', triage_needs = '[]', emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1368,6 +1380,9 @@ const BLANK: &[(TrashKind, &str)] = &[
         OR reply_id IN (SELECT id FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these)))"),
     (TrashKind::Note, "DELETE FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM canvas_files WHERE note_id IN (SELECT value FROM json_each(:these))"),
+    // Who still has to hear of a pick on it, or of an edit by hand. There is nothing left to hear.
+    (TrashKind::Canvas, "DELETE FROM settings WHERE EXISTS(SELECT 1 FROM json_each(:these) WHERE settings.key GLOB 'pick:crew:*:' || value)
+        OR (key GLOB 'hand:crew:*' AND CAST(value AS INTEGER) IN (SELECT id FROM canvas_screens WHERE canvas_id IN (SELECT value FROM json_each(:these))))"),
     (TrashKind::Canvas, "DELETE FROM canvas_screens WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "UPDATE canvases SET title='',picked=NULL,trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
@@ -1403,7 +1418,9 @@ const BLANK: &[(TrashKind, &str)] = &[
     (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM settings WHERE key IN (SELECT 'page.suggest.'||value FROM json_each(:these)
-        UNION ALL SELECT 'page.decide.'||value FROM json_each(:these))"),
+        UNION ALL SELECT 'page.decide.'||value FROM json_each(:these)
+        UNION ALL SELECT 'page.only.'||value FROM json_each(:these)
+        UNION ALL SELECT 'page.read.'||value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Page,"DELETE FROM page_versions WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (

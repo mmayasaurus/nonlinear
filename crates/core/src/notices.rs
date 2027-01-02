@@ -161,8 +161,10 @@ impl Store {
         }
         // Three things can be said about each claim.
         if notice.screens.len() > NEWS
+            || notice.picks.len() > NEWS
             || notice.overlaps.len() > NEWS
             || notice.code.len() > NEWS
+            || notice.reviews.len() > NEWS
             || notice.pulls.len() > NEWS
             || notice.rooms.len() > NEWS
             || notice.triage.len() > NEWS
@@ -234,11 +236,16 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(!notice.votes.is_empty()
+            Ok(!notice.reviews.is_empty()
+                || !notice.votes.is_empty()
                 || (!notice.screens.is_empty()
                     && by_hand(conn, crew)?
                         .iter()
                         .any(|(id, _)| notice.screens.contains(id)))
+                || (!notice.picks.is_empty()
+                    && crate::canvas::unheard(conn, crew, NEWS)?
+                        .iter()
+                        .any(|(event, _)| notice.picks.contains(event)))
                 || !notice.notes.is_empty()
                 || !notice.overlaps.is_empty()
                 || !notice.rooms.is_empty()
@@ -257,6 +264,14 @@ impl Store {
                     if notice.screens.contains(&id) {
                         tx.conn.execute("DELETE FROM settings WHERE key=?1", [format!("hand:crew:{crew}:{id}")])?;
                         tx.event("canvas.heard", None, Value::Null, json!({"screen": id, "crew": crew}))?;
+                    }
+                }
+            }
+            if !notice.picks.is_empty() {
+                for (event, _) in crate::canvas::unheard(tx.conn, crew, NEWS)? {
+                    if notice.picks.contains(&event) {
+                        tx.conn.execute("DELETE FROM settings WHERE key GLOB ?1 AND CAST(value AS INTEGER)=?2", params![format!("pick:crew:{crew}:*"), event])?;
+                        tx.event("canvas.heard", None, Value::Null, json!({"pick": event, "crew": crew}))?;
                     }
                 }
             }
@@ -280,6 +295,7 @@ impl Store {
             }
             crate::notes::heard(tx, crew, &notice.notes)?;
             crate::rooms::told::heard(tx, crew, &notice.rooms)?;
+            crate::reviews::heard(tx, crew, &notice.reviews)?;
             crate::votes::heard(tx, crew, &notice.votes)?;
             if !notice.rules.is_empty() {
                 let session = recipient.session.as_deref();
@@ -470,6 +486,12 @@ fn notice(
         screens.push(id);
         words.push(line);
     }
+    let mut picks = Vec::new();
+    for (event, line) in crate::canvas::unheard(conn, crew, NEWS)? {
+        picks.push(event);
+        words.push(line);
+    }
+    let (reviews, review) = crate::reviews::notice(conn, crew, recipient.session.as_deref())?;
     let (votes, vote) = crate::votes::notice(conn, crew)?;
     let mut code = Vec::new();
     for (event, line) in saved_files(conn, crew, &recipient)? {
@@ -564,6 +586,7 @@ fn notice(
     drop(looks);
     let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
     if screens.is_empty()
+        && picks.is_empty()
         && overlaps.is_empty()
         && code.is_empty()
         && pulls.is_empty()
@@ -573,6 +596,7 @@ fn notice(
         && notes.is_empty()
         && rooms.is_empty()
         && triage.is_empty()
+        && reviews.is_empty()
         && votes.is_empty()
         && rules.rules.is_empty()
     {
@@ -587,6 +611,7 @@ fn notice(
         let by = if from_owner { " from the owner" } else { "" };
         lines.push(format!("{count} {what}{by} in Rooms. Run `non read new`."));
     }
+    lines.extend((!reviews.is_empty()).then_some(review));
     lines.extend((!votes.is_empty()).then_some(vote));
     // One that the answer tells of already has no words here.
     let lost = claims.iter().filter(|one| one.about.ended);
@@ -626,7 +651,9 @@ fn notice(
     Ok(Some(Notice {
         stop: None,
         screens,
+        picks,
         overlaps,
+        reviews,
         votes,
         code,
         pulls,

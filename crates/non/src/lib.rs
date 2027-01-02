@@ -30,6 +30,7 @@ mod output;
 mod pages;
 mod place;
 mod pull;
+mod review;
 mod rooms;
 mod run;
 mod save;

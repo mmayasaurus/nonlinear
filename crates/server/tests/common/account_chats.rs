@@ -259,6 +259,41 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         page_of(&s, &page, chat).await["said"][4]["words"],
         "resumed"
     );
+    // From the last answer the program goes on in a copy of its own, and is told nothing twice.
+    let branch = async |chat: i64, said: &Value| {
+        let to = chats(json!({"branch":{"chat":chat,"said":said}}));
+        let new = s.call(&page, to).await.ok().as_i64().unwrap();
+        s.call(&page, say(new, "another way")).await.ok();
+        ended(&s, new).await;
+        new
+    };
+    let old = page_of(&s, &page, chat).await;
+    let new = branch(chat, &old["said"][4]["id"]).await;
+    let forked = page_of(&s, &page, new).await;
+    let last_of_fork = forked["said"].as_array().unwrap().last().unwrap();
+    assert_eq!(last_of_fork["words"], "forked", "{forked}");
+    assert_eq!(last_of_fork["turn_use"]["earlier"], 0, "{forked}");
+    let theirs = |chat| s.store.chat_to_run(chat).unwrap().their_id.unwrap();
+    assert_ne!(theirs(new), theirs(chat));
+    // From an earlier one it begins anew, with our words up to there.
+    let early = branch(chat, &old["said"][1]["id"]).await;
+    let begun = page_of(&s, &page, early).await;
+    let last = begun["said"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["words"], "hello", "{begun}");
+    assert!(last["turn_use"]["earlier"].as_i64().unwrap() > 0, "{begun}");
+    assert_eq!(page_of(&s, &page, chat).await["said"], old["said"]);
+    // The original advances while the program is opening the fork.
+    fs::write(home.path().join("wait-fork"), "").unwrap();
+    let (other, ()) = tokio::join!(branch(new, &last_of_fork["id"]), async {
+        until(|| home.path().join("forking").exists()).await;
+        s.store.chat_say(&owner_ctx(), new, "later", &[]).unwrap();
+        fs::write(home.path().join("continue-fork"), "").unwrap();
+    });
+    let saved = page_of(&s, &page, other).await;
+    let last = saved["said"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["words"], "hello", "{saved}");
+    assert!(last["turn_use"]["earlier"].as_i64().unwrap() > 0, "{saved}");
+
     let accounts = || s.call(&page, json!({"window":"accounts"}));
     let models = || s.call(&page, chats(json!("models")));
     accounts().await.ok();
@@ -465,6 +500,132 @@ async fn memory_paths_in_go_ahead_still_follow_the_memory_setting() {
 }
 
 #[tokio::test]
+async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile() {
+    use nonlinear_server::{WorkAnswer, WorkChoice::*};
+    let tree = Arc::new(std::sync::OnceLock::<std::path::PathBuf>::new());
+    let theirs = tree.clone();
+    let desk = Arc::new(StandIn::with_work_pane(move |pane| {
+        let asks = pane.title == "May I?";
+        if asks {
+            // Somebody else saves a file while the question is open.
+            fs::write(theirs.get().unwrap().join("theirs"), "not ours").unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        Some(WorkAnswer {
+            choice: if asks { Once } else { Start },
+            reason: String::new(),
+        })
+    }));
+    let (s, page, home) = with_desk(
+        "claude",
+        include_str!("../stand-ins/claude"),
+        1,
+        desk.clone(),
+    );
+    fs::write(home.path().join("mark-work"), "").unwrap();
+    let (project, folder) = project_folder(&s, &desk, &home);
+    tree.set(folder.clone()).unwrap();
+    let chat = begin(&s, &page).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":project}})),
+    )
+    .await
+    .ok();
+    s.call(&page, say(chat, "run it")).await.ok();
+    may_i(&s, &page, chat).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":null}})),
+    )
+    .await
+    .ok();
+    ended(&s, chat).await;
+    // Counting and the git comparison finish independently of the reply.
+    let after = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let after = page_of(&s, &page, chat).await;
+            if !after["chat"]["work"]["facts"].is_null() {
+                break after;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let said = after["said"].as_array().unwrap();
+    let reply = said.iter().find(|one| one["by"] == "model").unwrap();
+    let changed = &reply["turn_use"]["changed"];
+    assert_eq!(changed["count"], 1, "{after}");
+    assert_eq!(
+        changed["files"],
+        json!([{"path":"worked","how":"new","lines":[1,0]}])
+    );
+    assert!(folder.join("theirs").exists());
+    let branch = s
+        .store
+        .chat_branch(&owner_ctx(), chat, reply["id"].as_i64().unwrap())
+        .unwrap();
+    let copied = page_of(&s, &page, branch).await;
+    let copy = copied["said"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["by"] == "model")
+        .unwrap();
+    assert_eq!(&copy["turn_use"]["changed"], changed);
+    assert!(copy["turn_use"]["tokens"].is_null());
+    // A command ran that is no test, and the file that it wrote is no code.
+    assert_eq!(after["chat"]["work"]["facts"]["untested"], false, "{after}");
+    let file =
+        |path: &str| chats(json!({"turn_file":{"chat":chat,"said":reply["id"],"path":path}}));
+    // It shows how the file was then, whatever became of it.
+    fs::write(folder.join("worked"), "later").unwrap();
+    let shown = s.call(&page, file("worked")).await.ok();
+    assert_eq!(shown["before"], Value::Null, "{shown}");
+    assert_ne!(shown["now"], "later", "{shown}");
+    s.call(&page, file("theirs")).await.refused(400);
+
+    // A key shows nothing either, also where the reply took it out of a file with a harmless name.
+    fs::write(
+        folder.join("worked"),
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nxyz\n",
+    )
+    .unwrap();
+    s.call(&page, say(chat, "run it")).await.ok();
+    may_i(&s, &page, chat).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":null}})),
+    )
+    .await
+    .ok();
+    ended(&s, chat).await;
+    until(|| {
+        s.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .iter()
+            .rfind(|one| one.by == nonlinear_wire::SaidBy::Model)
+            .and_then(|one| one.turn_use.as_ref()?.changed.as_ref())
+            .is_some()
+    })
+    .await;
+    let after = page_of(&s, &page, chat).await;
+    let mut said = after["said"].as_array().unwrap().iter();
+    let reply = said.rfind(|one| one["by"] == "model").unwrap();
+    assert_eq!(reply["turn_use"]["changed"]["files"][0]["path"], "worked");
+    let hidden = chats(json!({"turn_file":{"chat":chat,"said":reply["id"],"path":"worked"}}));
+    let hidden = s.call(&page, hidden).await.ok();
+    assert_eq!(hidden["kind"], "hidden", "{hidden}");
+    assert_eq!(
+        (&hidden["before"], &hidden["now"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
+#[tokio::test]
 async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     use nonlinear_server::{Answers, WorkAnswer, WorkChoice};
     use std::sync::Mutex;
@@ -609,9 +770,18 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
     }
     // The existing command grant survives the refresh. A different tool
     // still asks. Ending access below must still drop this grant.
+    let key = format!("chat-context.work.permission.chat.{chat}");
+    let deadline = json!(s.store.now() + 60_000);
+    s.store
+        .set_chat_context(&owner_ctx(), &key, &Value::Null, &deadline)
+        .unwrap();
     let original = page_of(&s, &page, chat).await["chat"]["work"].clone();
+    assert_eq!(original["until"], deadline);
     refresh_context(&s, &page, chat).await;
     assert_eq!(page_of(&s, &page, chat).await["chat"]["work"], original);
+    s.store
+        .set_chat_context(&owner_ctx(), &key, &deadline, &Value::Null)
+        .unwrap();
     s.call(&page, say(chat, "again")).await.ok();
     ended(&s, chat).await;
     assert_eq!(
@@ -1153,6 +1323,9 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         s.call(&page, say(chat, message)).await.ok();
         if !matches!(message, "network" | "sandbox") {
             may_i(&s, &page, chat).await;
+            if message == "command" {
+                fs::write(tree.join("theirs"), "somebody else").unwrap();
+            }
             s.call(&page, pane(None)).await.ok();
         }
         ended(&s, chat).await;
@@ -1166,6 +1339,8 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         assert_eq!(last["words"], expected, "{opened}");
         assert!(!opened.to_string().contains("+example"));
         if message == "command" {
+            // The command was declined, so it changed nothing.
+            assert_eq!(last["turn_use"]["changed"], Value::Null, "{last}");
             assert_eq!(fs::read_to_string(&shared).unwrap(), "changed here\n");
             assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 4);
             fs::write(&shared, "fourth").unwrap();
@@ -1237,6 +1412,78 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             .rfind(|row| row["by"] == "model")
             .is_some_and(|row| row["words"] == "inside")
     );
+}
+
+#[tokio::test]
+async fn time_that_ends_while_the_program_runs_makes_the_next_step_ask() {
+    for (program, script) in [
+        ("claude", include_str!("../stand-ins/claude")),
+        ("codex", include_str!("../stand-ins/codex")),
+    ] {
+        check_expiry(program, script).await;
+    }
+}
+
+async fn check_expiry(program: &str, script: &str) {
+    use nonlinear_server::{WorkAnswer, WorkChoice};
+    let desk = Arc::new(StandIn::with_work_pane(|pane| {
+        let choice = if pane.choices.contains(&WorkChoice::Start) {
+            WorkChoice::Start
+        } else if pane.choices.contains(&WorkChoice::Confirm) {
+            WorkChoice::Confirm
+        } else if pane.choices == [WorkChoice::Risky] {
+            WorkChoice::Risky
+        } else if pane.choices.contains(&WorkChoice::Decline) {
+            WorkChoice::Decline
+        } else {
+            WorkChoice::Deny
+        };
+        Some(WorkAnswer {
+            choice,
+            reason: String::new(),
+        })
+    }));
+    let (s, page, home) = with_desk(program, script, 1, desk.clone());
+    let (project, tree) = project_folder(&s, &desk, &home);
+    let chat = begin(&s, &page).await;
+    let pane = |project: Option<i64>| chats(json!({"work_pane":{"chat":chat, "project":project}}));
+    s.call(&page, pane(Some(project))).await.ok();
+    let key = format!("chat-context.work.permission.chat.{chat}");
+    let until = s.store.now() + 60_000;
+    s.call(
+        &page,
+        json!({"window":{"set_chat_context":{"key":key,"from":null,"to":until}}}),
+    )
+    .await
+    .ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["until"],
+        until
+    );
+    fs::write(home.path().join("mark-work"), "").unwrap();
+    s.call(&page, say(chat, "wait for expiry")).await.ok();
+    let waiting = home.path().join("waiting");
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !waiting.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    s.clock.advance(60_000);
+    fs::write(home.path().join("elapsed"), "").unwrap();
+    may_i(&s, &page, chat).await;
+    assert_eq!(
+        fs::read_to_string(home.path().join("restarted")).unwrap(),
+        fs::read_to_string(waiting).unwrap()
+    );
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["work"]["expired"],
+        true
+    );
+    s.call(&page, pane(None)).await.ok();
+    ended(&s, chat).await;
+    assert!(!tree.join("worked").exists());
 }
 
 #[tokio::test]

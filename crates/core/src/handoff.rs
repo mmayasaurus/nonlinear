@@ -161,24 +161,7 @@ fn record(tx: &Tx, chat: i64, note: i64, h: &ChatHandoff) -> Result<(), CoreErro
     // Search and export follow the ordinary message. The rich view links
     // back to the originals and keeps revisions, including the author's text.
     seed(h)?;
-    let mut words = String::from("Context refreshed · Handoff\nFrom the agent");
-    for (name, line) in [
-        ("Aim", &h.aim),
-        ("Decisions", &h.decisions),
-        ("Done", &h.done),
-        ("Still open", &h.open),
-        ("Tried", &h.failed),
-        ("Next", &h.next),
-    ]
-    .into_iter()
-    .chain(h.requests.iter().map(|l| ("You asked", l)))
-    .chain(h.added.iter().map(|l| ("Added by Nonlinear", l)))
-    {
-        words.push_str(&format!("\n{name} ({}): {}", line.source, line.text));
-    }
-    for text in &h.corrections {
-        words.push_str(&format!("\nYour correction: {text}"));
-    }
+    let words = handoff_words(h);
     crate::chat_search::said_row(tx.conn, chat, note, &words)?;
     if tx.conn.execute(
         "UPDATE chat_said SET words=?3,handoff=?4 WHERE chat_id=?1 AND id=?2 AND said_by='note'",
@@ -192,6 +175,32 @@ fn record(tx: &Tx, chat: i64, note: i64, h: &ChatHandoff) -> Result<(), CoreErro
         crate::prefs::put_away_if(tx, &format!("draft.chat-{chat}.handoff correction"), words)?;
     }
     Ok(())
+}
+
+pub(crate) fn handoff_words(h: &ChatHandoff) -> String {
+    let mut words = String::from("Context refreshed · Handoff\nFrom the agent");
+    for (name, line) in [
+        ("Aim", &h.aim),
+        ("Decisions", &h.decisions),
+        ("Done", &h.done),
+        ("Still open", &h.open),
+        ("Tried", &h.failed),
+        ("Next", &h.next),
+    ]
+    .into_iter()
+    .chain(h.requests.iter().map(|l| ("You asked", l)))
+    .chain(h.added.iter().map(|l| ("Added by Nonlinear", l)))
+    {
+        if line.source == 0 {
+            words.push_str(&format!("\n{name}: {}", line.text));
+        } else {
+            words.push_str(&format!("\n{name} ({}): {}", line.source, line.text));
+        }
+    }
+    for text in &h.corrections {
+        words.push_str(&format!("\nYour correction: {text}"));
+    }
+    words
 }
 
 fn add_recent(h: &mut ChatHandoff, recent: Vec<HandoffLine>) -> Result<(), CoreError> {
@@ -274,6 +283,7 @@ fn archive_later(tx: &Tx, chat: i64, note: i64, copy: i64) -> Result<(), CoreErr
         (copy, &name, tx.now),
     )?;
     crate::chat_search::name_row(c, copy, &name)?;
+    crate::chat_points::move_later(tx, chat, note, copy)?;
     c.execute(
         "UPDATE chat_said SET chat_id=?1,previous=NULL WHERE chat_id=?2 AND id>?3",
         (copy, chat, note),

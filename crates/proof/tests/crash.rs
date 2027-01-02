@@ -301,6 +301,9 @@ struct Work {
     /// Up to which number the window has heard of everything.
     heard: Mutex<Vec<Heard>>,
     over: AtomicBool,
+    /// More stops are to come, so everybody goes on, also once enough was done. Otherwise a late
+    /// one waits for a change that nobody makes any more.
+    stops: AtomicBool,
 }
 
 impl Work {
@@ -336,7 +339,8 @@ impl Work {
     /// something is wrong.
     fn is_over_with(&self, known: &Known) -> bool {
         let of_each = known.done.len() == Kind::ALL.len();
-        let enough = known.done() >= self.goal + if of_each { 0 } else { 1000 };
+        let enough = !self.stops.load(Ordering::SeqCst)
+            && known.done() >= self.goal + if of_each { 0 } else { 1000 };
         enough || self.over.load(Ordering::SeqCst) || self.until <= Instant::now()
     }
 
@@ -981,6 +985,7 @@ fn run(name: &'static str, goal: usize, stops: usize, longest: Duration) {
         window: Mutex::default(),
         heard: Mutex::default(),
         over: AtomicBool::new(false),
+        stops: AtomicBool::new(true),
     };
     let server = work.starts();
     assert_eq!(server.add_team("TST").0, 200);
@@ -1062,6 +1067,12 @@ fn run(name: &'static str, goal: usize, stops: usize, longest: Duration) {
                 println!("a start took {:?}: {}", since.elapsed(), server.heard);
             }
             longest = longest.max(since.elapsed());
+        }
+        {
+            // Held, so that nobody begins to wait between the two.
+            let _known = work.known();
+            work.stops.store(false, Ordering::SeqCst);
+            work.moved.notify_all();
         }
         // `non` waits for 5 seconds.
         println!("after a stop there was a server again within {longest:?}");

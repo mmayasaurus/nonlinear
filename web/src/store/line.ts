@@ -592,7 +592,7 @@ export class Line {
       next.op = eachChange(next.op, (other, about) => {
         if (other.field !== change.field || !same(about, what) || !follows(other, change)) return other
         // Two successive cycle picks include both changes. Keep the first pick in the final value.
-        return other.field === 'cycles' || other.field === 'estimates' ? { ...other, from: change.from } : rebase(other, change.from)
+        return other.field === 'cycles' || other.field === 'estimates' || other.field === 'reviewers' ? { ...other, from: change.from } : rebase(other, change.from)
       })
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
@@ -1014,7 +1014,7 @@ export class Line {
       : ownerName(op) !== undefined ? this.#around.ownerNow()
       : beside && this.#around.valueNow(beside, clash.field)
     const there = now === undefined ? clash?.now : now
-    const wanted = (mine?.change.field === 'cycles' || mine?.change.field === 'estimates') && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
+    const wanted = (mine?.change.field === 'cycles' || mine?.change.field === 'estimates' || mine?.change.field === 'reviewers') && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
     return {
       key,
       first: one.first,

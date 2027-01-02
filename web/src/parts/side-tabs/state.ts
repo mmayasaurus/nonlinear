@@ -26,7 +26,7 @@ export interface SidebarDefaults {
 
 const MAX_CLOSED = 20
 
-const VALID_KINDS: ReadonlySet<string> = new Set<SideTabKind>(['overview', 'changes', 'diff', 'file', 'tasks'])
+const VALID_KINDS: ReadonlySet<string> = new Set<SideTabKind>(['overview', 'changes', 'diff', 'file', 'tasks', 'chapters', 'turn'])
 
 export function clampSidebarWidth(width: number): number {
   if (!Number.isFinite(width)) return SIDEBAR_DEFAULT_WIDTH
@@ -52,7 +52,10 @@ function isValidTab(raw: unknown): raw is SideTab {
   if (typeof kind !== 'string' || !VALID_KINDS.has(kind)) return false
   switch (kind as SideTabKind) {
     case 'overview':
+    case 'chapters':
       return true
+    case 'turn':
+      return typeof obj['said'] === 'number' && typeof obj['path'] === 'string'
     case 'changes':
       return (obj['issue'] === undefined || typeof obj['issue'] === 'string') &&
         (obj['pinned'] === undefined || typeof obj['pinned'] === 'boolean')
@@ -140,6 +143,10 @@ function toTabInput(tab: SideTab): SideTabInput {
       return { kind: 'file', issue: tab.issue, fileId: tab.fileId, name: tab.name, version: tab.version }
     case 'tasks':
       return { kind: 'tasks', selected: tab.selected }
+    case 'chapters':
+      return { kind: 'chapters' }
+    case 'turn':
+      return { kind: 'turn', said: tab.said, path: tab.path }
   }
 }
 
@@ -191,7 +198,8 @@ export function updateTab(state: SidebarState, id: string, patch: (tab: SideTab)
 export interface SidebarController {
   state: SidebarState
   closedStack: readonly SideTab[]
-  open: (input: SideTabInput) => void
+  /** Several go in at once: each call starts from the state as it was drawn. */
+  open: (...inputs: readonly SideTabInput[]) => void
   close: (id: string) => void
   reopen: () => void
   select: (id: string) => void
@@ -213,7 +221,7 @@ function buildController(
   return {
     state: effectiveState,
     closedStack,
-    open: (input) => { commit(openTab(state, input)) },
+    open: (...inputs) => { commit(inputs.reduce((now, input) => openTab(now, input), state)) },
     close: (id) => {
       const { state: next, closed } = closeTab(state, id)
       if (closed) setClosedStack([...closedStack, closed].slice(-MAX_CLOSED))
