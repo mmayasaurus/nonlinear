@@ -495,7 +495,7 @@ fn paths(list: &[u8]) -> impl Iterator<Item = &str> {
     list.split(|b| *b == 0).filter_map(name_of)
 }
 
-fn empty(kind: CodeKind) -> CodeFile {
+pub(crate) fn empty(kind: CodeKind) -> CodeFile {
     CodeFile {
         kind,
         before: None,
@@ -530,7 +530,7 @@ fn as_text(mut bytes: Vec<u8>) -> Result<(String, bool), ()> {
     Ok((s, cut))
 }
 
-fn show(
+pub(crate) fn show(
     path: &str,
     old: &str,
     before: Option<Vec<u8>>,

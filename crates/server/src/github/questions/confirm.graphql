@@ -1,0 +1,22 @@
+query ConfirmReview($id: ID!, $thread: ID!, $resolving: Boolean!) {
+  rateLimit { cost limit remaining resetAt }
+  viewer { login }
+  node(id: $id) {
+    ... on PullRequest {
+      id number headRefOid baseRefOid updatedAt
+      repository { databaseId isPrivate nameWithOwner }
+    }
+  }
+  thread: node(id: $thread) @include(if: $resolving) {
+    ... on PullRequestReviewThread {
+      id path subjectType diffSide startDiffSide isResolved isOutdated
+      line startLine originalLine originalStartLine
+      pullRequest { id }
+      comments(first: 100) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { id diffHunk author { __typename login } viewerDidAuthor createdAt body }
+      }
+    }
+  }
+}

@@ -101,7 +101,7 @@ pub use safe::{InMemory, NoSafe, Safe, Secret, safe_for};
 pub use tabs::Tabs;
 pub use usage::{Counted, Source, read_session_files};
 pub use watch::{Watches, Watching};
-pub use window::Window;
+pub use window::{SEND_REVIEW, Window};
 
 use copies::When;
 use door::without_folder;

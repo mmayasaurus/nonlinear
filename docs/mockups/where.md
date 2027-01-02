@@ -627,14 +627,14 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 |---|---|---|---|---|
 | `CanvasAll` | Project canvases grid with previews and filters | `built` | `/project/:project/canvases`, all.tsx | The header lacks the crew portraits. |
 | `CanvasEmpty` | Empty canvas starter with draw and agent cards | `built` | `/canvas/:canvas`, canvas.tsx, start.tsx | |
-| `CanvasSketch` | Hand sketch beside agent screen and Changes | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | No banner for undoing a screen made from a sketch or way to open the canvas at an earlier change. |
+| `CanvasSketch` | Hand sketch beside agent screen and Changes | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | No banner for undoing a screen made from a sketch. |
 | `CanvasMark`, `CanvasMarkDark` | Marking spot, area, or part with note | `built` | `/canvas/:canvas`, canvas.tsx, tools.tsx | Draft notes have no number. The picture notice and agent status don’t appear together. |
 | `CanvasThread` | Note reply thread with diff and settle | `built` | `/canvas/:canvas`, notes.tsx, canvas.tsx | The screen-change banner is missing. |
 | `CanvasWait` | Small window note recipient picker with statuses | `begun` | `/canvas/:canvas`, canvas.tsx, live.tsx | Shows who is waiting for notes or on shift. No busy or last-seen time, copy shortcut or narrow side rail. |
 | `CanvasTalk`, `CanvasTalkSmall` | Chat beside canvas with selection chip | `begun` | `/canvas/:canvas`, canvas.tsx, talk.tsx | The agent work panel is missing. See `CanvasChat` for the current Talk design. |
 | `CanvasTwo` | Two agents working and inline conflict card | `begun` | `/canvas/:canvas`, canvas.tsx | Conflict shows as top banner instead of inline card beside the shape and omits what the agent wrote; missing dual agent presence pills and "Being made" screen placeholder. |
-| `CanvasVersions`, `CanvasVersionsDark` | Comparing screen versions and picking one | `begun` | `/canvas/:canvas`, canvas.tsx, screens.tsx, ask.tsx | Ask for versions and Pick design are live, including the reason. No separate comparison view. |
-| `CanvasChanged` | Side-by-side diff of two screen versions | `begun` | `/canvas/:canvas`, screens.tsx | The screen menu can restore a version. The full comparison and numbered changes are missing. |
+| `CanvasVersions`, `CanvasVersionsDark` | Comparing screen versions and picking one | `begun` | `/canvas/:canvas`, canvas.tsx, screens.tsx, ask.tsx, compare.tsx | Ask for alternatives and Pick design are live, with the reason and “Instead of”. The question is a dialog and not a card below the screens. |
+| `CanvasChanged` | Side-by-side diff of two screen versions | `begun` | `/canvas/:canvas`, compare.tsx, differences.ts | Built as `CanvasCompare`. “One over the other” and which note asked for each change are missing. |
 | `CanvasIssues` | Dialog turning screen and notes into issues | `built` | `/canvas/:canvas`, canvas.tsx, into-issues.tsx | |
 | `CanvasTry` | Floating screen bar and sandboxed preview window | `begun` | `/canvas/:canvas`, screens.tsx | Screens have a version menu. The separate Try it window, device picker and Start over are missing. |
 | `CanvasGuess` | Uncertain note confirmation with Before/Now thumbnails | `begun` | `/canvas/:canvas`, notes.tsx, said.ts | Shows `?` badge and status text only; missing "notes need a look" / "where they belong" grouping, dedicated confirmation card with Before/Now thumbnails, "Yes, here", and "Put it elsewhere". |
@@ -1120,8 +1120,8 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CanvasPlay` | Following Quiet hours with Back, Start over and Exit | not built | canvas_work.py | |
 | `CanvasWidths`, `CanvasWidthsSmall` | A note at tablet width beside phone and desktop | not built | canvas_work.py | |
 | `CanvasCheck` | Three findings and Ask for a fix | not built | canvas_work.py | |
-| `CanvasCompare` | Two versions of alternative B and their differences | not built | canvas_work.py | |
-| `CanvasPicked` | A later change beside the picked version | not built | canvas_work.py | |
+| `CanvasCompare` | Two versions of alternative B and their differences | built | `/canvas/:canvas`, compare.tsx | Nobody has seen it in a window yet. A list of all versions stands below the differences, with stars. |
+| `CanvasPicked` | A later change beside the picked version | built | `/canvas/:canvas`, compare.tsx | Nobody has seen it in a window yet. |
 | `CanvasBuild` | One issue from the pick, its files and selected notes | not built | canvas_work.py | |
 | `CanvasLook` | Spacing, shadows and the source of each value | not built | canvas_work.py | |
 | `CanvasSentence` | The first sentence, a suggested name and who draws each idea | not built | canvas_work.py | |
