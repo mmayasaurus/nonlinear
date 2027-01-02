@@ -1,5 +1,5 @@
 import { LongChat } from '../chats/context.tsx'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { useClock } from '../../parts/ago.tsx'
 import { useAnswer, useLast, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
@@ -7,6 +7,7 @@ import { keeps } from '../../store/ops.ts'
 import type { Op } from '../../wire/Op.ts'
 import { askAgain, byWork, CREW } from '../crew/live-asks.ts'
 import { runningAs } from '../crew/words.ts'
+import { useToday } from '../brain/today.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useChoice, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
@@ -165,6 +166,13 @@ function Work() {
   const store = useStore()
   const work = { window: { work_stats: { days: daysOf[props.span] } } } as const
   const { answer: said, problem } = useAnswer(work, { anyIssue: true, parts: ['usage', 'crew', 'projects', 'asks'] })
+  const today = useToday()
+  const day = useRef(today)
+  useEffect(() => {
+    if (day.current === today) return
+    day.current = today
+    askAgain(store, { window: { work_stats: { days: daysOf[props.span] } } })
+  }, [store, props.span, today])
   const trouble = problem ?? waitProblem
   const stats = useMemo(() => workOf(said, props.span), [said, props.span])
   return (

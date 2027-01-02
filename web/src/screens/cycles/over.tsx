@@ -47,8 +47,8 @@ export interface CycleOverProps extends CycleHrefs {
   carried?: number
   canceledCount?: number
   canceled: readonly string[]
-  /** Those that were opened again after its end, and on which day. */
-  reopened: readonly { issue: string; on: string }[]
+  /** Those that were opened again after its end, and on which day if that is known. */
+  reopened: readonly { issue: string; on: string | undefined }[]
   /** The list, as it stands everywhere else, with what was done in it or canceled. */
   issues: Omit<ComponentProps<typeof Issues>, 'beside' | 'above' | 'off' | 'today'>
   issueHref: (id: string) => string
@@ -191,7 +191,7 @@ function How({ cycle, flow, moved, canceled, carried, canceledCount, reopened, t
       {reopened.length > 0 && (
         <div className="cycle-says cycle-again plan-quiet">
           <LongList label="Reopened issues" rows={reopened} first={FIRST}>
-            {(shown) => shown.map(({ issue, on }, i) => <p key={i} data-key={i}>{issue} was reopened on {dayInWords(on, today, 'plain')}.</p>)}
+            {(shown) => shown.map(({ issue, on }, i) => <p key={i} data-key={i}>{issue} was reopened{on !== undefined && ` on ${dayInWords(on, today, 'plain')}`}.</p>)}
           </LongList>{' '}
           Finished cycle totals don’t change.
         </div>

@@ -140,7 +140,9 @@ impl App {
                 .talks
                 .ended
                 .wait_timeout_while(self.talks.book(), Duration::from_secs(10), |book| {
-                    !book.answers.is_empty() || !book.starting.is_empty() || !book.stopping.is_empty()
+                    !book.answers.is_empty()
+                        || !book.starting.is_empty()
+                        || !book.stopping.is_empty()
                 })
                 .unwrap_or_else(PoisonError::into_inner);
             if !book.answers.is_empty() || !book.starting.is_empty() || !book.stopping.is_empty() {

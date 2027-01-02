@@ -60,6 +60,9 @@ export interface TimelineProps extends RowActions, SearchHere {
   rows: readonly PlannedRow[]
   /** In the order in which they stand here. */
   projects: readonly ProjectView[]
+  /** How much of each project is done, from 0 to 1. All of its issues count, also those of other
+      teams and those that this page doesn't have. Nothing is said of a project that isn't in it. */
+  done: ReadonlyMap<number, number>
   view: View
   onView: (view: View) => void
   usual: View
@@ -106,8 +109,7 @@ interface Around {
   known: Known
   today: string
   off: string | undefined
-  /** How much of a project is done, from 0 to 1. */
-  done: ReadonlyMap<number | null, number>
+  done: TimelineProps['done']
   isFolded: (project: ProjectView | null) => boolean
   onOpen: (id: string) => void
   onReveal: (day: string, edge: 'left' | 'right') => void
@@ -166,15 +168,6 @@ export function Timeline(props: TimelineProps) {
     () => (isNone || noResults ? [] : unfolded(all, folded).filter((bar) => showUndated || word !== '' || bar.kind !== 'loose')),
     [isNone, noResults, all, folded, showUndated, word],
   )
-  // All of its issues count, also those that the view leaves out.
-  const done = useMemo(() => {
-    const counts = new Map<number | null, [number, number]>()
-    for (const { project, status_kind } of rows) {
-      const [is, of] = counts.get(project) ?? [0, 0]
-      counts.set(project, [is + (finishes(status_kind) ? 1 : 0), of + 1])
-    }
-    return new Map([...counts].map(([project, [is, of]]) => [project, is / of]))
-  }, [rows])
   const shown = useMemo(() => lines.flatMap((bar) => (bar.kind === 'issue' ? [bar.row] : [])), [lines])
 
   // ---------- Whose doing it was ----------
@@ -357,7 +350,7 @@ export function Timeline(props: TimelineProps) {
   let instead = empty
   if (noResults) instead = noHits ?? <NoMatches onShowAll={() => { setView({ ...view, filter: [], snoozed: 'hide' }) }} />
   else if (isNone && all.length > 0) instead = <NoBars projects={projects} off={off} onDates={props.onDates} />
-  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onReveal, onSetDates, returnTo, onMoved: move, onLostHold }
+  const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done: props.done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onReveal, onSetDates, returnTo, onMoved: move, onLostHold }
   const railCount = projects.length > 0 ? `${String(projects.length)} ${projects.length === 1 ? 'project' : 'projects'}` : counted(shown.length)
   return (
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
@@ -615,7 +608,7 @@ function Drawn({ bar }: { bar: Extract<Bar, { kind: 'project' | 'issue' }> }) {
     )
   }
   const color: Color = bar.kind === 'issue' ? (colorOf[markOf(bar.row)] ?? 'mut') : (barColors.find((one) => one === bar.project?.color) ?? 'mut')
-  const part = bar.kind === 'project' ? (done.get(bar.project?.id ?? null) ?? 0) : 0
+  const part = bar.kind === 'project' && bar.project ? (done.get(bar.project.id) ?? 0) : 0
   const isHeld = off === undefined
   const late = held ? 0 : bar.late
   const now = leftOf(today, scale) + scale.pixels / 2
