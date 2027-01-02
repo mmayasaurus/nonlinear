@@ -11,7 +11,7 @@ import { toast } from '../../parts/toast.tsx'
 import { useSending } from '../panes/sending.tsx'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
-import type { Access, PageLine } from './made-of.ts'
+import type { Access, PageFor, PageLine } from './made-of.ts'
 import { Answers } from './panel.tsx'
 
 /** What agents can do with a page, from nothing to everything. */
@@ -21,14 +21,15 @@ const levels: readonly { id: Access; name: string; note: (agents: string, what: 
   { id: 'suggest', name: 'Can suggest', note: (agents) => `${agents} can read it and suggest changes for you to review.`, done: 'Your agents can suggest changes to this page now' },
   { id: 'write', name: 'Can write', note: (agents) => `${agents} can read it and change it.`, done: 'Your agents can now edit this page' },
 ]
+const some = { id: 'some', name: 'Only some…', note: 'Only the agents you choose can see this page. This can affect subpages too. Agents send what they read to their AI provider.' } as const
 
-export const accessOf = (page: Pick<PageLine, 'private' | 'only_owner_writes' | 'suggests'>): Access => (page.private ? 'none' : !page.only_owner_writes ? 'write' : page.suggests ? 'suggest' : 'read')
-export const accessInWords = (access: Access) => levels.find(({ id }) => id === access)?.name ?? ''
+export const accessOf = (page: Pick<PageLine, 'private' | 'only_owner_writes' | 'suggests' | 'only_some'>): Access => (page.private ? 'none' : page.only_some ? 'some' : !page.only_owner_writes ? 'write' : page.suggests ? 'suggest' : 'read')
+export const accessInWords = (access: Access) => (access === 'some' ? 'Only selected agents have access' : '') || (levels.find(({ id }) => id === access)?.name ?? '')
 
 const COMPANY = 'Agents send what they read to their AI provider.'
 
 /** What is asked before anything changes: what an agent has read once can't be taken back. */
-function askedAbout(from: Access, to: Access, agents: string, inside: number): { title: string; says: string } {
+function askedAbout(from: Access, to: Exclude<Access, 'some'>, agents: string, inside: number): { title: string; says: string } {
   const pages = counted(inside, 'subpage')
   if (to === 'none') {
     return {
@@ -49,14 +50,16 @@ interface SharingProps {
   what: 'page' | 'note'
   /** So many pages lie in it. */
   inside: number
-  onAccess: (to: Access) => Promise<void>
+  onAccess: (to: Exclude<Access, 'some'>) => Promise<void>
+  /** Lets only some see it. Without it nobody can choose that here. */
+  only?: { crew: readonly string[]; agents: readonly PageFor[]; onSet: (agents: PageFor[]) => Promise<void> } | undefined
   returnTo: ReturnTo
   off?: string | undefined
 }
 
 /** "Your agents": what they can do with a page, and the question before that changes. `bar` stands in
     the page, and `list` in the window "Share…". */
-export function YourAgents({ page, what, inside, onAccess, returnTo, off, look }: SharingProps & { look: 'bar' | 'list' }) {
+export function YourAgents({ page, what, inside, onAccess, only, returnTo, off, look }: SharingProps & { look: 'bar' | 'list' }) {
   const access = accessOf(page)
   const [asked, ask] = useState<Access>()
   const wants = asked === access ? undefined : asked
@@ -87,10 +90,15 @@ export function YourAgents({ page, what, inside, onAccess, returnTo, off, look }
             <h3 aria-hidden="true">Your agents</h3>
             <small>Now: {accessInWords(access)}</small>
           </div>
-          <Choices<Access> {...given} hideLabel look="steps" choices={choices.map(({ id, name, note }) => ({ id, name, note: note(agents, what) }))} />
+          <Choices<Access> {...given} hideLabel look="steps" choices={[
+            ...choices.map(({ id, name, note }) => ({ id, name, note: note(agents, what) })),
+            ...(only && what === 'page' ? [some] : []),
+          ]} />
         </>
       )}
-      {wants !== undefined ? (
+      {only && what === 'page' && (wants === 'some' || (wants === undefined && access === 'some')) ? (
+        <OnlySome key={JSON.stringify(only.agents)} {...only} off={off} onSaved={() => { ask(undefined) }} onCancel={access === 'some' ? undefined : () => { ask(undefined) }} returnTo={() => chosen() ?? returnTo()} />
+      ) : wants !== undefined && wants !== 'some' ? (
         <Question
           key={wants}
           {...askedAbout(access, wants, agents, inside)}
@@ -106,6 +114,58 @@ export function YourAgents({ page, what, inside, onAccess, returnTo, off, look }
           returnTo={() => chosen() ?? returnTo()}
         />
       ) : look === 'bar' && <small>{agents} have the same access. {COMPANY}</small>}
+    </div>
+  )
+}
+
+const rights = [{ id: 'none', name: 'Can’t see it' }, { id: 'read', name: 'Can read it' }, { id: 'suggest', name: 'Can suggest' }, { id: 'write', name: 'Can write' }] as const
+
+/** Each agent with what it can do. Nothing changes before it is saved: what an agent has read once can't be
+    taken back. */
+function OnlySome({ crew, agents, onSet, onSaved, onCancel, returnTo, off }: NonNullable<SharingProps['only']> & { onSaved: () => void; onCancel: (() => void) | undefined; returnTo: ReturnTo; off: string | undefined }) {
+  // Whoever was retired since the page was read isn't in the list, and isn't chosen again with the others.
+  const before = agents.filter(({ agent }) => crew.includes(agent))
+  const [chosen, choose] = useState<readonly PageFor[]>(before)
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('some')
+  const { sent, taken, isOwn } = useSentIt(isSending)
+  const isCanceled = useRef(false)
+  const box = useGoesAway<HTMLDivElement>(returnTo, () => isCanceled.current || isOwn())
+  const of = (name: string) => chosen.find(({ agent }) => agent === name)?.access ?? 'none'
+  const isNew = crew.some((name) => of(name) !== (before.find(({ agent }) => agent === name)?.access ?? 'none'))
+  return (
+    <div ref={box} className="docs-only-some" role="group" aria-label="Page access by agent" tabIndex={-1}>
+      <LongList label="Agents" rows={crew} keep={(name) => of(name) !== 'none'}>
+        {(shown) => <ul>
+          {shown.map((name) => (
+            <li key={name} data-key={name}>
+              <strong><Words>{name}</Words></strong>
+              <Segments label={`Access for ${name}`} choices={rights} value={of(name)} off={off ?? (isSending ? 'Saving…' : undefined)} onChange={(to) => {
+                choose([...chosen.filter(({ agent }) => agent !== name), ...(to === 'none' ? [] : [{ agent: name, access: to }])])
+              }} />
+            </li>
+          ))}
+        </ul>}
+      </LongList>
+      {(isNew || onCancel) && <Answers
+        sending={isSending ? 'set' : undefined}
+        answers={[
+          { id: 'set', name: 'Save access', off: off ?? (chosen.length === 0 ? 'Give at least one agent access. To hide the page from everyone else, choose “Can’t see it” under “Your agents”.' : undefined), onPress: () => {
+            sent()
+            send('some', () => onSet([...chosen]), () => {
+              taken()
+              toast({ text: 'Only the agents you chose can see this page now', icon: 'check' })
+              onSaved()
+            })
+          } },
+          { id: 'cancel', name: 'Cancel', isQuiet: true, onPress: () => {
+            isCanceled.current = true
+            choose(before)
+            onCancel?.()
+          } },
+        ]}
+      />}
+      {problem !== undefined && <Refused what="Check who has access before trying again.">{problem}</Refused>}
     </div>
   )
 }
@@ -158,7 +218,7 @@ function Question({ title, says, name, onSet, onSaved, onCancel, returnTo, off }
           },
         ]}
       />
-      {problem !== undefined && <Refused what="Access wasn’t changed.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="Check who has access before trying again.">{problem}</Refused>}
     </div>
   )
 }
@@ -177,6 +237,8 @@ interface ShareProps extends SharingProps {
     shared with them. */
 export function Share({ project, isOpen, onClose, crew, deciders, onDeciders, ...sharing }: ShareProps) {
   const { page, what, returnTo } = sharing
+  // Of those that only read, none can decide.
+  const mayDecide = accessOf(page) === 'some' ? crew.filter((name) => sharing.only?.agents.some(({ agent, access }) => agent === name && access !== 'read')) : crew
   const place = what === 'note' ? undefined : page.project === null ? 'Page for all projects' : project !== undefined && `Page in ${project}`
   return (
     <Dialog
@@ -189,9 +251,9 @@ export function Share({ project, isOpen, onClose, crew, deciders, onDeciders, ..
       actions={<Button onPress={onClose}>Close</Button>}
     >
       <YourAgents {...sharing} look="list" />
-      {onDeciders && what === 'page' && crew.length > 0 && ['suggest', 'write'].includes(accessOf(page)) && (
+      {onDeciders && what === 'page' && mayDecide.length > 0 && ['suggest', 'write', 'some'].includes(accessOf(page)) && (
         // Whoever was retired since the page was read isn't in the list, and isn't chosen again with the others.
-        <Deciders {...{ crew, off: sharing.off }} deciders={deciders.filter((name) => crew.includes(name))} onChange={onDeciders} />
+        <Deciders {...{ crew: mayDecide, off: sharing.off }} deciders={deciders.filter((name) => mayDecide.includes(name))} onChange={onDeciders} />
       )}
     </Dialog>
   )

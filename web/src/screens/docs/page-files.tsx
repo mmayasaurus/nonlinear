@@ -28,24 +28,31 @@ const openIn = (store: Store) => {
 const landed = (id: number, name: string): Landed => ({ id, name: plainName(name), isPicture: fileKind(name) === 'picture' })
 
 /** The page was left before the file came. So its line goes to the end of the text, and is there for
-    whoever comes back. */
+    whoever comes back. Says whether it is. */
 async function atTheEnd(store: Store, page: number, { id, name, isPicture }: Landed) {
   const words = name.replace(/[\\[\]]/g, '\\$&')
   const text = `${isPicture ? '!' : ''}[${isPicture ? '' : words}](/file/${String(id)})\n`
   try {
     const { sha: from } = await store.call({ page: { page, version: null, section: null } })
     await store.send({ write_page: { page, text, from, start: null, section: null, append: true, take_out: false, beside: false, cuts: false } }).answer
+    return true
   } catch {
     // What was refused is said by the window. The file is on the page either way.
     toast({ text: `“${name}” is attached but doesn’t appear on the page yet.`, note: `To show it, write ${isPicture ? '!' : ''}[${words}](/file/${String(id)}) on the page.`, wrong: true, stays: true })
+    return false
   }
 }
 
 /** Not a new version of a file, which goes to the same page from the screen of that file. */
 const isNew = ({ file }: Going) => file === undefined
 
-/** The files of a page: what is there, and those on their way to it. */
-export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: readonly FileView[]): FilesHere {
+const refuse = () => {
+  toast({ text: 'The file wasn’t added', note: 'Files can’t be part of a suggestion yet. Switch to Editing to add one.', wrong: true })
+}
+
+/** The files of a page: what is there, and those on their way to it. `isSuggesting`: what is written
+    is no part of the page, and a file would be. So none can be added then. */
+export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: readonly FileView[], isSuggesting = false): FilesHere {
   const store = useStore()
   const off = useNotNow()
   const { id: page, project } = line
@@ -58,6 +65,19 @@ export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: read
       if (openIn(store).get(page)?.(key, file) !== true) atTheEnd(store, page, file).catch(() => undefined)
     },
   }), [store, page, project])
+  useEffect(() => {
+    if (!isSuggesting) return
+    // Somebody added it before they switched. So it is an edit of the page, as they meant it.
+    const tell: Tell = (_, file) => {
+      atTheEnd(store, page, file).then((isThere) => {
+        if (isThere) toast({ text: `Added “${file.name}” to the page`, note: 'The upload began before you switched to Suggesting, so it isn’t part of your suggestion.', icon: 'check' })
+      }, () => undefined)
+      return true
+    }
+    const here = openIn(store)
+    here.set(page, tell)
+    return () => { if (here.get(page) === tell) here.delete(page) }
+  }, [store, page, isSuggesting])
   const sending = useSending(goes, undefined, isNew)
   const isAway = off !== undefined
   /** What was loaded stays as long as the page is open: a new picture makes no other one flicker. */
@@ -95,6 +115,20 @@ export function usePageFiles(line: Pick<PageLine, 'id' | 'project'>, files: read
     },
   }), [known, store, page, isAway])
   const { going } = sending
+  if (isSuggesting) {
+    const { one, load, loadFar } = its
+    return {
+      one, load, loadFar, refuse,
+      attach: (from) => {
+        if (from instanceof DataTransfer) {
+          const { files: those, folders } = taken(from)
+          if (those.length + folders === 0) return undefined
+        }
+        refuse()
+        return []
+      },
+    }
+  }
   return {
     ...its,
     attach: (from, isPasted = false) => {

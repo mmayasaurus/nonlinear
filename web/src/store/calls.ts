@@ -483,6 +483,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   export_pages: string | null
   page_compare: PageCompare
   page_named_in: PageNamedIn[]
+  page_since: import('../wire/PageSince.ts').PageSince
+  saw_page: null
   page_file: PageFile
   pages_map: PageOnMap[]
   finding: FindingState
@@ -933,6 +935,9 @@ const windowKinds = {
   export_pages: 'once',
   page_compare: 'looks',
   page_named_in: 'looks',
+  page_since: 'looks',
+  // What wasn't noted stays marked, and is noted the next time.
+  saw_page: 'once',
   page_file: 'looks',
   pages_map: 'looks',
   finding: 'looks',

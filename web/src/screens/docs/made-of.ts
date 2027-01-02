@@ -1,5 +1,6 @@
 import type { FindPlace } from '../../wire/FindPlace.ts'
 import type { Checked } from '../../wire/Checked.ts'
+import type { PageFor } from '../../wire/PageFor.ts'
 import type { PageHow } from '../../wire/PageHow.ts'
 import type { PageLine } from '../../wire/PageLine.ts'
 import type { PageCompare } from '../../wire/PageCompare.ts'
@@ -18,8 +19,9 @@ import type { Writing } from '../panes/store.ts'
 // The gallery and the live screen share the same view of a page.
 export type { Checked, PageCompare, PageLine, PageStretch, ProjectFile, StretchPlace }
 
-/** What the owner's agents can do with a page. */
-export type Access = 'none' | 'read' | 'suggest' | 'write'
+/** What the owner's agents can do with a page. `some`: only those that were chosen see it. */
+export type Access = 'none' | 'read' | 'suggest' | 'write' | 'some'
+export type { PageFor }
 
 /** What a table of pages and files shows. */
 export interface DocsView {
@@ -30,16 +32,21 @@ export interface DocsView {
   checks: readonly ('good' | 'due' | 'no')[]
 }
 
-/** What somebody has just changed in a page, and nobody has looked at yet. */
+/** What others changed in a page since the owner had it in front of them. */
 export interface PageChange {
+  /** Whoever changed something last. */
   by: string
   at: number
-  /** The version that it made: what "Take them back" names. */
+  /** All who did, and when the owner read the page before that. */
+  people?: readonly string[]
+  readAt?: number
+  /** The version that shows it. */
   version: number
   /** Where they stand in the page's text as it is now, after whatever somebody wrote since. The
-      core works that out anew with each version: a place that somebody has changed since isn't
-      among them any more, because taking it back would take their words, too. */
-  places: readonly ChangedPlace[]
+      core works that out anew with each version. `key`: several pieces can be one place. */
+  places: readonly (ChangedPlace & { by?: readonly string[]; key?: string; overwritten?: boolean })[]
+  /** All of it was in front of the owner. It is marked for as long as they stay here. */
+  isRead?: boolean
 }
 
 /** What came of taking a change back. */
@@ -77,8 +84,8 @@ export interface PageLeftOut {
     /** The line that stands there now. */
     line: number
     text: string
-    /** When the owner wrote it. */
-    written_at: number
+    /** When the owner wrote it, for a file that somebody else changed. */
+    written_at?: number
   }[]
 }
 
@@ -94,6 +101,10 @@ export interface PageView extends PageLine {
   found?: FindPlace | null
   /** The agents that may decide on suggestions here. */
   deciders?: readonly string[]
+  /** Who can open it, if only some can. */
+  only?: readonly PageFor[]
+  /** What it says itself of access. It goes back with a change of that, so a window that is behind opens nothing. */
+  kept_access?: string | undefined
   text: string
   changed: PageChange | null
   /** Who has it open now. */
@@ -140,6 +151,43 @@ export interface AboutPage {
   versions: readonly PageVersion[]
 }
 
+/** What can be done about what others changed since the owner read the page. */
+export interface SinceRead {
+  /** These places are those of the page that shows. The two are two answers, and one can be there
+      before the other. Until both are, nothing of it can be decided. */
+  isCurrent: boolean
+  /** These places of the version that shows were in front of them, by their keys. With none: the page. */
+  onSaw: (keys: readonly string[]) => void
+  /** They need no marks any more, whether they looked at each or not. */
+  onRead: () => void
+  /** Each ends once the server has done it. */
+  /** Leaves those in which the owner wrote since, and says how many pieces that are. */
+  onTakeBack: () => Promise<number>
+  /** Why nothing can be taken back, if that is all of them. */
+  noUndo?: string | undefined
+  onPutBack: () => Promise<void>
+  onLeaveOut: () => Promise<void>
+}
+
+/** "Suggesting": what is written becomes a suggestion, and the page stays as it is. */
+export interface PageSuggesting {
+  isOn: boolean
+  onMode: (isOn: boolean) => void
+  /** Suggestions that somebody began and didn't send, by the names of their drafts. */
+  unsent: readonly string[]
+  onContinue: (name: string) => void
+  /** The name of the draft that `text` writes. */
+  name: string
+  text: OpenPage['text']
+  /** What the page said when this was begun. */
+  from: string
+  why: string
+  onWhy: (why: string) => void
+  /** Sends these very words, and no others that came meanwhile. Ends with the number of suggestions
+      that they became. With none, the draft stays. */
+  onSuggest: (shown: { from: string; text: string }) => Promise<number>
+}
+
 /** The page that is open, with what somebody is writing in it. */
 export interface Passage {
   version: number
@@ -148,6 +196,10 @@ export interface Passage {
 }
 
 export interface OpenPage {
+  /** What the marks of `page.changed` and `page.left_out` lead to. Without it the page's own
+      functions are asked. */
+  since?: SinceRead | undefined
+  suggesting?: PageSuggesting | undefined
   /** How many suggestions wait beside it, and what shows them. */
   suggestions?: { waiting: number; panel: ComponentType<{ page: number; waiting: number; isShown: boolean; off?: string | undefined; onShow: (isShown: boolean) => void; pages?: PageHref | undefined; returnTo: ReturnTo }> }
   notes?: { version: number; panel: ComponentType<{ page: PageView; readOnly: boolean; at: Passage | null; close: () => void }> }
@@ -200,7 +252,7 @@ export interface PageChanges {
   onExport?: (page: number | null) => void
   /** Makes a copy of the page and of those in it, and opens it. */
   onDuplicate?: (page: number) => void
-  /** Takes back what somebody changed in this version, and leaves whatever came later. */
+  /** Takes back what is marked, and leaves everything else. */
   onTakeBack: (page: number, version: number) => Promise<TakenBack>
   /** Puts what this version took out back where it was. */
   onPutPiecesBack: (page: number, version: number) => Promise<void>
@@ -216,7 +268,9 @@ export interface PageChanges {
   onIssue: (page: number, words: string) => undefined | Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
   /** What the agents of the project can do with the page from now on. */
-  onAccess: (page: number, access: Access) => Promise<void>
+  onAccess: (page: number, access: Exclude<Access, 'some'>, from?: string) => Promise<void>
+  /** Only these agents see it from now on, each with its own rights. */
+  onAccessFor?: (page: number, agents: PageFor[], from: string) => Promise<void>
   /** The agents that may decide on suggestions for it. */
   onDeciders?: (page: number, agents: string[]) => Promise<void>
   /** Makes a new version that is like this old one. */

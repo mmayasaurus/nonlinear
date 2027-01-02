@@ -385,6 +385,7 @@ fn an_opinion_points_to_the_page_only_while_the_agent_can_read_it() {
                 private: true,
                 only_owner_writes: true,
                 suggests: false,
+                from: None,
             },
         )
         .unwrap();
