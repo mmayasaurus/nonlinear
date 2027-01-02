@@ -453,6 +453,12 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ChatChapters` | Chapter lines and the list beside the chat | built | chapters.tsx | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | begun | turn-files.tsx, parts/side-tabs/turn-tab.tsx | Open one file or all files. “Undo these changes…” waits for going back. |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | begun | around-field.tsx, suggestions.ts | A suggestion’s menu can hide it here or everywhere. Steps are missing. |
+| `UsageLine`, `UsageLineSmall` | 90% of the 5-hour limit | not built | `usage_line.py` | Below suggestions and commands. The message box stays put. |
+| `UsageLineMore`, `UsageLineDark` | 95% of the weekly limit | not built | `usage_line.py` | Details shows all three limits, how much is used and when each starts anew. |
+| `UsageLineNone` | The next message will wait | not built | `usage_line.py` | The draft stays. “Switch AI…” is the main action. No ×. |
+| `UsageLineWaits` | A message that waits | not built | `usage_line.py` | Under the message: “Waits until 4:10 PM”. The box is empty again and the line stays. |
+| `UsageLineKey` | Two chats on API keys | not built | `usage_line.py` | Spending against a limit and money left at the company. |
+| `UsageLineWays` | Project lead, room, narrow chat and separate window | not built | `usage_line.py` | In a room the line belongs to the agent using that account. Only you see it. |
 | `ChatAroundSet` | Preferences, Chats, Around the message box | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
 | `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /preferences/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
 | `ChatFreshSoon` | Refreshes context after this answer | built | `/chats` | “Not now” skips this time. |
@@ -486,7 +492,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ChatModels` | List of local models under On this Mac | `replaced` | `own_models.py` (`OwnModels`) | Replaced by "Your own models" |
 | `ChatFirst` | Empty chats screen offering quick-start models | `built` | `/chats`, chats.tsx, first-chat.tsx | |
 | `ChatBig` | Warning dialog before starting a large local model | `replaced` | `own_models.py` (`ChatBigOwn`), big-start.tsx | Replaced by `ChatBigOwn`, which `big-start.tsx` builds |
-| `ChatTroubles`, `ChatTroublesDark` | Four chat interruption cards and recovery actions | `begun` | `/chats`, chat.tsx, trouble.tsx | No What it said button after a failed local start. |
+| `ChatTroubles`, `ChatTroublesDark` | Four chat interruption cards and recovery actions | `begun` | `/chats`, chat.tsx, trouble.tsx | `UsageLineNone` replaces the card for a used-up plan. No What it said button after a failed local start. |
 | `ChatSearch` | Search dialog across all chats and trash count | `built` | `/chats`, chats.tsx, find.tsx | |
 | `ChatFiles` | Attached files and text-only model picture refusal | `built` | `/chats`, live.tsx, write.tsx, said.tsx | |
 | `ChatModelAdd` | Adding a local model from disk or script | `replaced` | `own_models.py` (`EngineAdd`, `ComputerAdd`) | Replaced by multi-engine/computer setup |
@@ -513,7 +519,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `GoalPlan`, `GoalPlanSmall` | Proposed goal plan awaiting approval beside chat | `page ready` | plan-waits.tsx | |
 | `GoalRun`, `GoalRunDark` | Running goal plan grouped by status beside chat | `page ready` | plan-runs.tsx | |
 | `GoalFailed` | Old four-choice three-tries failure question | `replaced` | `lead_more.py` (`LeadFailed`) | Replaced by `LeadFailed` (README table) |
-| `GoalRests` | Running plan while orchestrator's plan is used up | `not built` | plan-runs.tsx | Resting banner with "Let it go on with…" button and chat limit-wait card |
+| `GoalRests` | Running plan while orchestrator's plan is used up | `not built` | plan-runs.tsx | Keep the resting banner with “Let it go on with…”. `UsageLineNone` replaces the card in the lead’s chat. |
 | `GoalDone` | All pieces proven; asking if goal is reached | `not built` | plan-runs.tsx | Goal-reached confirmation card ("Yes, it's reached" / "Something is missing…" / "Look at the proof") |
 | `RoomName`, `RoomNameSmall` | `@`-mention picker showing when each agent hears | `built` | `/rooms`, write.tsx, naming.ts | |
 | `RoomHeard`, `RoomHeardDark`, `RoomHeardSmall` | Per-mention delivery and read status under messages | `built` | `/rooms`, rooms.tsx, talk.tsx, live.tsx | |
