@@ -118,9 +118,7 @@ impl Store {
             let mut found = Vec::new();
             for shown in these {
                 if shown.kind == TrashKind::Crew {
-                    return Err(CoreError::Invalid(
-                        "Reactivate this agent in Crew.".into(),
-                    ));
+                    return Err(CoreError::Invalid("Reactivate this agent in Crew.".into()));
                 }
                 let one = Binned::find(tx.conn, shown.kind, &shown.id)?.inside()?;
                 if by.get(&(one.kind, one.id)).map_or(0, |(id, _)| *id) != shown.event {
