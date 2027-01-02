@@ -119,7 +119,7 @@ impl Store {
             for shown in these {
                 if shown.kind == TrashKind::Crew {
                     return Err(CoreError::Invalid(
-                        "Reactivate this agent in Crew and accounts.".into(),
+                        "Reactivate this agent in Crew.".into(),
                     ));
                 }
                 let one = Binned::find(tx.conn, shown.kind, &shown.id)?.inside()?;
