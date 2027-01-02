@@ -93,7 +93,8 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
     }
     if (issue) {
       const request = { ...options }
-      if (idea === issue.description) delete request.question
+      // Without words of the owner's own, agents read the issue's description.
+      if (!idea.trim() || idea === issue.description) delete request.question
       else request.question = idea
       send({ owner: { request_opinions: { id: issue.id, who, until, options: request } } }, done)
     } else if (project) {

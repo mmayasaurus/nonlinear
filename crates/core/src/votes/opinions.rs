@@ -326,13 +326,15 @@ fn request(
     until: Option<Ms>,
     options: &OpinionOptions,
 ) -> Result<i64, CoreError> {
-    // Older windows send the issue description even when the owner didn't change it.
+    // Older windows send the issue description even when the owner didn't change it. An empty
+    // question asks nothing either: agents read the description then.
     let mut options = options.clone();
     if let Some(question) = &options.question
-        && tx
-            .conn
-            .prepare_cached("SELECT 1 FROM issues WHERE id=?1 AND description=?2")?
-            .exists(params![issue.id, question])?
+        && (question.trim().is_empty()
+            || tx
+                .conn
+                .prepare_cached("SELECT 1 FROM issues WHERE id=?1 AND description=?2")?
+                .exists(params![issue.id, question])?)
     {
         options.question = None;
     }
