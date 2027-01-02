@@ -522,13 +522,17 @@ async fn what_starts_while_it_ends_ends_too() {
     code.of("code_run_stop").await;
     assert_eq!(code.ended().await["state"], "stopped");
     let last = helper();
-    let goes_on = last != first && runs(&last);
+    let left: Vec<_> = [first, last].into_iter().filter(|one| runs(one)).collect();
     let notes = fs::read_dir(code.s.file("runs")).unwrap().count();
-    if goes_on {
-        let pid = Pid::from_raw(last.trim().parse().unwrap()).unwrap();
+    for one in &left {
+        let pid = Pid::from_raw(one.trim().parse().unwrap()).unwrap();
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
     }
-    assert!(!goes_on, "the helper goes on, and {notes} notes are left");
+    assert!(
+        left.is_empty(),
+        "{} helpers go on, and {notes} notes are left",
+        left.len()
+    );
 }
 
 /// What is offered goes into the folder that it names.

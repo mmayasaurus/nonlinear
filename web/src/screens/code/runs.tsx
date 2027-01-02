@@ -11,6 +11,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
+import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { useAnswer, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { CodeRun } from '../../wire/CodeRun.ts'
 import type { CodeRunKind } from '../../wire/CodeRunKind.ts'
@@ -18,6 +19,7 @@ import type { CodeRunLast } from '../../wire/CodeRunLast.ts'
 import type { CodeRuns } from '../../wire/CodeRuns.ts'
 import type { CodeRunText } from '../../wire/CodeRunText.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import { placeInWords } from '../issue/gone.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { useKept } from '../shell/around.ts'
 import { StopMark } from '../crew/stop-mark.tsx'
@@ -220,7 +222,10 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
     next = setTimeout(read, EVERY)
     return () => { closed = true; clearTimeout(next) }
   }, [store, number, live])
-  if (!runs?.offered) return { buttons: null, panel: null }
+  // Only a run leads to the comment on its output, and none outlives the app.
+  const lost = runs && !runs.run.last && !runs.test.last && writing.drafts[OUTPUT_COMMENT]
+    && <YouWereWriting {...writing} gone={(name) => (name === OUTPUT_COMMENT ? placeInWords(name) : null)} />
+  if (!runs?.offered) return { buttons: null, panel: lost }
   return {
     buttons: (['run', 'test'] as const).map((kind) => {
       const last = runs[kind].last
@@ -231,7 +236,7 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
         </Button>
       )
     }),
-    panel: open && <>
+    panel: (lost || open) && <>{lost}{open && <>
       <RunPanel {...{ runs, text, off }} kind={open} onKind={show} folder={path}
         problem={asking.refused ?? stopping.refused ?? runs.why_not ?? unseen ?? unread}
         isAsking={asking.isSaving}
@@ -259,6 +264,6 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
             toast({ text: `Output sent to ${id}` })
           })
         }} />}
-    </>,
+    </>}</>,
   }
 }
