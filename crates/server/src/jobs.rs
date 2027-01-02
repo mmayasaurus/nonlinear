@@ -449,7 +449,7 @@ fn tell_then_settle(app: &App, say_so: bool) -> bool {
     let last = app.interrupted_through.load(Ordering::SeqCst);
     if last != 0 {
         attempt(app, "saving interrupted chats", say_so, |store| {
-            store.chats_cut_off_through(last)?;
+            store.chats_cut_off_through(last, app.review_through)?;
             app.interrupted_through.store(0, Ordering::SeqCst);
             Ok(())
         });

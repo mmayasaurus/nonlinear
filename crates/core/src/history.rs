@@ -1015,9 +1015,10 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
-        | "opinion.told" | "opinion.writer" | "vote.told" | "canvas.heard" | "code.heard"
-        | "crew.key" => crew()?,
+        | "review.told" | "opinion.told" | "opinion.writer" | "vote.told" | "canvas.heard"
+        | "code.heard" | "crew.key" => crew()?,
         // Who was asked and who has voted, never what anybody said.
+        "issue.review" => text("summary"),
         "opinion.ask" | "vote.ask" => people(conn, &side["asked"])?,
         "opinion.say" | "opinion.summary" => None,
         "vote.say" => side["again"].as_bool().map(|again| {

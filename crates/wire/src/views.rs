@@ -415,6 +415,9 @@ pub struct Notice {
     /// Triage comments to acknowledge after the reply arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triage: Vec<i64>,
+    /// Issue and revision of each review waiting for this agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<(i64, i64)>,
     /// Positive numbers acknowledge invitations, negative numbers summary requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub votes: Vec<i64>,

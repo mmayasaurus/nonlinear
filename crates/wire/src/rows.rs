@@ -357,6 +357,9 @@ pub struct TeamView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub estimates: Option<crate::Estimates>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub reviewers: Option<crate::Reviewers>,
     pub id: i64,
     pub prefix: String,
     pub name: String,

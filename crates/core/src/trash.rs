@@ -537,6 +537,9 @@ impl Binned {
             "UPDATE {} SET trashed_at = ?1 WHERE id = ?2",
             table(self.kind)
         );
+        if since.is_some() {
+            crate::reviews::removing(tx, self.kind, self.id)?;
+        }
         tx.conn.execute(&sql, params![since, self.id])?;
         if self.kind == TrashKind::View {
             // On return, start with what fits then. Nothing waits in the trash.

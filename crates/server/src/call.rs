@@ -116,6 +116,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Reviews { .. } => ("reviews", Looks),
+        Op::Review { .. } => ("review", Works),
         Op::Opinions { .. } => ("opinions", Looks),
         Op::Opinion { .. } => ("opinion", Works),
         Op::Owner(OwnerOp::BuildOpinion(_)) => ("build opinion", Owner),
@@ -889,7 +891,16 @@ pub(crate) async fn answer(
         if confirmed {
             window::still_waiting(&app, link.as_ref())?;
         }
+        let review = match &call.op {
+            Ok(Op::Review { id, .. }) => Some(id.clone()),
+            _ => None,
+        };
         let answer = work_on(&app, caller, call, visitor, seen);
+        if let Some(id) = review
+            && answer.is_ok()
+        {
+            crate::chats::review(&app, &id);
+        }
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -1497,6 +1508,20 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Reviews { id } => value(store.reviews(ctx, &id)),
+            Op::Review { id, change } => {
+                value(
+                    store.review_with(ctx, &id, &change, |source, target, patch, delta| {
+                        crate::worktrees::verify_review(
+                            &self.app.settings.watching,
+                            source,
+                            target,
+                            patch,
+                            delta,
+                        )
+                    }),
+                )
+            }
             Op::Opinions { id, limit, offset } => {
                 value(store.opinions(ctx.actor, &id, limit, offset))
             }

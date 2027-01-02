@@ -729,6 +729,7 @@ fn what_was_told_is_said_once_and_briefly() {
         stop: None,
         screens: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![3],
         pulls: Vec::new(),

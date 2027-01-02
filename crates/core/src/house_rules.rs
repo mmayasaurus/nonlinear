@@ -185,6 +185,26 @@ impl WhoGets {
         Ok(who)
     }
 
+    /// A model reads the issue under the system actor, without an agent session.
+    pub(crate) fn reviewing_with(
+        &mut self,
+        conn: &Connection,
+        model: &crate::NewChat,
+    ) -> Result<(), CoreError> {
+        self.model = Some(model.model.clone());
+        if let crate::ChatPlace::Account { program, account } = model.place {
+            self.family = crate::accounts::with_number(
+                conn,
+                nonlinear_wire::WhichAccount {
+                    program,
+                    id: account,
+                },
+            )?
+            .map(|a| name_key(a.family()));
+        }
+        Ok(())
+    }
+
     fn agent(conn: &Connection, crew: i64, session: Option<&str>) -> Result<Self, CoreError> {
         let family: String = conn
             .prepare_cached("SELECT family FROM crew WHERE id = ?1")?

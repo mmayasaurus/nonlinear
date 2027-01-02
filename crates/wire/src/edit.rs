@@ -106,6 +106,7 @@ fields! {
     Estimate: "estimate",
     /// Of a team, as `Estimates`.
     Estimates: "setting for estimates",
+    Reviewers: "reviewers before pull requests",
     /// A day such as `2026-12-31`, or `null`. Also for a project.
     DueOn: "due date",
     /// The number of a `ProjectView`, or `null`.
