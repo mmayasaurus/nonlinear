@@ -461,6 +461,8 @@ impl Store {
                 at,
                 chats,
                 asked,
+                // The server knows them.
+                commands: Vec::new(),
             })
         })
     }

@@ -39,7 +39,7 @@ function groupOf({ verdict }: Shown) {
 
 export function LiveWorktrees() {
   const store = useStore()
-  const { answer, problem } = useAnswer(worktrees, { parts: ['teams', 'pulls', 'crew'] })
+  const { answer, problem } = useAnswer(worktrees, { parts: ['teams', 'pulls', 'crew', 'running'] })
   useAskedOnReturn(worktrees)
   const repos = [...new Set(answer?.map(({ repo }) => repo))]
   return (

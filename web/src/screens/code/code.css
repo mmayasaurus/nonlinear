@@ -470,6 +470,8 @@
     gap: 4px;
     margin-block: -1px;
     margin-left: auto;
+    /* Where the bar to scroll with comes up, no press gets through to them. */
+    margin-right: 10px;
     padding-left: 8px;
     font-family: var(--font-app);
   }

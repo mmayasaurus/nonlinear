@@ -338,6 +338,9 @@ pub struct WorkStop {
     pub at: Option<Ms>,
     pub chats: Vec<StoppedChat>,
     pub asked: Vec<AskedToStop>,
+    /// The commands that the owner started in a Code tab, and that run now. They end too.
+    #[serde(default)]
+    pub commands: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
