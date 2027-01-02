@@ -25,8 +25,10 @@ use crate::issues::{clean_title, find_issue, issue_name};
 use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
+pub(crate) use links::SendDrawing;
+pub use look::read_styles;
 pub(crate) use pick::{becomes, now, set, tidied, unheard};
-pub(crate) use screens::{designer, last_version, to_fill, versions};
+pub(crate) use screens::{designer, from_file, last_version, to_fill, versions};
 pub use shot::CanvasTarget;
 pub(crate) use undo::undo_event;
 

@@ -19,7 +19,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { useSettled } from '../find/look.ts'
 import { useSaidHere } from '../panes/said-here.ts'
-import { useNotedEdit, useNotedField } from '../shell/noted.ts'
+import { useNotedField, useSaidEdit } from '../shell/noted.ts'
 import { entryNow, useAddress, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
@@ -217,7 +217,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   // Its own issue comes first, and then those of its project.
   const near = useCallback((row: IssueRow) => (row.id === issue ? 0 : inProject !== null && row.project === inProject ? 1 : 2), [issue, inProject])
   const issues = useIssuesFound(beginsWith, near)
-  const edit = useNotedEdit()
+  const edit = useSaidEdit()
   const [typed, setTyped] = useState<string>()
   const { places, nothing, foot, links, takeOff } = useDestinations(canvas, useSettled(typed ?? ''), typed !== undefined)
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
@@ -291,6 +291,15 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       getCanvas={(at) => store.call({ canvas: { id, at } })}
       look={ofProject?.look ?? null}
       project={ofProject?.name}
+      readStyles={(css, html, look) => store.call({ window: { read_styles: { css, html, look: look ?? null } } })}
+      onHTML={(name, html) => {
+        if (store.whichData() !== data) throw new Error('A backup was restored. Reopen the canvas and try again.')
+        const answer = say({ canvas_screen: { canvas: id, name, html, as_new: true, part: null, size: null, seen: null, say: '', note: null } }, (saved) => {
+          if (saved) undoing.noted([saved.event], issue === undefined ? [] : [issue], 'Added a screen from HTML.')
+        })
+        undoing.sent(answer)
+        return answer
+      }}
       onLook={(to, from) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from, to }] }]) : Promise.resolve())}
       onAskOpinions={(ask) => say({ owner: { ask_opinions: { canvas: id, ...ask } } })}
       onAskScreens={({ text, who, size, of: what }) => {

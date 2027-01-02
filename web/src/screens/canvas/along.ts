@@ -51,7 +51,7 @@ export async function goesAlong(store: Store, chat: number, included: (canvas: n
       const name = `canvas-${String(canvas.id)}${thing === null ? '' : `-${String(thing)}`}.png`
       const { sha } = await store.sendFile(new File([made.picture], name, { type: 'image/png' }))
       if (data !== store.whichData()) throw new Error('Reopen the chat and try again.')
-      if (last?.sha === sha && last.words === made.words) {
+      if (last?.sha === sha && last.words === made.words && JSON.stringify(last.look) === JSON.stringify(look)) {
         // The picture is still the same. No need to draw it again for the next message.
         await store.call({ window: { canvas_was_sent: { chat, canvas: canvas.id, thing, change: made.change, picture: { sha, words: made.words, look } } } })
         await store.askAgain({ window: { canvases_of_chat: { chat } } })

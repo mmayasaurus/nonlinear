@@ -102,6 +102,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
         Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
         Op::Owner(OwnerOp::AddToIssue { .. }) => ("add to issue", Owner),
+        Op::Window(WindowOp::ReadStyles { .. }) => ("read styles", Shows),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),

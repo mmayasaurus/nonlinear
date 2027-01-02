@@ -65,7 +65,8 @@ import { areaOfPart, cssOf, drawnScreen, elementOf, partAround, partHolding, par
 import { checkedNotes } from './findings.ts'
 import { putAway } from './measure.ts'
 import { AskFix, CheckPanel, type FixRequest, Locations, checkLine, handoff, useChecks } from './check.tsx'
-import { LookDialog } from './look.tsx'
+import type { ReadStyles } from './read-look.ts'
+import { LeftOut, LookDialog } from './look.tsx'
 import { allowed, cannotEdit, sameScreen, textOn, useHand } from './hand.ts'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import type { Spot } from '../../wire/Spot.ts'
@@ -167,6 +168,8 @@ export interface CanvasProps {
   /** How the screens of its project look, and whose look that is. Without a project there is none. */
   look: ProjectLook | null
   project: string | undefined
+  readStyles: ReadStyles
+  onHTML: (name: string, html: string) => Promise<ScreenSaved>
   onLook: (to: ProjectLook | null, from: ProjectLook | null) => Promise<unknown>
   /** Puts an empty screen there for each of `who`, and asks them to fill it. */
   onAskScreens: (ask: { text: string; who: string[]; size: readonly [number, number]; of: On | null }) => Promise<Pick<ScreensAsked, 'things'>>
@@ -355,6 +358,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     setHasPartMenu(true)
   }, [chosen, also, setChosen])
   const [asks, setAsks] = useState<Asks | null>(null)
+  const [omitted, setOmitted] = useState<string[]>([])
   const [hasLook, setHasLook] = useState(start === 'look' && !!props.project)
   const openPanel = (what: CanvasAction) => {
     if (what === 'rename') setIsNaming(true)
@@ -648,12 +652,28 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }
   const addPictures = async (files: readonly File[], where: { x: number; y: number }) => {
     if (!its || !api || readOnly !== undefined) return
+    const html = files.filter(({ name }) => name.toLowerCase().endsWith('.html'))
+    const names = new Set(things.map((one) => nameKey(one.name)))
+    const left: string[] = []
+    for (const file of html) {
+      try {
+        // A name that begins with # would be the number of a screen.
+        const name = freeName(file.name.slice(0, -5).replace(/^[#\s]+/, '').trim() || 'Screen', names)
+        const saved = await props.onHTML(name, await file.text())
+        names.add(nameKey(name))
+        setAwaited([saved.thing])
+        for (const item of saved.left_out) left.push(`${file.name} · ${item}`)
+      } catch (why) {
+        toast({ text: `${file.name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+      }
+    }
+    if (left.length) setOmitted(left)
     const drawings = files.filter(({ name }) => name.toLowerCase().endsWith(DRAWING))
     for (const file of drawings) await addDrawing(file, where)
     let i = 0
     let unsupported = false
     for (const other of files) {
-      if (drawings.includes(other)) continue
+      if (drawings.includes(other) || html.includes(other)) continue
       const { name } = other
       try {
         const file = await asPicture(other)
@@ -670,7 +690,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         toast({ text: `${name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       }
     }
-    if (unsupported) toast({ text: 'You can only add pictures and Excalidraw files to a canvas.', note: 'Attach other files to the issue instead.', wrong: true })
+    if (unsupported) toast({ text: 'Choose a picture, an HTML file or an Excalidraw file.', note: 'Attach other files to the issue instead.', wrong: true })
   }
   /** What is in a drawing goes beside what is here, and takes the place of nothing. */
   const addDrawing = async (file: File, where: { x: number; y: number }) => {
@@ -1195,7 +1215,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       : { x: all.x + all.w + 80, y: all.y }
     // A name is there once on a canvas.
     const names = new Set([...things.map((thing) => thing.name), ...there.map(({ name: its }) => (typeof its === 'string' ? its : ''))].map(nameKey))
-    const free = [name, ...Array.from({ length: names.size }, (_, i) => `${name} ${String(i + 2)}`)].find((one) => !names.has(nameKey(one))) ?? name
+    const free = freeName(name, names)
     choose('selection')
     its.addScreen(api, free, { ...at, w, h })
     its.show(api)
@@ -1333,7 +1353,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const picture = 'picture' in made ? made.picture : null
     if (picture) files.push({ says: 'Picture', name: `${name}.png`, file: picture })
     if ('why' in made) missing.push(`Couldn’t create the picture. ${made.why}`)
-    if (kept?.look) files.push({ says: 'Project colors and fonts', name: 'project-look.css', file: new Blob([`/* Light */\n${cssOf(kept.look, false)}\n/* Dark */\n@media (prefers-color-scheme: dark){${cssOf(kept.look, true)}}\n`], { type: 'text/css' }) })
+    if (kept?.look) files.push({ says: 'Project look', name: 'project-look.css', file: new Blob([`/* Light */\n${cssOf(kept.look, false)}\n/* Dark */\n@media (prefers-color-scheme: dark){${cssOf(kept.look, true)}}\n`], { type: 'text/css' }) })
     return { files, picture, missing }
   }
   const unsaved = saving.unsaved
@@ -1643,7 +1663,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             event.stopPropagation()
             const files = [...event.dataTransfer.files]
             const under = partHere(at(event))
-            if (files[0] && files.length === 1 && element?.localName === 'img' && chosen && under?.id === chosen.id && under.path === chosen.path) {
+            if (files[0] && files.length === 1 && !files[0].name.toLowerCase().endsWith('.html') && element?.localName === 'img' && chosen && under?.id === chosen.id && under.path === chosen.path) {
               changePicture(Promise.resolve(files[0]))
               return
             }
@@ -2084,6 +2104,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       )}
       {asks?.what === 'versions' && (
         <AskVersions
+          look={props.look}
           of={asks.part ? lower(titledPart(asks.part)) : asks.thing ? nameOf(asks.thing).name : null}
           size={(() => {
             const shape = asks.thing && byN.get(asks.thing.n)
@@ -2112,6 +2133,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       )}
       {asks?.what === 'opinions' && (
         <AskOpinions
+          look={props.look}
           of={nameOf(asks.thing).name}
           askable={props.askable}
           who={talksTo}
@@ -2166,8 +2188,13 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       {taking?.what === 'links' && (
         <Links links={props.links} onTakeOff={props.onTakeOff} onAdd={() => { setTaking({ what: 'send', isLinking: true }) }} onClose={() => { setTaking(null) }} returnTo={backToMore} off={readOnly ?? off} />
       )}
+      {omitted.length > 0 && <Dialog title="HTML import results" isOpen onClose={() => { setOmitted([]) }} actions={<Button look="primary" onPress={() => { setOmitted([]) }}>Done</Button>}>
+        <LeftOut items={omitted} />
+      </Dialog>}
       {hasLook && props.project !== undefined && (
         <LookDialog
+          read={props.readStyles}
+          onExport={async (text) => props.onSaveFile(await keepPicture(new Blob([text], { type: 'text/markdown' }), 'DESIGN.md'), 'DESIGN.md')}
           look={props.look}
           project={props.project}
           drafting={drafting}
@@ -2443,6 +2470,12 @@ const Drawing = memo(function Drawing({ its, setApi, theme, canDraw, paste }: { 
     />
   )
 })
+
+function freeName(name: string, names: ReadonlySet<string>) {
+  let free = name
+  for (let i = 2; names.has(nameKey(free)); i++) free = `${name} ${String(i)}`
+  return free
+}
 
 function dataOf(blob: Blob): Promise<{ type: string; data: string }> {
   return new Promise((done, fail) => {

@@ -13,6 +13,7 @@ import type { PartTo } from '../../wire/PartTo.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { allowed, lockedStyle } from './hand.ts'
 import { lower, titledPart } from './called.ts'
+import { inDark } from './look-values.ts'
 import { EXAMPLE, usual } from './palette.ts'
 
 // One part of a screen: what it is called, and what can be done with it. The menu hangs on the part, also when
@@ -80,7 +81,7 @@ function Colors({ look, onTo, off, dark }: { dark: boolean; look: ProjectLook | 
   const [own, setOwn] = useState('')
   const [of, setOf] = useState<'text_color' | 'background'>('text_color')
   const choices = look && look.colors.length > 0
-    ? look.colors.map(({ name, light, dark: night }) => ({ id: `var(--${name})`, name, show: <span className="canvas-swatch" style={{ background: dark ? night : light }} /> }))
+    ? look.colors.map(({ name, light, dark: night }) => ({ id: `var(--${name})`, name, show: <span className="canvas-swatch" style={{ background: dark && night ? night : light }} /> }))
     : usual.map((color) => ({ id: color, name: color, show: <span className="canvas-swatch" style={{ background: color }} /> }))
   const to = (color: string | null) => { onTo(of === 'text_color' ? { text_color: color } : { background: color }) }
   return (
@@ -108,7 +109,8 @@ const borders = { none: 'None', '1px solid': 'Thin', '2px solid': 'Thick', '1px 
 const measured = (value: string) => ({ '': 'Default', normal: 'None', auto: 'Automatic' })[value]
   ?? value.replace(/(\d+(?:\.\d+)?)px/g, (_, n: string) => `${String(Math.round(Number(n) * 10) / 10)} px`)
 
-function Setting({ styles, property, look, off, onTo }: {
+function Setting({ dark, styles, property, look, off, onTo }: {
+  dark: boolean
   styles: CSSStyleDeclaration[]
   property: Property
   look: ProjectLook | null
@@ -120,9 +122,10 @@ function Setting({ styles, property, look, off, onTo }: {
     : style.borderTopStyle === 'none' ? 'none' : `${style.borderTopWidth} ${style.borderTopStyle}`)
   const first = values[0] ?? ''
   const fixed = property === 'border' ? borders : property === 'font-weight' ? weights : null
-  const named = property === 'border-radius' ? look?.corners : look?.sizes
+  const space = ['padding', 'gap', 'margin'].includes(property) && look?.spacing?.length
+  const named = property === 'border-radius' ? look?.corners : space ? look.spacing : look?.sizes
   const options = fixed ? Object.entries(fixed).map(([id, name]) => ({ id, name })) : [
-    ...(named ?? []).map(({ name, value }) => ({ id: `var(--${property === 'border-radius' ? 'corner' : 'size'}-${name})`, name: `${name} · ${value}` })),
+    ...(named ?? []).map((one) => ({ id: `var(--${property === 'border-radius' ? 'corner' : space ? 'space' : 'size'}-${one.name})`, name: `${one.name} · ${inDark(one, dark)}` })),
     ...[0, 4, 8, 10, 12, 14, 16, 20, 24, 32, 40, 48, 56, 64].map((n) => ({ id: `${String(n)}px`, name: `${String(n)} px` })),
     { id: 'other', name: 'Custom size…' },
   ]
@@ -176,7 +179,7 @@ export function HandPanel({ parts, elements, look, dark, more, onMore, onTo, onD
       if (event.key === 'Escape' && event.currentTarget.contains(event.target as Node)) { event.stopPropagation(); onDone() }
     }}>
       <div className="canvas-setting"><strong><Words>{title}</Words></strong><IconButton icon="close" label="Close part panel" size={26} iconSize={12} onPress={onDone} /></div>
-      {shown.filter(available).map((property) => <Setting key={property} {...{ property, styles, look, off, onTo }} />)}
+      {shown.filter(available).map((property) => <Setting key={property} {...{ property, styles, look, dark, off, onTo }} />)}
       {several && <Button onPress={onAsk}>Request a change for all…</Button>}
       {picture}
       {more && available('color') && <Colors {...{ look, dark, off, onTo }} />}

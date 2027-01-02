@@ -13,7 +13,7 @@ Once you’ve picked a design, turn it into an issue with everything needed to b
 ## Steps
 
 1. Below a screen, choose `button:Pick this design…`. Enter a reason if you like, then choose **Pick design**.
-2. Choose `button:Build this…`. Review the title, description and available attachments. These can include the screen’s HTML, a picture and the project’s colors and fonts.
+2. Choose `button:Build this…`. Review the title, description and available attachments. These can include the screen’s HTML, a picture and the project’s styles.
 3. Choose a project and who does it. With **Whoever is free**, any agent on the team can claim the issue. Work starts when an agent claims it.
 4. Under **Done means**, select the notes to include as requirements. Notes from agents are unchecked by default. If you select one, the requirement says who wrote it.
 5. Choose `button:Create issue`. You can undo this until someone claims or changes the issue.

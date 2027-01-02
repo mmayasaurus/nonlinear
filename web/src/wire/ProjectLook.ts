@@ -6,4 +6,4 @@ import type { LookValue } from "./LookValue.ts";
  * How the screens of a project look. Each value has a name, and a screen uses it by that:
  * `var(--accent)`, `var(--font-text)`, `var(--size-title)`, `var(--corner-card)`.
  */
-export type ProjectLook = { colors: Array<LookColor>, fonts: Array<LookValue>, sizes: Array<LookValue>, corners: Array<LookValue>, };
+export type ProjectLook = { colors: Array<LookColor>, fonts: Array<LookValue>, sizes: Array<LookValue>, corners: Array<LookValue>, spacing?: Array<LookValue>, shadows?: Array<LookValue>, logos?: Array<LookValue>, parts?: Array<LookValue>, };

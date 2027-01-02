@@ -173,6 +173,8 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       getCanvas={(at) => Promise.resolve().then(() => server.at(at))}
       look={look}
       project="Phone app"
+      readStyles={() => Promise.reject(new Error('Open a project canvas to read CSS or HTML.'))}
+      onHTML={() => Promise.reject(new Error('Open a project canvas to add an HTML screen.'))}
       onLook={(to, from) => {
         if (JSON.stringify(from) !== JSON.stringify(look)) return Promise.reject(new Error('Someone changed these styles since.'))
         setLook(to)
