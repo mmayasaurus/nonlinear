@@ -288,7 +288,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | programs/6 | begun | #229 | One Muse account and JSON hooks. No usage probes yet. Contributor mode defaults to off for exec too. Plan readings, direct chat and real trials remain. |
 | programs/7 | begun | #229 | GLM Coding Plan in Codex or Claude Code with manual setup. Standard keys for chats. Automatic key setup, quota and real trials remain. |
 | programs/8 | begun | #229 | DeepSeek chat keys and a separate Harness folder. Headless prompts get the permission defaults too. Check Harness settings and try it. Agent access to saved chat keys remains. |
-| programs/10 | begun | #0 | AI accounts has shared and individual notices, Nearly used up at, and a save-work reminder for keys. Saved readings check the chosen thresholds. The Inbox groups unread notices by account, and the Mac switch is under Notifications. Chats and rooms show usage to the owner. A queued message waits for the last known reset. Rust, browser and real-account trials remain. |
+| programs/10 | begun | #318 | AI accounts has shared and individual notices, Nearly used up at, and a save-work reminder for keys. Saved readings check the chosen thresholds. The Inbox groups unread notices by account, and the Mac switch is under Notifications. Chats and rooms show usage to the owner. A queued message waits for the last known reset. Rust, browser and real-account trials remain. |
 
 ## Needless rules
 
