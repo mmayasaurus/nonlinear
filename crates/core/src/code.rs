@@ -6,10 +6,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use nonlinear_wire::{CodeFolder, Ms, name_key};
+use nonlinear_wire::{CodeFolder, Ms};
 use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::{CoreError, Store, issues::find_issue};
 
@@ -359,7 +358,9 @@ impl Fenced {
         }
         #[cfg(target_os = "macos")]
         {
+            use nonlinear_wire::name_key;
             use std::os::unix::ffi::OsStrExt;
+            use unicode_normalization::UnicodeNormalization;
             // The disk can write a name with other capitals than git, or an accent as a letter
             // of its own.
             let real = rustix::fs::getpath(&dir)?;

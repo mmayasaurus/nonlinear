@@ -39,6 +39,10 @@ function result(verdict: ReviewVerdict) {
   return <>Doesn’t apply · <Words>{verdict.doesnt_apply}</Words></>
 }
 
+/** Nobody has settled it yet, so it never waits behind "Show more". */
+const needsLook = (verdict: ReviewVerdict | null | undefined) => !verdict || verdict === 'still_there'
+const isOpen = ({ findings, verdicts }: ReviewRound) => findings.some((_, id) => needsLook(verdicts[id]))
+
 function Round({ round, current }: { round: ReviewRound; current: string | undefined }) {
   const rows = round.findings.map((finding, id) => ({ id, finding, answer: round.answers[id], verdict: round.verdicts[id] }))
   const open = rows.filter(({ verdict }) => verdict === 'still_there').length
@@ -46,7 +50,7 @@ function Round({ round, current }: { round: ReviewRound; current: string | undef
     <div className="commit-round">
       <strong>Review {round.number} · <Words>{round.by}</Words></strong>{open > 0 && <> · {open} still open</>}
       {round.target.commit !== current && <Target target={round.target} />}
-      {rows.length ? <LongList label="Findings" rows={rows} keep={(row) => !row.verdict || row.verdict === 'still_there'}>
+      {rows.length ? <LongList label="Findings" rows={rows} keep={({ verdict }) => needsLook(verdict)}>
         {(shown) => shown.map(({ id, finding, answer, verdict }) => (
           <div className="commit-finding" key={id} data-key={id}>
             <strong>{weight[finding.weight]} · <Words>{finding.what}</Words></strong>
@@ -97,7 +101,7 @@ export function CommitReviews({ id }: { id: string }) {
         {!!skipped.length && <LongList label="Unavailable reviewers" rows={skipped.map((line, id) => ({ line, id }))}>
           {(shown) => shown.map((row) => <p key={row.id} data-key={row.id}><Words>{row.line}</Words></p>)}
         </LongList>}
-        {!!history.length && <LongList label="Review history" rows={history}>
+        {!!history.length && <LongList label="Review history" rows={history} keep={({ round }) => isOpen(round)}>
           {(shown) => shown.map((row) => <div key={row.id} data-key={row.id}><Round round={row.round} current={target?.commit} /></div>)}
         </LongList>}
         {retry && <WhileHere isOwn={sent.isOwn} returnTo={(area) => area.querySelector('h3')}>
