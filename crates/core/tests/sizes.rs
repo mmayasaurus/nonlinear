@@ -653,6 +653,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
         stop: None,
         screens: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),

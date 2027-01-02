@@ -209,7 +209,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'cycles' | 'estimates' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'cycles' | 'estimates' | 'reviewers' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'orchestrator_face' | 'orchestrator_model' | 'orchestrator_tuning'
   | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
@@ -1460,7 +1460,7 @@ export class Store {
     }
     const thing = this.#basics && thingOf(this.#basics, what)
     const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
-    if ((field === 'cycles' || field === 'estimates') && thing && 'team' in what) return value ?? null
+    if ((field === 'cycles' || field === 'estimates' || field === 'reviewers') && thing && 'team' in what) return value ?? null
     return typeof value === 'object' && value !== null ? undefined : value
   }
 

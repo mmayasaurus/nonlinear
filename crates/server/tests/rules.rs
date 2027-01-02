@@ -509,6 +509,9 @@ fn only_these_files_start_programs() {
             "crates/non/src/github.rs",
             // The program that somebody asks `non run` to start.
             "crates/non/src/run.rs",
+            // The owner's own commands for Run and Test, each after a yes in the Mac pane. Only its
+            // `start` makes one, through `Asked`.
+            "crates/server/src/code/runs.rs",
             // The checked search archive, its local server and the PDF reader
             // through sandbox-exec, plus sysctl and pmset before a background batch.
             "crates/server/src/find/engine.rs",
@@ -624,7 +627,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
             "emptying.rs",
             "clear_chat_folders finish_with forget_folders note",
         ),
-        ("files.rs", "attach_as"),
+        ("files.rs", "attach_as attach_printed"),
         ("pages/files.rs", "attach_to_page"),
         ("fonts.rs", "add_font"),
         ("go_back.rs", "end_claims_in"),

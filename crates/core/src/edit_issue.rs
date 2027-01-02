@@ -326,7 +326,13 @@ pub(crate) fn set(
         Field::NotStuck => return not_stuck(tx, issue, to),
         _ => return Err(nobody_knows(issue, field)),
     };
+    let prior = if matches!(field, Field::Type | Field::Project) {
+        crate::reviews::before_move(tx, issue.id)?
+    } else {
+        None
+    };
     if issue.set_column(tx, rule.event, field, column, value)? {
+        crate::reviews::keep(tx, issue.id, prior)?;
         touch(tx, issue.id)?;
         if matches!(field, Field::Type | Field::Project) {
             crate::inbox::rules_changed(tx, None, Some(issue.id))?;
@@ -510,7 +516,8 @@ fn set_parent(
             [issue.id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        not_filed_around(tx, team, project, kind.as_deref(), &title, parent)?;
+        let prior = not_filed_around(tx, team, project, kind.as_deref(), &title, parent)?;
+        crate::reviews::keep(tx, issue.id, prior)?;
     }
     issue.store(tx, "parent_id", &after)?;
     touch(tx, issue.id)?;

@@ -11,7 +11,8 @@ import './segments.css'
 interface SegmentsProps<K extends string> extends CanBeOff {
   /** What is chosen here, for VoiceOver. */
   label: string
-  choices: readonly { id: K; name: string; icon?: IconName | ReactElement }[]
+  /** `spoken`: for VoiceOver, where the icon says something that the name doesn’t. It begins with the name. */
+  choices: readonly { id: K; name: string; spoken?: string; icon?: IconName | ReactElement }[]
   /** `null`: nobody has chosen yet. */
   value: K | null
   onChange: (value: K) => void
@@ -44,11 +45,12 @@ export function Segments<K extends string>({
           if (now && !isOff) onChange(now.id)
         }}
       >
-        {choices.map(({ id, name, icon }) => (
+        {choices.map(({ id, name, spoken, icon }) => (
           <ToggleButton
             key={id}
             id={id}
             className="segment"
+            {...(spoken !== undefined && { 'aria-label': spoken })}
             {...(isOff && {
               'aria-disabled': true,
               'aria-describedby': describedBy,
