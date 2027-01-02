@@ -60,7 +60,7 @@ export function useStopAll(off: string | undefined) {
   const store = useStore()
   const { crew } = useBasics()
   const [choice, choose] = useChoice('stop', '', ['', 'ask'])
-  const { answer, problem } = useAnswer(question, { anyIssue: true, parts: ['crew', 'chats'] })
+  const { answer, problem } = useAnswer(question, { anyIssue: true, parts: ['crew', 'chats', 'running'] })
   // The sidebar watches for a stop, but not for every chat. Get the list
   // again on opening, even when the sidebar has an older answer.
   useEffect(() => { if (choice) askAgain(store, question) }, [store, choice])
@@ -168,6 +168,7 @@ export function useStopAll(off: string | undefined) {
           id: -chat.chat, name: [chat.crew === null ? '' : agent(chat.crew)?.name, about(chat)].filter(Boolean).join(' · '),
           portrait: chat.crew === null ? null : agent(chat.crew)?.portrait ?? null,
         }))}
+        commands={answer.commands}
         stoppingNow={stopped !== null}
         asks={stopped ? [] : asked.map(({ crew: id, place }) => ({ id, name: agent(id)?.name ?? 'Agent', portrait: agent(id)?.portrait ?? null, where: where(place) }))}
         saving={{ isSaving, refused }} off={off} onClose={close}
