@@ -21,7 +21,7 @@
     margin-block: 12px;
     font-size: 13px;
 
-    h3 {
+    :is(h2, h3) {
       margin: 0 0 10px;
       font-size: 14px;
     }
@@ -100,7 +100,7 @@
   :is(.prefs, .team-page) .long-chat {
     margin-block: 0;
 
-    h3 {
+    :is(h2, h3) {
       font-size: 16px;
       line-height: 22px;
       margin-bottom: 11px;
@@ -143,5 +143,12 @@
   .long-choice .segments {
     max-width: 100%;
     flex-wrap: wrap;
+  }
+  /* "Default" says what it would do and where that comes from. In a narrow window it goes on in a second line. */
+  .long-choice .picker-button {
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    text-align: left;
   }
 }

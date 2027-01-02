@@ -164,9 +164,11 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
     save(id === 'above' || id === 'off' ? id : active, parent ? opened.current : raw)
   }
   const finish = draft || pending ? 'Save the number or cancel your edit first.' : off
+  // For all chats it is a section of its page. For a project, an agent or a chat it stands in one.
+  const Heading = parent ? 'h3' : 'h2'
   return (
     <section className="long-chat" data-setting="long-chat">
-      <h3>{longLabel}</h3>
+      <Heading>{longLabel}</Heading>
       <div ref={options} className="long-options">
       <div className="long-choice">
         <strong className="long-name">Action</strong>

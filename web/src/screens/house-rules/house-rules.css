@@ -1,6 +1,8 @@
 /* "Rules": what agents have to follow. */
 @layer screens {
   .house {
+    /* As in `.settings`: for what only VoiceOver reads. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;

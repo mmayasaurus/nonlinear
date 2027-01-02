@@ -471,7 +471,8 @@ test.describe('Preferences', () => {
     await drafts.press('Space')
     await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
     await expect(drafts).toBeFocused()
-    await drafts.press('Tab')
+    // What it means stands at the name, before the switch.
+    await drafts.press('Shift+Tab')
     await expect(page.getByRole('button', { name: 'About Project update drafts' })).toBeFocused()
     await expect(issues.getByText('Off for this group')).toBeVisible()
     const finished = page.getByRole('switch', { name: 'Issue completed' })

@@ -1853,7 +1853,7 @@ test.describe('how they look', () => {
 
     test(`the settings of a team: ${name}`, async ({ nonlinear, openWindow }) => {
       await file(nonlinear.call, 'Dye the wool', { labels: ['I want to see it', 'Size › Big'] })
-      for (const [path, sees] of [['', 'Issue ID prefix'], ['/statuses', 'Always shown'], ['/labels', '1 issue'], ['/proof', 'Another agent'], ['/github', 'GitHub is unavailable in this copy']] as const) {
+      for (const [path, sees] of [['', 'Issue ID prefix'], ['/planning', 'Use Triage'], ['/issue-fields', '1 issue'], ['/reviews', 'Another agent'], ['/github', 'GitHub is unavailable in this copy']] as const) {
         const page = await openWindow({ path: `/team/TST/settings${path}`, ...look })
         await expect(page.getByText(sees).first()).toBeVisible()
         await expectNoBarriers(page)
