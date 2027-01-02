@@ -275,6 +275,16 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | programs/7 | begun | #229 | GLM Coding Plan in Codex or Claude Code with manual setup. Standard keys for chats. Automatic key setup, quota and real trials remain. |
 | programs/8 | begun | #229 | DeepSeek chat keys and a separate Harness folder. Headless prompts get the permission defaults too. Check Harness settings and try it. Agent access to saved chat keys remains. |
 
+## Needless rules
+
+Nothing of this plan is merged yet. Tasks 1 to 3 are being built, and the others are open.
+
+| Task | State | Pull requests | What is missing |
+|---|---|---|---|
+| needless/1 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
+| needless/2 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
+| needless/3 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
+
 ## Where it runs, finding things, and the guide
 
 | Task | State | Pull requests | What is missing |
