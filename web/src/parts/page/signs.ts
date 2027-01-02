@@ -327,18 +327,25 @@ export const slots = () =>
     props: { decorations: (state) => slotsKey.getState(state) },
   })
 
+/** The outermost blocks of a text, and where each begins in the editor. Nothing as long as something waits
+    at the cursor: then a block can be missing, and nobody knows which. */
+export function blocksOf(doc: Node, source: MarkdownSource | null | undefined) {
+  const starts: number[] = []
+  const blocks = source?.blocks?.length === source?.doc.childCount ? source?.blocks : undefined
+  doc.forEach((node, pos) => { if (node.type.name !== 'paragraph' || node.childCount > 0) starts.push(pos) })
+  return blocks?.length === starts.length ? { starts, blocks } : undefined
+}
+
 /** Puts them where they belong. `source`: the text that the editor shows, if the lines count in it.
     Else each stays where it was, and a new one stands above. */
 export function placeSlots(state: EditorState, all: readonly Placed[], source: MarkdownSource | null | undefined) {
   const before = slotsKey.getState(state)
   const lines = source?.source.split('\n') ?? []
-  const starts: number[] = []
-  const blocks = source?.blocks?.length === source?.doc.childCount ? source?.blocks : undefined
-  state.doc.forEach((node, pos) => { if (node.type.name !== 'paragraph' || node.childCount > 0) starts.push(pos) })
+  const known = blocksOf(state.doc, source)
   const set = all.flatMap(({ key, line, now, dom }) => {
     let at = before?.find(undefined, undefined, (spec: { key?: string }) => spec.key === key)[0]?.from ?? 0
-    // As long as something waits at the cursor, a block can be missing here. Then nobody knows which.
-    if (blocks?.length === starts.length) {
+    if (known) {
+      const { starts, blocks } = known
       const offset = lines.slice(0, line).reduce((sum, one) => sum + one.length + 1, 0)
       const found = blocks.findIndex((block) => block !== null && block.to > offset)
       const pos = starts[found]
