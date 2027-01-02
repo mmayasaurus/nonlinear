@@ -10,9 +10,6 @@ use serde_json::{Value, json};
 use crate::sizes::{NEWS, WHOLE, at_most};
 use crate::{Actor, CoreError, Ctx, Store, Tx, canvas, claims, code, people, views::shown};
 
-/// So many can be asked for at once.
-const OPINIONS: usize = 10;
-
 fn words(body: &str) -> Result<(), CoreError> {
     if crate::chat_says::says_nothing(body) {
         return Err(CoreError::Invalid("Write a message first.".into()));
@@ -484,10 +481,10 @@ impl Store {
             if ctx.actor != Actor::Owner {
                 return Err(CoreError::Forbidden("Only the owner can do this.".into()));
             }
-            if ask.asks.is_empty() || ask.asks.len() > OPINIONS {
-                return Err(CoreError::Invalid(format!(
-                    "Ask for 1 to {OPINIONS} opinions at a time."
-                )));
+            if ask.asks.is_empty() {
+                return Err(CoreError::Invalid(
+                    "Choose an agent and a point of view.".into(),
+                ));
             }
             let place = canvas::get(tx.conn, ctx.actor, ask.canvas)?;
             let mut spot = ask.spot.clone();
@@ -809,6 +806,7 @@ impl Store {
             let mut stmt = conn.prepare(&sql)?;
             let mut rows = stmt.query(params![canvas, issue, who, page, made])?;
             let mut texts = std::collections::HashMap::new();
+            let mut described = std::collections::HashSet::new();
             let mut result = Vec::new();
             while let Some(r) = rows.next()? {
                 let id = r.get(0)?;
@@ -817,7 +815,7 @@ impl Store {
                     Err(CoreError::NotFound(_)) => continue,
                     Err(err) => return Err(err),
                 };
-                let outside = place.outside(conn)?;
+                let mut outside = place.outside(conn)?;
                 let mut pin = serde_json::from_str(&r.get::<_, String>(1)?)?;
                 let mut now = None;
                 let (found, to_fill, part_by, versions) = match &mut pin {
@@ -842,7 +840,10 @@ impl Store {
                         let versions = canvas::versions(conn, *canvas, spot)?;
                         let found = canvas::spots::locate(conn, *canvas, spot)?;
                         let part_by = match spot.on.iter().find(|on| on.part.is_some()).and_then(|on| on.html) {
-                            Some(html) => canvas::designer(conn, html)?.map(|by| shown(conn, by)).transpose()?,
+                            Some(html) => {
+                                outside |= canvas::from_file(conn, html)?;
+                                canvas::designer(conn, html)?.map(|by| shown(conn, by)).transpose()?
+                            }
                             None => None,
                         };
                         (found, canvas::to_fill(conn, *canvas, id)?, part_by, versions)
@@ -860,7 +861,16 @@ impl Store {
                     "did" => NoteState::Did,
                     _ => NoteState::Open,
                 };
+                // Once per canvas in this answer. Read after checking access, on
+                // the same snapshot as the notes, including later requests for fixes.
+                let styles = match &place {
+                    Place::Canvas(at) if matches!(actor, Actor::Crew(_)) && described.insert(at.row.id) => {
+                        canvas::look::of_project(conn, at.project)?.map(|look| look.for_agent())
+                    }
+                    _ => None,
+                };
                 let mut note = NoteView {
+                    styles,
                     outside,
                     now,
                     part_by,

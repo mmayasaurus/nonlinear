@@ -1,114 +1,254 @@
-import type { ComponentProps } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
+import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
+import { LongList } from '../../parts/long-list.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Segments } from '../../parts/segments.tsx'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
-import { Problem } from '../panes/sending.tsx'
-import { beginning, EXAMPLE, EXAMPLE_DARK } from './palette.ts'
-
-// The look of a project: colors, fonts, sizes and corners, each with a name. Screens use them by name, so a
-// change here reaches every screen at once.
-
-const lists = [
-  { id: 'fonts', name: 'Fonts', by: 'font', one: 'font', usual: 'Inter, sans-serif' },
-  { id: 'sizes', name: 'Text sizes', by: 'size', one: 'size', usual: '16px' },
-  { id: 'corners', name: 'Corners', by: 'corner', one: 'corner', usual: '12px' },
-] as const
-
-const isColor = (color: string) => /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)
-const Swatch = ({ color }: { color: string }) => <span className="canvas-swatch" style={isColor(color) ? { background: color } : undefined} />
+import { Problem, useSending } from '../panes/sending.tsx'
+import { cssOf, pictureOfHtml } from './frames.ts'
+import { allowed } from './hand.ts'
+import { beginning } from './palette.ts'
+import { chosen, editValue, entries, groups, inDark, kinds, projectLook, review, token, type Choice, type Entry, type Group } from './look-values.ts'
+import { checkedParts, designOf, readFiles, type ReadStyles } from './read-look.ts'
 
 function readLook(text: string | undefined): ProjectLook | null {
-  if (text === undefined || text === '') return null
+  if (!text) return null
   try {
-    return JSON.parse(text) as ProjectLook
+    return JSON.parse(text) as ProjectLook | null
   } catch {
     return null
   }
 }
 
-export function LookDialog({ look, project, drafting, onSave, onClose, returnTo, isSending, problem, off }: {
+export function LeftOut({ items }: { items: readonly string[] }) {
+  if (!items.length) return null
+  const rows = items.map((text, id) => ({ id, text }))
+  return (
+    <details className="canvas-look-left">
+      <summary>{`Left out (${String(items.length)})`}</summary>
+      <LongList label="Left out" rows={rows}>{(shown) => shown.map(({ id, text }) => <p key={id} data-key={id}><Words>{text}</Words></p>)}</LongList>
+    </details>
+  )
+}
+
+function Sample({ one, dark }: { one: Entry; dark: boolean }) {
+  const value = inDark(one, dark)
+  if (one.kind === 'logos' && allowed({ picture: value })) return <img className="canvas-look-logo" alt="" src={value} />
+  if (one.kind === 'parts') return <Icon name="mock" size={20} color="mut" />
+  if (one.kind === 'colors') return <span className="canvas-swatch" style={value.startsWith('#') && allowed({ text_color: value }) ? { backgroundColor: value } : undefined} />
+  if (one.kind === 'fonts' || one.kind === 'sizes') return <span aria-hidden="true" style={one.kind === 'fonts' ? { fontFamily: value } : { fontSize: `clamp(10px, ${value}, 20px)` }}>Aa</span>
+  return <span className="canvas-look-example" data-kind={one.kind} style={
+    one.kind === 'shadows' ? { boxShadow: value } : one.kind === 'corners' ? { borderRadius: value } : { width: `min(34px, ${value})` }
+  } />
+}
+
+const sourceOf = (one: Entry, dark: boolean) => dark ? one.dark_source : one.source
+const source = (one: Entry, dark: boolean) => sourceOf(one, dark)?.join(' · ') ?? 'By hand'
+const describe = (one: Entry, value: string) => one.kind === 'logos' ? 'Logo' : value
+
+function Conflicts({ choices, picks, onPick }: { choices: Choice[]; picks: ReadonlyMap<string, Entry>; onPick: (id: string, one: Entry) => void }) {
+  return (
+    <LongList label="Choose values" rows={choices}>{(shown) => shown.map(({ id, side, options }) => (
+      <fieldset key={id} data-key={id}>
+        <legend><Words>{`${options[0]?.name ?? ''} · ${side === 'value' ? 'Light' : side === 'dark' ? 'Dark' : side === 'kind' ? 'Type' : 'When to use it'}`}</Words></legend>
+        <LongList label="Values" rows={options.map((one, id) => ({ one, id }))}>{(values) => <div className="canvas-look-options">
+          {values.map(({ one, id: index }) => (
+            <div key={index} data-key={index}>
+              <Sample one={one} dark={side === 'dark'} />
+              <strong><Words>{side === 'kind' ? groups[one.kind].title + ' · ' + describe(one, one.value) : side === 'usage' ? one.usage ?? '' : describe(one, one[side] ?? '')}</Words></strong>
+              <span><Words>{source(one, side === 'dark')}</Words></span>
+              <Button size="small" aria-pressed={picks.get(id) === one} look={picks.get(id) === one ? 'primary' : 'secondary'} onPress={() => { onPick(id, one) }}>{picks.get(id) === one ? 'Chosen' : 'Choose'}</Button>
+            </div>
+          ))}
+        </div>}</LongList>
+      </fieldset>
+    ))}</LongList>
+  )
+}
+
+type Staged = ReturnType<typeof review> & { before: string; picks: Map<string, Entry> }
+
+export function LookDialog({ look, project, drafting, onSave, onClose, returnTo, isSending, problem, off, read, onExport }: {
   look: ProjectLook | null
   project: string
-  /** What is being changed is the draft `look`, until the server has it. */
   drafting: Drafting
   onSave: (to: ProjectLook | null, from: ProjectLook | null) => void
   isSending: boolean
   problem: string | undefined
   off: string | undefined
+  read: ReadStyles
+  onExport: (text: string) => Promise<unknown>
 } & Pick<ComponentProps<typeof Dialog>, 'onClose' | 'returnTo'>) {
-  const written = readLook(drafting.drafts['look']?.text)
-  const now = written ?? look ?? beginning
   const draft = drafting.drafts['look']
+  const written = readLook(draft?.text)
+  const now = written ?? look ?? beginning
   const saved = JSON.stringify(look)
   const write = (to: ProjectLook) => { drafting.write('look', JSON.stringify(to), saved, 'choice') }
-  // Another window has saved since. Nobody replaces that without having seen it.
+  const rows = entries(now)
+  const [mode, setMode] = useState<'light' | 'dark'>('light')
+  const dark = mode === 'dark'
+  const [open, setOpen] = useState<number | null>(null)
+  const [sources, setSources] = useState(false)
+  const [left, setLeft] = useState<string[]>([])
+  const [staged, setStaged] = useState<Staged | null>(null)
+  const [picture, setPicture] = useState<{ html: string; address: string; dark: boolean; styles: string } | null>(null)
+  const { send, stateOf } = useSending()
+  const task = stateOf('file')
+  const busy = isSending || task.isSending
   const isBehind = written !== null && !isSending && draft?.from !== saved && draft?.text !== saved
   const list = useNextLine()
-  const count = now.colors.length + now.fonts.length + now.sizes.length + now.corners.length
+  const picker = useRef<HTMLInputElement>(null)
+  const picking = useRef<'styles' | 'colors' | 'logo'>('styles')
+  const choose = (as: typeof picking.current, accept: string) => {
+    picking.current = as
+    const input = picker.current
+    if (input) {
+      input.accept = accept
+      input.value = ''
+      input.click()
+    }
+  }
+  const importFiles = (files: File[]) => {
+    if (!files.length) return
+    const as = picking.current
+    send('file', async () => {
+      if (written && (rows.some((one) => !one.name.trim() || !one.value.trim()) || new Set(rows.map(token)).size !== rows.length)) {
+        throw new Error('Finish the empty styles and give each a different name before importing.')
+      }
+      const incoming = await readFiles(files, read, as, dark)
+      const result = review(look || written ? rows : [], incoming)
+      setLeft(result.left)
+      if (!incoming.rows.length || !result.rows.length) return
+      setStaged({ ...result, before: saved, picks: new Map() })
+      setSources(false)
+      setOpen(null)
+    })
+  }
+  const add = (kind: Group) => {
+    const next = projectLook([...rows, { kind, name: '', value: '' }])
+    setSources(false)
+    setOpen(entries(next).findLastIndex((one) => one.kind === kind))
+    setMode('light')
+    write(next)
+  }
+  const save = (exporting: boolean) => {
+    send('file', async () => {
+      const result = await checkedParts(rows, read)
+      const clean = projectLook(result.rows)
+      if (result.left.length) {
+        setLeft(result.left)
+        setStaged({ ...result, choices: [], before: saved, picks: new Map() })
+        return
+      }
+      if (exporting) {
+        await read('', null, clean)
+        await onExport(designOf(clean))
+      } else onSave(rows.length ? clean : null, draft ? readLook(draft.from) : look)
+    })
+  }
+  const cancel = () => { if (staged) setStaged(null); else onClose() }
+  const preview = staged ? chosen(staged, staged.picks) : rows
+  const examples = () => projectLook(preview.filter((one) => one.kind !== 'parts'))
+  const current = preview.map((one, id) => ({ id, one }))
+  const stale = staged && staged.before !== saved
+  const active = new Set(preview.map((one) => one.kind + '/' + token(one)))
+  const choices = staged?.choices.filter(({ side, options }) => side === 'kind' || options.some((one) => active.has(one.kind + '/' + token(one)))) ?? []
+  const remaining = choices.filter(({ id }) => !staged?.picks.has(id)).length
   return (
     <Dialog
-      title={`Screen styles for ${project}`}
-      sub="Changes apply to every screen in this project that uses these styles."
-      isOpen
-      width={600}
-      stays={written !== null || isSending}
-      onClose={() => { if (!isSending) onClose() }}
+      title="Project look"
+      isOpen width={608} stays={!!written || busy || !!staged}
+      onClose={() => { if (!busy) cancel() }}
       {...(returnTo && { returnTo })}
-      note={written !== null && look !== null && <Button look="text" isDisabled={isSending} onPress={() => { drafting.throwAway('look') }}>Discard changes</Button>}
-      actions={
-        <>
-          <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
-          <Button look="primary" isPending={isSending} isDisabled={(look !== null && written === null) || isBehind} off={off} onPress={() => { onSave(count === 0 ? null : now, draft ? readLook(draft.from) : look) }}>Save styles</Button>
-        </>
-      }
+      note={written && !staged && <Button look="text" isDisabled={busy} onPress={() => { drafting.throwAway('look'); setLeft([]); setOpen(null) }}>Discard changes</Button>}
+      actions={<>
+        <Button isDisabled={busy} onPress={cancel}>Cancel</Button>
+        {staged ? <Button look="primary" isDisabled={!!stale || remaining > 0} off={off} onPress={() => { write(projectLook(preview)); setStaged(null) }}>Use these styles</Button> :
+          <Button label="Save styles" look="primary" isPending={busy} isDisabled={(look !== null && written === null) || isBehind} off={off} onPress={() => { save(false) }}>Save</Button>}
+      </>}
     >
-      <div className="canvas-form canvas-look" ref={list}>
-        {isBehind && (
+      <div className="canvas-form canvas-look" ref={list} inert={busy}>
+        {isBehind && !staged && (
           <div role="alert" className="canvas-look-behind">
             <p>These styles were changed in another window.</p>
-            <Button size="small" onPress={() => { drafting.throwAway('look') }}>Use new styles</Button>
+            <Button size="small" onPress={() => { drafting.throwAway('look'); setOpen(null) }}>Use new styles</Button>
             <Button size="small" onPress={() => { drafting.throwAway('look'); write(now) }}>Keep mine</Button>
           </div>
         )}
-        <section aria-label="Colors">
-          <h3>Colors</h3>
-          {now.colors.length > 0 && <div className="canvas-look-line canvas-look-heads" aria-hidden="true"><span>Name</span><span>Light mode</span><span>Dark mode</span></div>}
-          {now.colors.map((color, i) => {
-            const to = (more: Partial<typeof color>) => { write({ ...now, colors: now.colors.map((one, at) => (at === i ? { ...one, ...more } : one)) }) }
+        <div className="canvas-look-top">
+          <Segments label="Mode" size="medium" choices={[{ id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }]} value={mode} onChange={setMode} />
+          {!staged && <>
+            <FileTrigger ref={picker} allowsMultiple onSelect={(files) => { importFiles([...(files ?? [])]) }} />
+            <Button off={off} isDisabled={isBehind} onPress={() => { choose('styles', '.css') }}>Import CSS…</Button>
+            <Menu label="More styles" width={238} button={<Button>More <Icon name="chevron" size={12} /></Button>}>
+              <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('styles', '.md') }}>Import DESIGN.md…</MenuItem>
+              <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('colors', '.png,.jpg,.jpeg,.gif,.webp') }}>Colors from a picture…</MenuItem>
+              <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('logo', '.png,.jpg,.jpeg,.gif,.webp') }}>Choose a logo…</MenuItem>
+              <MenuItem off={off} onAction={() => { save(true) }}>Save DESIGN.md…</MenuItem>
+              <MenuRule />
+              {kinds.filter((kind) => kind !== 'logos').map((kind) => <MenuItem key={kind} off={off} onAction={() => { add(kind) }}>{`Add ${kind === 'parts' ? 'an HTML part' : 'a ' + groups[kind].one}`}</MenuItem>)}
+            </Menu>
+          </>}
+        </div>
+        {stale && <p role="alert">The project look changed. Cancel this preview and choose the files again.</p>}
+        {!!staged && <p role="status">{remaining ? `Choose which value to keep for ${String(remaining)} more.` : 'Review the styles before adding them to your draft.'}</p>}
+        <LeftOut items={left} />
+        {staged && choices.length > 0 && <Conflicts choices={choices} picks={staged.picks} onPick={(id, one) => { setStaged({ ...staged, picks: new Map(staged.picks).set(id, one) }) }} />}
+        <div className="canvas-look-card">
+          <LongList label="Project look" rows={current} first={10} chosen={({ id }) => open === id}>{(shown) => shown.map(({ id, one }) => {
+            const { kind, name } = one
+            const group = groups[kind]
+            const value = dark ? one.dark ?? '' : one.value
+            const shownValue = kind === 'parts' ? one.usage || 'HTML part' : describe(one, value)
+            const expanded = open === id || sources
+            const replace = (to: Entry) => { write(projectLook(rows.map((row, i) => i === id ? to : row))) }
+            const from = sourceOf(one, dark)
             return (
-              <div key={i} data-key={`color ${String(i)}`} className="canvas-look-line">
-                <Field label={`Name of color ${String(i + 1)}`} hideLabel look="medium" placeholder="accent" value={color.name} onChange={(name) => { to({ name }) }} off={off} />
-                <Swatch color={color.light} />
-                <Field label={`${color.name} in light mode`} hideLabel look="medium" placeholder={EXAMPLE} value={color.light} onChange={(light) => { to({ light }) }} off={off} />
-                <Swatch color={color.dark} />
-                <Field label={`${color.name} in dark mode`} hideLabel look="medium" placeholder={EXAMPLE_DARK} value={color.dark} onChange={(dark) => { to({ dark }) }} off={off} />
-                <IconButton icon="close" size={28} iconSize={12} label={`Remove ${color.name === '' ? 'this color' : color.name}`} off={off} onPress={() => { write({ ...now, colors: now.colors.filter((_, at) => at !== i) }) }} />
+              <div key={id} data-key={id} className="canvas-look-entry">
+                <div className="canvas-look-line">
+                  <Sample {...{ one, dark }} />
+                  {staged ? <strong><Words>{name}</Words></strong> : <Field label={`Name of ${group.one} ${String(id + 1)}`} hideLabel look="bare" placeholder={group.one} value={name} onChange={(name) => { replace({ ...one, name }) }} off={off} />}
+                  {staged || kind === 'logos' || kind === 'parts' ? <span><Words>{value ? shownValue : 'No dark value'}</Words></span> :
+                    <Field label={`${name || group.one} in ${mode} mode`} hideLabel look="bare" placeholder={dark ? 'No dark value' : group.one} value={value} onChange={(v) => { replace(editValue(one, dark, v)) }} off={off} />}
+                  <Button look="quiet" size="small" label={`Details for ${name || group.one}`} aria-expanded={expanded} onPress={() => { setSources(false); setOpen(expanded ? null : id) }}>
+                    <Words>{dark && !value ? 'Same as light' : from?.[0] ?? 'By hand'}</Words><Icon name="chevron" size={12} />
+                  </Button>
+                  {!staged && <IconButton icon="close" size={26} iconSize={12} label={`Remove ${name || 'this ' + group.one}`} off={off} onPress={() => { write(projectLook(rows.filter((_, i) => i !== id))); setOpen(null) }} />}
+                </div>
+                {expanded && <div className="canvas-look-details">
+                  <p><Words>{`${group.title} · ${kind === 'parts' ? name : '--' + token(one)}`}</Words></p>
+                  <p><Words>{`Light · ${source(one, false)}`}</Words></p>
+                  <p><Words>{one.dark ? `Dark · ${source(one, true)}` : 'No dark value. Dark mode uses the light value.'}</Words></p>
+                  {kind === 'parts' && <>
+                    {staged ? <p><Words>{value}</Words></p> : <Field label={`HTML for ${name}`} lines={3} look="medium" value={value} onChange={(v) => { replace(editValue(one, dark, v)) }} off={off} />}
+                    <Button size="small" isDisabled={!value} onPress={() => { send('file', async () => {
+                      const styles = examples()
+                      const { html, left_out: removed } = await read('', value, styles)
+                      if (removed.length) setLeft(removed)
+                      if (html) setPicture({ html: value, address: await pictureOfHtml(html, cssOf(styles, dark), dark, 360, 100, new AbortController().signal), dark, styles: JSON.stringify(styles) })
+                    }) }}>Preview part</Button>
+                    {picture && picture.html === value && picture.dark === dark && picture.styles === JSON.stringify(examples()) && <img src={picture.address} alt="Preview of the HTML part" />}
+                  </>}
+                  {staged ? <p><Words>{one.usage ?? ''}</Words></p> : <Field label="When to use it" look="medium" value={one.usage ?? ''} onChange={(usage) => { replace({ ...one, usage }) }} off={off} />}
+                </div>}
               </div>
             )
-          })}
-          <Button size="small" icon="plus" off={off} onPress={() => { write({ ...now, colors: [...now.colors, { name: '', light: '#', dark: '#' }] }) }}>Add a color</Button>
-        </section>
-        {lists.map(({ id, name, by, one: called, usual }) => (
-          <section key={id} aria-label={name}>
-            <h3>{name}</h3>
-            {now[id].map((one, i) => {
-              const to = (more: Partial<typeof one>) => { write({ ...now, [id]: now[id].map((its, at) => (at === i ? { ...its, ...more } : its)) }) }
-              return (
-                <div key={i} data-key={`${called} ${String(i)}`} className="canvas-look-line">
-                  <Field label={`Name of ${called} ${String(i + 1)}`} hideLabel look="medium" placeholder="text" value={one.name} onChange={(to1) => { to({ name: to1 }) }} off={off} />
-                  <Field label={`Value of ${called} ${one.name}`} hideLabel look="medium" placeholder={usual} value={one.value} onChange={(value) => { to({ value }) }} off={off} />
-                  <code>{`--${by}-${one.name}`}</code>
-                  <IconButton icon="close" size={28} iconSize={12} label={`Remove ${one.name === '' ? `this ${called}` : one.name}`} off={off} onPress={() => { write({ ...now, [id]: now[id].filter((_, at) => at !== i) }) }} />
-                </div>
-              )
-            })}
-            <Button size="small" icon="plus" off={off} onPress={() => { write({ ...now, [id]: [...now[id], { name: '', value: usual }] }) }}>{`Add a ${called}`}</Button>
-          </section>
-        ))}
-        <Problem>{problem}</Problem>
+          })}</LongList>
+        </div>
+        <div className="canvas-look-top">
+          <span><Words>{`From ${project}`}</Words></span>
+          <Button look="text" aria-expanded={sources} onPress={() => { setSources(!sources); setOpen(null) }}>{sources ? 'Hide sources' : 'Review sources…'}</Button>
+        </div>
+        {sources && <p className="canvas-form-says">Import CSS variables from :root, light and dark themes, or a color scheme media query. For a DESIGN.md example, choose More, then Save DESIGN.md.</p>}
+        {preview.some((one) => one.kind === 'colors' && !one.dark) && <p className="canvas-form-says">Colors without a dark value keep their light color in dark mode.</p>}
+        <Problem>{task.problem ?? problem}</Problem>
       </div>
     </Dialog>
   )

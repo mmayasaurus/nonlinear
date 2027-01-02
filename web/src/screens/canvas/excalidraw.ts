@@ -3,6 +3,7 @@ import '@excalidraw/excalidraw/index.css'
 import type { AppState, BinaryFileData, BinaryFiles, ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import { OUTSIDE } from '../../parts/markdown.tsx'
 import { nameKey } from '../files/kinds.ts'
 import { anew } from './copies.ts'
 import { recolorForDark } from './picture/pixels.ts'
@@ -474,7 +475,7 @@ export async function fileOf(all: readonly Shape[], ids: readonly string[] | nul
       return { picture: standalone(page.html, screens.look, isDark(frame)), words: '' }
     }
     const { dataURL, words, ...place } = await pictureOfScreen(frame, page, screens.look, how.scale, how.patience, how.isOver)
-    if (words) text.push(words)
+    if (words) text.push(page.outside ? OUTSIDE + '\n' + words : words)
     const fileId = crypto.randomUUID()
     files[fileId] = { id: fileId, mimeType: 'image/png', created: 0, dataURL } as unknown as BinaryFileData
     const [image] = asShapes(convertToExcalidrawElements([{ type: 'image', fileId, status: 'saved', ...place }] as Parameters<typeof convertToExcalidrawElements>[0]))

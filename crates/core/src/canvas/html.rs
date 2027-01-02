@@ -105,10 +105,18 @@ fn destination(name: &str) -> bool {
 
 /// Leaves in a document only what a screen may have.
 fn clean(doc: &Document) -> Result<Left, CoreError> {
+    clean_reporting(doc, false)
+}
+
+fn clean_reporting(doc: &Document, report: bool) -> Result<Left, CoreError> {
+    let mut details = Vec::new();
     let mut out: BTreeMap<&str, usize> = BTreeMap::new();
     let (mut elsewhere, mut is_any) = (0, false);
     for node in doc.root().descendants() {
         if node.is_comment() {
+            if report {
+                details.push(node.html().to_string());
+            }
             node.remove_from_parent();
             is_any = true;
             continue;
@@ -118,7 +126,10 @@ fn clean(doc: &Document) -> Result<Left, CoreError> {
         };
         let tag = tag.to_ascii_lowercase();
         if let Some((_, called)) = NEVER.iter().find(|(never, _)| *never == tag) {
-            if !called.is_empty() {
+            if report {
+                let source = node.attr("src").or_else(|| node.attr("href"));
+                details.push(source.map_or_else(|| format!("<{tag}>"), |s| format!("<{tag}> {s}")));
+            } else if !called.is_empty() {
                 *out.entry(called).or_default() += 1;
             }
             node.remove_from_parent();
@@ -126,7 +137,7 @@ fn clean(doc: &Document) -> Result<Left, CoreError> {
             continue;
         }
         if tag == "style" {
-            let (fine, left) = css::clean(&node.text())?;
+            let (fine, left) = css::clean_reporting(&node.text(), report.then_some(&mut details))?;
             if left > 0 {
                 elsewhere += left;
                 node.set_text(fine);
@@ -136,21 +147,31 @@ fn clean(doc: &Document) -> Result<Left, CoreError> {
             let name = attr.name.local.to_ascii_lowercase();
             if &*name == "data-go" && !attr.value.is_empty() && !destination(&attr.value) {
                 // Explicitly disconnected. A revision must not inherit an old link here.
+                if report {
+                    details.push(format!("data-go: {}", attr.value));
+                }
                 node.set_attr("data-go", "");
                 *out.entry("invalid screen link").or_default() += 1;
                 is_any = true;
             } else if name.starts_with("on") || LEADS.contains(&&*name) {
+                if report {
+                    details.push(format!("<{tag}> {name}: {}", attr.value));
+                }
                 node.remove_attr(&attr.name.local);
                 is_any = true;
             } else if LOADS.contains(&&*name) {
                 if !is_inside(&attr.value) {
                     // A link that leads nowhere still looks like one to the reader of the parts.
+                    if report {
+                        details.push(format!("<{tag}> {name}: {}", attr.value));
+                    }
                     elsewhere += usize::from(tag != "a");
                     node.remove_attr(&attr.name.local);
                     is_any = true;
                 }
             } else if STYLES.contains(&&*name) {
-                let (fine, left) = css::clean(&attr.value)?;
+                let (fine, left) =
+                    css::clean_reporting(&attr.value, report.then_some(&mut details))?;
                 if left > 0 {
                     elsewhere += left;
                     node.set_attr(&attr.name.local, &fine);
@@ -175,7 +196,10 @@ fn clean(doc: &Document) -> Result<Left, CoreError> {
             _ => counted(count, what),
         })
         .collect();
-    Ok(Left { out, is_any })
+    Ok(Left {
+        out: if report { details } else { out },
+        is_any,
+    })
 }
 
 fn too_big() -> CoreError {
@@ -255,6 +279,7 @@ fn page(html: &str) -> Result<Document, CoreError> {
 }
 
 pub(super) struct Page {
+    pub from_file: bool,
     pub html: String,
     pub parts: Vec<ScreenPart>,
     pub removed: Vec<String>,
@@ -269,12 +294,24 @@ fn invalid(message: &str) -> CoreError {
 }
 
 pub(super) fn read(html: &str) -> Result<Page, CoreError> {
+    read_as(html, false)
+}
+
+pub(super) fn read_as(html: &str, report: bool) -> Result<Page, CoreError> {
     if html.trim().is_empty() {
         return Err(invalid(
             "The file is empty. Add the screen’s HTML and try again.",
         ));
     }
-    finished(&page(html)?, Vec::new())
+    let doc = page(html)?;
+    let removed = if report {
+        clean_reporting(&doc, true)?.out
+    } else {
+        Vec::new()
+    };
+    let mut page = finished(&doc, removed)?;
+    page.from_file = report;
+    Ok(page)
 }
 
 /// What a browser reads can differ from what was taken apart here. So what is kept is read again
@@ -330,6 +367,7 @@ fn finished(doc: &Document, mut left_out: Vec<String>) -> Result<Page, CoreError
         .collect();
     twice.dedup();
     Ok(Page {
+        from_file: false,
         html,
         parts,
         left_out,
@@ -541,6 +579,15 @@ pub(super) fn of_part(html: &str, path: &str) -> Result<String, CoreError> {
     Ok(at(&doc, path)?.html().to_string())
 }
 
+/// Keep a reusable part as a fragment, without the page wrapper.
+pub(super) fn read_part(html: &str) -> Result<(String, Vec<String>), CoreError> {
+    let fresh = parsed(html, |html| Document::fragment(html))?;
+    let left = clean_reporting(&fresh, true)?.out;
+    let inside = fresh.html_root().inner_html().to_string();
+    may_be_saved(&inside)?;
+    Ok((inside, left))
+}
+
 /// The screen with another piece of HTML in the place of one part.
 pub(super) fn with_part(html: &str, path: &str, new: &str) -> Result<Page, CoreError> {
     let doc = page(html)?;
@@ -614,6 +661,21 @@ fn style(node: &NodeRef, property: &str, value: Option<&str>) -> Result<Option<S
         node.set_attr("style", &next);
     }
     Ok(was)
+}
+
+pub(super) fn is_a_picture(data: &str) -> bool {
+    data.split_once(',').is_some_and(|(kind, bytes)| {
+        matches!(
+            kind,
+            "data:image/png;base64"
+                | "data:image/jpeg;base64"
+                | "data:image/gif;base64"
+                | "data:image/webp;base64"
+        ) && !bytes.is_empty()
+            && bytes
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+    })
 }
 
 pub(super) fn is_a_color(color: &str) -> bool {
@@ -690,7 +752,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
                 "font-family" => value
                     .strip_prefix("var(--font-")
                     .and_then(|rest| rest.strip_suffix(')'))
-                    .is_some_and(super::look::is_a_name),
+                    .is_some_and(super::look::is_a_suffix),
                 "font-weight" => value.parse::<u16>().is_ok_and(|n| (1..=1000).contains(&n)),
                 "border" => matches!(&**value, "none" | "1px solid" | "2px solid" | "1px dashed"),
                 "padding" | "gap" | "margin" | "font-size" | "border-radius" | "width"
@@ -701,10 +763,15 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
                         "var(--size-"
                     };
                     super::look::is_a_length(value)
+                        || (matches!(property.as_str(), "padding" | "gap" | "margin")
+                            && value
+                                .strip_prefix("var(--space-")
+                                .and_then(|rest| rest.strip_suffix(')'))
+                                .is_some_and(super::look::is_a_suffix))
                         || value
                             .strip_prefix(prefix)
                             .and_then(|rest| rest.strip_suffix(')'))
-                            .is_some_and(super::look::is_a_name)
+                            .is_some_and(super::look::is_a_suffix)
                 }
                 _ => false,
             };
@@ -716,20 +783,7 @@ fn apply(node: &NodeRef, to: &PartTo) -> Result<(), CoreError> {
             style(node, property, Some(value))?;
         }
         PartTo::Picture(data) => {
-            if !node.has_name("img")
-                || !data.split_once(',').is_some_and(|(kind, bytes)| {
-                    matches!(
-                        kind,
-                        "data:image/png;base64"
-                            | "data:image/jpeg;base64"
-                            | "data:image/gif;base64"
-                            | "data:image/webp;base64"
-                    ) && !bytes.is_empty()
-                        && bytes
-                            .bytes()
-                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
-                })
-            {
+            if !node.has_name("img") || !is_a_picture(data) {
                 return Err(invalid(
                     "Select an image and choose a PNG, JPEG, GIF or WebP file.",
                 ));
@@ -1099,6 +1153,7 @@ pub(super) fn keep_hand(
 }
 
 pub(super) fn carry(old: &super::screens::Kept, new: &mut Page) {
+    new.from_file = old.from_file;
     new.removed.clone_from(&old.removed);
     for part in old.parts.iter().filter(|p| p.hand.is_some()) {
         if let Some(now) = new.parts.iter_mut().find(|p| p.name == part.name)

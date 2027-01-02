@@ -118,6 +118,10 @@ impl Store {
                 Some(item) => screens::made_by(conn, item)?,
                 None => None,
             };
+            let file = match item.as_ref().and_then(screens::html_of) {
+                Some((id, _)) => screens::from_file(conn, id)?,
+                None => false,
+            };
             Ok(CanvasTarget {
                 html: item.as_ref().is_some_and(screens::has_html),
                 thing: item.map(|item| item.n),
@@ -125,7 +129,7 @@ impl Store {
                 newest: canvas.row.change,
                 look: look::of_project(conn, canvas.project)?,
                 by: by.map(|by| shown(conn, by)).transpose()?,
-                outside: canvas.row.outside,
+                outside: canvas.row.outside || file,
             })
         })
     }

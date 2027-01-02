@@ -1,3 +1,4 @@
+import { inDark } from './look-values.ts'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
@@ -66,10 +67,13 @@ export async function pictureOfPick({ thing, kept }: CanvasPick, { getScreen, ge
 /** The styles of a project in the mode that was picked, a line for each kind. */
 export function stylesSaid(look: ProjectLook, dark: boolean): string[] {
   const line = (title: string, all: readonly (readonly [string, string])[]) => (all.length === 0 ? [] : [`- ${title}: ${all.map(([name, value]) => `${name} ${value}`).join(', ')}`])
-  const values = (all: ProjectLook['sizes']) => all.map(({ name, value }) => [name, value] as const)
+  const values = (all: ProjectLook['sizes']) => all.map((one) => [one.name, inDark(one, dark)] as const)
   return [
-    ...line('Colors', look.colors.map((one) => [one.name, dark ? one.dark : one.light])),
+    ...line('Colors', look.colors.map((one) => [one.name, dark && one.dark ? one.dark : one.light])),
     ...line('Fonts', values(look.fonts)), ...line('Text sizes', values(look.sizes)), ...line('Corners', values(look.corners)),
+    ...line('Spacing', values(look.spacing ?? [])), ...line('Shadows', values(look.shadows ?? [])),
+    ...line('Logos', (look.logos ?? []).map((one) => [one.name, `var(--logo-${one.name})`])),
+    ...line('HTML parts', (look.parts ?? []).map((one) => [one.name, 'HTML part'])),
   ]
 }
 

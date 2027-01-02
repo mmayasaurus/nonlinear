@@ -4,16 +4,38 @@ use nonlinear_wire::{LookValue, ProjectLook};
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 
-use super::{get, html::is_a_color};
+use super::{css, get, html};
 use crate::{Actor, CoreError, Store};
 
-/// More than this nobody finds anything in, and it goes into every screen.
-const MOST: usize = 60;
+/// Only the bytes the window sent. Neither reader opens a file or follows a link.
+pub fn read_styles(
+    css: &str,
+    part: Option<&str>,
+    look: Option<&ProjectLook>,
+) -> Result<nonlinear_wire::StylesRead, CoreError> {
+    let mut out = nonlinear_wire::StylesRead::default();
+    if let Some(look) = look {
+        check(look)?;
+        out.text = Some(look.for_agent());
+    }
+    css::variables(css, &mut out)?;
+    if let Some(part) = part {
+        let (html, left) = html::read_part(part)?;
+        out.html = Some(html);
+        out.left_out.extend(left);
+    }
+    Ok(out)
+}
 
 /// The name of a value, as it stands behind `--`.
 pub(crate) fn is_a_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase()) && is_a_suffix(name)
+}
+
+/// After a prefix, a scale can use numbers, as in --space-2.
+pub(super) fn is_a_suffix(name: &str) -> bool {
     (1..=40).contains(&name.len())
-        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && !name.starts_with('-')
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -43,51 +65,67 @@ type IsFine = fn(&str) -> bool;
 
 pub(crate) fn check(look: &ProjectLook) -> Result<(), CoreError> {
     let wrong = |what: String| Err(CoreError::Invalid(what));
-    let one = |name: &str, seen: &mut HashSet<String>| {
-        if !is_a_name(name) {
+    let one = |name: &str, key: String, seen: &mut HashSet<String>| {
+        if !is_a_suffix(name) || (key == name && !is_a_name(name)) {
             return wrong(format!(
-                "Start the name with a lowercase letter. Use up to 40 lowercase letters, digits, \
-                 or hyphens, as in accent-soft. Rename this value\n{}",
+                "Use up to 40 lowercase letters, digits or hyphens. Start with a letter, or a \
+                 digit for a scale. Rename this value\n{}",
                 nonlinear_wire::quoted("", name)
             ));
         }
-        if !seen.insert(name.into()) {
+        if !seen.insert(key) {
             return wrong(format!("Two values are called {name}. Rename one of them."));
         }
         Ok(())
     };
     let mut seen = HashSet::new();
     for color in &look.colors {
-        one(&color.name, &mut seen)?;
-        for value in [&color.light, &color.dark] {
-            if !value.starts_with('#') || !is_a_color(value) {
+        one(&color.name, color.name.clone(), &mut seen)?;
+        for value in
+            std::iter::once(&color.light).chain((!color.dark.is_empty()).then_some(&color.dark))
+        {
+            if !value.starts_with('#') || !html::is_a_color(value) {
                 return wrong(format!("Write the color {} like #2c4a86.", color.name));
             }
         }
     }
-    let lists: [(&Vec<LookValue>, IsFine, &str); 3] = [
+    let lists: [(&[LookValue], &str, IsFine, &str); 7] = [
         (
             &look.fonts,
+            "font-",
             is_a_font,
             "a list of fonts, like Inter, sans-serif",
         ),
-        (&look.sizes, is_a_length, "a size, like 16px"),
-        (&look.corners, is_a_length, "a size, like 12px"),
+        (&look.sizes, "size-", is_a_length, "a size, like 16px"),
+        (&look.corners, "corner-", is_a_length, "a size, like 12px"),
+        (&look.spacing, "space-", is_a_length, "a distance, like 8px"),
+        (
+            &look.shadows,
+            "shadow-",
+            css::shadow,
+            "a shadow, like 0 4px 12px #0002",
+        ),
+        (
+            &look.logos,
+            "logo-",
+            html::is_a_picture,
+            "a PNG, JPEG, GIF or WebP picture",
+        ),
+        (
+            &look.parts,
+            "part:",
+            |value| !value.is_empty() && html::may_be_saved(value).is_ok(),
+            "HTML checked in the preview",
+        ),
     ];
-    for (values, is_fine, wanted) in lists {
-        let mut seen = HashSet::new();
-        for LookValue { name, value } in values {
-            one(name, &mut seen)?;
-            if !is_fine(value) {
+    for (values, prefix, is_fine, wanted) in lists {
+        for item in values {
+            let name = &item.name;
+            one(name, format!("{prefix}{name}"), &mut seen)?;
+            if !is_fine(&item.value) || item.dark.as_deref().is_some_and(|value| !is_fine(value)) {
                 return wrong(format!("Give {name} {wanted}."));
             }
         }
-    }
-    let count = look.colors.len() + look.fonts.len() + look.sizes.len() + look.corners.len();
-    if count > MOST {
-        return wrong(format!(
-            "Use up to {MOST} values for this project’s screen styles."
-        ));
     }
     Ok(())
 }
@@ -99,7 +137,7 @@ impl Store {
     }
 }
 
-pub(super) fn of_project(
+pub(crate) fn of_project(
     conn: &Connection,
     project: Option<i64>,
 ) -> Result<Option<ProjectLook>, CoreError> {

@@ -461,3 +461,27 @@ test('a suggested project size previews as one hand edit and Check follows Undo'
   await expect(line).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Ask for a fix' })).toHaveCount(0)
 })
+
+test('the canvas picker previews and sends a project look opinion for every selected agent', async ({ page }) => {
+  await open(page)
+  const before = (await notes(page)).length
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Ask for opinions…' }).click()
+  const dialog = page.getByRole('dialog', { name: /Ask for opinions on/ })
+  for (const name of ['First-time user', 'Keyboard and VoiceOver', 'Small window', 'Wording']) {
+    await dialog.getByRole('checkbox', { name }).uncheck()
+  }
+  await dialog.getByRole('button', { name: /Agents/ }).click()
+  for (const name of ['agent-a', 'agent-b']) {
+    const choice = page.getByRole('option', { name: new RegExp(name) })
+    if ((await choice.getAttribute('aria-selected')) !== 'true') await choice.click()
+  }
+  await page.keyboard.press('Escape')
+  await expect(dialog.getByText('agent-a · Project look')).toBeVisible()
+  await expect(dialog.getByText('agent-b · Project look')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Ask for opinions' }).click()
+  await expect(dialog).toBeHidden()
+  const added = (await notes(page)).slice(before)
+  expect(added.map((note) => note.for_who).sort()).toEqual(['agent-a', 'agent-b'])
+  expect(added.every(({ body }) => body.includes('notes only') && body.includes('project’s look'))).toBe(true)
+})

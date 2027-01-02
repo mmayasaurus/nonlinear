@@ -290,11 +290,13 @@ impl PickedAs {
         }
         let mode = if self.dark { "dark" } else { "light" };
         let styles = match &self.look {
-            Some(_) if !is_now => String::new(),
-            Some(_) => {
-                format!(
-                    " Its colors and fonts are under picked.kept in non canvas {canvas} --json."
-                )
+            Some(look) => {
+                let kept = if is_now {
+                    format!(" See picked.kept in non canvas {canvas} --json.")
+                } else {
+                    String::new()
+                };
+                format!("{kept}\n{}", look.for_agent())
             }
             None => " The project had no styles then.".into(),
         };
@@ -523,6 +525,8 @@ pub struct PutScreen {
     pub say: String,
     #[serde(default)]
     pub note: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub as_new: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -733,6 +737,18 @@ pub struct ProjectLook {
     pub sizes: Vec<LookValue>,
     #[serde(default)]
     pub corners: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub spacing: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub shadows: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub logos: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub parts: Vec<LookValue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -741,7 +757,17 @@ pub struct ProjectLook {
 pub struct LookColor {
     pub name: String,
     pub light: String,
+    #[serde(default)]
     pub dark: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub dark_source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub usage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -750,4 +776,112 @@ pub struct LookColor {
 pub struct LookValue {
     pub name: String,
     pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub dark: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub dark_source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub usage: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct StylesRead {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub text: Option<String>,
+    pub values: Vec<(String, String, bool)>,
+    pub html: Option<String>,
+    pub left_out: Vec<String>,
+}
+
+impl ProjectLook {
+    /// Shared by the command, requests on a canvas, chats and the brief.
+    /// Never put the contents of a chosen file on an instruction line.
+    pub fn for_agent(&self) -> String {
+        let mut lines = Vec::new();
+        for color in &self.colors {
+            let dark = if color.dark.is_empty() {
+                "no dark value".to_owned()
+            } else {
+                format!("in dark {}", color.dark)
+            };
+            lines.push(format!("var(--{}): {}, {dark}", color.name, color.light));
+            sources(
+                &mut lines,
+                &color.source,
+                &color.dark_source,
+                !color.dark.is_empty(),
+                &color.usage,
+            );
+        }
+        for (kind, values) in [
+            ("font", &self.fonts),
+            ("size", &self.sizes),
+            ("corner", &self.corners),
+            ("space", &self.spacing),
+            ("shadow", &self.shadows),
+            ("logo", &self.logos),
+            ("part", &self.parts),
+        ] {
+            for one in values {
+                let name = if kind == "part" {
+                    format!("HTML part {}", one.name)
+                } else {
+                    format!("var(--{kind}-{})", one.name)
+                };
+                let show = |value: &str| {
+                    if kind == "logo" {
+                        "embedded picture".to_owned()
+                    } else {
+                        value.to_owned()
+                    }
+                };
+                let mut line = format!("{name}: {}", show(&one.value));
+                if let Some(dark) = &one.dark {
+                    line.push_str(&format!(", in dark {}", show(dark)));
+                }
+                lines.push(line);
+                sources(
+                    &mut lines,
+                    &one.source,
+                    &one.dark_source,
+                    one.dark.is_some(),
+                    &one.usage,
+                );
+            }
+        }
+        format!(
+            "Project look. Use the named CSS variables.\n{}",
+            crate::quoted_from(&lines.join("\n"), true)
+        )
+    }
+}
+
+fn sources(
+    lines: &mut Vec<String>,
+    light: &Option<(String, String)>,
+    dark: &Option<(String, String)>,
+    has_dark: bool,
+    usage: &Option<String>,
+) {
+    if let Some((file, name)) = light {
+        lines.push(format!("  From {file}: {name}"));
+    } else {
+        lines.push("  By hand".into());
+    }
+    if let Some((file, name)) = dark {
+        lines.push(format!("  Dark from {file}: {name}"));
+    } else if has_dark {
+        lines.push("  Dark by hand".into());
+    }
+    if let Some(usage) = usage {
+        lines.push(format!("  When to use it: {usage}"));
+    }
 }

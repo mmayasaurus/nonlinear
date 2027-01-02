@@ -50,6 +50,7 @@ test('a project value is compared as rendered, including dark colors, relative s
     colors: [{ name: 'ink', light: '#000', dark: '#fffa' }, { name: 'text', light: '#fff', dark: '#222222' }],
     fonts: [{ name: 'text', value: 'System, sans-serif' }],
     sizes: [{ name: 'body', value: '1rem' }, { name: 'title', value: '150%' }], corners: [],
+    spacing: [{ name: 'row', value: '8px', dark: '1em' }],
   }, true, 16)
   expect(styles.color('background', [255, 255, 255, 2 / 3])).toBeUndefined()
   const choice = styles.color('color', [32, 34, 36, 1])
@@ -60,6 +61,11 @@ test('a project value is compared as rendered, including dark colors, relative s
   expect(withColor('#222222')).toEqual({ text_color: 'var(--text)' })
   expect(styles.font('"System",sans-serif')).toBeUndefined()
   expect(styles.font('serif')?.name).toBe('text')
+  expect(styles.distance('gap', '20px', 20)).toBeUndefined()
+  expect(styles.distance('padding', '8px 20px', 20)).toBeUndefined()
+  const gap = styles.distance('gap', '8px', 20)
+  expect(gap?.expected).toBe('1em')
+  if (gap) expect(replacement(gap, { getPropertyValue: () => '1em' } as unknown as CSSStyleDeclaration)).toEqual({ style: { property: 'gap', value: 'var(--space-row)' } })
   expect(styles.size('16px', 20)).toBeUndefined()
   expect(styles.size('30px', 20)).toBeUndefined()
   expect(styles.size('28px', 20)?.name).toBe('title')

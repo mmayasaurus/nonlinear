@@ -31,4 +31,4 @@ fill_sizes?: Array<[number, number]>,
 /**
  * The version of its screen that it was written on, and the one that is there now.
  */
-versions?: [number, number], outside?: boolean, part_by?: string, };
+versions?: [number, number], outside?: boolean, part_by?: string, styles?: string, };
