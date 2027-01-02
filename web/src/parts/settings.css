@@ -118,3 +118,24 @@
     }
   }
 }
+
+@layer parts {
+  @container pane (width < 540px) {
+    .settings {
+      padding: 16px 12px;
+    }
+    .settings-line {
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px;
+    }
+    .settings-words {
+      flex-basis: calc(100% - 30px);
+    }
+    .settings-action {
+      max-width: 100%;
+      flex-wrap: wrap;
+      margin-left: auto;
+    }
+  }
+}

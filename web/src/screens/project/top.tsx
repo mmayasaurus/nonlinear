@@ -1,3 +1,4 @@
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { Counted } from '../../parts/counted.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { ReactNode } from 'react'
@@ -42,6 +43,8 @@ export interface ProjectScreenProps {
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
   const { project, tab, issuesHref, planHref, roomHref, brainHref, pagesHref, canvasesHref, settingsHref, onTrash, crew, onNew, action, extra, isQuiet = false, off, children } = props
+  const pane = usePaneSize()
+  const compact = pane && pane.width < 600
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
     ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
@@ -63,9 +66,9 @@ export function ProjectScreen(props: ProjectScreenProps) {
             <ProjectMenu {...{ project, settingsHref, rulesHref, onCopy, onTrash, onNew, off }} />
           )}
         >
-          {crew.length > 5 ? (
+          {crew.length > (compact ? 1 : 5) ? (
             <Counted label="People on this project" count={crew.length} preview={
-              <span className="project-faces">{crew.slice(0, 2).map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={18} />)}</span>
+              <span className="project-faces">{crew.slice(0, compact ? 1 : 2).map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={18} />)}</span>
             }>
               <ul>{crew.map(({ id, name, portrait }) => <li key={id} className="counted-person"><AgentPortrait name={name} face={portrait} size={24} /><Words>{name}</Words></li>)}</ul>
             </Counted>
@@ -73,7 +76,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
             {crew.map(({ id, name, portrait }) => <AgentPortrait key={id} name={name} face={portrait} size={24} />)}
           </span>}
           {props.bell}
-          {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}><span className="project-new-issue">New issue</span></Button>)}
+          {action ?? (onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>)}
           {extra}
         </PageHead>
         {children}

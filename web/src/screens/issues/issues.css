@@ -150,10 +150,11 @@
   }
   .issue-row-title {
     flex: 1 1 200px;
-    min-width: 0;
+    min-width: 120px;
     font-weight: 500;
   }
   .issue-row-facts {
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -266,6 +267,71 @@
     min-width: 0;
   }
 
+  .issue-pull {
+    flex-wrap: wrap;
+    max-width: 100%;
+    > span {
+      overflow-wrap: normal;
+    }
+    > span:first-of-type {
+      white-space: nowrap;
+    }
+  }
+
+  /* Keep the full description for a reader, even in a board column. */
+  @container issues (width < 800px) {
+    .issue-pull-words {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .issue-row-facts .flag, .issue-card-flags .flag {
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: normal;
+    }
+    .issue-row {
+      padding-inline: 12px;
+      gap: 8px;
+    }
+  }
+  @container issues (width < 560px) {
+    .issue-row {
+      flex-wrap: wrap;
+      gap: 3px 7px;
+    }
+    .issue-row-title {
+      flex-basis: 120px;
+    }
+    .issue-row-facts {
+      order: 1;
+      flex-basis: 100%;
+      min-width: 0;
+      justify-content: flex-start;
+      padding-left: 16px;
+      gap: 4px 10px;
+
+      &:empty {
+        display: none;
+      }
+    }
+    .issue-row :is(.snooze-until, .issue-waited) {
+      order: 2;
+    }
+    .issue-row-who:empty {
+      display: none;
+    }
+    .issue-number {
+      min-width: 0;
+    }
+    .issue-group {
+      flex-wrap: wrap;
+      padding-inline: 12px;
+    }
+  }
+
   /* A portrait to press. It is small, but as easy to press as the others. */
   .issue-face {
     display: inline-flex;
@@ -325,6 +391,13 @@
   }
   /* There is only room for how long it has been. */
   @container issues (max-width: 238px) {
+    .issue-card-top:has(.issue-card-title) {
+      flex-wrap: wrap;
+      .issue-card-title {
+        order: 1;
+        flex-basis: 100%;
+      }
+    }
     .issue-column .issue-card-does .where-wide {
       display: none;
     }

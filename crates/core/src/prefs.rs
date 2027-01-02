@@ -399,10 +399,29 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((about, field)) = key.strip_prefix(DRAFT).and_then(|key| key.split_once('.')) else {
         return Ok(Unknown);
     };
+    if about == "opinions" {
+        use nonlinear_wire::{OpinionSource, SaidId};
+        let Some(place) = without_copy_number(field).strip_prefix("opinion ") else {
+            return Ok(Unknown);
+        };
+        let source = place.strip_suffix(" time").unwrap_or(place);
+        return Ok(match serde_json::from_str::<OpinionSource>(source) {
+            Ok(OpinionSource::Page { id, .. }) => Item(TrashKind::Page, id),
+            Ok(OpinionSource::Chat { chat, .. }) => Item(TrashKind::Chat, chat),
+            Ok(OpinionSource::Room { post, .. }) => match post {
+                SaidId::Message(id) => Item(TrashKind::Message, id),
+                SaidId::Comment(id) => Item(TrashKind::Comment, id),
+            },
+            Err(_) if source == "idea" => Absent,
+            Err(_) => Unknown,
+        });
+    }
     // No item in the trash can own these, whatever the stored value looks like.
     if about == "initiative-0"
         || about == "sidebar"
         || ["welcome", "add-team"].contains(&about)
+        || (about == "tab-layout"
+            && (without_copy_number(field) == "name" || field.starts_with("rename ")))
         || (about == "owner"
             && (matches!(without_copy_number(field), "name" | "waits_for_me")
                 || field.starts_with("finding.")))
@@ -808,6 +827,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",
                 "draft.owner.waits_for_me",
+                "draft.opinions.opinion idea",
+                "draft.opinions.opinion idea time",
+                "draft.tab-layout.name",
+                "draft.tab-layout.rename 12345678-1234-1234-1234-123456789abc",
                 "draft.welcome.team",
                 "draft.welcome.team-2",
                 "draft.welcome.prefix",
@@ -904,8 +927,26 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
             ],
         ),
     ];
-    // A kind of room that nobody knows yet could keep a copy of anything.
+    // A copied idea and its deadline share the source, including a draft kept beside another.
     b.store.read(|conn| {
+        for (source, expected) in [
+            (json!({"page":{"id":100,"project":null}}), Item(Page, 100)),
+            (json!({"chat":{"chat":5,"said":3}}), Item(Chat, 5)),
+            (
+                json!({"room":{"room":"everyone","post":{"message":41}}}),
+                Item(Message, 41),
+            ),
+            (
+                json!({"room":{"room":{"issue":"TST-1"},"post":{"comment":1}}}),
+                Item(Comment, 1),
+            ),
+        ] {
+            for suffix in ["", " time-2"] {
+                let key = format!("draft.opinions.opinion {source}{suffix}");
+                assert_eq!(draft_of(conn, &key)?, expected, "{key}");
+            }
+        }
+        // A kind of room that nobody knows yet could keep a copy of anything.
         for name in [
             "draft.room-later-1.comment",
             "draft.room-everyone-2.comment",

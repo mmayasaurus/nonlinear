@@ -186,7 +186,8 @@ export class Sync {
   }
 
   /** The drawing goes away. What was drawn still gets saved. */
-  close() {
+  close(board: Board) {
+    if (this.#board !== board) return
     // A canvas moved to Trash during a drag won't get a pointerup.
     this.flush()
     this.#board = null

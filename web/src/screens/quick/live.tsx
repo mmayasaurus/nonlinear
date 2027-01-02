@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -49,7 +50,9 @@ export function LiveQuick({ close }: Partial<Pick<ScreenProps, 'close'>>) {
     })
   }, [store, close, go])
 
+  const active = usePaneActive()
   useLayoutEffect(() => {
+    if (!active) return
     if (hasTeam) {
       const { open, creating, unsure } = its.now()
       if (!creating && !(open in unsure) && isEmpty(its.draft(open))) its.begin()
@@ -59,7 +62,7 @@ export function LiveQuick({ close }: Partial<Pick<ScreenProps, 'close'>>) {
     }
     window.addEventListener('keydown', escape)
     return () => { window.removeEventListener('keydown', escape) }
-  }, [hasTeam, its, leave, turn])
+  }, [active, hasTeam, its, leave, turn])
 
   useLayoutEffect(() => {
     document.title = 'Quick Add'
