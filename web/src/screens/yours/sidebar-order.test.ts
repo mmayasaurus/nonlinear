@@ -69,7 +69,7 @@ test('Waiting and the projects page each keep one visible way in when a pin disa
     return renderToStaticMarkup(createElement(Navigation, {
       built: [...usual.map((address) => ({ address, name: address, screen: () => null, place: 'news' as const })),
         { address: '/projects', name: 'Projects', screen: () => null }],
-      team: undefined, teams: [], projects: [], rows: [], here: undefined, onTeam: vi.fn(),
+      team: undefined, teams: [], projects: [], rows: [], here: undefined, onTeam: vi.fn(), onNew: vi.fn(),
       width: 236, isUsual: true, onWidth: vi.fn(), projectFold: [false, vi.fn()],
       own: {
         sidebar: { pins, layout: { ...saved.layout, folded, hidden } }, fixed: new Set<string>(), here: '/waiting',
