@@ -219,7 +219,7 @@ function Omitted({ names, protectedPath }: { names: readonly string[]; protected
   if (!names.length) return null
   return <>
     {protectedPath
-      ? <p>{counted(names.length, 'file')} {names.length === 1 ? 'isn’t' : 'aren’t'} shown.</p>
+      ? <p>{counted(names.length, 'protected file')} {names.length === 1 ? 'isn’t' : 'aren’t'} shown.</p>
       : <p>Reviewers couldn’t read {counted(names.length, 'binary file')}.</p>}
     <LongList label={protectedPath ? 'Protected files' : 'Files reviewers couldn’t read'} rows={names}>
       {(shown) => shown.map((name) => <div key={name} data-key={name}><FolderPath>{name}</FolderPath></div>)}

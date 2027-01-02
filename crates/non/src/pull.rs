@@ -52,7 +52,7 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
     let page = crate::review::page(ready, command, &id)?;
     let target = ReviewTarget {
         base: if page.required > 0 || page.state == ReviewState::Bypassed {
-            Some(git.review_base(&known.default_branch)?)
+            Some(git.review_base(&known.default_branch, &commit)?)
         } else {
             None
         },
@@ -115,7 +115,10 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         ));
     }
     if let Some(base) = &target.base {
-        gh.check_review_base(known.github_id, base)?;
+        let tip = gh.review_tip(known.github_id, &base.branch)?;
+        if let Some(found) = git.merge_base_if_here(&tip, &commit)? {
+            check_review_base(base, &found)?;
+        }
     }
     git.push(&branch, &commit)?;
     if old.is_none() || title.is_some() || text.is_some() {
@@ -133,7 +136,9 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         ));
     }
     if let Some(base) = &target.base {
-        gh.check_review_base(known.github_id, base)
+        gh.review_tip(known.github_id, &base.branch)
+            .and_then(|tip| gh.merge_base(&tip, &commit))
+            .and_then(|found| check_review_base(base, &found))
             .map_err(|mut error| {
                 error.message = format!("The branch was pushed. {}", error.message);
                 error
@@ -171,6 +176,15 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         more: None,
         held: None,
     })
+}
+
+fn check_review_base(base: &nonlinear_wire::ReviewBase, found: &str) -> Result<(), Failed> {
+    if found != base.commit {
+        return Err(Failed::new(
+            "The base commit used for this review differs from the one on GitHub. Run git fetch origin, request a new review, then try again.",
+        ));
+    }
+    Ok(())
 }
 
 fn description(id: &str, part: bool, text: Option<&str>, board: &str) -> String {

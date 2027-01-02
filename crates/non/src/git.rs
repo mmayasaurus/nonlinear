@@ -67,9 +67,33 @@ impl Git {
             .map_err(Failed::new)
     }
 
-    pub fn review_base(&self, branch: &str) -> Result<nonlinear_wire::ReviewBase, Failed> {
+    pub fn review_base(
+        &self,
+        branch: &str,
+        head: &str,
+    ) -> Result<nonlinear_wire::ReviewBase, Failed> {
         self.check_origin(false)?;
-        nonlinear_wire::review_base(branch, |args| self.review_read(args)).map_err(Failed::new)
+        nonlinear_wire::review_base(branch, head, |args| self.review_read(args))
+            .map_err(Failed::new)
+    }
+
+    /// A tip missing locally can still be checked by GitHub after the push.
+    pub fn merge_base_if_here(&self, tip: &str, head: &str) -> Result<Option<String>, Failed> {
+        self.check_origin(false)?;
+        let here = self
+            .review_read(&[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{tip}^{{commit}}"),
+            ])
+            .map_err(Failed::new)?;
+        if here.is_empty() {
+            return Ok(None);
+        }
+        nonlinear_wire::review_merge_base(tip, head, |args| self.review_read(args))
+            .map(Some)
+            .map_err(Failed::new)
     }
 
     fn review_read(&self, args: &[&str]) -> Result<Vec<u8>, &'static str> {
@@ -107,6 +131,9 @@ impl Git {
         }
         let ended = child.wait().map_err(|_| FAILED)?;
         let bytes = read?;
+        if matches!(args, ["rev-parse", "--verify", "--quiet", _]) && ended.code() == Some(1) {
+            return Ok(Vec::new());
+        }
         if !preview && !ended.success() {
             return Err(FAILED);
         }

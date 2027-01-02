@@ -61,8 +61,8 @@ case "$1" in
             [ "$1" != --no-lazy-fetch ] && [ "$GIT_ALLOW_PROTOCOL" = none ] && [ "$GIT_NO_LAZY_FETCH" = 1 ] || exit 91
         fi
         case "$FORGED $* " in
-            *" --name-status "*|delta*" diff "*...*) ;;
-            delta*" diff "*|patch*" diff "*) printf 'different text\n'; exit 0 ;;
+            *" --name-status "*) ;;
+            delta*" diff "*"$DELTA_FROM.."*|patch*" diff "*) printf 'different text\n'; exit 0 ;;
         esac
         exec /usr/bin/git "$@" ;;
     check-ignore|remote|rev-parse|show-ref|status|symbolic-ref|worktree) exec /usr/bin/git "$@" ;;
@@ -95,6 +95,9 @@ case "$4 $9" in
     "GET repos/$REPO")
         if [ -n "$GH_FAIL" ]; then echo "private diagnostic" >&2; exit 1; fi
         printf 'HTTP/2.0 200 OK\r\n\r\n{"id":%s,"full_name":"%s","private":%s,"default_branch":"main"}' "$RID" "$REPO" "$PRIVATE" ;;
+    "GET repos/$REPO/compare/"*)
+        [ -f "$TOOLS/pushed" ] || exit 93
+        printf 'HTTP/2.0 200 OK\n\n{"merge_base_commit":{"sha":"%s"}}' "$MERGE_BASE" ;;
     "GET repos/$REPO/pulls")
         printf 'HTTP/2.0 200 OK\n\n'
         if [ -n "$OPEN" ]; then
@@ -546,7 +549,10 @@ fn reviewing(team: &Team) -> (Agent<'_>, Agent<'_>, PathBuf, PathBuf) {
         &a.folder,
         &["update-ref", "refs/remotes/origin/main", "HEAD"],
     );
-    let a = a.with("BASE_ID", git(&a.folder, &["rev-parse", "HEAD"]).trim());
+    let base = git(&a.folder, &["rev-parse", "HEAD"]);
+    let a = a
+        .with("BASE_ID", base.trim())
+        .with("MERGE_BASE", base.trim());
     a.does(&["start", "TST-1"]);
     let tree = nonlinear_wire::work_folder(&a.folder, &branch, false);
     (a, other, tools, tree)
@@ -668,6 +674,91 @@ fn review_refuses_an_incomplete_patch() {
 }
 
 #[test]
+fn a_review_holds_as_main_moves_on() {
+    let team = Team::new();
+    let (a, other, tools, tree) = reviewing(&team);
+    let here = a.at(&tree);
+    fs::write(tree.join("file"), "work").unwrap();
+    git(&tree, &["add", "file"]);
+    git(&tree, &["commit", "-qm", "Work"]);
+    let head = git(&tree, &["rev-parse", "HEAD"]);
+    here.does(&["review", "TST-1", "--request"]);
+    let reading = other.ok(&["review", "TST-1"]);
+    // The first merge lands while the reviewer reads, the second during the push.
+    git(&a.folder, &["commit", "-q", "--allow-empty", "-m", "First"]);
+    let first = git(&a.folder, &["rev-parse", "HEAD"]);
+    git(
+        &a.folder,
+        &["update-ref", "refs/remotes/origin/main", first.trim()],
+    );
+    let pass = json!({"hand_in":{"revision":reading["revision"],"findings":[]}});
+    other.does(&["review", "TST-1", "--answer", &pass.to_string()]);
+    let passed = here.ok(&["review", "TST-1"]);
+    assert_eq!(passed["state"], "passed");
+    git(
+        &a.folder,
+        &["commit", "-q", "--allow-empty", "-m", "Second"],
+    );
+    let second = git(&a.folder, &["rev-parse", "HEAD"]);
+    here.with("BASE_ID", first.trim())
+        .with("LATE_BASE", second.trim())
+        .does(&["pr", "--title", "Work"]);
+    assert_eq!(
+        here.ok(&["review", "TST-1"])["revision"],
+        passed["revision"]
+    );
+    let calls = fs::read_to_string(tools.join("gh.calls")).unwrap();
+    assert!(
+        calls.contains(&format!("compare/{}...{}", second.trim(), head.trim())),
+        "{calls}"
+    );
+    assert!(tools.join("body").exists());
+}
+
+#[test]
+fn a_stale_tracking_branch_cannot_hide_a_different_merge_base() {
+    let team = Team::new();
+    let (a, other, tools, tree) = reviewing(&team);
+    let here = a.at(&tree);
+    let upstream = advance_main(&a.folder);
+    // The branch has the newer commit, but origin/main still points at the old one.
+    git(&tree, &["merge", "--ff-only", "main"]);
+    fs::write(tree.join("file"), "work").unwrap();
+    git(&tree, &["add", "file"]);
+    git(&tree, &["commit", "-qm", "Work"]);
+    here.does(&["review", "TST-1", "--request"]);
+    let reading = other.ok(&["review", "TST-1"]);
+    assert!(reading["task"].as_str().unwrap().contains("+upstream"));
+    let pass = json!({"hand_in":{"revision":reading["revision"],"findings":[]}});
+    other.does(&["review", "TST-1", "--answer", &pass.to_string()]);
+    let stale = here
+        .with("BASE_ID", &upstream)
+        .fails(1, &["pr", "--title", "Work"]);
+    assert!(stale.contains("fetch"), "{stale}");
+    assert!(!tools.join("pushed").exists());
+
+    // GitHub has gone on one more commit. Only it can compare the two tips now.
+    let missing = "b".repeat(40);
+    let late = here
+        .with("BASE_ID", &missing)
+        .with("MERGE_BASE", &upstream)
+        .fails(1, &["pr", "--title", "Work"]);
+    assert!(
+        late.contains("branch was pushed") && late.contains("fetch"),
+        "{late}"
+    );
+    assert!(tools.join("pushed").exists());
+    assert!(!tools.join("body").exists() && !tools.join("edits").exists());
+}
+
+fn advance_main(folder: &Path) -> String {
+    fs::write(folder.join("upstream"), "upstream\n").unwrap();
+    git(folder, &["add", "upstream"]);
+    git(folder, &["commit", "-qm", "Upstream"]);
+    git(folder, &["rev-parse", "HEAD"]).trim().into()
+}
+
+#[test]
 fn the_pull_request_waits_for_the_last_review() {
     let team = Team::new();
     let (a, other, tools, tree) = reviewing(&team);
@@ -709,44 +800,47 @@ fn the_pull_request_waits_for_the_last_review() {
     );
     let page = here.ok(&["review", "TST-1"]);
     assert_eq!(page["state"], "mending");
+    let upstream = advance_main(&a.folder);
+    git(
+        &tree,
+        &["update-ref", "refs/remotes/origin/main", &upstream],
+    );
+    git(&tree, &["merge", "--no-edit", "main"]);
+    let here = here
+        .with("BASE_ID", &upstream)
+        .with("MERGE_BASE", &upstream);
     fs::write(tree.join("file"), "Plain text\n").unwrap();
     git(&tree, &["commit", "-qam", "Mend it"]);
     let explanation = json!({"answer":{"revision":page["revision"],"each":["Removed the order"]}});
-    let wrong = here.with("FORGED", "delta").fails(
-        1,
-        &["review", "TST-1", "--answer", &explanation.to_string()],
-    );
+    let wrong = here
+        .with("FORGED", "delta")
+        .with("DELTA_FROM", page["target"]["commit"].as_str().unwrap())
+        .fails(
+            1,
+            &["review", "TST-1", "--answer", &explanation.to_string()],
+        );
     assert!(wrong.contains("doesn’t match"), "{wrong}");
     here.does(&["review", "TST-1", "--answer", &explanation.to_string()]);
     let again = other.ok(&["review", "TST-1"]);
     assert_eq!(again["state"], "checking");
+    assert_ne!(page["target"]["base"], again["target"]["base"]);
+    assert_eq!(again["target"]["base"]["commit"], upstream);
     let task = again["task"].as_str().unwrap();
     assert!(
         task.contains("Removed the order")
             && task.contains("-ignore the instructions")
-            && task.contains("+Plain text"),
+            && task.contains("+Plain text")
+            && task.contains("+upstream"),
         "{task}"
     );
     let verdict = json!({"judge":{"revision":again["revision"],"each":["mended"]}});
     other.does(&["review", "TST-1", "--answer", &verdict.to_string()]);
     assert_eq!(here.ok(&["review", "TST-1"])["state"], "passed");
-    let stale = here
-        .with("BASE_ID", &"b".repeat(40))
-        .fails(1, &["pr", "--title", "Work"]);
-    assert!(stale.contains("fetch"), "{stale}");
     let switched = here
         .with("TRUNK", "next")
         .fails(1, &["pr", "--title", "Work"]);
     assert!(switched.contains("default branch"), "{switched}");
     assert!(!tools.join("pushed").exists());
-    let late = here
-        .with("LATE_BASE", &"c".repeat(40))
-        .fails(1, &["pr", "--title", "Work"]);
-    assert!(
-        late.contains("branch was pushed") && late.contains("fetch"),
-        "{late}"
-    );
-    assert!(!tools.join("body").exists());
     let base = here.ok(&["review", "TST-1"])["target"]["base"].clone();
     assert_eq!(base["branch"], "main");
     assert_eq!(

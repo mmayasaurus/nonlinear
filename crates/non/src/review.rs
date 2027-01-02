@@ -64,9 +64,9 @@ pub(crate) fn status(page: ReviewPage) -> String {
     let count = page.protected.len();
     if count > 0 {
         let what = if count == 1 {
-            "file isn’t"
+            "protected file isn’t"
         } else {
-            "files aren’t"
+            "protected files aren’t"
         };
         lines.push(format!("{count} {what} shown."));
         for name in page.protected {
@@ -163,20 +163,19 @@ fn explain(
                 && page.state == ReviewState::Mending
         })
         .ok_or_else(|| Failed::new("Check the review and the branch before answering."))?;
-    let target = ReviewTarget {
-        commit,
-        ..old.clone()
-    };
-    let (patch, difference) = if old.commit == target.commit {
+    let mut target = old;
+    let base = target.base.as_mut().ok_or_else(|| {
+        Failed::new(
+            "No base commit was recorded for this review. Request a new review from the worktree.",
+        )
+    })?;
+    let (patch, difference) = if target.commit == commit {
         (String::new(), String::new())
     } else {
-        let base = old.base.as_ref().ok_or_else(|| {
-            Failed::new("This review has no recorded base. Request a new review from the worktree.")
-        })?;
-        let patch = git.review_patch(&base.commit, &target.commit, false)?;
-        let difference = git
-            .review_patch(&old.commit, &target.commit, true)
-            .unwrap_or_else(|_| patch.clone());
+        *base = git.review_base(&base.branch, &commit)?;
+        let patch = git.review_patch(&base.commit, &commit, false)?;
+        let difference = git.review_patch(&target.commit, &commit, true)?;
+        target.commit = commit;
         (patch, difference)
     };
     Ok(ReviewAction::Answer {
@@ -207,11 +206,12 @@ pub(crate) fn run(ready: &mut Ready, command: &Command) -> Result<Done, Failed> 
                 name: git.repo.clone(),
             },
         )?;
+        let commit = git.commit()?;
         let target = ReviewTarget {
-            base: Some(git.review_base(&repo.default_branch)?),
+            base: Some(git.review_base(&repo.default_branch, &commit)?),
             repo: git.repo.clone(),
             branch: git.branch()?,
-            commit: git.commit()?,
+            commit,
         };
         request(&git, target, &page(ready, command, id)?)?
     } else if *stop {

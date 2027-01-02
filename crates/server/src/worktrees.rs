@@ -300,13 +300,13 @@ pub(crate) fn verify_review(
     let base = target.base.as_ref().ok_or_else(|| {
         CoreError::Invalid("Check the default branch and request a new review.".into())
     })?;
-    if source.previous.is_none()
-        && nonlinear_wire::review_base(&source.base, ask)
-            .map_err(|why| CoreError::Invalid(why.into()))?
-            != *base
+    if nonlinear_wire::review_base(&source.base, &target.commit, ask)
+        .map_err(|why| CoreError::Invalid(why.into()))?
+        != *base
     {
         return Err(CoreError::Invalid(
-            "The review base changed. Check the default branch and request a new review.".into(),
+            "The merge base doesn’t match the worktree. Check the default branch and try again."
+                .into(),
         ));
     }
     let read = |base: &str, previous| {

@@ -190,10 +190,11 @@ pub struct ReviewPage {
     pub nothing_shown: bool,
 }
 
-/// Pin the actual local object before reading any of the change. No fetch.
+/// Record the common ancestor with the local default branch, without fetching.
 pub fn review_base(
     branch: &str,
-    read: impl FnOnce(&[&str]) -> Result<Vec<u8>, &'static str>,
+    head: &str,
+    mut read: impl FnMut(&[&str]) -> Result<Vec<u8>, &'static str>,
 ) -> Result<ReviewBase, &'static str> {
     let remote = format!("refs/remotes/origin/{branch}");
     let local = format!("refs/heads/{branch}");
@@ -211,7 +212,7 @@ pub fn review_base(
             {
                 return Ok(ReviewBase {
                     branch: branch.into(),
-                    commit: commit.into(),
+                    commit: review_merge_base(commit, head, read)?,
                 });
             }
         }
@@ -219,6 +220,30 @@ pub fn review_base(
     Err(
         "Git couldn’t find the default branch here. Fetch it from origin and request the review again.",
     )
+}
+
+/// Use the same calculation for the local ref and for a tip reported by GitHub.
+/// Git without --all can silently choose between equally good ancestors.
+pub fn review_merge_base(
+    tip: &str,
+    head: &str,
+    read: impl FnOnce(&[&str]) -> Result<Vec<u8>, &'static str>,
+) -> Result<String, &'static str> {
+    if crate::object_id(tip.as_bytes()).is_none() || crate::object_id(head.as_bytes()).is_none() {
+        return Err("Git couldn’t identify the commits. Check the branch and try again.");
+    }
+    const NO_BASE: &str = "Git couldn’t find a common ancestor. Check that both branches share history and fetch any missing commits before trying again.";
+    let output = read(&["merge-base", "--all", tip, head]).map_err(|_| NO_BASE)?;
+    let mut lines = output
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty());
+    let base = lines.next().and_then(crate::object_id).ok_or(NO_BASE)?;
+    if lines.next().is_some() {
+        return Err(
+            "Git found more than one merge base. Bring the branch up to date with the default branch and request a new review.",
+        );
+    }
+    Ok(base.to_owned())
 }
 
 /// Both ends ask Git exactly the same question. A fresh review starts at
@@ -233,11 +258,7 @@ pub fn review_patch(
     {
         return Err("Git couldn’t identify the commits. Check the branch and try again.");
     }
-    let range = if previous {
-        format!("{base}..{commit}")
-    } else {
-        format!("{base}...{commit}")
-    };
+    let range = format!("{base}..{commit}");
     let args = [
         "-c",
         "core.quotePath=false",
@@ -287,9 +308,9 @@ pub fn review_patch(
     if !protected.is_empty() {
         let count = protected.len();
         let what = if count == 1 {
-            "file isn’t"
+            "protected file isn’t"
         } else {
-            "files aren’t"
+            "protected files aren’t"
         };
         patch.push_str(&format!("{count} {what} shown.\n"));
         for name in protected {

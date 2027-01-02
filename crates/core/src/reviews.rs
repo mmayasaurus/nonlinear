@@ -1159,7 +1159,7 @@ fn answer(
     let last = record.page.rounds.last_mut().ok_or_else(invalid)?;
     if last.target.repo != target.repo
         || last.target.branch != target.branch
-        || last.target.base != target.base
+        || last.target.base.as_ref().map(|b| &b.branch) != target.base.as_ref().map(|b| &b.branch)
     {
         return Err(invalid());
     }
@@ -1177,7 +1177,7 @@ fn answer(
         record.next = 0;
         record.tried = 0;
         record.page.skipped.clear();
-    } else if !delta.is_empty() || !patch.is_empty() {
+    } else if last.target.base != target.base || !delta.is_empty() || !patch.is_empty() {
         return Err(invalid());
     }
     last.answers = each.to_vec();

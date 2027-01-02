@@ -61,11 +61,7 @@ impl<'a> GitHub<'a> {
     }
 
     /// Read the name and tip together. This never updates a local ref.
-    pub fn check_review_base(
-        &self,
-        known: i64,
-        base: &nonlinear_wire::ReviewBase,
-    ) -> Result<(), Failed> {
+    pub fn review_tip(&self, known: i64, expected: &str) -> Result<String, Failed> {
         let (owner, name) = self
             .repo
             .split_once('/')
@@ -76,21 +72,21 @@ impl<'a> GitHub<'a> {
         )?;
         let repo = &answer["data"]["repository"];
         let branch = &repo["defaultBranchRef"];
-        if repo["databaseId"] != known || branch["name"] != base.branch {
+        if repo["databaseId"] != known || branch["name"] != expected {
             return Err(Failed::new(
                 "The repository or its default branch changed. Refresh GitHub in Nonlinear and request a new review.",
             ));
         }
-        let tip = branch["target"]["oid"]
-            .as_str()
-            .and_then(|s| nonlinear_wire::object_id(s.as_bytes()))
-            .ok_or_else(|| Failed::new(UNREADABLE))?;
-        if tip != base.commit {
-            return Err(Failed::new(
-                "The reviewed base differs from GitHub. Run git fetch origin, request a new review, then try again.",
-            ));
-        }
-        Ok(())
+        oid(&branch["target"]["oid"])
+    }
+
+    /// Both IDs are pinned. Keep commit messages and file contents out of the reply.
+    pub fn merge_base(&self, tip: &str, head: &str) -> Result<String, Failed> {
+        let comparison = get(
+            &format!("repos/{}/compare/{tip}...{head}?per_page=1", self.repo),
+            &["--jq", "{merge_base_commit: {sha: .merge_base_commit.sha}}"],
+        )?;
+        oid(&comparison["merge_base_commit"]["sha"])
     }
 
     /// Only a pull request from this repository itself can take this push.
@@ -287,6 +283,14 @@ fn number(row: &Value) -> Result<u32, Failed> {
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
         .filter(|n| *n > 0)
+        .ok_or_else(|| Failed::new(UNREADABLE))
+}
+
+fn oid(value: &Value) -> Result<String, Failed> {
+    value
+        .as_str()
+        .and_then(|s| nonlinear_wire::object_id(s.as_bytes()))
+        .map(str::to_owned)
         .ok_or_else(|| Failed::new(UNREADABLE))
 }
 
