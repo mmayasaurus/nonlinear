@@ -1,3 +1,4 @@
+import type { PermissionSettings } from '../wire/PermissionSettings.ts'
 import type { WorkStop } from '../wire/WorkStop.ts'
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
@@ -187,6 +188,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  opinions: import('../wire/OpinionsPage.ts').OpinionsPage
+  opinion: null
   votes: import('../wire/VotesPage.ts').VotesPage
   vote: import('../wire/VoteTaken.ts').VoteTaken
   triage: import('../wire/Triage.ts').Triage
@@ -301,6 +304,11 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   join_labels: number[]
   call_owner: number[]
   cycle_dates: number[]
+  build_opinion: number[]
+  ask_about_idea: string
+  request_opinions: number
+  end_opinions: null
+  choose_summary_writer: null
   ask_for_vote: number[]
   end_vote: null
   settle_vote: number[]
@@ -345,6 +353,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   model: null
   rename: null
   usual: null
+  permissions: PermissionSettings
   who_works: number[]
   mac_engines: EngineView[]
   bring_look: BringPreview | null
@@ -620,6 +629,8 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  opinions: 'looks',
+  opinion: 'changes',
   votes: 'looks',
   vote: 'changes',
   triage: 'looks',
@@ -730,6 +741,11 @@ const ownerKinds = {
   pick_to_issue: 'changes',
   call_owner: 'changes',
   cycle_dates: 'changes',
+  build_opinion: 'changes',
+  ask_about_idea: 'changes',
+  request_opinions: 'changes',
+  end_opinions: 'changes',
+  choose_summary_writer: 'changes',
   ask_for_vote: 'changes',
   end_vote: 'changes',
   settle_vote: 'changes',
@@ -783,6 +799,7 @@ const windowKinds = {
     model: 'changes',
     rename: 'changes',
     usual: 'changes',
+    permissions: 'looks',
     who_works: 'looks',
     mac_engines: 'looks',
     bring_look: 'once',
@@ -1100,6 +1117,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'
+  if (name === 'set_chat_context' || name === 'undo') return 'maybe'
   if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open

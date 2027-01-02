@@ -1,3 +1,4 @@
+import { hold } from './real-parts.ts'
 import { expect, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // What an agent suggests for a page, on a real server: in the page, in the Inbox, and in both at once.
@@ -133,4 +134,18 @@ test('a page without suggestions looks as before, and what is being written is n
   // Only the switch names them: nothing waits here, and nothing says that something did.
   await expect(plain.getByRole('radio', { name: 'Suggesting' })).toBeVisible()
   await expect(plain.getByText('uggest').and(plain.locator(':not(.segments *)'))).toHaveCount(0)
+})
+
+test('while nobody knows what is suggested, the page never says that nothing is', async ({ nonlinear, openWindow }) => {
+  const { page } = await suggested(nonlinear)
+  const window = await openWindow({ path: '/docs', mayComplain: true })
+  const asked = await hold(window, '"suggestions":', { times: Infinity })
+  await window.goto(`${nonlinear.address}/docs?doc=${String(page)}`)
+  const review = window.getByRole('region', { name: 'Suggestions' })
+  const says = review.locator('.docs-suggestions-bar strong')
+  await asked.isHeld()
+  await expect(says).toHaveText('3 suggestions')
+  asked.go('no')
+  await expect(review).toContainText('The test said no.')
+  await expect(says).toHaveText('3 suggestions')
 })

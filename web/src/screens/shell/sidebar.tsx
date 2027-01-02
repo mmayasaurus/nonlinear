@@ -91,6 +91,8 @@ export interface SidebarProps {
   /** The prefix of the team that the window shows. Nothing if there is no team yet. */
   team: string | undefined
   onTeam: (prefix: string) => void
+  /** "New issue", as its key does it: it belongs to the page that shows. */
+  onNew: () => void
   /** The projects of that team. */
   projects: readonly ProjectView[]
   projectFold: SideFold
@@ -98,8 +100,8 @@ export interface SidebarProps {
   ProjectActions?: ComponentType<ActionProps>
   /** Every issue that the window has, for the numbers beside a team. */
   rows: readonly IssueRow[]
-  /** Snoozed issues are still open, but don't wait for the owner. */
-  snoozed?: ReadonlyMap<string, unknown> | undefined
+  /** How many things wait for the owner in each team, by its prefix, as the core counts them. */
+  waiting?: ReadonlyMap<string, number> | undefined
   /** The line of the screen that is shown, and its project if it is about one. */
   here: { line: Built; project?: number | undefined } | undefined
   /** How wide it is, in pixels. */
@@ -116,7 +118,7 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, own, onShift }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, onNew, projects, projectFold, ProjectActions, rows, waiting, here, width, isUsual, onWidth, favorites, own, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const allProjects = built.find((line) => line.address === '/projects')
@@ -145,9 +147,16 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
   return (
     <nav id="sidebar" className="side-frame" data-icons={width === ICONS ? true : undefined} aria-label="Main" style={{ width }}>
       <div className="side">
-        <div className="side-head">
+        {/* Around the link, and not as its `onClick`: for Enter React Aria calls that only after it has gone. */}
+        <div className="side-head" onClickCapture={(event) => {
+          // With ⌘ it opens a tab, as every link does.
+          if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+          if (!(event.target instanceof Element) || !event.target.closest('a[data-new]')) return
+          event.preventDefault()
+          onNew()
+        }}>
           <Logo />
-          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} snoozed={snoozed} />
+          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} waiting={waiting} />
           {entries('head').map((line) => (
             <Link
               key={line.address}
@@ -155,6 +164,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
               href={entryOf(line, team) ?? '/'}
               aria-label={typeof line.name === 'string' ? line.name : undefined}
               aria-current={isHere(line) ? 'page' : undefined}
+              data-new={line.key === 'new' || undefined}
             >
               {line.icon && <Icon name={line.icon} />}
             </Link>
@@ -271,20 +281,15 @@ export function Count({ useCount, loud }: { useCount: () => number | undefined; 
   return <span className={loud ? 'side-count side-count-loud' : 'side-count'}>{count}</span>
 }
 
-type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' | 'rows' | 'snoozed'>
+type TeamSwitchProps = Pick<SidebarProps, 'built' | 'teams' | 'team' | 'onTeam' | 'rows' | 'waiting'>
 
 /** The name of the team at the top, and the menu that leads to another one. */
-function TeamSwitch({ built, teams, team, onTeam, rows, snoozed }: TeamSwitchProps) {
+function TeamSwitch({ built, teams, team, onTeam, rows, waiting: byTeam }: TeamSwitchProps) {
   const here = teams.find(({ prefix }) => prefix === team)
   const settings = built.find(({ is }) => is === 'team-settings')
   const add = built.find(({ is }) => is === 'new-team')
   if (!here) {
     return <span className="side-team side-team-none">Nonlinear</span>
-  }
-  const counts = (prefix: string) => {
-    const open = rows.filter((row) => row.team === prefix && row.finished_at === null)
-    const waiting = open.filter(({ id, flags }) => !snoozed?.has(id) && (flags.includes('waiting_on_you') || flags.includes('needs_your_check')))
-    return { open: open.length, waiting: waiting.length }
   }
   return (
     <span className="side-team">
@@ -301,7 +306,8 @@ function TeamSwitch({ built, teams, team, onTeam, rows, snoozed }: TeamSwitchPro
       >
         <MenuSection label="Teams" value={here.prefix} onChange={onTeam}>
           {teams.map(({ prefix, name }) => {
-            const { open, waiting } = counts(prefix)
+            const open = rows.filter((row) => row.team === prefix && row.finished_at === null).length
+            const waiting = byTeam?.get(prefix) ?? 0
             return (
               <MenuItem
                 key={prefix}

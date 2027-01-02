@@ -160,6 +160,7 @@ PROJECTS = [
     ("Finding things", "finding", "1-12", "12", ""),
     ("The guide", "guide", "1-10", "10", ""),
     ("A browser for agents, and what works now", "watching", "1a-10", "10", ""),
+    ("No needless rules", "needless", "1-19", "19", ""),
 ]
 
 # How each plan is called here and in the two lists, its file, and what other plans call it beside
@@ -203,6 +204,7 @@ FILES = {
     "finding": ("2026-12-27-finding-things.md", ("finding things",)),
     "guide": ("2026-12-29-the-guide.md", ("the guide",)),
     "watching": ("2026-12-29-watching-agents.md", ("watching agents",)),
+    "needless": ("2027-01-01-needless-rules.md", ("needless rules",)),
 }
 
 # Files in the folder that have no tasks.

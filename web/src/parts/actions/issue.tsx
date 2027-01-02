@@ -1,3 +1,4 @@
+import { useAskOpinions } from '../../screens/opinions/asking.ts'
 import { capsFor } from '../../keys.ts'
 import { scaleOf } from '../../screens/estimates/scale.ts'
 import { ChangeMenu, rowChanges } from '../../screens/issues/change-menu.tsx'
@@ -16,6 +17,7 @@ import { MenuItem, MenuRule, MenuSection, SubMenu } from '../menu.tsx'
 import { WithDestinations } from './actions.tsx'
 
 export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, off, onSaveTemplate, onMoveTeam, onCopyMarkdown, onCopyBrief, onCopyBranch, asksTrash, onTrash, row, save }: IssueMenuProps & { save: () => void }) {
+  const ask = useAskOpinions()
   const canDraft = use(Around)?.isBuilt('/new')
   const ids = row?.ids ?? [id]
   const several = ids.length > 1
@@ -62,6 +64,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     )}
     {!row && showHistory}
     {!several && canDraft && <Duplicate id={id} off={off} />}
+    {!several && ask && <MenuItem icon="comment" off={off} onAction={() => { ask({ id }) }}>Ask for opinions…</MenuItem>}
     {onSaveTemplate && <MenuItem icon="mine" off={off} onAction={save}>Save as a template…</MenuItem>}
     <MenuRule />
     <SubMenu icon="docs" label="Copy" width={230}>{copies}</SubMenu>

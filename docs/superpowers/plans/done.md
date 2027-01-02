@@ -185,6 +185,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 9a/2 | begun | #262 | Each team has a scale for estimates, with two larger sizes, 0 and a size above which a brief asks to split. Estimates from before, from an import or from another team stay. `non next` and claims don’t know drafted projects yet. |
 | 9a/13 | finished | #262 | |
 | 9a/14 | begun | #151, #262 | Votes are live on an issue’s page and for one or several issues in a list. The team tab uses the recurring issue page, and the rest of its choices remain. |
+| 9a/14b | begun | #288 | The owner can ask about an issue or file an idea in Triage, including from a page or message. Agents answer privately with `non opinion`, can reconsider and cite opinions in a summary. The owner previews a plan and can undo it with its sub-issues. The guide and browser tests are written. Separate read-only runs are still to come. |
 | 9a/15 | begun | #234 | Team cycles, issue assignment, local dates, progress from history, fixed results at close, catch-up after sleep or restore, optional carryover and agent reads. Breaks, automatic enrollment and recurring work remain. |
 | 9a/16 | begun | #234 | Workspace initiatives, one parent, shared projects, issue counts, undo, Trash, agent reads and goals in briefs. Updates, health and search remain. |
 | 9a/17 | begun | #234, #151 | Live cycle and roadmap pages, issue controls, project date edits, initiative draft recovery and saved Timeline views. The roadmap shows each project's last update, its milestones and what it depends on. Calendar (`.ics`) export, initiative updates and dragging between cycles are missing. |
@@ -242,7 +243,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/12 | begun | #250, #278 | Claude plan chats can use a chosen linked worktree in a test copy, with the program’s permission requests on its private pipe, step notes and file states. The Mac can confirm larger or slower folder copies. New chats inherit memory settings. Only working chats can use project rule files. The Mac reviews changed project rules and imports before use, including edits by agents, unless the owner approved future changes. Writes to the verified default project memory folder have a live preview. The trial uses a stand-in. Real program checks, recovery and the account options remain. |
 | 12/13 | begun | #250 | The Codex stand-in has a separate workspace process after an explicit choice in the Mac pane. The folder grant covers reported steps with paths inside it. Further approvals apply once. The footer shows the checkout and branch. Reported rule sources must match approved files through the held folder. Shared memory has no automatic file grant. A paid default or missing instruction list stops the start. The real trial, steering, effort and reset options, and ACP remain. |
 | 12/13d | begun | #278 | Crew, project settings, agent profiles and chats share memory and rule file choices. Default names its source. Just talk starts with both off. Read only for work applies to Codex and leaves Claude Code memory off. Claude Code can follow chat permissions, always ask or never ask about a verified memory write. The Mac shows the proposed text. Codex shares account memory and has no question before saving. Off disables use and generation. Changes have history, Undo and a check for another window. Real program and window trials, settings by AI, skills, MCP servers, hooks, helpers, web and dreaming remain. |
-| 12/15 | begun | #250 | Claude can ask once, remember an exact command in this chat or project until quit, or take a refusal with a reason. The Mac can forget commands and set how much to ask for one chat, a project or all. Tabs and the chat list show pending questions. Codex has its own choice. Lasting project rights and phone approval remain. |
+| 12/15 | begun | #250, #286 | Claude can ask once, remember an exact command in this chat or project until quit, or take a refusal with a reason. The Mac can forget commands and set how much to ask for one chat, a project or all. Tabs and the chat list show pending questions. Codex keeps a separate workspace choice and asks for extra access. Permissions now last across starts. Exact commands still last until quit. Phone approval remains. |
+| 12/15d | begun | #286 | Preferences, project settings and working chats share Permissions with sources, timed or lasting Go ahead, and one Undo for Apply to all. The Mac confirms wider access while the window waits. Without a project choice the strictest team of the project or agent counts. By AI keeps saved exceptions visible and shows a live example. Memory and rule files share the conflict choice. Timed grants count sleep and end if the clock goes back more than five seconds. At expiry the same place asks again. A waiting request restarts the chat program in the same conversation. A separate Codex workspace grant still holds. Tried with stand-ins. The revised window, real programs and the rest of 15d remain. |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
 | watching/1b | begun | #0 | The engine is chosen in `docs/notes/watching-trial.md`: WebKit’s view, made by ourselves, with a SOCKS gate and a list. Three runs in real windows showed that the list holds this Mac’s own addresses, and the plan follows them. An hour out of sight, VoiceOver, the strip above a site, a proxy of the Mac, fetching pages ahead and the new drawings are missing. |
@@ -274,6 +276,16 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | programs/6 | begun | #229 | One Muse account and JSON hooks. No usage probes yet. Contributor mode defaults to off for exec too. Plan readings, direct chat and real trials remain. |
 | programs/7 | begun | #229 | GLM Coding Plan in Codex or Claude Code with manual setup. Standard keys for chats. Automatic key setup, quota and real trials remain. |
 | programs/8 | begun | #229 | DeepSeek chat keys and a separate Harness folder. Headless prompts get the permission defaults too. Check Harness settings and try it. Agent access to saved chat keys remains. |
+
+## Needless rules
+
+Nothing of this plan is merged yet. Tasks 1 to 3 are being built, and the others are open.
+
+| Task | State | Pull requests | What is missing |
+|---|---|---|---|
+| needless/1 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
+| needless/2 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
+| needless/3 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
 
 ## Where it runs, finding things, and the guide
 

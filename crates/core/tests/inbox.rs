@@ -1740,7 +1740,8 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
 // ---- How long it takes ----
 
 /// The numbers and the first page of the Inbox, after a long time of work. By far the most
-/// of it is SQLite, which isn't made fast in a debug build.
+/// of it is SQLite, which isn't made fast in a debug build: 0.1 seconds here, and up to 0.64
+/// on GitHub's slowest computers.
 #[test]
 fn the_numbers_and_the_first_page_come_in_under_50_ms() {
     let b = Bench::quick();
@@ -1760,7 +1761,7 @@ fn the_numbers_and_the_first_page_come_in_under_50_ms() {
          FROM n;
          UPDATE issues SET trashed_at = 1 WHERE id % 50 = 1;",
     );
-    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 1500 } else { 50 });
     // The best of a few, because whatever else this computer does takes time too.
     let took = (0..5).map(|_| {
         let since = Instant::now();

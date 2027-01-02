@@ -244,7 +244,12 @@ test.describe('the crew', () => {
     await page.reload()
     await expect(out).toBeVisible()
     await expect(row(page, 'agent-a')).toContainText('Antigravity')
+    await expect(row(page, 'agent-a')).toContainText('Switches to Codex at its next start')
     await expect(row(page, 'agent-a')).toContainText(id)
+    // Usage says so, too: the issue is on the account that is used up.
+    await page.goto(`${nonlinear.address}/usage`)
+    const plan = page.locator('.plan').filter({ has: page.getByRole('heading', { name: 'Antigravity', exact: true }) })
+    await expect(plan).toContainText('agent-a has 1 issue on it.')
   })
 
   test('stop everything from Crew or the command menu, then resume with the same claim', async ({ nonlinear, openWindow }) => {

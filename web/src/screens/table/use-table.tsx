@@ -27,6 +27,8 @@ export interface TableProps {
   /** Which columns show and what they are sorted by: kept with the view. */
   table: TableChoice
   onTable: (table: TableChoice) => void
+  /** What "Reset display" goes back to. Without it: the columns of every table. */
+  usualTable?: TableChoice | undefined
   /** The groups that are folded, by their IDs. */
   folded: readonly string[]
   onFolded: (folded: readonly string[]) => void
@@ -50,7 +52,7 @@ export interface OpenCell {
 
 /** The table as another way to look at the issues: for `another` of `Issues`. */
 export function useTable(props: TableProps): AnotherWay {
-  const { view, onView, table, onTable, folded, onFolded, fields } = props
+  const { view, onView, table, onTable, usualTable = {}, folded, onFolded, fields } = props
   const [open, setOpen] = useState<OpenCell | null>(null)
   /** The column that the keyboard is in. Empty: on the row as a whole. */
   const at = useRef('')
@@ -100,7 +102,7 @@ export function useTable(props: TableProps): AnotherWay {
           onView({ ...view, sortBy })
         },
         onUsual: () => {
-          onTable({})
+          onTable(usualTable)
         },
       }
     },

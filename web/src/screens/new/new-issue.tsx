@@ -1067,6 +1067,8 @@ function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen,
 }
 
 interface DoneMeansProps {
+  parts?: boolean
+  count?: number
   rests: boolean
   lines: IssueDraft['doneMeans']
   /** Lets Backspace clear the last empty line (used when Done means is shown under a pasted list). */
@@ -1074,7 +1076,7 @@ interface DoneMeansProps {
   onChange: (lines: IssueDraft['doneMeans']) => void
 }
 
-function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps) {
+export function DoneMeans({ rests, lines, canClear = false, onChange, parts = false, count }: DoneMeansProps) {
   const list = useRef<HTMLUListElement>(null)
   /** The line to go to once it is there. */
   const next = useRef<string>(undefined)
@@ -1122,14 +1124,14 @@ function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps)
   }
   return (
     <section className="new-issue-means">
-      <h3>Done means</h3>
+      <h3>{parts ? 'Sub-issues' : 'Done means'}{count !== undefined && <span className="plan-quiet"> {count}</span>}</h3>
       <ul ref={list}>
         {lines.map(({ id, text }, at) => (
           <li key={id} data-line={id}>
             <StatusMark kind="todo" size={16} silent />
             <Writes
               rests={rests}
-              label={`Requirement ${String(at + 1)}`}
+              label={`${parts ? 'Sub-issue' : 'Requirement'} ${String(at + 1)}`}
               hideLabel
               look="bare"
               lines={1}
@@ -1158,7 +1160,7 @@ function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps)
         }}
       >
         <Icon name="plus" size={16} />
-        {lines.length === 0 ? 'List the requirements for completing this issue' : 'Add requirement'}
+        {parts ? 'Add sub-issue' : lines.length === 0 ? 'List the requirements for completing this issue' : 'Add requirement'}
       </MayBeOff>
     </section>
   )

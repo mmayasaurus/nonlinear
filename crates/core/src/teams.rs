@@ -181,13 +181,11 @@ pub(crate) fn listed<T>(
     Ok(rows)
 }
 
-/// The one team that whoever asks can work in. With several nobody can tell
-/// which is meant, so this never guesses.
-pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
-    let crew = match actor {
-        Actor::Crew(id) => Some(id),
-        _ => None,
-    };
+/// All active teams open to the agent, including an agent with no team restriction.
+pub(crate) fn available(
+    conn: &Connection,
+    crew: Option<i64>,
+) -> Result<Vec<(i64, String)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, prefix FROM teams
          WHERE trashed_at IS NULL
@@ -198,6 +196,17 @@ pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreErro
     let teams: Vec<(i64, String)> = statement
         .query_map([crew], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    Ok(teams)
+}
+
+/// The one team that whoever asks can work in. With several nobody can tell
+/// which is meant, so this never guesses.
+pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
+    let crew = match actor {
+        Actor::Crew(id) => Some(id),
+        _ => None,
+    };
+    let teams = available(conn, crew)?;
     let why = match teams.as_slice() {
         [(only, _)] => return Ok(*only),
         [] => {
@@ -251,6 +260,17 @@ pub(crate) fn first_status(conn: &Connection, team: i64, kind: &str) -> Result<S
         params![team, kind],
     )?
     .ok_or_else(|| CoreError::Invalid(format!("This team has no status of the kind \"{kind}\".")))
+}
+
+/// A plan stays out of the working queue whenever the team has a place for it.
+pub(crate) fn for_plan(conn: &Connection, team: i64) -> Result<Status, CoreError> {
+    status_where(
+        conn,
+        "team_id=?1 AND NOT hidden AND kind IN ('backlog','triage','todo')
+         ORDER BY CASE kind WHEN 'backlog' THEN 1 WHEN 'triage' THEN 2 ELSE 3 END, position, id LIMIT 1",
+        [team],
+    )?
+    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. Go to Team settings > Statuses and show Backlog, Triage or To do.".into()))
 }
 
 pub(crate) fn known_kind(kind: &str) -> Result<(), CoreError> {

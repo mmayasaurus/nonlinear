@@ -99,7 +99,7 @@ export function PickIssue({ title, all, except, back, refused, off, onPick, onCl
       onSearch={setTyped}
       filter={false}
       nothing="No unfinished issue has this number or these words."
-      {...(hits.length > MOST && { foot: `${String(hits.length - MOST)} more. Type more words to find them.` })}
+      {...(hits.length > MOST && { foot: `${String(hits.length - MOST)} more match. Keep typing to narrow the list.` })}
     >
       {hits.slice(0, MOST).map((row) => (
         <MenuItem key={row.id} text={`${row.id} ${row.title}`} icon={<StatusMark kind={row.status_kind} size={17} />} off={off ?? refused(row.id)} onAction={() => { onPick(row.id) }}>

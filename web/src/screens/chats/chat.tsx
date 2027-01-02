@@ -262,6 +262,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               tools.day(i, one.at),
               <Said
                 key={one.id}
+                chat={chat.id} project={chat.work?.project ?? chat.lead_project}
                 one={one} {...tools.message(one.id)} onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined}
                 outside={copy}
                 model={chat.model}
