@@ -1797,35 +1797,40 @@ fn a_pick_of_a_drawing_sees_what_is_drawn_on_it() {
         row.picked_now.unwrap().changed
     };
     let change = |seen: i64, steps: Value| s.draw(&owner_ctx(), drawing(id, seen, steps)).unwrap();
-    change(1, json!([{"change":{"thing":"far","to":{"x":1200}}}]));
+    // Only the frame goes somewhere else, and nobody touches what stood in it. Then it comes back.
+    for (seen, x) in [(1, 15), (2, 1150), (3, 0)] {
+        change(seen, json!([{"change":{"thing":"Idea","to":{"x":x}}}]));
+        assert_eq!(changed(), x != 0, "{x}");
+    }
+    change(4, json!([{"change":{"thing":"far","to":{"x":1200}}}]));
     assert!(!changed());
     // All of it goes somewhere else.
     change(
-        2,
+        5,
         json!([{"change":{"thing":"Idea","to":{"x":100}}},{"change":{"thing":"yes","to":{"x":120}}}]),
     );
     assert!(!changed());
     change(
-        3,
+        6,
         json!([{"change":{"thing":"yes","to":{"backgroundColor":"#ffc9c9"}}}]),
     );
     assert!(changed());
     let plain = json!([{"change":{"thing":"yes","to":{"backgroundColor":"transparent"}}}]);
-    change(4, plain);
+    change(7, plain);
     assert!(!changed());
     // An agent said nothing of how thick it is, and so it was 2.
-    for (seen, thick) in [(5, 4), (6, 2)] {
+    for (seen, thick) in [(8, 4), (9, 2)] {
         change(
             seen,
             json!([{"change":{"thing":"yes","to":{"strokeWidth":thick}}}]),
         );
         assert_eq!(changed(), thick == 4);
     }
-    change(7, json!([{"change":{"thing":"yes","to":{"angle":0.5}}}]));
+    change(10, json!([{"change":{"thing":"yes","to":{"angle":0.5}}}]));
     assert!(changed());
     // The HTML that came into the frame since isn't what was picked.
     let a = b.agent("agent-a", "test");
-    let html = json!({"canvas":id,"name":"Idea","html":"<p>new</p>","seen":8});
+    let html = json!({"canvas":id,"name":"Idea","html":"<p>new</p>","seen":11});
     s.put_screen(&a.ctx(), serde_json::from_value(html).unwrap())
         .unwrap();
     let brief = s.brief(&a.ctx(), &issue, None).unwrap();

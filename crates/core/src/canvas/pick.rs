@@ -311,9 +311,8 @@ fn is_redrawn(
                     && x + w <= left + wide
                     && y + h <= top + high)
     };
-    Ok(now.iter().any(|(n, one)| {
-        let old = &was[n];
-        match (lies_on(old, before), lies_on(one, item)) {
+    let is_other =
+        |old: &CanvasThing, one: &CanvasThing| match (lies_on(old, before), lies_on(one, item)) {
             (false, false) => false,
             (true, true) => {
                 let moved = |at: usize| {
@@ -324,8 +323,26 @@ fn is_redrawn(
                 moved(0) || moved(1) || !looks_the_same(old, one)
             }
             _ => true,
+        };
+    if now.iter().any(|(n, one)| is_other(&was[n], one)) {
+        return Ok(true);
+    }
+    // Only a frame that went somewhere else can have left behind what nobody touched since.
+    let went = |at: usize| (place(item)[at] - place(before)[at]).abs() >= 1.;
+    if item.body["type"] != "frame" || !(went(0) || went(1)) {
+        return Ok(false);
+    }
+    let mut rest = conn.prepare_cached(
+        "SELECT thing FROM canvas_things WHERE canvas_id=?1 AND change_no<=?2 AND NOT gone",
+    )?;
+    for text in rest.query_map([canvas, change], |r| r.get::<_, String>(0))? {
+        let one: CanvasThing = serde_json::from_str(&text?)?;
+        // The words in a box go along with it, and the box is looked at itself.
+        if !one.body["containerId"].is_string() && is_other(&one, &one) {
+            return Ok(true);
         }
-    }))
+    }
+    Ok(false)
 }
 
 /// Behind the number of the event, for somebody who heard of an earlier pick on this canvas.

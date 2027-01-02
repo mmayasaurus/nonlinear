@@ -19,6 +19,7 @@ import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
+import type { StoodAs } from '../../wire/StoodAs.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { changeSaid } from './changes.tsx'
@@ -36,11 +37,13 @@ import './compare.css'
 // Two of something beside each other, at one scale, with what is different between them. A version is the
 // same screen later, and another idea is a screen of its own: both go here, and so do two states of the canvas.
 
-/** One version of one screen. `asPicked`: with the size, the mode and the styles that it was picked with. */
+/** One version of one screen. `asPicked`: with the size, the mode and the styles that it was picked with.
+    `stood`: as it stood at a change that is looked at, if the frame can have been changed since. */
 export interface ScreenSide {
   thing: number
   version: number
   asPicked?: boolean
+  stood?: StoodAs
 }
 /** What an agent wrote when it made the change that is shown. */
 export interface Said {
@@ -366,9 +369,10 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
   const shownAs = [from, to].map((side, i) => {
     const its = sides[i]
     if (!its || 'problem' in its) return null
+    const stood = side.stood ?? its.view.stood
     const as: ToPick = side.asPicked && kept && isPick(side)
       ? { version: side.version, size: kept.size, dark: kept.dark, ...(kept.look && { look: kept.look }) }
-      : { version: side.version, size: its.view.stood?.size ?? [390, 844], dark: its.view.stood?.dark === true, ...(look && { look }) }
+      : { version: side.version, size: stood?.size ?? [390, 844], dark: stood?.dark === true, ...(look && { look }) }
     return { as, view: its.view, css: cssOf(as.look, as.dark) }
   })
   const ids = [from, to].map((side, i) => `${keyOf(side)} ${shownAs[i]?.css ?? ''} ${String(shownAs[i]?.as.size)} ${String(turn)}`)
@@ -444,7 +448,8 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
             const its = shownAs[i]
             const id = ids[i] ?? ''
             const page = i === 0 ? left : right
-            const mine = isPick(side) && (side.asPicked === true || pickedNow?.changed === false || pickedNow?.version !== side.version)
+            const isAsPicked = !side.stood || (kept?.dark === side.stood.dark && kept.size.join() === side.stood.size.join())
+            const mine = isPick(side) && isAsPicked && (side.asPicked === true || pickedNow?.changed === false || pickedNow?.version !== side.version)
             const made = its?.view.versions.find(({ version }) => version === side.version)
             const title = `${isOne ? '' : `${nameIn(side.thing)}, `}${isOne ? versionSaid(side.version, marksOf(side.thing)) : `version ${String(side.version)}`}`
             return (

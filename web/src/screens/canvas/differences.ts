@@ -56,6 +56,19 @@ function looks(from: Style, to: Style): string[] {
   return all
 }
 
+const painted = ['fill', 'stroke', 'strokeWidth', 'strokeDasharray', 'opacity', 'display', 'visibility'] as const satisfies readonly (keyof Style)[]
+/** What an SVG draws. The server lists it as one part, so whatever is in it counts here, but not its names,
+    which nobody sees. How big it is and the color that it takes from around it are said on their own. */
+function drawnIn(svg: Element, doc: Document): string {
+  const bare = (html: string) => tidy(html.replace(/ data-(?:name|go)="[^"]*"/gu, ''))
+  const used = [...svg.querySelectorAll('use')].map((one) => doc.getElementById((one.getAttribute('href') ?? one.getAttribute('xlink:href') ?? '').replace(/^#/u, ''))?.innerHTML ?? '')
+  const paint = [svg, ...svg.querySelectorAll('*')].map((one) => {
+    const style = doc.defaultView?.getComputedStyle(one)
+    return style && painted.map((key) => (style[key] === style.color ? 'currentcolor' : style[key]))
+  })
+  return JSON.stringify([bare(svg.innerHTML), used.map(bare), svg.getAttribute('viewBox'), paint])
+}
+
 /** Those that kept their order among each other. Whoever isn't in there has moved. */
 function inOrder(all: readonly number[]): Set<number> {
   const [length, before] = [all.map(() => 1), all.map(() => -1)]
@@ -143,6 +156,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
       ...looks(style, next),
       ...inherited.flatMap(([key, say], i) => (style[key] === next[key] || mine[i] === given[i] ? [] : [say(style[key], next[key])])),
       ...(from.getAttribute('src') !== to.getAttribute('src') ? ['a new picture'] : []),
+      ...(from.localName === 'svg' && to.localName === 'svg' && drawnIn(from, before.doc) !== drawnIn(to, after.doc) ? ['changed'] : []),
       ...(from.getAttribute('data-go') !== to.getAttribute('data-go') ? [to.getAttribute('data-go') ? `now links to “${cut(tidy(to.getAttribute('data-go') ?? ''))}”` : 'leads nowhere now'] : []),
     ]
     // Words and their font make it as big as it is, so that is said only of what has neither of its own.

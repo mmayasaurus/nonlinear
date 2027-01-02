@@ -57,6 +57,9 @@ test('a change is shown beside what stood there right before, and a restored ver
   const change = { n: 4, event: 9, at: 0, by: 'agent-a', say: '', note: null, undoes: null, things: [1], stays: false }
   // Version 2 was undone before version 3 came.
   expect(shownChange(change, view(3, '', 1), view(4, '', 3), undefined)).toMatchObject({ what: 'screens', from: { thing: 1, version: 1 }, to: { thing: 1, version: 3 } })
+  // The frame got wider in a later change. That isn't what this one did.
+  const sized = (now: CanvasView, width: number): CanvasView => ({ ...now, things: now.things.map((one) => ({ ...one, body: { type: 'frame', width, height: 800, customData: { dark: true } } })) })
+  expect(shownChange(change, sized(view(3, '', 1), 390), sized(view(4, '', 3), 400.4), undefined)).toMatchObject({ from: { stood: { size: [390, 800], dark: true } }, to: { stood: { size: [400, 800], dark: true } } })
   expect(shownChange(change, view(3, 'a'), view(4, 'b'), undefined)).toMatchObject({ what: 'canvas', from: 3, to: 4, only: [1] })
   // Another window made version 3 and took it back, so this one is the fourth.
   expect(afterRestoring({ thing: 1, version: 1, asPicked: true }, { version: 4 })).toEqual({ from: { thing: 1, version: 1 }, to: { thing: 1, version: 4 } })
