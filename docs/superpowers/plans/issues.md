@@ -564,8 +564,9 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | guide/8b | Agents look Nonlinear up in the guide instead of guessing | guide/2 |
 | guide/9 | | guide/8b, finding/5 to 7 |
 | guide/9b | A chat points at what would help right now, if you want | guide/8b, 13/1b |
-| guide/9c | Check every article against the app, now and once more at the end | nothing |
-| guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9 |
+| guide/9c | Check every article of the guide against the app, for the first time | nothing |
+| guide/9d | Try every article by hand in the finished app, at the very end | needless/1 to 18, 13/15, guide/9c |
+| guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9, guide/9c |
 | watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
 | watching/1b | Try out which engine can show pages to an agent | nothing |
 | watching/1c | Try the small browser in ten short tries of two minutes | watching/1b |
@@ -8106,8 +8107,15 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Every claim of every article was compared with the code once, and what was wrong is corrected.
 - Done: An AI of another company has read every correction.
 - Done: What no article mentioned has one, the most useful first.
-- Done: At the end somebody has done the steps of every article in the finished app, and no article says `tried: not yet`.
-- Done: What both rounds found is in `docs/notes/guide-results.md`.
+- Done: Claims that only a try can decide are in `docs/notes/guide-results.md`, each with its article, and so is what the round found.
+
+### guide/9d
+
+- For: Somebody who does what an article says gets what it promises.
+- Done: What no article mentioned by then has one, written before the tries began.
+- Done: Somebody who hasn't seen the code has done the steps of every article in the finished app, and every claim that was left open is decided.
+- Done: No article says `tried: not yet`, apart from those that need somebody's own account or device. Those are named, and they say so.
+- Done: What the round found is in `docs/notes/guide-results.md`.
 
 ### guide/10
 
