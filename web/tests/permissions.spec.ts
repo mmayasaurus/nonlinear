@@ -40,6 +40,8 @@ test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlin
   await expect(projects.locator('.permission-line').first()).toContainText('One')
   await more.click()
   await expect(projects.locator('.permission-line')).toHaveCount(12)
+  // It comes up where "Show 1 more" was pressed, and takes no press before the pointer has moved.
+  await page.mouse.move(3, 3)
   await projects.getByRole('button', { name: 'Show fewer' }).click()
   await expect(projects.locator('.permission-line')).toHaveCount(11)
 })
