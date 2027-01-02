@@ -4,6 +4,7 @@ import { BothValues } from '../parts/both-values.tsx'
 import { Boxes } from '../parts/boxes.tsx'
 import { Button } from '../parts/button.tsx'
 import { Answer, Choices, Swatches } from '../parts/choices.tsx'
+import { ChangedPassages, ChangedRuns } from '../parts/changed-passages.tsx'
 import { Dialog } from '../parts/dialog.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { FieldAsk } from '../parts/field-ask.tsx'
@@ -15,7 +16,7 @@ import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Counted } from '../parts/counted.tsx'
 import { LongList, More, RestOf } from '../parts/long-list.tsx'
 import { Windowed } from '../parts/windowed.tsx'
-import { Suggested } from '../parts/suggested.tsx'
+import { Passage, Suggested } from '../parts/suggested.tsx'
 import { Words as LongWords } from '../parts/long-words.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { NotSavedList, type NotSavedLine } from '../parts/not-saved.tsx'
@@ -268,6 +269,9 @@ export const places: Record<string, Words> = {
   'Graph as a table, a column': (text) => graph({ column: text, asTable: true }),
   'Suggested': (text) => suggested(text, true),
   'Suggested, closed': (text) => suggested(text, false),
+  'ChangedRuns': (text) => <p><ChangedRuns runs={[{ text, kind: 'new' }]} /></p>,
+  'ChangedPassages': (text) => <ChangedPassages places={[{ line: 0, was: null, now: text }]} />,
+  'Passage': (text) => <Passage was="" now={text} />,
   'Keys': (text) => <Keys press={[text]} />,
   'LongList': (text) => <LongList label="Lines" rows={[text]} problem={text}>{() => <RestOf names={[text]} />}</LongList>,
   'Counted': (text) => <Counted label="Lines" count={1} preview={text}><More onPress={nothing} /></Counted>,

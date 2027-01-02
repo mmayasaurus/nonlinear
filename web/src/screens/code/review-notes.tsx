@@ -74,11 +74,12 @@ function LocalNotes({ issue, thread, head, file, text, spot, off, append, locati
   const to = [asked, holder, ...(folder?.crew ?? [])].find((name) => askable.some((one) => one.name === name)) ?? null
   const mine = notes?.filter(isOnCode).filter((note) => {
     const at = note.pin.lines
-    // The outside flag belongs to the issue the note is on. The folder doesn't count: the same lines are
-    // the same place, whichever folder the next note goes to.
+    const { above, lines, below } = at.seen ?? at.quote
+    // The outside flag belongs to the issue the note is on. A note from another folder is at the same place
+    // if the lines around it are the same, too: a `return` stands in many functions.
     return note.author === 'owner' && note.found === 'sure' &&
       at.path === file.path && at.side === spot.side && at.from === spot.from && at.to === spot.to &&
-      (at.seen ?? at.quote).lines === spot.quote.lines
+      lines === spot.quote.lines && (at.folder === folder?.n || (above === spot.quote.above && below === spot.quote.below))
   })
   const why = off ?? folderProblem ?? (folder ? undefined : 'This note needs a work folder for the issue.')
   const state = stateOf(key)

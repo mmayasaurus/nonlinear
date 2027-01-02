@@ -584,7 +584,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 38] = [
+    const MAY: [(&str, &str); 39] = [
         // An editor draft and its recovery copy aren't changes to the file.
         ("code/saves.rs", "code_draft released_code_copy"),
         // When somebody was last heard from.
@@ -595,6 +595,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("brief.rs", "brief_with_meaning"),
         // The last full version a shift read is the base for its next edit.
         ("pages/tree.rs", "page_section"),
+        // What of a page was in front of the owner. Nobody decides it, and it changes nothing of the page.
+        ("pages/since.rs", "saw_page"),
         (
             "runs.rs",
             "is_there program_is_closed report report_after_retirement",

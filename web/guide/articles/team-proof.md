@@ -2,7 +2,7 @@
 title: "Team settings > Reviews"
 chapter: Working with agents
 screens: [/team/:team/settings/reviews]
-does: [say-who-checks]
+does: [say-who-checks, reviewers]
 related: [proof, waiting, team-labels]
 words: [proof, verification, review rules, acceptance, who checks, done means, quality]
 files: [web/src/screens/team/live.tsx, web/src/screens/team/proof.tsx, web/src/store/who-checks.ts, crates/core/src/proof.rs]

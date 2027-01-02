@@ -1,6 +1,7 @@
 ---
 title: How agents work with non
 chapter: Working with agents
+related: [next-issue]
 words: [non, cli, terminal, mcp, commands, shift, brief, sign-on, agents]
 files: [crates/non/src/help.txt, web/src/screens/crew/agent-sign-on.tsx, crates/app/src/link.rs, crates/app/src/menu.rs, web/src/screens/crew/hooks-page.tsx]
 gallery: [crew]

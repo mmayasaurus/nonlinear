@@ -78,6 +78,7 @@ fn a_map_starts_at_the_named_page_and_counts_only_visible_links() {
                 private: true,
                 only_owner_writes: false,
                 suggests: false,
+                from: None,
             },
         )
         .unwrap();

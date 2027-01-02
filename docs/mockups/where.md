@@ -29,7 +29,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Inbox`, `InboxDark`, `InboxSmall` | Inbox split view with activity and reply | built | `/inbox` (inbox.tsx, live.tsx) | |
 | `AskedForAccess` | Nora asks to suggest changes to a page | not built | `/inbox` | Allow or refuse with an optional reply. |
 | `ProjectHandOver` | Receiving a project offer | not built | `/inbox` | Accept or decline before the deadline. |
-| `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` | Inbox > Suggested with a proposed sentence from How claims work | `begun` | `/inbox` (inbox.tsx, docs/suggestions.tsx) | A group “Suggested” at the top of the Inbox, with the cards of the page. The switcher (`What matters` / `The rest` / `Suggested`) and suggestions for rules and issues are missing. |
+| `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` | Inbox > Suggested with a proposed sentence from How claims work | `begun` | `/inbox` (inbox.tsx, docs/suggestions.tsx) | “Suggested” is a tab of its own beside “Activity”, with the cards of the page. `What matters` / `The rest` and suggestions for rules and issues are missing. |
 | `Notice` | macOS system notification banner with Dock badge | built | Native app (notice_center.rs, notices.rs) | ? (Live macOS banner untested in automated test builds per done.md). |
 | `MyIssues`, `MyIssuesSmall` | My issues with layout, Display and search controls | built | `/mine` (mine.tsx, live.tsx) | |
 | `CrewWork`, `CrewWorkDark`, `CrewWorkSmall` | Agent work with links to messages, questions and rules | built | `/crew` (work-strip.tsx, live-crew.tsx) | `CrewInApp` keeps the work strip and replaces the tabs. |
@@ -565,13 +565,13 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `LeadStates` | Extra orchestrator states: options, changes, replies, empty/loading | `begun` | goal-new.tsx, plan-changed.tsx, offer.tsx | Unfolded goal options, goal usage card, `Left out`/`Checked by` changes, unfolded unchanged pieces, reply-marked choices, board/chat notes offer card, empty/loading plan states |
 | `LeadFailedButtonsSmall` | Small-window three-tries screen with Pause and Stop | `page ready` | several.tsx, plan-runs.tsx | |
 | `PageMove` | Moving and folding pages inside a nested tree | `built` | `/docs`, page-tree.tsx, moving.ts | |
-| `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` | Three suggestions on How claims work | `begun` | `/docs`, `/project/:project/pages` (suggestions.tsx, parts/suggested.tsx) | The switch “Editing / Suggesting” is missing, see `PageSuggestMode`. |
-| `PageSuggestMode` | Suggesting mode | not built | Docs | Draft a change and give a reason. |
+| `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` | Three suggestions on How claims work | `built` | `/docs`, `/project/:project/pages` (suggestions.tsx, parts/suggested.tsx) |  |
+| `PageSuggestMode` | Suggesting mode | `built` | suggesting.tsx, article.tsx | The small window opens from “Suggest…” below the page, so it never lies over the text while somebody writes. |
 | `PageSuggestChanged` | The passage changed | `built` | parts/suggested.tsx | Both texts stand in the card. “Edit” puts them together, then “Accept” works. |
 | `PageSuggestBig` | Rewrite of more than half the page | `built` | suggestions.tsx, versions.tsx |  |
-| `PageSuggestAgents` | Share… > Your agents | `begun` | share.tsx | Who can decide is built. Access for single agents and Send to… are missing. |
+| `PageSuggestAgents` | Share… > Your agents | `begun` | share.tsx | “Only some…” and who can decide are built. Groups of agents and Send to… are missing. |
 | `PageShare` | Sharing a page with agents and other people | `begun` | `/project/:project/pages`, article.tsx, share.tsx | Agents can be kept out, read only, suggest or edit. No sharing with people. |
-| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives Merino read access and lets Shetland suggest changes. “Send to…” sends one of them a link with a message. |
+| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | `begun` | share.tsx | “Only some…” lists all agents with their rights, instead of a picker. “Send to…” is missing. |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |
@@ -651,11 +651,11 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagram is under More. Mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
-| `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `page ready` | change-strip.tsx, changed-text.tsx, docs.tsx | Hardcoded `changed: null` in live live.tsx; only shown with gallery data. |
+| `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `built` | change-strip.tsx, marks.ts, changed-passages.tsx, since.ts, in-front.ts | Marks what others changed since the owner last had the page in front of them. The page can be written in meanwhile. Shown as text, the changes stand above it. |
 | `PageTable` | Table row/column handles and two-column menu | `built` | `/docs`, table-grips.tsx | |
 | `PageAbout`, `PageAboutSmall` | "About this page" panel with live reader | `built` | `/project/:project/pages`, about-page.tsx, live.tsx | Links from rooms are missing. |
 | `PageBoth`, `PageBothDark`, `PageBothSmall` | Inline side-by-side conflict card for paragraph | `built` | `/project/:project/pages`, both.tsx, live.tsx | |
-| `PageLeftOut` | Banner and dashed box for removed paragraphs | `page ready` | left-out.tsx, docs.tsx | Hardcoded `left_out: null` and omits `onLeaveOut` in live live.tsx; only shown with gallery data. |
+| `PageLeftOut` | Banner and dashed box for removed paragraphs | `built` | left-out.tsx, since.ts |  |
 | `PageVersions`, `PageVersionsDark`, `PageVersionsSmall` | Version list and aligned side-by-side diff | `built` | `/project/:project/pages`, versions.tsx, live.tsx | |
 | `PageCheck` | "Is this page still right?" review card | `built` | `/project/:project/pages`, check.tsx, live.tsx | |
 | `PageWrong` | "What is wrong with it?" feedback card | `built` | `/project/:project/pages`, check.tsx, live.tsx | "Make an issue of it…" opens `/new` but always resolves `false`, leaving the draft open instead of clearing it after filing. |
@@ -774,7 +774,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PageTogether`, `PageTogetherDark`, `PageTogetherSmall` | Collaborative page with live cursors, selections, agent edits | not built | | |
 | `PageAlone` | Collaborative page while offline | not built | | |
 | `PageBack` | Collaborative page after reconnecting and merging edits | not built | | |
-| `PageSince` | Collaborative page showing changes since last visit | not built | | |
+| `PageSince` | Collaborative page showing changes since last visit | `begun` | change-strip.tsx, changed-text.tsx | The strip and who changed each place are built. The list by person in the side column and a color for each person are missing. |
 | `CanvasTogether` | Collaborative canvas with live pointers and held items | not built | | |
 | `People`, `PeopleDark` | Preferences People list with access summaries | not built | | |
 | `Person` | Single person sharing settings with three easy choices | not built | | |

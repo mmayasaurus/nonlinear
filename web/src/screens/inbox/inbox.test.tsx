@@ -91,15 +91,33 @@ test('Mark all as read turns off when nothing is unread and stays on when unread
   expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('No unread activity')
 })
 
-test('more suggestions than are shown are counted, and the next ones are one press away', () => {
+test('suggestions have a list of their own, which a link to one of them opens', () => {
   const line = (id: number): InboxLine => ({ ...readLine, id, kind: 'page_suggested', issue: null, page_suggested: { id, project: null, name: 'Notes', waiting: 1 } })
-  const lines = Array.from({ length: 15 }, (_, i) => line(i + 1))
-  const more = { lines, suggestedTotal: 40, onMoreSuggested: () => undefined }
-  expect(renderInbox(more)).toMatch(/15 of 40 suggested.*Show 15 more/s)
-  expect(renderInbox({ ...more, suggestedTotal: 20 })).toContain('Show 5 more')
-  expect(renderInbox({ ...more, suggestedTotal: 15 })).not.toContain('more</')
+  const lines = [readLine, ...Array.from({ length: 15 }, (_, i) => line(i + 2))]
+  const more = { lines, suggestedTotal: 40 }
+  const chosen = (html: string) => /aria-checked="true"[^>]*>(?:<[^>]*>)*([^<]*)/.exec(html)?.[1]
+  expect(chosen(renderInbox(more))).toBe('Activity')
+  expect(renderInbox(more)).toContain('Suggested 40')
+  expect(chosen(renderInbox({ ...more, open: 3 }))).toBe('Suggested 40')
+  // Once somebody has chosen, the last answer doesn't lead them elsewhere.
+  expect(renderInbox({ part: 'suggested' })).toContain('No suggestions waiting')
   // Unread ones among those aren't called nothing.
   expect(renderInbox({ ...more, unreadCount: 2 })).not.toContain('No unread activity')
+})
+
+test('each of the two lists opens a line of its own, and what goes wrong in one says nothing of the other', () => {
+  const suggested: InboxLine = { ...readLine, id: 2, kind: 'page_suggested', issue: null, page_suggested: { id: 2, project: null, name: 'Notes', waiting: 1 } }
+  const more = { lines: [readLine, suggested], suggestedTotal: 1 }
+  harness.active = true
+  const show = (part: 'activity' | 'suggested') => {
+    harness.index = 0
+    return renderInbox({ ...more, part })
+  }
+  for (const part of ['activity', 'suggested', 'activity'] as const) expect(show(part)).not.toContain('no longer available')
+  harness.active = false
+  const broken = { ...more, problem: 'It broke.', suggestedState: { isLoading: false, problem: undefined } }
+  expect(renderInbox({ ...broken, part: 'activity' })).toContain('It broke.')
+  expect(renderInbox({ ...broken, part: 'suggested' })).not.toContain('It broke.')
 })
 
 test('Send follows the Inbox comment in keyboard order', () => {
