@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub const PREFIX: &str = "chat-context.work.permission.";
+pub const ASK_SWITCH: &str = "chat-context.ask-switch";
 /// Between a project and a kind of AI in the name of a setting. In the finished program one text stands
 /// right behind another: without the line ends, `check-addresses.sh` reads a website such as "Some.ai".
 pub(crate) const BY_AI: &str = concat!("\n", ".ai.", "\n").trim_ascii();
@@ -35,6 +36,16 @@ pub struct Decision {
     pub source: String,
     pub until: Option<Ms>,
     pub expired: bool,
+}
+
+impl Decision {
+    pub fn description(&self) -> String {
+        match (self.mode, self.until) {
+            (Permission::Go, Some(until)) => describe(ALL, &json!(until)),
+            (Permission::Go, None) => describe(ALL, &json!("go")),
+            _ => self.mode.label().into(),
+        }
+    }
 }
 
 impl Permission {
@@ -249,6 +260,11 @@ fn question(
     to: &Value,
     now: Ms,
 ) -> Result<Option<String>, CoreError> {
+    if key == ASK_SWITCH {
+        return Ok((to == false && from != to).then(|| {
+            "Stop asking before you switch AIs or accounts? The new AI or account will receive the conversation and have access to the project folder according to its permissions. This applies to all project chats on this Mac.".into()
+        }));
+    }
     if key.starts_with(PREFIX) {
         check_time(from, to, now)?;
     }
@@ -488,4 +504,101 @@ pub(crate) fn expire(tx: &Tx) -> Result<(), CoreError> {
         )?;
     }
     Ok(())
+}
+
+/// Everything a switch depends on, read again in the transaction after the Mac answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub decision: Decision,
+    pub context: crate::ChatContext,
+    pub account: String,
+    pub ask: bool,
+    pub same: bool,
+    pub(crate) setting: Value,
+    pub(crate) project: i64,
+    pub(crate) chat: i64,
+    was: crate::NewChat,
+    last: i64,
+}
+
+pub(crate) fn switch_off(conn: &Connection, chat: i64) -> Result<Option<&'static str>, CoreError> {
+    if !crate::handoff::between_replies(conn, chat)? {
+        return Ok(Some(
+            "Wait for the reply to finish or answer the open question before switching.",
+        ));
+    }
+    // Another switch ends the handoff of the one before it.
+    if crate::handoff::pending(conn, chat)?.is_some_and(|job| {
+        job.stage != nonlinear_wire::RefreshStage::Waiting && !crate::handoff::of_a_switch(&job)
+    }) {
+        return Ok(Some("Finish the context refresh before switching."));
+    }
+    Ok(None)
+}
+
+impl Switch {
+    pub(crate) fn read(
+        conn: &Connection,
+        chat: i64,
+        project: i64,
+        new: &crate::NewChat,
+        now: Ms,
+    ) -> Result<Self, CoreError> {
+        let mut row = crate::chats::writable(conn, chat)?.row;
+        crate::chats::check_lead(conn, &row)?;
+        let was = crate::NewChat {
+            place: row.place,
+            model: row.model,
+        };
+        let ai = family(new.place, &new.model);
+        let same = was.place == new.place && ai.is_some() && ai == row.ai.as_deref();
+        row.place = new.place;
+        row.model = new.model.clone();
+        row.ai = ai.map(str::to_owned);
+        let account = match new.place {
+            ChatPlace::Account { program, account } => {
+                crate::accounts::find(
+                    conn,
+                    crate::WhichAccount {
+                        program,
+                        id: account,
+                    },
+                )?
+                .label
+            }
+            _ => {
+                return Err(CoreError::Invalid(
+                    "This model can’t work in a folder. Choose Just talk first.".into(),
+                ));
+            }
+        };
+        let setting = crate::prefs::pref(conn, ASK_SWITCH)?.unwrap_or(Value::Null);
+        Ok(Self {
+            decision: Levels::read(conn, &row, Some(project), &[PREFIX])?.decision(now),
+            context: crate::ChatContext::read(conn, &row, Some(project))?,
+            account,
+            ask: !same && setting != false,
+            same,
+            setting,
+            project,
+            chat,
+            was,
+            last: crate::handoff::last(conn, chat)?,
+        })
+    }
+}
+
+impl Store {
+    pub fn switch_off(&self, chat: i64) -> Result<Option<&'static str>, CoreError> {
+        self.read(|conn| switch_off(conn, chat))
+    }
+
+    pub fn switch_rights(
+        &self,
+        chat: i64,
+        project: i64,
+        new: &crate::NewChat,
+    ) -> Result<Switch, CoreError> {
+        self.read(|c| Switch::read(c, chat, project, new, self.permission_now()))
+    }
 }

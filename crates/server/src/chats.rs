@@ -241,7 +241,12 @@ impl Talks {
         if let Ok(keyed) = keyed {
             offered.extend(keyed);
         }
+        let was = (!book.work.is_empty()).then(|| book.models.clone());
         book.offer(offered);
+        // An open chat that works in a folder says what each new model may do there.
+        if was.is_some_and(|was| was != book.models) {
+            app.live.name(Part::Chats);
+        }
         // A sign-in can finish while a different account is still being asked.
         if !is_whole || book.invalidated.is_some_and(|at| at >= started) {
             book.looked_at = last;
@@ -523,6 +528,12 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             if let Some(work) = work {
                 fill_work(store, vec![(&mut page.chat, Arc::clone(&work))])?;
                 work.fill(app, &mut page);
+                if before.is_none() && page.chat.work.is_some() {
+                    page.switch_off = store.switch_off(*chat)?.map(str::to_owned);
+                    if page.switch_off.is_none() {
+                        page.switches = Some(work.switches(app)?);
+                    }
+                }
                 if let Some(note) = page.boundary {
                     page.can_go_back = store
                         .chat_to_run_in(*chat, Some(work.project()))
@@ -660,7 +671,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         let different = run.place != new.place || run.model != new.model;
         if different && talks.book().work.contains_key(&chat) {
             return Err(Refusal::invalid(
-                "Choose Just talk before switching models.",
+                "This chat has folder access. Open the chat and click the model name to choose another model.",
             ));
         }
         Ok(different)
@@ -805,7 +816,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             }
             Value::Null
         }
-        ChatOp::Model { chat, model } => {
+        ChatOp::Model { chat, model, .. } => {
             let new = choice(model, None)?;
             let different = if let Some(m) = &new {
                 switching(chat, &store.chat_to_run(chat)?, m)?
@@ -2981,7 +2992,16 @@ mod between_calls {
             program: nonlinear_wire::AiProgram::Codex,
             account: None,
         };
-        answer(&app, &owner_ctx(), ChatOp::Model { chat, model: 2 }).unwrap();
+        answer(
+            &app,
+            &owner_ctx(),
+            ChatOp::Model {
+                chat,
+                model: 2,
+                work: None,
+            },
+        )
+        .unwrap();
         assert!(heard(&app, chat, id, Heard::Words("part".into())));
         assert!(!heard(&app, chat, id, Heard::SignedOut));
         assert_eq!(app.talks.book().state(chat), ChatState::Quiet);
