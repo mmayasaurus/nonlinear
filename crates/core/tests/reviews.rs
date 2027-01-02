@@ -1233,9 +1233,9 @@ fn the_maker_of_an_earlier_shift_reviews_nothing_if_the_owner_said_so() {
     common::seed(
         &b,
         "seed",
-        "INSERT INTO run_models(run,at,model,said_by)
-         SELECT coalesce(program_run,external_id),1,'gemini-test','file' FROM sessions
-         WHERE crew_id=(SELECT id FROM crew WHERE name='agent-a')",
+        "UPDATE sessions SET external_id='run-a'
+         WHERE crew_id=(SELECT id FROM crew WHERE name='agent-a');
+         INSERT INTO run_models(run,at,model,said_by) VALUES('run-a',1,'gemini-test','file')",
     );
     let third = b.agent("agent-c", "three");
     let mut strict = list(

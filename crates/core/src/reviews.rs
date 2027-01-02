@@ -127,6 +127,62 @@ struct Credit {
     session: Option<String>,
 }
 
+/// A request to a model by key that went out, so it was paid for.
+#[derive(Clone, Serialize, Deserialize)]
+struct Receipt {
+    step: String,
+    who: Reviewer,
+    // Where its line stands in the record's list. Nowhere once nothing took its place.
+    line: Option<usize>,
+}
+
+/// Receipts go along with their lines when the list changes. A line that moved is still itself,
+/// and one with another effort or key stands for the one it replaced, so that no change of a
+/// setting buys a second review. Lines that were paid for find theirs first.
+fn follow(paid: &mut [Receipt], old: &[Reviewer], new: &[Reviewer]) {
+    let same_line = |a: &Reviewer, b: &Reviewer| a == b;
+    let same_model = |a: &Reviewer, b: &Reviewer| {
+        matches!((a, b), (
+            Reviewer::Model { place: crate::ChatPlace::Key { .. }, name: one, .. },
+            Reviewer::Model { place: crate::ChatPlace::Key { .. }, name: other, .. },
+        ) if one == other)
+    };
+    let ways: [&dyn Fn(&Reviewer, &Reviewer) -> bool; 2] = [&same_line, &same_model];
+    let mut open: Vec<usize> = (0..new.len()).collect();
+    let mut now = vec![None; old.len()];
+    let mut lines: Vec<usize> = (0..old.len()).collect();
+    lines.sort_by_key(|line| !paid.iter().any(|one| one.line == Some(*line)));
+    for fits in ways {
+        for line in lines.iter().copied() {
+            if now[line].is_none() {
+                let fitting = |at: &usize| fits(&old[line], &new[*at]);
+                let its = open
+                    .iter()
+                    .position(|at| *at == line && fitting(at))
+                    .or_else(|| open.iter().position(fitting));
+                now[line] = its.map(|at| open.remove(at));
+            }
+        }
+    }
+    for one in paid.iter_mut() {
+        one.line = one.line.and_then(|line| now.get(line).copied().flatten());
+    }
+    // One whose line was taken out comes back with it.
+    for at in 0..paid.len() {
+        if paid[at].line.is_none() {
+            let its = ways.iter().find_map(|fits| {
+                open.iter().copied().find(|to| {
+                    fits(&paid[at].who, &new[*to])
+                        && !paid
+                            .iter()
+                            .any(|one| one.step == paid[at].step && one.line == Some(*to))
+                })
+            });
+            paid[at].line = its;
+        }
+    }
+}
+
 // The pull request may still point at an earlier reviewed commit.
 #[derive(Clone, Serialize, Deserialize)]
 struct Unreadable {
@@ -148,7 +204,7 @@ struct Record {
     // Recorded when Chats actually takes a key request, never just on queueing.
     // Older records only named the model. Keep those receipts too.
     sent: Vec<(String, String)>,
-    paid: Vec<(String, Reviewer, usize)>,
+    paid: Vec<Receipt>,
     checking_change: i64,
     page: ReviewPage,
     rule: Option<ReviewRule>,
@@ -519,9 +575,8 @@ impl Record {
         })
     }
 
-    // A receipt belongs to the line that it was paid for. If that one moved, it belongs to the
-    // same line elsewhere, and if its effort or key changed, to whatever stands in its place.
-    // Only then does the first line of this model take it: nothing buys a second read.
+    // Each line is paid for once. An older record only says which model was asked, so the first
+    // lines of that model take those.
     fn sent_already(
         &self,
         place: crate::ChatPlace,
@@ -546,20 +601,13 @@ impl Record {
             .enumerate()
             .filter(|(_, who)| same_model(who))
             .collect();
-        let mut receipts: Vec<_> = self
-            .paid
-            .iter()
-            .filter(|(at, who, _)| at == &step && same_model(who))
-            .collect();
-        for (is_same, is_here) in [(true, true), (true, false), (false, true)] {
-            receipts.retain(|(_, who, was)| {
-                let its = lines
-                    .iter()
-                    .position(|(at, one)| (!is_same || *one == who) && (!is_here || at == was));
-                its.map(|index| lines.remove(index)).is_none()
-            });
-        }
-        let mut unmatched = receipts.len();
+        lines.retain(|(at, _)| {
+            !self
+                .paid
+                .iter()
+                .any(|one| one.step == step && one.line == Some(*at))
+        });
+        let mut unmatched = 0;
         for (at, model) in &self.sent {
             if model == name
                 && (at == &step
@@ -1267,6 +1315,9 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     was.told = false;
     was.sent = before.sent.clone();
     was.paid = before.paid.clone();
+    if let (Some(now), Some(then)) = (&before.rule, &was.rule) {
+        follow(&mut was.paid, &now.order, &then.order);
+    }
     was.notice = before.notice.clone();
     // A later move or merge still counts when undoing a review or a skip.
     was.floor = before.floor.clone();
@@ -1550,6 +1601,8 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
                 } else {
                     record.credits.clear();
                 }
+                let old = record.rule.take().map_or_else(Vec::new, |rule| rule.order);
+                follow(&mut record.paid, &old, &choice.order);
                 record.rule = Some(choice.clone());
                 record.page.target = Some(target.clone());
                 record.page.required = choice.count;
@@ -2071,7 +2124,11 @@ pub(crate) fn before_sending(conn: &Connection, said: i64) -> Result<(), CoreErr
                 .and_then(|rule| rule.order.get(line))
                 .ok_or_else(invalid)?;
             let mut paid = record.paid;
-            paid.push((step, who.clone(), line));
+            paid.push(Receipt {
+                step,
+                who: who.clone(),
+                line: Some(line),
+            });
             conn.execute(
                 "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.paid',json(?1)) WHERE id=?2",
                 params![serde_json::to_string(&paid)?,id],
