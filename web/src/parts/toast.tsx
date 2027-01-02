@@ -205,12 +205,18 @@ export function Toasts({ children }: { children?: ReactNode }) {
       if (inSight !== shown) tellAll()
       if (!signal.aborted) tellHowHigh(current)
     }
-    window.addEventListener('pointerdown', ({ button, ctrlKey }) => {
+    let from = { x: 0, y: 0 }
+    window.addEventListener('pointerdown', ({ button, ctrlKey, clientX, clientY }) => {
       clearTimeout(longest)
+      from = { x: clientX, y: clientY }
       // The menu of the browser doesn't say when the button is let go.
       isPressing = button === 0 && !ctrlKey
       // Nor does the browser always say it. Nothing waits longer than a slow press takes.
       if (isPressing) longest = setTimeout(over, 1000)
+    }, { capture: true, signal })
+    // Whoever moves something presses no button.
+    window.addEventListener('pointermove', ({ clientX, clientY }) => {
+      if (isPressing && Math.hypot(clientX - from.x, clientY - from.y) > 5) over()
     }, { capture: true, signal })
     // The click comes after the pointer is let go. After a drag there is none.
     for (const end of ['pointerup', 'pointercancel', 'dragstart']) {
