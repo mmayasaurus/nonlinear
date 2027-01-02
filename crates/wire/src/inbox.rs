@@ -72,6 +72,8 @@ pub enum InboxKind {
     /// An agent suggested changes to a page. One line for each page and author, as long as one waits.
     PageSuggested,
     AccountLow,
+    /// An agent wrote to the owner in a note on a canvas, or can't make a screen it was asked for.
+    CanvasNote,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -104,6 +106,7 @@ impl InboxKind {
         InboxKind::InView,
         InboxKind::PageSuggested,
         InboxKind::AccountLow,
+        InboxKind::CanvasNote,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -133,6 +136,7 @@ impl InboxKind {
             InboxKind::OpinionsEnded => "opinions_ended",
             InboxKind::AccountLow => "account_low",
             InboxKind::PageSuggested => "page_suggested",
+            InboxKind::CanvasNote => "canvas_note",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -169,6 +173,7 @@ impl InboxKind {
             | InboxKind::OpinionsEnded
             | InboxKind::AccountLow
             | InboxKind::PageSuggested
+            | InboxKind::CanvasNote
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -201,6 +206,7 @@ impl InboxKind {
             | InboxKind::VoteEnded
             | InboxKind::OpinionsEnded
             | InboxKind::PageSuggested
+            | InboxKind::CanvasNote
             | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::NamedYou
@@ -222,6 +228,15 @@ pub struct PageNoteLink {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
     pub suggestion: bool,
+}
+
+/// A note on a canvas that the line is about, with the name of today.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CanvasNoteLink {
+    pub canvas: i64,
+    pub title: String,
+    pub note: i64,
 }
 
 /// A page with suggestions of the agent that the line is about.
@@ -294,6 +309,9 @@ pub struct InboxLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub canvas_note: Option<CanvasNoteLink>,
 }
 
 /// Which lines to give.

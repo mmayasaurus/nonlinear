@@ -49,7 +49,8 @@ import { targetsOf, lineOf, lower, partAtKey, partKey, titledPart, type Chosen }
 import { Changes } from './changes.tsx'
 import { Compare, type Comparing, type Said } from './compare.tsx'
 import type { Api, AppState, ExcalidrawProps, HowToSave } from './excalidraw.ts'
-import { IntoIssues, type Wanted } from './into-issues.tsx'
+import { BuildThis, type Drawn } from './build-this.tsx'
+import { IntoIssues, type IssueChoices, type Wanted } from './into-issues.tsx'
 import { Links } from './links.tsx'
 import { areaOf, around, dragged, isWhole, liesOn, markAt, markNow, partAt, partOf, pathOf, placeOf, readPlace, storedMark, whereIs, within, type NotePlace, type PartAt } from './marks.ts'
 import { PictureEditor, type Result } from './picture/editor.tsx'
@@ -60,7 +61,7 @@ import { usePointing, type Points } from './pointing.ts'
 import { boxOf, nameOf, insideOf, titled, typeOf } from './said.ts'
 import { SaveAs } from './save-as.tsx'
 import { SendTo, type Destination } from './send-to.tsx'
-import { areaOfPart, drawnScreen, elementOf, partAround, partHolding, partUnder, previewPart } from './frames.ts'
+import { areaOfPart, cssOf, drawnScreen, elementOf, partAround, partHolding, partUnder, previewPart } from './frames.ts'
 import { checkedNotes } from './findings.ts'
 import { putAway } from './measure.ts'
 import { AskFix, CheckPanel, type FixRequest, Locations, checkLine, handoff, useChecks } from './check.tsx'
@@ -69,17 +70,19 @@ import { allowed, cannotEdit, sameScreen, textOn, useHand } from './hand.ts'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import type { Spot } from '../../wire/Spot.ts'
 import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
+import type { ScreensAsked } from '../../wire/ScreensAsked.ts'
 import { HandPanel, LabelEditor, PartMenu } from './parts.tsx'
 import { PreviewLines, ScreenLabels, Screens, screensIn, type GetScreen, type Shown } from './screens.tsx'
-import { pictureAtWidth, pictureOfScreen } from './screen-picture.ts'
+import { pictureAtWidth, pictureOfScreen, standalone } from './screen-picture.ts'
 import { Preview } from './preview.tsx'
 import { usePicture } from './sketch.tsx'
 import { Start, type Begins, type BeginsWith } from './start.tsx'
 import type { Board, Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
-import { goesOnIn, Talk, type Askable } from './talk.tsx'
+import { AskWhom, goesOnIn, Talk, type Askable } from './talk.tsx'
 import { shownChange, standsAs, withMark } from './versions.ts'
-import { pictureOfPick, sameDesign, whyNoPick, type ToPick } from './picked.ts'
+import { isWords, lostPlace } from './lost.ts'
+import { pictureOfPick, sameDesign, sinceSaid, whyNoPick, type ToPick } from './picked.ts'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
 import './canvas.css'
@@ -122,8 +125,8 @@ export interface CanvasProps {
   issues: BeginsWith
   onFindIssue: (typed: string) => void
   issueHref: (id: string) => string
-  /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why` and
-      `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
+  /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why`, `stop 3 12` (the thing and the request), `build title 3`, `build text 3 2`
+      (the thing and its version) and `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
   useDrafts: (about: string) => Drafting
   getPicture: (sha: string) => Promise<Blob>
   /** Keeps all of a picture, and gives its hash back. */
@@ -132,12 +135,20 @@ export interface CanvasProps {
   onNote: (note: NewNote, saved?: () => void) => Promise<unknown>
   onAnswer: (note: number, text: string) => Promise<unknown>
   onSettle: (note: number, settled: boolean) => Promise<unknown>
+  /** The note is for this agent now. */
+  onGiveNote: (note: number, who: string) => Promise<unknown>
   onTrashNote: (note: number) => Promise<unknown>
   onTakeBack: (event: number) => void
   onTrash: () => void
   onPick: (pick: CanvasPick | null) => Promise<unknown>
   /** Files an issue. The picture of its note goes along. */
-  onIssue: (wanted: Wanted & { picture: string | null }) => Promise<unknown>
+  onIssue: (wanted: Wanted) => Promise<unknown>
+  /** Puts it on an issue that is there already. */
+  onAddToIssue: (wanted: Wanted, issue: string) => Promise<unknown>
+  choices: IssueChoices
+  /** Asks another agent for a screen that is still empty, or stops waiting for it. */
+  onAskInstead: (thing: number, request: number, who: string | null) => Promise<unknown>
+  onStopWaiting: (thing: number, request: number | undefined, why: string) => Promise<unknown>
   /** Takes the background out of a picture that the server has. Answers the hash of the new one. */
   onCutOut: (sha: string) => Promise<string>
   /** Asks where a file goes that the server has. Answers where it is, or `null` if nobody chose a place. */
@@ -158,7 +169,7 @@ export interface CanvasProps {
   project: string | undefined
   onLook: (to: ProjectLook | null, from: ProjectLook | null) => Promise<unknown>
   /** Puts an empty screen there for each of `who`, and asks them to fill it. */
-  onAskScreens: (ask: { text: string; who: string[]; size: readonly [number, number]; of: On | null }) => Promise<unknown>
+  onAskScreens: (ask: { text: string; who: string[]; size: readonly [number, number]; of: On | null }) => Promise<Pick<ScreensAsked, 'things'>>
   /** Asks agents about one screen: all of them, or nobody. */
   onAskOpinions: (ask: Omit<OpinionsAsked, 'canvas'>) => Promise<unknown>
   /** A small change by hand to a part of a screen. */
@@ -240,7 +251,7 @@ export function Canvas(props: CanvasProps) {
   }
   return (
     <div className={isGone ? 'screen docs-gone' : 'screen'}>
-      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk' || name.startsWith('part ') || name.startsWith('hand ')) ? 'on this canvas' : null)} />
+      <YouWereWriting {...drafting} gone={(name) => (isGone && isWords(name) ? 'on this canvas' : null)} />
       {isGone ? (
         <Quiet>
           <h1 className="unseen">Canvas</h1>
@@ -281,6 +292,21 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   /** Two of something side by side, over the canvas. */
   const [comparing, setComparing] = useState<Comparing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
+  /** Screens that somebody asked for here. The answer comes before they are on the canvas, and then all of it is shown:
+      they stand beside the others, where the side panel would cover them. */
+  const [awaited, setAwaited] = useState<readonly number[] | null>(null)
+  /** What was picked when “Build this” opened. */
+  const [building, setBuilding] = useState<CanvasPick | null>(null)
+  /** How many issues are on their way. Their window can close before the answer puts its words away. */
+  const [filing, setFiling] = useState(0)
+  const file = async (act: () => Promise<unknown>) => {
+    setFiling((many) => many + 1)
+    try {
+      await act()
+    } finally {
+      setFiling((many) => many - 1)
+    }
+  }
   /** What is being saved, sent or linked, and of which part it began. */
   const start = readOnly && props.panel !== 'look' ? undefined : props.panel
   const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(start === 'save' || start === 'send' || start === 'links' ? { what: start } : null)
@@ -702,12 +728,26 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       onGone: () => { active.delete(close) } })
     active.set(close, { id, stamps })
   }
-  const openCheck = (thing: CanvasThing) => {
+  /** The panel isn't there yet, and gets the focus as soon as it is. */
+  const comesToPanel = useRef(false)
+  useLayoutEffect(() => {
+    if (!comesToPanel.current || !panel.current) return
+    comesToPanel.current = false
+    panel.current.focus()
+  })
+  const goToPanel = () => {
+    if (panel.current) panel.current.focus()
+    else comesToPanel.current = true
+  }
+  const openCheck = (thing: CanvasThing, fromMenu = false) => {
     setChecking(thing.id)
     setSide('check')
     setHasSide(true)
+    // A frame later it could take the focus from the finding that somebody is pressing by then, and
+    // the press would be lost. Only a menu gives the focus back first when it closes.
+    if (!fromMenu) goToPanel()
     requestAnimationFrame(() => {
-      panel.current?.focus()
+      if (fromMenu) panel.current?.focus()
       showArea([byN.get(thing.n)])
     })
   }
@@ -1018,15 +1058,23 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const typed = drafting.drafts[key]?.text ?? text
     send(key, { no: 'The request wasn’t sent.', isSeen: () => asks !== null || shows.current.talk, isKept: true }, async () => {
       await sync.saved()
-      await props.onAskScreens({ text, who, size: [Math.round(w), Math.round(h)], of })
+      setAwaited((await props.onAskScreens({ text, who, size: [Math.round(w), Math.round(h)], of })).things)
     }, () => {
       if (asks && current.current.drafts[key]?.text !== typed) return
       drafting.putAway(key, typed)
       if (key === 'talk') setSide('talk')
       setAsks(null)
-      requestAnimationFrame(() => { if (its && api) its.show(api) })
     })
   }
+  const showAll = useEffectEvent(() => { if (its && api) its.show(api) })
+  useEffect(() => {
+    if (!awaited?.every((n) => byN.has(n))) return undefined
+    const frame = requestAnimationFrame(() => {
+      showAll()
+      setAwaited(null)
+    })
+    return () => { cancelAnimationFrame(frame) }
+  }, [awaited, byN])
   // ---- Touching up a picture ----
 
   // Only once the drawing isn't `inert` anymore. Without the focus on it, Backspace would be "one page back".
@@ -1218,7 +1266,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const inPanel = panel.current?.contains(document.activeElement) === true
     if (!inPanel) {
       setHasSide(true)
-      requestAnimationFrame(() => { panel.current?.focus() })
+      goToPanel()
       return
     }
     const order: readonly Side[] = ['things', 'notes', 'talk', 'changes']
@@ -1236,7 +1284,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const canDraw = readOnly === undefined
   const isBare = isThere && byN.size === 0 && view.tool === 'selection' && !isMarking && canDraw
   const openCount = notes.filter(isOpenNote).length
-  /** The one that is chosen, or else the newest: what more versions would be versions of. */
+  /** The one that is chosen, or else the newest: what alternatives would be alternatives to. */
   const lastScreen = (chosen && thingsById.get(chosen.id)) ?? selection.find(({ screen }) => typeof screen?.html === 'number') ?? things.findLast(({ screen }) => typeof screen?.html === 'number')
   const asksFor = isBare ? notes.findLast((note) => isOpenNote(note) && isWhole(note.pin.canvas.spot.mark)) : undefined
   const isBeginning = isBare && !asksFor && !place
@@ -1253,6 +1301,41 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const pointedPart = pointed === null ? null : partAtKey(pointed)
   const part = pointedPart ? partNow(pointedPart) : pointedThing ? partOf(pointedThing, [...byN.values()], inside) : null
   const pickedShape = canvas.picked ? byN.get(canvas.picked.thing) : undefined
+  // Another window can have made the issue. After an Undo this doesn’t open by itself.
+  if (building && canvas.picked_issue !== null) setBuilding(null)
+  /** The picture of a design as it was picked, whatever the canvas shows by now. Every issue gets this one. */
+  const drawPick = (design: CanvasPick) => pictureOfPick(design, {
+    getScreen: props.getScreen, getCanvas: props.getCanvas,
+    drawScreen: async (view, { size: [width, height], dark, look }) => {
+      const shape = { id: '', x: 0, y: 0, width, height, customData: { dark } } as unknown as Shape
+      return fromData((await pictureOfScreen(shape, view, look ?? null, 2)).dataURL)
+    },
+    drawThings: async (all, id) => {
+      if (!its) throw new Error('The canvas didn’t load.')
+      const from = { things: all, look: design.kept?.look ?? null, getScreen: ({ n, screen }: CanvasThing) => props.getScreen(n, { ...(screen && { version: screen.version }) }) }
+      return (await its.pictureOfThings(from, [id], async (sha) => dataOf(await getPicture(sha)), { scale: 2 })).picture
+    },
+  })
+  /** What goes along with "Build this": exactly what was picked. What can’t be made is said, and the issue can do without. */
+  const drawBuild = async (design: CanvasPick): Promise<Drawn> => {
+    const { kept } = design
+    const [files, missing]: [Drawn['files'][number][], string[]] = [[], []]
+    const name = `${fileNameOf(design.name, 'design')}${kept?.version === undefined ? '' : ` version ${String(kept.version)}`}`
+    if (kept?.version !== undefined) {
+      try {
+        const { html } = await props.getScreen(design.thing, { version: kept.version, toSave: true })
+        files.push({ says: 'Screen HTML', name: `${name}.html`, file: standalone(html, kept.look ?? null, kept.dark) })
+      } catch (wrong) {
+        missing.push(`Couldn’t attach the HTML. ${wrong instanceof Error ? wrong.message : String(wrong)} An agent can read it on the canvas.`)
+      }
+    }
+    const made = await drawPick(design)
+    const picture = 'picture' in made ? made.picture : null
+    if (picture) files.push({ says: 'Picture', name: `${name}.png`, file: picture })
+    if ('why' in made) missing.push(`Couldn’t create the picture. ${made.why}`)
+    if (kept?.look) files.push({ says: 'Project colors and fonts', name: 'project-look.css', file: new Blob([`/* Light */\n${cssOf(kept.look, false)}\n/* Dark */\n@media (prefers-color-scheme: dark){${cssOf(kept.look, true)}}\n`], { type: 'text/css' }) })
+    return { files, picture, missing }
+  }
   const unsaved = saving.unsaved
   const dots: CSSProperties = { backgroundPosition: `${String(view.x * view.zoom)}px ${String(view.y * view.zoom)}px`, backgroundSize: `${String(22 * view.zoom)}px ${String(22 * view.zoom)}px` }
 
@@ -1348,6 +1431,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           if (left > box.width || top > box.height || left + w * zoom.value < 0 || top + h * zoom.value < 0) showArea([shape])
         }}
         onPick={(thing) => { if (thing) beginPick.current(thing); else clearPick.current() }}
+        onBuild={canvas.picked_issue === null ? () => { setBuilding(canvas.picked) } : undefined}
         noPick={(thing) => whyNoPick(thing, shownScreens.get(thing.id), broken.has(thing.id), editedScreen === thing.n)}
         onShow={(id) => { showArea([shapeOf(id)]) }}
         screens={shownScreens}
@@ -1375,7 +1459,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, off, canvas.picked, canvas.picked_now, acknowledged, showArea, sync, middle, shownScreens, broken, editedScreen, chosen, also, pickPart, openPart])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, canvas.picked_issue, canvas.picked_now, acknowledged, showArea, sync, middle, shownScreens, broken, editedScreen, chosen, also, pickPart, openPart])
 
   /** What stands there now. Another version by an agent can come while the question is open, and isn't picked then. */
   const startPick = (thing: CanvasThing, as?: ToPick, made = 0) => {
@@ -1476,12 +1560,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       <span className="unseen" role="status"><Words>{selectedParts.length > 1 ? `${String(selectedParts.length)} parts selected, ${selectedParts.map((p) => p.part.name ?? p.name).join(', ')}` : chosenPart?.name ?? ''}</Words></span>
       <span className="unseen" role="status"><Words>{said}</Words></span>
       <div className="pane-lost">
-        <YouWereWriting {...drafting} gone={(name) => {
+        <YouWereWriting {...drafting} gone={(name, { text }) => {
           if (name.startsWith('hand ') && name === hand.key && (hand.unreadable || (hand.draft && !things.some((thing) => thing.n === hand.draft?.thing)))) return 'on a screen that couldn’t be opened'
           // Before each picked design had a title of its own, this didn't say which one it was for.
           if (name === 'issue pick') return 'in the title of an issue for a picked design'
           // Older drafts only have a path. Never put their words in a part by position.
-          return name.startsWith('part ') ? 'in a label on an earlier screen' : null
+          return name.startsWith('part ') ? 'in a label on an earlier screen' : lostPlace(name, text, { things, canvas, isOpen: building !== null || isMaking || filing > 0 })
         }} />
       </div>
       <PageHead actions title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(!compact && props.parent && { behind: props.parent })}>
@@ -1520,6 +1604,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 {designs.length > 1 && <MenuItem icon="beside" off={readOnly ?? off ?? previewOff} onAction={() => {
                   if (api && its) { its.tidy(api, new Set(designs.map(({ id }) => id))); its.show(api) }
                 }}>Tidy up in rows</MenuItem>}
+                {canvas.picked && canvas.picked_issue === null && <MenuItem icon="mine" off={readOnly ?? off} onAction={() => { setBuilding(canvas.picked) }}>Build this…</MenuItem>}
                 {selection.length > 0 && selection.every((one) => !one.screen) && <MenuItem icon="comment" off={readOnly} onAction={() => {
                   const marks = selection.map((one) => one.id)
                   const mark = { box: around(selection.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })) }
@@ -1675,6 +1760,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 checkOf={(thing) => checkLine(reports.get(thing.id), checkStatus.get(thing.id))}
                 {...{ places, notes, people, readOnly, off }}
                 row={canvas}
+                built={canvas.picked_issue === null ? null : { issue: canvas.picked_issue, href: props.issueHref(canvas.picked_issue) }}
+                onBuild={() => { setBuilding(canvas.picked) }}
+                askable={props.askable}
+                drafting={drafting}
+                onInstead={props.onAskInstead}
+                onStop={props.onStopWaiting}
                 acknowledged={acknowledged}
                 isMarking={isMarking}
                 onScreen={(area) => ({ ...onScreen(area, view), w: area.w * view.zoom, h: area.h * view.zoom })}
@@ -1838,6 +1929,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   </div>
                 </>}
                 onAnswer={props.onAnswer}
+                giving={{ show: (give) => <AskWhom label="Give this note to" askable={props.askable} value={null} onChange={give} people={people} />, send: props.onGiveNote }}
                 onSettle={props.onSettle}
                 onTrash={props.onTrashNote}
                 onClose={() => { setOpenNote(null) }}
@@ -1945,7 +2037,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
               {side === 'notes' && props.notes !== undefined && (notes.length === 0
                 ? <Empty title="No notes yet" actions={canDraw && <Button icon="comment" onPress={() => { choose('note') }}>Write a note</Button>}>Select a spot on the canvas and leave a note. You can choose which agent gets it.</Empty>
                 : <NoteList notes={[...notes].sort((one, other) => Number(one.found === 'sure') - Number(other.found === 'sure') || Number(isOpenNote(other)) - Number(isOpenNote(one)) || other.id - one.id)} where={whereOf} now={openNote} onOpen={goToNote} />)}
-              {side === 'notes' && lastScreen && <Button icon="crew" off={readOnly ?? off} onPress={() => { setAsks({ what: 'versions', thing: lastScreen }) }}>Ask for more versions…</Button>}
+              {side === 'notes' && lastScreen && <Button icon="crew" off={readOnly ?? off} onPress={() => { setAsks({ what: 'versions', thing: lastScreen }) }}>Ask for alternatives…</Button>}
               {side === 'changes' && <Changes changes={changes} people={people} off={readOnly ?? off} onTakeBack={({ event }) => { props.onTakeBack(event) }} onShow={(change) => { showArea(change.things.map((n) => byN.get(n))) }} onCompare={compareChange} />}
               {side === 'things' && list}
             </div>
@@ -2100,27 +2192,39 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           {...{ canvas, drafting, getPicture }}
           notes={props.notes}
           notesProblem={props.notesProblem}
-          picked={canvas.picked}
+          now={canvas.picked}
+          since={sinceSaid(canvas)}
           pickedIssue={canvas.picked_issue}
           issueHref={props.issueHref}
-          onMake={async (wanted) => {
-            if (wanted.note || !canvas.picked) return props.onIssue({ ...wanted, picture: wanted.note?.picture ?? null })
-            const made = await pictureOfPick(canvas.picked, {
-              getScreen: props.getScreen, getCanvas: props.getCanvas,
-              drawScreen: async (view, { size: [width, height], dark, look }) => {
-                const shape = { id: '', x: 0, y: 0, width, height, customData: { dark } } as unknown as Shape
-                return fromData((await pictureOfScreen(shape, view, look ?? null, 1)).dataURL)
-              },
-              drawThings: async (all, id) => {
-                if (!its) throw new Error('The canvas didn’t load.')
-                const from = { things: all, look: props.look, getScreen: ({ n, screen }: CanvasThing) => props.getScreen(n, { ...(screen && { version: screen.version }) }) }
-                return (await its.pictureOfThings(from, [id], async (sha) => dataOf(await getPicture(sha)))).picture
-              },
-            })
-            const without = (why: string) => ({ ...wanted, picture: null, description: `${wanted.description}\n\nThis issue has no picture of the design. ${why}` })
-            return props.onIssue('picture' in made ? { ...wanted, picture: await keepPicture(made.picture, 'design.png') } : without(made.why))
+          onDraw={async (design) => {
+            const made = await drawPick(design)
+            if ('why' in made) throw new Error(made.why)
+            return keepPicture(made.picture, 'design.png')
           }}
+          onMake={(wanted) => file(() => props.onIssue(wanted))}
+          choices={props.choices}
+          onAdd={(wanted, issue) => file(() => props.onAddToIssue(wanted, issue))}
           onClose={() => { setIsMaking(false) }}
+          returnTo={() => (maker.current ?? more.current)?.querySelector('button')}
+          off={readOnly ?? off}
+        />
+      )}
+      {building && canvas.picked_issue === null && (
+        <BuildThis
+          {...{ canvas, drafting, changes }}
+          design={building}
+          now={canvas.picked}
+          since={sinceSaid(canvas)}
+          notes={props.notes}
+          notesProblem={props.notesProblem}
+          choices={props.choices}
+          check={handoff(things, reports, checkStatus, things.filter(({ n }) => n === building.thing).map(({ id }) => id))}
+          onDraw={drawBuild}
+          keep={keepPicture}
+          onMake={(wanted) => file(() => props.onIssue(wanted))}
+          onAdd={(wanted, issue) => file(() => props.onAddToIssue(wanted, issue))}
+          onSeparate={() => { setBuilding(null); setIsMaking(true) }}
+          onClose={() => { setBuilding(null) }}
           returnTo={() => (maker.current ?? more.current)?.querySelector('button')}
           off={readOnly ?? off}
         />

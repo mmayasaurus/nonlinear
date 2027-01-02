@@ -601,10 +601,6 @@
       background: var(--soft);
       --ko: var(--soft);
     }
-    &[data-focus-visible] {
-      outline: 2px solid var(--acc);
-      outline-offset: 2px;
-    }
   }
   .looks-sample {
     margin-top: 16px;

@@ -71,6 +71,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "Issues added to a saved view",
             "agent-a suggested changes to a page",
             "AI account usage",
+            "agent-a replied on a canvas",
         ]
     );
 }

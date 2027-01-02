@@ -5,6 +5,8 @@ import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.
 import { Canvas } from '../screens/canvas/canvas.tsx'
 import type { Destination } from '../screens/canvas/send-to.tsx'
 import { asPicture } from '../screens/canvas/picture/kind.ts'
+import type { CanvasNote } from '../parts/notes/said.ts'
+import { FREE } from '../screens/canvas/into-issues.tsx'
 import { beginning } from '../screens/canvas/palette.ts'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
@@ -23,6 +25,10 @@ const crew = [
 const people = { owner: 'You', crew }
 
 /** Where something can be sent here. What was sent only shows in a message. */
+/** As the core says it: whoever a note is for, or else the last agent that wrote, or else its author. */
+const hearsOf = ({ for_who: who, author, replies }: CanvasNote) =>
+  [who, ...replies.map((one) => one.author).reverse(), author].find((one): one is string => one !== null && one !== 'owner')
+
 const made: readonly Destination[] = ['TST-14 Answer a question from the lock screen', 'TST-9 Drag a card between columns'].map((name) => ({
   id: `issue ${name}`, name, icon: 'mine', group: 'Issues', linked: 'A card on the issue. It always shows the newest version and opens the canvas.',
   send: () => Promise.resolve(),
@@ -69,7 +75,7 @@ function thingsOf(id: number) {
   return preview.things
 }
 const rows: readonly CanvasRow[] = [
-  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 12, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null, project: 1, links: [] },
+  { id: 7, of: { issue: 'TST-14' }, title: 'Answer from the lock screen', change: 41, at: NOW - 60_000, who: ['agent-a', 'owner'], things: 16, picked: { thing: 11, name: 'Two big buttons', why: 'It’s hard to get wrong, even half asleep.' }, picked_issue: null, project: 1, links: [], designs: [{ thing: 11, name: 'Two big buttons', version: null, kept: { change: 4, size: [220, 440], dark: false }, now: null, gone: false, notes: 2 }] },
   { id: 9, of: { project: 1 }, title: 'What the phone shows first', change: 4, at: NOW - 3 * 3_600_000, who: ['agent-a', 'agent-b'], things: 4, picked: null, picked_issue: null, project: 1, links: [] },
   { id: 5, of: { project: 1 }, title: 'How an answer travels', change: 6, at: NOW - 30 * 3_600_000, who: ['owner'], things: 9, picked: null, picked_issue: null, project: 1, links: [{ to: { issue: 'TST-14' }, thing: 11 }] },
   { id: 2, of: { project: 1 }, title: 'Icons for the watch', change: 0, at: NOW - 9 * 86_400_000, who: ['agent-b', 'owner'], things: 0, picked: null, picked_issue: null, project: 1, links: [] },
@@ -78,7 +84,7 @@ function Lists({ has }: { has: string }) {
   const [shows, onShows] = useState<Shows>('all')
   const all = has === 'none' ? [] : rows
   const common = { openNotes: new Map([[7, 2]]), href: (id: number) => `/canvas/${String(id)}`, off: undefined, onAdd: (title: string) => { toast({ text: `“${title}” was added.` }); return Promise.resolve() }, people, useThings: thingsOf, getPicture: () => Promise.reject(new Error('There is no picture.')), getScreen: (_: number, thing: number) => designed.screen(thing), look: beginning }
-  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue issue="TST-14" {...common} canvases={all} /></div>
+  if (has === 'issue') return <div style={{ maxWidth: 800, padding: 24 }}><CanvasesOfIssue issue="TST-14" {...common} canvases={all} built={[{ sha: 'built', name: 'On a phone.png', line: 'It looks like the screen that was picked' }]} /></div>
   return <AllCanvases {...common} {...{ shows, onShows }} canvases={all} titleOf={(id) => (id === 'TST-14' ? 'Answer a question from the lock screen' : undefined)} />
 }
 
@@ -124,7 +130,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       canvas={{ ...server.row }}
       first={first}
       news={news?.view}
-      notes={server.notes}
+      notes={server.notes.map((note) => ({ ...note, hears: hearsOf(note) }))}
       sync={sync}
       parent={{ name: 'TST-14', href: '/issue/TST-14' }}
       people={people}
@@ -135,7 +141,23 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       onFindIssue={() => undefined}
       issueHref={(id) => `/issue/${id}`}
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
-      onIssue={({ note, title: called }) => {
+      choices={{
+        who: [{ id: FREE, name: 'Whoever is free', icon: 'person' }, ...crew.map(({ name }) => ({ id: name, name }))],
+        projects: [{ id: 0, name: 'No project' }, { id: 1, name: 'Phone app' }], project: 1, statuses: [{ id: 1, name: 'To do' }, { id: 2, name: 'Backlog' }], status: 1,
+        // As if the answer for a title with “slow” never came.
+        useAlike: (title) => ({ found: title.includes('lock screen') ? [{ id: 'TST-9', title: 'Drag a card between columns' }] : [], isFor: !title.includes('slow') }),
+      }}
+      onAddToIssue={({ note, build }, issue) => {
+        for (const { note: id } of build?.notes ?? []) server.changeNote(id, () => ({ issue }))
+        if (note) server.changeNote(note.id, () => ({ issue }))
+        else server.pickBecomes(issue)
+        toast({ text: `Added to ${issue}.` })
+        return Promise.resolve()
+      }}
+      onIssue={(wanted) => {
+        const { note, title: called, build } = wanted
+        server.filed.push(wanted)
+        for (const { note: id } of build?.notes ?? []) server.changeNote(id, () => ({ issue: 'TST-16' }))
         if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
         else server.pickBecomes('TST-16')
         toast({ text: `“${called}” was created.` })
@@ -158,6 +180,12 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       }}
       onAskOpinions={({ asks, ...of }) => server.askOpinions(asks, of)}
       onAskScreens={(ask) => server.askScreens(ask)}
+      onAskInstead={(thing, request, who) => {
+        if (who === null) return server.reply(request, 'owner', 'This screen is still empty. Please make it, or say why you can’t.')
+        server.waitsFor(thing, who)
+        return Promise.resolve()
+      }}
+      onStopWaiting={(thing, _, why) => { server.waitsFor(thing, null, why); return Promise.resolve() }}
       onPin={(id, _, spot) => {
         server.changeNote(id, () => ({ found: 'sure', pin: { canvas: { canvas: server.row.id, spot } } }))
         return Promise.resolve()
@@ -170,6 +198,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       keepPicture={(file) => server.addFile(file)}
       onNote={(note, saved) => server.note(note).then((id) => { saved?.(); return id })}
       onAnswer={(note, text) => server.reply(note, 'owner', text)}
+      onGiveNote={(note, who) => { server.changeNote(note, () => ({ for_who: who })); return Promise.resolve() }}
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}

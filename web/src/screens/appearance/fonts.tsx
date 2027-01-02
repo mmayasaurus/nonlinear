@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
-import { DropZone } from 'react-aria-components/DropZone'
+import { useDrop } from 'react-aria/useDrop'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
@@ -335,26 +335,29 @@ function AddFont({ words, icon, isAdding, off, onFiles }: { words: string; icon:
   )
 }
 
+/** Takes the files that a hand lets go over it. Not React Aria's `DropZone`, which puts a button in here that
+    nobody sees and that does nothing on Enter. By the keys, the button in `children` adds a file. */
 function Drop({ isDisabled, onFiles, children }: { isDisabled: boolean; onFiles: Takes; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const { dropProps, isDropTarget } = useDrop({
+    ref: box,
+    isDisabled,
+    getDropOperation: (types) => (types.has('text/plain') ? 'cancel' : 'copy'),
+    onDrop: ({ items }) => {
+      onFiles(items.flatMap((one): Given[] => {
+        if (one.kind === 'directory') return [{ file: one.name, why: 'This is a folder. Drop the font files inside it instead.' }]
+        return one.kind === 'file' ? [one.getFile().catch(() => ({ file: one.name, why: UNREAD }))] : []
+      }))
+    },
+  })
   return (
-    <DropZone
-      aria-label="Drop a font file here"
-      className="looks-drop"
-      isDisabled={isDisabled}
-      getDropOperation={(types) => (types.has('text/plain') ? 'cancel' : 'copy')}
-      onDrop={({ items }) => {
-        onFiles(items.flatMap((one): Given[] => {
-          if (one.kind === 'directory') return [{ file: one.name, why: 'This is a folder. Drop the font files inside it instead.' }]
-          return one.kind === 'file' ? [one.getFile().catch(() => ({ file: one.name, why: UNREAD }))] : []
-        }))
-      }}
-    >
+    <div {...dropProps} ref={box} className="looks-drop" data-drop-target={isDropTarget || undefined} data-disabled={isDisabled || undefined}>
       <Icon name="file" size={26} color="mut" />
       <strong>Drop a font file here</strong>
       <span className="looks-quiet">TTF or OTF. Kept with your other files.</span>
       {children}
       <span className="looks-quiet looks-small">Only add fonts you have permission to use.</span>
-    </DropZone>
+    </div>
   )
 }
 

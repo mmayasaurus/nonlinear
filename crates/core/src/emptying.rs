@@ -1363,7 +1363,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
-    (TrashKind::Note, "DELETE FROM inbox WHERE kind='page_note' AND event_id IN
+    (TrashKind::Note, "DELETE FROM inbox WHERE kind IN ('page_note','canvas_note') AND event_id IN
         (SELECT id FROM events WHERE kind IN ('note.add','note.answer') AND after ->> 'note' IN (SELECT value FROM json_each(:these)))"),
     // One line is about all suggestions of its author for a page, and goes with the last of them.
     (TrashKind::Note, "DELETE FROM inbox WHERE kind='page_suggested' AND NOT EXISTS(

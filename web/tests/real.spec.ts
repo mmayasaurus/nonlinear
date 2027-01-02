@@ -130,9 +130,8 @@ test.describe('the list and the board', () => {
     await page.getByRole('menuitem', { name: 'Priority' }).click()
     await page.mouse.move(3, 3)
     await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
+    // Each one counts, also while the first menu is still closing.
     await page.keyboard.press('Escape')
-    // While the first one is still closing, it also gets the next Escape.
-    await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog', { name: 'Filter' })).toHaveCount(0)
     await expect(row(page, low)).toHaveCount(0)

@@ -80,6 +80,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasNew(_) => ("canvas new", Works),
         Op::CanvasDraw(_) => ("canvas draw", Works),
         Op::CanvasUndo { .. } => ("canvas undo", Works),
+        Op::CanvasRelease { .. } => ("canvas release", Works),
+        Op::Owner(OwnerOp::AskInstead(_)) => ("ask instead", Owner),
+        Op::Owner(OwnerOp::GiveNote { .. }) => ("give note", Owner),
         Op::CanvasScreen(_) => ("canvas screen", Works),
         Op::CanvasHtml { .. } => ("canvas html", Looks),
         Op::CanvasPicture(_) => ("canvas picture", Works),
@@ -98,6 +101,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::PlaceNote { .. }) => ("place note", Owner),
         Op::Owner(OwnerOp::NoteToIssue { .. }) => ("note to issue", Owner),
         Op::Owner(OwnerOp::PickToIssue { .. }) => ("pick to issue", Owner),
+        Op::Owner(OwnerOp::AddToIssue { .. }) => ("add to issue", Owner),
         Op::Window(WindowOp::CanvasSince { .. }) => ("canvas since", Shows),
         Op::Window(WindowOp::FinishShapes { .. }) => ("finish shapes", Sets),
         Op::Window(WindowOp::WhoWaits { .. }) => ("who waits", Shows),
@@ -688,6 +692,7 @@ pub(crate) async fn answer(
                     | Op::CanvasNew(_)
                     | Op::CanvasDraw(_)
                     | Op::CanvasUndo { .. }
+                    | Op::CanvasRelease { .. }
                     | Op::CanvasScreen(_)
                     | Op::CanvasPicture(_)
                     | Op::Owner(
@@ -695,6 +700,8 @@ pub(crate) async fn answer(
                             | OwnerOp::ScreenBack { .. }
                             | OwnerOp::CanvasBack { .. }
                             | OwnerOp::AskScreens(_)
+                            | OwnerOp::AskInstead(_)
+                            | OwnerOp::GiveNote { .. }
                             | OwnerOp::AskOpinions(_)
                     )
                     | Op::AddNote(_)
@@ -704,6 +711,7 @@ pub(crate) async fn answer(
                             | OwnerOp::PlaceNote { .. }
                             | OwnerOp::NoteToIssue { .. }
                             | OwnerOp::PickToIssue { .. }
+                            | OwnerOp::AddToIssue { .. }
                     )
                     | Op::Run(_)
                     | Op::Runs(_)
@@ -1404,6 +1412,12 @@ impl Asked<'_> {
                 change,
                 anyway,
             } => value(store.canvas_undo(ctx, canvas, change, anyway.as_deref())),
+            Op::CanvasRelease {
+                canvas,
+                thing,
+                why,
+                request,
+            } => value(store.end_wait(ctx, canvas, &thing, &why, request)),
             Op::CanvasScreen(new) => value(store.put_screen(ctx, new)),
             Op::CanvasHtml {
                 canvas,
@@ -2241,6 +2255,8 @@ impl Asked<'_> {
             OwnerOp::PickToIssue {
                 canvas,
                 thing,
+                kept,
+                notes,
                 issue,
                 anyway,
             } => {
@@ -2249,8 +2265,17 @@ impl Asked<'_> {
                         store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
-                value(store.pick_to_issue(ctx, canvas, thing, issue, anyway))
+                let design = (canvas, thing, kept);
+                value(store.build_pick(ctx, design, &notes, issue, anyway))
             }
+            OwnerOp::GiveNote { note, who } => value(store.give_note(ctx, note, &who)),
+            OwnerOp::AskInstead(ask) => value(store.ask_instead(ctx, ask)),
+            OwnerOp::AddToIssue {
+                what,
+                issue,
+                words,
+                notes,
+            } => value(store.add_to_issue(ctx, &what, &issue, &words, &notes)),
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
             OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),

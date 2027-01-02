@@ -325,6 +325,7 @@ export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
       const { owner } = op
       if ('place_note' in owner) return [`note ${String(owner.place_note.note)}`]
       if ('settle_note' in owner) return [`note ${String(owner.settle_note.note)}`]
+      if ('give_note' in owner) return [`note ${String(owner.give_note.note)}`]
       if ('note_to_issue' in owner) return [`note ${String(owner.note_to_issue.note)}`]
       if ('skip_automation' in owner) return [`automation ${String(owner.skip_automation.rule)}`]
       if ('undo_automation' in owner) return [`automation ${String(owner.undo_automation.rule)}`]
@@ -397,7 +398,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if ('owner' in op && typeof op.owner === 'object') {
     if ('follow' in op.owner || 'view_bell' in op.owner) return 'prefs'
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
-    if ('place_note' in op.owner || 'settle_note' in op.owner || 'note_to_issue' in op.owner) return 'notes'
+    if ('place_note' in op.owner || 'settle_note' in op.owner || 'note_to_issue' in op.owner || 'give_note' in op.owner) return 'notes'
     if ('skip_automation' in op.owner || 'undo_automation' in op.owner) return 'teams'
     if ('pause' in op.owner || 'go_on' in op.owner) return 'crew'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'

@@ -13,6 +13,10 @@ export type NoteView = { id: number, pin: PinnedTo, found: Found,
  */
 now?: QuotedCode, state: NoteState, body: string, author: string, at: number, for_who: string | null, replies: Array<NoteReply>, seen_by: Array<NoteSeen>, picture: string | null, 
 /**
+ * The agent that hears what the owner answers. Nobody if that can’t be said, as on code.
+ */
+hears?: string, 
+/**
  * The issue that was made of it, unless that is in the trash.
  */
 issue: string | null, plain?: string, 

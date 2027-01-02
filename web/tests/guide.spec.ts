@@ -77,7 +77,7 @@ test('search, no matches and all articles stay in the guide, and Escape stays ou
   await expect(guide.getByRole('heading', { name: 'Issues and the board' })).toBeVisible()
   await expect(guide.getByRole('button', { name: /Settings and backups/ })).toHaveAttribute('aria-expanded', 'true')
   await expect(guide.getByRole('button', { name: /Issues and the board/ })).toHaveAttribute('aria-expanded', 'false')
-  await expect(guide.getByRole('button', { name: /^General.*In General, choose/ })).toHaveAttribute('aria-current', 'page')
+  await expect(guide.getByRole('button', { name: /^General.*This screen/ })).toHaveAttribute('aria-current', 'page')
   await search(page).press('Escape')
   await expect(page).toHaveURL(/\/settings$/)
   await expect(sign(page)).toBeFocused()

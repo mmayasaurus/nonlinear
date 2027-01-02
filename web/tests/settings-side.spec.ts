@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { settingsHref, settingsPages, type SettingsPage, type SettingsPageId } from '../src/screens/settings/table.ts'
 import { inLooks, palettes, twoPalettes } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
+import { waitForKeys } from './real-parts.ts'
 import { isOnlySlow } from './said.ts'
 
 // The settings left list: visual/split/scroll gallery checks (`gallery.html?only=settings`) and
@@ -493,8 +494,9 @@ test('every setting is found by its name with the keyboard, its fold opens, and 
 })
 
 test('the command menu finds a setting by its old name, too, and opens the fold that it is in', async ({ openWindow }) => {
-  const page = await openWindow({ ...shell, path: '/settings' })
-  await expect(heading(page, 'General')).toBeVisible()
+  // The window with the made-up pages has no command menu.
+  const page = await openWindow({ path: '/settings' })
+  await waitForKeys(heading(page, 'General'))
   const menu = page.getByRole('dialog', { name: 'Command menu' })
   for (const [words, name, id] of [
     ['words in a passage', 'Words per passage', 'finding.words'],
@@ -503,8 +505,9 @@ test('the command menu finds a setting by its old name, too, and opens the fold 
   ] as const) {
     await page.keyboard.press('Meta+k')
     await menu.getByRole('searchbox').fill(words)
-    await expect(menu.getByRole('menuitem', { name }).first()).toBeVisible()
-    await page.keyboard.press('Enter')
+    // What comes up under a pointer that rests takes no press.
+    await page.mouse.move(3, 3)
+    await menu.getByRole('menuitem', { name }).first().click()
     await expect(menu).toHaveCount(0)
     await expect.poll(() => isOn(page, id)).toBe(true)
   }
