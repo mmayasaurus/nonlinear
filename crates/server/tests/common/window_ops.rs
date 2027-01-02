@@ -541,7 +541,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
             instructions: Some(word.into()),
         }),
-        WindowOp::Chats(ChatOp::Model { chat: 1, model: 1 }),
+        WindowOp::Chats(ChatOp::Model {
+            chat: 1,
+            model: 1,
+            work: None,
+        }),
         WindowOp::Chats(ChatOp::Rename {
             chat: 1,
             name: word.into(),

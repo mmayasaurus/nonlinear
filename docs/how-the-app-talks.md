@@ -47,6 +47,7 @@ and what they can do next. Stop there. Read the message aloud where it appears.
 | Planning | Initiatives, Cycles, Estimates, Templates, Recurring issues, Triage rules |
 | Triage | Found by your agents, Sent from outside, Snoozed. Accept, Decline…, Duplicate…, Snooze… |
 | Conversations | Chats, Rooms, Models, Model settings. Distinguish a chat reply, an issue comment, and a message to an agent. |
+| Switching models in a project chat | Show the folder, the new AI’s permissions and whether Go ahead continues. Say “Goes on with … in … from here.” Offer “Just talk” when the model can’t work in a folder. |
 | Docs and files | Page, note, Review by, Folders, Attach a file, Add a new version, Versions, Save as…, Show in Finder |
 | Drafts | Save draft, Resume draft, Copy draft, Discard draft. Cancel can leave a draft. |
 | Conflicts | Review change, Compare both, Keep current, Use mine, Retry save. Refresh asks for current information. |

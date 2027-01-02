@@ -215,6 +215,48 @@ impl Store {
         self.set_model(ctx, chat, &(chat, choice), chosen(new))
     }
 
+    /// A folder grant lives only in the runner. Commit the model, the line in the chat
+    /// and any decision to stop asking together, after rechecking what the owner saw.
+    pub fn switch_work_model(
+        &self,
+        ctx: &Ctx,
+        seen: &crate::permissions::Switch,
+        new: &NewChat,
+        line: &str,
+        suppress: bool,
+    ) -> Result<Option<nonlinear_wire::Refresh>, CoreError> {
+        owner_only(ctx)?;
+        let chat = seen.chat;
+        self.write(ctx, "chat_set_model", &(chat, new, suppress), |tx| {
+            use crate::{handoff, permissions};
+            let now =
+                permissions::Switch::read(tx.conn, chat, seen.project, new, tx.permission_now)?;
+            if now != *seen {
+                return Err(CoreError::Invalid(
+                    "This chat or its permissions changed. Check the chat and choose again.".into(),
+                ));
+            }
+            if let Some(why) = permissions::switch_off(tx.conn, chat)? {
+                return Err(CoreError::Invalid(why.into()));
+            }
+            // A handoff would close behind a message that still waits. It could then not be
+            // asked again, and the next AI wouldn’t hear of it. So its AI gets all the words.
+            let long = crate::chat_says::waiting_messages(tx.conn, chat)?.is_empty()
+                && handoff::needs_handoff(tx.conn, chat)?;
+            change_model(tx, chat, &new.place, &new.model, None)?;
+            crate::chat_says::add_note(tx, chat, line)?;
+            if suppress && seen.ask {
+                crate::chat_context::set(
+                    tx,
+                    permissions::ASK_SWITCH,
+                    &seen.setting,
+                    &json!(false),
+                )?;
+            }
+            long.then(|| handoff::begin(tx, chat, false)).transpose()
+        })
+    }
+
     fn set_model(
         &self,
         ctx: &Ctx,
@@ -373,6 +415,8 @@ impl Store {
                 }
             }
             Ok(ChatPage {
+                switches: None,
+                switch_off: None,
                 can_go_back: if !for_model
                     && crate::handoff::previous(conn, id)?.is_some_and(|old| {
                         old.is_some() || !matches!(chat.row.place, ChatPlace::Account { .. })

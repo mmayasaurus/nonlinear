@@ -1701,7 +1701,7 @@ test.describe('teams', () => {
     await button(page, 'Remove project settings').click()
     await expect(first).toContainText('Website isn’t on Test')
     await expect(requires).toHaveCount(0)
-    await expect(first.getByRole('link', { name: 'Open its reviews in Second' })).toHaveAttribute('href', new RegExp(`^/team/TST2/settings/reviews\\?project=${String(project)}`))
+    await expect(first.getByRole('link', { name: 'Open review settings for Second' })).toHaveAttribute('href', new RegExp(`^/team/TST2/settings/reviews\\?project=${String(project)}`))
   })
 
   test('who checks an agent’s work: a change that crosses one of another window is asked about, and nothing is written over', async ({ nonlinear, openWindow }) => {

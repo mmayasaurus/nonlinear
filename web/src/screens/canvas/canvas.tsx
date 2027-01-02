@@ -47,7 +47,7 @@ import { copyHere } from '../../parts/copy.ts'
 import { AskOpinions, AskVersions } from './ask.tsx'
 import { targetsOf, lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
 import { Changes } from './changes.tsx'
-import { Compare, type Comparing, type Said, type ToPick } from './compare.tsx'
+import { Compare, type Comparing, type Said } from './compare.tsx'
 import type { Api, AppState, ExcalidrawProps, HowToSave } from './excalidraw.ts'
 import { IntoIssues, type Wanted } from './into-issues.tsx'
 import { Links } from './links.tsx'
@@ -79,12 +79,16 @@ import type { Board, Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { goesOnIn, Talk, type Askable } from './talk.tsx'
 import { shownChange, standsAs, withMark } from './versions.ts'
-import { pictureOfPick, whyNoPick } from './picked.ts'
+import { pictureOfPick, sameDesign, whyNoPick, type ToPick } from './picked.ts'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
 import './canvas.css'
 
-export type CanvasPosition = Pick<AppState, 'scrollX' | 'scrollY' | 'zoom'> & { screen?: string }
+interface ReviewedDesign {
+  pick: string
+  seen: ToPick
+}
+export type CanvasPosition = Pick<AppState, 'scrollX' | 'scrollY' | 'zoom'> & { screen?: string; reviewed?: ReviewedDesign }
 
 export interface CanvasProps {
   position?: CanvasPosition | undefined
@@ -375,8 +379,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     sync.open(board.current, first.things, first.canvas.change)
     const position = props.position
     if (position && !props.showScreen && !props.resumeNote && (!position.screen || first.things.some(({ id, gone }) => !gone && id === position.screen))) {
-      const { screen, ...scroll } = position
-      to.updateScene({ appState: { ...scroll, selectedElementIds: screen ? { [screen]: true } : {} } })
+      const { screen, scrollX, scrollY, zoom } = position
+      to.updateScene({ appState: { scrollX, scrollY, zoom, selectedElementIds: screen ? { [screen]: true } : {} } })
     } else if (first.things.length > 0) all.show(to)
     bringPictures(all, to, first.things)
     setThere(true)
@@ -445,6 +449,15 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
 
   const places = useMemo(() => screensIn(things, byN), [things, byN])
   const designs = useMemo(() => places.flatMap(({ thing }) => thing.screen ? [thing] : []), [places])
+  // Remember only the design on the right. A later edit can arrive even while the comparison is open.
+  const [reviewed, remember] = useState(props.position?.reviewed)
+  const { picked, picked_now: now } = canvas
+  const frame = picked && byN.get(picked.thing)
+  const stood = frame && standsAs(frame as object)
+  const isShown = (seen: ToPick) => !!(now?.changed && now.version !== null && !now.gone && stood
+    && sameDesign(seen, { ...stood, version: now.version, ...(props.look && { look: props.look }) }))
+  const acknowledged = !!reviewed && reviewed.pick === JSON.stringify(picked) && isShown(reviewed.seen)
+  if (reviewed && isThere && !acknowledged) remember(undefined)
   const targets = useMemo(() => targetsOf(designs), [designs])
   const { reports, checks, status: checkStatus, again: retryCheck, tries } = useChecks(places, shownScreens, targets, props.look, hand.shown, broken)
   const [fix, askFix] = useState<{ request: FixRequest; shape: Shape; change: number }>()
@@ -1082,7 +1095,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     if (!isThere || !api || !places.length) return
     const { scrollX, scrollY, zoom } = api.getAppState()
     const screen = places.find(({ thing }) => thing.id === (chosen?.id ?? view.selected))?.thing.id
-    props.onLeave?.({ scrollX, scrollY, zoom, ...(screen && { screen }) })
+    props.onLeave?.({ scrollX, scrollY, zoom, ...(screen && { screen }), ...(reviewed && { reviewed }) })
   })
   // Excalidraw is gone by the time an effect ends. What was typed in the last second is still there now.
   useLayoutEffect(() => {
@@ -1323,7 +1336,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         off={readOnly}
         offline={readOnly ?? off}
         picked={canvas.picked}
-        hasChanged={canvas.picked_now?.changed === true}
+        hasChanged={canvas.picked_now?.changed === true && !acknowledged}
         onPoint={(id) => {
           setPointed(id)
           const shape = id === null ? undefined : shapeOf(partAtKey(id)?.id ?? id)
@@ -1362,7 +1375,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, off, canvas.picked, canvas.picked_now, showArea, sync, middle, shownScreens, broken, editedScreen, chosen, also, pickPart, openPart])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, canvas.picked_now, acknowledged, showArea, sync, middle, shownScreens, broken, editedScreen, chosen, also, pickPart, openPart])
 
   /** What stands there now. Another version by an agent can come while the question is open, and isn't picked then. */
   const startPick = (thing: CanvasThing, as?: ToPick, made = 0) => {
@@ -1662,6 +1675,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 checkOf={(thing) => checkLine(reports.get(thing.id), checkStatus.get(thing.id))}
                 {...{ places, notes, people, readOnly, off }}
                 row={canvas}
+                acknowledged={acknowledged}
                 isMarking={isMarking}
                 onScreen={(area) => ({ ...onScreen(area, view), w: area.w * view.zoom, h: area.h * view.zoom })}
                 versions={shownScreens}
@@ -2136,6 +2150,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     {comparing && <Compare {...{ comparing, canvas, things, changes, drafting, getPicture, readOnly, off }} parent={props.parent} change={sync.seen()} screens={shownScreens} look={props.look}
       getScreen={props.getScreen} getCanvas={props.getCanvas} customOf={(n) => byN.get(n)?.['customData']}
       onCompare={setComparing}
+      acknowledged={acknowledged}
+      onKeep={(seen) => { if (isShown(seen)) remember({ pick: JSON.stringify(canvas.picked), seen }) }}
       onPick={(n, as, made) => { const thing = things.find((one) => one.n === n); if (thing) startPick(thing, as, made) }}
       onRestore={props.onScreenBack} onBringBack={props.onCanvasBack}
       onMark={async (n, version, mark) => {

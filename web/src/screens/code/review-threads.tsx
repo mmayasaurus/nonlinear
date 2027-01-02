@@ -73,7 +73,7 @@ export function Threads({ threads, privateRepo, missing = false }: { threads: re
   const draw = (thread: ReviewThread) => <Thread key={thread.id} {...{ thread, privateRepo, missing }} />
   if (threads.length === 1) return threads.map(draw)
   return (
-    <LongList rows={threads} label="Review threads" keep={(thread) => !thread.resolved}>
+    <LongList rows={threads} label="Review conversations" keep={(thread) => !thread.resolved}>
       {(shown) => shown.map(draw)}
     </LongList>
   )
