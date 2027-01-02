@@ -28,7 +28,13 @@ pub(crate) struct Pending {
     actions: Vec<Action>,
     completed: Vec<Expected>,
     uncertain: Vec<String>,
-    replies: std::collections::HashMap<String, String>,
+    replies: std::collections::HashMap<String, ReplyBeforeResolve>,
+}
+
+struct ReplyBeforeResolve {
+    choice: String,
+    body: String,
+    posted: Option<String>,
 }
 
 struct Action {
@@ -83,6 +89,25 @@ enum Attempt {
 }
 
 impl Receipt {
+    // A partial send puts the reply draft away. Keep only a digest tying the
+    // exact acknowledged reply to the resolution that was in the same batch.
+    fn reply_for(review: &PullReview, thread: &str, choice: &str, id: &str, body: &str) -> Self {
+        let identity = json!([
+            "reply_before_resolve",
+            review.viewer,
+            review.id,
+            thread,
+            choice,
+            id,
+            body
+        ]);
+        Self {
+            key: Sha256::digest(identity.to_string()).into(),
+            attempt: 0,
+            matches: 0,
+        }
+    }
+
     fn ctx(&self, stage: &str) -> Ctx {
         let digest = Sha256::new()
             .chain_update(self.key)
@@ -176,6 +201,35 @@ fn location(thread: &ReviewThread) -> Result<String, Refusal> {
         "{}{line}{when}{resolved} · {}",
         thread.path, thread.id
     ))
+}
+
+fn changed_thread(thread: &ReviewThread) -> Refusal {
+    match location(thread) {
+        Ok(at) => Refusal::invalid(format!(
+            "The thread at {at} changed. Refresh the review and read it before resolving."
+        )),
+        Err(why) => why,
+    }
+}
+
+fn check_shown(
+    store: &Store,
+    review: &PullReview,
+    thread: &ReviewThread,
+    choice: &nonlinear_wire::ReviewResolution,
+) -> Result<(), Refusal> {
+    let mut count = thread.comments.len();
+    while review::thread_version(thread, count)? != choice.version {
+        let Some(post) = thread.comments[..count].last().filter(|p| p.mine) else {
+            return Err(changed_thread(thread));
+        };
+        let reply = Receipt::reply_for(review, &thread.id, &choice.from, &post.id, &post.body);
+        if !store.has_answered(&reply.ctx("sent"))? {
+            return Err(changed_thread(thread));
+        }
+        count -= 1;
+    }
+    Ok(())
 }
 
 impl Pending {
@@ -272,12 +326,27 @@ impl Pending {
                 seen,
                 false,
             )? {
-                Attempt::New(receipt) => self.actions.push(Action {
-                    label: format!("{name}\n{}", quoted(&body)?),
-                    mutation: Question::review(ReviewQuery::Reply, json!({"id":id,"body":body})),
-                    receipt,
-                    expected: Expected::Reply(id),
-                }),
+                Attempt::New(receipt) => {
+                    if let Some(choice) = batch.resolve.get(&id) {
+                        self.replies.insert(
+                            id.clone(),
+                            ReplyBeforeResolve {
+                                choice: choice.from.clone(),
+                                body: body.clone(),
+                                posted: None,
+                            },
+                        );
+                    }
+                    self.actions.push(Action {
+                        label: format!("{name}\n{}", quoted(&body)?),
+                        mutation: Question::review(
+                            ReviewQuery::Reply,
+                            json!({"id":id,"body":body}),
+                        ),
+                        receipt,
+                        expected: Expected::Reply(id),
+                    });
+                }
                 Attempt::Done => self.completed.push(Expected::Reply(id)),
                 Attempt::Unconfirmed => self.uncertain.push(name),
             }
@@ -286,8 +355,9 @@ impl Pending {
             let target = thread(&id)?;
             if !target.resolved
                 && let Attempt::New(receipt) =
-                    Receipt::pending(store, identity("resolve", &id, "", &choice), 0, true)?
+                    Receipt::pending(store, identity("resolve", &id, "", &choice.from), 0, true)?
             {
+                check_shown(store, review, target, &choice)?;
                 self.actions.push(Action {
                     label: format!("Resolve the thread at {}", location(target)?),
                     mutation: Question::review(ReviewQuery::Resolve, json!({"id":id})),
@@ -477,16 +547,12 @@ impl GitHub {
                 .map_err(|why| self.review_error(app, why))?;
             // Exempt only the exact reply GitHub just acknowledged for this thread.
             let ours = pending.replies.get(id).is_none_or(|reply| {
-                current
-                    .comments
-                    .pop()
-                    .is_some_and(|post| post.mine && post.id == *reply)
+                current.comments.pop().is_some_and(|post| {
+                    post.mine && Some(&post.id) == reply.posted.as_ref() && post.body == reply.body
+                })
             });
             if !ours || &current != original {
-                return Err(Refusal::invalid(format!(
-                    "The thread at {} changed. Refresh the review and read it before resolving.",
-                    location(original)?
-                )));
+                return Err(changed_thread(original));
             }
         }
         let (name, github_id, number) = review::target(app, pending.pull, &review.head).await?;
@@ -540,16 +606,25 @@ impl GitHub {
         .await
         .and_then(|result| result)
         .map_err(with_count)?;
+        let mut before_resolve = None;
         let refusal = match self.attempt(app, &action.mutation, true).await {
             Ok((answer, _)) => {
                 let (root, limited) = self.graph_response(app, &answer, app.store.now());
                 if action.expected.accepted(&root["data"]) {
                     if let Expected::Reply(id) = &action.expected
+                        && let Some(ours) = pending.replies.get_mut(id)
                         && let Some(reply) =
                             root["data"]["addPullRequestReviewThreadReply"]["comment"]["id"]
                                 .as_str()
                     {
-                        pending.replies.insert(id.clone(), reply.to_owned());
+                        ours.posted = Some(reply.to_owned());
+                        before_resolve = Some(Receipt::reply_for(
+                            &pending.review,
+                            id,
+                            &ours.choice,
+                            reply,
+                            &ours.body,
+                        ));
                     }
                     None
                 } else {
@@ -586,7 +661,13 @@ impl GitHub {
         // confirmed draft. The earlier "asked" still prevents a second post.
         pending.completed.push(action.expected);
         sent.push(name);
-        blocking(move || receipt.note(&store, "sent"))
+        blocking(move || {
+            receipt.note(&store, "sent")?;
+            if let Some(reply) = before_resolve {
+                reply.note(&store, "sent")?;
+            }
+            Ok(())
+        })
             .await
             .and_then(|result| result)
             .map_err(|_| Refusal::invalid(format!(

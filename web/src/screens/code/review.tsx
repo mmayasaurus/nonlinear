@@ -67,7 +67,7 @@ export default function Review({ issue, pull, work }: ReviewProps) {
       return { ...last, review: { ...snapshot, files } }
     })
   }, [])
-  const sendOff = off ?? (loading ? 'Wait for the review to load.' : problem || stale || review?.head !== work.commit
+  const sendOff = off ?? (loading ? 'Wait for the review to load.' : stale || review?.head !== work.commit || problem
     ? 'Refresh the review before sending.' : undefined)
   return (
     <div className="code review" data-small={pane && pane.width < 740 || undefined}>

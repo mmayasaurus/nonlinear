@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, PriorityMark, StatusMark } from '../../icons/marks.tsx'
 import { Ago, useClock } from '../../parts/ago.tsx'
@@ -116,6 +116,16 @@ export function PullList({ team, project, ways, known, queue, onQueue }: Props) 
           : <Button aria-pressed={queue} onPress={onQueue}>Review queue</Button>}
       </div>
       <Problem>{problem}</Problem>
+      {!opened && !queue && <div className="queue-filters">
+        <strong>{page?.total ?? '…'} {page?.total === 1 ? 'pull request' : 'pull requests'}</strong>
+        {filters.map(({ id, label, icon }) => (
+          <Button key={id} again icon={icon} size="snug" label={label} aria-pressed={filter === id}
+            onPress={() => { choose(filter === id ? undefined : id) }}>
+            {label} {!page || expired ? '…' : page.filters[id] ?? 0}
+          </Button>
+        ))}
+        {page && page.checked !== null && <span>Checked <Ago at={page.checked} short /></span>}
+      </div>}
       {!page ? !problem && <p role="status" className="issue-quiet">Loading pull requests…</p> : opened ? (
         current ? (
           <Suspense fallback={<p className="issue-quiet">Loading files…</p>}>
@@ -123,36 +133,22 @@ export function PullList({ team, project, ways, known, queue, onQueue }: Props) 
           </Suspense>
         ) : <p className="issue-quiet">This pull request is no longer listed here.</p>
       ) : <>
-        {!queue && <div className="queue-filters">
-          <strong>{page.total} {page.total === 1 ? 'pull request' : 'pull requests'}</strong>
-          {filters.map(({ id, label, icon }) => (
-            <Button key={id} icon={icon} size="snug" label={label} aria-pressed={filter === id}
-              onPress={() => { choose(filter === id ? undefined : id) }}>
-              {label} {expired ? '…' : page.filters[id] ?? 0}
-            </Button>
-          ))}
-          {page.checked !== null && <span>Checked <Ago at={page.checked} short /></span>}
-        </div>}
         {expired && <p className="issue-quiet" role="status">Pull request statuses may be out of date.</p>}
         {!lines.length ? <Empty icon="pr" title={queue ? 'No open pull requests' : filter ? 'No matching pull requests' : 'No pull requests'} />
           : <div className="issue-list-around" ref={list}>
             <Scroller className="issue-list queue-list" place="review-queue" label="Pull requests">
-              {sections.map(({ id, label, icon, rows, count }) => rows.length > 0 && (
-                <section key={id}>
-                  <header className="issue-group">
-                    <Icon name={icon} size={16} />
-                    <h2 className="issue-group-title">{label}</h2>
-                    <span className="issue-group-count">{count}</span>
-                  </header>
-                  {rows.map((row, index) => (
-                    <Fragment key={row.pull}>
-                      {id === 'unlinked' && row.mark.repo !== rows[index - 1]?.mark.repo &&
-                        <h3 className="issue-group"><AsNamed>{row.mark.repo}</AsNamed></h3>}
-                      <Row {...{ row, team, project, known, queue, now }} />
-                    </Fragment>
-                  ))}
-                </section>
-              ))}
+              {sections.flatMap(({ id, label, icon, rows, count }) => rows.length ? [
+                <header key={id} className="issue-group">
+                  <Icon name={icon} size={16} />
+                  <h2 className="issue-group-title">{label}</h2>
+                  <span className="issue-group-count">{count}</span>
+                </header>,
+                ...rows.flatMap((row, index) => {
+                  const line = <Row key={row.pull} {...{ row, team, project, known, queue, now }} />
+                  if (id !== 'unlinked' || row.mark.repo === rows[index - 1]?.mark.repo) return [line]
+                  return [<h3 key={`repo-${row.mark.repo}`} className="issue-group"><AsNamed>{row.mark.repo}</AsNamed></h3>, line]
+                }),
+              ] : [])}
               {hasMore && !isLoading && !problem && <div key={lines.length} ref={watch} aria-hidden="true" />}
               {isLoading && <p className="issue-quiet" role="status">Loading pull requests…</p>}
             </Scroller>

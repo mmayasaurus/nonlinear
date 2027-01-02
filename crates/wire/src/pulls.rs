@@ -552,6 +552,8 @@ pub struct ReviewFile {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ReviewThread {
     pub id: String,
+    // The location and conversation shown when the review was opened.
+    pub version: String,
     pub path: String,
     pub side: crate::CodeSide,
     pub from: Option<u32>,
@@ -585,8 +587,16 @@ pub struct ReviewBatch {
     pub viewer: String,
     pub body: Option<ReviewDraft>,
     pub replies: std::collections::BTreeMap<String, ReviewDraft>,
-    /// Thread to the choice that marked it. A reopened thread can be marked again.
-    pub resolve: std::collections::BTreeMap<String, String>,
+    pub resolve: std::collections::BTreeMap<String, ReviewResolution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ReviewResolution {
+    // A reopened thread can be marked again with a new choice.
+    pub from: String,
+    pub version: String,
 }
 
 /// For a new post the window keeps an identity in the unused draft baseline.

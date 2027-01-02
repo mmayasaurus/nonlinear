@@ -2,4 +2,4 @@
 import type { CodeSide } from "./CodeSide.ts";
 import type { ReviewPost } from "./ReviewPost.ts";
 
-export type ReviewThread = { id: string, path: string, side: CodeSide, from: number | null, to: number | null, resolved: boolean, outdated: boolean, hunk: string | null, comments: Array<ReviewPost>, };
+export type ReviewThread = { id: string, version: string, path: string, side: CodeSide, from: number | null, to: number | null, resolved: boolean, outdated: boolean, hunk: string | null, comments: Array<ReviewPost>, };

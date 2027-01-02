@@ -1900,20 +1900,37 @@ fn only_the_window_opens_a_review_and_only_its_files() {
     file("src/a.rs").refused(400); // A blob from the earlier comparison.
 }
 
+fn shown_thread(gh: &Gh, s: &Open, pull: i64, base: &str, head: &str) -> Value {
+    gives(
+        gh,
+        &format!("repos/{REPO}/compare/{base}...{head}?per_page=1"),
+        &json!({"base":base,"files":[{"filename":"src/a.rs","status":"modified","sha":"c".repeat(40),"additions":1,"deletions":1}]}),
+    );
+    gives(
+        gh,
+        "originals",
+        &json!({"data":{"repository":{"databaseId":1000,"file0":{"oid":"f".repeat(40)}}}}),
+    );
+    s.asks(&json!({"pull_review":{"pull":pull,"head":head}}))
+        .ok()["threads"][0]["version"]
+        .take()
+}
+
 #[test]
 fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
     use nonlinear_server::{Answers, AskedOfMac};
     let gh = Gh::new();
     let s = open(&gh);
     let (pull, head, base) = for_review(&gh, &s);
+    let details = review::details(1000, 7, &base, &head);
+    gives(&gh, "details", &details);
+    let version = shown_thread(&gh, &s, pull, &base, &head);
     let batch = json!({"send_review":{
         "pull":pull,"head":head,"base":base,"viewer":"agent-a",
         "replies":{"thread-1":{"text":"Keep this check.\nIt matters.","from":"reply-1"}},
-        "resolve":{"thread-1":"choice-1"},"body":{"text":"A review, not an approval.","from":"draft-1"}
+        "resolve":{"thread-1":{"from":"choice-1","version":version}},"body":{"text":"A review, not an approval.","from":"draft-1"}
     }});
     let give = |key: &str, body: Value| gh.prints(key, 0, &answer(200, &[], &body.to_string()));
-    let details = review::details(1000, 7, &base, &head);
-    give("details", details.clone());
     let mut node = details["data"]["repository"]["pullRequest"].clone();
     node["repository"] = json!({"databaseId":1000,"nameWithOwner":REPO,"isPrivate":true});
     let mut conversation = node["reviewThreads"]["nodes"][0].clone();
@@ -1935,11 +1952,25 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
             .collect::<Vec<_>>()
     };
     s.call(&s.crew_key(), &json!({"window":batch})).refused(403);
-    assert_eq!(gh.asked("details"), 0);
+    assert_eq!(gh.asked("details"), 1);
     let mut wrong = batch.clone();
-    wrong["send_review"]["resolve"] = json!({"another-thread":"choice-1"});
+    wrong["send_review"]["resolve"] =
+        json!({"another-thread":{"from":"choice-1","version":version}});
     s.asks(&wrong).refused(400);
+    // An edit with the same ID and comment count is still unread. The Mac
+    // must not offer even the other changes in this batch.
+    let mut edited = details.clone();
+    edited["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]["comments"]["nodes"]
+        [0]["body"] = json!("I changed my mind.");
+    give("details", edited);
+    let refused = s.asks(&batch);
+    let why = refused.refused(400);
+    assert!(
+        why.contains("src/a.rs, line 1") && why.contains("Refresh"),
+        "{why}"
+    );
     assert!(questions().is_empty());
+    give("details", details.clone());
     s.asks(&batch).refused(400);
     let dialog = questions();
     assert_eq!(dialog.len(), 1);
@@ -1990,6 +2021,11 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
             own["body"] = batch["send_review"]["replies"]["thread-1"]["text"].clone();
             comments["nodes"].as_array_mut().unwrap().push(own);
             comments["totalCount"] = json!(2);
+            let mut after = details.clone();
+            after["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0] =
+                with_reply.clone();
+            after["data"]["repository"]["pullRequest"]["updatedAt"] = later["updatedAt"].clone();
+            give("details", after);
             give(
                 "confirm",
                 json!({"data":{"viewer":{"login":"agent-a"},"node":later,"thread":with_reply}}),
@@ -1997,7 +2033,6 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
         });
         s.asks(&batch)
     });
-    confirm("agent-a");
     assert!(
         partial
             .refused(400)
@@ -2019,7 +2054,12 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
         "comment",
         json!({"data":{"addPullRequestReview":{"pullRequestReview":{"id":"review-2","viewerDidAuthor":true,"state":"COMMENTED"}}}}),
     );
-    s.asks(&batch).ok();
+    // The window put the reply away, but still shows the original conversation.
+    let mut remaining = batch.clone();
+    remaining["send_review"]["replies"] = json!({});
+    s.asks(&remaining).ok();
+    confirm("agent-a");
+    give("details", details.clone());
     assert_eq!(questions().len(), 4);
     assert!(!questions()[3].contains("Keep this check."));
     s.asks(&batch).ok();
@@ -2373,9 +2413,9 @@ fn a_new_reply_stops_a_resolution_and_an_already_resolved_thread_needs_no_post()
     let (pull, head, base) = for_review(&gh, &s);
     let (mut details, mut confirm) = ready_to_send(&gh, &base, &head);
     says_yes(&s);
-    let batch = json!({"send_review":{"pull":pull,"head":head,"base":base,"viewer":"agent-a",
+    let mut batch = json!({"send_review":{"pull":pull,"head":head,"base":base,"viewer":"agent-a",
         "replies":{"thread-1":{"from":"one","text":"Please check."}},
-        "resolve":{"thread-1":"resolve"},"body":null}});
+        "resolve":{"thread-1":{"from":"resolve","version":shown_thread(&gh, &s, pull, &base, &head)}},"body":null}});
     let mut thread = confirm["data"]["node"]["reviewThreads"]["nodes"][0].clone();
     thread["pullRequest"] = json!({"id":"pull-1"});
     let comments = &mut thread["comments"];
@@ -2402,6 +2442,10 @@ fn a_new_reply_stops_a_resolution_and_an_already_resolved_thread_needs_no_post()
     details["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0] =
         confirm["data"]["thread"].clone();
     gives(&gh, "details", &details);
+    let refused = s.asks(&batch);
+    assert!(refused.refused(400).contains("thread at src/a.rs"));
+    batch["send_review"]["resolve"]["thread-1"]["version"] =
+        shown_thread(&gh, &s, pull, &base, &head);
     gh.prints("resolve", 1, "");
     let lost = s.asks(&batch);
     let why = lost.refused(400);

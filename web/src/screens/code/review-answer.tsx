@@ -180,7 +180,7 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
   const included = items.filter((entry) => !entry.leftOut)
   const count = included.length
   const publish = () => {
-    if (!review || off || !count || isSending) return
+    if (!review || !count || isSending || off) return
     const { head, base, viewer } = review
     const data = store.whichData()
     const post = ({ name, text }: Entry) => ({ text, from: writing.drafts[name]?.from ?? '' })
@@ -188,7 +188,7 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
     const body = comment ? post(comment) : null
     const replies = Object.fromEntries(included.flatMap((entry) => entry.thread && entry.kind === 'Reply' ? [[entry.thread.id, post(entry)] as const] : []))
     const resolve = Object.fromEntries(included.flatMap((entry) => entry.thread && entry.kind === 'Mark as resolved'
-      ? [[entry.thread.id, post(entry).from] as const] : []))
+      ? [[entry.thread.id, { from: post(entry).from, version: entry.thread.version }] as const] : []))
     send(about, { no: 'Check the review on GitHub before trying again.' },
       () => store.call({ window: { send_review: { pull, head, base, viewer, body, replies, resolve } } }).catch((why: unknown) => {
         if (store.whichData() === data && why instanceof Refused) {

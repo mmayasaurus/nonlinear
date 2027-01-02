@@ -4,7 +4,7 @@ use super::{App, GitHub, No, Question, Refusal, blocking, lock, sleep};
 use crate::code;
 use crate::gh::ReviewQuery;
 use nonlinear_core::code::{holds_passwords, inside};
-use nonlinear_wire::{CodeFile, CodeKind, PullReview, ReviewFile, hex, object_id};
+use nonlinear_wire::{CodeFile, CodeKind, PullReview, ReviewFile, ReviewThread, hex, object_id};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -57,6 +57,23 @@ pub(super) struct Files {
     base: String,
     merge_base: String,
     paths: BTreeMap<String, Change>,
+}
+
+// The diff comes from the selected commit. Include the original location and
+// every page of the conversation, even when the reader has folded some replies.
+pub(super) fn thread_version(thread: &ReviewThread, count: usize) -> Result<String, Refusal> {
+    let shown = (
+        &thread.id,
+        &thread.path,
+        &thread.side,
+        thread.from,
+        thread.to,
+        thread.outdated,
+        thread.resolved,
+        &thread.comments[..count],
+    );
+    let bytes = serde_json::to_vec(&shown).map_err(|_| refresh())?;
+    Ok(hex(&Sha256::digest(bytes)))
 }
 
 pub(super) fn refresh() -> Refusal {
@@ -150,6 +167,7 @@ impl GitHub {
             });
         }
         for thread in &mut review.threads {
+            thread.version = thread_version(thread, thread.comments.len())?;
             if holds_passwords(
                 &thread.path,
                 thread.hunk.as_deref().unwrap_or_default().as_bytes(),

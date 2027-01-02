@@ -111,6 +111,7 @@ fn thread(node: &Value, comments: &[Value]) -> Result<ReviewThread, No> {
         _ => return Err(No::Odd),
     };
     Ok(ReviewThread {
+        version: String::new(),
         id: look::text(&node["id"]).ok_or(No::Odd)?,
         path: look::text(&node["path"]).ok_or(No::Odd)?,
         side,

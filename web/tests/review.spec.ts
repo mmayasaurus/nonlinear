@@ -123,8 +123,24 @@ test('a review keeps replies at the changed line, old comments at their original
   await page.getByRole('checkbox', viewed).press('Space')
   const pullId = (await there(nonlinear, id)).pulls[0]?.work?.id
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs[`review.viewed.${String(pullId)}`]).toHaveLength(1)
+  // A note on an issue created from a pull inherits the issue’s outside flag.
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { notes?: { issue?: string }; window?: { code_folders?: { id: string } } } }
+    const folders = op.window?.code_folders?.id === id
+    if (!folders && op.notes?.issue !== id) return route.fallback()
+    const response = await route.fetch()
+    const said = await response.json() as { ok: unknown }
+    const pin = { lines: { issue: id, folder: '1', path, side: 'now', from: 2, to: 2, quote: { lines: 'new', above: 'keep', below: 'end' } } }
+    const note = { id: 1, pin, outside: true, found: 'sure', state: 'open', author: 'owner', body: 'My own note.', replies: [], seen_by: [] }
+    const ok = folders ? [{ n: '1', path: nonlinear.folder, crew: [] }] : [note, { ...note, id: 2, author: 'agent-a', body: 'Another note.' }]
+    return route.fulfill({ response, json: { ...said, ok } })
+  })
   await page.reload()
   await expect(page.getByRole('checkbox', viewed)).toBeChecked()
+  await expect(current).toContainText('My own note.')
+  await expect(current).not.toContainText('Another note.')
+  await current.getByRole('button', { name: 'Copy to reply' }).click()
+  await expect(current.getByRole('textbox', { name: 'Reply' })).toHaveValue('My own note.')
 
   // Restart so the background look picks up the next push without a minute's wait.
   await page.close()
@@ -206,6 +222,20 @@ test('the issue list groups and filters pull requests, and the review queue puts
     await button(name).click()
     await expect(rows).toHaveCount(3)
   }
+  // A status change from the next background look moves the focused pull.
+  await pull(8).focus()
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { window?: { review_queue?: unknown } } }
+    if (!op.window?.review_queue) return route.fallback()
+    const response = await route.fetch()
+    const said = await response.json() as { ok: QueueRows }
+    const row = said.ok.rows.find((row) => row.mark.number === 8)
+    if (row) row.group = 'clean'
+    return route.fulfill({ response, json: said })
+  })
+  await nonlinear.call({ edit: [{ what: { issue: blocker }, changes: [{ field: 'title', from: 'Repair the failing check', to: 'Check repaired' }] }] })
+  await expect(page.getByRole('heading', { name: 'Ready to merge' })).toBeVisible()
+  await expect(pull(8)).toBeFocused()
   await button('Create issue').click()
   await expect(pull(9)).toContainText(/TST-\d+/)
   await expect(page.getByRole('heading', { name: 'No linked issue' })).toHaveCount(0)
