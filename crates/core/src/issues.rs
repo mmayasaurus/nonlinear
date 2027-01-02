@@ -40,7 +40,7 @@ pub(crate) struct Found {
     pub name: String,
 }
 
-/// What on a canvas an issue is made of.
+/// What an issue is made of.
 #[derive(serde::Serialize)]
 enum MadeOf {
     Note(i64),
@@ -51,6 +51,7 @@ enum MadeOf {
         version: Option<u32>,
         notes: Vec<i64>,
     },
+    Pull(i64, String),
 }
 
 /// The note or the design names its issue, and the issue shows the canvas. Both in the step that
@@ -80,6 +81,8 @@ fn made_of(tx: &Tx, from: &MadeOf, issue: &Found) -> Result<(), CoreError> {
             said_by_agents(tx, notes, issue)?;
             filed::link(tx, *canvas, Some(*thing), issue)
         }
+        // Whoever files it links the pull request.
+        MadeOf::Pull(..) => Ok(()),
     }
 }
 
@@ -194,6 +197,25 @@ impl Store {
         )
     }
 
+    /// Keep the issue and its GitHub link in one change, including on retry and Undo.
+    pub fn issue_for_pull(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        pull: i64,
+        head: String,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(
+            ctx,
+            new,
+            anyway,
+            &[],
+            (None, None),
+            Some(MadeOf::Pull(pull, head)),
+        )
+    }
+
     fn file_from(
         &self,
         ctx: &Ctx,
@@ -205,7 +227,7 @@ impl Store {
     ) -> Result<Filed, CoreError> {
         if from.is_some() && ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can turn a note or a design into an issue.".into(),
+                "Only the owner can turn a note, design or pull request into an issue.".into(),
             ));
         }
         // Repeated labels and paths can take a long time to check. Do that before
@@ -239,6 +261,7 @@ impl Store {
                 Some(MadeOf::Build { canvas, .. }) => {
                     crate::canvas::get(tx.conn, ctx.actor, *canvas)?.row.outside
                 }
+                Some(MadeOf::Pull(..)) => true,
                 None => false,
             };
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
@@ -271,8 +294,12 @@ impl Store {
             }
             crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
-            if let Some(from) = &from {
-                made_of(tx, from, &issue)?;
+            match &from {
+                Some(MadeOf::Pull(pull, head)) => {
+                    self.link_new_pull(tx, &issue, *pull, head, &new.title)?;
+                }
+                Some(from) => made_of(tx, from, &issue)?,
+                None => (),
             }
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.

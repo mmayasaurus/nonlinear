@@ -4118,6 +4118,10 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::KeyModels { .. }
             | WindowOp::PickKeyModel { .. }
             | WindowOp::CodeLook { .. }
+            | WindowOp::PullReview { .. }
+            | WindowOp::ReviewFile { .. }
+            | WindowOp::SendReview(_)
+            | WindowOp::IssueForPull { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. }
@@ -4242,6 +4246,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CodeRunStop { .. }
         | WindowOp::CodeRunSend { .. }
         | WindowOp::CodeSave { .. }
+        | WindowOp::SendReview(_)
+        | WindowOp::IssueForPull { .. }
         | WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
@@ -4384,6 +4390,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::ReviewQueue { .. }
         | WindowOp::GitWork { .. }
         | WindowOp::WhereItWouldStart { .. }
         | WindowOp::SharedWork { .. }
@@ -4392,6 +4399,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Fit { .. }
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
+        | WindowOp::PullReview { .. }
+        | WindowOp::ReviewFile { .. }
         | WindowOp::CodeFile { .. }
         | WindowOp::CodeFind { .. }
         | WindowOp::CodeOpen { .. }
@@ -4645,6 +4654,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::LinearKey
             // The folders of today have nothing to do with a copy from another day.
             | WindowOp::CodeLook { .. }
+            | WindowOp::PullReview { .. }
+            | WindowOp::ReviewFile { .. } | WindowOp::SendReview(_) | WindowOp::IssueForPull { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }

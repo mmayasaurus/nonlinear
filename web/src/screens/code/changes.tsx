@@ -7,6 +7,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeSpot } from '../../wire/CodeSpot.ts'
 import type { NotePlace } from '../../wire/NotePlace.ts'
+import type { ReviewThread } from '../../wire/ReviewThread.ts'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { useMedia } from '../appearance/wear.ts'
 import { beginningOf } from '../canvas/said.ts'
@@ -52,7 +53,13 @@ export interface NotesHere {
   off: string | undefined
 }
 
+export interface ThreadsHere {
+  places: readonly ReviewThread[]
+  draw: (places: readonly ReviewThread[]) => ReactNode
+}
+
 interface ChangesProps {
+  threads?: ThreadsHere | undefined
   notes?: NotesHere | undefined
   path: string
   summary: ReactNode
@@ -98,7 +105,7 @@ export function WithoutLines({ notes }: { notes: Pick<NotesHere, 'open' | 'boxes
 
 export function Changes({ file, head, stay, ...rest }: ChangesProps) {
   const [shown, show] = useState(false)
-  const thread = rest.notes && <WithoutLines notes={rest.notes} />
+  const thread = rest.threads ? rest.threads.draw(rest.threads.places) : rest.notes && <WithoutLines notes={rest.notes} />
   if (file.kind === 'other') {
     return <>{head(null)}{thread}<Empty icon="file" title="No preview available">Open the folder in another app to see this file.</Empty></>
   }
@@ -157,10 +164,14 @@ function markedIn(rows: readonly Row[], { start, end, side: only }: Range, texts
     const numbers = its.map((row) => sideOf(row, side)).filter((n) => n !== undefined)
     const [from, to] = [numbers[0], numbers.at(-1)]
     if (from === undefined || to === undefined) continue
-    const piece = (a: number, b: number) => texts[side].slice(Math.max(0, a), b).map(bare).join('\n')
-    return { side, from, to, quote: { lines: piece(from - 1, to), above: piece(from - 4, from - 1), below: piece(to, to + 3) } }
+    return markedLines(side, from, to, texts[side])
   }
   return null
+}
+
+export function markedLines(side: Marked['side'], from: number, to: number, lines: readonly string[]): Marked {
+  const piece = (a: number, b: number) => lines.slice(Math.max(0, a), b).map(bare).join('\n')
+  return { side, from, to, quote: { lines: piece(from - 1, to), above: piece(from - 4, from - 1), below: piece(to, to + 3) } }
 }
 
 /** The marked lines of a note that isn't sent yet. The file can change while somebody writes. */
@@ -184,7 +195,29 @@ function quoteWholeFile(rows: readonly Row[], texts: Record<Marked['side'], read
   return quoteFromRows(rows, { start: 0, end: rows.length - 1 }, texts)
 }
 
-function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified, notes }: ChangesProps) {
+/** An old line number never identifies a line in the current file. Keep those threads
+    with their own excerpts, as well as any beyond the end of a shortened file. */
+function threadsIn(rows: readonly Row[], places: readonly ReviewThread[]) {
+  const at = new Map<number, ReviewThread[]>()
+  const unfolded = new Set<string>()
+  const apart: ReviewThread[] = []
+  for (const thread of places) {
+    const { side, from, to } = thread
+    const range = !thread.outdated && to !== null ? rowsOf(rows, { side, from: from ?? to, to }) : null
+    const last = range && rows[range.end]
+    if (!range || !last || sideOf(last, side) !== to) {
+      apart.push(thread)
+      continue
+    }
+    for (const row of rows.slice(range.start, range.end + 1)) unfolded.add(row.id)
+    const group = at.get(range.end)
+    if (group) group.push(thread)
+    else at.set(range.end, [thread])
+  }
+  return { at, apart, unfolded }
+}
+
+function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summary, writer, comparedWith, onQuote, highlightLines, forceUnified, notes, threads }: ChangesProps) {
   const canMark = onQuote !== undefined || notes !== undefined
   const pane = usePaneSize()
   const wideWindow = useMedia('(min-width: 1201px)')
@@ -237,15 +270,18 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
     return { at, written: still ? rowsOf(rows, still) : null }
   }, [places, written, rows, texts])
   const openRows = notes?.open ? noted.at.get(notes.open.note) ?? null : null
+  const threadPlaces = threads?.places
+  const discussions = useMemo(() => threadPlaces && threadsIn(rows, threadPlaces), [rows, threadPlaces])
 
   // Collapsing unchanged lines must leave selections, quoted lines and notes in sight.
   const effectiveOpened = useMemo(() => {
     const ranges = [marked, highlightedRows, noted.written, ...noted.at.values()].filter((range) => range !== null)
-    if (ranges.length === 0) return opened
+    if (ranges.length === 0 && !discussions?.unfolded.size) return opened
     const nextOpened = new Set(opened)
+    discussions?.unfolded.forEach((id) => nextOpened.add(id))
     for (const { start, end } of ranges) for (const row of rows.slice(start, end + 1)) nextOpened.add(row.id)
     return nextOpened
-  }, [opened, marked, highlightedRows, noted, rows])
+  }, [opened, marked, highlightedRows, noted, rows, discussions])
 
   const pieces = useMemo(() => folded(rows, effectiveOpened), [rows, effectiveOpened])
   // What somebody opened or writes is shown however far down it is.
@@ -466,6 +502,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
       >
         {rows.length === 0 && <p className="code-message">This file is empty.</p>}
         {notes?.lost}
+        {discussions && discussions.apart.length > 0 && threads?.draw(discussions.apart)}
         {notes && !openRows && <OpenThread notes={notes} />}
         {notes?.writing && !noted.written && <NoteBox of="new" boxes={notes.boxes}>{notes.writing.form}</NoteBox>}
         {pieces.slice(0, shownPieces).map((piece) => {
@@ -476,6 +513,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
             </div>
           )
           const rowIndex = rowIndexById.get(piece.id) ?? -1
+          const here = discussions?.at.get(rowIndex)
           const ranges = [activeMark, openRows, noted.written].filter((range) => range !== null && rowIndex >= range.start && rowIndex <= range.end)
           const signsOf = (side?: Marked['side']) => {
             const its = notes ? [...noted.at].filter(([, range]) => range.start === rowIndex && (side === undefined || range.side === side)) : []
@@ -487,6 +525,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
               className="code-line"
               data-line
               data-row-index={rowIndex}
+              data-review={here ? '' : undefined}
               data-cursor={cursorRow === rowIndex || undefined}
               onPointerEnter={() => { if (rowIndex >= 0) onRowPointerEnter(rowIndex) }}
             >
@@ -515,6 +554,7 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
               )}
             </div>
             {notes && openRows?.end === rowIndex && <OpenThread notes={notes} />}
+            {here && threads?.draw(here)}
             {notes?.writing && noted.written?.end === rowIndex && <NoteBox of="new" boxes={notes.boxes}>{notes.writing.form}</NoteBox>}
             </Fragment>
           )

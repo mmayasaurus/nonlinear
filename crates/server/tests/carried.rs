@@ -304,7 +304,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
-            WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
+            WindowOp::PullReview { .. } | WindowOp::ReviewFile { .. } | WindowOp::SendReview(_) | WindowOp::ReviewQueue { .. } | WindowOp::IssueForPull { .. } | WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
             WindowOp::Fit { .. }
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
