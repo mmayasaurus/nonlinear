@@ -161,7 +161,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     } else {
         tx.conn.query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','activity','in_view') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','activity','in_view','opinions_ended') AND comment_id IS ?6
                AND bell_issue IS ?7 AND bell_project IS ?8 AND bell_view IS ?9
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
@@ -664,6 +664,8 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         InboxKind::InView => (None, false),
         InboxKind::Activity => match r.get::<_, String>(27)?.as_str() {
             "comment.add" => (r.get(12)?, r.get(13)?),
+            "opinion.end" => (Some("The opinion round ended.".into()), false),
+            "opinion.summary" => (Some("The summary of opinions is in.".into()), false),
             "handoff.add" => (Some("Added a handoff.".into()), false),
             "issue.create" => (Some("Created an issue.".into()), false),
             "claim.start" => (Some("Claimed the issue.".into()), false),
@@ -675,6 +677,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         InboxKind::NamedYou
         | InboxKind::WentInCircles
         | InboxKind::VoteEnded
+        | InboxKind::OpinionsEnded
         | InboxKind::Triage => (None, false),
         InboxKind::PullMerged => (
             r.get::<_, Option<String>>(10)?

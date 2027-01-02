@@ -78,7 +78,7 @@ fn words(after: &str) -> Option<Vec<String>> {
         let is_value = words.last().is_some_and(|last| last.starts_with("--"))
             || matches!(
                 (words.first().map(String::as_str), words.len()),
-                (Some("react" | "vote"), 2) | (Some("set"), 2 | 3)
+                (Some("react" | "vote" | "opinion"), 2) | (Some("set"), 2 | 3)
             );
         let is_sub = words == ["ask"] && matches!(bare, "list" | "answered");
         let is_ours = bare.starts_with("--")

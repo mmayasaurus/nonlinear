@@ -246,6 +246,45 @@ pub(crate) enum Command {
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
     Roadmap,
+    /// Read opinion requests and the answers from closed rounds
+    #[command(after_help = "Example:\n  non opinions ABC-12")]
+    Opinions {
+        /// The issue
+        id: String,
+        /// How many requests to show at once (default 10)
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: Option<u32>,
+        /// Skip this many requests, newest first
+        #[arg(long)]
+        live_offset: Option<u32>,
+    },
+    /// Give an opinion or write a summary. Use - to read JSON from stdin
+    #[command(
+        after_help = format!(r#"Read only the selected material. Do not claim the issue or change anything.
+Use do_it, do_it_but or dont. Explain why in two or three sentences. Give the steps, a size on the team’s scale and the biggest risk.
+List links to the files and pages you read. Use [] if you read nothing.
+In the second round, explain why you changed your mind, if you did. In a summary, cite crew numbers on every line. Ask up to three questions that only the owner can answer.
+
+Answer JSON:
+  {}
+Summary JSON:
+  {}
+
+Example:
+  non opinion ABC-12 1 --answer -"#, nonlinear_wire::OPINION_ANSWER, nonlinear_wire::OPINION_SUMMARY)
+    )]
+    Opinion {
+        /// The issue
+        id: String,
+        /// The request number shown by non opinions
+        round: i64,
+        /// Your answer as JSON
+        #[arg(long, required_unless_present = "summary", conflicts_with = "summary")]
+        answer: Option<String>,
+        /// Your summary as JSON
+        #[arg(long)]
+        summary: Option<String>,
+    },
     /// List issues awaiting your vote or show voting results for one issue
     #[command(
         after_help = "Other people’s estimates stay hidden until voting ends.\n\nExample:\n  non votes ABC-12"
