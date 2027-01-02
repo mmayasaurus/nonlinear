@@ -39,6 +39,7 @@ pub(crate) struct Look {
     last: Ms,
     no_checks_confirmed: bool,
     pub status: PullStatus,
+    pub conflict: bool,
     pub details: PullDetails,
     pub heard: HashMap<(i64, i64), Heard>,
 }
@@ -169,6 +170,7 @@ impl Store {
                     no_checks_confirmed,
                     last: elapsed,
                     status,
+                    conflict: facts.conflicts == Some(true),
                     details: facts.details,
                     heard,
                 },

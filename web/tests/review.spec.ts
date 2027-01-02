@@ -1,0 +1,205 @@
+import type { Page } from '@playwright/test'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, expectWellMade, looks, test, type Nonlinear } from './nonlinear.ts'
+import { file, there, two } from './real-parts.ts'
+
+const repo = 'a/b'
+const path = 'src/a.rs'
+const base = 'a'.repeat(40)
+const first = 'b'.repeat(40)
+const next = 'c'.repeat(40)
+const list = (nodes: unknown[]) => ({ nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null } })
+
+// The server's usual look links the branch to the issue. Only the review asks for the words and files.
+function answers(nonlinear: Nonlinear, id: string, head: string, blocker?: string) {
+  const at = head === first ? '2026-12-27T01:00:00Z' : '2026-12-27T01:10:00Z'
+  const sha = (head === first ? 'd' : 'e').repeat(40)
+  const line = head === first ? 'new' : 'changed again'
+  const repository = { nameWithOwner: repo, databaseId: 123, isPrivate: true }
+  const pull = { id: 'pull-1', number: 7, headRefOid: head, baseRefOid: base, updatedAt: at, body: '' }
+  const post = (id: string, body: string, own = false) => ({
+    id, body, createdAt: at, viewerDidAuthor: own, author: { __typename: 'User', login: own ? 'agent-a' : 'agent-b' },
+  })
+  const thread = { path, subjectType: 'LINE', startDiffSide: null, startLine: null, originalStartLine: null }
+  const threads = [
+    {
+      ...thread, id: 'thread-1', diffSide: 'RIGHT', line: 2, originalLine: 2, isResolved: false, isOutdated: false,
+      comments: list([{ ...post('comment-1', 'Why change this?'), diffHunk: `@@ -2 +2 @@\n-old\n+${line}` }, post('comment-2', 'It was counted twice.', true)]),
+    },
+    {
+      ...thread, id: 'thread-2', diffSide: 'LEFT', line: null, originalLine: 4, isResolved: true, isOutdated: true,
+      comments: list([{ ...post('comment-3', 'Leave this out.'), diffHunk: '@@ -4 +3,0 @@\n-removed long ago' }]),
+    },
+  ]
+  const checks = (conclusion: string) => ({ contexts: list([{ id: 'check-1', __typename: 'CheckRun', name: 'Tests', status: 'COMPLETED', conclusion }]) })
+  const statusCheckRollup = checks('SUCCESS')
+  const branch = {
+    ...pull, state: 'OPEN', title: 'The change to review', createdAt: at, isDraft: false, baseRefName: 'main',
+    headRefName: id, headRepository: { nameWithOwner: repo }, isCrossRepository: false, viewerDidAuthor: true,
+    author: { __typename: 'User', login: 'agent-a', id: '1' }, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN',
+    isInMergeQueue: false, reviewDecision: null, latestOpinionatedReviews: list([]), comments: list([]),
+    reviewThreads: list(threads.map(({ path, line, isResolved, isOutdated }) => ({ path, line, isResolved, isOutdated }))),
+    files: list([{ path, changeType: 'MODIFIED' }]), commits: { nodes: [{ commit: { oid: head, statusCheckRollup } }] },
+  }
+  const open = [branch]
+  if (blocker) {
+    const other = (number: number, headRefName: string, title: string, conclusion: string) => {
+      const oid = String(number).repeat(40)
+      return {
+        ...branch, number, headRefName, title, id: `pull-${String(number)}`, headRefOid: oid, reviewThreads: list([]),
+        commits: { nodes: [{ commit: { oid, statusCheckRollup: checks(conclusion) } }] },
+      }
+    }
+    open.push(other(8, blocker, 'Fix the check', 'FAILURE'), other(9, 'unlinked', 'A separate change', 'SUCCESS'))
+  }
+  const answer = (name: string, body: unknown) => { writeFileSync(join(nonlinear.home, name), JSON.stringify(body)) }
+  answer('look', { data: { repository: {
+    ...repository, defaultBranchRef: { name: 'main' }, closed: list([]), open: list(open),
+  } } })
+  answer('details', { data: { viewer: { login: 'agent-a' }, repository: {
+    ...repository, deployments: { nodes: [] },
+    pullRequest: { ...pull, reviewThreads: list(threads), changedFiles: 1, reviews: list([]), comments: list([]), statusCheckRollup },
+  } } })
+  answer('compare', { base, files: [{ filename: path, previous_filename: null, status: 'modified', sha, additions: 1, deletions: 1 }] })
+  const blob = (oid: string, text: string) => ({ oid, text, isBinary: false, isTruncated: false })
+  answer('file', { data: { repository: {
+    ...repository, before: blob('f'.repeat(40), 'keep\nold\nend\n'), now: blob(sha, `keep\n${line}\nend\n`),
+  } } })
+}
+
+async function linked(nonlinear: Nonlinear, blocker?: string) {
+  const id = await file(nonlinear.call, 'Review the branch')
+  await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'repos', from: [], to: [repo] }] }] })
+  await nonlinear.stop()
+  nonlinear.program('gh', `
+    printf 'HTTP/2.0 200 OK\\r\\nDate: Sun, 27 Dec 2026 01:15:00 GMT\\r\\n\\r\\n'
+    home=\${0%/*}/../..
+    case "$7" in
+      rate_limit) echo '{}' ;;
+      repos/a/b/compare/*) cat "$home/compare" ;;
+      graphql) IFS= read -r query
+        case "$query" in
+          *mutation*) echo attempted >> "$home/mutations"; exit 1 ;;
+          *'query Look('*) cat "$home/look" ;;
+          *'query Details('*) cat "$home/details" ;;
+          *'query ReviewFile('*) cat "$home/file" ;;
+          *) exit 1 ;;
+        esac ;;
+      *) exit 1 ;;
+    esac`)
+  const commit = async () => (await there(nonlinear, id)).pulls[0]?.work?.commit
+  answers(nonlinear, id, first, blocker)
+  await nonlinear.startAgain()
+  await expect.poll(commit).toBe(first)
+  return { id, commit }
+}
+
+test('a review keeps replies at the changed line, old comments at their original lines and Viewed only until a file changes', async ({ nonlinear, openWindow }) => {
+  const { id, commit } = await linked(nonlinear)
+  const page = await openWindow({ path: `/issue/${id}`, ...looks[0] })
+  const pull = page.getByRole('region', { name: 'Pull request 7 in a/b' })
+  await pull.getByRole('link', { name: 'Review changes' }).click()
+  const current = page.locator('.code-line:has(.code-cell[data-after="2"]) + article.review-thread')
+  await expect(current.locator('.outside').filter({ hasText: 'Why change this?' })).toBeVisible()
+  await expect(current).toContainText('It was counted twice.')
+  const outdated = page.locator('article.review-thread[data-outdated]')
+  await expect(outdated).toContainText('Leave this out.')
+  await expect(outdated).toContainText('Original line 4')
+  await expect(outdated.locator('pre')).toContainText('-removed long ago')
+  await expectWellMade(page)
+  const viewed = { name: `Viewed ${path}` }
+  await page.getByRole('checkbox', viewed).press('Space')
+  const pullId = (await there(nonlinear, id)).pulls[0]?.work?.id
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs[`review.viewed.${String(pullId)}`]).toHaveLength(1)
+  await page.reload()
+  await expect(page.getByRole('checkbox', viewed)).toBeChecked()
+
+  // Restart so the background look picks up the next push without a minute's wait.
+  await page.close()
+  await nonlinear.stop()
+  answers(nonlinear, id, next)
+  await nonlinear.startAgain()
+  await expect.poll(commit).toBe(next)
+  const later = await openWindow({ path: `/issue/${id}`, ...looks[1] })
+  await later.getByRole('link', { name: 'Review', exact: true }).click()
+  await expect(later.locator('.code-cell[data-after="2"]')).toContainText('changed again')
+  await expect(later.getByRole('checkbox', viewed)).not.toBeChecked()
+  await expectWellMade(later)
+})
+
+test('a reply, resolution and review survive a restart and a no at the Mac without posting to GitHub', async ({ nonlinear, openWindow }) => {
+  const { id } = await linked(nonlinear)
+  const reply = 'The count now starts at one.'
+  const review = 'I checked both paths.'
+  const thread = (page: Page) => page.locator('article.review-thread').filter({ hasText: 'Why change this?' })
+  const response = (page: Page) => thread(page).getByRole('textbox', { name: 'Reply' })
+  const resolve = (page: Page) => thread(page).getByRole('checkbox', { name: 'Mark as resolved' })
+  const comment = (page: Page) => page.getByRole('textbox', { name: 'Review comment' })
+  const page = await openWindow({ path: `/issue/${id}` })
+  await page.getByRole('link', { name: 'Review', exact: true }).click()
+  await thread(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await response(page).fill(reply)
+  await resolve(page).press('Space')
+  await page.getByRole('button', { name: 'Write a review' }).click()
+  await comment(page).fill(review)
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toHaveLength(3)
+  const url = new URL(page.url())
+  await page.close()
+  await nonlinear.stop()
+  await nonlinear.startAgain()
+
+  const again = await openWindow({ path: url.pathname + url.search, mayComplain: true })
+  const pending = async () => {
+    await expect(response(again)).toHaveValue(reply)
+    await expect(resolve(again)).toBeChecked()
+    await expect(comment(again)).toHaveValue(review)
+  }
+  await pending()
+  const mutations = join(nonlinear.home, 'mutations')
+  expect(existsSync(mutations)).toBe(false)
+  const send = again.getByRole('button', { name: 'Send 3 to GitHub…' })
+  await send.click()
+  await expect(again.locator('.review-send').getByRole('alert')).toContainText('Nothing was sent. Your drafts are still here.')
+  const questions = readFileSync(join(nonlinear.folder, '../mac.jsonl'), 'utf8').trim().split('\n')
+    .flatMap((line) => (JSON.parse(line) as { yes?: { words: string } }).yes?.words ?? [])
+  expect(questions).toHaveLength(1)
+  expect(questions[0]).toContain(reply)
+  expect(questions[0]).toContain(`Resolve the thread at ${path}, line 2`)
+  expect(questions[0]).toContain(review)
+  expect(existsSync(mutations)).toBe(false)
+  await expect(send).toBeEnabled()
+  await again.reload()
+  await pending()
+})
+
+test('the issue list groups and filters pull requests, and the review queue puts the one holding up more issues first', async ({ nonlinear, openWindow }) => {
+  const blocker = await file(nonlinear.call, 'Repair the failing check')
+  const waiting = await two(nonlinear)
+  for (const to of [waiting.first, waiting.second]) {
+    await nonlinear.call({ relate: { from: blocker, kind: 'blocks', to } })
+  }
+  await linked(nonlinear, blocker)
+  const page = await openWindow({ path: '/team/TST/issues' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const rows = page.locator('.queue-row')
+  const pull = (number: number) => page.getByRole('link', { name: `Review pull request ${String(number)} in ${repo}` })
+  await button('Pull requests').click()
+  await expect(page.getByRole('heading', { name: 'Somebody has to do something' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Without an issue' })).toBeVisible()
+  await expect(rows).toHaveCount(3)
+  for (const [name, number] of [['Checks failed', 8], ['Comments to answer', 7]] as const) {
+    await button(name).click()
+    await expect(rows).toHaveCount(1)
+    await expect(pull(number)).toBeVisible()
+    await button(name).click()
+    await expect(rows).toHaveCount(3)
+  }
+  await button('Make an issue').click()
+  await expect(pull(9)).toContainText(/TST-\d+/)
+  await expect(page.getByRole('heading', { name: 'Without an issue' })).toHaveCount(0)
+  await button('Review queue').click()
+  await expect(page.getByRole('heading', { name: 'Review queue' })).toBeVisible()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first().getByRole('link', { name: 'Review pull request 8 in a/b' })).toContainText('Holds up 2 issues')
+})

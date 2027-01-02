@@ -5,7 +5,10 @@
 //! backups and the claims otherwise. `gh.rs` has the program that is asked.
 
 mod allowance;
+mod details;
 mod look;
+mod review;
+mod send;
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
@@ -133,6 +136,7 @@ pub(crate) struct GitHub {
     /// This copy of Nonlinear never asks.
     is_off: bool,
     gate: Mutex<Gate>,
+    reviews: Lock<BTreeMap<i64, review::Files>>,
     went: watch::Sender<Went>,
     limits: Lock<Limits>,
     page: Lock<Page>,
@@ -348,6 +352,7 @@ impl GitHub {
             is_off: is_a_copy || asking.gh.is_empty(),
             asking,
             gate: Mutex::default(),
+            reviews: Lock::default(),
             went: watch::Sender::new(Went::Unknown),
             limits: Lock::default(),
             page: Lock::default(),
@@ -925,6 +930,32 @@ impl GitHub {
         Ok(Some(paths))
     }
 
+    fn graph_answer(&self, app: &App, answer: &Answer, now: Ms) -> Result<serde_json::Value, No> {
+        let root = serde_json::from_str::<serde_json::Value>(&answer.body).unwrap_or_default();
+        let limited = root["errors"].as_array().is_some_and(|errors| {
+            errors.iter().any(|error| {
+                error["type"] == "RATE_LIMITED"
+                    || error["message"]
+                        .as_str()
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("rate limit"))
+            })
+        });
+        {
+            let mut limits = lock(&self.limits);
+            limits.spent(answer, &root, now);
+            if limited {
+                limits.refused(answer, now);
+            }
+            if limits.until(now).is_some() {
+                app.live.name(Part::Teams);
+            }
+        }
+        if limited {
+            return Err(No::Answer);
+        }
+        Ok(root)
+    }
+
     async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {
         let question = Question::look(&repo.name, known.open.as_deref(), known.closed.as_deref())
             .ok_or(No::Gone)?;
@@ -953,28 +984,7 @@ impl GitHub {
         let reading = Arc::clone(&app);
         let mut page = blocking(move || {
             let app = reading;
-            let root = serde_json::from_str::<serde_json::Value>(&answer.body).unwrap_or_default();
-            let limited = root["errors"].as_array().is_some_and(|errors| {
-                errors.iter().any(|error| {
-                    error["type"] == "RATE_LIMITED"
-                        || error["message"]
-                            .as_str()
-                            .is_some_and(|s| s.to_ascii_lowercase().contains("rate limit"))
-                })
-            });
-            {
-                let mut limits = lock(&app.github.limits);
-                limits.spent(&answer, &root, now);
-                if limited {
-                    limits.refused(&answer, now);
-                }
-                if limits.until(now).is_some() {
-                    app.live.name(Part::Teams);
-                }
-            }
-            if limited {
-                return Err(No::Answer);
-            }
+            let root = app.github.graph_answer(&app, &answer, now)?;
             let page = look::read(&root, since, open.as_deref(), closed.as_deref())?;
             if page.odd > 0 {
                 if !was_odd {

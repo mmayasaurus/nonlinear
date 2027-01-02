@@ -343,6 +343,13 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
         example_tasks,
         window: Some(window),
         talk_with: Some(nonlinear_server::talk::on_accounts(&places)),
+        github: nonlinear_server::Asking {
+            gh: vec![places.home.join(".local/bin/gh")]
+                .into_iter()
+                .filter(|file| file.is_file())
+                .collect(),
+            ..Default::default()
+        },
         places: Some(places),
         counting: SOON,
         ..Settings::default()

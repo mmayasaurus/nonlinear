@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
+#[path = "common/review.rs"]
+mod review;
 
 use std::cell::Cell;
 use std::fs::{self, OpenOptions};
@@ -48,6 +50,15 @@ if [ "$7" = graphql ]; then
     field name; name=$value
     field open; open=$value
     field closed; key="repos/$owner/$name/$open$value"
+    case "$input" in
+        *'query Details('*) field checks; key="details$value" ;;
+        *'query Replies('*) key=replies ;;
+        *'query ReviewFile('*) key=file ;;
+        *'query ConfirmReview('*) key=confirm ;;
+        *'mutation ReplyToThread('*) key=reply ;;
+        *'mutation ResolveThread('*) key=resolve ;;
+        *'mutation CommentOnPull('*) key=comment ;;
+    esac
 fi
 {
     echo "$key"
@@ -1754,4 +1765,319 @@ fn a_quiet_repository_waits_even_after_a_rename() {
     thread::sleep(Duration::from_millis(1100));
     assert_eq!(gh.asked("repos/"), 1);
     until("a later look", || gh.asked("repos/a/new/") > 0);
+}
+
+fn for_review(gh: &Gh, s: &Open) -> (i64, String, String) {
+    let id = s.issue("One");
+    let (head, base) = ("a".repeat(40), "b".repeat(40));
+    let mut one = pull(7, &id, BEFORE);
+    one["headRefOid"] = json!(head);
+    one["commits"]["nodes"][0]["commit"]["oid"] = json!(head);
+    gh.has(REPO, &[one]);
+    link(s, &[], &[REPO]);
+    let work = || {
+        s.store
+            .view_issue(&id)
+            .unwrap()
+            .pulls
+            .first()
+            .and_then(|p| p.work.clone())
+    };
+    until("the issue has a pull request", || work().is_some());
+    (work().unwrap().id, head, base)
+}
+
+#[test]
+fn only_the_window_opens_a_review_and_only_its_files() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (pull, head, base) = for_review(&gh, &s);
+    let ask = json!({"pull_review":{"pull":pull,"head":head}});
+    s.call(&s.crew_key(), &json!({"window":ask})).refused(403);
+    assert_eq!(gh.asked("details"), 0);
+    let mut first = review::details(1000, 7, &base, &head);
+    let send = |key: &str, value: &Value| gh.prints(key, 0, &answer(200, &[], &value.to_string()));
+    let checks = &mut first["data"]["repository"]["pullRequest"]["statusCheckRollup"]["contexts"];
+    checks["totalCount"] = json!(2);
+    send("details", &first);
+    s.asks(&ask).refused(400);
+    let mut next = first.clone();
+    first["data"]["repository"]["pullRequest"]["statusCheckRollup"]["contexts"]["pageInfo"] =
+        json!({"hasNextPage":true,"endCursor":"second"});
+    next["data"]["repository"]["pullRequest"]["statusCheckRollup"]["contexts"]["nodes"][0]["id"] =
+        json!("check-2");
+    let node = &mut first["data"]["repository"]["pullRequest"];
+    let comments = &mut node["reviewThreads"]["nodes"][0]["comments"];
+    comments["totalCount"] = json!(2);
+    comments["pageInfo"] = json!({"hasNextPage":true,"endCursor":"more"});
+    let mut last = comments.clone();
+    last["pageInfo"] = json!({"hasNextPage":false,"endCursor":null});
+    let node = &next["data"]["repository"]["pullRequest"];
+    let replies = |last: &Value| {
+        send(
+            "replies",
+            &json!({"data":{"viewer":{"login":"agent-a"},"node":{
+                "id":"thread-1","pullRequest":node,"comments":last
+            }}}),
+        );
+    };
+    send("details", &first);
+    send("detailssecond", &next);
+    // A repeated comment can hide a missing answer despite the right total.
+    replies(&last);
+    s.asks(&ask).refused(400);
+    last["nodes"][0]["id"] = json!("reply-1");
+    last["nodes"][0]["body"] = json!("A later answer.");
+    replies(&last);
+    let sha = "c".repeat(40);
+    let change =
+        json!({"filename":"src/a.rs","status":"modified","sha":sha,"additions":1,"deletions":1});
+    let compare = format!("repos/{REPO}/compare/{base}...{head}?per_page=1");
+    send(&compare, &json!({"base":base,"files":[change]}));
+    let review = s.asks(&ask).ok();
+    assert_eq!(review["checks"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        review["threads"][0]["comments"][1]["body"],
+        "A later answer."
+    );
+    assert_eq!(review["threads"][1]["to"], 2);
+    assert_eq!(review["threads"][1]["side"], "before");
+    assert_eq!(review["threads"][1]["hunk"], "@@ -2 +2 @@\n-old");
+    assert_eq!(
+        review["previews"],
+        json!(["https://example.com", "https://example.org"])
+    );
+    let file = |path: &str| {
+        s.asks(&json!({"review_file":{"pull":pull,"head":head,"base":base,"path":path,"anyway":false}}))
+    };
+    file("elsewhere").refused(400);
+    assert_eq!(gh.asked("file"), 0);
+    let blob = |text: &str| json!({"oid":sha,"text":text,"isBinary":false,"isTruncated":false});
+    send(
+        "file",
+        &json!({"data":{"repository":{"databaseId":1000,"before":blob("old"),"now":blob("new")}}}),
+    );
+    assert_eq!(file("src/a.rs").ok()["now"], "new");
+    let renamed = json!({"filename":"src/a.rs","previous_filename":".env","status":"renamed","sha":sha,"additions":1,"deletions":1});
+    send(&compare, &json!({"base":base,"files":[renamed]}));
+    let hidden = s.asks(&ask).ok();
+    assert_ne!(review["files"][0]["version"], hidden["files"][0]["version"]);
+    assert!(hidden["threads"][1]["hunk"].is_null());
+    assert_eq!(file("src/a.rs").ok()["kind"], "hidden");
+    assert_eq!(gh.asked("file"), 1);
+
+    // The base branch has moved past the merge. Its first parent still
+    // identifies the comparison, with no local work folder.
+    let before = "d".repeat(40);
+    let mut merged = review::details(1000, 7, &base, &head);
+    let node = &mut merged["data"]["repository"]["pullRequest"];
+    node["merged"] = json!(true);
+    node["mergeCommit"] = json!({"parents":{"totalCount":2,"nodes":[{"oid":before},{"oid":head}]}});
+    send("details", &merged);
+    send(
+        &format!("repos/{REPO}/compare/{before}...{head}?per_page=1"),
+        &json!({"base":before,"files":[change]}),
+    );
+    let merged = s.asks(&ask).ok();
+    assert_eq!(merged["before"], before);
+    assert_eq!(merged["files"][0]["version"], review["files"][0]["version"]);
+}
+
+#[test]
+fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
+    use nonlinear_server::{Answers, AskedOfMac};
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (pull, head, base) = for_review(&gh, &s);
+    let batch = json!({"send_review":{
+        "pull":pull,"head":head,"base":base,"viewer":"agent-a",
+        "replies":{"thread-1":{"text":"Keep this check.\nIt matters.","from":"reply-1"}},
+        "resolve":{"thread-1":"choice-1"},"body":{"text":"A review, not an approval.","from":"draft-1"}
+    }});
+    let give = |key: &str, body: Value| gh.prints(key, 0, &answer(200, &[], &body.to_string()));
+    let details = review::details(1000, 7, &base, &head);
+    give("details", details.clone());
+    let mut node = details["data"]["repository"]["pullRequest"].clone();
+    node["repository"] = json!({"databaseId":1000,"nameWithOwner":REPO,"isPrivate":true});
+    let confirm = |who: &str| {
+        give(
+            "confirm",
+            json!({"data":{"viewer":{"login":who},"node":node}}),
+        )
+    };
+    let questions = || {
+        s.desk
+            .asked()
+            .into_iter()
+            .filter_map(|q| match q {
+                AskedOfMac::Yes { words, .. } => Some(words),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    s.call(&s.crew_key(), &json!({"window":batch})).refused(403);
+    assert_eq!(gh.asked("details"), 0);
+    let mut wrong = batch.clone();
+    wrong["send_review"]["resolve"] = json!({"another-thread":"choice-1"});
+    s.asks(&wrong).refused(400);
+    assert!(questions().is_empty());
+    s.asks(&batch).refused(400);
+    let dialog = questions();
+    assert_eq!(dialog.len(), 1);
+    for expected in [
+        REPO,
+        "#7",
+        "@agent-a",
+        "private",
+        "src/a.rs, line 1",
+        "Keep this check.",
+        "It matters.",
+        "Resolve the thread",
+        "A review, not an approval.",
+    ] {
+        assert!(dialog[0].contains(expected), "{expected}");
+    }
+    assert_eq!(gh.asked("confirm"), 0);
+    s.desk.prepare(Answers {
+        yes: true,
+        ..Answers::default()
+    });
+    confirm("agent-b");
+    s.asks(&batch).refused(400);
+    assert_eq!(
+        gh.asked("reply") + gh.asked("resolve") + gh.asked("comment"),
+        0
+    );
+    confirm("agent-a");
+    give(
+        "reply",
+        json!({"data":{"addPullRequestReviewThreadReply":{"comment":{"id":"reply-1","viewerDidAuthor":true,"state":"SUBMITTED"}}}}),
+    );
+    give(
+        "resolve",
+        json!({"errors":[{"type":"FORBIDDEN"}],"data":{"resolveReviewThread":null}}),
+    );
+    assert!(s.asks(&batch).refused(400).contains("refused"));
+    assert_eq!(
+        (gh.asked("reply"), gh.asked("resolve"), gh.asked("comment")),
+        (1, 1, 0)
+    );
+    give(
+        "resolve",
+        json!({"data":{"resolveReviewThread":{"thread":{"id":"thread-1","isResolved":true}}}}),
+    );
+    give(
+        "comment",
+        json!({"data":{"addPullRequestReview":{"pullRequestReview":{"id":"review-2","viewerDidAuthor":true,"state":"COMMENTED"}}}}),
+    );
+    s.asks(&batch).ok();
+    assert_eq!(questions().len(), 4);
+    assert!(!questions()[3].contains("Keep this check."));
+    s.asks(&batch).ok();
+    assert_eq!(questions().len(), 4);
+    assert_eq!(
+        (gh.asked("reply"), gh.asked("resolve"), gh.asked("comment")),
+        (1, 2, 1)
+    );
+    let sent = |key: &str| {
+        gh.calls()
+            .into_iter()
+            .find(|one| one.address() == key)
+            .unwrap()
+            .input
+            .unwrap()
+    };
+    assert_eq!(
+        sent("reply")["variables"]["body"],
+        batch["send_review"]["replies"]["thread-1"]["text"]
+    );
+    assert!(
+        sent("comment")["query"]
+            .as_str()
+            .unwrap()
+            .contains("event: COMMENT")
+    );
+    assert_eq!(sent("comment")["variables"]["head"], head);
+    let mut again = batch;
+    again["send_review"]["body"]["from"] = json!("new-draft");
+    s.asks(&again).ok();
+    assert_eq!(gh.asked("comment"), 2);
+    again["send_review"]["body"]["text"] = json!("Keep this draft.");
+    let mut details = details;
+    let reviews = &mut details["data"]["repository"]["pullRequest"]["reviews"];
+    reviews["nodes"][0]["viewerDidAuthor"] = json!(true);
+    reviews["nodes"][0]["body"] = json!("Keep this draft.");
+    give("details", details.clone());
+    gh.prints("comment", 1, "");
+    for _ in 0..2 {
+        assert!(s.asks(&again).refused(400).contains("didn’t confirm"));
+    }
+    // Only a new matching review accounts for the lost answer.
+    let reviews = &mut details["data"]["repository"]["pullRequest"]["reviews"];
+    let mut new = reviews["nodes"][0].clone();
+    new["id"] = json!("review-3");
+    reviews["nodes"].as_array_mut().unwrap().push(new);
+    reviews["totalCount"] = json!(2);
+    give("details", details);
+    s.asks(&again).ok();
+    assert_eq!(gh.asked("comment"), 3);
+}
+
+#[test]
+fn the_queue_counts_waits_locally_and_filing_an_outside_pull_is_one_change() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("First");
+    for title in ["Second", "Third"] {
+        s.store
+            .relate(&owner_ctx(), &id, "blocks", &s.issue(title))
+            .unwrap();
+    }
+    let mut one = pull(1, &id, BEFORE);
+    one["mergeable"] = json!("CONFLICTING");
+    let mut two = pull(2, "another-branch", BEFORE);
+    two["title"] = json!("These words came from GitHub");
+    gh.has(REPO, &[one, two]);
+    link(&s, &[], &[REPO]);
+    let queue = || {
+        s.asks(&json!({"review_queue":{"team":"TST","project":null}}))
+            .ok()
+    };
+    until("the queue has the two pull requests", || {
+        queue().as_array().is_some_and(|rows| {
+            rows.len() == 2 && rows.iter().all(|p| p["mark"]["status"].is_object())
+        })
+    });
+    let item = |n: u32| {
+        queue()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["mark"]["number"] == n)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(item(1)["holds_up"], 2);
+    assert_eq!(item(1)["conflict"], true);
+    let offer = item(2);
+    assert_eq!(offer["issues"], json!([]));
+    let mut file = json!({"issue_for_pull":{
+        "team":"TST", "project":null, "pull":offer["pull"], "head":offer["head"], "title":offer["title"], "anyway":true
+    }});
+    s.call(&s.crew_key(), &json!({"window":file})).refused(403);
+    file["issue_for_pull"]["title"] = json!("Changed since the offer");
+    s.asks(&file).refused(400);
+    file["issue_for_pull"]["title"] = offer["title"].clone();
+    let made = s.asks(&file).ok();
+    let issue = s.store.view_issue(made["id"].as_str().unwrap()).unwrap();
+    assert!(issue.outside);
+    assert_eq!(issue.title, offer["title"]);
+    assert_eq!(issue.pulls[0].number, 2);
+    assert_eq!(item(2)["issues"][0]["id"], made["id"]);
+    s.asks(&file).refused(400);
+    s.store
+        .undo(&owner_ctx(), made["events"][0].as_i64().unwrap(), None)
+        .unwrap();
+    assert_eq!(item(2)["issues"], json!([]));
+    assert_eq!(gh.asked("details"), 0);
 }

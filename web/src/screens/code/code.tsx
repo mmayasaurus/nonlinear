@@ -25,7 +25,7 @@ import type { CodeLook } from '../../wire/CodeLook.ts'
 import { useMedia } from '../appearance/wear.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { asOneLine, lastOf } from '../said/folders.ts'
-import { Changes, WithoutLines, readingIn, type LineRange, type NotesHere, type QuotedLines, type Side } from './changes.tsx'
+import { Changes, WithoutLines, readingIn, type LineRange, type NotesHere, type QuotedLines, type Side, type ThreadsHere } from './changes.tsx'
 import { first, inOrder, isHidden, nameOf, newest, placeOf } from './files.ts'
 import { countOf } from './notes.tsx'
 import type { CodeNotes } from './use-notes.tsx'
@@ -308,6 +308,7 @@ export interface FileQuoteRequest extends QuotedLines {
 }
 
 export interface OpenFileProps extends Details {
+  threads?: ThreadsHere | undefined
   onEdit?: () => void
   /** Opens this file in its own sidebar tab. */
   onOpenOwnTab?: ((change: CodeChange) => void) | undefined
@@ -330,7 +331,7 @@ export interface OpenFileProps extends Details {
 }
 
 export function OpenFile({ change, heading, file, problem, onShow, isShowing, side, onSide, summary, writer, comparedWith,
-  tries, onEdit, onOpenOwnTab, onQuote, highlightLines, quiet, forceUnified, notes }: OpenFileProps) {
+  tries, onEdit, onOpenOwnTab, onQuote, highlightLines, quiet, forceUnified, notes, threads }: OpenFileProps) {
   const place = placeOf(change.path)
   const statusRole = quiet ? undefined : 'status'
   const hidden = file?.kind === 'hidden' || (isHidden(change) && (!file || tries === 0))
@@ -360,13 +361,14 @@ export function OpenFile({ change, heading, file, problem, onShow, isShowing, si
     <section className="code-file" aria-label="File changes" tabIndex={-1} ref={section}>
       {!file || hidden ? head(null) : null}
       {problem !== undefined && <p className="code-message" role={statusRole}>{problem}</p>}
+      {!hidden && !file && problem !== undefined && threads?.draw(threads.places)}
       {notes && (restricted || hidden || (!file && problem !== undefined)) && <WithoutLines notes={notes} />}
       {hidden ? (
         <Empty icon="key" title="This file may hold passwords" actions={<Button isPending={isShowing} onPress={() => { stay(); onShow() }}>Show file anyway</Button>}>
           It stays visible until you open another file or leave this tab. Agents may still be able to read it.
         </Empty>
       ) : file ? (
-        <Changes {...{ file, head, side, onSide, stay, writer, comparedWith, forceUnified }} path={change.path}
+        <Changes {...{ file, head, side, onSide, stay, writer, comparedWith, forceUnified, threads }} path={change.path}
           summary={restricted ? null : summary}
           notes={restricted ? undefined : notes}
           highlightLines={restricted ? undefined : highlightLines}

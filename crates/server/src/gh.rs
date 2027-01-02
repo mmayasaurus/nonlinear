@@ -2,7 +2,7 @@
 //! starts the program with a question, and reads what it prints.
 //!
 //! `gh` can do far more than Nonlinear wants, writing included. So every question goes through
-//! `Question`. It accepts two read-only REST endpoints and a fixed GraphQL query.
+//! `Question`. Each endpoint and GraphQL document is fixed here.
 //!
 //! **Nobody ends a `gh` that hangs.** It can be renewing the sign-in, and by its manual
 //! (`gh auth login`) that can be lost if it is ended then. So after a while nobody waits for it
@@ -55,7 +55,46 @@ pub(crate) struct Question {
     pub only: Option<&'static str>,
 }
 
+pub(crate) enum ReviewQuery {
+    Details,
+    Replies,
+    File,
+    Confirm,
+    Reply,
+    Resolve,
+    Comment,
+}
+
 impl Question {
+    pub(crate) fn review(query: ReviewQuery, variables: serde_json::Value) -> Self {
+        let query = match query {
+            ReviewQuery::Details => include_str!("github/questions/details.graphql"),
+            ReviewQuery::Replies => include_str!("github/questions/replies.graphql"),
+            ReviewQuery::Confirm => include_str!("github/questions/confirm.graphql"),
+            ReviewQuery::Reply => include_str!("github/questions/reply.graphql"),
+            ReviewQuery::Resolve => include_str!("github/questions/resolve.graphql"),
+            ReviewQuery::Comment => include_str!("github/questions/comment.graphql"),
+            ReviewQuery::File => include_str!("github/questions/file.graphql"),
+        };
+        Self {
+            address: "graphql".into(),
+            input: Some(serde_json::json!({ "query":query, "variables":variables }).to_string()),
+            only: None,
+        }
+    }
+    pub(crate) fn review_comparison(repo: &str, base: &str, head: &str) -> Option<Self> {
+        let mut question = Self::comparison(repo, base, head)?;
+        question.only = Some(
+            "{base:.merge_base_commit.sha,files:[.files[] | {filename,previous_filename,status,sha,additions,deletions}]}",
+        );
+        Some(question)
+    }
+    pub(crate) fn review_page(repo: &str, number: u32, page: u32) -> Option<Self> {
+        let mut question = Self::pull_files(repo, number, Some(page))?;
+        question.only = Some("[.[] | {filename,previous_filename,status,sha,additions,deletions}]");
+        Some(question)
+    }
+
     /// Nothing if this is an address that Nonlinear has no business at.
     pub(crate) fn to(address: impl Into<String>) -> Option<Question> {
         let address = address.into();

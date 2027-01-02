@@ -517,3 +517,107 @@ pub struct SharedPath {
     pub here: bool,
     pub there: bool,
 }
+
+/// A snapshot requested by the owner's window only. All words are from GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PullReview {
+    pub id: String,
+    pub viewer: String,
+    pub private: bool,
+    pub head: String,
+    pub base: String,
+    /// Common ancestor used for the left side of the diff.
+    pub before: String,
+    pub at: Ms,
+    pub files: Vec<ReviewFile>,
+    pub threads: Vec<ReviewThread>,
+    pub reviews: Vec<ReviewPost>,
+    pub checks: Vec<PullCheck>,
+    pub previews: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ReviewFile {
+    pub path: String,
+    pub was: Option<String>,
+    pub version: String,
+    pub additions: u32,
+    pub deletions: u32,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ReviewThread {
+    pub id: String,
+    pub path: String,
+    pub side: crate::CodeSide,
+    pub from: Option<u32>,
+    pub to: Option<u32>,
+    pub resolved: bool,
+    pub outdated: bool,
+    pub hunk: Option<String>,
+    pub comments: Vec<ReviewPost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ReviewPost {
+    pub author: Option<String>,
+    pub bot: bool,
+    pub mine: bool,
+    pub at: Ms,
+    pub body: String,
+    pub state: Option<String>,
+}
+
+/// Only the window can propose these. They stay local until the Mac shows the whole batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ReviewBatch {
+    pub pull: i64,
+    pub head: String,
+    pub base: String,
+    pub viewer: String,
+    pub body: Option<ReviewDraft>,
+    pub replies: std::collections::BTreeMap<String, ReviewDraft>,
+    /// Thread to the choice that marked it. A reopened thread can be marked again.
+    pub resolve: std::collections::BTreeMap<String, String>,
+}
+
+/// For a new post the window keeps an identity in the unused draft baseline.
+/// A deliberately new reply can say the same thing as one sent earlier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDraft {
+    pub from: String,
+    pub text: String,
+}
+
+/// From the last regular look. The queue never asks GitHub for conversations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct QueuePull {
+    pub pull: i64,
+    pub head: String,
+    pub title: String,
+    pub url: String,
+    pub mark: PullMark,
+    pub threads: u32,
+    pub conflict: bool,
+    pub holds_up: u32,
+    pub issues: Vec<QueueIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct QueueIssue {
+    pub id: String,
+    pub title: String,
+    pub agent: Option<String>,
+    pub outside: bool,
+}

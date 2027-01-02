@@ -1,0 +1,10 @@
+query ConfirmReview($id: ID!) {
+  rateLimit { cost limit remaining resetAt }
+  viewer { login }
+  node(id: $id) {
+    ... on PullRequest {
+      id headRefOid baseRefOid updatedAt
+      repository { databaseId isPrivate nameWithOwner }
+    }
+  }
+}

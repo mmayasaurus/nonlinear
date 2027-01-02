@@ -40,11 +40,12 @@ pub(crate) struct Found {
     pub name: String,
 }
 
-/// What on a canvas an issue is made of.
+/// What an issue is made of.
 #[derive(serde::Serialize)]
 enum MadeOf {
     Note(i64),
     Pick(i64, u32),
+    Pull(i64, String),
 }
 
 impl Store {
@@ -132,6 +133,25 @@ impl Store {
         )
     }
 
+    /// Keep the issue and its GitHub link in one change, including on retry and Undo.
+    pub fn issue_for_pull(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        pull: i64,
+        head: String,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(
+            ctx,
+            new,
+            anyway,
+            &[],
+            (None, None),
+            Some(MadeOf::Pull(pull, head)),
+        )
+    }
+
     fn file_from(
         &self,
         ctx: &Ctx,
@@ -143,7 +163,7 @@ impl Store {
     ) -> Result<Filed, CoreError> {
         if from.is_some() && ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can turn a note or a design into an issue.".into(),
+                "Only the owner can turn a note, design or pull request into an issue.".into(),
             ));
         }
         // Repeated labels and paths can take a long time to check. Do that before
@@ -177,6 +197,7 @@ impl Store {
                 Some(MadeOf::Pick(canvas, _)) => {
                     crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
                 }
+                Some(MadeOf::Pull(..)) => true,
                 None => false,
             };
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
@@ -213,6 +234,9 @@ impl Store {
                 Some(MadeOf::Note(note)) => crate::notes::becomes(tx, note, issue.id)?,
                 Some(MadeOf::Pick(canvas, thing)) => {
                     crate::canvas::becomes(tx, canvas, thing, issue.id)?
+                }
+                Some(MadeOf::Pull(pull, ref head)) => {
+                    self.link_new_pull(tx, &issue, pull, head, &new.title)?;
                 }
                 None => (),
             }

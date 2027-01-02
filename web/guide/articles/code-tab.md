@@ -20,6 +20,9 @@ Use the Code tab to watch live changes in an issue’s Git work folder and ask a
 
 ## Good to know
 
+- Choose **Review changes** on a pull request. **Viewed** clears when the file changes.
+- Draft replies, resolve threads and write a review comment. **Review pending** lets you leave items out. Your Mac confirms the account and words. If interrupted, check GitHub and refresh. Drafts stay here.
+- **Copy to reply** copies your local note into a GitHub draft.
 - **No work folder yet** means you’ll need to start an agent in the project’s Git folder and ask it to work on this issue.
 - Notes follow lines when they move. If a note looks misplaced, open the list of notes with the speech bubble and compare the lines. Use `button:No, choose other lines` or `button:Choose other lines` to mark the right ones.
 - If a file may hold passwords, you can’t quote it or add notes. Comment on the issue without including sensitive details.

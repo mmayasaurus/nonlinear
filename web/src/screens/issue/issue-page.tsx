@@ -19,7 +19,7 @@ import { useBelowToasts } from '../../parts/toast.tsx'
 import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { PullPanel } from './pulls.tsx'
+import { PullPanel, reviewHref } from './pulls.tsx'
 import type { PullView } from '../../wire/PullView.ts'
 import { DropFiles, mayAttach } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
@@ -277,7 +277,7 @@ function OneIssue(props: IssuePageProps) {
                     {props.yours?.reactions?.onIssue && <Under about={issue.id} what={{ issue: true }} reactions={props.yours.reactions} />}
                     {props.git?.where}
                     {openPulls.length > 0 && <LongList label="Open pull requests" rows={openPulls} keep={needsOwner} active={(pull) => pull.state === 'open'}>
-                      {(shown) => shown.map((pull) => <PullPanel key={pull.url} pull={pull} actions={props.git?.actions} />)}
+                      {(shown) => shown.map((pull) => <PullPanel key={pull.url} issue={props.tabs ? issue.id : undefined} pull={pull} actions={props.git?.actions} />)}
                     </LongList>}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}
@@ -337,7 +337,7 @@ function OneIssue(props: IssuePageProps) {
                   {planning?.beside}
                   <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} start={props.git ? props.git.start : null} />
                   <Facts issue={issue} choices={choices} people={people} spent={props.spent} statusTimes={props.statusTimes} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
-                  <PullCards pulls={issue.pulls} git={props.git} />
+                  <PullCards issue={props.tabs ? issue.id : undefined} pulls={issue.pulls} git={props.git} />
                   {props.git?.link}
                 </aside>
               </div>
@@ -404,7 +404,7 @@ function needsOwner({ state, status, work }: PullView) {
 }
 
 /** Pull requests linked to this issue, at the bottom of the right sidebar. */
-function PullCards({ pulls, git }: { pulls: readonly PullView[]; git: IssuePageProps['git'] }) {
+function PullCards({ issue, pulls, git }: { issue: string | undefined; pulls: readonly PullView[]; git: IssuePageProps['git'] }) {
   const list = useNextLine()
   if (pulls.length === 0) return null
   return (
@@ -413,7 +413,7 @@ function PullCards({ pulls, git }: { pulls: readonly PullView[]; git: IssuePageP
         <ul ref={list} className="issue-pulls" aria-label="Pull requests">
           {shown.map((pull) => (
             <li key={pull.url} data-key={pull.url}>
-              <Leads href={pull.url} className="issue-pull-card">
+              <Leads href={issue && pull.work ? reviewHref(issue, pull.work.id) : pull.url} className="issue-pull-card">
                 <Icon name="pr" size={16} color={pull.state === 'open' ? 'rev' : pull.state === 'merged' ? 'done' : 'mut'} />
                 <span className="issue-pull-label">
                   <strong>Pull request {pull.number}</strong>

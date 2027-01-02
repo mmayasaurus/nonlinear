@@ -384,36 +384,84 @@ impl Store {
         owner(ctx)?;
         self.write(ctx, "link_pull", &(id, name, number, kind), |tx| {
             let issue = find_to_change(tx, id)?.id;
-            let repo = linked(tx.conn, name)?;
-            let (pull, github, commit, state): (i64, i64, String, String) = tx
-                .conn
-                .query_row(
-                    "SELECT p.id,r.github_id,p.commit_id,p.state FROM pull_requests p
-                 JOIN repos r ON r.id=p.repo_id WHERE p.repo_id=?1 AND p.number=?2",
-                    params![repo, number],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?
-                .ok_or_else(changed)?;
-            let choice = Choice::Link { repo, pull, issue };
-            let events = choice.set(tx, choice.current(tx)?, json!([kind, "owner"]))?;
-            if kind != PullKind::Not && !events.is_empty() {
-                // A link made between polls should work right away. Never use
-                // a cached title or list of files from another head.
-                if let Some(look) =
-                    self.pull_looks()
-                        .get(github, number, &commit, crate::pulls::state_of(&state)?)
-                {
-                    let files = look.files.as_ref().map(serde_json::to_string).transpose()?;
-                    tx.conn.execute(
-                        "UPDATE pull_requests SET title=?1,branch=?2,changed_files=?3 WHERE id=?4",
-                        params![look.title, look.branch, files, pull],
-                    )?;
-                }
-                crate::overlaps::warn(tx.conn, &[issue], true)?;
-            }
-            Ok(events)
+            self.link_in(tx, issue, name, number, kind)
         })
+    }
+
+    pub(crate) fn link_new_pull(
+        &self,
+        tx: &Tx,
+        issue: &crate::issues::Found,
+        pull: i64,
+        head: &str,
+        title: &str,
+    ) -> Result<(), CoreError> {
+        // Two windows can offer the same unlinked pull. A changed head, title or
+        // link invalidates the offer and rolls the whole creation back.
+        let (name, github, number, state): (String, i64, u32, String) = tx
+            .conn
+            .query_row(
+                "SELECT r.name,r.github_id,p.number,p.state FROM pull_requests p
+             JOIN repos r ON r.id=p.repo_id JOIN repo_teams rt ON rt.repo_id=r.id
+             WHERE p.id=?1 AND p.commit_id=?2 AND p.state IN ('open','draft')
+                AND rt.team_id=?3 AND rt.linked_at IS NOT NULL AND r.github_id IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM issue_pulls ip JOIN issues i ON i.id=ip.issue_id
+                    JOIN teams t ON t.id=i.team_id WHERE ip.pull_id=p.id AND ip.kind<>'not'
+                    AND i.trashed_at IS NULL AND t.trashed_at IS NULL)",
+                params![pull, head, issue.team],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?
+            .ok_or_else(changed)?;
+        if self
+            .pull_looks()
+            .get(github, number, head, crate::pulls::state_of(&state)?)
+            .is_none_or(|look| look.title != title)
+        {
+            return Err(changed());
+        }
+        // A link alone must never promise that merging finishes the issue.
+        self.link_in(tx, issue.id, &name, number, PullKind::Related)?;
+        Ok(())
+    }
+
+    fn link_in(
+        &self,
+        tx: &Tx,
+        issue: i64,
+        name: &str,
+        number: u32,
+        kind: PullKind,
+    ) -> Result<Vec<i64>, CoreError> {
+        let repo = linked(tx.conn, name)?;
+        let (pull, github, commit, state): (i64, i64, String, String) = tx
+            .conn
+            .query_row(
+                "SELECT p.id,r.github_id,p.commit_id,p.state FROM pull_requests p
+                 JOIN repos r ON r.id=p.repo_id WHERE p.repo_id=?1 AND p.number=?2",
+                params![repo, number],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?
+            .ok_or_else(changed)?;
+        let choice = Choice::Link { repo, pull, issue };
+        let events = choice.set(tx, choice.current(tx)?, json!([kind, "owner"]))?;
+        if kind != PullKind::Not && !events.is_empty() {
+            // A link made between polls should work right away. Never use
+            // a cached title or list of files from another head.
+            if let Some(look) =
+                self.pull_looks()
+                    .get(github, number, &commit, crate::pulls::state_of(&state)?)
+            {
+                let files = look.files.as_ref().map(serde_json::to_string).transpose()?;
+                tx.conn.execute(
+                    "UPDATE pull_requests SET title=?1,branch=?2,changed_files=?3 WHERE id=?4",
+                    params![look.title, look.branch, files, pull],
+                )?;
+            }
+            crate::overlaps::warn(tx.conn, &[issue], true)?;
+        }
+        Ok(events)
     }
 
     pub fn trust_author(
