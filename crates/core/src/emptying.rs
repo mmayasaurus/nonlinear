@@ -902,7 +902,11 @@ fn empty(
             if kind == TrashKind::Project {
                 tx.conn.execute(
                     "DELETE FROM prefs WHERE key GLOB ?1",
-                    [format!("{}project.{id}.ai.*", crate::permissions::PREFIX)],
+                    [format!(
+                        "{}project.{id}{}*",
+                        crate::permissions::PREFIX,
+                        crate::permissions::BY_AI
+                    )],
                 )?;
             }
             tx.conn.execute(
