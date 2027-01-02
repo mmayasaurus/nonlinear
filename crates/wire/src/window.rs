@@ -456,6 +456,19 @@ pub enum WindowOp {
         page: i64,
         version: u32,
     },
+    /// Answers a `PageSince`: what others changed since the owner read the page. `read`: by this
+    /// reading instead, so that the marks stay while the page is open.
+    PageSince {
+        page: i64,
+        read: Option<crate::PageReading>,
+    },
+    /// The owner had this version in front of them, and of what changed in it these places. Only
+    /// what really stood in a window that somebody was at counts.
+    SawPage {
+        page: i64,
+        version: u32,
+        places: Vec<String>,
+    },
     /// Answers a list of `PageNamedIn`: the issues that link to this page.
     PageNamedIn {
         page: i64,

@@ -15,7 +15,7 @@ import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Counted } from '../parts/counted.tsx'
 import { LongList, More, RestOf } from '../parts/long-list.tsx'
 import { Windowed } from '../parts/windowed.tsx'
-import { Suggested } from '../parts/suggested.tsx'
+import { Passage, Suggested } from '../parts/suggested.tsx'
 import { Words as LongWords } from '../parts/long-words.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { NotSavedList, type NotSavedLine } from '../parts/not-saved.tsx'
@@ -268,6 +268,7 @@ export const places: Record<string, Words> = {
   'Graph as a table, a column': (text) => graph({ column: text, asTable: true }),
   'Suggested': (text) => suggested(text, true),
   'Suggested, closed': (text) => suggested(text, false),
+  'Passage': (text) => <Passage was="" now={text} />,
   'Keys': (text) => <Keys press={[text]} />,
   'LongList': (text) => <LongList label="Lines" rows={[text]} problem={text}>{() => <RestOf names={[text]} />}</LongList>,
   'Counted': (text) => <Counted label="Lines" count={1} preview={text}><More onPress={nothing} /></Counted>,

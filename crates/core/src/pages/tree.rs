@@ -1,7 +1,8 @@
 //! All paths to a page, including a particular version, use the same visibility check.
 use jiff::tz::TimeZone;
 use nonlinear_wire::{
-    Checked, NewPage, PageAction, PageHow, PageLine, PageVersion, PageView, name_key,
+    Checked, NewPage, PageAccess, PageAction, PageFor, PageHow, PageLine, PageVersion, PageView,
+    name_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -34,15 +35,34 @@ pub(crate) fn allowed_projects() -> String {
 // Hiding a parent hides its descendants. Each keeps its own access and trash date.
 // "suggest" comes between the last two. It is kept as "read" with a setting beside it, so that whoever
 // doesn't know of it lets an agent do less and never more.
-pub(crate) const LIVE: &str = "WITH RECURSIVE own(id,rights) AS NOT MATERIALIZED (
+// Only some agents can see a page: that is kept as "none" with their rights beside it, for the same
+// reason. So each of them has rights of its own, and the owner sees the most that one of them has.
+macro_rules! live {
+    ($is_owner:literal, $crew:literal) => {
+        concat!(
+            "WITH RECURSIVE own(id,rights) AS NOT MATERIALIZED (
     SELECT id,CASE WHEN access='read' AND EXISTS(SELECT 1 FROM settings WHERE key='page.suggest.'||pages.id)
-        THEN 'suggest' ELSE access END FROM pages
+        THEN 'suggest'
+      WHEN access='none' THEN coalesce((SELECT max(CASE WHEN ",
+            $is_owner,
+            " OR one.key=CAST(",
+            $crew,
+            " AS TEXT) THEN one.value END)
+        FROM settings s, json_each(s.value) one WHERE s.key='page.only.'||pages.id),'none')
+      ELSE access END FROM pages
   ), visible(id,rights) AS (
     SELECT p.id,(SELECT rights FROM own WHERE own.id=p.id) FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
     WHERE p.parent_id IS NULL AND p.trashed_at IS NULL AND j.trashed_at IS NULL AND t.trashed_at IS NULL
     UNION ALL
     SELECT p.id,min((SELECT rights FROM own WHERE own.id=p.id),v.rights) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
-  ), live_pages AS (SELECT p.*,v.rights FROM pages p JOIN visible v ON p.id=v.id)";
+  ), live_pages AS (SELECT p.*,v.rights FROM pages p JOIN visible v ON p.id=v.id)"
+        )
+    };
+}
+/// For whatever asks as the owner, or only whether a page is there.
+pub(crate) const LIVE: &str = live!("1", "NULL");
+/// For `lines`: with whoever asks as `?2`, and whether that is the owner as `?3`.
+const LIVE_FOR: &str = live!("?3", "?2");
 
 // A join can leave an alternative beside the page without changing its text.
 // Keep the version for that question, but credit the last actual edit.
@@ -60,7 +80,8 @@ fn lines(search: bool) -> String {
     };
     format!(
         "SELECT p.id,p.project_id,p.parent_id,p.name,p.owner,p.rights,p.checked_by,
-    p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at{body}
+    p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at,
+    ?3 AND p.access='none' AND EXISTS(SELECT 1 FROM settings WHERE key='page.only.'||p.id){body}
     FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=(
         SELECT h.version FROM page_versions h
         WHERE h.page_id=p.id AND h.version<=p.current_version AND h.how NOT IN ('not_taken','suggested')
@@ -110,6 +131,7 @@ fn line(c: &Connection, r: &rusqlite::Row, today: &str) -> Result<PageLine, Core
         private: access == "none",
         only_owner_writes: access != "write",
         suggests: access == "suggest",
+        only_some: r.get(14)?,
     })
 }
 
@@ -124,7 +146,7 @@ fn with_page<T>(
     id: i64,
     read: impl FnOnce(&rusqlite::Row) -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
-    let mut statement = c.prepare_cached(&format!("{LIVE} {} AND p.id=?1", lines(false)))?;
+    let mut statement = c.prepare_cached(&format!("{LIVE_FOR} {} AND p.id=?1", lines(false)))?;
     let mut rows = statement.query(params![id, crew(actor), actor == Actor::Owner])?;
     read(rows.next()?.ok_or_else(missing)?)
 }
@@ -153,7 +175,7 @@ pub(crate) fn visit_pages(
 ) -> Result<(), CoreError> {
     let day = today(now);
     let mut query = c.prepare_cached(&format!(
-        "{LIVE} {} AND (?4 OR p.project_id IS NULL)
+        "{LIVE_FOR} {} AND (?4 OR p.project_id IS NULL)
          AND (?1 IS NULL OR p.id IN (SELECT value FROM json_each(?1)))
          ORDER BY p.project_id,p.position,p.id",
         lines(true)
@@ -167,12 +189,12 @@ pub(crate) fn visit_pages(
     while let Some(row) = rows.next()? {
         each(
             line(c, row, &day)?,
-            row.get(15)?,
-            &row.get::<_, String>(14)?,
             row.get(16)?,
+            &row.get::<_, String>(15)?,
             row.get(17)?,
-            &row.get::<_, String>(18)?,
+            row.get(18)?,
             &row.get::<_, String>(19)?,
+            &row.get::<_, String>(20)?,
         )?;
     }
     Ok(())
@@ -213,14 +235,14 @@ impl Store {
         let day = today(self.now());
         let terms: Vec<_> = words.split_whitespace().map(name_key).collect();
         self.read(|c| {
-            let mut statement = c.prepare(&format!("{LIVE} {} AND (?1 IS NULL OR p.project_id=?1) ORDER BY p.project_id,p.position,p.id", lines(!terms.is_empty())))?;
+            let mut statement = c.prepare(&format!("{LIVE_FOR} {} AND (?1 IS NULL OR p.project_id=?1) ORDER BY p.project_id,p.position,p.id", lines(!terms.is_empty())))?;
             let mut rows = statement.query(params![project, crew(ctx.actor), ctx.actor == Actor::Owner])?;
             let mut found = Vec::new();
             while let Some(row) = rows.next()? {
                 if !terms.is_empty() {
                     let title = name_key(&row.get::<_, String>(3)?);
                     if !terms.iter().all(|s| title.contains(s)) {
-                        let body: String = row.get(14)?;
+                        let body: String = row.get(15)?;
                         let text = name_key(&body);
                         if !terms.iter().all(|s| title.contains(s) || text.contains(s)) {
                             continue;
@@ -331,6 +353,13 @@ impl Store {
                     deciders.push(shown(c, format!("crew:{crew}"))?);
                 }
             }
+            let mut only = Vec::new();
+            if ctx.actor == Actor::Owner {
+                for (crew, access) in super::suggest::only(c, page)? {
+                    let agent = shown(c, format!("crew:{crew}"))?;
+                    only.push(PageFor { agent, access });
+                }
+            }
             let pieces = v.writers.len().try_into().unwrap_or(u32::MAX);
             v.writers.sort_unstable();
             v.writers.dedup();
@@ -354,6 +383,7 @@ impl Store {
                 readers,
                 suggestions: super::suggest::how_many(c, page)?,
                 deciders,
+                only,
             })
         };
         if number.is_none()
@@ -518,18 +548,30 @@ impl Store {
                     }
                     c.execute("UPDATE pages SET access=?2 WHERE id=?1", params![page, access])?;
                     super::suggest::set(c, &super::suggest::suggest_key(page), suggests.then_some("1"))?;
+                    super::suggest::let_only(c, page, &[])?;
+                }
+                PageAction::AccessFor(agents) => {
+                    let mut only = Vec::new();
+                    for PageFor { agent, access } in agents {
+                        let Some(crew) = active(c, agent)? else { continue };
+                        if let Some(id) = p.parent && rights_of(c, crew, id)?.as_str() < word(*access) {
+                            let parent = find(c, ctx, id, tx.now, false)?;
+                            return Err(CoreError::Invalid(format!("Change access to “{}” first. A subpage can’t give agents more access than its parent.", parent.name)));
+                        }
+                        only.push((crew, *access));
+                    }
+                    if only.is_empty() {
+                        return Err(CoreError::Invalid("Choose at least one agent, or “Can’t see it” for all of them.".into()));
+                    }
+                    c.execute("UPDATE pages SET access='none' WHERE id=?1", [page])?;
+                    super::suggest::set(c, &super::suggest::suggest_key(page), None)?;
+                    super::suggest::let_only(c, page, &only)?;
                 }
                 PageAction::Deciders(names) => {
                     let mut crew = Vec::new();
                     for name in names {
-                        let (id, is_retired): (i64, bool) = c
-                            .query_row("SELECT id,trashed_at IS NOT NULL FROM crew WHERE name_key=?1 ORDER BY 2 LIMIT 1", [name_key(name)], |r| Ok((r.get(0)?, r.get(1)?)))
-                            .optional()?
-                            .ok_or_else(|| CoreError::Invalid("Choose an active agent.".into()))?;
                         // A window can still name one that was retired meanwhile. The others count all the same.
-                        if !is_retired {
-                            crew.push(id);
-                        }
+                        crew.extend(active(c, name)?);
                     }
                     super::suggest::let_decide(c, page, &crew)?;
                 }
@@ -551,10 +593,39 @@ impl Store {
                 "page.change",
                 None,
                 json!({"page":page,"name":p.name,"parent":p.parent,"owner":p.owner,
-                "private":p.private,"only_owner_writes":p.only_owner_writes,"suggests":p.suggests}),
+                "private":p.private,"only_owner_writes":p.only_owner_writes,"suggests":p.suggests,"only_some":p.only_some}),
                 json!({"page":page,"change":change}),
             )
         })
+    }
+}
+
+/// The number of an agent, and nothing for one that was retired.
+fn active(c: &Connection, name: &str) -> Result<Option<i64>, CoreError> {
+    let (id, is_retired): (i64, bool) = c
+        .query_row(
+            "SELECT id,trashed_at IS NOT NULL FROM crew WHERE name_key=?1 ORDER BY 2 LIMIT 1",
+            [name_key(name)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::Invalid("Choose an active agent.".into()))?;
+    Ok((!is_retired).then_some(id))
+}
+
+pub(super) fn word(access: PageAccess) -> &'static str {
+    match access {
+        PageAccess::Read => "read",
+        PageAccess::Suggest => "suggest",
+        PageAccess::Write => "write",
+    }
+}
+
+/// What this agent can do with a page where it is, in the words of `LIVE`.
+pub(super) fn rights_of(c: &Connection, crew: i64, page: i64) -> Result<String, CoreError> {
+    match with_page(c, Actor::Crew(crew), page, |row| Ok(row.get(5)?)) {
+        Err(CoreError::NotFound(_)) => Ok("none".into()),
+        rights => rights,
     }
 }
 

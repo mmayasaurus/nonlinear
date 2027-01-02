@@ -196,6 +196,8 @@ fn seen_by(op: &Op) -> fn() {
         Op::Window(op) => match op {
             WindowOp::PageCompare { .. }
             | WindowOp::PageNamedIn { .. }
+            | WindowOp::PageSince { .. }
+            | WindowOp::SawPage { .. }
             | WindowOp::IssuePageLinks { .. }
             | WindowOp::TextPageLinks { .. }
             | WindowOp::ProjectFiles { .. }

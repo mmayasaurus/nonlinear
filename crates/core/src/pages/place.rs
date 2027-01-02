@@ -1,9 +1,11 @@
 //! Where a page lies among the others, and the way back from a move.
-use nonlinear_wire::{ChangedSince, PageLine};
+use std::collections::BTreeMap;
+
+use nonlinear_wire::{ChangedSince, PageAccess, PageLine};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::tree::find;
+use super::tree::{find, rights_of, word};
 use crate::store::newest_event;
 use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
@@ -40,6 +42,7 @@ pub(super) fn put(
 ) -> Result<(), CoreError> {
     let c = tx.conn;
     let was = find(c, tx.ctx, page, tx.now, true)?;
+    let each_had = of_each(c, page)?;
     if let Some(id) = parent {
         let new = find(c, tx.ctx, id, tx.now, false)?;
         let inside_itself: bool = c.query_row(
@@ -114,8 +117,18 @@ pub(super) fn put(
     // A page has never more access than what it lies in. Outside of that it would suddenly have
     // its own, and agents could read what was hidden.
     let now = find(c, tx.ctx, page, tx.now, false)?;
-    if rights(&now) > rights(&was) {
-        has_access(c, page, rights(&was))?;
+    if each_had.is_empty() {
+        if rights(&now) > rights(&was) {
+            has_access(c, page, rights(&was))?;
+        }
+    } else if (each_had.iter().zip(of_each(c, page)?)).any(|((_, had), (_, has))| has > *had) {
+        // Somewhere only some agents see pages. Then each of them keeps what it had here, and the
+        // others don't get it because the page lies somewhere else.
+        let only: Vec<_> = (each_had.into_iter())
+            .filter_map(|(crew, had)| Some((crew, named(&had)?)))
+            .collect();
+        has_access(c, page, "none")?;
+        super::suggest::let_only(c, page, &only)?;
     }
     let (position, access) = here(c, page)?;
     let after =
@@ -136,7 +149,38 @@ fn rights(line: &PageLine) -> &'static str {
     }
 }
 
+fn named(access: &str) -> Option<PageAccess> {
+    [PageAccess::Read, PageAccess::Suggest, PageAccess::Write]
+        .into_iter()
+        .find(|one| word(*one) == access)
+}
+
+/// What each agent can do with it where it is. Nothing as long as no page is only for some: what
+/// all of them can do says it then.
+fn of_each(c: &Connection, page: i64) -> Result<Vec<(i64, String)>, CoreError> {
+    let is_for_some = "SELECT EXISTS(SELECT 1 FROM settings WHERE key GLOB 'page.only.*')";
+    if !c.query_row(is_for_some, [], |r| r.get::<_, bool>(0))? {
+        return Ok(Vec::new());
+    }
+    let crew: Vec<i64> = c
+        .prepare_cached("SELECT id FROM crew WHERE trashed_at IS NULL ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    (crew.into_iter())
+        .map(|crew| Ok((crew, rights_of(c, crew, page)?)))
+        .collect()
+}
+
+/// How `here` says that only some see a page, before who that is.
+const ONLY: &str = "only ";
+
 fn has_access(c: &Connection, page: i64, access: &str) -> Result<(), CoreError> {
+    let only: BTreeMap<i64, PageAccess> = match access.strip_prefix(ONLY) {
+        Some(only) => serde_json::from_str(only)?,
+        None => BTreeMap::new(),
+    };
+    let access = if only.is_empty() { access } else { "none" };
+    super::suggest::let_only(c, page, &only.into_iter().collect::<Vec<_>>())?;
     let suggests = access == "suggest";
     c.execute(
         "UPDATE pages SET access=?2 WHERE id=?1",
@@ -151,7 +195,13 @@ fn here(c: &Connection, page: i64) -> Result<(i64, String), CoreError> {
     let sql = "SELECT position,CASE WHEN access='read' AND EXISTS(SELECT 1 FROM settings
             WHERE key='page.suggest.'||pages.id) THEN 'suggest' ELSE access END
         FROM pages WHERE id=?1";
-    Ok(c.query_row(sql, [page], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    let (position, access): (i64, String) =
+        c.query_row(sql, [page], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let only: BTreeMap<_, _> = super::suggest::only(c, page)?.into_iter().collect();
+    if access == "none" && !only.is_empty() {
+        return Ok((position, format!("{ONLY}{}", serde_json::to_string(&only)?)));
+    }
+    Ok((position, access))
 }
 
 /// The page that stands below it in the same list. Nothing if it is the last one.

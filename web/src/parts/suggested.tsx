@@ -241,7 +241,7 @@ function Acts({ children, returnTo }: { children: React.ReactNode; returnTo: () 
 }
 
 /** One passage with what would change in it. A row alone is no table, so only its words are shown. */
-function Passage({ was, now, shows }: { was: string | null; now: string | null; shows?: 'new' }) {
+export function Passage({ was, now, shows }: { was: string | null; now: string | null; shows?: 'new' }) {
   const text = now ?? ''
   if (!text && !was) return <p className="suggested-none">Nothing stands there.</p>
   if (pieceInWords(text || was || '') === 'row') {

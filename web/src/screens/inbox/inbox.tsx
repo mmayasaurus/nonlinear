@@ -21,8 +21,8 @@ import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
-import { More } from '../../parts/long-list.tsx'
 import { number } from '../../parts/number.ts'
+import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -52,6 +52,9 @@ export const SUGGESTED = 15
 
 /** The name of the draft of a comment, among the drafts of its issue. */
 export const COMMENT = 'comment'
+
+/** The two lists of the Inbox. */
+export type InboxPart = 'activity' | 'suggested'
 
 export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
   lines: readonly NewsLine[]
@@ -85,6 +88,10 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** There are earlier ones than those in `lines`. */
   hasMore?: boolean
   onMore?: () => void
+  /** What happened, or what agents suggest. Without it the line that is open says which, and else
+      whichever has something in it. */
+  part?: InboxPart | undefined
+  onPart?: ((part: InboxPart) => void) | undefined
   /** How many lines about suggestions there are in all. `lines` has the newest of them. */
   suggestedTotal?: number | undefined
   onMoreSuggested?: () => void
@@ -113,11 +120,17 @@ export function Inbox(props: InboxProps) {
   const [onlyUnread, setOnlyUnread] = useState(false)
   const sorted = sortInbox(lines, began)
   // Keep the message open after reading it, even when it leaves the filtered list.
-  const all = [...sorted.suggested, ...sorted.look, ...sorted.well, ...sorted.before]
+  const happened = [...sorted.look, ...sorted.well, ...sorted.before]
+  const isSuggested = sorted.suggested.some(({ id }) => id === open) || (happened.length === 0 && sorted.suggested.length > 0)
+  const [own, setOwn] = useState<InboxPart>()
+  const part = props.part ?? own ?? (isSuggested ? 'suggested' : 'activity')
+  const all = part === 'suggested' ? sorted.suggested : happened
   const unreadOnly = (line: NewsLine) => line.read_at === null
   const unread = all.filter(unreadOnly).map(({ id }) => id)
   const moreSuggested = Math.max(0, (props.suggestedTotal ?? 0) - sorted.suggested.length)
-  const earlierUnread = (hasMore || moreSuggested > 0) && (unreadCount === undefined || unreadCount > unread.length)
+  const unreadHere = lines.filter(unreadOnly).length
+  const isMore = part === 'suggested' ? moreSuggested > 0 : hasMore
+  const earlierUnread = isMore && (unreadCount === undefined || unreadCount > unreadHere)
   const reading = useRef(new Set<number>())
   const filtering = useRef(false)
   useLayoutEffect(() => {
@@ -129,26 +142,21 @@ export function Inbox(props: InboxProps) {
     if (onlyUnread) for (const id of ids) reading.current.add(id)
     onRead(ids)
   }
-  const suggested = onlyUnread ? sorted.suggested.filter(unreadOnly) : sorted.suggested
-  const look = onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
-  const well = onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
-  const before = onlyUnread ? [] : sorted.before
+  const suggested = part === 'activity' ? [] : onlyUnread ? sorted.suggested.filter(unreadOnly) : sorted.suggested
+  const look = part === 'suggested' ? [] : onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
+  const well = part === 'suggested' ? [] : onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
+  const before = onlyUnread || part === 'suggested' ? [] : sorted.before
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
   const shown = all.find(({ id }) => String(id) === isOpen)
+  const waiting = Math.max(props.suggestedTotal ?? 0, sorted.suggested.length)
   const total = onlyUnread ? unreadCount : props.total
-  const sub = total === undefined ? 'Recent activity. No reply needed.' : `${counted(total, onlyUnread ? 'unread item' : 'item')}. No reply needed.`
+  const sub = part === 'suggested' ? `${counted(waiting, 'suggestion')} to look at. Nothing changes until you accept.`
+    : total === undefined ? 'Recent activity. No reply needed.' : `${counted(total, onlyUnread ? 'unread item' : 'item')}. No reply needed.`
   const lost = <Lost {...props} />
-  /** For the button that goes once all suggestions are there. */
-  const lastSuggested: ReturnTo = () => {
-    const last = sorted.suggested.at(-1)
-    if (last) list.current?.focusOn(String(last.id))
-    const has = document.activeElement
-    return has instanceof HTMLElement && has !== document.body ? has : null
-  }
   const list = useRef<PaneListRef>(null)
   const column = useRef<HTMLDivElement>(null)
-  const earlier = onlyUnread ? earlierUnread : hasMore
-  const goFurther = onlyUnread && moreSuggested > 0 ? props.onMoreSuggested : onMore
+  const earlier = onlyUnread ? earlierUnread : isMore
+  const goFurther = part === 'suggested' ? props.onMoreSuggested : onMore
   useEffect(() => {
     const box = column.current?.querySelector<HTMLElement>('.pane-list')
     if (!box || !earlier || !goFurther || isLoading || problem !== undefined) return
@@ -173,7 +181,7 @@ export function Inbox(props: InboxProps) {
     return has instanceof HTMLElement && has !== document.body ? has : null
   }
 
-  if (all.length === 0) {
+  if (lines.length === 0 && part === 'activity') {
     return (
       <Screen title="Inbox" sub={sub}>
         {lost}
@@ -204,12 +212,12 @@ export function Inbox(props: InboxProps) {
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
   const groups = [
-    ...group('suggested', 'Suggested', suggested, { isPart: true, ...(moreSuggested > 0 && !onlyUnread && { note: number(suggested.length + moreSuggested) }) }),
+    ...group('suggested', 'From your agents', suggested, moreSuggested > 0 && !onlyUnread ? { note: number(waiting) } : {}),
     ...group('look', 'Worth a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
-  const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore || moreSuggested > 0)
+  const hasUnread = unreadHere > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore || moreSuggested > 0)
   return (
     <Screen
       title="Inbox"
@@ -237,9 +245,17 @@ export function Inbox(props: InboxProps) {
       {lost}
       <Panes>
         <div className="inbox-list" ref={column}>
+          <div className="inbox-parts">
+            <Segments<InboxPart> label="Which part" size="medium" value={part} onChange={(to) => {
+              setOwn(to)
+              props.onPart?.(to)
+            }}
+              choices={[{ id: 'activity', name: 'Activity' }, { id: 'suggested', name: waiting === 0 ? 'Suggested' : `Suggested ${number(waiting)}` }]} />
+          </div>
           <PaneList
+            key={part}
             ref={list}
-            label="What happened"
+            label={part === 'suggested' ? 'What your agents suggest' : 'What happened'}
             groups={groups}
             isOwn={(key) => filtering.current || reading.current.has(Number(key))}
             open={shown && (!onlyUnread || shown.read_at === null) ? String(shown.id) : null}
@@ -256,12 +272,6 @@ export function Inbox(props: InboxProps) {
               read(unread.filter((id) => id === next ? !onlyUnread : id === shown?.id))
             }}
           />
-          {moreSuggested > 0 && props.onMoreSuggested && (
-            <div className="inbox-more inbox-suggested">
-              <span role="status">{number(sorted.suggested.length)} of {number(sorted.suggested.length + moreSuggested)} suggested</span>
-              <More count={Math.min(SUGGESTED, moreSuggested)} isLoading={isLoading} onPress={props.onMoreSuggested} returnTo={lastSuggested} />
-            </div>
-          )}
           {onlyUnread && unread.length === 0 && !problem && (
             <p className="inbox-more" role="status">{earlierUnread ? 'Looking for unread items…' : 'No unread activity.'}</p>
           )}
@@ -269,7 +279,9 @@ export function Inbox(props: InboxProps) {
           {problem !== undefined && onMore && <Button size="small" again onPress={onMore}>Try again</Button>}
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
-          <Quiet><Empty title="This item is no longer available.">Select another item in the sidebar.</Empty></Quiet>
+          <Quiet>{all.length > 0 ? <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>
+            : part === 'suggested' ? <Empty icon="comment" title="No suggestions waiting">When an agent suggests a change to a page, you can accept, edit or decline it here or on the page.</Empty>
+              : <Empty icon="inbox" title="No activity yet">See when agents complete issues, get stuck, or hand work back.</Empty>}</Quiet>
         )}
       </Panes>
     </Screen>

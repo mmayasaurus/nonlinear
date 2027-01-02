@@ -19,7 +19,7 @@ import { addressOf } from '../shell/screen.ts'
 import { SuggestedInInbox } from '../docs/suggestions.tsx'
 import { roomHref } from '../rooms/live.tsx'
 import { useSavedViews } from '../yours/saved-views.tsx'
-import { Inbox, SUGGESTED } from './inbox.tsx'
+import { Inbox, SUGGESTED, type InboxPart } from './inbox.tsx'
 
 // "Inbox", with what the store has.
 
@@ -104,6 +104,13 @@ export function WhatHappened() {
   const { since, began } = useVisit(isThere ? Math.max(0, ...lines.map(({ at }) => at)) : undefined, off !== undefined)
   const [open, setOpen] = useChoice('open', '', ['', ...lines.map(({ id }) => String(id))])
 
+  // A link leads to a line, and that says which list it is in. From then on it stays, also once the last
+  // suggestion was answered.
+  const [chosenPart, setPart] = useKept<InboxPart | null>('part', null)
+  const linked = lines.find(({ id }) => String(id) === open)
+  const part = chosenPart ?? (linked && (linked.page_suggested ? 'suggested' : 'activity'))
+  if (chosenPart === null && part) setPart(part)
+
   // An issue that was finished more than 14 days ago isn't among those that the window has.
   const older = useOlderRows(lines.flatMap(({ issue }) => (issue === null ? [] : [store.calledNow(issue)])))
   const row = (issue: string) => {
@@ -135,8 +142,14 @@ export function WhatHappened() {
       write={store.write}
       messageHref={roomHref}
       hrefOf={(issue) => addressOf('/issue/:issue', { issue })}
+      part={part}
+      onPart={(to) => {
+        setPart(to)
+        setOpen('')
+      }}
       open={open === '' ? null : Number(open)}
       onOpen={(line) => {
+        setPart(lines.find(({ id }) => id === line)?.page_suggested ? 'suggested' : 'activity')
         setOpen(String(line))
       }}
       onRead={read}

@@ -374,6 +374,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::PageCompare { .. }) => ("page compare", Shows),
         Op::Window(WindowOp::TextPageLinks { .. }) => ("text page links", Shows),
         Op::Window(WindowOp::IssuePageLinks { .. }) => ("issue page links", Shows),
+        Op::Window(WindowOp::PageSince { .. }) => ("page since", Shows),
+        Op::Window(WindowOp::SawPage { .. }) => ("saw page", Stores),
         Op::Window(WindowOp::PageNamedIn { .. }) => ("page named in", Shows),
         Op::Window(WindowOp::IssuesLines { .. }) => ("issues lines", Shows),
         Op::Window(WindowOp::PagesMap { .. }) => ("pages map", Shows),

@@ -145,6 +145,11 @@
       line-height: 20px;
       text-align: center;
     }
+    > .portrait {
+      position: absolute;
+      top: 3px;
+      right: 11px;
+    }
   }
 }
 

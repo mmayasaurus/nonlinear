@@ -120,6 +120,29 @@ pub struct PageLine {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
     pub suggests: bool,
+    /// Only the agents that the owner chose see it, each with rights of its own. The other fields say
+    /// the most that one of them can do. Only the owner is told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+    pub only_some: bool,
+}
+
+/// What one agent can do with a page that only some see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum PageAccess {
+    Read,
+    Suggest,
+    Write,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PageFor {
+    pub agent: String,
+    pub access: PageAccess,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -149,6 +172,10 @@ pub struct PageView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<String>>"))]
     pub deciders: Vec<String>,
+    /// Who sees it, if only some do. Only the owner is told.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<PageFor>>"))]
+    pub only: Vec<PageFor>,
 }
 
 /// What the map says of a page beside its line.
@@ -275,6 +302,54 @@ pub struct StretchPlace {
     pub by: Option<String>,
 }
 
+/// How far somebody has read a page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PageReading {
+    /// They had all of this version in front of them.
+    pub version: u32,
+    pub at: crate::Ms,
+    /// What changed since then and was in front of them too, by `PlaceSince::key`.
+    pub seen: Vec<String>,
+}
+
+/// What others changed on a page since somebody read it. Never any of it stands in the page.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageSince {
+    /// The page as it is now.
+    pub version: u32,
+    pub sha: String,
+    /// None as long as nobody knows that they ever had it in front of them.
+    pub read: Option<PageReading>,
+    /// From top to bottom, without those in `read.seen`.
+    pub places: Vec<PlaceSince>,
+}
+
+/// One passage that somebody else changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PlaceSince {
+    /// What it was and what it is, so the same place with other words is another one.
+    pub key: String,
+    pub by: String,
+    pub at: crate::Ms,
+    /// The reader wrote it, and now it is gone.
+    pub took_out: bool,
+    pub marks: Vec<PageMark>,
+}
+
+/// One piece of a text, such as a paragraph or a row of a table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageMark {
+    /// Counted from 0. For a piece that is gone it is the line that stands there now.
+    pub line: u32,
+    pub was: Option<String>,
+    pub now: Option<String>,
+}
+
 /// A file on an issue of a project, for Docs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -345,6 +420,8 @@ pub enum PageAction {
         #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
         suggests: bool,
     },
+    /// Only these agents see it, each with its own rights. `Access` ends that.
+    AccessFor(Vec<PageFor>),
     /// The agents that may decide on suggestions here. Nobody at first.
     Deciders(Vec<String>),
     PutBack {
@@ -353,6 +430,13 @@ pub enum PageAction {
     },
     TakeBack {
         version: u32,
+    },
+    /// Puts these places of a `PageSince` back as they were. `since` is the version that was read,
+    /// and `from` the checksum of the page that showed them.
+    TakeBackSince {
+        since: u32,
+        places: Vec<String>,
+        from: String,
     },
     Settle {
         id: i64,

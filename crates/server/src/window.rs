@@ -131,6 +131,8 @@ pub(crate) async fn answer(
                 | WindowOp::ProjectUpdates { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
+                | WindowOp::PageSince { .. }
+                | WindowOp::SawPage { .. }
                 | WindowOp::PageNamedIn { .. }
                 | WindowOp::PageFile { .. }
                 | WindowOp::PagesMap { .. }
@@ -1201,6 +1203,12 @@ pub(crate) async fn answer(
         }
         WindowOp::IssuePageLinks { id } => {
             at_the_store(app, move |app| value(app.store.issue_page_links(&ctx, &id))).await
+        }
+        WindowOp::PageSince { page, read } => {
+            at_the_store(app, move |app| value(app.store.page_since(&ctx, page, read.as_ref()))).await
+        }
+        WindowOp::SawPage { page, version, places } => {
+            at_the_store(app, move |app| value(app.store.saw_page(&ctx, page, version, &places))).await
         }
         WindowOp::PageNamedIn { page } => {
             at_the_store(app, move |app| value(app.store.page_named_in(&ctx, page))).await

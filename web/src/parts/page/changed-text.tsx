@@ -82,16 +82,18 @@ export function MarkedText({ text, places, slots, pages, children }: MarkedTextP
 interface ChangedTextProps extends Omit<MarkedTextProps, 'children'> {
   /** What it is the text of, for VoiceOver. */
   name: string
+  /** Who changed a place, by its number from 1, in the place of that number. */
+  who?: ((place: number) => ReactNode) | undefined
 }
 
 /** The text of a page with what somebody has just changed in it. It can only be read: the old
     words are in it too. */
-export function ChangedText({ name, ...rest }: ChangedTextProps) {
+export function ChangedText({ name, who, ...rest }: ChangedTextProps) {
   return (
     <div className="page-text" role="group" aria-label={`${name}, marked changes`}>
       <MarkedText {...rest}>
         {/* VoiceOver hears the number where the words are: "Place 1. New: …" */}
-        {(number) => <span className="page-place" aria-hidden="true"><span>{number}</span></span>}
+        {(number) => <span className="page-place" aria-hidden={who ? undefined : true} data-who={who && ''}>{who ? who(Number(number)) : <span>{number}</span>}</span>}
       </MarkedText>
     </div>
   )

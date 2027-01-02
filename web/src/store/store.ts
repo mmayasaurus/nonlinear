@@ -321,6 +321,9 @@ export class Store {
   readonly #typedHere = new Map<string, Draft>()
   /** One text per window and page, including when the editor is opened again. */
   readonly pageDraft = `text-${crypto.randomUUID()}`
+  /** The same for what is suggested for a page. It has a name of its own, so nothing that saves the
+      page ever sends it. */
+  readonly pageSuggestion = `suggest-${crypto.randomUUID()}`
   readonly #pageWrites = new Map<number, { flush: boolean }>()
   /** What a draft of a field stood over right after its edit was saved: `#fieldSaved` sees to that. */
   readonly #wentOn = new Map<string, string>()

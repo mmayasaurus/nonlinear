@@ -558,6 +558,33 @@
     border-block: 1px solid var(--line);
     font-size: 14px;
   }
+  .docs-suggest-foot {
+    gap: 4px 12px;
+
+    > :first-child {
+      flex: 1 1 200px;
+      min-width: 0;
+    }
+  }
+  .docs-suggest {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .docs-suggest-places {
+    display: grid;
+    gap: 8px;
+    max-height: 240px;
+    overflow: auto;
+  }
+  .docs-suggest-acts {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
   .docs-suggestions > .suggested-list {
     margin-bottom: 18px;
   }
@@ -594,6 +621,29 @@
     display: grid;
     gap: 12px;
     max-width: 660px;
+  }
+  .docs-only-some {
+    display: grid;
+    gap: 10px;
+    margin-top: 8px;
+
+    ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 12px;
+      padding-block: 4px;
+    }
+    strong {
+      min-width: 0;
+      font-weight: 600;
+    }
   }
   .docs-deciders {
     margin-top: 16px;
