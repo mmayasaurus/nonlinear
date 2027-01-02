@@ -134,7 +134,15 @@ impl App {
         let _press = lock(&self.talks.presses);
         self.in_place()?;
         {
-            let book = self.talks.book();
+            // A program may have ended while its chat is still being put away. Whoever
+            // presses "Resume" right then waits for that, and isn't sent away.
+            let (book, _) = self
+                .talks
+                .ended
+                .wait_timeout_while(self.talks.book(), Duration::from_secs(10), |book| {
+                    !book.answers.is_empty() || !book.starting.is_empty() || !book.stopping.is_empty()
+                })
+                .unwrap_or_else(PoisonError::into_inner);
             if !book.answers.is_empty() || !book.starting.is_empty() || !book.stopping.is_empty() {
                 return Err(Refusal::invalid(
                     "Some chats are still stopping. Try again once they’ve stopped.",
