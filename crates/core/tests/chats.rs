@@ -1975,15 +1975,6 @@ fn the_strictest_team_of_the_project_or_agent_counts() {
         .teams[0]
         .id;
     let other = b.store.add_team(&owner_ctx(), "TST2", "Second").unwrap();
-    let partner = b.store.add_team(&owner_ctx(), "TST3", "Third").unwrap();
-    common::seed(
-        &b,
-        "team.edit",
-        &format!(
-            "INSERT INTO crew_teams VALUES({agent},{other});
-        INSERT INTO project_teams(project_id,team_id) VALUES({project},{partner})"
-        ),
-    );
     let set = |key: &str, value: Value| {
         let before = b.store.pref(key).unwrap().unwrap_or(Value::Null);
         b.store
@@ -1997,10 +1988,36 @@ fn the_strictest_team_of_the_project_or_agent_counts() {
         decision.source
     };
     use nonlinear_core::permissions::Permission::{Ask, Risky};
-    set(&format!("{PREFIX}all"), json!("go"));
     set(&format!("chat-context.agent.{chat}"), json!(agent));
-    team(main, "risky");
     team(other, "go");
+    assert_eq!(source(Ask), "All chats");
+    set(
+        &format!("chat-context.talk.rules.team.{other}"),
+        json!("app"),
+    );
+    assert!(!b.store.chat_to_run(chat).unwrap().context.rules);
+
+    let partner = b.store.add_team(&owner_ctx(), "TST3", "Third").unwrap();
+    common::seed(
+        &b,
+        "team.edit",
+        &format!(
+            "INSERT INTO crew_teams VALUES({agent},{other});
+        INSERT INTO project_teams(project_id,team_id) VALUES({project},{partner})"
+        ),
+    );
+    assert!(b.store.chat_to_run(chat).unwrap().context.rules);
+    set(&format!("{PREFIX}all"), json!("risky"));
+    assert_eq!(source(Risky), "All chats");
+    let ai = format!("{PREFIX}ai.ChatGPT");
+    set(&ai, json!("ask"));
+    assert_eq!(source(Ask), "set for ChatGPT");
+    set(&ai, Value::Null);
+    team(main, "go");
+    team(other, "ask");
+    assert_eq!(source(Ask), "Second");
+    team(other, "go");
+    team(main, "risky");
     assert_eq!(
         source(Risky),
         b.store
@@ -2017,6 +2034,8 @@ fn the_strictest_team_of_the_project_or_agent_counts() {
     team(partner, "go");
     team(other, "ask");
     assert_eq!(source(Ask), "Second");
+    trash(&b, TrashKind::Team, "TST2");
+    assert_eq!(source(Ask), "agent-a");
     set(&format!("chat-context.agent.{chat}"), json!(0));
     team(partner, "ask");
     assert_eq!(source(Ask), "Third");
@@ -2109,7 +2128,7 @@ fn expiry_never_uncovers_another_go_ahead() {
     let second = format!("team.{other}");
     choice(&team, json!("go"));
     choice(&second, json!("ask"));
-    assert_eq!(read().mode, Permission::Ask);
+    assert_eq!(read().mode, Permission::Go);
     choice(&second, Value::Null);
     assert_eq!(read().mode, Permission::Go);
     choice(&team, Value::Null);

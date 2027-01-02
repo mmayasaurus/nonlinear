@@ -35,7 +35,8 @@ pub(crate) struct Levels {
     agent: Option<i64>,
     project: Option<i64>,
     ai: Option<String>,
-    teams: BTreeSet<i64>,
+    project_teams: BTreeSet<i64>,
+    agent_teams: BTreeSet<i64>,
     has_team: bool,
     pub(crate) unavailable: Option<&'static str>,
     names: BTreeMap<String, String>,
@@ -101,12 +102,13 @@ impl Levels {
                 UNION ALL SELECT chat,'project.'||project,CASE WHEN t.id IS NOT NULL THEN 'This project' END,0
                     FROM listed LEFT JOIN projects p ON p.id=project AND p.trashed_at IS NULL
                     LEFT JOIN teams t ON t.id=p.team_id AND t.trashed_at IS NULL WHERE project IS NOT NULL
-                UNION ALL SELECT chat,'agent.'||agent,c.name,0 FROM listed
-                    LEFT JOIN crew c ON c.id=agent AND c.trashed_at IS NULL WHERE agent IS NOT NULL
-                UNION ALL SELECT chat,'team.'||t.id,t.name,1 FROM listed JOIN teams t
-                    ON agent IS NOT NULL AND t.trashed_at IS NULL AND
-                        (EXISTS(SELECT 1 FROM crew_teams WHERE crew_id=agent AND team_id=t.id)
-                         OR NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id=agent))
+                UNION ALL SELECT chat,'agent.'||agent,c.name,
+                    NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id=agent)
+                    AND EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)
+                    FROM listed LEFT JOIN crew c ON c.id=agent AND c.trashed_at IS NULL WHERE agent IS NOT NULL
+                UNION ALL SELECT chat,'team.'||t.id,t.name,1 FROM listed
+                    JOIN crew_teams ct ON ct.crew_id=agent
+                    JOIN teams t ON t.id=ct.team_id AND t.trashed_at IS NULL
                 UNION ALL SELECT chat,'team.'||t.id,t.name,0 FROM listed JOIN teams t
                     ON t.trashed_at IS NULL AND t.id IN (
                         SELECT team_id FROM projects WHERE id=project
@@ -136,12 +138,18 @@ impl Levels {
                 }
                 continue;
             };
+            // An unrestricted agent has access to teams but inherits none of them.
+            let member = row.get::<_, bool>(3)?;
+            one.has_team |= member;
             if let Some(id) = scope.strip_prefix("agent.") {
                 one.agent = id.parse().ok();
             }
             if let Some(id) = scope.strip_prefix("team.").and_then(|id| id.parse().ok()) {
-                one.teams.insert(id);
-                one.has_team |= row.get::<_, bool>(3)?;
+                if member {
+                    one.agent_teams.insert(id);
+                } else {
+                    one.project_teams.insert(id);
+                }
             }
             if let Some(key) = row.get::<_, Option<String>>(4)? {
                 one.values
@@ -178,11 +186,16 @@ impl Levels {
         {
             return choice;
         }
-        let mut local = if let Some(project) = self.project {
-            at(format!("project.{project}"))
-        } else {
-            None
+        let strictest = |teams: &BTreeSet<i64>| {
+            teams
+                .iter()
+                .filter_map(|team| at(format!("team.{team}")))
+                .min_by_key(|(_, value)| rank(value))
         };
+        let mut local = self
+            .project
+            .and_then(|project| at(format!("project.{project}")));
+        let mut limit = None;
         if local.is_none() {
             if work
                 && !self.has_team
@@ -190,38 +203,33 @@ impl Levels {
             {
                 return (format!("agent.{agent}"), json!("ask"));
             }
-            for team in &self.teams {
-                if let Some(choice) = at(format!("team.{team}"))
-                    && local
-                        .as_ref()
-                        .is_none_or(|(_, v)| rank(&choice.1) < rank(v))
-                {
-                    local = Some(choice);
-                }
+            if self.project.is_some() {
+                local = strictest(&self.project_teams);
+                limit = strictest(&self.agent_teams);
+            } else {
+                local = strictest(&self.agent_teams);
             }
         }
         if mode != "long"
             && let Some(ai) = &self.ai
             && let Some(by_ai) = at(format!("ai.{ai}"))
         {
-            let Some(here) = local else { return by_ai };
             // An expired choice is a stop at its original level, including ties.
-            let tie = self.values.get(permissions::MATCH);
-            let use_ai = if here.1 == "expired" || by_ai.1 == "expired" {
-                by_ai.1 == "expired"
-            } else {
-                match tie.and_then(Value::as_str) {
+            let use_ai = local.as_ref().is_none_or(|(_, here)| {
+                if here == "expired" || by_ai.1 == "expired" {
+                    return by_ai.1 == "expired";
+                }
+                match self.values.get(permissions::MATCH).and_then(Value::as_str) {
                     Some("project") => false,
                     Some("ai") => true,
-                    _ => rank(&by_ai.1) < rank(&here.1),
+                    _ => rank(&by_ai.1) < rank(here),
                 }
-            };
-            return if use_ai { by_ai } else { here };
+            });
+            if use_ai {
+                local = Some(by_ai);
+            }
         }
-        if let Some(here) = local {
-            return here;
-        }
-        at("all".into()).unwrap_or_else(|| {
+        let choice = local.or_else(|| at("all".into())).unwrap_or_else(|| {
             // Fill owns the default threshold, which is a structured choice.
             let value = if mode == "long" {
                 Value::Null
@@ -229,7 +237,11 @@ impl Levels {
                 json!(first(mode, field))
             };
             ("all".into(), value)
-        })
+        });
+        // An agent’s teams may narrow the project fallback, never widen it.
+        limit
+            .filter(|(_, value)| rank(value) < rank(&choice.1))
+            .unwrap_or(choice)
     }
 }
 

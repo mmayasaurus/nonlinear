@@ -107,7 +107,7 @@ export function usePermissionDeadlines(deadlines: number[]) {
   useClock((now) => deadlines.reduce((count, end) => count + Number(end <= now), 0), deadlines.length > 0)
 }
 
-export function useLayers({ project, agent, chat, team, ai }: Level, base: string, allName: string) {
+export function useLayers({ project, agent, chat, team, ai }: Level, base: string, allName: string, first: JsonValue = null) {
   const prefs = usePreferences()
   const { projects, teams, crew } = useBasics()
   const permissions = base === 'chat-context.work.permission.'
@@ -125,25 +125,39 @@ export function useLayers({ project, agent, chat, team, ai }: Level, base: strin
   const member = crew.find((one) => one.id === agent)
   const place = projects.find((one) => one.id === project)
   if (team !== undefined) layers.push(layer(`team.${String(team)}`, 'this team'))
+  let limit: ReturnType<typeof layer> | undefined
   if (team === undefined && (agent !== undefined || project !== undefined)) {
-    const choices = teams.filter(({ prefix }) => {
-      if (prefix === place?.team || place?.partner_teams?.includes(prefix) === true) return true
-      if (!member) return false
-      return !isLimited(member) || member.teams.includes(prefix)
-    })
-      .map((one) => ({ ...layer(`team.${String(one.id)}`, one.name), id: one.id }))
-      .filter(({ raw }) => explicit(raw))
-      .sort((a, b) => rank(a.raw, now) - rank(b.raw, now) || a.id - b.id)
+    const choices = teams.flatMap((one) => {
+      const inProject = one.prefix === place?.team || place?.partner_teams?.includes(one.prefix) === true
+      const inAgent = member?.teams.includes(one.prefix) === true
+      if (!inProject && !inAgent) return []
+      const choice = layer(`team.${String(one.id)}`, one.name)
+      return explicit(choice.raw) ? [{ ...choice, id: one.id, inProject, inAgent }] : []
+    }).sort((a, b) => rank(a.raw, now) - rank(b.raw, now) || a.id - b.id)
     if (permissions && member && (isLimited(member) ? !member.teams.length : !teams.length)) {
-      layers.push({ key: '', raw: 'ask', source: 'no available team' })
-    } else if (choices[0]) layers.push(choices[0])
+      layers.push({ key: '', raw: 'ask', source: member.name })
+    } else if (project === undefined) {
+      if (choices[0]) layers.push(choices[0])
+    } else {
+      const local = choices.find((one) => one.inProject)
+      if (local) layers.push(local)
+      limit = choices.find((one) => one.inAgent)
+    }
   }
-  if (project !== undefined) layers.push(layer(`project.${String(project)}`, 'this project'))
+  if (project !== undefined) {
+    const own = layer(`project.${String(project)}`, 'this project')
+    if (explicit(own.raw)) limit = undefined
+    layers.push(own)
+  }
   if (byAI) {
     const local = layers.slice(1).reverse().find(({ raw }) => explicit(raw))
     if (layers.length === 1 || (local?.key !== '' && chooseAI(local?.raw ?? null, byAI.raw, prefs.get(conflictKey) ?? null, now))) layers.push(byAI)
-    if (permissions && project !== undefined) layers.push(layer(`project.${String(project)}.ai.${ai}`, `${ai} in this project`))
   }
+  if (limit) {
+    const choice = layers.findLast(({ raw }) => explicit(raw))?.raw ?? (permissions ? 'ask' : first)
+    if (rank(limit.raw, now) < rank(choice, now)) layers.push(limit)
+  }
+  if (byAI && permissions && project !== undefined) layers.push(layer(`project.${String(project)}.ai.${ai}`, `${ai} in this project`))
   if (agent !== undefined) layers.push(layer(`agent.${String(agent)}`, 'this agent'))
   if (chat !== undefined) layers.push(layer(`chat.${String(chat)}`, 'this chat'))
   usePermissionDeadlines(deadlines)
@@ -172,8 +186,8 @@ export function LongChat({ level = {}, fill, program }: { level?: Level; fill?: 
 }
 
 function useSetting({ level, works, field }: SettingProps) {
-  const { key, raw, parent } = useLayers(level, `chat-context.${works ? 'work' : 'talk'}.${field}.`, 'all agents')
   const first: Choice = field === 'ask' ? 'follow' : works ? 'app' : 'off'
+  const { key, raw, parent } = useLayers(level, `chat-context.${works ? 'work' : 'talk'}.${field}.`, 'all agents', first)
   const choice = (value: JsonValue, fallback: Choice) => typeof value === 'string' && Object.hasOwn(names, value) ? value as Choice : fallback
   const current = choice(raw, parent ? 'above' : first)
   const inherited = parent && { value: choice(parent.raw, first), source: parent.source }

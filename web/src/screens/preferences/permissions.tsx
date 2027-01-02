@@ -87,7 +87,7 @@ function ByAI({ ais, off }: { ais: string[]; off: string | undefined }) {
         choices={[{ id: 'strict', name: 'Use the stricter one' }, { id: 'project', name: 'Use the project’s setting' }, { id: 'ai', name: 'Use the AI’s setting' }]} />
     </div>
     {ai && project && <Example ai={ai} project={project} />}
-    <p>This choice also applies to memory and rule files. If the project has no setting of its own, Nonlinear uses the strictest setting across all teams the project or agent belongs to.</p>
+    <p>This choice also applies to memory and rule files. A project without its own setting uses the strictest of its teams’ settings. Teams you’ve assigned the agent to can only make that default stricter.</p>
     <Refused what="Setting unchanged.">{setting.refused}</Refused>
   </div>
 }
@@ -98,7 +98,9 @@ function Example({ ai, project }: { ai: string; project: ProjectView }) {
   const there = useLayers({ project: project.id, ai }, base, 'all chats')
   const choice = useLayers({ ai }, base, 'all chats')
   const read = ({ raw, parent }: ReturnType<typeof useLayers>) => mode(raw === null || raw === 'above' ? parent?.raw ?? null : raw)
-  return <p className="permission-example">For example, {ai} is set to {does[read(choice)]}. <Words>{project.name}</Words> {here.raw === 'above' || here.raw === null ? 'uses the default' : `uses “${names[read(here)]}”`}. In this project, {ai} will {does[read(there)]}.</p>
+  const inherited = here.raw === 'above' || here.raw === null
+  const team = inherited && here.parent?.key.startsWith(base + 'team.') ? here.parent.source : undefined
+  return <p className="permission-example">For example, {ai} is set to {does[read(choice)]}. <Words>{project.name}</Words> {inherited && !team ? 'uses the default' : `uses “${names[read(here)]}”`}{team && <> from <Words>{team}</Words></>}. In this project, {ai} will {does[read(there)]}.</p>
 }
 
 function PermissionLine({ level, name, off, icon, byAI, exceptions }: { level: Level; name: string; off: string | undefined; icon?: ReactNode; exceptions?: string[]; byAI?: (() => void) | undefined }) {

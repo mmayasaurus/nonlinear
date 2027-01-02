@@ -102,6 +102,13 @@ test('go_ahead_shows_at_every_width_and_ends_when_it_said, go_ahead_shows_where_
 
 test('the_example_says_what_really_happens and the_chat_says_whose_choice_it_is', async ({ nonlinear, openWindow }) => {
   const project = await trial(nonlinear, true)
+  const crew = await openWindow({ path: '/crew' })
+  const summaries = crew.locator('.crew-context summary')
+  await summaries.first().click()
+  await expect(summaries.nth(1)).toBeVisible()
+  for (const head of await summaries.all()) {
+    expect((await head.boundingBox())?.height).toBeGreaterThanOrEqual(24)
+  }
   const models = await nonlinear.call({ window: { chats: 'models' } })
   const model = models.find((one) => 'account' in one.place && one.place.account.program === 'claude' && one.can_work)
   if (!model) throw new Error('No trial model')
