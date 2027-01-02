@@ -224,7 +224,7 @@ impl Store {
         id: &str,
         put: Option<&(String, String)>,
     ) -> Result<(), CoreError> {
-        const KEY: &str = "chats.suggestions";
+        const KEY: &str = nonlinear_wire::CHATS_SUGGESTIONS;
         crate::chats::owner_only(ctx)?;
         self.write(ctx, "set_pref", &(KEY, id, put), |tx| {
             let mut list = pref(tx.conn, KEY)?.unwrap_or_else(|| json!([]));

@@ -133,7 +133,7 @@ Read these before you change anything. The project owner is "the owner".
   program calls its own copy of a chat, which model answers there, and with which model a
   run worked and how hard it thought), and
   the words of an answer in a chat as they come, at most twice a second for all
-  chats together, with a line of Nonlinear's own in a chat. The owner's message
+  chats together, with a line of Nonlinear's own in a chat and the files that an answer changed. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
   The background check records `docs.copy.*` without history so it skips copies that are

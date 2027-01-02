@@ -129,9 +129,9 @@ pub use notes::*;
 pub use offers::*;
 pub use old_talks::*;
 pub use own_models::{
-    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacCatalog, MacChange,
-    MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
-    RunsWhere, UNTIL_QUIT,
+    CHATS_AT_ONCE, CHATS_KEEP, CHATS_SUGGESTIONS, EngineKind, EngineView, MODELS_AT_ONCE, MORE,
+    MacCatalog, MacChange, MacModelView, MacModels, MacOffer, MacPick, MacPicked, MacState,
+    MacWarning, OwnTokens, OwnUse, RunsWhere, UNTIL_QUIT,
 };
 pub use pages::*;
 pub use paid::{NO_PROFILES, before_the_folder, paid, strip_by_prefix, take_out_paid};
