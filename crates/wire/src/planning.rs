@@ -64,6 +64,9 @@ pub struct Cycle {
     pub canceled: Vec<String>,
     pub moved: Vec<String>,
     pub left: Vec<String>,
+    /// Those of `done` that are open again, and when each was opened last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reopened: Vec<(String, crate::Ms)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
