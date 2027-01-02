@@ -1,4 +1,3 @@
-import { planRef } from '../crew/words.ts'
 import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -47,10 +46,7 @@ import { Above, useHeld } from './around-field.tsx'
 import { suggestionsFor, type Suggestion } from './suggestions.ts'
 import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
-import { useClock } from '../../parts/ago.tsx'
-import { keyRowOf } from '../keys/chat-keys.ts'
-import { isSamePlace, inPicker } from './words.ts'
-import { resetTime, UsageLine } from './usage-line.tsx'
+import { ChatUsage, useLimitWait } from './usage-line.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
@@ -82,14 +78,7 @@ function One({ page, showAccountUsage, found, contextSettings, around, projectNa
   const { chat, said } = page
   const copy = 'brought' in chat.place
   const modelOff = off ?? sendOff
-  const account = accountOf(chat.place, accounts)?.account
-  const api = keyRowOf(chat.place, companyKeys)
-  const waiting = typeof chat.state === 'object' && typeof chat.state.waits === 'object' && 'limit' in chat.state.waits ? chat.state.waits.limit : undefined
-  const queued = waiting && said.some(({ state }) => state === 'waits')
-  const until = useClock((now) => waiting?.until ? resetTime(waiting.until, now) : '')
-  const usage = showAccountUsage && (account || api) && !chat.work && modelOff === undefined
-  const switchable = usage && (inPicker(models, accounts, more, '').groups.some((g) => g.models.some((m) => !isSamePlace(m.place, chat.place))) ||
-    companyKeys?.keys.some((k) => k.state === 'saved' && k.id !== api?.id))
+  const limitWait = useLimitWait(page)
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
@@ -355,7 +344,7 @@ function One({ page, showAccountUsage, found, contextSettings, around, projectNa
                 one={one} {...tools.message(one.id)} onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined}
                 outside={copy}
                 model={chat.model}
-                waitsFor={queued ? (until ? `Waits until ${until}` : 'Waits for the account to have more available') : waitsFor(page, moreOfChat, isAway ? place : undefined)}
+                waitsFor={limitWait.waitsFor ?? waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === tools.last}
                 pictureOf={pictureOf}
                 onOpenQuote={handleOpenQuote}
@@ -372,7 +361,7 @@ function One({ page, showAccountUsage, found, contextSettings, around, projectNa
           {!copy && <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
             <AllOff value={modelOff}>
-              {!queued && !(waiting && said.length === 0) && <Trouble
+              {!limitWait.hidesCard && <Trouble
                 {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }}
                 returnTo={field}
                 more={about}
@@ -400,10 +389,7 @@ function One({ page, showAccountUsage, found, contextSettings, around, projectNa
         onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} />}
 
       <AllOff value={modelOff}>
-        {showAccountUsage && (account || api) && <UsageLine page={page} scope={String(chat.id)}
-          account={account ? planRef(account.program, account.id) : `key/${String(api?.id)}`}
-          label={place} known={account?.allowances} family={account?.family ?? ''} api={api}
-          onSwitch={switchable ? () => { setOpens('goes_on') } : undefined} />}
+        <ChatUsage {...{ page, models, accounts, companyKeys, more }} isShown={showAccountUsage} off={modelOff} onOther={() => { setOpens('goes_on') }} />
         <Write said={said}
           to={chat.model}
           {...{ writing, files, saving, does }}

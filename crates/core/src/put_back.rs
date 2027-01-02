@@ -515,6 +515,8 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         "INSERT OR REPLACE INTO settings(key,value) VALUES('usage.before_restore',?1)",
         [newest_event(tx.conn)?.to_string()],
     )?;
+    // A message that waited for a reset on that day waits for the owner now.
+    crate::account_notices::let_held_go(tx)?;
     if let Way::GoBack { replaced, .. } = &way
         && let Some(usage) = &replaced.usage
     {

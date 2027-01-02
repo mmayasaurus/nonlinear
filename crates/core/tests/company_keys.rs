@@ -134,7 +134,8 @@ fn only_a_settled_bill_crosses_the_key_limit_and_the_agents_own_number() {
         })
         .unwrap();
     assert!(store.worth_a_notice(0, 10).unwrap().is_empty());
-    assert!(!store.take_key_reminder(&current()).unwrap());
+    let reminds = |chat| store.key_reminder(&current(), chat).unwrap();
+    assert!(!reminds(chat));
     let bill = ChatBill {
         key_id: id,
         input: Some(10),
@@ -142,9 +143,15 @@ fn only_a_settled_bill_crosses_the_key_limit_and_the_agents_own_number() {
         cost: KeyCost::Reported(80_000),
     };
     store.settle(hold, Some(bill)).unwrap();
-    assert!(store.take_key_reminder(&current()).unwrap());
-    assert!(!store.take_key_reminder(&current()).unwrap());
+    assert!(reminds(chat), "looking uses nothing up");
+    store.key_reminded(&current(), chat).unwrap();
+    assert!(!reminds(chat));
+    assert!(reminds(chat + 1), "another agent has work of its own");
     let notices = store.worth_a_notice(0, 10).unwrap();
     assert_eq!(notices.len(), 1);
     assert!(notices[0].title.as_deref().unwrap().contains("$0.02 left"));
+    store
+        .company_key_balance(id, current().changed_at, 3_000_000)
+        .unwrap();
+    assert_eq!(current().left_there.unwrap().0, 3_000_000);
 }

@@ -261,6 +261,22 @@ impl Store {
         })
     }
 
+    /// What the company says is left now. Like any reading of usage it has no line in the
+    /// history, and the key stays as the owner saved it.
+    pub fn company_key_balance(&self, id: i64, seen: Ms, balance: i64) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            let rows = tx.conn.execute(
+                "UPDATE company_keys SET balance=?1, checked_at=?2
+                 WHERE id=?3 AND changed_at=?4 AND state='saved'",
+                params![balance, tx.now, id, seen],
+            )?;
+            if rows == 1 {
+                crate::account_notices::key_read(tx, &read(tx.conn, id, tx.now)?.row, true)?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn limit_all_keys(&self, ctx: &Ctx, month: KeyLimit, seen: Ms) -> Result<(), CoreError> {
         owner_only(ctx)?;
         self.write(ctx, "all_keys_limit", &(month, seen), |tx| {

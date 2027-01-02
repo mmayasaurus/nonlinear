@@ -1,5 +1,6 @@
 import { planRef } from './words.ts'
 import { createContext, use, useLayoutEffect, useRef, useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -59,8 +60,10 @@ function ruleOf({ kind, text, which, days }: Row): TellAt | undefined {
   if (kind === 'used') return { used: { percent, allowance: which || null } }
   if (kind === 'of_limit') return { of_limit: { percent } }
   const n = readNumber(days)
-  if ('wrong' in n || n.value <= 0 || !Number.isSafeInteger(n.value * day)) return undefined
-  return { much_left: { percent, before: n.value * day } }
+  if ('wrong' in n) return undefined
+  const before = Math.round(n.value * day)
+  if (before <= 0 || !Number.isSafeInteger(before)) return undefined
+  return { much_left: { percent, before } }
 }
 
 function summary(one: TellAt | undefined) {
@@ -146,7 +149,9 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
       case 'full_again': return !!hasLimit || known.some((a) => names.includes(a.name) || (a.starts_anew !== null && !('not_known' in a.left)))
     }
   })
-  const applicable = rules.filter((rule) => kinds.includes(fields(rule, 0).kind))
+  // With only short allowances, a number for a day or longer can never be passed.
+  const lastsLong = account === null || known.some((a) => names.includes(a.name) && (a.window === null || a.window >= 1440))
+  const applicable = rules.filter((rule) => kinds.includes(fields(rule, 0).kind) && (lastsLong || rule === 'full_again' || !('used' in rule) || rule.used.allowance !== 'day+'))
   const writing = useDrafts('crew')
   const draft = `usage notices ${account ?? 'all'}`
   const kept = writing.drafts[draft]?.text
@@ -186,7 +191,7 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
   const unaware = kinds.length === 0
   const says = kept ? 'Go on writing' : unaware ? 'Usage not reported' : summary(applicable[0])
   return <span className="account-notices" ref={anchor}>
-    <Button look="text" size="snug" label={`${title}. ${says}`} onPress={() => { change(true) }}>{says}</Button>
+    <Button look="text" size="snug" label={`${title}. ${says}`} onPress={() => { change(true) }}>{says} <Icon name="chevron" size={12} /></Button>
     {follows && !unaware && <span> · Default from All accounts</span>}
     <FieldAsk title={title} width={450} anchor={anchor} isOpen={open || (!!linked && linked === account)} onOpenChange={change}
       returnTo={() => anchor.current?.querySelector('button')}

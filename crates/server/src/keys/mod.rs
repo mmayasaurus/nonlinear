@@ -11,10 +11,10 @@ use companies::{ALL, Check, company};
 use http::{Service, WRONG};
 use nonlinear_core::{CoreError, Ctx, Store, company_keys::CompanyKey};
 use nonlinear_wire::{
-    ChatPlace, ChatSetting, ChatStep, CopyKind, KeyLimit, KeyState, ModelView, WindowOp,
+    ChatPlace, ChatSetting, ChatStep, CopyKind, KeyLimit, KeyState, ModelView, Part, WindowOp,
 };
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 const MISSING: &str = "The key isn't available. Open Settings and enter it again.";
 const FIRST: &str = "Saved. The first answer will show whether this key works.";
 
@@ -102,7 +102,7 @@ enum CheckedKey {
     Rejected(&'static str),
 }
 
-fn check(app: &App, service: &Service) -> Result<CheckedKey, Refusal> {
+fn check(port: u16, service: &Service) -> Result<CheckedKey, Refusal> {
     let test = service.row.check;
     let path = match test {
         Check::None => return Ok(CheckedKey::Accepted(None)),
@@ -112,7 +112,7 @@ fn check(app: &App, service: &Service) -> Result<CheckedKey, Refusal> {
             .ok_or_else(|| Refusal::invalid(http::BROKEN))?,
         Check::Rights(path) | Check::Balance(path, _) | Check::Dollars(path) => path,
     };
-    let agent = http::agent(app.here.port);
+    let agent = http::agent(port);
     let mut reply = service
         .request(&agent, path, None, false)
         .map_err(Refusal::invalid)?;
@@ -156,6 +156,39 @@ fn check(app: &App, service: &Service) -> Result<CheckedKey, Refusal> {
             .filter(|n| n.is_finite() && n.abs() <= 9e9)
             .map(|n| (n * 1e6).round() as i64),
     ))
+}
+
+/// After an answer, so that a notice about the money that is left has something to go by.
+/// Most companies don't report it. Nobody waits for this, and the app can end meanwhile.
+pub(crate) fn balance_again(app: &Weak<App>, id: i64) {
+    const OFTEN_ENOUGH: i64 = 10 * 60_000;
+    let (port, seen, service) = {
+        let Some(app) = app.upgrade() else { return };
+        let Ok(key) = app.store.company_key(id) else {
+            return;
+        };
+        let reports = company(&key.row.settings)
+            .is_ok_and(|row| matches!(row.check, Check::Balance(..) | Check::Dollars(_)));
+        let recent = key
+            .row
+            .left_there
+            .is_some_and(|(_, at)| (0..OFTEN_ENOUGH).contains(&(app.store.now() - at)));
+        if !reports || recent || app.store.work_stopped() {
+            return;
+        }
+        let Ok(service) = service(&app, &key) else {
+            return;
+        };
+        (app.here.port, key.row.changed_at, service)
+    };
+    if let Ok(CheckedKey::Accepted(Some(left))) = check(port, &service)
+        && let Some(app) = app.upgrade()
+        && app.store.company_key_balance(id, seen, left).is_ok()
+    {
+        app.live.name(Part::Usage);
+        app.talks
+            .reconsider_limit(&app, nonlinear_wire::ChatPlace::Key { id });
+    }
 }
 
 fn amount(limit: KeyLimit) -> String {
@@ -359,7 +392,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                     .then(|| String::from_utf8_lossy(&bytes[bytes.len() - 4..]).into_owned());
                 let service =
                     Service::new(app, settings, Some(secret)).map_err(Refusal::invalid)?;
-                match check(app, &service)? {
+                match check(app.here.port, &service)? {
                     CheckedKey::Accepted(balance) => break (service, balance, ending),
                     CheckedKey::Rejected(why) if !recovering => return Err(Refusal::invalid(why)),
                     CheckedKey::Rejected(_) => {

@@ -82,12 +82,37 @@ struct Seen {
     // The agent never receives the owner's words, only a fixed reminder.
     #[serde(default)]
     remind: Option<u8>,
+    // The chats that got it, each once. Every agent on the key has work of its own to save.
     #[serde(default)]
-    reminded: bool,
+    told: Vec<i64>,
     at: Ms,
 }
 
 type Record = BTreeMap<String, Seen>;
+
+// Some programs say the same reset a few seconds off each time.
+const ABOUT: Ms = 5 * 60_000;
+const DAY: Ms = 24 * 60 * 60_000;
+
+impl Seen {
+    /// A new window can show a moment before the old one is over, or the company can start
+    /// it early. The end of a window that nobody uses can move along with the clock.
+    fn renewed(&self, one: &Reading<'_>, now: Ms) -> bool {
+        match (self.until, one.until) {
+            (Some(old), Some(new)) => {
+                let moved = new.saturating_sub(old);
+                moved > ABOUT && (old <= now || moved > now.saturating_sub(self.at).max(0) + ABOUT)
+            }
+            (Some(old), None) => old <= now,
+            (None, _) => self
+                .last
+                .as_ref()
+                .and_then(AllowanceLeft::fraction)
+                .zip(one.left.fraction())
+                .is_some_and(|(old, new)| old < 1. && new == 1.),
+        }
+    }
+}
 
 fn saved(conn: &Connection, key: &str) -> Result<Record, CoreError> {
     let raw: Option<String> = conn
@@ -128,6 +153,22 @@ fn dollars(n: u64) -> String {
     format!("${}.{:02}", cents / 100, cents % 100)
 }
 
+// Never say that nothing is left while something is.
+fn share(n: f64) -> String {
+    if n > 0. && n < 1. {
+        return "less than 1%".into();
+    }
+    format!("{}%", n.round())
+}
+
+fn credits(n: f64) -> String {
+    if n > 0. && n < 0.01 {
+        return "less than 0.01 credits".into();
+    }
+    let n = (n * 100.).round() / 100.;
+    format!("{n} credit{}", if n == 1. { "" } else { "s" })
+}
+
 fn usd(amount: &Money) -> Option<u64> {
     (amount.currency == "USD").then_some(amount.micros)
 }
@@ -154,7 +195,11 @@ impl Reading<'_> {
                     && used(*percent)
                     && match allowance.as_deref() {
                         None => true,
-                        Some("day+") => self.window.is_some_and(|n| n >= 1440),
+                        // A program that doesn't say how long it lasts can still show that it is longer.
+                        Some("day+") => match self.window {
+                            Some(minutes) => minutes >= 1440,
+                            None => self.until.is_some_and(|end| end.saturating_sub(now) >= DAY),
+                        },
                         Some(name) => self.name == name,
                     }
             }
@@ -185,12 +230,12 @@ impl Reading<'_> {
 
     fn words(&self, now: Ms, renewed: bool) -> String {
         let mut amount = match self.left {
-            AllowanceLeft::Percent(n) => format!("{n}% left"),
+            AllowanceLeft::Percent(n) => format!("{} left", share(n)),
             AllowanceLeft::Money { left, of: None } if self.spent.is_some() => {
                 format!("{} spent this month", dollars(self.spent.unwrap_or(left)))
             }
             AllowanceLeft::Money { left, .. } => format!("{} left", dollars(left)),
-            AllowanceLeft::Credits(n) => format!("{n} credits left"),
+            AllowanceLeft::Credits(n) => format!("{} left", credits(n)),
             AllowanceLeft::Requests { left, .. } => format!("{left} requests left"),
             AllowanceLeft::NotKnown(_) => return String::new(),
         };
@@ -232,9 +277,6 @@ fn check(tx: &Tx, account: &str, label: &str, readings: &[Reading<'_>]) -> Resul
             continue;
         }
         let seen = record.entry(one.name.into()).or_default();
-        if seen.at > tx.now {
-            continue;
-        }
         // A top-up with no reported total is not evidence of a full allowance.
         // Only re-arm the balance thresholds it actually rose above.
         if seen.until.is_none() && one.until.is_none() && one.spent.is_none() {
@@ -246,18 +288,40 @@ fn check(tx: &Tx, account: &str, label: &str, readings: &[Reading<'_>]) -> Resul
                 _ => true,
             });
         }
-        let replenished = seen.until.is_none()
-            && seen
-                .last
-                .as_ref()
-                .and_then(AllowanceLeft::fraction)
-                .zip(one.left.fraction())
-                .is_some_and(|(old, new)| old < 1. && new == 1.);
-        let renewed = seen.until.is_some_and(|end| end <= tx.now) || replenished;
+        // Without a reset time, only a clear drop shows that it started again. A share that
+        // goes up and down around a number is no news.
+        if seen.until.is_none() && one.until.is_none() {
+            seen.crossed
+                .retain(|rule| match (one.left.fraction(), rule) {
+                    (Some(left), TellAt::Used { percent, .. }) => {
+                        left < (f64::from(100_u8.saturating_sub(*percent)) / 100. + 0.1).min(1.)
+                    }
+                    _ => true,
+                });
+        }
+        // The owner chose another limit. Its share is a new number, even in the same month.
+        if let (
+            Some(AllowanceLeft::Money { of: Some(was), .. }),
+            AllowanceLeft::Money { of: Some(of), .. },
+        ) = (&seen.last, &one.left)
+            && one.spent.is_some()
+            && was != of
+        {
+            seen.crossed.retain(|rule| one.matches(rule, tx.now, false));
+            if let Some(percent) = seen.remind
+                && !one.matches(&TellAt::OfLimit { percent }, tx.now, false)
+            {
+                seen.remind = None;
+                seen.told.clear();
+            }
+        }
+        let renewed = seen.renewed(one, tx.now);
+        // What was never used isn't full again.
+        let again = renewed && seen.last.as_ref().and_then(AllowanceLeft::fraction) != Some(1.);
         if renewed {
             seen.crossed.clear();
             seen.remind = None;
-            seen.reminded = false;
+            seen.told.clear();
         }
         // A copy put back by hand has no later history. Learn what has
         // already passed silently, once for each allowance, even after a restart.
@@ -271,16 +335,16 @@ fn check(tx: &Tx, account: &str, label: &str, readings: &[Reading<'_>]) -> Resul
                 && !seen.until.is_some_and(|end| end > at && end <= tx.now)
         });
         if let Some(percent) = one.save_work {
-            let reached = percent > 0 && one.matches(&TellAt::OfLimit { percent }, tx.now, renewed);
+            let reached = percent > 0 && one.matches(&TellAt::OfLimit { percent }, tx.now, again);
             if reached && !baseline && seen.remind != Some(percent) {
                 seen.remind = Some(percent);
-                seen.reminded = false;
+                seen.told.clear();
             }
         }
         let mut crossed = false;
         let mut full_again = false;
         for rule in &rules {
-            if !one.matches(rule, tx.now, renewed) {
+            if !one.matches(rule, tx.now, again) {
                 continue;
             }
             // Changing the scope of a number doesn't cross it again on the same allowance.
@@ -301,7 +365,8 @@ fn check(tx: &Tx, account: &str, label: &str, readings: &[Reading<'_>]) -> Resul
             // The actual reading includes the furthest number passed, once.
             tell.push(one.words(tx.now, full_again));
         }
-        seen.until = one.until;
+        // A program can leave the reset out while nothing is used.
+        seen.until = one.until.or(seen.until.filter(|end| *end > tx.now));
         seen.last = Some(one.left.clone());
         seen.at = tx.now;
     }
@@ -361,6 +426,8 @@ pub(crate) fn key_read(tx: &Tx, row: &KeyRow, balance: bool) -> Result<(), CoreE
         }
     } else {
         for (name, limit, spent, end) in key_limits(row) {
+            // Says when the day or the month began, for a copy that was put back by hand.
+            let days = if name == MONTHLY { 31 } else { 1 };
             let of = match limit {
                 KeyLimit::Cents(n) => Some(n * 10_000),
                 KeyLimit::No if name == MONTHLY => None,
@@ -369,7 +436,7 @@ pub(crate) fn key_read(tx: &Tx, row: &KeyRow, balance: bool) -> Result<(), CoreE
             readings.push(Reading {
                 name,
                 until: Some(end),
-                window: None,
+                window: Some(days * 1440),
                 spent: Some(spent),
                 save_work: Some(row.settings.save_work.unwrap_or(80)),
                 left: AllowanceLeft::Money {
@@ -417,34 +484,84 @@ fn key_limits(row: &KeyRow) -> impl Iterator<Item = (&'static str, KeyLimit, u64
     })
 }
 
+impl Seen {
+    fn to_remind(&self, percent: u8, limit: u64, end: Ms, chat: i64) -> bool {
+        self.until == Some(end)
+            && matches!(self.last, Some(AllowanceLeft::Money { of: Some(of), .. }) if of == limit)
+            && self.remind == Some(percent)
+            && !self.told.contains(&chat)
+    }
+}
+
+// The limits that can remind: the name, the owner's share, the limit in millionths, and its end.
+fn reminders(row: &KeyRow, now: Ms) -> impl Iterator<Item = (&'static str, u8, u64, Ms)> {
+    let percent = row.settings.save_work.unwrap_or(80);
+    let on = percent > 0 && row.state == KeyState::Saved;
+    key_limits(row).filter_map(move |(name, limit, _, end)| match limit {
+        KeyLimit::Cents(n) if on && end > now => Some((name, percent, n * 10_000, end)),
+        _ => None,
+    })
+}
+
 impl Store {
-    /// Take a reminder recorded at settlement just once, even when two
-    /// agent chats use the same key at the same time.
-    pub fn take_key_reminder(&self, row: &KeyRow) -> Result<bool, CoreError> {
-        let percent = row.settings.save_work.unwrap_or(80);
-        if percent == 0 || row.state != KeyState::Saved {
-            return Ok(false);
-        }
+    /// Whether this chat still has to hear that its key is close to a limit. Nothing is
+    /// noted: a request can fail before the company gets it.
+    pub fn key_reminder(&self, row: &KeyRow, chat: i64) -> Result<bool, CoreError> {
+        let now = self.now();
+        self.read(|conn| {
+            let record = saved(conn, &format!("usage.seen.key/{}", row.id))?;
+            Ok(reminders(row, now).any(|(name, percent, limit, end)| {
+                record
+                    .get(name)
+                    .is_some_and(|seen| seen.to_remind(percent, limit, end, chat))
+            }))
+        })
+    }
+
+    /// The company took the request that had the reminder in it.
+    pub fn key_reminded(&self, row: &KeyRow, chat: i64) -> Result<(), CoreError> {
         self.without_history(|tx| {
             let key = format!("usage.seen.key/{}", row.id);
             let mut record = saved(tx.conn, &key)?;
-            let mut give = false;
-            for (name, limit, _, end) in key_limits(row) {
-                if let KeyLimit::Cents(n) = limit
-                    && let Some(seen) = record.get_mut(name)
-                    && seen.until == Some(end) && end > tx.now
-                    && matches!(seen.last, Some(AllowanceLeft::Money { of: Some(of), .. }) if of == n * 10_000)
-                    && seen.remind == Some(percent) && !seen.reminded
+            for (name, percent, limit, end) in reminders(row, tx.now) {
+                if let Some(seen) = record.get_mut(name)
+                    && seen.to_remind(percent, limit, end, chat)
                 {
-                    seen.reminded = true;
-                    give = true;
+                    seen.told.push(chat);
                 }
             }
-            if give {
-                keep(tx, &key, &record)?;
-            }
-            Ok(give)
+            keep(tx, &key, &record)
         })
+    }
+
+    fn plan_of(
+        &self,
+        run: &crate::ChatToRun,
+    ) -> Result<Option<nonlinear_wire::PlanLeft>, CoreError> {
+        let nonlinear_wire::ChatPlace::Account { program, account } = run.place else {
+            return Ok(None);
+        };
+        let known = self.known_allowances(program, account)?;
+        Ok(known.map(|known| {
+            crate::plan_left(
+                &known.allowances,
+                Some(&run.model),
+                program.facts().family,
+                false,
+                None,
+                self.now(),
+            )
+        }))
+    }
+
+    /// A company can start an allowance earlier than it said. Only a reading that knows
+    /// every allowance of this chat shortens a wait.
+    pub fn chat_has_room(&self, run: &crate::ChatToRun) -> Result<bool, CoreError> {
+        use nonlinear_wire::PlanLeft;
+        Ok(matches!(
+            self.plan_of(run)?,
+            Some(PlanLeft::Fine(_) | PlanLeft::Nearly(_))
+        ))
     }
 
     /// Only a known exhausted allowance can delay sending. Never apply
@@ -455,18 +572,8 @@ impl Store {
     ) -> Result<Option<nonlinear_wire::ChatWait>, CoreError> {
         use nonlinear_wire::{ChatPlace, ChatWait, PlanLeft};
         let until = match run.place {
-            ChatPlace::Account { program, account } => {
-                let Some(known) = self.known_allowances(program, account)? else {
-                    return Ok(None);
-                };
-                let PlanLeft::Out { starts_anew, .. } = crate::plan_left(
-                    &known.allowances,
-                    Some(&run.model),
-                    program.facts().family,
-                    false,
-                    None,
-                    self.now(),
-                ) else {
+            ChatPlace::Account { .. } => {
+                let Some(PlanLeft::Out { starts_anew, .. }) = self.plan_of(run)? else {
                     return Ok(None);
                 };
                 starts_anew
@@ -494,5 +601,61 @@ impl Store {
             _ => return Ok(None),
         };
         Ok(Some(ChatWait::Limit { until }))
+    }
+}
+
+/// A chat whose messages wait for an allowance to start again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeldChat {
+    pub chat: i64,
+    pub place: nonlinear_wire::ChatPlace,
+    pub until: Option<Ms>,
+}
+
+const HELD: &str = "held_chats";
+
+pub(crate) fn let_held_go(tx: &Tx) -> Result<(), CoreError> {
+    tx.conn
+        .execute("UPDATE settings SET value='[]' WHERE key=?1", [HELD])?;
+    Ok(())
+}
+
+impl Store {
+    /// Which chats go on by themselves after a restart. Every other message that waits is
+    /// for the owner to send.
+    pub fn keep_held_chats(&self, held: &[HeldChat]) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            tx.conn.execute(
+                "INSERT INTO settings(key,value) VALUES(?1,?2)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                params![HELD, serde_json::to_string(held)?],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Those chats, with their messages that still wait. None right after a backup was put
+    /// back by hand: what waited on another day isn't sent today.
+    pub fn held_chats(&self) -> Result<Vec<(HeldChat, Vec<i64>)>, CoreError> {
+        self.read(|conn| {
+            let held: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM settings WHERE key=?1
+                     AND NOT EXISTS(SELECT 1 FROM settings WHERE key='put_back')",
+                    [HELD],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let held: Vec<HeldChat> = held
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?
+                .unwrap_or_default();
+            held.into_iter()
+                .map(|one| {
+                    let waiting = crate::chat_says::waiting_messages(conn, one.chat)?;
+                    Ok((one, waiting))
+                })
+                .collect()
+        })
     }
 }

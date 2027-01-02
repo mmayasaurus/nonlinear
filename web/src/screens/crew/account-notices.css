@@ -5,6 +5,8 @@
     align-items: center;
     color: var(--mut);
     font-size: 13px;
+
+    > .button svg { transform: rotate(90deg); }
   }
 
   .notice-nearly {

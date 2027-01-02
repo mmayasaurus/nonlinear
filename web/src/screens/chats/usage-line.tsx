@@ -11,6 +11,13 @@ import type { KnownAllowances } from '../../wire/KnownAllowances.ts'
 import type { TellAt } from '../../wire/TellAt.ts'
 import { useNow } from '../rooms/use-now.ts'
 import { formatMoney } from '../keys/money.ts'
+import { useClock } from '../../parts/ago.tsx'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
+import type { ModelView } from '../../wire/ModelView.ts'
+import { planRef } from '../crew/words.ts'
+import { keyRowOf } from '../keys/chat-keys.ts'
+import type { MoreOfModels } from './not-in-wire.ts'
+import { accountOf, inPicker, isSamePlace, modelOf, placeName, type ChatAccount } from './words.ts'
 import type { Limit } from '../usage-and-files.ts'
 import { limitOf } from '../usage/from-server.ts'
 import { LimitBar } from '../usage/plans.tsx'
@@ -54,32 +61,59 @@ function bandOf({ used, allowance }: Limit, nearly: number | null, rules: TellAt
   const left = allowance?.left
   if (left && 'money' in left && left.money.of === null) {
     if (left.money.left === 0) return 100
-    return rules.some((one) => one !== 'full_again' && 'left' in one && one.left.amount.currency === 'USD' && left.money.left <= one.left.amount.micros) ? 1 : 0
+    // Each amount passed is a number of its own.
+    return rules.filter((one) => one !== 'full_again' && 'left' in one && one.left.amount.currency === 'USD' && left.money.left <= one.left.amount.micros).length
   }
   if (left && 'credits' in left) {
     if (left.credits === 0) return 100
-    return rules.some((one) => one !== 'full_again' && 'left_credits' in one && left.credits <= one.left_credits.credits) ? 1 : 0
+    return rules.filter((one) => one !== 'full_again' && 'left_credits' in one && left.credits <= one.left_credits.credits).length
   }
   if (used === null) return 0
   return used >= 100 ? 100 : used >= 95 ? 95 : nearly !== null && used >= nearly ? nearly : 0
 }
 
-/** One line even when several limits apply. An unknown reset cannot promise an earlier return. */
+type PutAway = [name: string, again: number | null, band: number]
+
+function putAways(text: string): PutAway[] {
+  try {
+    const all: unknown = JSON.parse(text)
+    if (Array.isArray(all)) return all.filter((one): one is PutAway => Array.isArray(one) && typeof one[0] === 'string' && typeof one[2] === 'number')
+  } catch { /* Nothing was put away yet. */ }
+  return []
+}
+
+/** Some programs say the same reset a few seconds off each time. */
+const isSameReset = (a: number | null, b: number | null) => a === b || (a !== null && b !== null && Math.abs(a - b) < 300_000)
+
+/** One line even when several limits apply. An unknown reset cannot promise an earlier return.
+    × puts all of them away, each until its own next number or reset. */
 export function warning(windows: Limit[], now: number, nearly: number | null, rules: TellAt[], hidden: string) {
   const current = windows.filter((one) => one.full_again === null || one.full_again > now)
   const low = current.map((one) => ({ one, band: bandOf(one, nearly, rules) })).filter(({ band }) => band > 0)
   const empty = low.some(({ band }) => band === 100)
-  const first = low.filter(({ band }) => !empty || band === 100).sort((a, b) =>
+  const away = putAways(hidden)
+  const isAway = ({ one, band }: (typeof low)[number]) => away.some(([name, again, was]) => name === one.name && was >= band && isSameReset(again, one.full_again))
+  const first = low.filter((each) => (empty ? each.band === 100 : !isAway(each))).sort((a, b) =>
     ((a.one.full_again ?? Infinity) - (b.one.full_again ?? Infinity)) * (empty ? -1 : 1))[0]
   if (!first) return
-  const { one, band } = first
-  const mark = JSON.stringify([one.name, one.full_again, band])
-  if (!empty && hidden === mark) return
-  return { one, empty, mark, current }
+  // What was put away stays so while its use goes a little down and up again.
+  const kept = away.filter(([name, again]) => (again === null || again > now) && !low.some(({ one }) => one.name === name))
+  const mark = JSON.stringify([...low.map(({ one, band }): PutAway => [one.name, one.full_again, band]), ...kept])
+  return { one: first.one, empty, mark, current }
 }
 
 export function resetTime(at: number, now: number) {
   return when(at, now, 'on') === 'today' ? when(at, now, 'time') : when(at, now, 'at')
+}
+
+/** "5-hour", "weekly", "weekly Opus" and "30-day". Any other is called as its program does. */
+function whichLimit(name: string, window: number | null | undefined) {
+  const model = /^this week, (?!all models$)(.+)$/i.exec(name)?.[1]
+  if (model) return `weekly ${model}`
+  if (window === 10080 || /^(this )?week(, all models)?$/i.test(name)) return 'weekly'
+  const span = /^(\d+) (minute|hour|day)s$/i.exec(name)
+  if (span) return `${span[1] ?? ''}-${(span[2] ?? '').toLowerCase()}`
+  return window === 300 ? '5-hour' : name
 }
 
 function headline({ used, name, allowance }: Limit, empty: boolean, label: string) {
@@ -88,9 +122,8 @@ function headline({ used, name, allowance }: Limit, empty: boolean, label: strin
     const { of, left: n } = left.money
     return of === null ? `${formatMoney(n)} left at ${label}.` : `${formatMoney(of - n)} of your ${formatMoney(of)} limit is used.`
   }
-  if (left && 'credits' in left) return `${String(left.credits)} credits left at ${label}.`
-  const window = allowance?.window
-  const which = window === 300 || /^5 hours$/i.test(name) ? '5-hour' : window === 10080 || /^(this )?week$/i.test(name) ? 'weekly' : name
+  if (left && 'credits' in left) return `${left.credits.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits left at ${label}.`
+  const which = whichLimit(name, allowance?.window)
   const limit = /limit$/i.test(which) ? which : `${which} limit`
   if (empty) return `You’ve used all of your ${limit}.`
   if (used === null) return ''
@@ -150,4 +183,45 @@ export function UsageLine({ scope, account, label, known, family = '', model, ap
       {!empty && <IconButton label="Dismiss usage warning" icon="close" onPress={() => { hide(mark) }} />}
     </div>
   </div>
+}
+
+/** What a message that waits for a limit says, and whether the line stands in for the card. */
+export function useLimitWait({ chat, said }: ChatPage) {
+  const waiting = typeof chat.state === 'object' && typeof chat.state.waits === 'object' && 'limit' in chat.state.waits ? chat.state.waits.limit : undefined
+  const until = useClock((now) => waiting?.until ? resetTime(waiting.until, now) : '')
+  const isQueued = waiting !== undefined && said.some(({ state }) => state === 'waits')
+  return {
+    hidesCard: isQueued || (waiting !== undefined && said.length === 0),
+    waitsFor: isQueued ? (until ? `Waits until ${until}` : 'Waits for the account to have more available') : undefined,
+  }
+}
+
+interface InChatProps {
+  page: ChatPage
+  isShown: boolean | undefined
+  models: readonly ModelView[]
+  accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  more: MoreOfModels
+  /** Why nothing can be changed now. */
+  off?: string | undefined
+  onOther: () => void
+}
+
+/** The line of the account or key that this chat uses, wherever the chat stands. */
+export function ChatUsage({ page, isShown, models, accounts, companyKeys, more, off, onOther }: InChatProps) {
+  const { chat } = page
+  const account = accountOf(chat.place, accounts)?.account
+  const api = keyRowOf(chat.place, companyKeys)
+  if (!isShown || (!account && !api)) return null
+  const own = modelOf(chat, models)
+  // A chat that works in a folder goes on only with what the Mac allows there.
+  const canSwitch = off === undefined && (chat.work
+    ? page.switch_off === undefined && Object.keys(page.switches ?? {}).some((id) => id !== String(own?.id))
+    : inPicker(models, accounts, more, '').groups.some((g) => g.models.some((m) => !isSamePlace(m.place, chat.place)))
+      || companyKeys?.keys.some((k) => k.state === 'saved' && k.id !== api?.id))
+  return <UsageLine page={page} scope={String(chat.id)}
+    account={account ? planRef(account.program, account.id) : `key/${String(api?.id)}`}
+    label={placeName(chat.place, accounts, undefined, companyKeys?.keys)} known={account?.allowances} family={account?.family ?? ''} api={api}
+    onSwitch={canSwitch ? onOther : undefined} />
 }

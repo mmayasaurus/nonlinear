@@ -495,7 +495,21 @@ fn each_number_rings_once_until_the_allowance_starts_anew() {
     save(100., at);
     assert!(notices(second[0].line).is_empty());
     save(96., at + HOUR);
-    assert_eq!(notices(second[0].line).len(), 1);
+    let third = notices(second[0].line);
+    assert_eq!(third.len(), 1);
+    // The same reset, said a little later each time, isn't a new one.
+    b.clock.advance(HOUR);
+    save(96., at + HOUR + 1_000);
+    assert!(notices(third[0].line).is_empty());
+    // A clock that was wrong for a while, and a reset that came early.
+    b.clock.advance(-2 * HOUR);
+    save(97., at + HOUR + 1_000);
+    assert!(notices(third[0].line).is_empty());
+    save(1., at + 6 * HOUR);
+    save(92.5, at + 6 * HOUR);
+    let last = notices(third[0].line);
+    assert_eq!(last.len(), 1);
+    assert!(last[0].title.as_deref().unwrap().contains(" 8% left"));
 }
 
 #[test]
