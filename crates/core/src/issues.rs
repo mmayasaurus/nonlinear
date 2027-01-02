@@ -382,19 +382,7 @@ impl Store {
     ) -> Result<i64, CoreError> {
         self.write(ctx, "comment", &(id, body, outside), |tx| {
             let issue = find_to_change(tx, id)?;
-            if body.trim().is_empty() {
-                return Err(CoreError::Invalid("A comment can't be empty.".into()));
-            }
-            let comment = add_comment(tx, issue.id, "comment", body, None)?;
-            if ctx.actor == Actor::Owner {
-                // Existing claim notices still announce these. An explicit read
-                // can find the same comment even if the issue changed hands.
-                tx.conn.execute(
-                    "INSERT INTO room_names(comment_id,who,issue_id,event_id)
-                    VALUES(?1,'comment',?2,?3)",
-                    (comment, issue.id, newest_event(tx.conn)?),
-                )?;
-            }
+            let comment = said_in_comment(tx, &issue, body)?;
             if outside {
                 tx.conn
                     .execute("UPDATE comments SET outside = 1 WHERE id = ?1", [comment])?;
@@ -432,6 +420,24 @@ impl Store {
             status_by_hand(tx, id, kind)
         })
     }
+}
+
+/// A comment of whoever asks. One of the owner's is also found by whoever gets the issue later.
+pub(crate) fn said_in_comment(tx: &Tx, issue: &Found, body: &str) -> Result<i64, CoreError> {
+    if body.trim().is_empty() {
+        return Err(CoreError::Invalid("A comment can't be empty.".into()));
+    }
+    let comment = add_comment(tx, issue.id, "comment", body, None)?;
+    if tx.ctx.actor == Actor::Owner {
+        // Existing claim notices still announce these. An explicit read
+        // can find the same comment even if the issue changed hands.
+        tx.conn.execute(
+            "INSERT INTO room_names(comment_id,who,issue_id,event_id)
+                    VALUES(?1,'comment',?2,?3)",
+            (comment, issue.id, newest_event(tx.conn)?),
+        )?;
+    }
+    Ok(comment)
 }
 
 pub(crate) fn status_by_hand(tx: &Tx, id: &str, kind: &str) -> Result<(), CoreError> {

@@ -1038,6 +1038,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CodeDraft { .. }
                 | WindowOp::CodeSave { .. }
                 | WindowOp::CodeTree { .. }
+                | WindowOp::CodeRuns { .. }
+                | WindowOp::CodeRunText { .. }
+                | WindowOp::CodeRunPane { .. }
+                | WindowOp::CodeRunStop { .. }
+                | WindowOp::CodeRunLast { .. }
+                | WindowOp::CodeRunSend { .. }
                 | WindowOp::OpenTool { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows

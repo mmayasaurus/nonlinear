@@ -682,6 +682,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.TST-1.room file",
                 "draft.TST-1.code quotes",
                 "draft.TST-1.comment-2",
+                "draft.TST-1.output comment",
                 "draft.TST-1.answer 3",
                 "draft.TST-1.check 30",
                 "draft.TST-1.send back 30",

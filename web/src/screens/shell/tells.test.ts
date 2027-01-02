@@ -64,7 +64,7 @@ test('⌘Z is told what was saved by whatever stays with the change, and not by 
 /** Those that the core calls something else than whoever sends them. */
 const inTheCore: Partial<Record<string, string>> = {
   submit: 'create_issue', triage_rule: 'set_triage_rule', create: 'create_issue', file_issue: 'create_issue', note_to_issue: 'create_issue', pick_to_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',
-  change_hooks: 'note_hooks',
+  change_hooks: 'note_hooks', code_run_send: 'attach_printed',
   'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again', 'chat refresh': 'refresh_action',
   'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',

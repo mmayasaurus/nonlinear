@@ -10,6 +10,7 @@ import { Words } from '../../parts/long-words.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { StoppedView } from '../rooms/made-of.ts'
 import { atTime } from '../rooms/words.ts'
+import { AsNamed } from '../said/folder-name.tsx'
 import { No } from './no.tsx'
 import { BarDoes } from './pause.tsx'
 import { useRestsForNewWords } from './rests.ts'
@@ -22,6 +23,8 @@ export interface StopAllProps {
   ends: readonly Agent[]
   /** The owner opened these elsewhere, so they can only be asked. */
   asks: readonly (Agent & { where: string | null })[]
+  /** Commands that the owner started in a Code tab, and that run now. */
+  commands?: readonly string[] | undefined
   stoppingNow?: boolean
   saving: Sending
   /** `now`, or when each has finished its step. */
@@ -44,9 +47,9 @@ function whereSaid(asks: StopAllProps['asks']): string {
 }
 
 /** The question before everything is stopped, with what becomes of whom. */
-export function StopAll({ ends, asks, stoppingNow = false, saving: { isSaving, refused }, onStop, onClose, returnTo, off }: StopAllProps) {
+export function StopAll({ ends, asks, commands = [], stoppingNow = false, saving: { isSaving, refused }, onStop, onClose, returnTo, off }: StopAllProps) {
   // Whoever says yes has read who is stopped. If that changes, the same button means something else.
-  const { begins, isStill } = useRestsForNewWords(JSON.stringify([ends, asks]))
+  const { begins, isStill } = useRestsForNewWords(JSON.stringify([ends, asks, commands]))
   const close = () => {
     if (!isSaving || off !== undefined) onClose()
   }
@@ -95,6 +98,16 @@ export function StopAll({ ends, asks, stoppingNow = false, saving: { isSaving, r
               <p><Words>{`${whereSaid(asks)} Nonlinear tells ${one ? 'it at its' : 'them at their'} next step. To be sure, close ${one ? 'it' : 'them'} there.`}</Words></p>
             </div>
             <Faces agents={asks} />
+          </li>
+        )}
+        {commands.length > 0 && (
+          <li>
+            <span><Icon name="terminal" size={19} color="mut" /></span>
+            <div>
+              <strong>{commands.length === 1 ? '1 app or test command stops' : `${String(commands.length)} app or test commands stop`}</strong>
+              <p><AsNamed>{listed(commands)}</AsNamed></p>
+              <p>You started {commands.length === 1 ? 'it' : 'them'} in an issue’s Code tab. {commands.length === 1 ? 'It stops' : 'They stop'} at once, even if agents finish a step first. No other can start until you resume work.</p>
+            </div>
           </li>
         )}
         <li>

@@ -72,6 +72,11 @@ impl Store {
         })
     }
 
+    /// Whether two IDs mean the same issue, also if one is from before it went to another team.
+    pub fn is_one_issue(&self, one: &str, other: &str) -> Result<bool, CoreError> {
+        self.read(|conn| crate::issues::same_issue(conn, one, other))
+    }
+
     pub fn code_root(&self, id: &str, n: &str) -> Result<CodeRoot, CoreError> {
         let folder = self
             .code_folders(id)?
@@ -467,13 +472,16 @@ pub fn holds_passwords(path: &str, bytes: &[u8]) -> bool {
                 | ".NPMRC"
                 | ".NETRC"
                 | ".PYPIRC"
+                | ".PGPASS"
+                | ".HTPASSWD"
+                | "HTPASSWD"
                 | ".GIT-CREDENTIALS"
                 | "CREDENTIALS"
                 | "CREDENTIALS.JSON"
         )
         || s.strip_prefix(".ENV.")
             .is_some_and(|of| !matches!(of, "EXAMPLE" | "SAMPLE" | "TEMPLATE"))
-        || ["ID_RSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
+        || ["ID_RSA", "ID_DSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
             .iter()
             .any(|prefix| s.starts_with(prefix))
         || (s.starts_with("SERVICE-ACCOUNT") && s.ends_with(".JSON"))

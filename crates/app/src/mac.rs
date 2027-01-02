@@ -29,8 +29,8 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication, NSControl,
-    NSEvent, NSEventModifierFlags, NSScreen, NSSecureTextField, NSTextField, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowDidExitFullScreenNotification,
+    NSEvent, NSEventModifierFlags, NSScreen, NSSecureTextField, NSTextField, NSTextView, NSView,
+    NSWindow, NSWindowCollectionBehavior, NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, CFString, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
@@ -554,7 +554,6 @@ pub fn ask(question: &Question) -> Option<Answer> {
 }
 
 fn scroll_words(main: MainThreadMarker, view: &NSView, frame: NSRect, words: &str) -> Option<()> {
-    use objc2_app_kit::NSTextView;
     let scroll = NSTextView::scrollableTextView(main);
     scroll.setFrame(frame);
     let document = scroll.documentView()?;
@@ -603,8 +602,32 @@ define_class!(
     }
 );
 
+/// The Mac can make another character of two hyphens, a quotation mark or three dots while somebody
+/// types, and another word of one that it doesn't know. In a command each of these counts. A window
+/// has one editor for all its fields, and it is ours only.
+fn takes_words_as_typed(window: &NSWindow, field: &NSTextField) -> bool {
+    // SAFETY: The field is an ordinary object of this window, and both live through the question.
+    let editor = unsafe { window.fieldEditor_forObject(true, Some(field)) };
+    let Some(editor) = editor
+        .as_deref()
+        .and_then(|editor| editor.downcast_ref::<NSTextView>())
+    else {
+        return false;
+    };
+    editor.setAutomaticDashSubstitutionEnabled(false);
+    editor.setAutomaticQuoteSubstitutionEnabled(false);
+    editor.setAutomaticTextReplacementEnabled(false);
+    editor.setAutomaticSpellingCorrectionEnabled(false);
+    !(editor.isAutomaticDashSubstitutionEnabled()
+        || editor.isAutomaticQuoteSubstitutionEnabled()
+        || editor.isAutomaticTextReplacementEnabled()
+        || editor.isAutomaticSpellingCorrectionEnabled())
+}
+
+/// With `write` there is a field that has these words in it at first.
 pub fn work_pane(
     pane: &nonlinear_server::WorkPane,
+    write: Option<&str>,
 ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
     use nonlinear_server::{WorkAnswer, WorkChoice};
 
@@ -623,7 +646,7 @@ pub fn work_pane(
     let deny = pane.choices.contains(&WorkChoice::Deny);
     let frame = |y, height| NSRect::new(NSPoint::new(0., y), NSSize::new(460., height));
     let view = NSView::initWithFrame(NSView::alloc(main), frame(0., 260.));
-    let area = if deny {
+    let area = if deny || write.is_some() {
         frame(36., 224.)
     } else {
         frame(0., 260.)
@@ -634,6 +657,16 @@ pub fn work_pane(
         field.setPlaceholderString(Some(&NSString::from_str(
             "Reason if you don’t allow it (optional)",
         )));
+        view.addSubview(&field);
+    }
+    if let Some(words) = write {
+        field.setPlaceholderString(Some(&NSString::from_str("Type a command")));
+        field.setStringValue(&NSString::from_str(words));
+        // A long command moves along in its line, and none of it goes out of sight below.
+        field.setUsesSingleLineMode(true);
+        if let Some(cell) = field.cell() {
+            cell.setScrollable(true);
+        }
         view.addSubview(&field);
     }
     alert.setAccessoryView(Some(&view));
@@ -670,6 +703,10 @@ pub fn work_pane(
         app.activate();
     }
     window.makeKeyAndOrderFront(None);
+    if write.is_some() && !takes_words_as_typed(&window, &field) {
+        window.orderOut(None);
+        return Err(CANNOT_OPEN);
+    }
     target.ivars().set((Instant::now(), None));
     let pressed = app.runModalForWindow(&window);
     window.orderOut(None);
@@ -682,7 +719,7 @@ pub fn work_pane(
         .and_then(|i| i.checked_sub(1))
         .ok_or(CANNOT_OPEN)?;
     let choice = *pane.choices.get(index).ok_or(CANNOT_OPEN)?;
-    let reason = if choice == WorkChoice::Deny {
+    let reason = if choice == WorkChoice::Deny || write.is_some() {
         field.stringValue().to_string()
     } else {
         String::new()

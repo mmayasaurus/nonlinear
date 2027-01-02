@@ -247,6 +247,41 @@ impl Store {
         Ok(attached)
     }
 
+    /// Puts what a program printed on an issue: a file marked as from outside, and the owner's own
+    /// words beside it, in one change. The words of the program are in the file alone, because a
+    /// comment of the owner's counts as theirs.
+    pub fn attach_printed(
+        &self,
+        ctx: &Ctx,
+        issue: &str,
+        name: &str,
+        printed: &str,
+        say: &str,
+    ) -> Result<i64, CoreError> {
+        if ctx.actor != crate::Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can send command output to an issue.".into(),
+            ));
+        }
+        let (sha, _) = self.save_for_issue(ctx, printed.as_bytes())?;
+        let checked = self.checked(&sha);
+        let name = file_name(name)?;
+        let asked = (issue, &name, &sha, say);
+        let comment = self.write_naming(ctx, "attach_printed", &asked, &[&sha], |tx| {
+            let issue = find_to_change(tx, issue)?;
+            let saved = whole(tx.conn, self.dir(), &sha, checked)?;
+            let under = under_name(tx, issue.id, name.clone())?;
+            let added = add_version(tx, self.dir(), On::Issue(issue.id), under, &saved, None)?;
+            tx.conn.execute(
+                "UPDATE attachments SET outside = 1 WHERE id = ?1",
+                [added.id],
+            )?;
+            crate::issues::said_in_comment(tx, &issue, say)
+        })?;
+        let _ = self.without_history(|tx| is_attached(tx, &sha));
+        Ok(comment)
+    }
+
     /// Looks at the files that a new issue is to get, before the change that makes everyone
     /// else wait. Whatever is wrong with one of them is said in that change.
     pub(crate) fn brought(&self, ctx: &Ctx, files: &[NewFile]) -> Vec<Brought> {
