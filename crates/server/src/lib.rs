@@ -59,6 +59,7 @@ mod turns;
 mod usage;
 mod waits;
 mod watch;
+pub mod web;
 mod window;
 mod words;
 mod work;
