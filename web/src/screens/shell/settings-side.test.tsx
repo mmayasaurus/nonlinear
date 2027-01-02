@@ -231,9 +231,9 @@ test('a setting found on the open page keeps the project that the page is about'
 test('More options stays open, and says why, while a protection in it is off', () => {
   const more = (stays?: string) => renderToStaticMarkup(<More holds={[]} stays={stays}><p>No memory limit</p></More>)
   expect(more()).not.toContain('No memory limit')
-  const open = more('This stays open while there’s no memory limit.')
+  const open = more('More options stays open while the memory limit is off.')
   expect(open).toContain('<p>No memory limit</p>')
-  expect(open).toContain('This stays open while there’s no memory limit.')
+  expect(open).toContain('More options stays open while the memory limit is off.')
   expect(open).toContain('aria-expanded="true"')
 })
 

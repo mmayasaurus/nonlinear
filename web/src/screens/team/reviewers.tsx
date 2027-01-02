@@ -89,11 +89,11 @@ export function ReviewSettings({ team, ofTeam, problem, off, edit, at = 0 }: Pic
       {isOurs === true && <Setting name={REQUIRE} hint="Each review uses the reviewer’s AI plan or API key.">
         <Switch label={REQUIRE} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
       </Setting>}
-      {isOurs === undefined && <p className="before-pulls" role="status">{problem ?? 'Checking which teams this project is on…'}</p>}
+      {isOurs === undefined && <p className="before-pulls" role="status">{problem ?? 'Checking which teams this project belongs to…'}</p>}
       {isOurs === false && !own && (
         <p className="before-pulls"><span>
-          {named ? <><Words>{named.name}</Words> isn’t on <Words>{team.name}</Words>, so its reviews can’t be set here. </> : 'This project was moved to Trash or removed. Choose another project, or Whole team.'}
-          {named && its && <TextLink href={teamSettingsHref(its.prefix, 'reviews', { project: String(named.id), setting: 'team-review-first' })}>Open its reviews in <Words>{its.name}</Words></TextLink>}
+          {named ? <><Words>{named.name}</Words> doesn’t belong to <Words>{team.name}</Words>. You can’t change its review settings here. </> : 'This project was moved to Trash or removed. Choose another project or “Whole team.”'}
+          {named && its && <TextLink href={teamSettingsHref(its.prefix, 'reviews', { project: String(named.id), setting: 'team-review-first' })}>Open review settings for <Words>{its.name}</Words></TextLink>}
         </span></p>
       )}
       {project !== null && isOurs !== undefined && (own ? <WhileHere className="before-pulls" returnTo={(area) => area.querySelector('button, [role=switch]')}>

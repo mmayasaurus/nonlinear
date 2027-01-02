@@ -117,7 +117,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
         )}
         <Section label="More options for search">
           {/* Two of the limits protect something. */}
-          <More isBegun={writing} stays={memory === 0 ? 'This stays open while there’s no memory limit.' : outside === 0 ? 'This stays open while there’s no limit per outside author.' : undefined}
+          <More isBegun={writing} stays={memory === 0 ? 'More options stays open while the memory limit is off.' : outside === 0 ? 'More options stays open while the limit per outside author is off.' : undefined}
             count={OPTIONS.length} about="Reading texts, matching results and results for agents" holds={OPTIONS}>
             <AllOff value={off}><Options /></AllOff>
           </More>

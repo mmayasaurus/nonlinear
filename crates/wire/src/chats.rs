@@ -348,6 +348,13 @@ pub struct ChatPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub can_go_back: Option<bool>,
+    // In the open chat only. Each choice names the live folder grant and the rights shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub switches: Option<BTreeMap<u32, (String, String)>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub switch_off: Option<String>,
     /// Where this chat began, if it was at a message of another one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
@@ -498,6 +505,9 @@ pub enum ChatOp {
     Model {
         chat: i64,
         model: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        work: Option<String>,
     },
     Rename {
         chat: i64,

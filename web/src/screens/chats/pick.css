@@ -215,6 +215,10 @@
       margin-bottom: 3px;
       font-size: 15px;
     }
+    /* What the next AI may do comes in lines. */
+    p {
+      white-space: pre-line;
+    }
   }
 
   .pick-where {

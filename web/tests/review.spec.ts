@@ -215,7 +215,7 @@ test('the issue list groups and filters pull requests, and the review queue puts
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'No linked issue' })).toBeVisible()
   await expect(rows).toHaveCount(3)
-  for (const [name, number] of [['Checks failed', 8], ['Open review threads', 7]] as const) {
+  for (const [name, number] of [['Checks failed', 8], ['Open conversations', 7]] as const) {
     await button(name).click()
     await expect(rows).toHaveCount(1)
     await expect(pull(number)).toBeVisible()
