@@ -1237,16 +1237,83 @@
     font-size: 13px;
     text-wrap: pretty;
   }
-  .canvas-look {
-    section {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 8px;
+  .canvas-look-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+
+    > :first-child {
+      margin-right: auto;
     }
-    h3 {
-      margin: 0;
-      font-size: 14px;
+  }
+  .canvas-look-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    min-width: 0;
+
+    &:empty {
+      display: none;
+    }
+  }
+  .canvas-look-entry {
+    padding: 8px 12px;
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+  }
+  .canvas-look-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    overflow-wrap: anywhere;
+
+    > div {
+      flex: 1 1 180px;
+      min-width: 0;
+      display: grid;
+      justify-items: start;
+      gap: 6px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+  }
+  .canvas-look-details, .canvas-look-left {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    color: var(--mut);
+
+    p {
+      margin-block: 6px;
+    }
+    img {
+      display: block;
+      max-width: 100%;
+    }
+    summary {
+      cursor: pointer;
+    }
+  }
+  .canvas-look-details {
+    padding: 2px 36px 8px 44px;
+  }
+  .canvas-look-logo, .canvas-look-example {
+    width: 34px;
+    height: 24px;
+    object-fit: contain;
+    border-radius: 6px;
+  }
+  .canvas-look-example {
+    &[data-kind="shadows"] {
+      background: var(--card);
+    }
+    &[data-kind="corners"] {
+      border: 1px solid var(--mut);
+    }
+    &[data-kind="spacing"] {
+      border-inline: 2px solid var(--acc);
     }
   }
   .canvas-look-behind {
@@ -1263,36 +1330,33 @@
     }
   }
   .canvas-look-line {
-    display: flex;
+    [aria-expanded='true'] > svg {
+      transform: rotate(180deg);
+    }
+    display: grid;
+    grid-template-columns: 36px minmax(60px, 1fr) minmax(70px, 1.5fr) minmax(60px, auto) auto;
     align-items: center;
     gap: 8px;
-    width: 100%;
+    min-height: 34px;
 
-    > .field {
-      flex: 1;
+    > * {
       min-width: 0;
+      overflow-wrap: anywhere;
     }
-    /* Above the fields of a color, past its swatch and before the cross. */
-    &.canvas-look-heads {
-      padding-right: 36px;
-      color: var(--mut);
-      font-size: 13px;
+    .canvas-swatch {
+      width: 34px;
+      height: 24px;
+    }
+    > :nth-child(2) {
+      font-weight: 600;
+    }
+    .button-quiet {
+      max-width: 140px;
 
       > span {
-        flex: 1;
-
-        &:not(:first-child) {
-          padding-left: 30px;
-        }
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-    }
-    code {
-      flex: 0 1 130px;
-      overflow: hidden;
-      color: var(--mut);
-      font-size: 12px;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
   }
 

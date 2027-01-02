@@ -40,9 +40,10 @@ export function allowed(to: PartTo): boolean {
   if ('style' in to) {
     const { property, value } = to.style
     if (typeof value !== 'string') return false
-    if (property === 'font-family') return /^var\(--font-[a-z][a-z0-9-]{0,39}\)$/.test(value)
+    if (property === 'font-family') return /^var\(--font-[a-z0-9][a-z0-9-]{0,39}\)$/.test(value)
     if (property === 'font-weight') return /^\d+$/.test(value) && Number(value) > 0 && Number(value) <= 1000
     if (property === 'border') return ['none', '1px solid', '2px solid', '1px dashed'].includes(value)
+    if (['padding', 'gap', 'margin'].includes(property) && value.startsWith('var(--space-')) return named.test(value)
     const prefix = property === 'border-radius' ? 'var(--corner-' : 'var(--size-'
     return sizes.includes(property) && (length.test(value) || (value.startsWith(prefix) && named.test(value)))
   }

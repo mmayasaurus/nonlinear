@@ -20,4 +20,4 @@ size: [number, number] | null,
 /**
  * The last change that was seen. Needed if somebody else made the version that is there.
  */
-seen: number | null, say: string, note: number | null, };
+seen: number | null, say: string, note: number | null, as_new?: boolean, };

@@ -300,6 +300,7 @@ pub(crate) fn versions(
 }
 
 pub(super) struct Kept {
+    pub(super) from_file: bool,
     pub(super) id: i64,
     change: i64,
     pub(super) html: String,
@@ -319,6 +320,8 @@ enum Parts {
 
 #[derive(serde::Deserialize)]
 struct Details {
+    #[serde(default)]
+    from_file: bool,
     parts: Vec<ScreenPart>,
     removed: Vec<String>,
     #[serde(default)]
@@ -328,6 +331,7 @@ struct Details {
 fn read_parts(text: &str) -> Result<Details, CoreError> {
     Ok(match serde_json::from_str(text)? {
         Parts::List(parts) => Details {
+            from_file: false,
             parts,
             removed: vec![],
             missing_links: vec![],
@@ -342,11 +346,13 @@ fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
         .prepare_cached(sql)?
         .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let Details {
+        from_file,
         parts,
         removed,
         missing_links,
     } = read_parts(&parts)?;
     Ok(Kept {
+        from_file,
         id,
         change,
         html,
@@ -354,6 +360,17 @@ fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
         removed,
         missing_links,
     })
+}
+
+/// A file remains outside text when somebody changes a label or copies its screen.
+pub(crate) fn from_file(conn: &Connection, id: i64) -> Result<bool, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT coalesce(parts ->> '$.from_file', 0) FROM canvas_screens WHERE id=?1",
+        )?
+        .query_row([id], |r| r.get(0))
+        .optional()?
+        .unwrap_or(false))
 }
 
 /// The parts of the screen as it is now, with the number of its HTML.
@@ -524,10 +541,10 @@ fn put(
         .max(html_of(&item).map(|(_, version)| version))
         .unwrap_or(0)
         + 1;
-    let parts = if page.removed.is_empty() && page.missing_links.is_empty() {
+    let parts = if !page.from_file && page.removed.is_empty() && page.missing_links.is_empty() {
         serde_json::to_string(&page.parts)?
     } else {
-        json!({"parts":page.parts,"removed":page.removed,"missing_links":page.missing_links})
+        json!({"from_file":page.from_file,"parts":page.parts,"removed":page.removed,"missing_links":page.missing_links})
             .to_string()
     };
     tx.conn.execute(
@@ -552,7 +569,7 @@ fn put(
     let drawn = save.finish(say, note, None)?;
     Ok(ScreenSaved {
         separate: None,
-        outside: canvas.row.outside,
+        outside: canvas.row.outside || page.from_file,
         change: drawn.change,
         event: drawn.event,
         thing: n,
@@ -621,7 +638,10 @@ impl Store {
     pub fn put_screen(&self, ctx: &Ctx, new: PutScreen) -> Result<ScreenSaved, CoreError> {
         at_most(WHOLE, &new.html, "A screen", "Use smaller images.")?;
         let whole = if new.part.is_none() {
-            Some(html::read(&new.html)?)
+            Some(html::read_as(
+                &new.html,
+                new.as_new && ctx.actor == Actor::Owner,
+            )?)
         } else {
             None
         };
@@ -631,6 +651,11 @@ impl Store {
             check_note(tx.conn, new.canvas, new.note)?;
             let size = new.size.map(fits).transpose()?;
             let old = thing(tx.conn, new.canvas, &new.name)?.filter(|item| !item.gone);
+            if new.as_new && old.is_some() {
+                return Err(invalid(
+                    "That name is already on the canvas. Rename the file and drop it again.",
+                ));
+            }
             if old.is_none() && new.name.trim_start().starts_with('#') {
                 return Err(invalid(
                     "That screen isn’t on this canvas. Check its number.",
@@ -662,7 +687,9 @@ impl Store {
                 }
             };
             if let Some((id, _)) = old.as_ref().and_then(html_of) {
-                html::keep_hand(&kept(tx.conn, id)?, &mut page, ctx.actor == Actor::Owner)?;
+                let previous = kept(tx.conn, id)?;
+                html::keep_hand(&previous, &mut page, ctx.actor == Actor::Owner)?;
+                page.from_file = previous.from_file;
             }
             let say = if new.say.trim().is_empty() {
                 match (&old, &new.part) {
@@ -815,7 +842,7 @@ impl Store {
                 None => there.html,
             };
             Ok(ScreenView {
-                outside: place.row.outside,
+                outside: place.row.outside || there.from_file,
                 by: designer(conn, there.id)?.map(|by| shown(conn, by)).transpose()?,
                 thing: item.n,
                 name: item.name,

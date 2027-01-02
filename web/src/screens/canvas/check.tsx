@@ -62,7 +62,7 @@ function reason(what: ScreenFault) {
   if ('look' in what) {
     const { property, name, expected } = what.look
     if (property === 'font-family') return `This font isn’t in the project’s styles. Try “${name}” (${expected}).`
-    const which = property === 'font-size' ? 'text size' : property === 'color' ? 'text color' : 'background color'
+    const which = property === 'font-size' ? 'text size' : property === 'color' ? 'text color' : property === 'background' ? 'background color' : property === 'border-radius' ? 'corner radius' : property
     return `This ${which} isn’t in the project’s styles. The closest match is “${name}” (${expected}).`
   }
   if ('contrast' in what) return 'The text doesn’t stand out enough against the background.'

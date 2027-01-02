@@ -375,7 +375,7 @@ pub(super) fn since(
         let stands = screens::stands(&item);
         version != kept.version
             || (stands.size, stands.dark) != (kept.size, kept.dark)
-            || look::of_project(conn, project)? != kept.look
+            || look::of_project(conn, project)?.as_ref() != kept.look.as_deref()
     } else {
         version.is_some() || is_redrawn(conn, canvas, &item, kept.change)?
     };
@@ -689,6 +689,10 @@ pub(crate) fn unheard(
                 "" => String::new(),
                 why => format!("\nWhy: {}", crate::search::cut(why, 400)),
             };
+            // The styles end on quoted lines, and what follows isn't one of them.
+            if pick.kept.as_ref().is_some_and(|kept| kept.look.is_some()) {
+                line.push_str("\nWhat the owner picked:");
+            }
             line.push('\n');
             line.push_str(&nonlinear_wire::quoted_by(
                 &format!("{}{why}", pick.name),

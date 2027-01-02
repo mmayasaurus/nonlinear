@@ -526,7 +526,8 @@ for (const size of ['usual', 'least'] as const) {
       ['/settings/search?setting=finding.words', 'Search', 'finding.words'],
     ] as const) {
       await test.step(old, async () => {
-        const page = await openWindow({ path: old, size })
+        // The reload below ends what is on its way.
+        const page = await openWindow({ path: old, size, causes: [/^failed: \/v1\/(changes|call)$/] })
         await expect(heading(page, name)).toBeVisible()
         await expect(nav(page).locator('a[data-setting-nav]')).toHaveText(entries)
         await expect(nav(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')

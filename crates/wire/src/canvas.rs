@@ -263,9 +263,10 @@ pub struct PickedAs {
     #[serde(default)]
     pub dark: bool,
     /// The styles of its project then.
+    // In a box: whatever holds a pick would else be as big as all of these lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
-    pub look: Option<ProjectLook>,
+    pub look: Option<Box<ProjectLook>>,
 }
 
 impl PickedAs {
@@ -290,11 +291,19 @@ impl PickedAs {
         }
         let mode = if self.dark { "dark" } else { "light" };
         let styles = match &self.look {
-            Some(_) if !is_now => String::new(),
-            Some(_) => {
-                format!(
-                    " Its colors and fonts are under picked.kept in non canvas {canvas} --json."
-                )
+            Some(look) => {
+                let (kept, rest) = if is_now {
+                    (
+                        format!(" Run `non canvas {canvas} --json` and look under `picked.kept`."),
+                        "All values are under `picked.kept`.",
+                    )
+                } else {
+                    (
+                        String::new(),
+                        "If `project-look.css` is attached to this issue, it contains the CSS values.",
+                    )
+                };
+                format!("{kept}\n{}", look.in_short(rest))
             }
             None => " The project had no styles then.".into(),
         };
@@ -523,6 +532,8 @@ pub struct PutScreen {
     pub say: String,
     #[serde(default)]
     pub note: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub as_new: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -733,6 +744,18 @@ pub struct ProjectLook {
     pub sizes: Vec<LookValue>,
     #[serde(default)]
     pub corners: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub spacing: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub shadows: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub logos: Vec<LookValue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<LookValue>>"))]
+    pub parts: Vec<LookValue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -741,7 +764,17 @@ pub struct ProjectLook {
 pub struct LookColor {
     pub name: String,
     pub light: String,
+    #[serde(default)]
     pub dark: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub dark_source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub usage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -750,4 +783,147 @@ pub struct LookColor {
 pub struct LookValue {
     pub name: String,
     pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub dark: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub dark_source: Option<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub usage: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct StylesRead {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub text: Option<String>,
+    pub values: Vec<(String, String, bool)>,
+    pub html: Option<String>,
+    pub left_out: Vec<String>,
+}
+
+/// So many bytes of a look go along with a request, which is well over a hundred values.
+const ALONG: usize = 10_000;
+
+impl ProjectLook {
+    /// All of it, for whoever asks for it.
+    pub fn for_agent(&self) -> String {
+        told(&self.lines())
+    }
+
+    /// For a request on a canvas, a chat and the brief. A style sheet can have thousands of values, and
+    /// one part can be a whole page: then nobody would find the request behind them. `rest`: how to
+    /// read the others.
+    pub fn in_short(&self, rest: &str) -> String {
+        let mut lines = self.lines();
+        let all = lines.len();
+        let mut room = ALONG;
+        lines.retain(|one| match room.checked_sub(one.len()) {
+            Some(left) => {
+                room = left;
+                true
+            }
+            None => false,
+        });
+        let text = told(&lines);
+        match all - lines.len() {
+            0 => text,
+            more => format!("{text}\n{} omitted. {rest}", crate::counted(more, "value")),
+        }
+    }
+
+    /// What there is to say of each value.
+    fn lines(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        for color in &self.colors {
+            let dark = if color.dark.is_empty() {
+                "no dark value".to_owned()
+            } else {
+                format!("{} in dark mode", color.dark)
+            };
+            let mut lines = vec![format!("var(--{}): {}, {dark}", color.name, color.light)];
+            sources(
+                &mut lines,
+                &color.source,
+                &color.dark_source,
+                !color.dark.is_empty(),
+                &color.usage,
+            );
+            all.push(lines.join("\n"));
+        }
+        for (kind, values) in [
+            ("font", &self.fonts),
+            ("size", &self.sizes),
+            ("corner", &self.corners),
+            ("space", &self.spacing),
+            ("shadow", &self.shadows),
+            ("logo", &self.logos),
+            ("part", &self.parts),
+        ] {
+            for one in values {
+                let name = if kind == "part" {
+                    format!("HTML part {}", one.name)
+                } else {
+                    format!("var(--{kind}-{})", one.name)
+                };
+                let show = |value: &str| {
+                    if kind == "logo" {
+                        "embedded picture".to_owned()
+                    } else {
+                        value.to_owned()
+                    }
+                };
+                let mut line = format!("{name}: {}", show(&one.value));
+                if let Some(dark) = &one.dark {
+                    line.push_str(&format!(", {} in dark mode", show(dark)));
+                }
+                let mut lines = vec![line];
+                sources(
+                    &mut lines,
+                    &one.source,
+                    &one.dark_source,
+                    one.dark.is_some(),
+                    &one.usage,
+                );
+                all.push(lines.join("\n"));
+            }
+        }
+        all
+    }
+}
+
+/// Never put the contents of a chosen file on an instruction line.
+fn told(lines: &[String]) -> String {
+    format!(
+        "Use these CSS variables to match the project’s styles.\n{}",
+        crate::quoted_from(&lines.join("\n"), true)
+    )
+}
+
+fn sources(
+    lines: &mut Vec<String>,
+    light: &Option<(String, String)>,
+    dark: &Option<(String, String)>,
+    has_dark: bool,
+    usage: &Option<String>,
+) {
+    if let Some((file, name)) = light {
+        lines.push(format!("  Light mode · {file} · {name}"));
+    } else {
+        lines.push("  Light mode · Entered manually".into());
+    }
+    if let Some((file, name)) = dark {
+        lines.push(format!("  Dark mode · {file} · {name}"));
+    } else if has_dark {
+        lines.push("  Dark mode · Entered manually".into());
+    }
+    if let Some(usage) = usage {
+        lines.push(format!("  When to use it: {usage}"));
+    }
 }
