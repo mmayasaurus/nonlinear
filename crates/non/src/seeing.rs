@@ -94,10 +94,13 @@ fn finding(what: &ScreenFault) -> String {
     let ratio = |is: f64| (is * 10.).floor() / 10.;
     match what {
         ScreenFault::Contrast { is, needs } => {
-            format!("Contrast is {}:1. The minimum is {needs}:1.", ratio(*is))
+            format!(
+                "The text doesn’t stand out enough against the background. Contrast is {}:1. The minimum is {needs}:1.",
+                ratio(*is)
+            )
         }
         ScreenFault::CutOff { side, shows, needs } => format!(
-            "Cut off. Only {shows:.0} of {} {} visible {}.",
+            "Part of this is cut off. Only {shows:.0} of {} {} visible {}.",
             counted(needs.round_ties_even() as usize, "pixel"),
             if shows.round_ties_even() == 1. {
                 "is"
@@ -110,12 +113,31 @@ fn finding(what: &ScreenFault) -> String {
             }
         ),
         ScreenFault::Overflow { side, shows, needs } => format!(
-            "The content is {needs:.0} pixels {}, and the screen shows {shows:.0}. Adjust the layout or \
+            "{} The content is {needs:.0} pixels {}, and the screen shows {shows:.0}. Adjust the layout or \
              increase the screen size with --size.",
+            match side {
+                Side::Width => "Content extends beyond the screen’s edge.",
+                Side::Height => "Content extends below the screen.",
+            },
             wide(side)
         ),
+        ScreenFault::Overlap { w, h } => {
+            format!("Two parts overlap here. The shared area is {w:.0} × {h:.0} pixels.")
+        }
+        ScreenFault::Look { property, .. } => match property.as_str() {
+            "font-family" => "This font isn’t in the project’s styles.",
+            "font-size" => "This text size isn’t in the project’s styles.",
+            "color" => "This text color isn’t in the project’s styles.",
+            "background" => "This background color isn’t in the project’s styles.",
+            _ => "This style isn’t among the project’s saved styles.",
+        }
+        .into(),
+        ScreenFault::Picture {} => "This picture has no description.".into(),
+        ScreenFault::Link {} => "This link leads nowhere. Check its destination.".into(),
         ScreenFault::Small { w, h, needs } => {
-            format!("Too small to press. It's {w:.0} × {h:.0} pixels and needs {needs} × {needs}.")
+            format!(
+                "Too small to tap comfortably. It’s {w:.0} × {h:.0} pixels and needs {needs} × {needs}."
+            )
         }
     }
 }
@@ -141,13 +163,35 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
         if its.dark { ", dark" } else { "" },
         overtaken(done.outdated),
         match its.total {
-            0 => "No low-contrast text, cut-off text or undersized controls found".into(),
+            0 => "No problems found in the parts checked".into(),
             total => counted(total as usize, "finding"),
         }
     );
     let mut parts = Vec::new();
     for (n, one) in (u64::from(done.after) + 1..).zip(&its.findings) {
         text.push_str(&format!("\n{n}. {}", finding(&one.what)));
+        if let ScreenFault::Look {
+            property,
+            actual,
+            name,
+            expected,
+        } = &one.what
+        {
+            let by = done.by.as_deref().and_then(|by| show.another(by));
+            text.push('\n');
+            let suggestion = if property == "font-family" {
+                "Try"
+            } else {
+                "The closest match is"
+            };
+            text.push_str(&with_author(
+                &format!(
+                    "{suggestion} “{name}” ({expected}). Current value: {actual} ({property})."
+                ),
+                done.outside,
+                by,
+            ));
+        }
         match &one.part {
             Some(part) => parts.push((n, part)),
             None if matches!(one.what, ScreenFault::Overflow { .. }) => (),
@@ -169,7 +213,7 @@ fn checked(show: &Show, done: &CanvasChecked) -> String {
     }
     if its.unknown > 0 {
         text.push_str(&format!(
-            "\nCouldn't measure contrast for {}. Text over an image or outside the visible area \
+            "\nNonlinear couldn’t measure the contrast of some text. Affected: {}. Text over a picture or outside the visible area \
              may need a visual check.",
             counted(its.unknown as usize, "text element")
         ));

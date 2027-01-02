@@ -935,6 +935,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::CrewTalk
                 | WindowOp::SetCrewTalk { .. }
                 | WindowOp::Pauses
+                | WindowOp::WorkStop
+                | WindowOp::StopAll { .. }
+                | WindowOp::ResumeAll { .. }
                 | WindowOp::PreviewUndo { .. }
                 | WindowOp::CanGoBack { .. }
                 | WindowOp::HistoryTexts { .. }
@@ -4400,4 +4403,263 @@ async fn a_project_chat_proposes_only_from_the_owners_words_and_stops_with_the_r
     s.call(&page, say(chat, "more")).await.refused(403);
     assert_eq!(fake.ended(), [chat]);
     assert_eq!(page_of(&s, &page, chat).await["said"][0]["words"], notes);
+}
+
+fn stop_all(after_step: bool) -> Value {
+    json!({"window":{"stop_all":{"after_step":after_step}}})
+}
+
+#[tokio::test]
+async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_confirmation() {
+    let (s, page, fake) = talking();
+    let agent = s.agent("agent-a").await;
+    let issue = s.issue("one").await;
+    s.call(&agent, json!({"claim":{"id":issue}})).await.ok();
+    let all = nonlinear_wire::PauseWhat::All;
+    s.store.pause(&owner_ctx(), &all, None).unwrap();
+    let before = s.store.pauses().unwrap();
+    let chat = begin(&s, &page).await;
+    s.store.chat_rename(&owner_ctx(), chat, "Notes").unwrap();
+    fake.prepare(vec![Heard::Words("part".into())]);
+    s.call(&page, say(chat, "one")).await.ok();
+    until(|| !fake.sent().is_empty()).await;
+    s.call(&page, say(chat, "two")).await.ok();
+    let status = json!({"window":"work_stop"});
+    let first = s.call(&page, status.clone()).await.ok();
+    assert_eq!(first["asked"][0]["issues"], json!([issue]));
+    assert_eq!(first["chats"][0]["chat"], chat);
+    s.call(&agent, stop_all(false)).await.refused(403);
+    s.call(&s.owner(), stop_all(false)).await.refused(403);
+    assert!(!s.store.work_stopped());
+    s.call(&page, stop_all(true)).await.ok();
+    assert!(s.store.go_on(&owner_ctx(), &all).is_err());
+    fake.reply(chat, Heard::TurnEnded);
+    until(|| !fake.ended().is_empty()).await;
+    assert_eq!(fake.sent().len(), 1);
+    assert_eq!(
+        s.store.chat(chat, None).unwrap().said[1].state,
+        SaidState::Whole
+    );
+    let event = s.call(&page, status.clone()).await.ok()["event"].clone();
+    assert!(event.is_number());
+    let resume = json!({"window":{"resume_all":{"event":event}}});
+    let (one, two) = tokio::join!(
+        s.call(&agent, json!("whoami")),
+        s.call(&agent, json!("whoami"))
+    );
+    let notices: Vec<_> = [one, two]
+        .into_iter()
+        .filter(|a| a.notice().is_some())
+        .collect();
+    assert!(!notices.is_empty());
+    assert!(notices[0].notice().unwrap().contains("Stop now"));
+    s.call(&agent, json!({"told":{"notice":notices[0].body["notice"]}}))
+        .await
+        .ok();
+    s.call(&page, stop_all(false)).await.ok();
+    assert_eq!(s.call(&agent, json!("whoami")).await.notice(), None);
+    let stopped = s.call(&page, status).await.ok();
+    assert!(stopped["asked"][0]["heard_at"].is_number());
+    assert_eq!(stopped["chats"][0]["name"], "Notes · one");
+    assert_eq!(stopped["event"], event);
+    s.call(&agent, resume.clone()).await.refused(403);
+    s.pass(3 * 60 * 60_000);
+    s.call(&page, resume).await.ok();
+    assert_eq!(s.store.pauses().unwrap(), before);
+    assert_eq!(
+        s.one::<i64>("SELECT count(*) FROM claims WHERE ended_at IS NULL"),
+        1
+    );
+    assert_eq!(fake.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn stop_all_during_two_hundred_starts() {
+    let (s, page, fake) = talking();
+    let mut seed = 19u32;
+    for round in 0..200 {
+        let chat = kept(&s);
+        fake.prepare(vec![]);
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let halt = async {
+            if round % 4 != 0 {
+                tokio::time::sleep(Duration::from_micros((seed % 8000).into())).await;
+            }
+            s.call(&page, stop_all(false)).await.ok();
+        };
+        tokio::join!(s.call(&page, say(chat, "begin")), halt);
+        let stopped = s.call(&page, json!({"window":"work_stop"})).await.ok();
+        assert!(stopped["event"].is_number());
+        until(|| fake.begun().len() == fake.ended().len()).await;
+        let count = fake.begun().len();
+        assert_ne!(s.call(&page, say(chat, "again")).await.status, 200);
+        if round == 0 {
+            let agent = s.agent("agent-a").await;
+            let id = s.issue("Waiting").await;
+            assert_eq!(
+                s.call(&agent, json!({"claim":{"id":id}}))
+                    .await
+                    .stand_down(),
+                Some("paused")
+            );
+        }
+        s.pass(5_000);
+        assert_eq!(fake.begun().len(), count);
+        assert_eq!(fake.ended().len(), count);
+        s.call(
+            &page,
+            json!({"window":{"resume_all":{"event":stopped["event"]}}}),
+        )
+        .await
+        .ok();
+    }
+    assert!(!fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn stop_all_ends_a_stubborn_program_and_its_child_while_the_writer_is_locked() {
+    let home = tempfile::TempDir::new().unwrap();
+    let path = home.path().join("chat-stand-in");
+    stand_in(
+        &path,
+        r#"
+        IFS= read -r line || exit 1
+        trap '' TERM
+        sleep 60 &
+        echo "$$ $!" > "$HOME/pids"
+        echo 'words part'
+        wait
+    "#,
+    );
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.talk_with = Some(Arc::new(Prepared::program(home.path(), &path)));
+    });
+    let page = Agent { key, ..s.owner() };
+    let chat = begin(&s, &page).await;
+    s.call(&page, say(chat, "one")).await.ok();
+    until(|| home.path().join("pids").exists()).await;
+    let db = rusqlite::Connection::open(s.file("nonlinear.db")).unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let locked = async {
+        until(|| {
+            s.store.work_stopped() && s.read("stopped").as_bytes() != nonlinear_wire::WORK_ALLOWED
+        })
+        .await;
+        for pid in fs::read_to_string(home.path().join("pids"))
+            .unwrap()
+            .split_whitespace()
+        {
+            common::ai::is_gone(pid.parse().unwrap());
+        }
+        db.execute_batch("ROLLBACK").unwrap();
+    };
+    let (reply, ()) = tokio::join!(s.call(&page, stop_all(false)), locked);
+    reply.ok();
+    s.store.housekeeping().unwrap();
+    assert!(s.call(&page, json!({"window":"work_stop"})).await.ok()["event"].is_number());
+}
+
+#[tokio::test]
+async fn stop_all_reaches_a_returning_run_and_a_new_agent_without_starting_a_shift() {
+    let (s, page) = window();
+    let returning = s.agent("agent-a").await.run("one");
+    let new = s.agent("agent-b").await.run("two");
+    let issue = s.issue("one").await;
+    let start = json!({"run":{"started":"new"}});
+    s.call(&returning, start.clone()).await.ok();
+    s.call(&returning, json!({"claim":{"id":issue}})).await.ok();
+    s.call(&returning, json!({"run":"ended"})).await.ok();
+    s.call(&page, stop_all(false)).await.ok();
+    let status = json!({"window":"work_stop"});
+    assert_eq!(s.call(&page, status.clone()).await.ok()["asked"], json!([]));
+    let back = s.call(&returning, start).await;
+    assert!(back.notice().unwrap().contains("Stop now"));
+    assert_eq!(back.ok()["known"], false);
+    let denied = s.call(&new, json!({"sign_on":{}})).await;
+    assert_eq!(denied.stand_down(), Some("paused"));
+    assert!(denied.notice().unwrap().contains("Stop now"));
+    s.call(&new, json!({"told":{"notice":denied.body["notice"]}}))
+        .await
+        .ok();
+    let first = s.call(&new, json!({"run":{"started":"new"}})).await;
+    assert_eq!(first.notice(), None);
+    assert_eq!(first.ok()["known"], false);
+    s.call(
+        &returning,
+        json!({"comment":{"id":issue,"body":"The first part is done."}}),
+    )
+    .await
+    .ok();
+    s.call(
+        &returning,
+        json!({"handoff":{"id":issue,"handoff":{"next":"Check the first part."}}}),
+    )
+    .await
+    .ok();
+    s.call(&returning, json!({"run":"working"})).await.ok();
+    let stopped = s.call(&page, status).await.ok();
+    assert_eq!(stopped["asked"].as_array().unwrap().len(), 2);
+    assert_eq!(stopped["asked"][0]["issues"], json!([issue]));
+    assert!(stopped["asked"][1]["heard_at"].is_number());
+    assert_eq!(
+        s.one::<i64>(
+            "SELECT count(*) FROM sessions WHERE ended_at IS NULL AND run_ended_at IS NULL"
+        ),
+        0
+    );
+}
+
+#[tokio::test]
+async fn stop_all_repeats_a_lost_notice_until_the_agent_confirms() {
+    let (s, page) = window();
+    let who = s.agent("agent-a").await;
+    s.call(&who, json!({"sign_on":{}})).await.ok();
+    s.call(&page, stop_all(false)).await.ok();
+    let lost = s.call(&who, json!("whoami")).await;
+    let again = s.call(&who, json!("whoami")).await;
+    assert!(lost.notice().unwrap().contains("Stop now"));
+    assert_eq!(again.notice(), lost.notice());
+    s.call(&who, json!({"told":{"notice":again.body["notice"]}}))
+        .await
+        .ok();
+    assert_eq!(s.call(&who, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn stop_all_retries_both_copies_after_they_could_not_be_saved() {
+    let (s, page) = window();
+    let marker = s.file("stopped");
+    let kept = s.file("kept");
+    fs::rename(&marker, &kept).unwrap();
+    fs::create_dir(&marker).unwrap();
+    let refuse_writes = |refuse: bool| {
+        s.store
+            .with_writer(|conn| Ok(conn.pragma_update(None, "query_only", refuse)?))
+            .unwrap();
+    };
+    refuse_writes(true);
+    let request = Uuid::new_v4();
+    assert_ne!(s.repeat(&page, request, stop_all(false)).await.status, 200);
+    let pending = s.store.work_stop(&[]).unwrap();
+    assert!(pending.at.is_some() && pending.event.is_none() && !pending.file_saved);
+    fs::rename(&marker, s.file("blocked")).unwrap();
+    fs::rename(kept, &marker).unwrap();
+    refuse_writes(false);
+    s.store.housekeeping().unwrap();
+    let saved = s.store.work_stop(&[]).unwrap();
+    assert!(saved.event.is_some() && saved.file_saved);
+    assert_ne!(fs::read(marker).unwrap(), nonlinear_wire::WORK_ALLOWED);
+    s.call(&page, stop_all(true)).await.ok();
+    assert_eq!(s.store.work_stop(&[]).unwrap().event, saved.event);
+    s.call(
+        &page,
+        json!({"window":{"resume_all":{"event":saved.event}}}),
+    )
+    .await
+    .ok();
+    s.repeat(&page, request, stop_all(false)).await.ok();
+    assert!(!s.store.work_stopped(), "a replay stopped a later shift");
 }

@@ -47,7 +47,7 @@ export interface SettingsSideProps {
   /** "Waiting on you" entry at the foot. */
   waiting?: WaitingFoot | undefined
   /** Agents currently on shift, shown under "Waiting on you". */
-  onShift?: { agents: readonly OnShiftAgent[]; fold: SideFold }
+  onShift?: { agents: readonly OnShiftAgent[]; fold: SideFold; stopped?: boolean }
   /** Width and resize handler from Shell, shared with the main sidebar. */
   width?: number | undefined
   isUsual?: boolean | undefined
@@ -213,7 +213,7 @@ export function SettingsSide({
   }
 
   const landmark = label ?? (title !== undefined && title !== '' ? title : 'Settings')
-  const hasFoot = waiting !== undefined || (onShift !== undefined && onShift.agents.length > 0)
+  const hasFoot = waiting !== undefined || (onShift !== undefined && (onShift.stopped === true || onShift.agents.length > 0))
 
   return (
     <nav

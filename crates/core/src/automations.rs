@@ -640,7 +640,8 @@ fn triggers(op: &str) -> bool {
 
 pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
     let Some(call) = tx.call else { return Ok(()) };
-    if !triggers(call.op)
+    if tx.work_stopped()
+        || !triggers(call.op)
         || !tx.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM automations WHERE switched_on=1 AND trashed_at IS NULL)",
             [],
@@ -752,6 +753,9 @@ pub(crate) fn follow(tx: &Tx, since: i64) -> Result<(), CoreError> {
                 let rules = &by_team[&team];
                 let mut chain = chain.clone();
                 for rule in rules {
+                    if tx.work_stopped() {
+                        return Ok(());
+                    }
                     if stopped.contains(&rule.id) {
                         continue;
                     }
@@ -1717,6 +1721,9 @@ impl Store {
     }
 
     fn file_what_is_due(&self) -> Result<(), CoreError> {
+        if self.work_stopped() {
+            return Ok(());
+        }
         let check = self.before_pause();
         check()?;
         let scheduled = self.read(|conn| due(conn, self.now(), false))?;
@@ -1728,6 +1735,7 @@ impl Store {
             check()?;
             self.write(&ctx, "automation_run", &(), |tx| {
                 check()?;
+                if tx.work_stopped() { return Ok(()); }
                 // A second tick or Skip may have got here first.
                 let Some(rule) = list(tx.conn, team)?
                     .into_iter()

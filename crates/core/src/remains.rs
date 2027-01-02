@@ -36,6 +36,7 @@ pub const PROJECT_RULES: &str = "project-rules.json";
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
 const ONCE_THERE_IS_ONE: [&str; 20] = [
+    nonlinear_wire::STOP_FILE,
     "finding.db",
     "finding.db-journal",
     "models",

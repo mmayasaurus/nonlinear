@@ -1,4 +1,5 @@
 import { usePaneSize } from '../../parts/panes/active.ts'
+import { StoppedLink } from '../crew/live-stop.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { createElement, Fragment, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
@@ -433,7 +434,8 @@ export function nextAgentAfter(
   return now[Math.min(at, now.length - 1)]?.id
 }
 
-export function ShiftGroup({ agents, fold, isRow, returnTo }: {
+export function ShiftGroup({ agents, fold, isRow, returnTo, stopped }: {
+  stopped?: boolean
   agents: readonly OnShiftAgent[]
   fold: SideFold
   isRow: boolean
@@ -441,6 +443,7 @@ export function ShiftGroup({ agents, fold, isRow, returnTo }: {
 }) {
   return (
     <>
+      {stopped && <StoppedLink returnTo={returnTo} />}
       {agents.length > 0 && <SideHeading name="On shift now" fold={fold} count={agents.length} returnTo={returnTo} />}
       {/* Keep the list mounted when the last agent leaves so it can hand the focus back. */}
       {!fold[0] && <AgentsOnShift agents={agents} isRow={isRow} returnTo={returnTo} />}

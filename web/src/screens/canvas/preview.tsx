@@ -1,3 +1,4 @@
+import { preview } from './hand.ts'
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -10,8 +11,8 @@ import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { On } from '../../wire/On.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { screenKey, titledPart, type targetsOf } from './called.ts'
-import { areaOfPart, cssOf, elementOf, fill, partUnder, uniqueNames } from './frames.ts'
+import { titledPart, type targetsOf } from './called.ts'
+import { areaOfPart, cssOf, elementOf, fill, linkOf, partUnder, uniqueNames, widths } from './frames.ts'
 import { placeOf } from './marks.ts'
 import { nameOf } from './said.ts'
 import { isDark } from './screen-picture.ts'
@@ -19,10 +20,8 @@ import { ClosedFrame, copyScreen, type Shown } from './screens.tsx'
 import type { Shape } from './sync.ts'
 import './preview.css'
 
-// These are the three comparison widths, independent of the sizes for drawing a new screen.
-const widths = [{ name: 'Phone', w: 390 }, { name: 'Tablet', w: 768 }, { name: 'Desktop', w: 1280 }]
-
 interface Props {
+  locate: { width: number; path: string | undefined; html: number } | undefined
   trail: number[] | null
   before: string | undefined
   targets: ReturnType<typeof targetsOf>
@@ -113,7 +112,7 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
   )
 }
 
-type ViewportProps = Pick<Props, 'notes' | 'onNote' | 'look' | 'readOnly' | 'targets'> & {
+type ViewportProps = Pick<Props, 'locate' | 'notes' | 'onNote' | 'look' | 'readOnly' | 'targets'> & {
   play?: (n: number) => void
   before?: string | undefined
   name: string
@@ -125,7 +124,7 @@ type ViewportProps = Pick<Props, 'notes' | 'onNote' | 'look' | 'readOnly' | 'tar
 
 /** The browser lays out the original page. Only its frame is scaled to fit the column.
     The scroll bar is ours, too. No pointer or key ever enters the document. */
-function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly, targets, play, before }: ViewportProps) {
+function Viewport({ locate, name, w, thing, screen, shape, notes, onNote, look, readOnly, targets, play, before }: ViewportProps) {
   const box = useRef<HTMLDivElement>(null)
   const down = useRef<{ x: number; y: number; id: number } | null>(null)
   const [marking, mark] = useState(false)
@@ -136,15 +135,15 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
   const { h } = placeOf(shape)
   const dark = isDark(shape)
   const css = cssOf(look, dark)
-  const { view } = screen
-  const parts = useMemo(() => new Map(view.parts.map((part) => [part.path, part])), [view])
+  const { view, draft, parts } = screen
   useLayoutEffect(() => {
     const here = box.current
     if (!doc || !here) return
     fill(doc, view.html, css, dark)
+    if (draft) preview(doc, draft.edits, view.parts.map((part) => ({ ...part })))
     const measure = () => {
       setScale(here.clientWidth / w)
-      const visible = view.parts.filter((part) => {
+      const visible = [...parts.values()].filter((part) => {
         const el = elementOf(doc, part.path)
         return el && doc.defaultView?.getComputedStyle(el).visibility === 'visible' && areaOfPart(doc, part.path)
       })
@@ -155,7 +154,16 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
     observer.observe(doc.body)
     measure()
     return () => { observer.disconnect() }
-  }, [doc, view, css, dark, w])
+  }, [doc, view, draft, parts, css, dark, w])
+  const focus = locate?.width === w && locate.html === screen.html
+  const partAt = focus && doc && locate.path !== undefined ? areaOfPart(doc, locate.path) : null
+  const top = partAt && doc ? partAt.y + doc.documentElement.scrollTop : 0
+  useLayoutEffect(() => {
+    const here = box.current
+    if (!focus || !here || !height) return
+    here.scrollIntoView({ block: 'nearest', inline: 'center' })
+    here.scrollTop = top * scale - here.clientHeight / 3
+  }, [focus, height, scale, top])
   const label = `${name} · ${String(w)} px`
   const note = (part?: ScreenPart) => {
     if ((readOnly !== undefined && readOnly !== '') || doc === undefined) return
@@ -178,10 +186,10 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
       for (const part of visible) {
         const node = elementOf(doc, part.path)
         const go = node?.getAttribute('data-go')
-        if (!go) continue
+        if (!node || !go) continue
         linked.set(part.path, part)
-        const target = targets.get(screenKey(go))
-        if (!part.name || names.get(part.name) !== node) {
+        const target = linkOf(node, part, names, targets)
+        if (target === 'name') {
           problems.push(`Give ${titledPart(part)} a unique name to use its link.`)
         } else if (!target) {
           problems.push(`${titledPart(part)} can’t open “${go}”. ${target === null ? 'More than one screen has that name.' : 'Choose a screen on this canvas.'}`)
@@ -242,6 +250,7 @@ function Viewport({ name, w, thing, screen, shape, notes, onNote, look, readOnly
               <Button look="plain" label={`${titledPart(part)}, go to ${target.name}`} onPress={() => { play(target.n) }}><span className="unseen"><Words>{target.name}</Words></span></Button>
             </span>
           })}
+          {partAt && <span className="canvas-ring" data-chosen style={{ left: partAt.x * scale, top: top * scale, width: partAt.w * scale, height: partAt.h * scale }} />}
           {here.map((one) => {
             const part = one.pin.canvas.spot.on[0]?.part
             const at = doc && part && areaOfPart(doc, part.path)

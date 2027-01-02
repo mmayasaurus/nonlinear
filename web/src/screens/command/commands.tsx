@@ -225,7 +225,7 @@ export function anywhereAmong({ makes, search, places, sidebar, teams = [] }: { 
     },
   })
   const [first] = anywhere(act, last, off, none)
-  const always = first?.commands.filter(({ id, words }) => id === 'guide' || id === 'pause' || words === UNDO) ?? []
+  const always = first?.commands.filter(({ id, words }) => id === 'guide' || id === 'pause' || id === 'stop-all' || words === UNDO) ?? []
   return [
     { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always, ...(sidebar ? [sidebar] : [])] },
     { title: 'Go to', commands: [...places.map((one) => to(one)), ...teams] },
@@ -278,6 +278,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
         one('new', 'New issue', 'write'),
         one('search', 'Search everything', 'search'),
         { ...one('pause', 'Pause new work…', 'pause'), off },
+        { id: 'stop-all', words: 'Stop everything…', icon: 'blocked', off, onDo: () => { act({ what: 'go', address: '/crew?stop=ask' }) } },
         undo,
         one('guide', 'Open guide for this screen', 'help'),
       ],

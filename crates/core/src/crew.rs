@@ -115,6 +115,7 @@ pub(crate) struct Session {
 /// Where a request comes from, as real paths, and which run it says it is.
 #[derive(Debug, Clone)]
 pub struct Spot {
+    pub(crate) program: String,
     pub(crate) folder: String,
     pub(crate) worktree: Option<String>,
     pub(crate) run: Option<String>,
@@ -133,6 +134,7 @@ impl Spot {
     /// nobody waits for whoever does it.
     pub fn look_up(from: &Place) -> Result<Spot, CoreError> {
         Ok(Spot {
+            program: from.program.clone(),
             folder: real_path(&from.folder)?,
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
@@ -145,6 +147,7 @@ impl Spot {
     /// A run by its name alone, for what is known of it without anybody asking from there.
     pub(crate) fn in_run(run: &str) -> Spot {
         Spot {
+            program: String::new(),
             folder: String::new(),
             worktree: None,
             run: Some(run.into()),
@@ -158,6 +161,7 @@ impl Spot {
     pub(crate) fn as_said(from: &Place) -> Spot {
         let text = |path: &Path| path.to_string_lossy().into_owned();
         Spot {
+            program: from.program.clone(),
             folder: text(&from.folder),
             worktree: from.worktree.as_deref().map(text),
             run: from.session.clone(),
@@ -239,13 +243,15 @@ impl Spot {
 
     /// The caller on shift now. A run waiting to come back hasn't taken its place yet.
     pub(crate) fn from_shift(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        let program: String = row.get("started")?;
         Ok(Self {
+            names_its_run: names_its_run(&program),
+            program,
             folder: row.get("folder")?,
             worktree: row.get("worktree")?,
             run: row.get("external_id")?,
             program_run: row.get("active_program")?,
             settings: None,
-            names_its_run: names_its_run(&row.get::<_, String>("started")?),
         })
     }
 
@@ -664,6 +670,10 @@ impl Store {
                     return Ok(None);
                 }
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
+            }
+            // An ended run can still leave notes. Do not tie a new run to its shift.
+            if tx.work_stopped() {
+                return Ok(Some(session.id.clone()));
             }
             if session.external_id.is_some() {
                 if !names_program(session) {
@@ -1172,6 +1182,9 @@ pub(crate) fn come_on_shift(
     at: &Spot,
     by_itself: bool,
 ) -> Result<String, CoreError> {
+    if tx.work_stopped() {
+        return Err(crate::stop_all::held());
+    }
     let name: String = tx
         .conn
         .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
@@ -1689,7 +1702,7 @@ enum Whose {
 }
 
 /// The issues that a session has, by their IDs.
-fn held_ids(conn: &Connection, session: &str) -> Result<Vec<String>, CoreError> {
+pub(crate) fn held_ids(conn: &Connection, session: &str) -> Result<Vec<String>, CoreError> {
     let held = claims::held_by(conn, session)?;
     let ids = held.iter().map(|claim| issue_name(conn, claim.issue));
     ids.collect()
