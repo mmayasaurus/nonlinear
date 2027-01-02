@@ -263,9 +263,10 @@ pub struct PickedAs {
     #[serde(default)]
     pub dark: bool,
     /// The styles of its project then.
+    // In a box: whatever holds a pick would else be as big as all of these lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
-    pub look: Option<ProjectLook>,
+    pub look: Option<Box<ProjectLook>>,
 }
 
 impl PickedAs {
@@ -291,12 +292,18 @@ impl PickedAs {
         let mode = if self.dark { "dark" } else { "light" };
         let styles = match &self.look {
             Some(look) => {
-                let kept = if is_now {
-                    format!(" See picked.kept in non canvas {canvas} --json.")
+                let (kept, rest) = if is_now {
+                    (
+                        format!(" See picked.kept in non canvas {canvas} --json."),
+                        "They’re under picked.kept.",
+                    )
                 } else {
-                    String::new()
+                    (
+                        String::new(),
+                        "If this issue has the file project-look.css, they’re in it.",
+                    )
                 };
-                format!("{kept}\n{}", look.for_agent())
+                format!("{kept}\n{}", look.in_short(rest))
             }
             None => " The project had no styles then.".into(),
         };
@@ -801,18 +808,49 @@ pub struct StylesRead {
     pub left_out: Vec<String>,
 }
 
+/// So many bytes of a look go along with a request, which is well over a hundred values.
+const ALONG: usize = 10_000;
+
 impl ProjectLook {
-    /// Shared by the command, requests on a canvas, chats and the brief.
-    /// Never put the contents of a chosen file on an instruction line.
+    /// All of it, for whoever asks for it.
     pub fn for_agent(&self) -> String {
-        let mut lines = Vec::new();
+        told(&self.lines())
+    }
+
+    /// For a request on a canvas, a chat and the brief. A style sheet can have thousands of values, and
+    /// one part can be a whole page: then nobody would find the request behind them. `rest`: how to
+    /// read the others.
+    pub fn in_short(&self, rest: &str) -> String {
+        let mut lines = self.lines();
+        let all = lines.len();
+        let mut room = ALONG;
+        lines.retain(|one| match room.checked_sub(one.len()) {
+            Some(left) => {
+                room = left;
+                true
+            }
+            None => false,
+        });
+        let text = told(&lines);
+        match all - lines.len() {
+            0 => text,
+            more => format!(
+                "{text}\nNot shown here: {}. {rest}",
+                crate::counted(more, "more value")
+            ),
+        }
+    }
+
+    /// What there is to say of each value.
+    fn lines(&self) -> Vec<String> {
+        let mut all = Vec::new();
         for color in &self.colors {
             let dark = if color.dark.is_empty() {
                 "no dark value".to_owned()
             } else {
                 format!("in dark {}", color.dark)
             };
-            lines.push(format!("var(--{}): {}, {dark}", color.name, color.light));
+            let mut lines = vec![format!("var(--{}): {}, {dark}", color.name, color.light)];
             sources(
                 &mut lines,
                 &color.source,
@@ -820,6 +858,7 @@ impl ProjectLook {
                 !color.dark.is_empty(),
                 &color.usage,
             );
+            all.push(lines.join("\n"));
         }
         for (kind, values) in [
             ("font", &self.fonts),
@@ -847,7 +886,7 @@ impl ProjectLook {
                 if let Some(dark) = &one.dark {
                     line.push_str(&format!(", in dark {}", show(dark)));
                 }
-                lines.push(line);
+                let mut lines = vec![line];
                 sources(
                     &mut lines,
                     &one.source,
@@ -855,13 +894,19 @@ impl ProjectLook {
                     one.dark.is_some(),
                     &one.usage,
                 );
+                all.push(lines.join("\n"));
             }
         }
-        format!(
-            "Project look. Use the named CSS variables.\n{}",
-            crate::quoted_from(&lines.join("\n"), true)
-        )
+        all
     }
+}
+
+/// Never put the contents of a chosen file on an instruction line.
+fn told(lines: &[String]) -> String {
+    format!(
+        "Project look. Use the named CSS variables.\n{}",
+        crate::quoted_from(&lines.join("\n"), true)
+    )
 }
 
 fn sources(

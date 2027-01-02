@@ -239,7 +239,10 @@ impl Store {
                 }
                 if let Some(look) = &drawing.look {
                     text.push('\n');
-                    text.push_str(&look.for_agent());
+                    text.push_str(&look.in_short(&format!(
+                        "Read all of them with non canvas look {}.",
+                        drawing.canvas
+                    )));
                 }
                 gap = "\n";
             }

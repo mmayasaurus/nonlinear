@@ -9,6 +9,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
@@ -17,6 +18,7 @@ import { allowed } from './hand.ts'
 import { beginning } from './palette.ts'
 import { chosen, editValue, entries, groups, inDark, kinds, projectLook, review, token, type Choice, type Entry, type Group } from './look-values.ts'
 import { checkedParts, designOf, readFiles, type ReadStyles } from './read-look.ts'
+import { beginningOf } from './said.ts'
 
 function readLook(text: string | undefined): ProjectLook | null {
   if (!text) return null
@@ -27,13 +29,17 @@ function readLook(text: string | undefined): ProjectLook | null {
   }
 }
 
+/** A rule can hold a whole font, and its beginning says which one it is. */
+const LONGEST = 300
+const shortened = (text: string) => (text.length > LONGEST ? `${beginningOf(text, LONGEST)}… (${number(text.length)} characters)` : text)
+
 export function LeftOut({ items }: { items: readonly string[] }) {
   if (!items.length) return null
   const rows = items.map((text, id) => ({ id, text }))
   return (
     <details className="canvas-look-left">
       <summary>{`Left out (${String(items.length)})`}</summary>
-      <LongList label="Left out" rows={rows}>{(shown) => shown.map(({ id, text }) => <p key={id} data-key={id}><Words>{text}</Words></p>)}</LongList>
+      <LongList label="Left out" rows={rows}>{(shown) => shown.map(({ id, text }) => <p key={id} data-key={id}><Words>{shortened(text)}</Words></p>)}</LongList>
     </details>
   )
 }
@@ -90,6 +96,8 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
   const written = readLook(draft?.text)
   const now = written ?? look ?? beginning
   const saved = JSON.stringify(look)
+  // What an import is compared with. Another window can save a look meanwhile, or write on in this draft.
+  const basis = JSON.stringify([saved, draft?.text ?? null])
   const write = (to: ProjectLook) => { drafting.write('look', JSON.stringify(to), saved, 'choice') }
   const rows = entries(now)
   const [mode, setMode] = useState<'light' | 'dark'>('light')
@@ -125,8 +133,8 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
       const incoming = await readFiles(files, read, as, dark)
       const result = review(look || written ? rows : [], incoming)
       setLeft(result.left)
-      if (!incoming.rows.length || !result.rows.length) return
-      setStaged({ ...result, before: saved, picks: new Map() })
+      if (!incoming.rows.length || !result.rows.length) throw new Error('Nothing was imported. “Left out” says why.')
+      setStaged({ ...result, before: basis, picks: new Map() })
       setSources(false)
       setOpen(null)
     })
@@ -144,7 +152,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
       const clean = projectLook(result.rows)
       if (result.left.length) {
         setLeft(result.left)
-        setStaged({ ...result, choices: [], before: saved, picks: new Map() })
+        setStaged({ ...result, choices: [], before: basis, picks: new Map() })
         return
       }
       if (exporting) {
@@ -157,7 +165,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
   const preview = staged ? chosen(staged, staged.picks) : rows
   const examples = () => projectLook(preview.filter((one) => one.kind !== 'parts'))
   const current = preview.map((one, id) => ({ id, one }))
-  const stale = staged && staged.before !== saved
+  const stale = staged && staged.before !== basis
   const active = new Set(preview.map((one) => one.kind + '/' + token(one)))
   const choices = staged?.choices.filter(({ side, options }) => side === 'kind' || options.some((one) => active.has(one.kind + '/' + token(one)))) ?? []
   const remaining = choices.filter(({ id }) => !staged?.picks.has(id)).length

@@ -2563,7 +2563,7 @@ fn a_pick_stays_at_its_version_and_whoever_made_an_idea_hears_of_it() {
         version: Some(1),
         size: (width, 844),
         dark: false,
-        look,
+        look: look.map(Box::new),
     };
     let choose = |kept: &PickedAs| {
         let to = json!({"thing":2,"name":"Calm","why":"","kept":kept});
@@ -2998,13 +2998,13 @@ fn a_picked_box_is_the_same_once_it_is_saved_by_hand_and_another_without_its_wor
 fn style_files_are_data_and_keep_every_choice_in_source_order() {
     let sheet = r#"
         @import "other.css";
-        :root {
+        :root, :host {
             --accent: #123;
             --accent: rgb(0 0 0)!important;
             --image: u\72l("other.png");
             --font-body: "a;b", serif;
         }
-        [data-theme="dark"] { --accent: #eee }
+        .dark, [data-theme="dark"] { --accent: #eee }
         @media (prefers-color-scheme: dark) { :root { --space-card: 8px } }
         .other { color: red; }
     "#;
@@ -3031,9 +3031,20 @@ fn style_files_are_data_and_keep_every_choice_in_source_order() {
     for value in [
         json!({"shadows":[{"name":"image","value":"0 0 url(other.png)"}]}),
         json!({"parts":[{"name":"part","value":"<script>no()</script>"}]}),
+        json!({"fonts":[{"name":"text","value":"'\"' , \""}]}),
         json!({"colors":[{"name":"space-gap","light":"#aaa"}],"spacing":[{"name":"gap","value":"4px"}]}),
     ] {
         let look = serde_json::from_value(value).unwrap();
         assert!(nonlinear_core::read_styles("", None, Some(&look)).is_err());
     }
+    // A request stays readable behind a big style sheet, and says what it leaves out.
+    let sizes: Vec<_> = (0..5000)
+        .map(|n| json!({"name":n.to_string(),"value":"4px"}))
+        .collect();
+    let big: nonlinear_wire::ProjectLook =
+        serde_json::from_value(json!({"spacing":sizes})).unwrap();
+    assert!(big.for_agent().contains("var(--space-4999)"));
+    let short = big.in_short("Ask for them.");
+    assert!(short.len() < 13_000 && short.contains("var(--space-0)"));
+    assert!(short.ends_with("more values. Ask for them."), "{short}");
 }

@@ -657,13 +657,14 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const left: string[] = []
     for (const file of html) {
       try {
-        const name = freeName(file.name.slice(0, -5).trim() || 'Screen', names)
+        // A name that begins with # would be the number of a screen.
+        const name = freeName(file.name.slice(0, -5).replace(/^[#\s]+/, '').trim() || 'Screen', names)
         const saved = await props.onHTML(name, await file.text())
         names.add(nameKey(name))
         setAwaited([saved.thing])
         for (const item of saved.left_out) left.push(`${file.name} · ${item}`)
       } catch (why) {
-        left.push(`${file.name} · ${why instanceof Error ? why.message : 'The screen couldn’t be added. Check the file and try again.'}`)
+        toast({ text: `${file.name} wasn’t added.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       }
     }
     if (left.length) setOmitted(left)
@@ -1352,7 +1353,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const picture = 'picture' in made ? made.picture : null
     if (picture) files.push({ says: 'Picture', name: `${name}.png`, file: picture })
     if ('why' in made) missing.push(`Couldn’t create the picture. ${made.why}`)
-    if (kept?.look) files.push({ says: 'Project colors and fonts', name: 'project-look.css', file: new Blob([`/* Light */\n${cssOf(kept.look, false)}\n/* Dark */\n@media (prefers-color-scheme: dark){${cssOf(kept.look, true)}}\n`], { type: 'text/css' }) })
+    if (kept?.look) files.push({ says: 'Project look', name: 'project-look.css', file: new Blob([`/* Light */\n${cssOf(kept.look, false)}\n/* Dark */\n@media (prefers-color-scheme: dark){${cssOf(kept.look, true)}}\n`], { type: 'text/css' }) })
     return { files, picture, missing }
   }
   const unsaved = saving.unsaved

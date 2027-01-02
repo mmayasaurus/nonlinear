@@ -58,6 +58,14 @@ test('the supported DESIGN.md sections round trip without turning HTML into Mark
     expect(merged.colors[0]?.dark).toBe('')
     expect(cssOf(merged, true)).toContain('--corner-card:0')
     expect(cssOf(merged, true)).not.toContain('button>')
+    // What the core would refuse is left out here already, by its name, and holds up nothing else.
+    const odd = fromCSS('odd.css', { values: [
+      ['--shadow-card', '0 1px 2px #0002,\n    inset 0 4px 8px -1px rgb(0 0 0 / .1)', false],
+      ['--shadow-new', '0 1px 2px oklch(0 0 0 / .1)', false], ['--shadow-wide', '0 1vw red', false],
+      ['--font-weight', 'bold', false], ['--font-odd', `'"' , "`, false], ['--font-code', '"Book Mono",\n  monospace', false],
+    ], left_out: [], html: null })
+    expect(odd.rows.map(({ name, value }) => [name, value])).toEqual([['card', '0 1px 2px #0002, inset 0 4px 8px -1px rgb(0 0 0 / .1)'], ['code', '"Book Mono", monospace']])
+    expect(odd.left).toHaveLength(4)
     const clean = await checkedParts(read.rows, () => Promise.resolve({ html: '<button>Next</button>', left_out: ['comment'], values: [] }))
     expect(clean.left).toHaveLength(1)
     expect(clean.rows.at(-1)?.value).toBe('<button>Next</button>')

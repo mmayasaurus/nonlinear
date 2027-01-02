@@ -16,7 +16,8 @@ pub fn read_styles(
     let mut out = nonlinear_wire::StylesRead::default();
     if let Some(look) = look {
         check(look)?;
-        out.text = Some(look.for_agent());
+        let rest = "Read all of them with non canvas look and the number of the canvas.";
+        out.text = Some(look.in_short(rest));
     }
     css::variables(css, &mut out)?;
     if let Some(part) = part {
@@ -50,15 +51,23 @@ pub(super) fn is_a_length(value: &str) -> bool {
         && (matches!(unit, "px" | "rem" | "em" | "%") || (number == "0" && unit.is_empty()))
 }
 
-/// The names of fonts go into CSS as they are.
+/// The names of fonts go into CSS as they are, so each quotation mark has to end in there: one of the
+/// other kind can stand inside of it, and counting them isn't enough.
 fn is_a_font(value: &str) -> bool {
-    !value.trim().is_empty()
+    let mut open = None;
+    for c in value.chars().filter(|c| matches!(c, '\'' | '"')) {
+        match open {
+            None => open = Some(c),
+            Some(mark) if mark == c => open = None,
+            Some(_) => (),
+        }
+    }
+    open.is_none()
+        && !value.trim().is_empty()
         && value.len() <= 200
         && value
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, ' ' | ',' | '-' | '\'' | '"' | '_' | '.'))
-        && value.matches('"').count() % 2 == 0
-        && value.matches('\'').count() % 2 == 0
 }
 
 type IsFine = fn(&str) -> bool;

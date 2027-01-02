@@ -5,7 +5,7 @@ import type { StylesRead } from '../../wire/StylesRead.ts'
 import { entries, groups, kinds, type Entry, type Group, type Reading } from './look-values.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import { allowed } from './hand.ts'
-import { original } from './picture/draw.ts'
+import { original, sheet } from './picture/draw.ts'
 import { asPicture } from './picture/kind.ts'
 
 export type ReadStyles = (css: string, html: string | null, look?: ProjectLook) => Promise<StylesRead>
@@ -26,6 +26,8 @@ const plain = new Map<string, [Group, string]>([
 function named(property: string): [Group, string] | undefined {
   if (!property.startsWith('--')) return plain.get(property)
   const name = property.slice(2)
+  // To CSS "bold" is the name of a font as good as any.
+  if (['font-weight', 'font-style', 'font-stretch', 'font-variant', 'font-feature', 'font-variation', 'font-display'].some((other) => name.startsWith(other))) return
   if (['font-size', 'font-family', 'border-radius', 'box-shadow'].includes(name)) return plain.get(name)
   for (const [prefix, kind] of names) {
     if (name.startsWith(prefix)) return [kind, name.slice(prefix.length)]
@@ -39,8 +41,47 @@ function named(property: string): [Group, string] | undefined {
   return ['colors', name]
 }
 
+// The core decides again when the look is saved: `is_a_font` in canvas/look.rs and `shadow` in canvas/css.rs. What is
+// taken here has to pass there, or one value of a file would hold up all the others.
+function isFont(text: string) {
+  if (new TextEncoder().encode(text).length > 200) return false
+  let open = ''
+  for (const letter of text) {
+    if (letter === '"' || letter === "'") open = open === '' ? letter : open === letter ? '' : open
+    else if (!/[\p{Alphabetic}\p{N} ,_.-]/u.test(letter)) return false
+  }
+  return open === ''
+}
+
+function isColorName(word: string) {
+  if (!/^[a-z]+$/i.test(word)) return false
+  if (word.toLowerCase() === 'currentcolor') return true
+  try {
+    return !!new Color(word)
+  } catch {
+    return false
+  }
+}
+
+function isShadow(text: string) {
+  if (text === 'none') return true
+  // What stands in the brackets of a color is every second piece.
+  const pieces = text.split(/[()]/)
+  return pieces.length % 2 === 1 && pieces.every((piece, i) => {
+    if (i % 2 === 1) {
+      const numbers = piece.split(/[ ,/]+/).filter(Boolean)
+      return numbers.length >= 3 && numbers.length <= 4 && numbers.every((one) => /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)%?$/.test(one))
+    }
+    const words = piece.split(/[ ,]+/)
+    if (i < pieces.length - 1 && !['rgb', 'rgba', 'hsl', 'hsla'].includes(words.pop()?.toLowerCase() ?? '')) return false
+    return words.filter(Boolean).every((one) => one === '0' || one.toLowerCase() === 'inset' || /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em)$/.test(one)
+      || (one.startsWith('#') ? allowed({ text_color: one }) : isColorName(one)))
+  })
+}
+
 function valueOf(kind: Group, raw: string): string | undefined {
-  if (!raw) return
+  // Of another value, which this one doesn't know.
+  if (!raw || (kind !== 'parts' && raw.startsWith('var('))) return
   if (kind === 'parts') return raw
   if (kind === 'logos') return allowed({ picture: raw }) ? raw : undefined
   if (kind === 'colors') {
@@ -53,16 +94,12 @@ function valueOf(kind: Group, raw: string): string | undefined {
       return
     }
   }
-  if (kind === 'fonts') {
-    if (raw.length > 200 || !CSS.supports('font-family', raw) || Array.from(raw).some((c) => '(){};:/@<>!\\'.includes(c))) return
-    return raw.split('"').length % 2 && raw.split("'").length % 2 ? raw : undefined
+  if (kind === 'fonts' || kind === 'shadows') {
+    // A long one usually stands on several lines.
+    const line = raw.split(/\s+/).join(' ').trim()
+    return (kind === 'fonts' ? isFont(line) : isShadow(line)) && CSS.supports(kind === 'fonts' ? 'font-family' : 'box-shadow', line) ? line : undefined
   }
-  if (kind === 'shadows') {
-    const lower = raw.toLowerCase()
-    if (['\\', '/*', 'url(', 'var(', 'env(', 'calc(', 'attr('].some((part) => lower.includes(part))) return
-    return CSS.supports('box-shadow', raw) ? raw : undefined
-  }
-  return !raw.startsWith('var(') && allowed({ style: { property: 'font-size', value: raw } }) ? raw : undefined
+  return allowed({ style: { property: 'font-size', value: raw } }) ? raw : undefined
 }
 
 const keyOf = (name: string) => name.toLowerCase().split(' ').filter(Boolean).join('-')
@@ -216,6 +253,9 @@ export function palette(data: Uint8ClampedArray) {
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([color]) => color)
 }
 
+/** A logo goes into every screen, every pick and every version of the look. This is enough for 256 points on a sharp display. */
+const LOGO = 512
+
 export async function readFiles(files: readonly File[], read: ReadStyles, as: 'styles' | 'logo' | 'colors', dark: boolean): Promise<Reading> {
   const out: Reading = { rows: [], left: [] }
   for (const file of files) {
@@ -233,7 +273,16 @@ export async function readFiles(files: readonly File[], read: ReadStyles, as: 's
         if (!picture.type || picture.type === 'image/svg+xml') throw new Error('Choose a PNG, JPEG, GIF or WebP picture.')
         const canvas = await original(picture)
         if (as === 'logo') {
-          put(out, file.name, 'logo', ['logos', 'main'], canvas.toDataURL(), dark)
+          const by = Math.min(1, LOGO / Math.max(canvas.width, canvas.height))
+          const logo = by < 1 ? sheet(canvas.width * by, canvas.height * by) : canvas
+          if (logo !== canvas) {
+            const context = logo.getContext('2d')
+            if (!context) throw new Error('Choose a smaller picture.')
+            context.imageSmoothingQuality = 'high'
+            context.drawImage(canvas, 0, 0, logo.width, logo.height)
+            out.left.push(`${file.name} · Made smaller, to ${String(logo.width)} × ${String(logo.height)} px`)
+          }
+          put(out, file.name, 'logo', ['logos', 'main'], logo.toDataURL(), dark)
         } else {
           const context = canvas.getContext('2d')
           if (!context) throw new Error('Choose a smaller picture.')

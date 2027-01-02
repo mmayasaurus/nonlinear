@@ -226,13 +226,15 @@ fn rules(
             match token {
                 Ok(Token::CurlyBracketBlock) => {
                     let selector = header.to_ascii_lowercase();
-                    let mode = match selector.as_str() {
-                        ":root" | "html" | "body" | ":root,html" | "@theme" => Some(dark),
+                    // In a list such as ":root, :host" each has to say the same.
+                    let mut modes = selector.split(',').map(|one| match one {
+                        ":root" | ":host" | "html" | "body" | "@theme" => Some(dark),
                         ".dark" | "html.dark" | ":root.dark" | "body.dark" => Some(true),
                         ".light" | "html.light" | ":root.light" | "body.light" => Some(false),
-                        _ => theme(&selector),
-                    };
-                    if let Some(night) = mode {
+                        _ => theme(one),
+                    });
+                    let first = modes.next().flatten();
+                    if let Some(night) = first.filter(|_| modes.all(|mode| mode == first)) {
                         input.parse_nested_block(|inside| properties(inside, night, out))?;
                     } else if matches!(
                         selector.as_str(),
