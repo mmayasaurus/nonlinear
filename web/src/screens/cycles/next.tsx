@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
@@ -18,6 +18,8 @@ import { CycleFrame, cycleTabs, nameOf, OneCycle, Usual, whenItEnds, type CycleC
 
 /** The first and the last day of a cycle. */
 export type CycleDays = Pick<Cycle, 'starts_on' | 'ends_on'>
+/** The button that opened the calendar: that of the first day, or that of the last one. */
+export type DayButton = 'from' | 'to'
 
 // Keep at least one day in the preceding cycle. Only “Start now” can close it today.
 export function firstAllowed(previous: CycleDays | undefined, today: string) {
@@ -42,8 +44,9 @@ export interface CycleNextProps extends CycleHrefs {
   today: string
   onShow: OnShow
   /** Both days in one change. It gives back what ends with the server's answer. Whoever connects it says
-      first what moves along: the one after it gets shorter, or all later ones move. */
-  onDays: (to: CycleDays, from: CycleDays) => Promise<unknown>
+      first what moves along: the one after it gets shorter, or all later ones move. The focus goes back to
+      `pressed` after that. */
+  onDays: (to: CycleDays, from: CycleDays, pressed: DayButton) => Promise<unknown>
   /** Asks first. */
   onBegin: () => void
   off?: string | undefined
@@ -71,12 +74,12 @@ function Inside({ previous, next, plannedCycles, onSelect, carry, cycle, planned
   const { starts_on, ends_on } = days.now
   const [short, watch] = useNarrow(SMALL)
   const neighbor = previous ?? running?.cycle
-  const pick = <CycleDateButtons value={days.now} fixedStart={!neighbor} short={short} today={today} off={off}
+  const pick = <CycleDateButtons value={days.now} fixedStart={!neighbor} short={short} today={today} off={off} asks
     least={firstAllowed(neighbor, today)}
-    onPick={(now) => {
+    onPick={(now, pressed) => {
       if (same(now, days.now)) return
       const over = days.sent(now)
-      onDays(now, days.now).then(over, over)
+      onDays(now, days.now, pressed).then(over, over)
     }} />
   const why = running && running.cycle.starts_on >= today ? 'The current cycle must last at least one day.' : undefined
   const begin = <Button isDisabled={!running} off={off ?? why} onPress={onBegin}>Start now…</Button>
@@ -131,19 +134,24 @@ function Inside({ previous, next, plannedCycles, onSelect, carry, cycle, planned
   )
 }
 
-export function CycleDateButtons({ value: { starts_on, ends_on }, least, today, off, short, fixedStart, onPick }: {
+export function CycleDateButtons({ value: { starts_on, ends_on }, least, today, off, short, fixedStart, asks, onPick }: {
   value: CycleDays
   least: string
   today: string
   off?: string | undefined
   short?: boolean
   fixedStart?: boolean
-  onPick: (value: CycleDays) => void
+  /** A question follows each change. The calendar would stay open behind it, for the other day. */
+  asks?: boolean
+  onPick: (value: CycleDays, pressed: DayButton) => void
 }) {
-  const day = (begin: 'from' | 'to', label: string, on: string) => (
+  const [open, setOpen] = useState<DayButton | null>(null)
+  const day = (begin: DayButton, label: string, on: string) => (
     <DayRange
       label="Cycle dates"
       begin={begin}
+      isOpen={open === begin}
+      onOpenChange={(isOpen) => { setOpen((now) => isOpen ? begin : now === begin ? null : now) }}
       fixedStart={!!fixedStart}
       from={starts_on}
       to={ends_on}
@@ -154,9 +162,10 @@ export function CycleDateButtons({ value: { starts_on, ends_on }, least, today, 
       side="left top"
       onChange={({ from, to }) => {
         if (from === null || to === null || off !== undefined) return
-        onPick({ starts_on: from, ends_on: to })
+        if (asks && !same({ starts_on: from, ends_on: to }, { starts_on, ends_on })) setOpen(null)
+        onPick({ starts_on: from, ends_on: to }, begin)
       }}
-      button={<Button icon="calendar" off={off}>{short ? 'Change dates…' : <><span className="unseen">{label}: </span>{dayInWords(on, today, 'plain')}</>}</Button>}
+      button={<Button icon="calendar" off={off} data-day={begin}>{short ? 'Change dates…' : <><span className="unseen">{label}: </span>{dayInWords(on, today, 'plain')}</>}</Button>}
     />
   )
   return <div className="cycle-days">

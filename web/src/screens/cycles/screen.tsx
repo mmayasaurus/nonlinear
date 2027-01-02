@@ -4,6 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { dayAt, daysTo, later } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { activeScreen } from '../../parts/panes/active.ts'
 import type { PickerChoice } from '../../parts/picker.tsx'
 import { IssuesBehind, type Behind } from '../usage/behind.tsx'
 import { useAnswer, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
@@ -26,7 +27,7 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { CycleNow } from './cycle.tsx'
 import { range } from '../planning/words.ts'
-import { CycleDateButtons, CycleNext, firstAllowed, type CycleDays } from './next.tsx'
+import { CycleDateButtons, CycleNext, firstAllowed, type CycleDays, type DayButton } from './next.tsx'
 import { CycleOver } from './over.tsx'
 
 const show = (cycle: Cycle) => ({ ...cycle, name: null, note: '' })
@@ -106,7 +107,7 @@ function Calendar({ team }: { team: TeamView }) {
   const chooseButton = useRef<HTMLButtonElement>(null)
   const [choosing, choose] = useState<Pick<Cycle, 'id' | 'state'>>()
   const [picked, pick] = useState<Behind | null>(null)
-  const [dates, setDates] = useState<{ from: CycleDays; to: CycleDays; id: number; early?: boolean; day: string }>()
+  const [dates, setDates] = useState<{ from: CycleDays; to: CycleDays; id: number; early?: boolean; day: string; pressed?: DayButton }>()
   const { send, refused, forget, isSaving: saving } = useSend(undoing.sent)
   // A cycle can turn over while the picker or the date confirmation is open.
   if (choosing && (cycle?.id !== choosing.id || cycle.state !== choosing.state)) choose(undefined)
@@ -187,7 +188,7 @@ function Calendar({ team }: { team: TeamView }) {
         </Empty>,
       }} usual={usual} carry={team.cycles?.carry}
         running={running && { cycle: running, open: running.left.length }}
-        onDays={(to, from) => { forget(); setDates({ id: cycle.id, from, to, day: today }); return Promise.resolve() }}
+        onDays={(to, from, pressed) => { forget(); setDates({ id: cycle.id, from, to, day: today, pressed }); return Promise.resolve() }}
         onBegin={() => { forget(); setDates({ id: cycle.id, day: today, early: true, from: cycle, to: { starts_on: today, ends_on: cycle.ends_on } }) }} />
       return <CycleOver {...common} cycle={show(cycle)} running={running} next={next} flow={flow(cycle)}
         issues={{ ...issues, movedOn, onNew: undefined, newInStatus: undefined, empty: <Empty icon="cycle" title="No issues left in this cycle" /> }}
@@ -216,6 +217,8 @@ function Calendar({ team }: { team: TeamView }) {
       }} />}
     <IssuesBehind behind={picked} issueHref={issueHref} onClose={() => { pick(null) }} />
     {dates && <Dialog isOpen title={early ? `Start cycle ${String(cycle.number)} now?` : `Change dates for cycle ${String(cycle.number)}?`} onClose={() => { if (!saving) setDates(undefined) }}
+      // The calendar that had the focus has closed for the question.
+      {...(dates.pressed && { returnTo: () => activeScreen().querySelector<HTMLElement>(`[data-day=${dates.pressed ?? ''}]`) })}
       sub={`Currently ${range(dates.from.starts_on, dates.from.ends_on, today)}`}
       actions={<><Button onPress={() => { setDates(undefined) }} isDisabled={saving}>Cancel</Button>
         <Button look="primary" off={off} isPending={saving} isDisabled={(dates.to.starts_on === dates.from.starts_on && dates.to.ends_on === dates.from.ends_on)} onPress={confirmDates}>{early ? 'Start now' : 'Change dates'}</Button></>}>
