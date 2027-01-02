@@ -226,7 +226,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
                   {staged || kind === 'logos' || kind === 'parts' ? <span><Words>{value ? shownValue : 'No dark value'}</Words></span> :
                     <Field label={`${name || group.one} in ${mode} mode`} hideLabel look="bare" placeholder={dark ? 'No dark value' : group.one} value={value} onChange={(v) => { replace(editValue(one, dark, v)) }} off={off} />}
                   <Button look="quiet" size="small" label={`Details for ${name || group.one}`} aria-expanded={expanded} onPress={() => { setSources(false); setOpen(expanded ? null : id) }}>
-                    <Words>{dark && !value ? 'Same as light mode' : from?.[0] ?? 'Entered manually'}</Words><Icon name="chevron" size={12} />
+                    <span><Words>{dark && !value ? 'Same as light mode' : from?.[0] ?? 'Entered manually'}</Words></span><Icon name="chevron" size={12} />
                   </Button>
                   {!staged && <IconButton icon="close" size={26} iconSize={12} label={`Remove ${name || 'this ' + group.one}`} off={off} onPress={() => { write(projectLook(rows.filter((_, i) => i !== id))); setOpen(null) }} />}
                 </div>

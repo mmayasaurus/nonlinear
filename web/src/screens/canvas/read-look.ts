@@ -129,7 +129,14 @@ export function fromCSS(file: string, read: StylesRead): Reading {
 
 // DESIGN.md subset: a heading per kind, a bullet per named value, optional
 // indented Dark and Use lines. Quote multiline values so HTML stays data.
-const written = (text: string) => text.includes('\n') || text.startsWith('"') || text.startsWith('`') || text.trim() !== text || text.includes('<') ? JSON.stringify(text).replaceAll('<', '\\u003c') : text
+const reserved = (text: string) => ['://', '<', 'url(', '@import', 'javascript:', 'data:', 'mailto:'].some((part) => text.toLowerCase().includes(part))
+function written(text: string, guidance = false) {
+  // Keep examples in guidance literal even when they look like links, HTML or CSS.
+  if (guidance && reserved(text)) {
+    return JSON.stringify(text).replaceAll('<', '\\u003c').replaceAll(':', '\\u003a').replaceAll('(', '\\u0028').replaceAll('@', '\\u0040')
+  }
+  return text.includes('\n') || text.includes('\r') || text.startsWith('"') || text.startsWith('`') || text.trim() !== text || text.includes('<') ? JSON.stringify(text).replaceAll('<', '\\u003c') : text
+}
 function readText(raw: string) {
   if (!raw.startsWith('"')) return raw
   try {
@@ -148,7 +155,7 @@ export function designOf(look: ProjectLook) {
     last = one.kind
     lines.push(`- ${one.name}: ${written(one.value)}`)
     if (one.dark) lines.push('  Dark: ' + written(one.dark))
-    if (one.usage) lines.push('  Use: ' + written(one.usage))
+    if (one.usage) lines.push('  Use: ' + written(one.usage, true))
   }
   return lines.join('\n') + '\n'
 }
@@ -163,13 +170,18 @@ export function fromDesign(file: string, text: string): Reading {
   const lines = new Map<number, 'heading' | 'item' | 'detail'>()
   for (const block of markdown(text)) {
     if (block.type !== 'element' || !block.position) continue
-    if (block.tagName === 'h1' || block.tagName === 'h2') lines.set(block.position.start.line, 'heading')
+    if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(block.tagName)) lines.set(block.position.start.line, 'heading')
     if (block.tagName !== 'ul') continue
     for (const item of block.children) {
       if (item.type !== 'element' || item.tagName !== 'li' || !item.position) continue
-      const { start, end } = item.position
+      const { start } = item.position
       lines.set(start.line, 'item')
-      for (let i = start.line + 1; i <= end.line; i++) lines.set(i, 'detail')
+      // A nested list, quote or code block can't supply details for its parent.
+      for (const child of item.children) {
+        if (!child.position || !(child.type === 'text' || (child.type === 'element' && child.tagName === 'p'))) continue
+        const { start: from, end } = child.position
+        for (let i = Math.max(start.line + 1, from.line); i <= end.line; i++) lines.set(i, 'detail')
+      }
     }
   }
   for (const [i, line] of text.split('\n').entries()) {
@@ -177,22 +189,20 @@ export function fromDesign(file: string, text: string): Reading {
     if (!trim) continue
     const form = lines.get(i + 1)
     if (form !== 'detail') last = undefined
-    if (!form) {
+    if (!form || (form === 'detail' && !line.startsWith('  ') && !line.startsWith('\t'))) {
       out.left.push(`${file} · ${trim}`)
       continue
     }
-    if (form === 'heading' && trim.startsWith('# ')) {
+    if (form === 'heading' && !trim.startsWith('## ')) {
       kind = undefined
-      last = undefined
       if (trim !== '# Project look') out.left.push(`${file} · ${trim}`)
       continue
     }
-    if (form === 'heading' && trim.startsWith('## ')) {
+    if (form === 'heading') {
       const heading = trim.slice(3).trim().toLowerCase()
       dark = heading.startsWith('dark ')
       const name = dark ? heading.slice(5) : heading.startsWith('light ') ? heading.slice(6) : heading
       kind = kinds.find((id) => name === id || name === groups[id].title.toLowerCase() || name === groups[id].one)
-      last = undefined
       if (!kind) out.left.push(`${file} · ${trim}`)
       continue
     }
@@ -200,11 +210,14 @@ export function fromDesign(file: string, text: string): Reading {
     const raw = trim.slice(at + 1).trim()
     const value = raw.startsWith('`') && raw.endsWith('`') ? raw.slice(1, -1) : readText(raw)
     if (form === 'item' && kind && at > 2 && (trim.startsWith('- ') || trim.startsWith('* '))) {
-      const name = trim.slice(2, at).trim().replaceAll('`', '').replaceAll('**', '')
+      let name = trim.slice(2, at).trim()
+      for (const mark of ['**', '`']) {
+        if (name.startsWith(mark) && name.endsWith(mark)) name = name.slice(mark.length, -mark.length)
+      }
       last = put(out, file, name, [kind, keyOf(name)], value, dark)
     } else if (last && form === 'detail' && trim.startsWith('Dark:')) {
       put(out, file, last.name, [last.kind, last.name], value, true)
-    } else if (last && form === 'detail' && trim.startsWith('Use:') && !last.usage && !['://', '<', 'url(', '@import', 'javascript:', 'data:', 'mailto:'].some((part) => value.toLowerCase().includes(part))) {
+    } else if (last && form === 'detail' && trim.startsWith('Use:') && value && !last.usage && !reserved(raw)) {
       last.usage = value
     } else {
       out.left.push(`${file} · ${trim}`)

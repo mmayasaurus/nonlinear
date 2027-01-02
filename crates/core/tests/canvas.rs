@@ -1317,7 +1317,8 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
         "shadows":[{"name":"card","value":"0 4px 12px rgba(0, 0, 0, .2)"}]
     });
     let change = common::edits::edit(What::Project(project), Field::Look, Value::Null, look);
-    let events = s.edit(&owner_ctx(), &[change]).unwrap();
+    let apply = || s.edit(&owner_ctx(), std::slice::from_ref(&change)).unwrap();
+    let events = apply();
     assert_eq!(new().pending, Some(1));
     assert_eq!(send("Yes"), 0);
     let styles = s
@@ -1342,6 +1343,22 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
     assert_eq!(s.canvas_look(a.ctx().actor, id).unwrap(), None);
     assert_eq!(new().pending, Some(1));
     assert_eq!(send("No"), 1);
+    let last_words = || {
+        s.chat(chat, None)
+            .unwrap()
+            .said
+            .last()
+            .unwrap()
+            .words
+            .clone()
+    };
+    assert!(last_words().contains("no longer uses the project’s styles"));
+    // The same removal also has to reach the chat when the picture hasn't changed.
+    let events = apply();
+    assert_eq!(send("No"), 0);
+    s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(send("No"), 0);
+    assert!(last_words().contains("no longer uses the project’s styles"));
 }
 
 #[test]
@@ -3004,7 +3021,15 @@ fn style_files_are_data_and_keep_every_choice_in_source_order() {
             --image: u\72l("other.png");
             --font-body: "a;b", serif;
         }
-        .dark, [data-theme="dark"] { --accent: #eee }
+        .dark, [data-theme = "dark"] { --accent: #eee }
+        html/**/.dark, :root.dark { --page: #fff }
+        html .dark { --nested: #000 }
+        :root > .dark { --child: #000 }
+        .dark body { --descendant: #000 }
+        html /* comment */.dark { --inside: #000 }
+        html/**/ [data-theme="dark"] { --local: #000 }
+        [data-theme="d ark"] { --different: #000 }
+        @media (prefers-color-scheme: d ark) { :root { --split: #000 } }
         @media (prefers-color-scheme: dark) { :root { --space-card: 8px } }
         .other { color: red; }
     "#;
@@ -3017,11 +3042,25 @@ fn style_files_are_data_and_keep_every_choice_in_source_order() {
             ("--accent".to_owned(), "rgb(0 0 0)".to_owned(), false),
             ("--font-body".to_owned(), "\"a;b\", serif".to_owned(), false),
             ("--accent".to_owned(), "#eee".to_owned(), true),
+            ("--page".to_owned(), "#fff".to_owned(), true),
             ("--space-card".to_owned(), "8px".to_owned(), true)
         ]
     );
-    assert_eq!(read.left_out.len(), 6, "{:?}", read.left_out);
-    for what in ["other.css", "other.png", ".other", "onclick", "other.js"] {
+    assert_eq!(read.left_out.len(), 13, "{:?}", read.left_out);
+    for what in [
+        "other.css",
+        "other.png",
+        ".other",
+        "onclick",
+        "other.js",
+        "--nested",
+        "--child",
+        "--descendant",
+        "--inside",
+        "--local",
+        "--different",
+        "--split",
+    ] {
         assert!(
             read.left_out.iter().any(|line| line.contains(what)),
             "{what}"

@@ -183,7 +183,7 @@ fn linked(
 pub(crate) enum SendDrawing {
     Skip,
     Styles,
-    Picture,
+    Picture { styles_removed: bool },
 }
 
 impl Tx<'_> {
@@ -225,7 +225,9 @@ impl Tx<'_> {
                     SendDrawing::Styles
                 }
             }
-            _ => SendDrawing::Picture,
+            last => SendDrawing::Picture {
+                styles_removed: picture.look.is_none() && last.is_some_and(|p| p.look.is_some()),
+            },
         })
     }
 

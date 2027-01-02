@@ -218,16 +218,13 @@ impl Store {
             let mut gap = if words.is_empty() { "" } else { "\n\n" };
             for (drawing, checked) in drawings.iter().zip(looked) {
                 use crate::canvas::SendDrawing;
-                match tx.take_drawing(chat, drawing)? {
+                let announce = match tx.take_drawing(chat, drawing)? {
                     SendDrawing::Skip => continue,
                     SendDrawing::Styles => {
                         text.push_str(gap);
-                        text.push_str(&format!(
-                            "The project’s styles changed for canvas {}.",
-                            drawing.canvas
-                        ));
+                        true
                     }
-                    SendDrawing::Picture => {
+                    SendDrawing::Picture { styles_removed } => {
                         attached.push((&drawing.file, checked));
                         text.push_str(gap);
                         text.push_str(&drawing.caption);
@@ -235,7 +232,19 @@ impl Store {
                             text.push_str("\n\n");
                         }
                         text.push_str(&drawing.words);
+                        if styles_removed {
+                            text.push('\n');
+                        }
+                        styles_removed
                     }
+                };
+                if announce {
+                    let canvas = drawing.canvas;
+                    text.push_str(&if drawing.look.is_some() {
+                        format!("The project’s styles changed for canvas {canvas}.")
+                    } else {
+                        format!("Canvas {canvas} no longer uses the project’s styles.")
+                    });
                 }
                 if let Some(look) = &drawing.look {
                     text.push('\n');

@@ -225,27 +225,20 @@ fn rules(
             let token = input.next_including_whitespace_and_comments().cloned();
             match token {
                 Ok(Token::CurlyBracketBlock) => {
-                    let selector = header.to_ascii_lowercase();
+                    let selector = header.trim_end_matches(' ').to_ascii_lowercase();
                     // In a list such as ":root, :host" each has to say the same.
-                    let mut modes = selector.split(',').map(|one| match one {
+                    let mut modes = selector.split(',').map(|one| match one.trim_matches(' ') {
                         ":root" | ":host" | "html" | "body" | "@theme" => Some(dark),
                         ".dark" | "html.dark" | ":root.dark" | "body.dark" => Some(true),
                         ".light" | "html.light" | ":root.light" | "body.light" => Some(false),
-                        _ => theme(one),
+                        other => theme(other),
                     });
                     let first = modes.next().flatten();
                     if let Some(night) = first.filter(|_| modes.all(|mode| mode == first)) {
                         input.parse_nested_block(|inside| properties(inside, night, out))?;
-                    } else if matches!(
-                        selector.as_str(),
-                        "@media(prefers-color-scheme:dark)" | "@media(prefers-color-scheme:light)"
-                    ) || selector.starts_with("@layer")
-                    {
-                        let night = if selector.starts_with("@layer") {
-                            dark
-                        } else {
-                            selector.ends_with(":dark)")
-                        };
+                    } else if selector == "@layer" || selector.starts_with("@layer ") {
+                        input.parse_nested_block(|inside| rules(inside, dark, out))?;
+                    } else if let Some(night) = scheme(&selector) {
                         input.parse_nested_block(|inside| rules(inside, night, out))?;
                     } else {
                         // Let the parser skip the whole unsupported rule, including nested blocks.
@@ -264,19 +257,23 @@ fn rules(
                     }
                     break;
                 }
-                Ok(Token::Comment(_) | Token::WhiteSpace(_)) => (),
+                // Whitespace between selector tokens means a descendant. A comment
+                // alone doesn't, but it mustn't join two identifiers into one.
+                Ok(Token::Comment(_)) => (),
+                Ok(Token::WhiteSpace(_)) => header.push(' '),
+                Ok(Token::Ident(_)) => {
+                    if header.ends_with(|c: char| c.is_ascii_alphanumeric()) {
+                        header.push(' ');
+                    }
+                    header.push_str(input.slice_from(pos));
+                }
                 Ok(Token::AtKeyword(name)) => {
                     header.push('@');
                     header.push_str(&name);
                 }
                 Ok(Token::SquareBracketBlock | Token::ParenthesisBlock) => {
                     input.parse_nested_block(skip_block)?;
-                    header.extend(
-                        input
-                            .slice_from(pos)
-                            .chars()
-                            .filter(|c| !c.is_ascii_whitespace() && !matches!(c, '\'' | '"')),
-                    );
+                    header.push_str(input.slice_from(pos));
                 }
                 Ok(_) => header.push_str(input.slice_from(pos)),
             }
@@ -284,15 +281,35 @@ fn rules(
     }
 }
 
+fn scheme(selector: &str) -> Option<bool> {
+    let query = selector.strip_prefix("@media")?.trim_start_matches(' ');
+    let mut read = Parser::new(query.strip_prefix('(')?.strip_suffix(')')?);
+    read.expect_ident_matching("prefers-color-scheme").ok()?;
+    read.expect_colon().ok()?;
+    let dark = mode(read.expect_ident().ok()?)?;
+    read.expect_exhausted().ok()?;
+    Some(dark)
+}
+
 fn theme(selector: &str) -> Option<bool> {
     let (root, attr) = selector.split_once('[')?;
     if !matches!(root, "" | ":root" | "html" | "body") {
         return None;
     }
-    let (key, value) = attr.strip_suffix(']')?.split_once('=')?;
-    if !matches!(key, "data-mode" | "data-theme" | "data-color-scheme") {
+    let mut read = Parser::new(attr.strip_suffix(']')?);
+    if !matches!(
+        read.expect_ident().ok()?.as_ref(),
+        "data-mode" | "data-theme" | "data-color-scheme"
+    ) {
         return None;
     }
+    read.expect_delim('=').ok()?;
+    let dark = mode(read.expect_ident_or_string().ok()?)?;
+    read.expect_exhausted().ok()?;
+    Some(dark)
+}
+
+fn mode(value: &str) -> Option<bool> {
     match value {
         "dark" => Some(true),
         "light" => Some(false),

@@ -263,14 +263,17 @@ test('importing project styles asks before replacing a value and one undo restor
   const before = { colors: [{ name: 'accent', light: '#123', dark: '' }], fonts: [], sizes: [], corners: [] }
   await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'look', from: null, to: before }] }] })
   const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
+  await page.setViewportSize({ width: 960, height: 640 })
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Colors and fonts…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Project look' })
   const chooser = page.waitForEvent('filechooser')
   await dialog.getByRole('button', { name: 'Import CSS…' }).click()
+  const name = 'wide'.repeat(10)
   await (await chooser).setFiles([
     { name: 'day.css', mimeType: 'text/css', buffer: Buffer.from('@import "other.css"; :root { --accent: #abc; --space-row: 8px; --photo: url(other.png) }') },
     { name: 'night.css', mimeType: 'text/css', buffer: Buffer.from('.dark { --accent: #ffe }') },
+    { name: name + '.css', mimeType: 'text/css', buffer: Buffer.from(`:root { --font-${name}: "${name.repeat(3)}" }`) },
   ])
   const use = dialog.getByRole('button', { name: 'Use these styles' })
   await expect(use).toBeDisabled()
@@ -279,6 +282,9 @@ test('importing project styles asks before replacing a value and one undo restor
   await expect(dialog.getByText(/other\.png/)).toBeVisible()
   await dialog.locator('.canvas-look-options > div').filter({ hasText: '#abc' }).getByRole('button', { name: 'Use this value' }).click()
   await use.click()
+  const details = dialog.getByRole('button', { name: `Details for ${name}` })
+  await expect(details.locator('svg')).toBeInViewport({ ratio: 1 })
+  await expect(dialog.getByRole('button', { name: `Remove ${name}` })).toBeInViewport({ ratio: 1 })
   const saved = () => agent.call({ canvas_look: canvas })
   expect(await saved()).toEqual(before)
   await dialog.getByRole('button', { name: 'Save styles' }).click()
@@ -288,7 +294,8 @@ test('importing project styles asks before replacing a value and one undo restor
   })
   const label = page.locator('.canvas-page iframe').first().contentFrame().getByText('Sample label')
   await expect(label).toHaveCSS('color', 'rgb(170, 187, 204)')
-  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  // The canvas has an Undo of its own, for what is drawn by hand.
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(saved).toEqual(before)
   await expect(label).toHaveCSS('color', 'rgb(17, 34, 51)')
 })

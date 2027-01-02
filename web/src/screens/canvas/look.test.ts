@@ -38,9 +38,9 @@ test('the supported DESIGN.md sections round trip without turning HTML into Mark
   vi.stubGlobal('CSS', { supports: () => true })
   try {
     const look = projectLook([
-      { kind: 'colors', name: 'accent', value: '#abcdef' },
-      { kind: 'fonts', name: 'body', value: '"Book", serif', dark: 'sans-serif' },
-      { kind: 'sizes', name: 'label', value: '1rem', dark: '15px' },
+      { kind: 'colors', name: 'accent', value: '#abcdef', usage: 'Width < 320 or > 960' },
+      { kind: 'fonts', name: 'body', value: '"Book", serif', dark: 'sans-serif', usage: 'See https://example.org' },
+      { kind: 'sizes', name: 'label', value: '1rem', dark: '15px', usage: '"Small" | "Large"\nOne \\ two' },
       { kind: 'spacing', name: 'button', value: '8px' },
       { kind: 'corners', name: 'card', value: '16px', dark: '0' },
       { kind: 'shadows', name: 'card', value: '0 2px 4px #0002' },
@@ -55,9 +55,22 @@ test('the supported DESIGN.md sections round trip without turning HTML into Mark
     expect(example.left).toHaveLength(4)
     const merged = projectLook(review([], read).rows)
     expect(designOf(merged)).toBe(file)
+    expect(entries(merged).map((one) => one.usage)).toEqual(entries(look).map((one) => one.usage))
     expect(merged.colors[0]?.dark).toBe('')
     expect(cssOf(merged, true)).toContain('--corner-card:0')
     expect(cssOf(merged, true)).not.toContain('button>')
+    const sections = fromDesign('DESIGN.md', [
+      '## Colors', '- accent: #fff', '## Dark colors', '- accent: #123',
+      '## Sizes', '- label: 12px', '  Use: https://example.org', '- label: 14px',
+      '  - nested: 20px', '    Dark: 22px', '- bad**name: 10px', '### Other', '- ignored: 24px',
+    ].join('\n'))
+    const reviewed = review([], sections)
+    expect(reviewed.rows).toMatchObject([{ name: 'accent', value: '#fff', dark: '#123' }, { name: 'label', value: '12px' }])
+    expect(reviewed.rows[1]?.dark).toBeUndefined()
+    expect(reviewed.choices[0]?.options.map((one) => one.value)).toEqual(['12px', '14px'])
+    expect(reviewed.left.map((line) => line.split(' · ').at(-1))).toEqual([
+      'Use: https://example.org', '- nested: 20px', 'Dark: 22px', 'bad**name: 10px', '### Other', '- ignored: 24px',
+    ])
     // What the core would refuse is left out here already, by its name, and holds up nothing else.
     const odd = fromCSS('odd.css', { values: [
       ['--shadow-card', '0 1px 2px #0002,\n    inset 0 4px 8px -1px rgb(0 0 0 / .1)', false],
