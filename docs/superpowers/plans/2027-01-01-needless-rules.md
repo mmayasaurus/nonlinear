@@ -55,7 +55,7 @@ bigger           11 a project in several teams, after 2 and 4  ·  12 the ID pre
 last             19 the audit once more, after stage 13's Task 15 and before its Task 16
 ```
 
-`undo_rules.rs`, `call.rs` and the tables have one owner at a time, as the [plans' README](README.md) says. Tasks 1, 4, 5 and 8 each need a table file. Its number is given when the pull request is merged.
+`undo_rules.rs`, `call.rs` and the tables are touched by several tasks. The [plans' README](README.md) gives them one owner at a time. Tasks 1 to 3 run side by side all the same, because each changes other rows there. Whoever lands second joins them by hand and runs the undo walk again. Tasks 1, 4, 5 and 8 each need a table file. Its number is given when the pull request is merged.
 
 ---
 
@@ -95,7 +95,7 @@ last             19 the audit once more, after stage 13's Task 15 and before its
 
 Each row needs these three cases: somebody else changed it meanwhile, two windows, and undo after a restart. Run the undo walk that `AGENTS.md` names.
 
-**Drawings:** `Trash`, `ProjectTrash`, `HistoryChanged`, `StatusAdd`. "Restore both" isn't drawn.
+**Drawings:** `Trash`, `ProjectTrash`, `HistoryChanged`, `StatusAdd`. "Restore both" isn't drawn: draw it first.
 **Guide:** `undo`, `bring-back`, `make-a-project`, `add-a-team`, `add-proof-file`, `reply-from-inbox`, `change-statuses`, `team-statuses`, `add-or-make-a-label`.
 
 - [ ] **Commit.** `git commit -m "Undo what you have just added, and restore two things in one step"`
@@ -408,7 +408,7 @@ Each has a short design: what changes, what it costs, what could go wrong, and w
 
 ### Task 15: A chat works in a project's main folder
 
-*(W4)* **Waits for:** Task 10.
+*(W4)* **Waits for:** Task 10, and Tasks 2 and 3 of [stage 9i](2026-12-29-stage-9i-what-other-apps-do-well.md).
 
 **What changes.** The owner can pick the project's main folder for a chat. Today only a linked worktree counts (`server/runner.rs:280`, `:876`). The owner decided this in [stage 9i](2026-12-29-stage-9i-what-other-apps-do-well.md), question 11: yes, if you pick it. A worktree stays the first choice, and the Mac's question says: "Your own changes and the agent's then lie in one folder."
 
@@ -416,15 +416,15 @@ Each has a short design: what changes, what it costs, what could go wrong, and w
 
 **What could go wrong.**
 
-- *The agent writes over changes that aren't saved in git yet.* 9i's Task 2 keeps the files before each turn, and its Task 3 brings them back. Where that isn't built yet, the question says so.
-- *`.git` lies inside the folder.* In a worktree it lies outside. An agent that can write in `.git` can put a command there that runs the next time somebody uses git. So writing there always asks, also under "Go ahead".
+- *The agent writes over changes that aren't saved in git yet.* 9i's Task 2 keeps the files before each turn, and its Task 3 brings them back. Both come first: a warning alone brings nothing back.
+- *`.git` lies inside the folder.* In a worktree it lies outside. An agent that can write in `.git` can put a command there that runs the next time somebody uses git. So writing there always asks, also under "Go ahead". The program's own sandbox has to hold that, and not only its tools for files: a command, a link and another spelling of the path count, too. A program that can't be held to it doesn't get the main folder, and the picker says why.
 - *Two agents in one folder.* The question names who else works there.
 - *The branch is `main`.* The line under the chat says so, as it does for every branch.
 
 **The screen.** The Mac's own panel for folders, and the question that is there. Nothing new to draw.
 
 - [ ] **Step 1: Correct `docs/notes/stage-12-threats.md`:** the row that says "Only a linked worktree … qualifies", and a new row for `.git`.
-- [ ] **Step 2: Write the failing tests:** `the_main_folder_needs_its_own_sentence`, `writing_into_git_always_asks`, `a_folder_that_was_swapped_ends_the_grant`, `a_worktree_goes_on_as_before`.
+- [ ] **Step 2: Write the failing tests:** `the_main_folder_needs_its_own_sentence`, `writing_into_git_always_asks`, `a_command_a_link_and_another_spelling_reach_git_no_better`, `a_folder_that_was_swapped_ends_the_grant`, `a_worktree_goes_on_as_before`.
 - [ ] **Step 3: Implement.** A fresh agent attacks it, because it gives an agent more room. **Step 4: Guide:** `chats`. **Commit.** `git commit -m "Let a chat work in a project's main folder"`
 
 ### Task 16: Codex can ask for more rights
@@ -437,7 +437,7 @@ Each has a short design: what changes, what it costs, what could go wrong, and w
 
 **What could go wrong.**
 
-- *One yes covers more than it looks.* A request for the network can stand for several commands. So the question names the host and says how long the yes counts: for this step, or for this chat until quit. A request for a folder names its whole path.
+- *One yes covers more than it looks.* A request for the network can stand for several commands. So the question names what Codex would really open. If a yes can be held to one host, it names that host, and the next one asks again. If it opens the whole network, the question says "the whole internet" and not a host. It also says how long the yes counts: for this step, or for this chat until quit. A request for a folder names its whole path.
 - *A yes outlives its moment.* It is tied to the turn and the request, as every other answer.
 - *A new form of question.* What Nonlinear doesn't know is still refused, and the chat says so.
 - *"Go ahead" is on.* New websites still ask, as everywhere.
@@ -446,7 +446,7 @@ Each has a short design: what changes, what it costs, what could go wrong, and w
 
 - [ ] **Step 1: Read the message types** of the Codex version that we go by, and write down what each request can hold.
 - [ ] **Step 2: Correct the threat note** ("A grouped network request is declined") and the test `codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time`.
-- [ ] **Step 3: Write the failing tests:** `a_request_for_the_network_names_the_host`, `a_yes_for_one_step_isnt_one_for_the_next`, `an_unknown_request_is_refused_and_said`, `no_page_can_answer`.
+- [ ] **Step 3: Write the failing tests:** `a_request_for_the_network_names_what_it_opens`, `a_yes_for_one_host_opens_no_other`, `a_yes_for_one_step_isnt_one_for_the_next`, `an_unknown_request_is_refused_and_said`, `no_page_can_answer`.
 - [ ] **Step 4: Implement.** A fresh agent attacks it. **Commit.** `git commit -m "Ask the owner when Codex wants more rights"`
 
 ### Task 17: Ultrafast as a choice

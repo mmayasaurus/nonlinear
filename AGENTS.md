@@ -14,8 +14,8 @@ Read these before you change anything. The project owner is "the owner".
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
   used in the mockups.
-- **No needless refusals.** Before you write one, ask: what does it protect? Words, files, keys, money, or what
-  only the owner may do. Nothing: leave it out ([examples with reasons](docs/superpowers/plans/2027-01-01-needless-rules.md)).
+- **No needless refusals.** Before you write a refusal, a limit or an extra step, ask: what does it protect? Words,
+  files, keys, money, or what only the owner may do. Nothing: leave it out ([examples with reasons](docs/superpowers/plans/2027-01-01-needless-rules.md)).
 - **Never block an agent.** Hooks finish within 2 seconds and always exit 0.
   If the sandbox denies a connection to the server in `server.json`, `non` says so and
   suggests the tools of `non mcp`. If nobody listens, `non` retries for 5 seconds,
