@@ -356,7 +356,8 @@ export function bringSetting(
     never by a name: while the accounts are still asked for, "Refresh" would be that of a program further down. */
 export function focusSetting(container: HTMLElement, id: string): boolean {
   const row = container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`)
-  if (!row) return false
+  // What still waits for its answer is drawn anew with it, and the focus would be gone.
+  if (!row || row.querySelector('[aria-busy="true"]')) return false
   const dest = row.matches(FOCUSABLE) ? row : controlInside(row)
   dest.focus()
   dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })
