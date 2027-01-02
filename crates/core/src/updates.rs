@@ -519,8 +519,8 @@ fn current_draft(
             return another_draft();
         }
         CoreError::Invalid(format!(
-            "{what} Run `non projects PROJECT` to check it. If a draft appears, use `--over VERSION` with the \
-             version shown. Otherwise, omit `--over`."
+            "{what} Run `non projects PROJECT` to check for a draft. If there’s a draft, use \
+             `--over VERSION` with the version shown. Otherwise, omit `--over`."
         ))
     };
     let other = "Your draft was changed or discarded.";
@@ -540,7 +540,7 @@ fn current_draft(
         }
         // Two sessions of one agent can write at the same time.
         if session != tx.ctx.session {
-            return Err(changed("Another session of yours saved a draft."));
+            return Err(changed("You saved a draft in another session."));
         }
     }
     Ok(found.map(|row| row.0))

@@ -176,7 +176,7 @@ function Calendar({ team }: { team: TeamView }) {
       if (cycle.state === 'next') return <CycleNext {...common} nextHref={cycleHref(cycle.id)}
         previous={before} plannedCycles={[
           ...planned.map((one) => ({ id: one.id, name: `Cycle ${String(one.number)}`, note: range(one.starts_on, one.ends_on, today) })),
-          ...((team.cycles?.ahead ?? 0) > many ? [{ id: 0, name: 'List more cycles' }] : []),
+          ...((team.cycles?.ahead ?? 0) > many ? [{ id: 0, name: 'Show more cycles' }] : []),
         ]}
         onSelect={(id) => { if (id === 0) setMany(many + LISTED); else go.to(cycleHref(id)) }}
         chooser={chooser} cycle={show(cycle)} planned={cycle.total} issues={{

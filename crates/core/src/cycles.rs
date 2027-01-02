@@ -729,7 +729,8 @@ impl Store {
                 )?;
                 if !same {
                     return Err(CoreError::Invalid(
-                        "An adjacent cycle has changed. Review the dates and try again.".into(),
+                        "The previous or next cycle changed. Review the dates and try again."
+                            .into(),
                     ));
                 }
             }

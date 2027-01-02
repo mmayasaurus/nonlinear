@@ -71,7 +71,7 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
     const ahead = page.getByRole('textbox', { name: 'Cycles ahead' })
     await expect(ahead).toHaveValue('')
     await ahead.fill('40000')
-    await expect(page.getByText(/^Plans ahead until .+, \d{4}\.$/)).toBeVisible()
+    await expect(page.getByText(/^Plans cycles through .+, \d{4}\.$/)).toBeVisible()
     if (i === 0) await page.getByRole('button', { name: 'Cancel' }).click()
     else await page.keyboard.press('Escape')
   }
