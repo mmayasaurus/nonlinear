@@ -284,6 +284,9 @@ fn copy(tx: &Tx, chat: i64, said: i64, to: i64) -> Result<BTreeMap<i64, i64>, Co
         )?;
         let now = c.last_insert_rowid();
         ids.insert(was, now);
+        if usage.is_some() {
+            crate::turn_changes::copy_rest(c, was, now)?;
+        }
         c.execute(
             "INSERT INTO chat_files(said_id, name, sha, size)
              SELECT ?2, name, sha, size FROM chat_files WHERE said_id=?1 ORDER BY id",

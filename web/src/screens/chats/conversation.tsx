@@ -66,7 +66,8 @@ export function useChatTools({ page, found, does, off, saving, sendOff, around, 
 
   const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, said.at(-1)?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
-  const [typed, type] = useState<string | null>(found?.words || null)
+  const search = found && found.words !== '' ? found.words : null
+  const [typed, type] = useState<string | null>(search)
   const [at, choose] = useState(0)
   // A workspace hit identifies a message even if it matched by meaning alone.
   const [arrival, setArrival] = useState(found)
@@ -75,7 +76,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, around, 
     setArrival(found)
     if (found) {
       // A link to a message alone has nothing to look for.
-      type(found.words || null)
+      type(search)
       setTarget(found.id)
       choose(0)
     }
@@ -229,6 +230,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, around, 
     day: (i: number, at: number) => <DayLine key={`day ${String(said[i]?.id ?? i)}`} at={at} before={said[i - 1]?.at} />,
     message: (id: number) => ({
       found: hitId === id,
+      onMoreFiles: does.onMoreFiles,
       ...ends.get(id),
     }),
   }

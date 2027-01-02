@@ -46,6 +46,24 @@ const option = (page: Page, name: string | RegExp) => page.getByRole('option', {
 const toEnd = (page: Page) =>
   page.getByRole('group', { name: 'What was said' }).evaluate((one) => Math.round(one.scrollHeight - one.scrollTop - one.clientHeight))
 
+test('Show more reaches the last file changed by a reply', async ({ page }) => {
+  const errors = await open(page, 'chats/second', { changed: '1' })
+  await press(page, /405 files changed/)
+  const files = page.getByRole('list', { name: 'Changed files' }).getByRole('listitem')
+  await expect(files).toHaveCount(12)
+  await press(page, 'Show 100 more')
+  await press(page, 'Show 100 more')
+  expect(await did(page)).toEqual([])
+  await press(page, 'Show 100 more')
+  await expect(files).toHaveCount(312)
+  await press(page, 'Show 93 more')
+  await expect(files.last()).toContainText('file-405.ts')
+  expect(await did(page)).toEqual([['turn files', 300], ['turn files', 400]])
+  await press(page, 'Show fewer')
+  await expect(files).toHaveCount(12)
+  expect(errors).toEqual([])
+})
+
 // ---------------------------------------------------------------- A new chat
 
 test('Enter in “New chat” starts the model that was used last', async ({ page }) => {

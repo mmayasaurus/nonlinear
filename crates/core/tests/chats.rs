@@ -3602,6 +3602,9 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_said.state",
             "chat_said.turn_use",
             "chat_said.words",
+            "chat_turn_files.file",
+            "chat_turn_files.position",
+            "chat_turn_files.said_id",
             "chats.account",
             "chats.boundary",
             "chats.copies",
@@ -4305,6 +4308,94 @@ fn two_windows_change_different_suggestions() {
         b.store.pref("chats.suggestions").unwrap(),
         Some(json!([{"id":"two","when":"always","words":"two"}]))
     );
+}
+
+#[test]
+fn a_reply_and_its_copies_page_through_every_changed_file() {
+    use nonlinear_core::fill::Report;
+    use nonlinear_wire::{CodeHow, TurnChanged, TurnFile, TurnUse};
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let id = take(&b, say(&b, chat, "Go on"));
+    let report = Report {
+        session: None,
+        resumed: false,
+        skip_refresh: false,
+        thread_total: None,
+        readings: vec![],
+        answered_as: None,
+        usage: TurnUse {
+            place: ON_AN_ACCOUNT,
+            project: None,
+            agent: None,
+            requested: "model-a".into(),
+            instructions: 0,
+            project_text: 0,
+            earlier: 0,
+            files: 0,
+            file_text: 0,
+            changed: None,
+            tokens: None,
+        },
+    };
+    let counting = s.counting_turn(id);
+    assert!(
+        s.chat_said_with_report(id, SaidState::Whole, "Yes".into(), None, Some(&report))
+            .unwrap()
+    );
+    let early = s.chat_branch(&owner_ctx(), chat, id).unwrap();
+    let files: Vec<_> = (0..405)
+        .map(|i| TurnFile {
+            path: format!("file-{i:03}"),
+            how: CodeHow::New,
+            lines: Some((1, 0)),
+            about: None,
+        })
+        .collect();
+    s.save_turn_changes(
+        id,
+        TurnChanged {
+            before: 1,
+            after: 2,
+            count: 405,
+            added: 405,
+            removed: 0,
+            by_command: false,
+            at_least: false,
+            about: None,
+            files: files.clone(),
+        },
+    )
+    .unwrap();
+    drop(counting);
+    let late = s.chat_branch(&owner_ctx(), chat, id).unwrap();
+    for chat in [chat, early, late] {
+        let page = page(s, chat);
+        let answer = page.said.last().unwrap();
+        let said = answer.id;
+        let turn = answer.turn_use.as_ref().unwrap().changed.as_ref().unwrap();
+        assert_eq!((turn.count, turn.added), (405, 405));
+        assert_eq!(turn.files, files[..300]);
+        let stored: i64 = s
+            .read(|c| {
+                Ok(c.query_row(
+            "SELECT json_array_length(turn_use,'$.changed.files') FROM chat_said WHERE id=?1",
+            [said], |r| r.get(0),
+        )?)
+            })
+            .unwrap();
+        assert_eq!(stored, 300);
+        assert_eq!(s.turn_files(chat, said, 250).unwrap(), files[250..350]);
+        assert_eq!(s.turn_files(chat, said, 300).unwrap(), files[300..400]);
+        assert_eq!(s.turn_files(chat, said, 400).unwrap(), files[400..]);
+        assert_eq!(
+            s.turn_file_states(chat, said, "file-404").unwrap(),
+            Some((1, 2))
+        );
+        assert_eq!(s.turn_file_states(chat, said, "file-405").unwrap(), None);
+    }
+    assert!(s.turn_files(late, id, 300).is_err());
 }
 
 #[test]

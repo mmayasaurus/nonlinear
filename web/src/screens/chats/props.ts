@@ -8,6 +8,7 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import type { TurnFile } from '../../wire/TurnFile.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { Writing } from '../issue/props.ts'
 import type { KeyModelPrices } from '../keys/chat-keys.ts'
@@ -106,6 +107,7 @@ export interface ChatDoes {
   onContinue?: () => void
   /** A new chat with everything up to this message. It opens once it is there. */
   onBranch?: (said: number) => void
+  onMoreFiles?: (said: number, from: number) => Promise<TurnFile[]>
   /** An empty name takes the chapter away. */
   onChapter?: (said: number, was: string, name: string, then: () => void) => void
   onMakePage?: (page: { name: string; text: string }) => void

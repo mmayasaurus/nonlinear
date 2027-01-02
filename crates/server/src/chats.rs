@@ -562,6 +562,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::TurnFile { chat, said, path } => {
             return Ok(json!(crate::code::of_turn(store, *chat, *said, path)?));
         }
+        ChatOp::TurnFiles { chat, said, from } => {
+            return Ok(json!(store.turn_files(*chat, *said, *from)?));
+        }
         ChatOp::Suggestion { id, put } => {
             return Ok(json!(store.chat_suggestion(ctx, id, put.as_ref())?));
         }

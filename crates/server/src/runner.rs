@@ -945,7 +945,7 @@ impl Work {
                 return Ok(());
             }
             drop(book);
-            app.store.save_turn_changes(said, &changed)
+            app.store.save_turn_changes(said, changed)
         });
         if saved.is_err() {
             app.settings

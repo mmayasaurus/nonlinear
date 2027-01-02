@@ -635,16 +635,15 @@ pub(crate) fn of_turn(
     said: i64,
     path: &str,
 ) -> Result<CodeFile, Refusal> {
-    let turn = store.turn_changed(chat, said)?;
-    if !turn.files.iter().any(|file| file.path == path) {
-        return Err(missing());
-    }
+    let (old, new) = store
+        .turn_file_states(chat, said, path)?
+        .ok_or_else(missing)?;
     if hides(path, None) {
         return Ok(empty(CodeKind::Hidden));
     }
     let most = PICTURE.max(BYTES as u64) + 1;
-    let before = store.state_bytes(turn.before, path, most)?;
-    let now = store.state_bytes(turn.after, path, most)?;
+    let before = store.state_bytes(old, path, most)?;
+    let now = store.state_bytes(new, path, most)?;
     let secret = |side: &Option<Vec<u8>>| side.as_ref().is_some_and(|b| holds_passwords(path, b));
     if secret(&before) || secret(&now) {
         return Ok(empty(CodeKind::Hidden));

@@ -13,7 +13,7 @@ use crate::code::holds_passwords;
 use crate::file_states::{Entry, Kept, List};
 use crate::{CoreError, Ms, Store};
 
-/// A reply keeps this many names. Totals can include more.
+/// This many names travel with the reply. The others are kept apart.
 pub(crate) const LISTED: usize = 300;
 /// A bigger file is listed without its lines.
 const READ: u64 = 2 * 1024 * 1024;
@@ -176,7 +176,7 @@ impl Store {
             about: None,
             files: Vec::new(),
         };
-        for (i, (path, how, _)) in all.into_iter().enumerate() {
+        for (path, how, _) in all {
             let sides = [old.paths.get(&path), new.paths.get(&path)];
             let mut counted = None;
             let mut about = None;
@@ -213,34 +213,54 @@ impl Store {
             } else {
                 turn.at_least = true;
             }
-            if i < LISTED {
-                turn.files.push(TurnFile {
-                    path,
-                    how,
-                    lines: counted,
-                    about,
-                });
-            }
+            turn.files.push(TurnFile {
+                path,
+                how,
+                lines: counted,
+                about,
+            });
         }
         Ok(Some(turn))
     }
 
-    /// What an answer changed, as it was counted when its turn ended.
-    pub fn turn_changed(&self, chat: i64, said: i64) -> Result<TurnChanged, CoreError> {
+    /// Up to a hundred files starting at the given position.
+    pub fn turn_files(&self, chat: i64, said: i64, from: u32) -> Result<Vec<TurnFile>, CoreError> {
         self.read(|c| {
-            crate::chats::there(c, chat)?;
-            use rusqlite::OptionalExtension;
-            let text: Option<Option<String>> = c
-                .query_row(
-                    "SELECT turn_use FROM chat_said WHERE id=?1 AND chat_id=?2",
-                    (said, chat),
-                    |r| r.get(0),
-                )
-                .optional()?;
-            text.flatten()
-                .and_then(|t| serde_json::from_str::<nonlinear_wire::TurnUse>(&t).ok())
-                .and_then(|u| u.changed)
-                .ok_or_else(|| CoreError::NotFound("No files were changed by this reply.".into()))
+            let turn = turn_changed(c, chat, said)?;
+            let mut files: Vec<_> = turn
+                .files
+                .into_iter()
+                .skip(from as usize)
+                .take(100)
+                .collect();
+            if files.len() < 100 && turn.count > LISTED as u32 {
+                let mut query = c.prepare(
+                    "SELECT file FROM chat_turn_files WHERE said_id=?1 AND position>=?2
+                     ORDER BY position LIMIT ?3",
+                )?;
+                let mut rows = query.query((said, from, 100 - files.len() as i64))?;
+                while let Some(row) = rows.next()? {
+                    files.push(serde_json::from_str(&row.get::<_, String>(0)?)?);
+                }
+            }
+            Ok(files)
+        })
+    }
+
+    /// Only a path listed for this reply can open a comparison.
+    pub fn turn_file_states(
+        &self,
+        chat: i64,
+        said: i64,
+        path: &str,
+    ) -> Result<Option<(i64, i64)>, CoreError> {
+        self.read(|c| {
+            let turn = turn_changed(c, chat, said)?;
+            let listed = turn.files.iter().any(|file| file.path == path)
+                || turn.count > LISTED as u32 && c.prepare_cached(
+                    "SELECT 1 FROM chat_turn_files WHERE said_id=?1 AND json_extract(file,'$.path')=?2",
+                )?.exists((said, path))?;
+            Ok(listed.then_some((turn.before, turn.after)))
         })
     }
 
@@ -264,18 +284,23 @@ impl Store {
     }
 
     /// The reply was saved before we counted. Only add its file list, leaving usage alone.
-    pub fn save_turn_changes(&self, said: i64, changed: &TurnChanged) -> Result<(), CoreError> {
-        let text = serde_json::to_string(changed)?;
+    pub fn save_turn_changes(&self, said: i64, mut changed: TurnChanged) -> Result<(), CoreError> {
+        let later = split_files(&mut changed);
+        let text = serde_json::to_string(&changed)?;
         let counting = self
             .counting
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let ((), news) = self.without_history_untold(|tx| {
-            tx.conn.execute(
+            let saved = tx.conn.execute(
                 "UPDATE chat_said SET turn_use=json_set(turn_use,'$.changed',json(?1))
                  WHERE id=?2 AND said_by='model' AND turn_use IS NOT NULL",
                 (text, said),
             )?;
+            if saved == 0 {
+                return Ok(());
+            }
+            keep_rest(tx.conn, said, &later)?;
             for (&copy, &original) in counting.iter() {
                 if original == said && copy != said {
                     let usage: Option<String> = tx.conn.query_row(
@@ -283,10 +308,13 @@ impl Store {
                         [said],
                         |row| row.get(0),
                     )?;
-                    tx.conn.execute(
+                    let saved = tx.conn.execute(
                         "UPDATE chat_said SET turn_use=?1 WHERE id=?2",
                         (crate::chat_points::files_only(usage.as_deref())?, copy),
                     )?;
+                    if saved != 0 && !later.is_empty() {
+                        copy_rest(tx.conn, said, copy)?;
+                    }
                 }
             }
             Ok(())
@@ -295,6 +323,50 @@ impl Store {
         self.news.tell(news);
         Ok(())
     }
+}
+
+fn turn_changed(c: &rusqlite::Connection, chat: i64, said: i64) -> Result<TurnChanged, CoreError> {
+    crate::chats::there(c, chat)?;
+    use rusqlite::OptionalExtension;
+    let text: Option<Option<String>> = c
+        .query_row(
+            "SELECT turn_use FROM chat_said WHERE id=?1 AND chat_id=?2",
+            (said, chat),
+            |r| r.get(0),
+        )
+        .optional()?;
+    text.flatten()
+        .and_then(|t| serde_json::from_str::<nonlinear_wire::TurnUse>(&t).ok())
+        .and_then(|u| u.changed)
+        .ok_or_else(|| CoreError::NotFound("No files were changed by this reply.".into()))
+}
+
+pub(crate) fn split_files(turn: &mut TurnChanged) -> Vec<TurnFile> {
+    turn.files.split_off(LISTED.min(turn.files.len()))
+}
+
+pub(crate) fn keep_rest(
+    c: &rusqlite::Connection,
+    said: i64,
+    files: &[TurnFile],
+) -> Result<(), CoreError> {
+    if !files.is_empty() {
+        let mut insert =
+            c.prepare("INSERT INTO chat_turn_files(said_id, position, file) VALUES(?1, ?2, ?3)")?;
+        for (i, file) in files.iter().enumerate() {
+            insert.execute((said, (LISTED + i) as i64, serde_json::to_string(file)?))?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn copy_rest(c: &rusqlite::Connection, was: i64, now: i64) -> Result<(), CoreError> {
+    c.execute(
+        "INSERT INTO chat_turn_files(said_id, position, file)
+         SELECT ?2, position, file FROM chat_turn_files WHERE said_id=?1",
+        (was, now),
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

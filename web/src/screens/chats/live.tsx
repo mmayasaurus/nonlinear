@@ -671,6 +671,10 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const paneActive = usePaneActive()
   const { projects } = useBasics()
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
+  const onMoreFiles = useCallback(
+    (said: number, from: number) => store.call({ window: { chats: { turn_files: { chat, said, from } } } }),
+    [store, chat],
+  )
 
   const sidebar = useLiveChatSidebar(chat, paneActive && !children && (standing?.isActiveSurface ?? true), page?.chat.work !== undefined)
   const around = useLiveAround(chat, sidebar.runningCount ?? 0)
@@ -970,6 +974,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
         go.to(!onCopy ? addressOf('/chat/:chat', { chat: id }) : `${addressOf('/chats')}?chat=${String(id)}`)
       })
     } }),
+    onMoreFiles,
     onChapter: (said, was, name, then) => {
       chapterSend.send({ window: { chats: { chapter: { chat, said, was, name } } } }, () => {
         then()

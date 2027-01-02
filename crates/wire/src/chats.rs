@@ -638,6 +638,12 @@ pub enum ChatOp {
         said: i64,
         path: String,
     },
+    // The next hundred files changed by a reply, starting at zero-based position from.
+    TurnFiles {
+        chat: i64,
+        said: i64,
+        from: u32,
+    },
     /// Add one suggestion, or remove just that one without replacing another window's list.
     Suggestion {
         id: String,

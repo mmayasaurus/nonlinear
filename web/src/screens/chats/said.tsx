@@ -17,6 +17,7 @@ import { ReplyBill } from '../keys/chat-spend.tsx'
 import { ownerInCopy } from './words.ts'
 import { AtMessage, type MessageActs } from './at-message.tsx'
 import { Boundary } from './handoff.tsx'
+import type { ChatDoes } from './props.ts'
 import { TurnFiles } from './turn-files.tsx'
 import { added } from './fill.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
@@ -43,13 +44,14 @@ interface SaidProps {
   acts?: MessageActs
   noBranch?: string | undefined
   noQuote?: string | undefined
+  onMoreFiles?: ChatDoes['onMoreFiles']
   onTurnFile?: ((said: number, path: string) => void) | undefined
   chapter?: string | undefined
   off?: string | undefined
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote, chat, project, acts, noBranch, noQuote, onTurnFile, chapter, off }: SaidProps) {
+export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote, chat, project, acts, noBranch, noQuote, onTurnFile, onMoreFiles, chapter, off }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   // A right-click on marked words is for those words, and the Mac's own menu copies them.
@@ -103,7 +105,7 @@ export const Said = memo(function Said({ one, onHandoff, onRestore, free, outsid
     <li {...here} {...row} className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       {outside ? <Markdown text={words} outside /> : <Answer text={words} isComing={state === 'coming'} />}
-      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((path) => { onTurnFile(one.id, path) })} />}
+      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((path) => { onTurnFile(one.id, path) })} onMore={onMoreFiles && ((from) => onMoreFiles(one.id, from))} />}
       <div className="said-meta">
         <Duration one={one} ended={ended} />
         {time}

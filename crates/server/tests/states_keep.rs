@@ -1377,7 +1377,7 @@ fn what_cant_be_counted_of_a_reply_is_said() {
     assert_eq!(lines, [Some((1, 1)), None]);
     assert!(changed.at_least);
 
-    // The list ends at 300, but the totals include every file that fits.
+    // Counting also reaches past the names that travel with the reply.
     let many: Vec<_> = (0..301).map(|i| format!("many-{i:03}")).collect();
     for name in &many {
         f.write(name, "new");
@@ -1385,7 +1385,7 @@ fn what_cant_be_counted_of_a_reply_is_said() {
     let changed = counted(after, f.keep().state, &many);
     assert_eq!(
         (changed.count, changed.files.len(), changed.added),
-        (301, 300, 301)
+        (301, 301, 301)
     );
     assert!(!changed.at_least);
 }
