@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useClock } from '../../parts/ago.tsx'
+import { useClock, when } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Goes } from '../chats/keeps-focus.tsx'
@@ -277,12 +277,19 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
   // Show the default below, leaving every choice available to set for this chat.
   const hereMode = raw === null || raw === 'above' ? null : mode(raw)
   const [opened, setOpened] = useState(() => ({
-    here: raw, all: defaults, hereMode,
+    here: raw, all: defaults, hereMode, inherited,
     allMode: mode(defaults),
   }))
-  const [here, chooseHere] = useState(chat ? opened.hereMode : 'go')
+  const initial = chat && opened.hereMode === null ? opened.inherited : opened.here
+  const [here, chooseHere] = useState(() => chat && mode(initial) !== 'go' ? opened.hereMode : 'go')
   const [everywhere, chooseAll] = useState(opened.allMode)
-  const [duration, setDuration] = useState<'hour' | 'custom' | 'always'>('hour')
+  type Length = 'hour' | 'custom' | 'always' | 'keep'
+  const [durations, setDurations] = useState(() => {
+    const start = (value: JsonValue): Length => value === 'go' ? 'always' : mode(value) === 'go' ? 'keep' : 'hour'
+    return { here: start(initial), all: start(defaults) }
+  })
+  const place = all ? 'all' : 'here'
+  const duration = durations[place]
   const [forTime, setForTime] = useState<'for' | 'until'>('for')
   const [amount, setAmount] = useState('30')
   const [unit, setUnit] = useState<'minutes' | 'hours' | 'days'>('minutes')
@@ -310,26 +317,34 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
   const amountError = far ? tooLate : /^\d+$/.test(amount) && length > 0 ? undefined : 'Enter a whole number greater than zero.'
   const error = forTime === 'for' ? amountError : far ? tooLate : 'at' in at ? undefined : 'Choose a time in the future.'
   const invalid = selected === 'go' && duration === 'custom' ? error : undefined
+  const current = all ? opened.all : initial
+  const deadline = typeof current === 'number' && (current > now || duration === 'keep') ? current : undefined
+  const fixed = duration === 'keep' ? current : duration === 'always' ? 'go'
+    : duration === 'custom' && forTime === 'until' && 'at' in at ? at.at : undefined
+  const keep = selected === 'go' && fixed === current
   function save() {
     if (setting.isSaving) return
     if (invalid !== undefined) return
-    if (selected === null || (selected !== 'go' && selected === (all ? opened.allMode : opened.hereMode))) {
+    if (keep || selected === null || (selected !== 'go' && selected === (all ? opened.allMode : opened.hereMode))) {
       cancel()
       return
     }
-    const until = duration === 'hour' ? Date.now() + hour : duration === 'always' ? 'go'
-      : forTime === 'until' && 'at' in at ? at.at : Date.now() + length
-    setting.change(selected === 'go' ? until : selected, before, close)
+    const value = selected === 'go' ? fixed ?? Date.now() + (duration === 'hour' ? hour : length) : selected
+    if (value === before) cancel()
+    else setting.change(value, before, close)
   }
   return (
     <Dialog isOpen stays={setting.isSaving} onClose={cancel} width={448} title={all ? 'What your agents can do' : title}
-      actions={<><Button off={setting.off} onPress={cancel}>Cancel</Button><Button look="primary" off={setting.off ?? invalid} onPress={save}>{selected === 'go' ? 'Turn on' : 'Done'}</Button></>}>
+      actions={<><Button off={setting.off} onPress={cancel}>Cancel</Button><Button look="primary" off={setting.off ?? invalid} onPress={save}>{keep ? 'Keep' : selected === 'go' ? 'Turn on' : 'Done'}</Button></>}>
       <div className="permissions" inert={setting.isSaving}>
         {chat && <Segments label="Applies to" choices={[{ id: 'here', name: 'This chat' }, { id: 'all', name: 'All chats' }]}
           value={all ? 'all' : 'here'} onChange={(id) => { setAll(id === 'all') }} />}
         <Choices label="Permissions" hideLabel look="steps" choices={permissionChoices.map((one) => one.id === 'go' ? { ...one, note: 'Also called Bypass permissions or Full Access.' } : one)} value={selected} onChange={all ? chooseAll : chooseHere} />
         {selected === 'go' && <>
-          <Segments label="Duration" choices={[{ id: 'hour', name: '1 hour' }, { id: 'custom', name: 'Custom…' }, { id: 'always', name: 'Always' }]} value={duration} onChange={setDuration} />
+          <Segments<Length> label="Duration" choices={[
+            ...deadline === undefined ? [] : [{ id: 'keep' as const, name: deadline <= now ? 'Go ahead ended' : 'Until ' + when(deadline, now, dayAt(deadline) === dayAt(now) ? 'time' : 'at') }],
+            { id: 'hour', name: '1 hour' }, { id: 'custom', name: 'Custom…' }, { id: 'always', name: 'Always' },
+          ]} value={duration} onChange={(next) => { setDurations({ ...durations, [place]: next }) }} />
           {duration === 'custom' && <>
             <Choices look="beside" label="Custom duration" hideLabel choices={[{ id: 'for', name: 'For' }, { id: 'until', name: 'Until' }]} value={forTime} onChange={setForTime} />
             {forTime === 'for' ? <div className="permission-time">

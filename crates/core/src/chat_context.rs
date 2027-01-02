@@ -2,6 +2,7 @@
 //! The native folder grant still bounds what a working chat may do.
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::prefs::{pref, save_pref};
 use crate::{
@@ -28,11 +29,17 @@ pub enum MemoryAsk {
 #[path = "chat_permissions.rs"]
 pub mod permissions;
 
+#[derive(Default)]
 pub(crate) struct Levels {
     chat: i64,
     agent: Option<i64>,
     project: Option<i64>,
     ai: Option<String>,
+    teams: BTreeSet<i64>,
+    has_team: bool,
+    pub(crate) unavailable: Option<&'static str>,
+    names: BTreeMap<String, String>,
+    values: BTreeMap<String, Value>,
 }
 
 // Lower means stricter. A timed grant ends before a permanent one.
@@ -50,83 +57,141 @@ impl Levels {
         conn: &Connection,
         row: &ChatRow,
         project: Option<i64>,
-    ) -> Result<Option<Self>, CoreError> {
-        let agent = agent(conn, row)?;
-        // Losing a stricter agent must not uncover a wider grant.
-        for (scope, id) in [("agent", agent), ("project", project)] {
-            if let Some(id) = id
-                && !active(conn, scope, id)?
-            {
-                return Ok(None);
-            }
-        }
-
-        Ok(Some(Self {
-            chat: row.id,
-            agent,
-            project,
-            ai: row.ai.clone(),
-        }))
+        fields: &[&str],
+    ) -> Result<Self, CoreError> {
+        let mut listed = Self::listed(conn, [(row, project)], fields)?;
+        listed
+            .remove(&row.id)
+            .ok_or_else(|| CoreError::NotFound("This chat is no longer available.".into()))
     }
 
-    pub(crate) fn resolve(
-        &self,
+    // One query for the whole page, including the names of the settings' sources.
+    // A team counts as available even if it has no setting of its own.
+    fn listed<'a>(
         conn: &Connection,
-        mode: &str,
-        field: &str,
-        now: Ms,
-    ) -> Result<(String, Value), CoreError> {
-        let at = |scope: String| -> Result<Option<(String, Value)>, CoreError> {
-            let value = pref(conn, &format!("chat-context.{mode}.{field}.{scope}"))?;
-            Ok(value.filter(|v| !v.is_null() && v != "above").map(|v| {
+        rows: impl IntoIterator<Item = (&'a ChatRow, Option<i64>)>,
+        fields: &[&str],
+    ) -> Result<BTreeMap<i64, Self>, CoreError> {
+        let mut levels = BTreeMap::new();
+        let mut listed = Vec::new();
+        for (row, project) in rows {
+            listed.push((row.id, project, row.lead_crew, &row.ai));
+            levels.insert(
+                row.id,
+                Self {
+                    chat: row.id,
+                    project,
+                    ai: row.ai.clone(),
+                    ..Self::default()
+                },
+            );
+        }
+        let mut query = conn.prepare_cached(
+            "WITH listed AS (
+                SELECT j.value->>0 AS chat, j.value->>1 AS project,
+                       nullif(coalesce(CAST(p.value AS INTEGER), j.value->>2), 0) AS agent,
+                       j.value->>3 AS ai
+                FROM json_each(?1) j LEFT JOIN prefs p ON p.key='chat-context.agent.'||(j.value->>0)
+             ), scopes(chat, scope, name, member) AS (
+                SELECT chat,'all','All chats',0 FROM listed
+                UNION ALL SELECT chat,'chat.'||chat,'This chat',0 FROM listed
+                UNION ALL SELECT chat,'ai.'||ai,'set for '||ai,0 FROM listed WHERE ai IS NOT NULL
+                UNION ALL SELECT chat,'project.'||project||'.ai.'||ai,ai||' in this project',0
+                    FROM listed WHERE ai IS NOT NULL AND project IS NOT NULL
+                UNION ALL SELECT chat,'project.'||project,CASE WHEN t.id IS NOT NULL THEN 'This project' END,0
+                    FROM listed LEFT JOIN projects p ON p.id=project AND p.trashed_at IS NULL
+                    LEFT JOIN teams t ON t.id=p.team_id AND t.trashed_at IS NULL WHERE project IS NOT NULL
+                UNION ALL SELECT chat,'agent.'||agent,c.name,0 FROM listed
+                    LEFT JOIN crew c ON c.id=agent AND c.trashed_at IS NULL WHERE agent IS NOT NULL
+                UNION ALL SELECT chat,'team.'||t.id,t.name,1 FROM listed JOIN teams t
+                    ON agent IS NOT NULL AND t.trashed_at IS NULL AND
+                        (EXISTS(SELECT 1 FROM crew_teams WHERE crew_id=agent AND team_id=t.id)
+                         OR NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id=agent))
+                UNION ALL SELECT chat,'team.'||t.id,t.name,0 FROM listed JOIN teams t
+                    ON t.trashed_at IS NULL AND t.id IN (
+                        SELECT team_id FROM projects WHERE id=project
+                        UNION SELECT team_id FROM project_teams WHERE project_id=project)
+             )
+             SELECT s.chat,s.scope,s.name,s.member,p.key,p.value
+             FROM scopes s CROSS JOIN json_each(?2) f
+             LEFT JOIN prefs p ON p.key=f.value||s.scope
+                OR (s.scope='all' AND p.key=?3)"
+        )?;
+        let mut rows = query.query((
+            json!(listed).to_string(),
+            json!(fields).to_string(),
+            permissions::MATCH,
+        ))?;
+        while let Some(row) = rows.next()? {
+            let Some(one) = levels.get_mut(&row.get::<_, i64>(0)?) else {
+                continue;
+            };
+            let scope: String = row.get(1)?;
+            let Some(name) = row.get::<_, Option<String>>(2)? else {
+                // Losing a stricter agent must not uncover a wider grant.
+                if scope.starts_with("project.") {
+                    one.unavailable = Some("Project unavailable");
+                } else {
+                    one.unavailable.get_or_insert("Retired agent");
+                }
+                continue;
+            };
+            if let Some(id) = scope.strip_prefix("agent.") {
+                one.agent = id.parse().ok();
+            }
+            if let Some(id) = scope.strip_prefix("team.").and_then(|id| id.parse().ok()) {
+                one.teams.insert(id);
+                one.has_team |= row.get::<_, bool>(3)?;
+            }
+            if let Some(key) = row.get::<_, Option<String>>(4)? {
+                one.values
+                    .insert(key, serde_json::from_str(&row.get::<_, String>(5)?)?);
+            }
+            one.names.insert(scope, name);
+        }
+        Ok(levels)
+    }
+
+    pub(crate) fn resolve(&self, mode: &str, field: &str, now: Ms) -> (String, Value) {
+        let at = |scope: String| {
+            let value = self
+                .values
+                .get(&format!("chat-context.{mode}.{field}.{scope}"))
+                .cloned();
+            value.filter(|v| !v.is_null() && v != "above").map(|v| {
                 let expired = field == "permission" && v.as_i64().is_some_and(|until| until <= now);
                 (scope, if expired { json!("expired") } else { v })
-            }))
+            })
         };
-        if let Some(choice) = at(format!("chat.{}", self.chat))? {
-            return Ok(choice);
+        if let Some(choice) = at(format!("chat.{}", self.chat)) {
+            return choice;
         }
         if let Some(agent) = self.agent
-            && let Some(choice) = at(format!("agent.{agent}"))?
+            && let Some(choice) = at(format!("agent.{agent}"))
         {
-            return Ok(choice);
+            return choice;
         }
         let work = field == "permission";
         if work
             && let (Some(project), Some(ai)) = (self.project, &self.ai)
-            && let Some(choice) = at(format!("project.{project}.ai.{ai}"))?
+            && let Some(choice) = at(format!("project.{project}.ai.{ai}"))
         {
-            return Ok(choice);
+            return choice;
         }
         let mut local = if let Some(project) = self.project {
-            at(format!("project.{project}"))?
+            at(format!("project.{project}"))
         } else {
             None
         };
         if local.is_none() {
-            let mut teams = std::collections::BTreeSet::new();
-            if let Some(agent) = self.agent {
-                teams.extend(
-                    crate::teams::available(conn, Some(agent))?
-                        .into_iter()
-                        .map(|(id, _)| id),
-                );
-                if work && teams.is_empty() {
-                    return Ok((format!("agent.{agent}"), json!("ask")));
-                }
+            if work
+                && !self.has_team
+                && let Some(agent) = self.agent
+            {
+                return (format!("agent.{agent}"), json!("ask"));
             }
-            if let Some(project) = self.project {
-                let mut statement = conn.prepare_cached(
-                    "SELECT id FROM teams WHERE trashed_at IS NULL AND id IN (
-                        SELECT team_id FROM projects WHERE id=?1
-                        UNION SELECT team_id FROM project_teams WHERE project_id=?1)",
-                )?;
-                for team in statement.query_map([project], |r| r.get::<_, i64>(0))? {
-                    teams.insert(team?);
-                }
-            }
-            for team in teams {
-                if let Some(choice) = at(format!("team.{team}"))?
+            for team in &self.teams {
+                if let Some(choice) = at(format!("team.{team}"))
                     && local
                         .as_ref()
                         .is_none_or(|(_, v)| rank(&choice.1) < rank(v))
@@ -137,26 +202,26 @@ impl Levels {
         }
         if mode != "long"
             && let Some(ai) = &self.ai
-            && let Some(by_ai) = at(format!("ai.{ai}"))?
+            && let Some(by_ai) = at(format!("ai.{ai}"))
         {
-            let Some(here) = local else { return Ok(by_ai) };
+            let Some(here) = local else { return by_ai };
             // An expired choice is a stop at its original level, including ties.
-            let tie = pref(conn, permissions::MATCH)?;
+            let tie = self.values.get(permissions::MATCH);
             let use_ai = if here.1 == "expired" || by_ai.1 == "expired" {
                 by_ai.1 == "expired"
             } else {
-                match tie.as_ref().and_then(Value::as_str) {
+                match tie.and_then(Value::as_str) {
                     Some("project") => false,
                     Some("ai") => true,
                     _ => rank(&by_ai.1) < rank(&here.1),
                 }
             };
-            return Ok(if use_ai { by_ai } else { here });
+            return if use_ai { by_ai } else { here };
         }
         if let Some(here) = local {
-            return Ok(here);
+            return here;
         }
-        Ok(at("all".into())?.unwrap_or_else(|| {
+        at("all".into()).unwrap_or_else(|| {
             // Fill owns the default threshold, which is a structured choice.
             let value = if mode == "long" {
                 Value::Null
@@ -164,7 +229,7 @@ impl Levels {
                 json!(first(mode, field))
             };
             ("all".into(), value)
-        }))
+        })
     }
 }
 
@@ -191,28 +256,31 @@ impl ChatContext {
         };
         let works = project.is_some();
         let mode = if works { "work" } else { "talk" };
-        let Some(levels) = Levels::read(conn, row, project)? else {
+        let fields: &[&str] = if works {
+            &[
+                "chat-context.work.memory.",
+                "chat-context.work.rules.",
+                "chat-context.work.ask.",
+            ]
+        } else {
+            &["chat-context.talk.memory.", "chat-context.talk.rules."]
+        };
+        let levels = Levels::read(conn, row, project, fields)?;
+        if levels.unavailable.is_some() {
             return Ok(Self::default());
-        };
-        let resolve = |field: &str| -> Result<String, CoreError> {
-            Ok(levels
-                .resolve(conn, mode, field, 0)?
-                .1
-                .as_str()
-                .unwrap_or("off")
-                .to_owned())
-        };
-        let memory = resolve("memory")?;
+        }
+        let resolve = |field: &str| levels.resolve(mode, field, 0).1;
+        let memory = resolve("memory");
         let read_only = memory == "read" && (!works || program == AiProgram::Codex);
         let writes = works && memory == "app";
         Ok(Self {
             memory: writes || read_only,
             read_only,
-            rules: resolve("rules")? == "app",
+            rules: resolve("rules") == "app",
             ask: if writes && program == AiProgram::Claude {
-                match resolve("ask")?.as_str() {
-                    "follow" => MemoryAsk::Follow,
-                    "never" => MemoryAsk::Never,
+                match resolve("ask").as_str() {
+                    Some("follow") => MemoryAsk::Follow,
+                    Some("never") => MemoryAsk::Never,
                     _ => MemoryAsk::Always,
                 }
             } else {
@@ -340,12 +408,7 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
 
 fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> {
     if key.starts_with(permissions::PREFIX) {
-        permissions::check_time(to)?;
-        if to == "risky" && from.as_i64().is_some_and(|end| end <= tx.permission_now) {
-            return Err(CoreError::Invalid(
-                "Go ahead ended. Review the current permissions and choose again.".into(),
-            ));
-        }
+        permissions::check_time(from, to, tx.permission_now)?;
     }
     if !valid(tx.conn, key, to)? {
         return Err(CoreError::Invalid(

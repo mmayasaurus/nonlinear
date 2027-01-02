@@ -11,6 +11,7 @@ use crate::{
 use nonlinear_wire::{AiProgram, ChatPlace};
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub const PREFIX: &str = "chat-context.work.permission.";
 pub const APPLY: &str = "chat-context.work.permission.apply";
@@ -131,7 +132,12 @@ pub(crate) fn revoke(tx: &Tx, scope: &str, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub(super) fn check_time(value: &Value) -> Result<(), CoreError> {
+pub(super) fn check_time(from: &Value, value: &Value, now: Ms) -> Result<(), CoreError> {
+    if value == "risky" && from.as_i64().is_some_and(|end| end <= now) {
+        return Err(CoreError::Invalid(
+            "Go ahead ended. Review the current permissions and choose again.".into(),
+        ));
+    }
     if value.as_number().is_some_and(|n| {
         n.as_i64()
             .is_none_or(|end| end > jiff::Timestamp::MAX.as_millisecond())
@@ -209,7 +215,7 @@ fn settings(conn: &Connection) -> Result<Value, CoreError> {
     Ok(saved)
 }
 
-fn name(conn: &Connection, scope: &str, pane: bool) -> Result<String, CoreError> {
+fn name(conn: &Connection, scope: &str) -> Result<String, CoreError> {
     let Some((kind, id)) = scope.split_once('.') else {
         return Ok("All chats".into());
     };
@@ -225,9 +231,6 @@ fn name(conn: &Connection, scope: &str, pane: bool) -> Result<String, CoreError>
         _ => return Ok(scope.into()),
     };
     let title: String = conn.query_row(sql, [id], |r| r.get(0))?;
-    if !pane {
-        return Ok(title);
-    }
     let title: String = title.chars().flat_map(|c| c.escape_debug()).collect();
     Ok(if ai.is_empty() {
         format!("{kind} {id} · {title}")
@@ -244,7 +247,7 @@ fn question(
     now: Ms,
 ) -> Result<Option<String>, CoreError> {
     if key.starts_with(PREFIX) {
-        check_time(to)?;
+        check_time(from, to, now)?;
     }
     if (key.starts_with(PREFIX) || key == MATCH) && key != APPLY && !super::valid(conn, key, to)? {
         return Err(CoreError::Invalid(
@@ -256,10 +259,19 @@ fn question(
             "{}\nAgents may get more access when the AI’s permissions differ from the project’s or team’s. This choice also applies to memory and rule files.", match_label(to)
         )));
     }
-    if key.starts_with("chat-context.agent.") && from != to && conn.prepare_cached(
-        "SELECT 1 FROM prefs WHERE key GLOB 'chat-context.work.permission.*' AND value NOT IN ('\"ask\"','\"above\"')"
-    )?.exists([])? {
-        return Ok(Some(format!("Switching agents in chat {} may give the new agent more access. Check its permissions first.", key.trim_start_matches("chat-context.agent."))));
+    if key.starts_with("chat-context.agent.")
+        && from != to
+        && conn
+            .prepare_cached(
+                "SELECT 1 FROM prefs WHERE key GLOB 'chat-context.work.permission.*'
+                 AND (value IN ('\"go\"','\"risky\"') OR CAST(value AS INTEGER)>?1)",
+            )?
+            .exists([now])?
+    {
+        return Ok(Some(format!(
+            "Switching agents in chat {} may give the new agent more access. Check its permissions first.",
+            key.trim_start_matches("chat-context.agent.")
+        )));
     }
     let Some(scope) = key.strip_prefix(PREFIX) else {
         return Ok(None);
@@ -276,7 +288,7 @@ fn question(
             if k != ALL {
                 lines.push(format!(
                     "{} · {}",
-                    name(conn, &k[PREFIX.len()..], true)?,
+                    name(conn, &k[PREFIX.len()..])?,
                     describe(k, value)
                 ));
             }
@@ -301,7 +313,7 @@ fn question(
     }
     Ok(Some(format!(
         "{}\n{} → {}",
-        name(conn, scope, true)?,
+        name(conn, scope)?,
         describe(key, from),
         describe(key, to)
     )))
@@ -402,34 +414,49 @@ impl Store {
     pub fn chat_permission(&self, chat: i64, project: i64) -> Result<Decision, CoreError> {
         self.read(|conn| {
             let row = crate::chats::writable(conn, chat)?.row;
-            let Some(levels) = Levels::read(conn, &row, Some(project))? else {
-                return Ok(Decision {
-                    source: if super::active(conn, "project", project)? {
-                        "Retired agent"
-                    } else {
-                        "Project unavailable"
-                    }
-                    .into(),
-                    ..Decision::default()
-                });
-            };
-            let (scope, value) =
-                levels.resolve(conn, "work", "permission", self.permission_now())?;
-            Ok(Decision {
-                mode: Permission::of(&value),
-                until: value.as_i64(),
-                expired: value == "expired",
-                source: match scope.split_once('.') {
-                    Some(("chat", _)) => "This chat".into(),
-                    Some(("project", id)) => id.split_once(".ai.").map_or_else(
-                        || "This project".into(),
-                        |(_, ai)| format!("{ai} in this project"),
-                    ),
-                    Some(("ai", ai)) => format!("set for {ai}"),
-                    _ => name(conn, &scope, false)?,
-                },
-            })
+            let levels = Levels::read(conn, &row, Some(project), &[PREFIX])?;
+            Ok(levels.decision(self.permission_now()))
         })
+    }
+
+    /// The server has already read these rows and knows their live work folders.
+    pub fn chat_permissions(
+        &self,
+        chats: &[(&crate::ChatRow, i64)],
+    ) -> Result<BTreeMap<i64, Decision>, CoreError> {
+        if chats.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.read(|conn| {
+            let levels = Levels::listed(
+                conn,
+                chats.iter().map(|&(row, project)| (row, Some(project))),
+                &[PREFIX],
+            )?;
+            let now = self.permission_now();
+            Ok(levels
+                .into_iter()
+                .map(|(id, one)| (id, one.decision(now)))
+                .collect())
+        })
+    }
+}
+
+impl Levels {
+    fn decision(&self, now: Ms) -> Decision {
+        if let Some(source) = self.unavailable {
+            return Decision {
+                source: source.into(),
+                ..Decision::default()
+            };
+        }
+        let (scope, value) = self.resolve("work", "permission", now);
+        Decision {
+            mode: Permission::of(&value),
+            until: value.as_i64(),
+            expired: value == "expired",
+            source: self.names[&scope].clone(),
+        }
     }
 }
 

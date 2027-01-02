@@ -232,7 +232,7 @@ pub(crate) fn confirm_permissions(app: &App, question: String, apply: bool) -> R
         .window
         .as_ref()
         .map(|w| w.desk.as_ref())
-        .filter(|desk| desk.has_work_pane() && !app.is_practice() && !app.is_only_looked_at())
+        .filter(|_| trial(app))
         .ok_or_else(|| {
             Refusal::forbidden("Project permissions are available only in the trial app. Open a trial copy to use them.")
         })?;
@@ -411,14 +411,18 @@ impl Work {
     }
 
     fn permission(&self, app: &App) -> permissions::Decision {
-        // Codex has its own native workspace grant. Its further questions always ask.
-        let mut decision = app
+        let decision = app
             .store
             .chat_permission(self.chat, self.project())
             .unwrap_or_else(|_| permissions::Decision {
                 source: "Unavailable".into(),
                 ..Default::default()
             });
+        self.effective(decision)
+    }
+
+    // Codex has its own native workspace grant. Its further questions always ask.
+    pub(super) fn effective(&self, mut decision: permissions::Decision) -> permissions::Decision {
         if self.codex() && decision.mode == Permission::Ask && !decision.expired {
             decision.mode = Permission::Risky;
             decision.source = "Codex workspace".into();
@@ -447,13 +451,13 @@ impl Work {
         lock(&self.here).question.is_some()
     }
 
-    pub(super) fn view(&self, app: &App) -> ChatWork {
+    pub(super) fn view(&self, decision: permissions::Decision) -> ChatWork {
         let permissions::Decision {
             mode,
             source,
             until,
             expired,
-        } = self.permission(app);
+        } = decision;
         ChatWork {
             path: visible(&self.path().to_string_lossy()),
             own_copy: true,
@@ -650,7 +654,7 @@ impl Work {
 
     pub(super) fn handoff(&self, app: &App) -> Result<Vec<String>, TalkError> {
         self.check(app)?;
-        let view = self.view(app);
+        let view = self.view(self.permission(app));
         let mut facts = vec![
             format!("Work folder · {}", view.folder),
             format!(

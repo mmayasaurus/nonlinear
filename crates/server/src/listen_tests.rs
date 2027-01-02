@@ -159,7 +159,8 @@ async fn a_permission_pane_can_wait_but_cannot_save_after_the_window_leaves() {
     set(Value::Null, json!("go"));
     let event = set(json!("go"), json!("ask"))[0];
     let (show, mut shown) = unbounded_channel();
-    let desk = StandIn::with_work_pane(move |_| {
+    let desk = StandIn::with_work_pane(move |pane| {
+        assert!(!pane.text.starts_with("Outside the trial"));
         let (yes, wait) = std::sync::mpsc::channel();
         show.send(yes).unwrap();
         wait.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -172,7 +173,12 @@ async fn a_permission_pane_can_wait_but_cannot_save_after_the_window_leaves() {
         window: Some(Window::new(Arc::new(desk), nonlinear_wire::CopyKind::Test).unwrap()),
         ..Settings::default()
     };
-    let app = Arc::new(App::new(Arc::new(b.store), 1, settings).unwrap());
+    let mut app = App::new(Arc::new(b.store), 1, settings).unwrap();
+    assert!(
+        crate::chats::runner::confirm_permissions(&app, "Outside the trial".into(), false).is_err()
+    );
+    app.settings.places = Some(crate::Places::under(b.dir.path()));
+    let app = Arc::new(app);
     for op in [
         json!({"window":{"set_chat_context":{"key":key, "from":"ask", "to":"go"}}}),
         json!({"owner":{"undo":{"event":event,"anyway":null}}}),

@@ -1944,6 +1944,8 @@ fn a_chat_with_its_own_answer_keeps_it_when_all_go_ahead() {
     b.clock.advance(60_000);
     assert_eq!(read(first).mode, Permission::Ask);
     assert!(read(first).expired);
+    let stale = b.store.permission_question(&here, &until, &json!("risky"));
+    assert!(invalid(stale).contains("Go ahead ended"));
     let next = new_chat(&b);
     assert_eq!(read(next).mode, Permission::Go);
     assert_eq!(read(next).source, "All chats");
@@ -2061,7 +2063,20 @@ fn expiry_never_uncovers_another_go_ahead() {
         b.store.pref(&format!("{PREFIX}all")).unwrap(),
         Some(json!("expired"))
     );
+    let switch = || {
+        b.store
+            .permission_question(
+                &format!("chat-context.agent.{chat}"),
+                &json!(agent),
+                &json!(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(switch(), None);
     choice("all", json!(b.store.now() + 60_000));
+    choice(&format!("agent.{agent}"), json!("ask"));
+    assert!(switch().is_some());
+    choice(&format!("agent.{agent}"), Value::Null);
     choice(&project, json!(b.store.now() + 30_000));
     b.clock.advance(20_000);
     b.clock.advance(-6_000);

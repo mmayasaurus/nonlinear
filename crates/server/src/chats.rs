@@ -455,10 +455,16 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::List(find) => {
             let mut list = store.chats(find)?;
             let book = talks.book();
-            for row in &mut list.chats {
-                book.fill_row(app, row);
-            }
+            let working: Vec<_> = list
+                .chats
+                .iter_mut()
+                .filter_map(|row| {
+                    row.state = book.state(row.id);
+                    book.work.get(&row.id).map(|work| (row, Arc::clone(work)))
+                })
+                .collect();
             drop(book);
+            fill_work(store, working)?;
             return Ok(json!(list));
         }
         ChatOp::Open {
@@ -471,7 +477,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 result => result?,
             };
             let book = talks.book();
-            book.fill_row(app, &mut page.chat);
+            page.chat.state = book.state(*chat);
             if let Some((at, limit)) = book.limits.get(chat) {
                 page.limit = Some(limit.clone());
                 page.limit_at = Some(*at);
@@ -510,6 +516,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 page.refresh = app.store.refresh_soon(*chat, said, &report)?;
             }
             if let Some(work) = work {
+                fill_work(store, vec![(&mut page.chat, Arc::clone(&work))])?;
                 work.fill(app, &mut page);
                 if let Some(note) = page.boundary {
                     page.can_go_back = store
@@ -860,12 +867,26 @@ fn keep_chat(app: &App) -> Option<Duration> {
     }
 }
 
-impl Book {
-    fn fill_row(&self, app: &App, row: &mut nonlinear_wire::ChatRow) {
-        row.state = self.state(row.id);
-        row.work = self.work.get(&row.id).map(|work| work.view(app));
+// Snapshot the live folders with the chat states. The book is free while the
+// store looks up the permissions for the whole page.
+fn fill_work(
+    store: &Store,
+    working: Vec<(&mut nonlinear_wire::ChatRow, Arc<runner::Work>)>,
+) -> Result<(), CoreError> {
+    let listed: Vec<_> = working
+        .iter()
+        .map(|(row, work)| (&**row, work.project()))
+        .collect();
+    let mut rights = store.chat_permissions(&listed)?;
+    for (row, work) in working {
+        row.work = rights
+            .remove(&row.id)
+            .map(|decision| work.view(work.effective(decision)));
     }
+    Ok(())
+}
 
+impl Book {
     fn state(&self, chat: i64) -> ChatState {
         self.states.get(&chat).cloned().unwrap_or(ChatState::Quiet)
     }
