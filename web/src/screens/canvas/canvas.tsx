@@ -1298,7 +1298,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     },
     drawThings: async (all, id) => {
       if (!its) throw new Error('The canvas didn’t load.')
-      const from = { things: all, look: props.look, getScreen: ({ n, screen }: CanvasThing) => props.getScreen(n, { ...(screen && { version: screen.version }) }) }
+      const from = { things: all, look: design.kept?.look ?? null, getScreen: ({ n, screen }: CanvasThing) => props.getScreen(n, { ...(screen && { version: screen.version }) }) }
       return (await its.pictureOfThings(from, [id], async (sha) => dataOf(await getPicture(sha)), { scale: 2 })).picture
     },
   })
