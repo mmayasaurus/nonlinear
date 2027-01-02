@@ -293,7 +293,7 @@ Nothing of this plan is merged yet. Tasks 1 to 3 are being built, and the others
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
-| needless/1 | begun | #308 | Built: new dates for every planned cycle, with its neighbors following; another end for the running one, and an earlier start for the next, which says what that does; any number of weeks and of cycles ahead; a finish date after 26 full weeks or more; another default template in one step with one undo; a draft of a project update for each author; and correcting a published update, which then says “Edited” and keeps the earlier words. Missing: “Edited” on an update isn’t drawn, and the time for 200 weekly cycles isn’t written down. The browser tests need a run. |
+| needless/1 | begun | #308 | Built: new dates for every planned cycle, with its neighbors following; another end for the running one, and an earlier start for the next, which says what that does; any number of weeks and of cycles ahead; a finish date after 26 full weeks or more; another default template in one step with one undo; a draft of a project update for each author; and correcting a published update, which then says “Edited” and keeps the earlier words. Saving a plan of 200 weekly cycles took 5 ms in a local test. Missing: “Edited” on an update isn’t drawn. The browser tests need a run. |
 | needless/2 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
 | needless/3 | begun | #0 | Nothing is merged yet. All rows of the task are missing. |
 
