@@ -143,7 +143,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Setting | Choices | What can go wrong | Where, and which task |
 |---|---|---|---|
 | Hidden files of a folder | **Hide** / Show | "Some of them steer other programs." | At the folder, folded. Task 14 |
-| Pictures from the internet | **Only when I press** / Show them | "Whoever put it there sees when you look, and from where." | Preferences, General, folded. Task 12. The server fetches them, so the page stays shut |
+| Pictures from the internet | **Only when I press** / Show them | "Whoever put it there sees when you look, and from where." | Settings > General > Writing. Task 12. The server fetches them, so the page stays shut |
 | Films | **A card** / Play them here | The same, and "Its code runs in a window beside your work." | The same place, folded. Playing waits for stage 11b's view for the running app, which is shut off from everything else |
 | "Share…", the part "Your agents" | On a page, "Only some…" opens the shared “For” picker (6d/54a). Otherwise: Can't see it / Can read / Can suggest (with Task 22b of [9i](2026-12-29-stage-9i-what-other-apps-do-well.md)) / Can write. At first **Can write** for a page, a canvas and a project, and **Can't see it** for a folder that you add and for a chat | "What agents read goes to their company." | The window "Share…" at the thing, and in words at its name, in sight. Tasks 5 and 9b; a folder: 14 |
 | May they see files in it that may hold passwords? (added on 2026-12-29) | **No** / Yes | "What is in there goes to their company, too." | At the folder, in sight as soon as agents see the folder. Task 14 |
@@ -437,7 +437,7 @@ Checked until 2027-01-23.
 **"Edited … by …" below a page's title** *(the owner, on 2026-12-31: "Can we have all docs pages also show a "last edited on x date by y person" (with y person linked to their profile) like underneath the title near where the green "checked" text is?")*
 
 - In the line below the title, between whose page it is and "Checked": **"Edited 6 min ago by Merino"**. From the second day on with the date: "Edited December 18 by Merino", with the year once it is another one. The exact day and time stand in the tooltip and for a screen reader.
-- **The name is a link:** an agent leads to its page in the crew, the owner's own ("by you") to "Your profile", another person to their profile (9f). Somebody who is gone is a name without a link.
+- **The name is a link:** an agent leads to its page in the crew, the owner's own ("by you") to "Settings > General > Your profile", another person to their profile (9f). Somebody who is gone is a name without a link.
 - **The time is a link, too:** it opens "Versions" at the last change, so one sees at once what was changed.
 - For all pages: in a project, in Docs, private ones, notes in a folder of the Mac. A file that was changed by another program says "Edited December 18 outside Nonlinear", without a name, since nobody can know it.
 - An accepted suggestion names who wrote it ("by Merino"); who accepted it stands in "Versions".
@@ -453,7 +453,7 @@ Checked until 2027-01-23.
 - **Somebody else is in the page:** "Merino is editing “When it ends”", a press goes there.
 - **A press on the number of words** opens a small window: words, characters, about how long to read, and one line for agents: "An agent that reads the whole page: about 1,900 tokens. Most get only the part they need." Counted at about four characters a token, and it says "about". Not in the bar itself.
 - **A hint only when it helps:** once a page is so long that agents get its headings first, the bar says so once, "Long page: agents see the headings first", with the little "i".
-- Preferences > Docs: "Word count while editing": on at first. A right-click on the bar has the same.
+- Settings > General > Writing: "Word count while editing": on at first. A right-click on the bar has the same.
 - The same bar for an issue's description when it is opened large, and for notes in folders of the Mac.
 - One place for "Saved": where the head of the page says it today, it moves here while editing.
 - Narrow windows: only the words and "Saved". A screen reader hears the numbers when it asks for them, never by itself while somebody types. Counting costs nothing that one could feel, also with 100,000 words.
