@@ -198,7 +198,8 @@ export function updateTab(state: SidebarState, id: string, patch: (tab: SideTab)
 export interface SidebarController {
   state: SidebarState
   closedStack: readonly SideTab[]
-  open: (input: SideTabInput) => void
+  /** Several go in at once: each call starts from the state as it was drawn. */
+  open: (...inputs: readonly SideTabInput[]) => void
   close: (id: string) => void
   reopen: () => void
   select: (id: string) => void
@@ -220,7 +221,7 @@ function buildController(
   return {
     state: effectiveState,
     closedStack,
-    open: (input) => { commit(openTab(state, input)) },
+    open: (...inputs) => { commit(inputs.reduce((now, input) => openTab(now, input), state)) },
     close: (id) => {
       const { state: next, closed } = closeTab(state, id)
       if (closed) setClosedStack([...closedStack, closed].slice(-MAX_CLOSED))

@@ -2,7 +2,7 @@
 //! starts the program with a question, and reads what it prints.
 //!
 //! `gh` can do far more than Nonlinear wants, writing included. So every question goes through
-//! `Question`. It accepts two read-only REST endpoints and a fixed GraphQL query.
+//! `Question`. Each endpoint and GraphQL document is fixed here.
 //!
 //! **Nobody ends a `gh` that hangs.** It can be renewing the sign-in, and by its manual
 //! (`gh auth login`) that can be lost if it is ended then. So after a while nobody waits for it
@@ -55,7 +55,68 @@ pub(crate) struct Question {
     pub only: Option<&'static str>,
 }
 
+pub(crate) enum ReviewQuery {
+    Details,
+    Replies,
+    File,
+    Confirm,
+    Reply,
+    Resolve,
+    Comment,
+}
+
 impl Question {
+    pub(crate) fn review(query: ReviewQuery, variables: serde_json::Value) -> Self {
+        let query = match query {
+            ReviewQuery::Details => include_str!("github/questions/details.graphql"),
+            ReviewQuery::Replies => include_str!("github/questions/replies.graphql"),
+            ReviewQuery::Confirm => include_str!("github/questions/confirm.graphql"),
+            ReviewQuery::Reply => include_str!("github/questions/reply.graphql"),
+            ReviewQuery::Resolve => include_str!("github/questions/resolve.graphql"),
+            ReviewQuery::Comment => include_str!("github/questions/comment.graphql"),
+            ReviewQuery::File => include_str!("github/questions/file.graphql"),
+        };
+        Self::review_graph(query, variables)
+    }
+
+    /// Only the numbered copies of the same field vary. Paths and revision
+    /// names are always variables, never GraphQL. No file contents here.
+    pub(crate) fn originals(owner: &str, name: &str, expressions: &[String]) -> Self {
+        use serde_json::json;
+        let mut variables = json!({"owner": owner, "name": name});
+        let mut query = String::from("query Originals($owner: String!, $name: String!");
+        let mut fields = String::new();
+        for (n, expression) in expressions.iter().enumerate() {
+            variables[format!("file{n}")] = json!(expression);
+            query.push_str(&format!(", $file{n}: String!"));
+            fields.push_str(&format!(" file{n}: object(expression: $file{n}) {{ oid }}"));
+        }
+        query.push_str(") { rateLimit { cost limit remaining resetAt } repository(owner: $owner, name: $name) { databaseId");
+        query.push_str(&fields);
+        query.push_str(" } }");
+        Self::review_graph(&query, variables)
+    }
+
+    fn review_graph(query: &str, variables: serde_json::Value) -> Self {
+        Self {
+            address: "graphql".into(),
+            input: Some(serde_json::json!({ "query":query, "variables":variables }).to_string()),
+            only: None,
+        }
+    }
+    pub(crate) fn review_comparison(repo: &str, base: &str, head: &str) -> Option<Self> {
+        let mut question = Self::comparison(repo, base, head)?;
+        question.only = Some(
+            "{base:.merge_base_commit.sha,files:[.files[] | {filename,previous_filename,status,sha,additions,deletions}]}",
+        );
+        Some(question)
+    }
+    pub(crate) fn review_page(repo: &str, number: u32, page: u32) -> Option<Self> {
+        let mut question = Self::pull_files(repo, number, Some(page))?;
+        question.only = Some("[.[] | {filename,previous_filename,status,sha,additions,deletions}]");
+        Some(question)
+    }
+
     /// Nothing if this is an address that Nonlinear has no business at.
     pub(crate) fn to(address: impl Into<String>) -> Option<Question> {
         let address = address.into();
@@ -221,6 +282,8 @@ impl Answer {
 pub(crate) enum NoAnswer {
     /// The program isn't there.
     NoProgram,
+    Busy,
+    NotStarted,
     NotSignedIn,
     /// GitHub can't be reached, or `gh` takes too long or fails.
     Silent,
@@ -260,14 +323,14 @@ impl Gate {
     ) -> Result<Answer, NoAnswer> {
         // One from before: somebody stopped waiting for it.
         if self.ends(patience).await.is_none() {
-            return Err(NoAnswer::Silent);
+            return Err(NoAnswer::Busy);
         }
         let (places, data) = (places.to_vec(), data.to_owned());
         let words = question.words();
         let input = question.input.clone();
         let start = move || {
             let program = find(&places).ok_or(NoAnswer::NoProgram)?;
-            start(program, &data, &words, input.as_deref()).map_err(|_| NoAnswer::Silent)
+            start(program, &data, &words, input.as_deref()).map_err(|_| NoAnswer::NotStarted)
         };
         let started = task::spawn_blocking(start).await;
         self.0 = Some(started.map_err(|_| NoAnswer::Silent)??);

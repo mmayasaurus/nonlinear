@@ -24,7 +24,7 @@ function Lines({ added, removed, atLeast = false, about = false }: { added: numb
 /** Under a reply: the files that it changed. Each opens beside the chat as it was then. */
 export function TurnFiles({ changed, onOpen, onMore }: {
   changed: TurnChanged
-  onOpen: ((path: string) => void) | undefined
+  onOpen: ((...paths: readonly string[]) => void) | undefined
   onMore: ((from: number) => Promise<TurnFile[]>) | undefined
 }) {
   const [isOpen, setOpen] = useState(false)
@@ -72,7 +72,7 @@ export function TurnFiles({ changed, onOpen, onMore }: {
           {changed.at_least && <p>The lines of some files weren’t counted.</p>}
           {changed.by_command && <p>Some files changed while a command was running. The count may include changes others made in the same folder.</p>}
           {onOpen && count > 1 && count <= AT_ONCE && (
-            <Button look="text" size="small" onPress={() => { for (const { path } of files) onOpen(path) }}>Open all</Button>
+            <Button look="text" size="small" onPress={() => { onOpen(...files.map(({ path }) => path)) }}>Open all</Button>
           )}
         </>
       )}

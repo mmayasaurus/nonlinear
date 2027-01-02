@@ -212,7 +212,7 @@ test('with the keyboard alone: change the words of a part, and ask two agents fo
     if ((await choice.getAttribute('aria-selected')) !== 'true') await choice.click()
   }
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Ask for 2 versions' }).press('Enter')
+  await page.getByRole('button', { name: 'Ask for 2 alternatives' }).press('Enter')
   await expect(page.getByText('Waiting for agent-a')).toBeVisible()
   await expect(page.getByText('Waiting for agent-b')).toBeVisible()
 })

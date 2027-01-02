@@ -1,0 +1,9 @@
+query ReviewFile($owner: String!, $name: String!, $before: String!, $now: String!, $hasBefore: Boolean!, $hasNow: Boolean!) {
+  rateLimit { cost limit remaining resetAt }
+  repository(owner: $owner, name: $name) {
+    databaseId
+    before: object(expression: $before) @include(if: $hasBefore) { ...Contents }
+    now: object(expression: $now) @include(if: $hasNow) { ...Contents }
+  }
+}
+fragment Contents on Blob { oid isBinary isTruncated text }

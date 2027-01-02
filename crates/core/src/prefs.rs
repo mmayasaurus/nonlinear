@@ -485,6 +485,11 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
     let Some((kind, name)) = about.split_once('-') else {
         return Ok(Unknown);
     };
+    // A review belongs to a GitHub pull request. An issue linked to it can
+    // disappear without taking the review (or its unsent words) along.
+    if kind == "review" && name.parse::<i64>().is_ok_and(|id| id > 0) {
+        return Ok(Absent);
+    }
     if kind == "initiative" {
         return Ok(name
             .parse()
@@ -863,6 +868,12 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.long chat percent",
                 "draft.owner.long chat tokens",
                 "draft.sidebar.new",
+                "draft.review-7.review",
+                "draft.review-7.reply thread-1",
+                "draft.review-7.resolve thread-1",
+                "draft.review-7.leave out reply thread-1",
+                "draft.review-7.leave out resolve thread-1",
+                "draft.review-7.leave out review",
                 "draft.owner.name",
                 "draft.owner.name-2",
                 "draft.owner.name-2-3",

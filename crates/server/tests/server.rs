@@ -602,10 +602,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             )
             .unwrap(),
         ),
+        OwnerOp::CanvasBack {
+            canvas: 1,
+            to: 1,
+            seen: 2,
+        },
         OwnerOp::ScreenBack {
             canvas: 1,
             thing: 2,
             version: 1,
+            seen: None,
         },
         OwnerOp::AskScreens(
             serde_json::from_value(
@@ -936,6 +942,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let notice = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         reviews: Vec::new(),
         votes: Vec::new(),
@@ -1193,6 +1200,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 version: None,
                 part: None,
                 to_save: None,
+                beside: None,
             },
             true,
         ),
@@ -1845,6 +1853,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
             OwnerOp::PlaceNote { .. } => 400,
+            // The canvas isn't at the change that this preview showed.
+            OwnerOp::CanvasBack { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
@@ -4069,6 +4079,10 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::KeyModels { .. }
             | WindowOp::PickKeyModel { .. }
             | WindowOp::CodeLook { .. }
+            | WindowOp::PullReview { .. }
+            | WindowOp::ReviewFile { .. }
+            | WindowOp::SendReview(_)
+            | WindowOp::IssueForPull { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. }
@@ -4203,6 +4217,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CodeRunStop { .. }
         | WindowOp::CodeRunSend { .. }
         | WindowOp::CodeSave { .. }
+        | WindowOp::SendReview(_)
+        | WindowOp::IssueForPull { .. }
         | WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
@@ -4345,6 +4361,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::ReviewQueue { .. }
         | WindowOp::GitWork { .. }
         | WindowOp::WhereItWouldStart { .. }
         | WindowOp::SharedWork { .. }
@@ -4353,6 +4370,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Fit { .. }
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
+        | WindowOp::PullReview { .. }
+        | WindowOp::ReviewFile { .. }
         | WindowOp::CodeFile { .. }
         | WindowOp::CodeFind { .. }
         | WindowOp::CodeOpen { .. }
@@ -4606,6 +4625,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::LinearKey
             // The folders of today have nothing to do with a copy from another day.
             | WindowOp::CodeLook { .. }
+            | WindowOp::PullReview { .. }
+            | WindowOp::ReviewFile { .. } | WindowOp::SendReview(_) | WindowOp::IssueForPull { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }

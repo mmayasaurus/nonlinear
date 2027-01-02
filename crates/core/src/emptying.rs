@@ -1376,6 +1376,9 @@ const BLANK: &[(TrashKind, &str)] = &[
         OR reply_id IN (SELECT id FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these)))"),
     (TrashKind::Note, "DELETE FROM note_replies WHERE note_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Note, "DELETE FROM canvas_files WHERE note_id IN (SELECT value FROM json_each(:these))"),
+    // Who still has to hear of a pick on it, or of an edit by hand. There is nothing left to hear.
+    (TrashKind::Canvas, "DELETE FROM settings WHERE EXISTS(SELECT 1 FROM json_each(:these) WHERE settings.key GLOB 'pick:crew:*:' || value)
+        OR (key GLOB 'hand:crew:*' AND CAST(value AS INTEGER) IN (SELECT id FROM canvas_screens WHERE canvas_id IN (SELECT value FROM json_each(:these))))"),
     (TrashKind::Canvas, "DELETE FROM canvas_screens WHERE canvas_id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "UPDATE canvases SET title='',picked=NULL,trashed_at=coalesce(trashed_at,:now),emptied_at=:now WHERE id IN (SELECT value FROM json_each(:these))"),
     (TrashKind::Canvas, "DELETE FROM canvas_things WHERE canvas_id IN (SELECT value FROM json_each(:these))"),

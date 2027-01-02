@@ -29,6 +29,36 @@ const IN_WORDS: [&str; 25] = [
 const GAP: &str = "\u{fffd}";
 const COMMENT: &str = "<!--";
 
+/// A Markdown link whose label ends in "Preview". The window still has to
+/// decide whether its destination is an address that a browser may open.
+pub fn preview_links(body: &str) -> Vec<String> {
+    use comrak::{Arena, Options, nodes::NodeValue, parse_document};
+
+    let arena = Arena::new();
+    let mut options = Options::default();
+    options.extension.table = true;
+    let page = parse_document(&arena, body, &options);
+    let mut links = Vec::new();
+    for node in page.descendants() {
+        let data = node.data();
+        let NodeValue::Link(link) = &data.value else {
+            continue;
+        };
+        let mut label = String::new();
+        for part in node.descendants() {
+            match &part.data().value {
+                NodeValue::Text(text) => label.push_str(text),
+                NodeValue::Code(code) => label.push_str(&code.literal),
+                _ => {}
+            }
+        }
+        if label.trim_end().ends_with("Preview") {
+            links.push(link.url.clone());
+        }
+    }
+    links
+}
+
 pub(crate) fn in_sight(body: &str) -> String {
     let body = body.replace("\r\n", "\n").replace('\r', "\n");
     let mut reader = Reader {

@@ -905,11 +905,11 @@ impl Store {
                 return Ok(news);
             }
             let Some(after) = after else { return Ok(news) };
-            let mut stmt = conn.prepare(
-                "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1
+            let mut stmt = conn.prepare(&format!(
+                "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1 AND {}
                 AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor IS NOT ?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
-                ORDER BY id",
-            )?;
+                ORDER BY id", crate::undo_rules::still_says("events")
+            ))?;
             let author = match actor {
                 Actor::ReadOnly => None,
                 _ => Some(actor.author()?),

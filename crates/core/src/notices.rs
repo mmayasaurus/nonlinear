@@ -161,6 +161,7 @@ impl Store {
         }
         // Three things can be said about each claim.
         if notice.screens.len() > NEWS
+            || notice.picks.len() > NEWS
             || notice.overlaps.len() > NEWS
             || notice.code.len() > NEWS
             || notice.reviews.len() > NEWS
@@ -241,6 +242,10 @@ impl Store {
                     && by_hand(conn, crew)?
                         .iter()
                         .any(|(id, _)| notice.screens.contains(id)))
+                || (!notice.picks.is_empty()
+                    && crate::canvas::unheard(conn, crew, NEWS)?
+                        .iter()
+                        .any(|(event, _)| notice.picks.contains(event)))
                 || !notice.notes.is_empty()
                 || !notice.overlaps.is_empty()
                 || !notice.rooms.is_empty()
@@ -259,6 +264,14 @@ impl Store {
                     if notice.screens.contains(&id) {
                         tx.conn.execute("DELETE FROM settings WHERE key=?1", [format!("hand:crew:{crew}:{id}")])?;
                         tx.event("canvas.heard", None, Value::Null, json!({"screen": id, "crew": crew}))?;
+                    }
+                }
+            }
+            if !notice.picks.is_empty() {
+                for (event, _) in crate::canvas::unheard(tx.conn, crew, NEWS)? {
+                    if notice.picks.contains(&event) {
+                        tx.conn.execute("DELETE FROM settings WHERE key GLOB ?1 AND CAST(value AS INTEGER)=?2", params![format!("pick:crew:{crew}:*"), event])?;
+                        tx.event("canvas.heard", None, Value::Null, json!({"pick": event, "crew": crew}))?;
                     }
                 }
             }
@@ -473,6 +486,11 @@ fn notice(
         screens.push(id);
         words.push(line);
     }
+    let mut picks = Vec::new();
+    for (event, line) in crate::canvas::unheard(conn, crew, NEWS)? {
+        picks.push(event);
+        words.push(line);
+    }
     let (reviews, review) = crate::reviews::notice(conn, crew, recipient.session.as_deref())?;
     let (votes, vote) = crate::votes::notice(conn, crew)?;
     let mut code = Vec::new();
@@ -568,6 +586,7 @@ fn notice(
     drop(looks);
     let rules = crate::house_rules::unheard(conn, crew, recipient.session.as_deref(), said)?;
     if screens.is_empty()
+        && picks.is_empty()
         && overlaps.is_empty()
         && code.is_empty()
         && pulls.is_empty()
@@ -632,6 +651,7 @@ fn notice(
     Ok(Some(Notice {
         stop: None,
         screens,
+        picks,
         overlaps,
         reviews,
         votes,

@@ -33,6 +33,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   canvas_picture: 'goes back',
   change_part: 'goes back',
   screen_back: 'goes back',
+  canvas_back: 'goes back',
   ask_screens: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Remove the empty screens from the canvas instead.' },
   ask_opinions: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Resolve its notes instead.' },
   add_note: isNew('Move it to Trash instead.'),
@@ -195,6 +196,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   trust_author: 'goes back',
   same_tool: 'goes back',
   set_chat_context: 'goes back',
+  issue_for_pull: 'goes back',
 }
 
 const noWay = (op: Op): NoWay | undefined => {

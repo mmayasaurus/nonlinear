@@ -130,7 +130,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
     page: (one) => { const { title, text } = made(one); does.onMakePage?.({ name: title, text }) },
   })
   const openTab = sidebar?.controller.open
-  const onTurnFile = openTab && ((id: number, path: string) => { openTab({ kind: 'turn', said: id, path }) })
+  const onTurnFile = openTab && ((id: number, ...paths: readonly string[]) => { openTab(...paths.map((path) => ({ kind: 'turn' as const, said: id, path }))) })
   const noBranch = copy ? 'This is a copy. Use the button below the conversation to continue' :
     chat.lead_project != null ? 'You can’t start a new chat from a project conversation' :
       saving.branch?.isSaving ? 'Creating the new chat…' : does.onBranch ? undefined : 'It isn’t available here'
