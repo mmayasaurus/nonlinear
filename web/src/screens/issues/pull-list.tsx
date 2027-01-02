@@ -20,6 +20,7 @@ import { askAgain } from '../crew/live-asks.ts'
 import { PullBadge, pullIsOld, reviewHref } from '../issue/pulls.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
+import { counted } from '../said/said.ts'
 import { useAddress, useWords } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { Known } from './view.ts'
@@ -41,20 +42,20 @@ interface Props extends Place {
 }
 
 const groups = [
-  { id: 'clean', label: 'Ready to merge', icon: 'check' },
-  { id: 'blocked', label: 'Needs attention', icon: 'comment' },
-  { id: 'waiting', label: 'Waiting', icon: 'cycle' },
-  { id: 'unknown', label: 'Status unknown', icon: 'help' },
-  { id: 'draft', label: 'Drafts', icon: 'write' },
-  { id: 'merged', label: 'Merged', icon: 'pr' },
-  { id: 'closed', label: 'Closed', icon: 'close' },
-  { id: 'unlinked', label: 'No linked issue', icon: 'nobody' },
+  { id: 'clean', label: 'Ready to merge', icon: 'check', note: 'Nothing is in the way of merging.' },
+  { id: 'blocked', label: 'Needs attention', icon: 'comment', note: 'A check, a comment or a conflict prevents merging.' },
+  { id: 'waiting', label: 'Waiting', icon: 'cycle', note: 'Checks are still running, or something else is pending. This updates by itself.' },
+  { id: 'unknown', label: 'Status unknown', icon: 'help', note: 'Nonlinear can’t tell whether these can be merged.' },
+  { id: 'draft', label: 'Drafts', icon: 'write', note: 'Work is still in progress.' },
+  { id: 'merged', label: 'Merged', icon: 'pr', note: 'These changes are part of the project now.' },
+  { id: 'closed', label: 'Closed', icon: 'close', note: 'These were closed without being merged.' },
+  { id: 'unlinked', label: 'No linked issue', icon: 'nobody', note: 'These don’t appear on any issue.' },
 ] as const
 
 const filters = [
   { id: 'clean', label: 'Ready to merge', icon: 'check' },
   { id: 'failed', label: 'Checks failed', icon: 'close' },
-  { id: 'threads', label: 'Open review threads', icon: 'comment' },
+  { id: 'threads', label: 'Open conversations', icon: 'comment' },
   { id: 'conflict', label: 'Conflicts', icon: 'blocked' },
   { id: 'draft', label: 'Drafts', icon: 'write' },
 ] as const
@@ -105,7 +106,7 @@ export function PullList({ team, project, ways, known, queue, onQueue }: Props) 
   const { lines, page, hasMore, isLoading, problem, watch, expired } = useQueue({ team, project }, queue, filter, opened, now)
   const current = lines.find((row) => String(row.pull) === opened)
   const sections = queue || expired
-    ? [{ id: 'queue', label: queue ? 'Review queue' : 'Status unknown', icon: 'pr' as const, rows: lines, count: page?.total }]
+    ? [{ id: 'queue', label: queue ? 'Review queue' : 'Status unknown', icon: 'pr' as const, note: undefined, rows: lines, count: page?.total }]
     : groups.map((group) => ({ ...group, rows: lines.filter((row) => row.group === group.id), count: page?.groups[group.id] }))
   return (
     <div className="issues queue-screen">
@@ -137,11 +138,12 @@ export function PullList({ team, project, ways, known, queue, onQueue }: Props) 
         {!lines.length ? <Empty icon="pr" title={queue ? 'No open pull requests' : filter ? 'No matching pull requests' : 'No pull requests'} />
           : <div className="issue-list-around" ref={list}>
             <Scroller className="issue-list queue-list" place="review-queue" label="Pull requests">
-              {sections.flatMap(({ id, label, icon, rows, count }) => rows.length ? [
+              {sections.flatMap(({ id, label, icon, note, rows, count }) => rows.length ? [
                 <header key={id} className="issue-group">
                   <Icon name={icon} size={16} />
                   <h2 className="issue-group-title">{label}</h2>
                   <span className="issue-group-count">{count}</span>
+                  {note && <span className="issue-group-count">{note}</span>}
                 </header>,
                 ...rows.flatMap((row, index) => {
                   const line = <Row key={row.pull} {...{ row, team, project, known, queue, now }} />
@@ -166,16 +168,17 @@ function Row({ row, known, team, project, queue, now }: Pick<Props, 'known' | 't
   query.set('review', String(pull))
   const href = first ? reviewHref(first.id, pull) : `${path}?${query.toString()}`
   const current = statusOf(row, now)
+  const conversations = current && threads > 0 ? counted(threads, 'open conversation') : ''
   return (
     <div className="issue-row queue-row" data-key={pull}>
-      <Leads href={href} className="queue-main" label={`Review pull request ${String(mark.number)} in ${mark.repo}`}>
+      <Leads href={href} className="queue-main" label={`Review pull request ${String(mark.number)} in ${mark.repo}${conversations && `, ${conversations}`}`}>
         {first && <IssueNumber id={first.id} known={known} />}
         <span className="issue-row-title">
           {first ? <Title>{first.title}</Title> : <AsNamed>{row.title || 'Title unavailable'}</AsNamed>}
         </span>
         <span className="issue-row-facts">
           <PullBadge pull={mark} tinted={false} />
-          {current && threads > 0 && <span><Icon name="comment" size={15} /> {threads} open {threads === 1 ? 'thread' : 'threads'}</span>}
+          {conversations && <span><Icon name="comment" size={15} /> {conversations}</span>}
           {current && row.conflict && <span>Conflict</span>}
           {queue && <span>Blocks {issues(holds_up)}</span>}
           <span><Icon name="pr" size={15} /><AsNamed>{mark.repo}</AsNamed> #{mark.number}</span>
