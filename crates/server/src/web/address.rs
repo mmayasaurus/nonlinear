@@ -36,7 +36,9 @@ impl fmt::Debug for Host {
 }
 
 impl Host {
-    /// Also takes the old ways to write a number, such as `127.1` or `0x7f000001`.
+    /// Also takes the old ways to write a number, such as `127.1` or `0x7f000001`. One dot at the end
+    /// is an ordinary way to write any of them, and goes first. Whoever takes a name from a page asks
+    /// `has_gap` too.
     pub fn name(text: &str) -> Host {
         let text = text.strip_suffix('.').unwrap_or(text);
         let inner = text
@@ -53,6 +55,12 @@ impl Host {
 
     pub fn ip(ip: IpAddr) -> Host {
         Host::Ip(plain(ip))
+    }
+
+    /// Whether there is nothing between two dots, or nothing at all. Nobody has such a name, but one
+    /// program reads `localhost..` as `localhost` and the next one doesn't.
+    pub(super) fn has_gap(&self) -> bool {
+        matches!(self, Host::Name(name) if name.split('.').any(str::is_empty))
     }
 
     /// Names that always mean this Mac.
@@ -122,6 +130,11 @@ fn plain(ip: IpAddr) -> IpAddr {
     } else {
         six.into()
     }
+}
+
+/// Whether this means this Mac by the address that every computer has for itself, in any form.
+pub(super) fn is_loopback(ip: IpAddr) -> bool {
+    plain(ip).is_loopback()
 }
 
 /// An address of this Mac, and how many of its first bits all in the same network have.

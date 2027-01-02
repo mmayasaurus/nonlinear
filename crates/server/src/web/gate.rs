@@ -11,35 +11,55 @@ use futures_util::future::BoxFuture;
 use nix::ifaddrs::getifaddrs;
 use nonlinear_core::{CoreError, new_key};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-use tokio::io::{AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::{JoinSet, spawn_blocking};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
-use super::address::{Host, Network, Place, place};
+use super::address::{Host, Network, Place, is_loopback, place};
 use super::socks::{self, Target};
+
+// Every number here protects this Mac: its open files, its threads and its memory, which the
+// database, the window and the agents need, too. None of them says what the owner may open, how much
+// a page may load or how long it may stay.
 
 /// How long somebody may take to show the word and to say where they want to go. WebKit does
 /// both at once. Without it, a program that only holds the door would keep a page out.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// So many can stand at one gate without having shown the word.
+/// So many can stand at the door of one gate: who hasn't shown the word, and who waits for a place.
+/// Each holds an open file. The others stay outside, where the Mac itself keeps them waiting.
 const STRANGERS: usize = 64;
-/// So many connections one gate carries at once, and so many all of them together. Each needs two
-/// open files, and the database, the window and the agents need some, too. A page that wants more
-/// waits until one ends: nothing is refused or cut off.
+/// So many connections one gate carries at once, and so many all of them together. Each holds open
+/// files. A page that wants more waits until one ends: nothing is refused or cut off.
 const ONE_GATE: usize = 512;
 const ALL_GATES: usize = 1536;
-/// What this program may have open then, and what stays free for everything else.
-const FILES: u64 = 4096;
+/// The most files that one connection holds: the page's side, and two addresses that are being called.
+/// Later it is two.
+const FILES_EACH: u64 = 1 + AT_ONCE as u64;
+/// What this program may have open then, and what stays free for everything else. What is left over
+/// is for those at the doors.
+const FILES: u64 = 6144;
 const SPARE: u64 = 1024;
+/// Once one side has ended, the other one may say nothing for so long. Then the place is free: a
+/// website that never hangs up would hold it, and its files, for a page that left long ago. Whatever
+/// still moves begins the time anew, so a download that runs is never cut off.
+const SILENCE: Duration = Duration::from_secs(30);
 /// So many names are looked up at once. Each look-up holds a thread until the Mac gives up, and the
 /// database works with threads from the same pool: a page full of dead names would keep everybody
 /// waiting. The others wait for their turn.
 const LOOK_UPS: usize = 64;
+/// So many addresses of one name are looked at, and so many of them called at the same time. A name can
+/// have hundreds, and each call holds an open file, each look a question to the database.
+const ADDRESSES: usize = 8;
+const AT_ONCE: usize = 2;
 /// If one of several addresses doesn't answer, the next one is tried beside it after this long.
 const NEXT: Duration = Duration::from_millis(250);
-/// How many reasons are kept for the bar.
+/// An address that stays silent for so long makes room for the next one. If none waits behind it, it
+/// has as long as the Mac gives it.
+const MAKES_ROOM: Duration = Duration::from_secs(5);
+/// How many reasons are kept in memory for the bar.
 const REASONS: usize = 64;
 
 /// The number of a storage: an agent's, a project's, a copy's, or that of one near address or one
@@ -64,8 +84,9 @@ pub enum Allows {
 
 /// What the owner refused. It is asked for each connection, so it may look into the database.
 pub trait Lists: Send + Sync + 'static {
-    /// Whether this host stands under "Never open" for anybody who shares this storage. The port is
-    /// there for an address of this Mac or its network.
+    /// Whether this host stands under "Never open" for anybody who shares this storage. For each
+    /// connection this is asked without a port, for what holds for the whole host, and with its port.
+    /// Both are asked for the name that the page used and for the number that it leads to.
     fn never(&self, store: StoreId, host: &Host, port: Option<u16>) -> bool;
     /// The owner's choice "Go by the name", behind a proxy that takes only names.
     fn by_name(&self) -> bool;
@@ -272,18 +293,20 @@ pub struct Gates {
     outside: Arc<dyn Outside>,
     room: Arc<Semaphore>,
     patience: Duration,
+    silence: Duration,
 }
 
 impl Gates {
     pub fn new(ours: Arc<Ours>, outside: Arc<dyn Outside>) -> Arc<Gates> {
-        Gates::with_patience(ours, outside, PATIENCE)
+        Gates::with_times(ours, outside, PATIENCE, SILENCE)
     }
 
     /// For tests, which can't wait that long.
-    pub fn with_patience(
+    pub fn with_times(
         ours: Arc<Ours>,
         outside: Arc<dyn Outside>,
         patience: Duration,
+        silence: Duration,
     ) -> Arc<Gates> {
         let room = Arc::new(Semaphore::new(room()));
         Arc::new(Gates {
@@ -291,6 +314,7 @@ impl Gates {
             outside,
             room,
             patience,
+            silence,
         })
     }
 
@@ -325,6 +349,7 @@ impl Gates {
         let door = Door {
             word: word.clone(),
             patience: self.patience,
+            silence: self.silence,
             strangers: Arc::new(Semaphore::new(STRANGERS)),
             here: Arc::new(Semaphore::new(ONE_GATE)),
             all: Arc::clone(&self.room),
@@ -357,8 +382,8 @@ fn room() -> usize {
         }
     }
     let spare = SPARE.min(files / 2);
-    let pairs = usize::try_from((files - spare) / 2).unwrap_or(ALL_GATES);
-    pairs.min(ALL_GATES)
+    let places = usize::try_from((files - spare) / FILES_EACH).unwrap_or(ALL_GATES);
+    places.min(ALL_GATES)
 }
 
 pub struct Gate {
@@ -400,6 +425,7 @@ impl Gate {
 struct Door {
     word: String,
     patience: Duration,
+    silence: Duration,
     strangers: Arc<Semaphore>,
     here: Arc<Semaphore>,
     all: Arc<Semaphore>,
@@ -456,12 +482,13 @@ async fn serve(mut client: TcpStream, door: Door, stranger: OwnedSemaphorePermit
         heard = timeout(door.patience, socks::hear(&mut client, &door.word)) => heard,
         () = ended(&mut signs) => return,
     };
-    drop(stranger);
     let Ok(Ok((host, port))) = heard else {
         return;
     };
     let found = async {
         let places = (place_in(&door.here).await, place_in(&door.all).await);
+        // Only now: whoever waits for a place still stands at the door.
+        drop(stranger);
         (door.inner.reach(&host, port).await, places)
     };
     // While a far computer takes its time, the page can have left long ago.
@@ -492,9 +519,58 @@ async fn serve(mut client: TcpStream, door: Door, stranger: OwnedSemaphorePermit
     };
     // How either of them ends, both have heard it from the other one. There is nobody to tell.
     tokio::select! {
-        _ = copy_bidirectional(&mut client, &mut far) => {}
+        () = carry(&mut client, &mut far, door.silence) => {}
         () = refused => {}
     }
+}
+
+/// Carries both ways until both sides have ended, one of them breaks off, or one has ended and
+/// nothing has moved for this long.
+async fn carry(client: &mut TcpStream, far: &mut TcpStream, silence: Duration) {
+    let (from_client, to_client) = client.split();
+    let (from_far, to_far) = far.split();
+    let (moved, one_ended) = (Mutex::new(Instant::now()), Notify::new());
+    let both = async {
+        tokio::try_join!(
+            pour(from_client, to_far, &moved, &one_ended),
+            pour(from_far, to_client, &moved, &one_ended),
+        )
+    };
+    let silent = async {
+        one_ended.notified().await;
+        loop {
+            let until = *lock(&moved) + silence;
+            if until <= Instant::now() {
+                return;
+            }
+            sleep_until(until).await;
+        }
+    };
+    tokio::select! {
+        _ = both => {}
+        () = silent => {}
+    }
+}
+
+/// One of the two ways. An error ends both: whoever is gone for good takes nothing more.
+async fn pour(
+    mut from: ReadHalf<'_>,
+    mut to: WriteHalf<'_>,
+    moved: &Mutex<Instant>,
+    one_ended: &Notify,
+) -> io::Result<()> {
+    let mut room = vec![0; 8 * 1024];
+    loop {
+        let many = from.read(&mut room).await?;
+        *lock(moved) = Instant::now();
+        if many == 0 {
+            break;
+        }
+        to.write_all(&room[..many]).await?;
+        *lock(moved) = Instant::now();
+    }
+    one_ended.notify_one();
+    to.shutdown().await
 }
 
 struct Inner {
@@ -509,6 +585,26 @@ struct Inner {
 /// A connection, and the address that we know it leads to.
 type Reached = (TcpStream, Option<SocketAddr>);
 
+/// The first few addresses of a name, the two kinds in turn: in a network where one kind leads
+/// nowhere, the other one still has its try.
+fn first_few(found: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let (mut older, mut newer) = (0, 0);
+    let mut turns: Vec<(usize, SocketAddr)> = found
+        .into_iter()
+        .map(|at| {
+            let turn = if at.is_ipv4() { &mut older } else { &mut newer };
+            *turn += 1;
+            (*turn, at)
+        })
+        .collect();
+    turns.sort_by_key(|(turn, _)| *turn);
+    turns
+        .into_iter()
+        .take(ADDRESSES)
+        .map(|(_, at)| at)
+        .collect()
+}
+
 impl Inner {
     fn keep(&self, host: Host, port: u16, why: WhyNot) {
         let mut reasons = lock(&self.reasons);
@@ -519,16 +615,18 @@ impl Inner {
         reasons.push_back((host, port, why));
     }
 
-    /// Asks the owner's list. It may look into the database, so it has a thread of its own. If it
-    /// can't answer, that counts as no.
-    async fn never(&self, host: Host, port: Option<u16>) -> bool {
-        let (lists, store) = (Arc::clone(&self.lists), self.store);
-        let asked = spawn_blocking(move || lists.never(store, &host, port));
+    /// Asks the owner's list, without the port and with it. It may look into the database, so it has
+    /// a thread of its own. If it can't answer, that counts as no.
+    async fn never(&self, host: &Host, port: u16) -> bool {
+        let (lists, store, host) = (Arc::clone(&self.lists), self.store, host.clone());
+        let asked = spawn_blocking(move || {
+            lists.never(store, &host, None) || lists.never(store, &host, Some(port))
+        });
         asked.await.unwrap_or(true)
     }
 
     async fn never_now(&self, host: &Host, port: u16, at: Option<SocketAddr>) -> bool {
-        if self.never(host.clone(), None).await {
+        if self.never(host, port).await {
             return true;
         }
         match at {
@@ -537,39 +635,48 @@ impl Inner {
         }
     }
 
-    /// Looks at an address, right before it is called. What counts is the address itself, whatever
-    /// name led there.
-    async fn look_at(&self, host: &Host, port: u16, at: SocketAddr) -> Result<(), WhyNot> {
+    /// Looks at an address, right before it is called, and says where it stands. On the web it counts
+    /// alone. At home the name that led there has to be allowed, too.
+    async fn look_at(&self, host: &Host, port: u16, at: SocketAddr) -> Result<Place, WhyNot> {
         let networks = self.outside.networks().map_err(|_| WhyNot::CantTell)?;
         let place = place(at.ip(), &networks);
         if place == Place::ThisMac && self.ours.has(port) {
             return Err(WhyNot::Nonlinear);
         }
+        // What the page itself wrote was asked for already.
         let number = Host::ip(at.ip());
-        let in_sight = matches!(place, Place::ThisMac | Place::Near).then_some(port);
-        // By its name the host was asked for already.
-        let is_new = *host != number || in_sight.is_some();
-        if is_new && self.never(number.clone(), in_sight).await {
+        if *host != number && self.never(&number, port).await {
             return Err(WhyNot::NeverOpen);
         }
+        // Else a network could show a website under such a name first, and an app of this Mac later.
+        if host.is_localhost() && !is_loopback(at.ip()) {
+            return Err(WhyNot::NoSuchName);
+        }
         match place {
-            Place::Web => Ok(()),
+            Place::Web => Ok(place),
             Place::Cloud => Err(WhyNot::Cloud),
             Place::Nowhere => Err(WhyNot::Nowhere),
-            Place::Near if matches!(self.allows, Allows::Web { near: true }) => Ok(()),
-            Place::Near | Place::ThisMac if self.is_named(host, port, at.ip(), place) => Ok(()),
+            Place::Near if matches!(self.allows, Allows::Web { near: true }) => Ok(place),
+            Place::Near | Place::ThisMac if self.is_named(host, port, at.ip(), place) => Ok(place),
             Place::Near => Err(WhyNot::InYourNetwork),
             Place::ThisMac => Err(WhyNot::OnThisMac),
         }
     }
 
-    /// Whether the owner allowed just this address and this port.
+    /// Whether the owner allowed just this host and this port. That an allowed address stands behind a
+    /// name isn't enough: a page keeps its rights when its name begins to lead somewhere else, so a
+    /// stranger's page would become one of the app that the owner allowed.
     fn is_named(&self, host: &Host, port: u16, ip: IpAddr, place: Place) -> bool {
+        // A number leads only to itself, and these names only to this Mac.
+        let is_sure = match host {
+            Host::Ip(_) => true,
+            Host::Name(_) => host.is_localhost() && is_loopback(ip),
+        };
         let named = match &self.allows {
             Allows::Web { .. } => return false,
             Allows::Near { host, port } => Some((host, *port)),
             Allows::OwnApp { ports, typed } => {
-                if ports.contains(&port) && ip.is_loopback() {
+                if ports.contains(&port) && is_sure && is_loopback(ip) {
                     return true;
                 }
                 typed.as_ref().map(|(host, port)| (host, *port))
@@ -578,8 +685,8 @@ impl Inner {
         named.is_some_and(|(allowed, at)| {
             at == port
                 && match allowed {
-                    Host::Ip(_) => *allowed == Host::ip(ip),
-                    Host::Name(_) if allowed.is_localhost() => ip.is_loopback(),
+                    Host::Ip(_) => is_sure && *allowed == Host::ip(ip),
+                    Host::Name(_) if allowed.is_localhost() => is_sure && is_loopback(ip),
                     // Whoever answers for a name in the network could say that it is this Mac.
                     Host::Name(_) => allowed == host && place == Place::Near,
                 }
@@ -587,7 +694,7 @@ impl Inner {
     }
 
     async fn reach(self: &Arc<Self>, host: &Host, port: u16) -> Result<Reached, WhyNot> {
-        if self.never(host.clone(), None).await {
+        if self.never(host, port).await {
             return Err(WhyNot::NeverOpen);
         }
         let ways = self.ways(host, port).await;
@@ -610,20 +717,20 @@ impl Inner {
                 _ => Err(WhyNot::NoSuchName),
             };
         }
-        let (mut good, mut why) = (Vec::new(), None);
-        for at in found {
+        let (mut here, mut good, mut why) = (Vec::new(), Vec::new(), None);
+        for at in first_few(found) {
             match self.look_at(host, port, at).await {
-                Ok(()) => good.push(at),
+                Ok(Place::ThisMac) => here.push(at),
+                Ok(_) => good.push(at),
                 Err(one) => why = why.or(Some(one)),
             }
         }
+        // Whatever else the name leads to: for a proxy, "this Mac" would be the proxy itself.
+        if !here.is_empty() {
+            return self.direct(host, port, here).await;
+        }
         if let Some(why) = why.filter(|_| good.is_empty()) {
             return Err(why);
-        }
-        // For a proxy, "this Mac" would be the proxy itself.
-        let here = good.iter().all(|at| at.ip().is_loopback());
-        if here {
-            return self.direct(host, port, good).await;
         }
         if ways.is_empty() {
             return Err(WhyNot::CantTell);
@@ -661,35 +768,44 @@ impl Inner {
         self.outside.ways(url).await
     }
 
-    /// Calls each of these addresses, the next one a moment after the one before. The first that
-    /// answers counts. Each is looked at once more right before it is called.
+    /// Calls these addresses, never more than two at the same time, the next one a moment after the
+    /// one before. The first that answers counts. Each is looked at once more right before it is called.
     async fn direct(
         self: &Arc<Self>,
         host: &Host,
         port: u16,
         all: Vec<SocketAddr>,
     ) -> Result<Reached, WhyNot> {
-        let mut calls = JoinSet::new();
-        for (turn, at) in (0..).zip(all) {
-            let (inner, host) = (Arc::clone(self), host.clone());
-            calls.spawn(async move {
-                sleep(NEXT * turn).await;
-                inner.look_at(&host, port, at).await?;
-                let called = inner.outside.connect(at).await;
-                called
-                    .map(|far| (far, Some(at)))
-                    .map_err(|_| WhyNot::NoAnswer)
-            });
-        }
+        let (mut waiting, mut calls) = (all.into_iter(), JoinSet::new());
         let mut why = WhyNot::NoAnswer;
-        while let Some(call) = calls.join_next().await {
-            match call {
-                Ok(Ok(reached)) => return Ok(reached),
-                Ok(Err(one)) => why = one,
-                Err(_) => {}
+        loop {
+            if calls.len() < AT_ONCE
+                && let Some(at) = waiting.next()
+            {
+                let (inner, host) = (Arc::clone(self), host.clone());
+                let is_last = waiting.len() == 0;
+                calls.spawn(async move {
+                    inner.look_at(&host, port, at).await?;
+                    let call = inner.outside.connect(at);
+                    let called = if is_last {
+                        call.await.ok()
+                    } else {
+                        timeout(MAKES_ROOM, call).await.ok().and_then(Result::ok)
+                    };
+                    called.map(|far| (far, Some(at))).ok_or(WhyNot::NoAnswer)
+                });
+            }
+            let more = calls.len() < AT_ONCE && waiting.len() > 0;
+            tokio::select! {
+                call = calls.join_next() => match call {
+                    Some(Ok(Ok(reached))) => return Ok(reached),
+                    Some(Ok(Err(one))) => why = one,
+                    Some(Err(_)) => {}
+                    None => return Err(why),
+                },
+                () = sleep(NEXT), if more => {}
             }
         }
-        Err(why)
     }
 
     /// Asks one proxy for an address that we looked at. Only if it refuses, and the owner chose that,
@@ -739,7 +855,8 @@ impl Inner {
     }
 
     /// The proxy itself is the owner's own setting, so it may stand anywhere, except at our own ports:
-    /// a gate that leads to a gate would never end.
+    /// a gate that leads to a gate would never end. All that goes to a proxy goes through here, so here
+    /// is the last look at what it is asked for.
     async fn ask_proxy(&self, way: &Through, target: Target<'_>) -> Result<TcpStream, WhyNot> {
         let (Through::Http { host, port } | Through::Socks { host, port }) = way else {
             return Err(WhyNot::NoAnswer);
@@ -752,6 +869,14 @@ impl Inner {
             }
         };
         let networks = self.outside.networks().map_err(|_| WhyNot::CantTell)?;
+        match target {
+            // The proxy can stand on this Mac, and only it knows where the name leads.
+            Target::Name(_, port) if self.ours.has(port) => return Err(WhyNot::Nonlinear),
+            Target::Number(to) if place(to.ip(), &networks) == Place::ThisMac => {
+                return Err(WhyNot::OnThisMac);
+            }
+            _ => {}
+        }
         for at in at {
             if self.ours.has(*port) && place(at.ip(), &networks) == Place::ThisMac {
                 return Err(WhyNot::Nonlinear);

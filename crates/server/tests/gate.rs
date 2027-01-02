@@ -412,7 +412,6 @@ async fn a_host_under_never_open_gets_nothing_whoever_asks() {
     let outside = Elsewhere::new();
     let site = Site::start("site").await;
     outside.name("bad.example", &[&[SITE]]);
-    outside.name("another-name.example", &[&[SITE]]);
     outside.name("good.example", &[&[OTHER]]);
     outside.stands(SITE, 443, &site);
     outside.stands(OTHER, 443, &site);
@@ -696,11 +695,10 @@ async fn a_name_that_leads_to_an_allowed_near_address_reaches_that_one_and_no_ot
         },
     )
     .await;
-    assert_eq!(
-        get(by_number.at(), "printer.local", 80).await.unwrap(),
-        "printer"
-    );
-    assert_eq!(get(by_number.at(), "printer.local", 81).await, Err(REFUSED));
+    assert_eq!(get(by_number.at(), PRINTER, 80).await.unwrap(), "printer");
+    assert_eq!(get(by_number.at(), PRINTER, 81).await, Err(REFUSED));
+    // The owner said yes to the number. Whatever name leads there is another one.
+    assert_eq!(get(by_number.at(), "printer.local", 80).await, Err(REFUSED));
     assert_eq!(
         get(by_number.at(), "neighbor.local", 80).await,
         Err(REFUSED)
@@ -787,16 +785,18 @@ async fn never_open_is_asked_for_each_storage_and_the_strictest_of_its_sharers_c
     assert!(get(alone.at(), "printer.local", 80).await.is_ok());
     assert_eq!(get(shared.at(), "site.example", 443).await, Err(REFUSED));
     assert_eq!(get(shared.at(), "printer.local", 80).await, Err(REFUSED));
-    // A website is asked for without a port, and an address of the network with its own.
+    // Each is asked for without a port and with it, by its name and by its number.
     let asked = lists.asked.lock().unwrap();
-    assert!(
-        asked.contains(&(B, Host::name("site.example"), None)),
-        "{asked:?}"
-    );
-    assert!(
-        asked.contains(&(B, Host::Ip(ip(PRINTER)), Some(80))),
-        "{asked:?}"
-    );
+    for (host, port) in [
+        (Host::name("site.example"), 443),
+        (Host::Ip(ip(SITE)), 443),
+        (Host::name("printer.local"), 80),
+        (Host::Ip(ip(PRINTER)), 80),
+    ] {
+        for port in [None, Some(port)] {
+            assert!(asked.contains(&(A, host.clone(), port)), "{asked:?}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -918,10 +918,11 @@ async fn whoever_holds_the_door_without_a_word_has_to_go() {
     let site = Site::start("site").await;
     outside.stands(SITE, 80, &site);
     outside.name("site.example", &[&[SITE]]);
-    let gates = Gates::with_patience(
+    let gates = Gates::with_times(
         Arc::new(Ours::default()),
         Arc::clone(&outside) as Arc<dyn Outside>,
         Duration::from_millis(300),
+        Duration::from_secs(30),
     );
     let gate = gates.start(A, WEB, Arc::new(NoLists)).await.unwrap();
     let mut silent = Vec::new();
@@ -1220,4 +1221,352 @@ async fn it_writes_down_no_address() {
             assert!(!code.contains(word), "{file}.rs has {word}");
         }
     }
+}
+
+// ---- What somebody found who tried to get around it ----
+
+/// "Go by the name", and a proxy on this Mac. The name doesn't exist when the gate asks, and leads to
+/// this Mac when the proxy does.
+#[tokio::test]
+async fn no_proxy_is_asked_by_name_for_a_port_of_nonlinear() {
+    let outside = Elsewhere::new();
+    let server = Site::start("nonlinear").await;
+    let ours = Arc::new(Ours::default());
+    let _held = ours.hold(server.port);
+    for socks in [false, true] {
+        let proxy = Proxy::start(socks, false, server.port).await;
+        let way = if socks { proxy.socks() } else { proxy.http() };
+        outside.proxy(move |_| vec![way.clone()]);
+        let gates = Gates::new(Arc::clone(&ours), Arc::clone(&outside) as Arc<dyn Outside>);
+        let gate = gates.start(A, WEB, by_name()).await.unwrap();
+        let got = get(gate.at(), "turns.example", server.port).await;
+        assert_eq!(got, Err(REFUSED));
+        assert_eq!(proxy.asked(), [] as [&str; 0]);
+    }
+    assert_eq!(server.seen(), 0);
+}
+
+/// The same name is a website first, and then what the owner allowed: one and the same page for WebKit.
+#[tokio::test]
+async fn a_strangers_name_never_becomes_what_the_owner_allowed() {
+    let outside = Elsewhere::new();
+    let (site, app) = (Site::start("site").await, Site::start("app").await);
+    outside.stands(SITE, app.port, &site);
+    outside.stands(PRINTER, app.port, &app);
+    let port = app.port;
+    let near = |host| Allows::Near { host, port };
+    let own = |typed| Allows::OwnApp {
+        ports: vec![port],
+        typed,
+    };
+    for (allows, home) in [
+        (own(None), "127.0.0.1"),
+        (near(Host::Ip(ip("127.0.0.1"))), "127.0.0.1"),
+        (near(Host::name("localhost")), "127.0.0.1"),
+        (near(Host::Ip(ip(PRINTER))), PRINTER),
+        (near(Host::name("printer.local")), PRINTER),
+        (own(Some((Host::Ip(ip(PRINTER)), port))), PRINTER),
+        // Whoever answers for the allowed name in a network can't make it mean this Mac.
+        (near(Host::name("turns.local")), "127.0.0.1"),
+    ] {
+        // Names in a network are given by whoever stands in it.
+        for name in ["turns.example", "turns.local", "turns"] {
+            outside.name(name, &[&[SITE], &[home]]);
+            let gate = gate(&outside, allows.clone()).await;
+            assert_eq!(get(gate.at(), name, port).await.unwrap(), "site");
+            assert_eq!(get(gate.at(), name, port).await, Err(REFUSED), "{name}");
+        }
+    }
+    assert_eq!(app.seen(), 0);
+    // A name that always means this Mac means no website, whatever a network says.
+    for name in ["localhost", "app.localhost"] {
+        outside.name(name, &[&[SITE], &["127.0.0.1"]]);
+        let gate = gate(&outside, own(None)).await;
+        assert!(get(gate.at(), name, port).await.is_err(), "{name}");
+        assert_eq!(get(gate.at(), name, port).await.unwrap(), "app");
+    }
+    assert_eq!(site.seen(), 7 * 3);
+}
+
+#[tokio::test]
+async fn one_dot_at_the_end_changes_nothing_and_an_empty_part_is_refused() {
+    let outside = Elsewhere::new();
+    let site = Site::start("site").await;
+    outside.stands(SITE, 80, &site);
+    for name in [
+        "bad.example",
+        "bad.example.",
+        "good.example",
+        "good.example.",
+    ] {
+        outside.name(name, &[&[SITE]]);
+    }
+    let lists = refuses(vec![("agent-a", Host::name("bad.example."), None)]);
+    let gate = all(&outside).start(A, WEB, lists).await.unwrap();
+    assert_eq!(get(gate.at(), "good.example.", 80).await.unwrap(), "site");
+    for name in [
+        "bad.example",
+        "bad.example.",
+        "bad.example..",
+        "bad..example",
+        ".bad.example",
+        "good.example..",
+        ".",
+        "..",
+    ] {
+        assert_eq!(get(gate.at(), name, 80).await, Err(REFUSED), "{name}");
+    }
+    assert_eq!(site.seen(), 1);
+}
+
+#[tokio::test]
+async fn a_name_of_home_goes_to_no_proxy_with_any_dots_at_its_end() {
+    let outside = Elsewhere::new();
+    let site = Site::start("site").await;
+    let proxy = Proxy::start(false, false, site.port).await;
+    let way = proxy.http();
+    outside.proxy(move |_| vec![way.clone()]);
+    let gate = all(&outside).start(A, WEB, by_name()).await.unwrap();
+    for home in [
+        "intranet",
+        "printer.local",
+        "localhost",
+        "127.0.0.1",
+        "127.1",
+        "metadata.google.internal",
+    ] {
+        for dots in ["", ".", "..", "..."] {
+            let name = format!("{home}{dots}");
+            assert!(get(gate.at(), &name, 80).await.is_err(), "{name}");
+        }
+    }
+    assert_eq!(proxy.asked(), [] as [&str; 0]);
+}
+
+/// A rule with a port stands at the name that the owner saw, not at its number.
+#[tokio::test]
+async fn never_open_for_one_port_holds_for_the_name_too() {
+    let outside = Elsewhere::new();
+    let site = Site::start("site").await;
+    let near = Allows::Web { near: true };
+    for (name, address) in [("printer.local", PRINTER), ("site.example", SITE)] {
+        outside.stands(address, 80, &site);
+        outside.stands(address, 81, &site);
+        outside.name(name, &[&[address]]);
+        let rule = ("agent-a", Host::name(name), Some(80));
+        let lists = refuses(vec![rule.clone()]);
+        let gate = all(&outside).start(A, near.clone(), lists).await.unwrap();
+        assert_eq!(get(gate.at(), name, 80).await, Err(REFUSED));
+        assert_eq!(get(gate.at(), name, 81).await.unwrap(), "site");
+
+        // And for what is open when the owner says so.
+        let lists = refuses(Vec::new());
+        let gates = all(&outside);
+        let gate = gates.start(A, near.clone(), lists.clone()).await.unwrap();
+        let mut open = ask(gate.at(), name, 80).await.unwrap();
+        lists.never.lock().unwrap().push(rule);
+        gate.look_again();
+        let read = timeout(Duration::from_secs(5), open.read(&mut [0; 8])).await;
+        assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
+    }
+}
+
+#[tokio::test]
+async fn no_proxy_is_ever_asked_for_this_mac() {
+    let outside = Elsewhere::new();
+    let (app, site) = (Site::start("app").await, Site::start("site").await);
+    let proxy = Proxy::start(false, false, site.port).await;
+    let way = proxy.http();
+    outside.proxy(move |_| vec![way.clone()]);
+    let port = app.port;
+    for address in [SELF, "0.0.0.0", "::"] {
+        outside.stands(address, port, &app);
+    }
+    outside.name("localhost", &[&["127.0.0.1", SITE]]);
+    // All of these are this Mac, and the owner allowed them.
+    for host in [
+        "localhost",
+        "127.0.0.1",
+        "[::ffff:127.0.0.1]",
+        "0.0.0.0",
+        "[::]",
+        SELF,
+    ] {
+        let host_ = Host::name(host);
+        let gate = gate(&outside, Allows::Near { host: host_, port }).await;
+        assert_eq!(get(gate.at(), host, port).await.unwrap(), "app", "{host}");
+    }
+    assert_eq!(proxy.asked(), [] as [&str; 0]);
+    // Of a stranger's name, the proxy hears only the address that is a website.
+    outside.name("both.example", &[&["127.0.0.1", SITE, "::1", SELF]]);
+    let ports = vec![port];
+    let gate = gate(&outside, Allows::OwnApp { ports, typed: None }).await;
+    assert_eq!(get(gate.at(), "both.example", port).await.unwrap(), "site");
+    assert_eq!(proxy.asked(), [format!("{SITE}:{port}")]);
+}
+
+/// A website that takes connections and never hangs up. To whoever says something it sends a byte
+/// every now and then, `bytes` of them.
+async fn never_hangs_up(bytes: usize) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                if stream.read_u8().await.is_ok() {
+                    for _ in 0..bytes {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        stream.write_all(b".").await.unwrap();
+                    }
+                }
+                std::future::pending::<()>().await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn once_the_page_has_left_a_silent_website_gives_its_place_back() {
+    let outside = Elsewhere::new();
+    let good = Site::start("good").await;
+    let keeps = SocketAddr::new(ip(SITE), 80);
+    let port = never_hangs_up(20).await;
+    outside.at.lock().unwrap().insert(keeps, port);
+    outside.stands(OTHER, 80, &good);
+    outside.name("keeps.example", &[&[SITE]]);
+    outside.name("good.example", &[&[OTHER]]);
+    let gates = Gates::with_times(
+        Arc::new(Ours::default()),
+        Arc::clone(&outside) as Arc<dyn Outside>,
+        Duration::from_secs(10),
+        Duration::from_secs(1),
+    );
+    let gate = gates.start(A, WEB, Arc::new(NoLists)).await.unwrap();
+    // This one has said all that it wants to say, and its download takes longer than the silence.
+    let mut runs = ask(gate.at(), "keeps.example", 80).await.unwrap();
+    runs.write_all(b"!").await.unwrap();
+    runs.shutdown().await.unwrap();
+    // This one is only quiet. Both of its sides are there.
+    let mut quiet = ask(gate.at(), "good.example", 80).await.unwrap();
+    let mut page = Vec::new();
+    for _ in 0..510 {
+        page.push(ask(gate.at(), "keeps.example", 80).await.unwrap());
+    }
+    // All places are taken. Some more wait at the door, and after them nobody is let in.
+    let mut waits = Vec::new();
+    for _ in 0..64 {
+        let mut one = knock(gate.at()).await;
+        show(&mut one, USER, &gate.at().word).await.unwrap();
+        one.write_all(b"\x05\x01\x00\x03\x0cgood.example\x00\x50")
+            .await
+            .unwrap();
+        waits.push(one);
+    }
+    let mut late = knock(gate.at()).await;
+    let shown = show(&mut late, USER, &gate.at().word);
+    assert!(timeout(Duration::from_millis(300), shown).await.is_err());
+
+    drop((page, late));
+    let mut answer = [0; 10];
+    let read = timeout(Duration::from_secs(8), waits[63].read_exact(&mut answer)).await;
+    assert!(matches!(read, Ok(Ok(_))), "no place came free: {read:?}");
+    assert_eq!(answer[1], 0);
+    let mut got = Vec::new();
+    let read = timeout(Duration::from_secs(10), runs.read_to_end(&mut got)).await;
+    assert!(read.is_ok(), "nor does it stay once the download is done");
+    assert_eq!(got, [b'.'; 20]);
+    quiet.write_all(b"hello").await.unwrap();
+    quiet.read_exact(&mut [0; 4]).await.unwrap();
+}
+
+/// Only who stands somewhere answers. The others are silent, as behind a wall, and it counts how many
+/// are being called at the same time.
+struct FewAnswer {
+    names: Arc<Elsewhere>,
+    calling: Arc<AtomicUsize>,
+    most: AtomicUsize,
+}
+
+struct Calls(Arc<AtomicUsize>);
+
+impl Drop for Calls {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Outside for FewAnswer {
+    fn look_up(&self, name: String, port: u16) -> BoxFuture<'static, io::Result<Vec<SocketAddr>>> {
+        self.names.look_up(name, port)
+    }
+    fn networks(&self) -> io::Result<Vec<Network>> {
+        self.names.networks()
+    }
+    fn connect(&self, to: SocketAddr) -> BoxFuture<'static, io::Result<TcpStream>> {
+        let now = self.calling.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        let calls = Calls(Arc::clone(&self.calling));
+        let stands = self.names.at.lock().unwrap().contains_key(&to);
+        let answer = self.names.connect(to);
+        Box::pin(async move {
+            let _calls = calls;
+            if stands {
+                answer.await
+            } else {
+                std::future::pending().await
+            }
+        })
+    }
+    fn ways(&self, url: String) -> BoxFuture<'static, Vec<Through>> {
+        self.names.ways(url)
+    }
+}
+
+#[tokio::test]
+async fn a_name_with_many_addresses_has_eight_tries_and_two_at_a_time() {
+    let names = Elsewhere::new();
+    let site = Site::start("site").await;
+    let many: Vec<String> = (1..=300)
+        .map(|one| format!("45.67.{}.{}", one / 200, one % 200))
+        .chain(["2a02:1:2::3".to_owned()])
+        .collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    names.name("many.example", &[&many]);
+    // Each says no at once.
+    let gate = gate(&names, WEB).await;
+    assert!(get(gate.at(), "many.example", 80).await.is_err());
+    let went = names.went();
+    assert_eq!(went.len(), 8, "{went:?}");
+    assert_eq!(went[1].ip(), ip("2a02:1:2::3"), "both kinds have a try");
+
+    // Nobody says anything, except the last one.
+    names.name("silent.example", &[&[&many[..5], &[SITE]].concat()]);
+    names.stands(SITE, 80, &site);
+    let outside = Arc::new(FewAnswer {
+        names,
+        calling: Arc::default(),
+        most: AtomicUsize::new(0),
+    });
+    let gates = Gates::new(Arc::new(Ours::default()), outside.clone());
+    let gate = gates.start(A, WEB, Arc::new(NoLists)).await.unwrap();
+    let got = get(gate.at(), "silent.example", 80).await;
+    assert_eq!(got.unwrap(), "site");
+    assert_eq!(outside.most.load(Ordering::SeqCst), 2);
+}
+
+/// Without them, a neighbor's public address would count as the web.
+#[tokio::test]
+async fn it_reads_how_wide_the_macs_networks_are() {
+    let mac = TheMac::new(Arc::new(|_: &str| vec![Through::Direct]));
+    let all = mac.networks().unwrap();
+    let bits = |mine: &str| all.iter().find(|one| one.mine == ip(mine)).unwrap().bits;
+    assert_eq!(bits("127.0.0.1"), 8);
+    // The address that the Mac gives itself has the same width as the newer ones of a network.
+    let is_linked =
+        |one: &&Network| matches!(one.mine, IpAddr::V6(six) if six.is_unicast_link_local());
+    assert!(
+        all.iter().filter(is_linked).all(|one| one.bits == 64),
+        "{all:?}"
+    );
 }
