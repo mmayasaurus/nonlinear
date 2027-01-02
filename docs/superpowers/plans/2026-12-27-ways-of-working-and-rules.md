@@ -520,7 +520,7 @@ Use one review count for all chats, with team and project overrides. Resolve it 
 **Each line of the list is one review.** *(Asked for by the owner on 2027-01-02: how many reviews a change goes through before its pull request, and with which model and which effort each of them.)* This comes right after #292, as a small pull request of its own:
 
 - **Effort per line.** Each reviewer gets the steps that its model offers, and “As in the account” at first. An agent of the crew keeps its own unless the line says otherwise. The review's history says which one was used.
-- **The same AI more than once.** If an account and model stand in the list twice, they are two reviews, each of the state after the fixes of the one before. The second one begins fresh, without the memory of the first, or it only repeats itself. Beside it stands “Also does the 1st review”. It is never refused.
+- **The same AI more than once.** If an account and model stand in the list twice, they are two reviews, each of the state after the fixes of the one before. The second one has to begin fresh, without the memory of the first. Otherwise it only repeats itself. Beside it stands “Also does the 1st review”. It is never refused.
 - **The list says what each line does:** “1st review”, “2nd review”, and “Only if one above isn’t available” for those after the number of reviews.
 - A way of working sets only the number of reviews. Which reviewer and which effort stay in this list, in one place.
 
