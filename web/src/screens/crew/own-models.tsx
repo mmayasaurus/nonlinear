@@ -51,7 +51,7 @@ export function OwnModels() {
   const trigger = useRef<HTMLButtonElement>(null)
   const loading = (!list.answer && !list.problem) || (!rows.answer && !rows.problem)
   return <CrewScreen page="models" isLoading={loading} action={<Button compactIcon="plus" data-setting="add-model" ref={trigger} off={list.answer ? off : list.problem ?? 'Checking the programs…'} onPress={() => { setAdding(true) }}>Add a model</Button>}>
-    <Settings label="On this Mac" place="models" intro="AI models that run on a computer of yours, without an account." foot={<>
+    <Settings label="On this Mac" place="models" intro="Run AI models on your own computers without an account." foot={<>
       <Refused what="Couldn’t show the models.">{list.problem ?? rows.problem ?? problem}</Refused>
       <Button onPress={() => {
         store.call({ window: { chats: 'mac_refresh' } }).then(refresh, () => { setProblem('Couldn’t check the models. Try again.') })
@@ -77,7 +77,7 @@ function ModelLimit() {
   const count = Number(text ?? limit)
   const valid = Number.isSafeInteger(count) && count > 0
   return <>
-      <div ref={field} data-setting="models-at-once"><Field label="Most models running at once" hint="When a new model needs room, Nonlinear stops the first one it started."
+      <div ref={field} data-setting="models-at-once"><Field label="Maximum models running at once" hint="When a new model needs room, Nonlinear stops the first one it started."
         value={text ?? String(limit)} onChange={edit} off={off} error={valid ? undefined : 'Enter a whole number of at least one.'} /></div>
       {valid && count !== limit && <Goes returnTo={() => field.current?.querySelector("input") ?? null}><Button off={off} onPress={() => { setLimit(count); edit(undefined) }}>Save</Button></Goes>}
   </>
@@ -196,7 +196,7 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
     {engine?.is_ours === false && !row.is_away && row.loaded === undefined && <p>Open the program and check its port. If it restarted, choose Add a model and reconnect it.</p>}
     {row.size === null ? <p>Its size isn’t known.</p> : <p>Files on disk take {sizeInWords(row.size)}. Memory use may differ.</p>}
     {!row.is_away && <>
-      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Continue editing' : 'Model settings…'}</Button>}
+      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Resume draft' : 'Model settings…'}</Button>}
       <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} look="quiet" onPress={away}>Hide model</Button></Goes>
     </>}
     <Refused what="Couldn’t change this model.">{change.refused}</Refused>
@@ -238,7 +238,7 @@ function ExtraFile({ row, refresh, picture = false }: { row: MacModelView; refre
   }
   return <section>
     <h2>{picture ? 'Pictures' : 'Helper model'}</h2>
-    <p>{picture ? 'Choose the matching vision file (.gguf) so this model can read pictures.' : 'A smaller model can guess ahead so answers come faster.'} Your choice applies at the next start.</p>
+    <p>{picture ? 'Choose the matching vision file (.gguf) so this model can read pictures.' : 'A smaller model can predict the next words to speed up replies.'} Changes take effect the next time the model starts.</p>
     {file && <p><Words>{file}</Words></p>}
     <Button ref={chooseButton} off={off} isPending={pick.isSaving || change.isSaving} onPress={() => {
       pick.send({ window: { chats: { mac_pick: { engine: row.engine, what: 'file' } } } }, (picked) => {

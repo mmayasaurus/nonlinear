@@ -110,7 +110,7 @@ export function Preferences({
       />
       <PreferencesColumn label="Settings, General" place="preferences-general">
         <Section label="You">
-          <Setting id="your-name" name="Your name" hint="Your agents call you this.">
+          <Setting id="your-name" name="Your name" hint="How your agents address you.">
             <Name name={name} refused={refused} off={off} />
           </Setting>
         </Section>
@@ -126,7 +126,7 @@ export function Preferences({
         </Section>
         <Section name="Keyboard">
           {quick}
-          <Setting id="send-with" name="Send with" hint="Use ⌘Enter for new issues and inline edits.">
+          <Setting id="send-with" name="Send with" hint="New issues and inline edits always use ⌘Enter.">
             <Picker
               label="Send with"
               look="plain"

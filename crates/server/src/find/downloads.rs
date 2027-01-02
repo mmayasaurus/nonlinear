@@ -15,8 +15,8 @@ use crate::App;
 
 pub const MODEL: &str = "embeddinggemma-2-Q8_0.gguf";
 pub const ARCHIVE: &str = "llama-b13852-bin-macos-arm64.tar.gz";
-pub const WRONG: &str = "The search files don’t match the published copies. Repair the downloads in Settings > Search or check the models folder.";
-pub const MISSING: &str = "The search files are missing. Get them again in Settings > Search.";
+pub const WRONG: &str = "The search files don’t match the published copies. Choose Repair downloads in Settings > Search or check the models folder.";
+pub const MISSING: &str = "The search files are missing. Download them again in Settings > Search.";
 const DISK: &str =
     "Nonlinear couldn’t save the search files. Check the models folder and try again.";
 const CONNECTION: &str = "The download stopped. Check your connection and try again.";

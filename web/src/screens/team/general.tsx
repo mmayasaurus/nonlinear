@@ -23,7 +23,7 @@ export function General({ team, onTrash, off, useField, useUnsaved, edit }: Gene
     <TeamPage place="team-general">
       <Section label={`${team.name} settings`}>
         <Setting id="team-name" name="Name">
-          <SavedText label="Name" writing={name} must="Enter a team name. The previous name stays until you do." width={300} off={off} isSaving={isSaving} />
+          <SavedText label="Name" writing={name} must="Enter a team name. Until then, the current name won’t change." width={300} off={off} isSaving={isSaving} />
         </Setting>
         <Setting id="team-prefix" name="Issue ID prefix" hint="This prefix is permanent. Issues, branches, and pull requests already use it.">
           <span className="team-begins">{team.prefix}</span>
@@ -42,7 +42,7 @@ export function General({ team, onTrash, off, useField, useUnsaved, edit }: Gene
         </Setting>
       </Section>
       <Section>
-        <Setting id="team-trash" name="Trash" hint="Its projects, issues, and files move to Trash with it. You can restore the team.">
+        <Setting id="team-trash" name="Trash" hint="You can restore the team. Its issues, files, and projects move to Trash with it, except projects shared with another active team.">
           <Button icon="trash" off={off} onPress={onTrash}>Move team to Trash…</Button>
         </Setting>
       </Section>

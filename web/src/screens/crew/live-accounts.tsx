@@ -87,6 +87,7 @@ export function LiveAccounts() {
           <div>
             <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
             <LiveKeysSection />
+            <LiveHooks />
           </div>
         </div>
       </CrewScreen>

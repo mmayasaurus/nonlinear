@@ -175,7 +175,7 @@ export const hostChoiceInfo: Readonly<Record<WhichHosts, { name: string; note: s
   no_training: { name: 'Only hosts that don’t train', note: 'Used for all chats and projects.' },
   public_projects: { name: 'Any host for public projects', note: 'Plain chats still stay private.' },
   any: { name: 'Any host', note: 'Some hosts may train on what you send.' },
-  keep_nothing: { name: 'Only hosts that keep none of your data', note: 'Nothing you send is kept. Fewer models may fit.' },
+  keep_nothing: { name: 'Only hosts that don’t retain your data', note: 'Nothing you send is stored. Fewer models may be available.' },
 }
 
 export interface ChatSpendSummary {

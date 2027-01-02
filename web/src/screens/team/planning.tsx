@@ -84,8 +84,8 @@ const fields: { id: TriageNeed; name: string }[] = [
 export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
   const { now, set, no } = useSet(of)
   return (
-    <Setting id="team-triage-needs" name="Required before moving to To do" hint={no}>
-      <Picker label="Required before moving to To do" look="plain" several caret none="No required fields" side="bottom end"
+    <Setting id="team-triage-needs" name="Required fields for To do" hint={no}>
+      <Picker label="Required fields for To do" look="plain" several caret none="No required fields" side="bottom end"
         choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
     </Setting>
   )
@@ -96,7 +96,7 @@ export function TriageLine({ crew, off, unavailable, children, ...of }: LineProp
   const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
   const isShared = sorted_by !== null || isChoosing
-  const PUT_FIRST = 'Put issues agents file into Triage first'
+  const PUT_FIRST = 'Send new issues from agents to Triage first'
   return (
     <Section name="Triage">
       <Setting id="team-triage" name="Use Triage" hint={<>Review incoming issues before accepting them.{no}</>}>
@@ -108,11 +108,11 @@ export function TriageLine({ crew, off, unavailable, children, ...of }: LineProp
         </Setting>
       </OnlyWhileOn>}
       {on && (crew.length > 0 || isShared) && <OnlyWhileOn>
-        <Setting name="Who may sort Triage" hint={!isShared ? undefined : unavailable && sorted_by === unavailable
-          ? 'This reviewer is unavailable. Choose another agent or select “Only me” to prevent review if they return.'
+        <Setting name="Who can review incoming issues" hint={!isShared ? undefined : unavailable && sorted_by === unavailable
+          ? 'This agent is unavailable. Choose another agent or select “Only me” to prevent this agent from reviewing issues if they return.'
           : 'The agent may accept an issue you would have declined.'}>
           <Segments
-            label="Who may sort Triage"
+            label="Who can review incoming issues"
             off={off}
             choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Me and one agent' : 'Me and one agent…' }]}
             value={isShared ? 'agent' : 'me'}
@@ -173,7 +173,7 @@ export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
             {scale === 'any' ? <AnySplit returnTo={back} value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
               <Picker
                 returnTo={back}
-                label="Suggest splitting above"
+                label="Suggest splitting issues above"
                 look="plain"
                 none=""
                 caret
@@ -194,8 +194,8 @@ export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
         </Setting>
       </OnlyWhileOn>}
       {scale !== 'off' && scale !== 'any' && <OnlyWhileOn>
-        <Setting name="Allow 0">
-          <Switch label="Allow 0" off={off} isSelected={now.zero} onChange={(zero) => { set({ zero }) }}>{''}</Switch>
+        <Setting name="Allow estimates of 0">
+          <Switch label="Allow estimates of 0" off={off} isSelected={now.zero} onChange={(zero) => { set({ zero }) }}>{''}</Switch>
         </Setting>
       </OnlyWhileOn>}
     </Section>
@@ -209,7 +209,7 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   return (
-    <Popup label="Suggest splitting above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Suggest splitting above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
+    <Popup label="Suggest splitting issues above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Suggest splitting issues above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
       {(close) => {
         const take = (to: number | null) => {
           if (isOff) return
@@ -218,7 +218,7 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
         }
         return (
           <div className="team-split">
-            <Steps label="Suggest splitting above" estimates={estimates} value={value} isAboveZero onChange={take} />
+            <Steps label="Suggest splitting issues above" estimates={estimates} value={value} isAboveZero onChange={take} />
             <Button look="quiet" size="small" onPress={() => { take(null) }}>Never</Button>
           </div>
         )
@@ -247,7 +247,7 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
         <OnlyWhileOn>{(back) => <Setting name="Start day">
           <Picker returnTo={back} label="Start day" look="plain" none="" caret side="bottom end" width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
         </Setting>}</OnlyWhileOn>
-        <OnlyWhileOn>{(back) => <Setting name="Plan ahead">
+        <OnlyWhileOn>{(back) => <Setting name="Cycles to plan ahead">
           <Picker returnTo={back} label="Cycles to plan ahead" look="plain" none="" caret side="bottom end" off={off}
             choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}
             value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />

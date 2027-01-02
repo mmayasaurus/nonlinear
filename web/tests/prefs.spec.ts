@@ -261,7 +261,7 @@ test('Notifications says whether the Mac shows them', async ({ page }) => {
   await expect(button(page, 'Open System Settings…')).toBeFocused()
 
   await open(page, 'PreferencesOff')
-  await expect(says).toContainText('Notifications for Nonlinear are off in macOS System Settings.')
+  await expect(says).toContainText('Turn on Allow notifications in System Settings.')
   await button(page, 'Open System Settings…').click()
   expect(await asked(page)).toEqual(['mac off'])
 })

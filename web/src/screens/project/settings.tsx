@@ -130,7 +130,7 @@ function Inside({ project, permission, contextSettings, longChat, reviews, crew,
         <TeamPage place="project-settings">
           <Section name="Details">
             <Setting id="project-name" name="Name">
-              <SavedText label="Name" writing={name} must="Enter a project name. The previous name stays until you do." width={300} off={off} isSaving={isSaving} />
+              <SavedText label="Name" writing={name} must="Enter a project name. Until then, the current name won’t change." width={300} off={off} isSaving={isSaving} />
             </Setting>
             <Setting id="project-description" name="Description" wide>
               <SavedText label="Description" lines={1} writing={goal} off={off} isSaving={isSaving} />
@@ -163,7 +163,7 @@ function Inside({ project, permission, contextSettings, longChat, reviews, crew,
               {/* Whom to ask. Who gives out its work is another choice, and isn't made here. */}
               <LeadPick crew={crew} value={lead.now} off={off} onChange={(to) => { pick<string | null>(lead, 'lead', to) }} />
             </Setting>
-            <More count={hasName ? 4 : 3} about={`Color, priority${hasName ? ', labels and its lead’s name here' : ' and labels'}`} isBegun={shownName.isWritten}
+            <More count={hasName ? 4 : 3} about={`Color, priority, ${hasName ? 'labels, and the project lead’s name' : 'and labels'}`} isBegun={shownName.isWritten}
               holds={['project-color', 'project-priority', 'project-labels', 'project-lead-name']}>
               <Setting id="project-color" name="Color">
                 <MarkPick value={color.now} off={off} onChange={(to) => { pick<string | null>(color, 'color', to) }} />
@@ -189,15 +189,15 @@ function Inside({ project, permission, contextSettings, longChat, reviews, crew,
                   several
                   side="bottom end"
                   search="Find a label"
-                  nothing="Label not found. Create labels in team settings."
+                  nothing="No matching labels. Create labels in Team settings > Issue fields > Labels."
                   off={off}
                   choices={labels.map(({ id, name: of, group, color: dot }) => ({ id, name: of, icon: <LabelDot color={dot} />, ...(group !== null && { group }) }))}
                   value={[...has.now]}
                   onChange={pickLabels}
                 />
               </Setting>
-              {hasName && <Setting id="project-lead-name" name="Name in this project" hint="Give the agent a name for this project only. Leave it blank to keep the original name.">
-                <SavedText label="Name in this project" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
+              {hasName && <Setting id="project-lead-name" name="Lead’s name in this project" hint="Give the agent a name for this project only. Leave it blank to keep the original name.">
+                <SavedText label="Lead’s name in this project" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
               </Setting>}
             </More>
           </Section>
@@ -205,7 +205,7 @@ function Inside({ project, permission, contextSettings, longChat, reviews, crew,
           {(contextSettings ?? longChat) && <Section name="Chats and memory" setting="project-chats" bare>{contextSettings}{longChat}</Section>}
           {reviews && <Section name="Reviews" setting="project-reviews">{reviews}</Section>}
           <Section name="Trash">
-            <Setting id="project-trash" name="Move this project to Trash" hint="You can restore it.">
+            <Setting id="project-trash" name="Move project to Trash" hint="You can restore it.">
               <Button icon="trash" off={off} onPress={onTrash}>Move project to Trash…</Button>
             </Setting>
           </Section>

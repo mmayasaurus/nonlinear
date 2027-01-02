@@ -17,7 +17,7 @@ Use Triage to review new work before an agent can start it. In `screen:/team/:te
 
 - Outside reports wait here. By default, so do findings from agents, unless the agent files a sub-issue of work it has claimed on that team. You can also set an issue’s status to **Triage** yourself.
 - Choose **To do** or **Backlog** and press `key:take` to accept. Press `key:decline` to close the issue with a reason, or `key:duplicate` to link it to the original. The original and the duplicate keep their own comments and files.
-- There, **Required before moving to To do** says what an issue needs first. If anything is missing, **Accept** asks you to fill it in. You can still move the issue to **Backlog**.
+- In **Team settings > Planning**, choose **Required fields for To do** to specify what an issue needs before it can move there. If anything is missing, **Accept** asks you to fill it in. You can still move the issue to **Backlog**.
 - When at least three of five similar issues share a label, project, priority, or owner, review the suggestion. Choose **Use it** to apply it, **Change it** to choose another value first, or **Leave it** to dismiss it.
 - Press `key:put-away` to **Snooze** an issue until a time you choose or the next update. `button:Ask a question` posts a comment and snoozes the issue until the next update. Issues in **Snoozed** stay at the bottom of Triage and don’t count toward the sidebar number.
 - Use `button:Undo` to take back a decision, including the reason or question you added.

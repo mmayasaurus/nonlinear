@@ -22,7 +22,7 @@ test('a missing name gives no answer and a screen only leads somewhere when its 
   expect(named({ screen: '/issue/:issue/history' }, { issue: 'TST-12' })?.href).toBe('/issue/TST-12/history')
   expect(named({ screen: '/settings/appearance' }, {})?.href).toBe('/settings/appearance')
   expect(named({ screen: '/usage/plans' }, {})?.words).toBe('Usage and stats: AI plans')
-  expect(named({ screen: '/team/:team/settings/general' }, {})?.words).toBe('Settings of a team: General')
+  expect(named({ screen: '/team/:team/settings/general' }, {})?.words).toBe('Team settings: General')
   expect(['/settings', '/settings/:page?'].map((screen) => named({ screen }, { page: 'appearance' })?.href)).toEqual(['/settings', '/settings/appearance'])
   expect(named({ setting: 'word-count' }, {})).toEqual({ words: 'Word count while editing', href: '/settings?setting=word-count' })
   expect(named({ word: 'claim' }, {})?.about).toBeTruthy()

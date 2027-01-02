@@ -44,8 +44,8 @@ const TIMES: u32 = 40;
 /// What the note says to whoever finds it.
 const OFFERED_ONCE: &str = "\
 Nonlinear has asked once whether the Mac should tell you when an agent needs you.
-As long as this file is here, it doesn't ask again by itself. You can turn notices
-on in Settings.
+As long as this file is here, it doesn't ask again by itself. You can turn on
+notifications in Settings > Notifications.
 ";
 
 // The events that the page hears. Each is a `CustomEvent` with something in `detail`.

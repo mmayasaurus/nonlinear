@@ -21,7 +21,7 @@ The **I want to see it** label always requires your review.
 
 ## Who checks an agent’s work
 
-Below that on `screen:/team/:team/settings/reviews`, **Who checks an agent’s work** decides who checks issues set to **Another agent**:
+In `screen:/team/:team/settings/reviews`, use **Who checks an agent’s work** to choose who reviews issues set to **Another agent**:
 
 - **Different model if available** is the default. An agent using a different kind of model reviews the work. If none is on shift, any other eligible agent can review it.
 - **Any other agent:** any agent that did not work on the issue may check it.

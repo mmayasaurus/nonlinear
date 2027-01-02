@@ -89,7 +89,7 @@ export function LiveShortcut() {
         keys={typeof current === 'object' ? current.works : null}
         onChange={() => { setOpen(true) }}
         onNone={none}
-        off={off ?? (current === 'unavailable' || !here ? 'Open Settings in the Mac app to set a shortcut. Test copies can’t use shortcuts.' : undefined)}
+        off={off ?? (current === 'unavailable' || !here ? 'Set the Quick Add shortcut in Settings > General in the Mac app. Test copies can’t use this shortcut.' : undefined)}
       />
       <QuickKeys isOpen={open} tried={tried} onTry={suggest} onReset={cancel} onCancel={close} onDone={close} onOff={none} />
     </>

@@ -221,9 +221,10 @@ const FOCUSABLE =
   '[role=checkbox]:not([tabindex="-1"]), [tabindex="0"]'
 
 /** Picks the primary interactive control inside a matched setting section, preferring a checked
-    radio or a control inside `.prefs-value` over a heading's little "i" button. */
+    radio or a control beside the name of a row over a link in its hint
+    or a heading's little "i" button. */
 function controlInside(root: HTMLElement): HTMLElement {
-  const scope = root.querySelector<HTMLElement>('.prefs-value') ?? root
+  const scope = (root.matches('.set-row') ? root.querySelector<HTMLElement>('.set-value') : root.querySelector<HTMLElement>('.prefs-value')) ?? root
   const checked = scope.querySelector<HTMLElement>('input[type="radio"]:checked, [role="radio"][aria-checked="true"]')
   if (checked) return checked
   const candidates = [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)]

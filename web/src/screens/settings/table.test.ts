@@ -86,6 +86,7 @@ test('every old address opens its setting', () => {
     '/crew/worktrees': '/worktrees',
     '/team/TST/settings/general': '/team/TST/settings',
     '/team/TST/settings/statuses': '/team/TST/settings/issue-fields?setting=team-statuses',
+    '/team/%/settings/proof': '/team/%25/settings/reviews',
     '/team/TST/settings/labels': '/team/TST/settings/issue-fields?setting=team-labels',
     '/team/TST/settings/fields': '/team/TST/settings/issue-fields?setting=team-fields',
     '/team/TST/settings/proof': '/team/TST/settings/reviews',

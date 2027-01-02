@@ -325,7 +325,7 @@ test('a file that is no font for this says why, and nothing is sent', async ({ p
   await button(page, 'Add a font file…').click()
   await (await choose).setFiles({ name: 'Handwriting.woff2', mimeType: 'font/woff2', buffer: readFileSync('fonts/literata/Literata.woff2') })
   await expect(page.getByRole('alert')).toContainText('Handwriting.woff2 can’t be usedThis is a web font.')
-  await expect(page.getByText('Only add fonts you may use. Nothing has changed.')).toBeVisible()
+  await expect(page.getByText('Only add fonts you have permission to use. Nothing has changed.')).toBeVisible()
   await expectNoBarriers(page)
   await expectSent(page)
   const again = page.waitForEvent('filechooser')
@@ -834,7 +834,7 @@ test('if the core can use none of the files, nothing has changed, and that is sa
   // It begins as a font does, and there is none in it.
   await (await choose).setFiles({ name: 'Broken.ttf', mimeType: 'font/ttf', buffer: Buffer.from([0, 1, 0, 0, 0, 0, 0, 0]) })
   await expect(page.getByRole('alert')).toContainText('Broken.ttf can’t be used')
-  await expect(page.getByText('Only add fonts you may use. Nothing has changed.')).toBeVisible()
+  await expect(page.getByText('Only add fonts you have permission to use. Nothing has changed.')).toBeVisible()
 })
 
 test('a color that is moved when the server goes away goes out once it is back', async ({ page }) => {

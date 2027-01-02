@@ -105,7 +105,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
     },
   }
   const says = side === shown
-    ? `Press a color to change it. ${capital(other(side))} mode has separate colors.`
+    ? `Press a color to change it. ${capital(other(side))} mode has its own colors.`
     : `Editing ${name} in ${side} mode. Your window stays in ${shown} mode.`
   return (
     <Section

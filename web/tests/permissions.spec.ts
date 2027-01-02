@@ -57,7 +57,7 @@ test('go_ahead_shows_at_every_width_and_ends_when_it_said, go_ahead_shows_where_
   const page = await openWindow({ path: '/chat/' + String(chat) })
   const foot = page.locator('.work-foot')
   await foot.getByRole('button', { name: /Ask me before anything/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'What your agent can do' })
+  const dialog = page.getByRole('dialog', { name: 'Permissions', exact: true })
   const setting = key + 'chat.' + String(chat)
   await dialog.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toHaveCount(0)

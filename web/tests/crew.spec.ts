@@ -89,9 +89,9 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
   ['signing on before the link is made', 'crew', (page) => choose(page, 'agent-a', 'Sign-on instructions'), { 'no-link': '1' }],
   ['signing on with a folder of its own', 'crew', (page) => choose(page, 'agent-g', 'Sign-on instructions')],
   ['adding an account', 'accounts', (page) => press(page, 'Add an account')],
-  ['adding hooks', 'hooks', (page) => press(page, 'Enable activity updates… Codex, in Terminal')],
-  ['adding hooks over old ones', 'hooks', (page) => press(page, 'Enable activity updates… Codex, in Terminal'), { old: '1' }],
-  ['taking hooks away', 'hooks', (page) => press(page, 'Remove activity updates… GLM')],
+  ['adding hooks', 'hooks', (page) => press(page, 'Enable activity updates for Codex, in Terminal')],
+  ['adding hooks over old ones', 'hooks', (page) => press(page, 'Enable activity updates for Codex, in Terminal'), { old: '1' }],
+  ['taking hooks away', 'hooks', (page) => press(page, 'Remove activity updates from GLM')],
   ['a no of the server', 'accounts', async (page) => {
     await press(page, 'Add an account')
     await press(page, 'Next')
@@ -809,7 +809,7 @@ test('while Nonlinear doesn’t answer, everything can be read and nothing chang
   await dialog(page).getByRole('textbox', { name: 'Name' }).fill('agent-n')
   await press(page, 'Add agent-n')
   await expect(page.getByRole('tooltip')).toHaveText(why)
-  for (const [hash, name] of [['accounts', 'Sign in… Gemini, in Antigravity'], ['hooks', 'Enable activity updates… Codex, in Terminal']] as const) {
+  for (const [hash, name] of [['accounts', 'Sign in… Gemini, in Antigravity'], ['hooks', 'Enable activity updates for Codex, in Terminal']] as const) {
     await open(page, hash, { off: '1' })
     await press(page, name)
     await expect(page.getByRole('tooltip')).toHaveText(why)
@@ -820,7 +820,7 @@ test('while Nonlinear doesn’t answer, everything can be read and nothing chang
   for (const [hash, show, yes] of [
     ['crew', (one: Page) => choose(one, 'agent-g', 'Retire…'), 'Retire agent-g'],
     ['accounts', (one: Page) => press(one, 'Add an account'), 'Add and sign in…'],
-    ['hooks', (one: Page) => press(one, 'Enable activity updates… Codex, in Terminal'), 'Add the four lines'],
+    ['hooks', (one: Page) => press(one, 'Enable activity updates for Codex, in Terminal'), 'Add the four lines'],
   ] as const) {
     await open(page, hash)
     await show(page)
@@ -952,7 +952,7 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   // No explanation of a word stands in the open.
   await expect(page.getByRole('main')).not.toContainText('A hook is')
   const codex = line(page, 'Codex, in Terminal')
-  await press(page, 'Enable activity updates… Codex, in Terminal')
+  await press(page, 'Enable activity updates for Codex, in Terminal')
   await expect(dialog(page)).toContainText('~/.codex/hooks.json')
   await expect(dialog(page).locator('.hooks-line')).toHaveCount(4)
   await expect(dialog(page).locator('.hooks-line').first()).toContainText('"command": "non hook --program codex"')
@@ -961,10 +961,10 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(dialog(page)).toContainText('one small command of Nonlinear at these moments:')
   await press(page, 'Not now')
   await expect(codex).toContainText('No hooks yet')
-  await expect(button(page, 'Enable activity updates… Codex, in Terminal')).toBeFocused()
+  await expect(button(page, 'Enable activity updates for Codex, in Terminal')).toBeFocused()
 
   // Enter twice: "Remove activity updates…" has the place of "Enable activity updates…" then, and the second Enter isn't for it.
-  await press(page, 'Enable activity updates… Codex, in Terminal')
+  await press(page, 'Enable activity updates for Codex, in Terminal')
   await button(page, 'Add the four lines').focus()
   await meanwhile(page, async () => {
     await page.keyboard.press('Enter')
@@ -981,13 +981,13 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(codex.getByRole('listitem').first()).toHaveText('In Codex, type /hooks.')
   await expect(line(page, 'Codex, the app').getByRole('listitem').first()).toHaveText('In the Codex app, open Settings, then Hooks.')
 
-  await press(page, 'Remove activity updates… Claude, account 1')
+  await press(page, 'Remove activity updates from Claude, account 1')
   await expect(dialog(page)).toContainText('These four lines go out of its settings')
   await expect(dialog(page)).not.toContainText('approve')
   await page.keyboard.press('Escape')
   await expect(line(page, 'Claude, account 1')).toContainText('Working. Last activity')
   // Hooks of others that stand after ours get another place, and Codex wants a yes for each again.
-  await press(page, 'Remove activity updates… Codex, the app')
+  await press(page, 'Remove activity updates from Codex, the app')
   await expect(dialog(page)).toContainText('Codex has to approve the two hooks after them again: open Settings, then Hooks in the Codex app.')
   await page.keyboard.press('Escape')
   // A sign from three weeks ago doesn't say that it works.
@@ -1010,7 +1010,7 @@ test('hooks of another Nonlinear are never “No hooks yet”, and nothing repla
   await expect(codex).not.toContainText('No hooks yet')
   // If they can't be written over, the server says so. Then they have to go first.
   await expect(codex.getByRole('button')).toHaveText(['Remove activity updates…', 'Enable activity updates…'])
-  await press(page, 'Enable activity updates… Codex, in Terminal')
+  await press(page, 'Enable activity updates for Codex, in Terminal')
   await expect(dialog(page)).toContainText('Old hooks are in its settings. They belong to another copy of Nonlinear or point to this app’s old location. Adding these hooks replaces them.')
   await expect(dialog(page)).toContainText('Only the old hooks go. Everything else in it stays')
   await expect(dialog(page)).not.toContainText('stays as it is')
@@ -1023,8 +1023,8 @@ test('hooks of another Nonlinear are never “No hooks yet”, and nothing repla
   const glm = line(page, 'GLM')
   await expect(glm).toContainText('The current hooks are also installed. Remove all Nonlinear hooks, then add them again.')
   await expect(glm.getByRole('button')).toHaveText(['Remove activity updates…'])
-  await press(page, 'Remove activity updates… GLM')
-  await expect(dialog(page)).toContainText('This removes the hooks for every copy of Nonlinear, including older copies. You can add the right ones after that.')
+  await press(page, 'Remove activity updates from GLM')
+  await expect(dialog(page)).toContainText('This removes the hooks for all copies of Nonlinear, including older versions. You can then add the hooks for this copy.')
   await expect(dialog(page)).not.toContainText('Adding these hooks replaces them')
   // The right ones go too, so what is lost without them has to be said here as well.
   await expect(dialog(page)).toContainText('Until then, GLM doesn’t tell Nonlinear that an agent is busy. Without activity updates, the agent’s claim may expire and another agent may get the issue.')
@@ -1035,7 +1035,7 @@ test('hooks of another Nonlinear are never “No hooks yet”, and nothing repla
 test('once the server has said that old hooks can’t be written over, the question doesn’t say that they will be', async ({ page }) => {
   await page.clock.install()
   await open(page, 'hooks', { old: '1', wait: '1' })
-  await press(page, 'Enable activity updates… Codex, in Terminal')
+  await press(page, 'Enable activity updates for Codex, in Terminal')
   await tell(page, 'gallery-lines', 'codex')
   await expect(dialog(page)).toContainText('Adding these hooks replaces them.')
   await press(page, 'Add the four lines')
@@ -1047,8 +1047,8 @@ test('once the server has said that old hooks can’t be written over, the quest
   // Where only old ones are, they already tell Nonlinear nothing, and nothing more is lost.
   await press(page, 'Not now')
   await rested(page)
-  await press(page, 'Remove activity updates… Codex, in Terminal')
-  await expect(dialog(page)).toContainText('This removes the hooks for every copy of Nonlinear, including older copies. You can add the right ones after that.')
+  await press(page, 'Remove activity updates from Codex, in Terminal')
+  await expect(dialog(page)).toContainText('This removes the hooks for all copies of Nonlinear, including older versions. You can then add the hooks for this copy.')
   await expect(dialog(page)).not.toContainText('another agent may get the issue')
 })
 
@@ -1066,7 +1066,7 @@ test('a strip shows what an agent does now, and then all of its work', async ({ 
 test('the question about hooks shows only the lines of the place that it asks about, and has a way on after a no', async ({ page }) => {
   await page.clock.install()
   await open(page, 'hooks', { looking: '1', wait: '1' })
-  await press(page, 'Enable activity updates… Codex, in Terminal')
+  await press(page, 'Enable activity updates for Codex, in Terminal')
   await expect(button(page, 'One moment')).toBeDisabled()
   // An answer that was still on its way, about another place: nobody can say yes to that here.
   await tell(page, 'gallery-lines', 'claude-1')
@@ -1131,7 +1131,7 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await answer(page)
   await expect(line(page, 'Codex, in Terminal')).toContainText('No activity from Codex yet')
   await rested(page)
-  await press(page, 'Remove activity updates… Codex, in Terminal')
+  await press(page, 'Remove activity updates from Codex, in Terminal')
   await expect(dialog(page)).toContainText('Reading settings…')
   await tell(page, 'gallery-lines', 'add codex')
   await expect(button(page, 'One moment')).toBeDisabled()

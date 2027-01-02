@@ -38,7 +38,7 @@ export function LiveHooks() {
       <Section name="Activity from each program" setting="manage-hooks">
         <div className="crew-empty" aria-busy={problem === undefined || undefined}>
           {problem === undefined ? <p role="status">Checking your AI programs…</p>
-            : <Empty icon="blocked" title="Activity can’t be shown now">{problem}</Empty>}
+            : <Empty icon="blocked" title="Couldn’t load activity">{problem}</Empty>}
         </div>
       </Section>
     )

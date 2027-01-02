@@ -45,7 +45,7 @@ const isSame = (one: string, other: string) => one.toLowerCase() === other.toLow
 export function TeamGitHub(props: TeamGitHubProps) {
   const { team, now, isChoosing, onChoosing, onSignIn, isSigningIn = false, onLookAgain, onRepos, off, settingHref } = props
   const list = useNextLine()
-  if (!now) return <p className="team-looking" role="status">Checking GitHub…</p>
+  if (!now) return <p className="team-looking" role="status" aria-busy="true">Checking GitHub…</p>
   if (now.gh === 'not_there') {
     return (
       <div className="team-quiet">
@@ -93,7 +93,7 @@ export function TeamGitHub(props: TeamGitHubProps) {
         {typeof gh === 'object' && 'waits' in gh && <SettingsLine name="GitHub paused requests" tone="prog" state={<>It answers again <When at={gh.waits.until} form="at" />. Nothing is lost.</>} />}
         {now.allowance && <Allowance budget={now.allowance} />}
         {settingHref && (
-          <SettingsLine name="Merging" setting="team-merging" state="Who may merge, how, and what counts if there are no checks."
+          <SettingsLine name="Merging" setting="team-merging" state="Choose who can merge, how changes are merged, and what happens if there are no checks."
             action={<Button href={settingHref('merging')}>Merging</Button>} />
         )}
         <PageRows rows={team.repos} root=".settings">{(name) => (

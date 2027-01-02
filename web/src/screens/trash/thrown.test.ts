@@ -134,8 +134,8 @@ test('what is on an issue or in a team that goes for good, and wasn’t chosen, 
 
 test('whoever is back without an AI account is named, with what to do', () => {
   expect(withoutAccount([])).toBeUndefined()
-  expect(withoutAccount([{ id: 1, name: 'agent-a' }])).toBe('agent-a has no AI account. Choose one under Crew.')
+  expect(withoutAccount([{ id: 1, name: 'agent-a' }])).toBe('agent-a has no AI account. Choose one in Crew.')
   expect(withoutAccount([{ id: 1, name: 'agent-a' }, { id: 2, name: 'agent-b' }])).toBe(
-    'agent-a and agent-b have no AI account. Choose one under Crew.',
+    'agent-a and agent-b have no AI account. Choose one in Crew.',
   )
 })

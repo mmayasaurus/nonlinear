@@ -1133,7 +1133,7 @@ test('each setting of a project is saved at once, a text when its field is left,
   // Without a name it isn't saved.
   await name.fill('')
   await page.keyboard.press('Tab')
-  await expect(page.getByText('Enter a project name. The previous name stays until you do.')).toBeVisible()
+  await expect(page.getByText('Enter a project name. Until then, the current name won’t change.')).toBeVisible()
   await name.fill('Look')
   await page.keyboard.press('Enter')
   await expect(status).toHaveText('Everything is saved')
@@ -1177,14 +1177,14 @@ test('each setting of a project is saved at once, a text when its field is left,
 test('the name that is used only in a project is its own setting, and is there only for who gives out its work', async ({ page }) => {
   await open(page, 'ProjectSettings')
   await button(page, /^More options/).click()
-  await field(page, 'Name in this project').fill('Painter')
+  await field(page, 'Lead’s name in this project').fill('Painter')
   await page.keyboard.press('Enter')
   await expect(sent(page)).toHaveText([edit({ project: 3 }, 'shown_name', '', 'Painter')])
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Look and feel settings')
   // Somebody else leads it now. That one doesn't give out its work, so it has no name here.
   await button(page, /Lead/).click()
   await page.getByRole('option', { name: 'agent-b' }).click()
-  await expect(field(page, 'Name in this project')).toHaveCount(0)
+  await expect(field(page, 'Lead’s name in this project')).toHaveCount(0)
   await expect(sent(page)).toHaveCount(2)
 })
 
@@ -1203,7 +1203,7 @@ test('the end of a project can be chosen before the server has its beginning', a
 test('when the lead goes, its name can still be copied or put away after another visit', async ({ page }) => {
   await open(page, 'ProjectSettings')
   await button(page, /^More options/).click()
-  const name = field(page, 'Name in this project')
+  const name = field(page, 'Lead’s name in this project')
   await name.fill('A local name')
   await expect(lost(page)).toHaveCount(0)
   await meanwhile(page, 'lead-gone')

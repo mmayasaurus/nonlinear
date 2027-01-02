@@ -599,7 +599,7 @@ test('a model that isn’t on the list any more says so, and another one can be 
 async function openFine(page: Page, look: Record<string, string> = {}, hash = 'chats/writes') {
   const said = await open(page, hash, look)
   await press(page, /^Model: Gemma/)
-  await press(page, /^More model settings… 9 more/)
+  await press(page, /^More model settings… \(9\)/)
   await expect(page.getByRole('dialog', { name: 'Tuning Gemma 27B' })).toBeVisible()
   // It has the same sliders, and fades away.
   await expect(small(page)).toHaveCount(0)
@@ -705,7 +705,7 @@ test('a no stays at its line until that changes, also if something else is set m
   await press(page, 'Done')
   await expect(page.getByText('Not changed. It doesn’t know “tau”.')).toBeInViewport({ ratio: 1 })
   await press(page, /^Model: Gemma/)
-  await press(page, /^More model settings… 9 more/)
+  await press(page, /^More model settings… \(9\)/)
   await expect(row).toContainText('It doesn’t know “tau”.')
   await line.fill('mirostat = 2')
   await expect(row).not.toContainText('It doesn’t know “tau”.')
@@ -769,7 +769,7 @@ test('“Reset” throws no words away without a way back', async ({ page }) => 
   await expect(small(page)).toHaveCount(0)
   await press(page, 'Undo')
   await press(page, /^Model: Gemma/)
-  await press(page, /^More model settings… 9 more/)
+  await press(page, /^More model settings… \(9\)/)
   await expect(page.getByRole('textbox', { name: 'Other Splash options' })).toHaveValue('tau = 5.0')
 })
 
@@ -875,7 +875,7 @@ test('a free line is still there if the no comes after the window was closed', a
   await answer(page, 'It doesn’t know “tau”.')
   await expect(page.getByText('Not changed. It doesn’t know “tau”.')).toBeVisible()
   await press(page, /^Model: Gemma/)
-  await press(page, /^More model settings… 9 more/)
+  await press(page, /^More model settings… \(9\)/)
   await expect(line).toHaveValue('mirostat = 2, tau = 5.0')
 })
 
@@ -1038,7 +1038,7 @@ test('a model on this Mac: while it is being saved nothing is sent twice, and a 
 test('before a big model starts: each no stands beside its own button, and neither waits for the other', async ({ page }) => {
   await open(page, 'big', { wait: '1' })
   const ask = page.getByRole('dialog', { name: 'Start Qwen 80B on this Mac?' })
-  await expect(ask).toContainText('Change this limit under Local models.')
+  await expect(ask).toContainText('Change this limit in Settings > Local models.')
   await expect(ask).toContainText('Models on your other computers never show this question.')
   await press(page, 'Unload')
   await press(page, 'Start it')

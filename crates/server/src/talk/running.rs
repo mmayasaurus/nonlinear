@@ -178,7 +178,7 @@ fn door(row: &MacEngine) -> Result<Reach, EngineError> {
 fn get(reach: &Reach, path: &str) -> Result<Value, EngineError> {
     let (status, body) = reach::look(reach, path, Duration::from_secs(6)).ok_or_else(|| {
         EngineError::Says(
-            "Couldn’t verify the program. If it restarted, choose it again under Local models."
+            "Couldn’t verify the program. If it restarted, choose it again in Settings > Local models."
                 .into(),
         )
     })?;
@@ -218,7 +218,7 @@ pub(super) fn discover(
 }
 
 pub(super) const RECONNECT: &str =
-    "The program stopped or changed. Reconnect the model under Local models.";
+    "The program stopped or changed. Reconnect the model in Settings > Local models.";
 
 fn catalog(row: &MacEngine, reach: &Reach) -> Result<Catalog, EngineError> {
     if row.kind == EngineKind::Address
@@ -363,7 +363,8 @@ impl Running {
                 .filter(|key| !key.open().is_empty())
                 .ok_or_else(|| {
                     EngineError::Says(
-                        "The key is missing. Reconnect this model under Local models.".into(),
+                        "The key is missing. Reconnect the model in Settings > Local models."
+                            .into(),
                     )
                 })?;
             reach.key = Some(Arc::new(key));

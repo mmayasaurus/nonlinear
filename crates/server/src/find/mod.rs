@@ -197,7 +197,7 @@ impl Finder {
                 let prefs = app.store.finding()?;
                 if !prefs.enabled || prefs.engine.is_some() {
                     return Err(Refusal::invalid(
-                        "Turn on Search and briefings and choose the two downloads first.",
+                        "First, turn on Search and briefings. Under Search model, choose “The two downloads.”",
                     ));
                 }
                 if self.lock().getting {
@@ -311,7 +311,7 @@ impl Finder {
                     let enabled = got.and_then(|()| {
                         settings = app.store.finding().map_err(|_| FAILED)?;
                         if !settings.enabled || settings.engine.is_some() {
-                            return Err("Your choice changed during the download. Check Settings > Search before turning on search by meaning.");
+                            return Err("Your search settings changed during the download. Check Settings > Search before turning on search by meaning.");
                         }
                         app.store.set_pref(&ctx, "finding.meaning", true.into()).map_err(|_| FAILED)
                     });

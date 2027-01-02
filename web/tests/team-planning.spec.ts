@@ -35,7 +35,7 @@ for (const { size, ...look } of smallLooks) {
     await page.keyboard.press('Escape')
     await page.getByRole('radio', { name: 'Any number' }).focus()
     await page.keyboard.press('Space')
-    await enter(page, 'Suggest splitting above: 8')
+    await enter(page, 'Suggest splitting issues above: 8')
     await expectGoodInside(page)
   })
 }
@@ -63,11 +63,11 @@ test('what is off takes no room, and comes with one press', async ({ page }) => 
 })
 
 for (const { what, is, on, then } of [
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'Put issues agents file into Triage first'], then: ['switch', 'Use Triage'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'Send new issues from agents to Triage first'], then: ['switch', 'Use Triage'] },
   { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'Use Triage'] },
   { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'Plan work in cycles'] },
-  { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting above$/], then: ['radio', 'Off'] },
-  { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting above$/], then: ['radio', 'Any number'] },
+  { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting issues above$/], then: ['radio', 'Off'] },
+  { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting issues above$/], then: ['radio', 'Any number'] },
 ] as const) {
   for (const isOpen of on[0] === 'button' ? [false, true] : [false]) {
     test(`${what}: what another window turns off gives the focus back from ${String(on[1])}${isOpen ? ' while its list is open' : ''} to ${then[1]}, and the keys rest`, async ({ page }) => {
@@ -112,18 +112,18 @@ test('an agent may sort only after it was chosen, and then it says what that mea
 
 test('an issue is too big above a step of the scale, above any number, or never', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await pick(page, /Suggest splitting above$/, '13')
+  await pick(page, /Suggest splitting issues above$/, '13')
   await page.getByRole('radio', { name: 'XS to XL' }).focus()
   await page.keyboard.press('Space')
-  await expect(button(page, /Suggest splitting above$/)).toContainText('XXL')
+  await expect(button(page, /Suggest splitting issues above$/)).toContainText('XXL')
   await page.getByRole('radio', { name: 'Any number' }).focus()
   await page.keyboard.press('Space')
-  await enter(page, 'Suggest splitting above: 13')
-  await page.getByRole('textbox', { name: 'Suggest splitting above' }).fill('20')
+  await enter(page, 'Suggest splitting issues above: 13')
+  await page.getByRole('textbox', { name: 'Suggest splitting issues above' }).fill('20')
   await page.keyboard.press('Enter')
-  await enter(page, 'Suggest splitting above: 20')
+  await enter(page, 'Suggest splitting issues above: 20')
   await enter(page, 'Never')
-  await expect(button(page, 'Suggest splitting above: Never')).toBeFocused()
+  await expect(button(page, 'Suggest splitting issues above: Never')).toBeFocused()
   await page.getByRole('radio', { name: 'Off' }).focus()
   await page.keyboard.press('Space')
   await expect(page.locator('main')).not.toContainText('Suggest splitting issues above')
@@ -150,13 +150,13 @@ test('nothing can be changed while Nonlinear doesn’t answer', async ({ page })
   expect(await called(page)).toEqual([])
 })
 
-test('when Nonlinear stops answering while "Suggest splitting above" is open, Enter does not submit it', async ({ page }) => {
+test('when Nonlinear stops answering while "Suggest splitting issues above" is open, Enter does not submit it', async ({ page }) => {
   await open(page, 'TeamPlanning')
   await page.getByRole('radio', { name: 'Any number' }).focus()
   await page.keyboard.press('Space')
-  await enter(page, 'Suggest splitting above: 8')
-  const dialog = page.getByRole('dialog', { name: 'Suggest splitting above' })
-  const field = dialog.getByRole('textbox', { name: 'Suggest splitting above' })
+  await enter(page, 'Suggest splitting issues above: 8')
+  const dialog = page.getByRole('dialog', { name: 'Suggest splitting issues above' })
+  const field = dialog.getByRole('textbox', { name: 'Suggest splitting issues above' })
   await field.fill('20')
 
   await others(page, { off: 'Unavailable while Nonlinear isn’t responding' })

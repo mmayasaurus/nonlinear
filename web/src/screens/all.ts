@@ -63,7 +63,7 @@ export const screens: readonly Line[] = [
   {
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
-    name: ({ team }) => team ? `${team.name} settings` : 'Settings of a team',
+    name: ({ team }) => team ? `${team.name} settings` : 'Team settings',
     settings: true,
     pages: teamSettingsPageNames,
     screen: SettingsOfTeam,

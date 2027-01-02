@@ -70,7 +70,7 @@ export function HooksChange({ does, place, answer, refused, isSaving = false, of
       title={isAdd ? `Enable activity updates for ${name}?` : `Remove activity updates from ${name}?`}
       sub={isAdd
         ? `${where} will then run one small command of Nonlinear at these moments:`
-        : place.outdated ? `This removes the hooks for every copy of Nonlinear, including older copies. You can add the right ones after that.${place.added ? ` Until then, ${where} doesn’t tell Nonlinear that an agent is busy. ${lost}` : ''}`
+        : place.outdated ? `This removes the hooks for all copies of Nonlinear, including older versions. You can then add the hooks for this copy.${place.added ? ` Until then, ${where} doesn’t tell Nonlinear that an agent is busy. ${lost}` : ''}`
         : `${where} then doesn’t tell Nonlinear any more that an agent is busy. ${lost}`}
       note={hasNo ? <No>{refused}</No> : 'A copy of the current file will be saved in the same folder.'}
       actions={

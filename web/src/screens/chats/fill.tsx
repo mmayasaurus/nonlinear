@@ -163,7 +163,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
       <h3>{longLabel}</h3>
       <div ref={options} className="long-options">
       <div className="long-choice">
-        <strong className="long-name">What to do</strong>
+        <strong className="long-name">Action</strong>
         {parent
           ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default · ${summary}, from ${parent.source}` }, ...choices]}
               value={inherited ? 'above' : selection} caret off={finish} onOpenChange={onOpenChange} onChange={pick} none="Default" />
@@ -198,10 +198,10 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
           onChange={(id) => { save({ ...auto, after: id === 'after' ? 2 : 0 }, raw) }}
           choices={[
             { id: 'now', name: 'As soon as it’s that full' },
-            { id: 'after', name: 'After the AI has shortened the conversation', end: <div className="long-count">
+            { id: 'after', name: 'After the AI shortens the conversation', end: <div className="long-count">
               <Field label="Times the context must be shortened" inputRef={timesField} hideLabel inputMode="numeric" look="medium" width={48} off={whileAway(off)}
                 value={amount} onChange={(next) => { writing.write(times, next, JSON.stringify(raw)) }} />
-              times
+              {after === 1 ? 'time' : 'times'}
             </div> },
           ]} />}
         {pending && <Goes returnTo={() => timesField.current ?? mode()}><div className="long-at">

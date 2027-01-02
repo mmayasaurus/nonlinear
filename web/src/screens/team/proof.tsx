@@ -64,10 +64,10 @@ export function Proof({ team, reviewers, projects = [], ofTeam = projects, types
   }
   return (
     <TeamPage place="team-proof">
-      <Section name="What counts as done" setting="team-done" note="When an agent finishes work or a qualifying pull request merges, Nonlinear checks the requirements. If all are marked as met, the issue moves to Done. Otherwise it needs a check.">
+      <Section name="What counts as done" setting="team-done" note="With “Checks,” Nonlinear checks the requirements when an agent finishes work or a qualifying pull request merges. If all are marked as met, the issue moves to Done. Otherwise, it moves to Needs a check.">
         {kinds.map(({ id, name }) => (
           <Setting key={id} name={name}>
-            <Segments label={`Reviewer for ${name}`} choices={ways} value={levelOf(id)} off={off} onChange={(to) => { change(id, to) }} />
+            <Segments label={`Review requirement for ${name}`} choices={ways} value={levelOf(id)} off={off} onChange={(to) => { change(id, to) }} />
           </Setting>
         ))}
         <Setting name="Issues labeled “I want to see it”"><span>Always you</span></Setting>
@@ -123,10 +123,10 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
   const isPullsNeeded = !reviews.some((one) => one.project === null && one.on) || reviews.some((one) => !one.on)
   return (
     <>
-      <Section name="Who may review" note="This choice applies to “Another agent.” “Checks” uses the requirements above. “You” always means you review the work.">
+      <Section name="Who may review" note="Choose who can review work set to “Another agent.” “Checks” uses the issue’s requirements. “You” always requires your review.">
         <Setting id="team-who-reviews" name={HEAD} wide hint={own.issues === 'nobody'
           ? 'With No review, an agent can mark the work done without another review.'
-          : 'If no different model is on shift, any other agent can review.'}>
+          : 'With “Different model if available,” any other eligible agent can review if no agent using a different model is on shift.'}>
           <Segments label={HEAD} choices={whoChoices} value={issues} off={off} onChange={(to) => { set(own, to) }} />
         </Setting>
         {isPullsNeeded && <Setting name="Pull requests" hint="This sets who may review. To start reviews automatically, turn on Review before pull requests.">
@@ -136,8 +136,8 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
       </Section>
       {reviewers}
       <Section name={ELSE} setting="team-exceptions" bare
-        note={<>Nonlinear uses the first match in this order. Work type in this project, project, work type in {team.name}, then {team.name}.</>}
-        end={<Button icon="plus" off={off} label={`Add: ${ELSE}`} onPress={() => { setAdding(true) }}>Add…</Button>}>
+        note={<>Nonlinear uses the first matching rule. It checks the work type in the project, then the project, then the work type in {team.name}, then {team.name}.</>}
+        end={<Button icon="plus" off={off} label="Add an exception" onPress={() => { setAdding(true) }}>Add…</Button>}>
         <ul ref={list} className="team-list" aria-label={ELSE}>
           {others.map((line) => (
             <Other
@@ -151,7 +151,7 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
               onChange={(issues, pulls) => { set(line, issues, pulls) }}
             />
           ))}
-          {others.length === 0 && <li className="team-list-none">No exceptions yet. All projects and types of work use the setting above.</li>}
+          {others.length === 0 && <li className="team-list-none">No exceptions yet. All projects and work types use the team’s reviewer settings.</li>}
         </ul>
       </Section>
       {isAdding && <Adding team={team} projects={ofTeam} types={types} off={off} onClose={() => { setAdding(false) }} onAdd={set} />}
@@ -284,7 +284,7 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
         <Picker label={HEAD} showLabel look="field" size="medium" none="Choose who checks" choices={whoChoices} value={who} onChange={setWho} />
         <p className="who-new-now" role="status">
           {isWhole
-            ? `Choose a project, a type of work, or both. For all of ${team.name}, use the choice at the top of the page.`
+            ? `Choose a project, a type of work, or both. For all of ${team.name}, use “Who may review” on this page.`
             : `Now: ${whoName(now.who)} (set for ${setFor[now.from]}).`}
         </p>
       </div>

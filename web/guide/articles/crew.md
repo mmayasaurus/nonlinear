@@ -10,7 +10,7 @@ gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen lists every AI agent in your crew, what it is good at, what it is doing right now, which account it runs on, and when Nonlinear last heard from it. Open it from **Crew** at the bottom of the sidebar, or press `key:crew`.
+Crew shows each agent’s strengths, current work, account, and when Nonlinear last heard from it. Open it from **Crew** at the bottom of the sidebar, or press `key:crew`.
 
 ## Good to know
 

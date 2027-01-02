@@ -59,7 +59,7 @@ export const settingsPages = {
         id: 'word-count', name: WORD_COUNT, section: 'Writing',
         words: ['docs', 'pages', 'words', 'characters', 'tokens', 'token count', 'reading time', 'comparison', 'words added and removed', 'changes since you started editing'],
       },
-      { id: 'left-for-later', name: 'Finish setting up', section: 'Setup', words: ['left for later', 'skipped', 'first start', 'dismiss'], ifMissing: 'You’ve finished setting up.' },
+      { id: 'left-for-later', name: 'Finish setting up', section: 'Setup', words: ['left for later', 'skipped', 'first start', 'dismiss'], ifMissing: 'No setup steps left.' },
       { id: 'practice', name: 'Practice', section: 'Setup', words: ['try', 'separate board', 'fill practice'], ifMissing: 'Open Practice from your everyday copy of Nonlinear.' },
       { id: 'the-command-non', name: 'Terminal tool (non)', section: 'Setup', folded: true, words: ['the non command', 'the command non', 'terminal', 'link', 'path', 'agents'] },
     ],
@@ -103,26 +103,26 @@ export const settingsPages = {
     words: ['finding', 'words', 'meaning', 'model', 'map', 'briefing', 'results'],
     settings: [
       { id: 'finding.enabled', name: 'Search and briefings', section: 'Search', words: ['finding', 'turn on finding'] },
-      { id: 'find-by-meaning', name: 'Find by meaning', section: 'Find by meaning', words: ['download', 'get it ready', 'download search files', 'read everything again', 'read all texts again'] },
-      { id: 'finding.engine', name: 'Search model', section: 'Find by meaning', words: ['who reads the texts'] },
+      { id: 'find-by-meaning', name: 'Search by meaning', section: 'Search by meaning', words: ['find by meaning', 'match similar wording', 'similar meaning', 'download', 'get it ready', 'download search files', 'read everything again', 'read all texts again'] },
+      { id: 'finding.engine', name: 'Search model', section: 'Search by meaning', words: ['who reads the texts'] },
       { id: 'folders-to-search', name: 'Folders to search', section: 'Folders to search', words: ['notes', 'search in'], ifMissing: 'Add a folder in Docs first.' },
       { id: 'finding.when', name: 'When to read new texts', section: 'Reading texts', folded: true, words: ['read new texts', 'only on power', 'battery'] },
       { id: 'finding.batch', name: 'Passages to read at once', section: 'Reading texts', folded: true, words: ['passages at once'] },
       { id: 'finding.memory_mb', name: 'Memory limit (MB)', section: 'Reading texts', folded: true, words: ['memory in mb'] },
-      { id: 'finding.quiet_minutes', name: 'Stop after this many idle minutes', section: 'Reading texts', folded: true, words: ['quiet minutes before stopping'] },
-      { id: 'finding.wait_ms', name: 'How long a search may take (milliseconds)', section: 'Reading texts', folded: true, words: ['wait for a question in milliseconds'] },
+      { id: 'finding.quiet_minutes', name: 'Stop after inactivity (minutes)', section: 'Reading texts', folded: true, words: ['stop after this many idle minutes', 'quiet minutes before stopping'] },
+      { id: 'finding.wait_ms', name: 'Search model timeout (milliseconds)', section: 'Reading texts', folded: true, words: ['how long a search may take', 'wait for a question in milliseconds'] },
       { id: 'finding.words', name: 'Words per passage', section: 'Reading texts', folded: true, words: ['words in a passage'] },
       { id: 'finding.share', name: 'Share of search words that must match', section: 'Matching results', folded: true, words: ['share of words'] },
       { id: 'finding.bar', name: 'Minimum match by meaning', section: 'Matching results', folded: true, words: ['how close by meaning'] },
       { id: 'finding.depth', name: 'Results to check from each list', section: 'Matching results', folded: true, words: ['hits from each list'] },
       { id: 'finding.offset', name: 'Number added to each rank', section: 'Matching results', folded: true, words: ['add to each place'] },
-      { id: 'finding.outside', name: 'Most results per outside author', section: 'Matching results', folded: true, words: ['hits per outside author'] },
-      { id: 'finding.map', name: 'Include a map of the pages', section: 'For agents', folded: true, words: ['map of the pages'] },
+      { id: 'finding.outside', name: 'Maximum results per outside author', section: 'Matching results', folded: true, words: ['most results per outside author', 'hits per outside author'] },
+      { id: 'finding.map', name: 'Include the page map', section: 'For agents', folded: true, words: ['include a map of the pages', 'map of the pages'] },
       { id: 'finding.map_bytes', name: 'Page map size limit (bytes)', section: 'For agents', folded: true, words: ['map size in bytes'] },
       { id: 'finding.brief_pages', name: 'Pages to include in a brief', section: 'For agents', folded: true, words: ['pages in a briefing'] },
-      { id: 'finding.brief_count', name: 'Most pages per brief', section: 'For agents', folded: true, words: ['pages at most'] },
+      { id: 'finding.brief_count', name: 'Maximum pages per brief', section: 'For agents', folded: true, words: ['most pages per brief', 'pages at most'] },
       { id: 'finding.brief_text', name: 'Include the matching passage', section: 'For agents', folded: true, words: ['include the passage'] },
-      { id: 'finding.agent_hits', name: 'Most results for agents', section: 'For agents', folded: true, words: ['hits for an agent'] },
+      { id: 'finding.agent_hits', name: 'Results per agent search', section: 'For agents', folded: true, words: ['most results for agents', 'hits for an agent'] },
     ],
   },
   backups: {
@@ -145,7 +145,7 @@ export const settingsPages = {
     words: ['agents', 'without asking', 'project access', 'bypass permissions', 'full access'],
     settings: [
       { id: 'permissions', name: 'What agents can do without asking', words: ['all chats', 'ask me before anything', 'ask me for the risky things', 'go ahead', 'apply to all'] },
-      { id: 'by-ai', name: 'By AI', section: 'By AI', words: ['permissions by ai', 'when a project and an ai don’t match', 'when project and ai permissions differ', 'stricter'], ifMissing: 'Permissions by AI appear once you have an AI account that can work in projects.' },
+      { id: 'by-ai', name: 'By AI', section: 'By AI', words: ['permissions by ai', 'when a project and an ai don’t match', 'when project and ai permissions differ', 'stricter'], ifMissing: 'To set permissions by AI, add accounts for at least two AIs that can work in projects.' },
       { id: 'permission-projects', name: 'Projects', section: 'Projects', words: ['project permissions'], ifMissing: 'You have no projects yet.' },
       { id: 'permission-chats', name: 'Chats', section: 'Chats', words: ['chat permissions'] },
       { id: 'permission-teams', name: 'Teams', section: 'Teams', words: ['team permissions', 'by team'] },
@@ -165,7 +165,7 @@ export const settingsPages = {
       { id: 'long-chat', name: 'When a conversation gets long', section: 'When a conversation gets long', words: ['remind me', 'tokens', 'context used', 'full', 'refresh context automatically', 'handoff', 'do nothing'] },
       { id: 'around', name: 'Around the message box', section: 'Around the message box', words: ['text field', 'suggestions', 'commands running', 'in the background', 'changed files', 'branch', 'permissions', 'context used', 'above', 'below', 'order'] },
       { id: 'chat-context', name: 'Memory and rule files', section: 'Memory and rule files', words: ['memory and rules', 'memory and rules for all agents', 'memory', 'rule files', 'read only', 'ask before saving memories', 'follow chat permissions'] },
-      { id: 'keep-conversations', name: 'How long to keep conversations', section: 'Chat history', words: ['old chats', 'history', 'time limit', 'copies', 'how long', 'trash', 'days', 'for good'] },
+      { id: 'keep-conversations', name: 'Keep chats for', section: 'Chat history', words: ['how long to keep conversations', 'keep conversations', 'old chats', 'history', 'time limit', 'copies', 'how long', 'trash', 'days', 'for good'] },
     ],
   },
   rules: {
@@ -182,7 +182,7 @@ export const settingsPages = {
     group: 'Agents',
     words: ['mcp', 'servers', 'plug-ins', 'plugins', 'guides', 'connectors', ...programWords],
     settings: [
-      { id: 'check-tools', name: 'Refresh', words: ['check now', 'refresh tools', 'look again', 'scan settings'], ifMissing: 'Add an AI account to see its tools.' },
+      { id: 'check-tools', name: 'Refresh', words: ['check now', 'refresh tools', 'look again', 'scan settings'], ifMissing: 'Add an AI account to see its tools and skills.' },
     ],
   },
   accounts: {
@@ -195,7 +195,7 @@ export const settingsPages = {
       { id: 'api-keys', name: 'API keys and spending', section: 'API keys and spending', words: ['api keys', 'add a key', 'spending limit', 'models', 'custom service', 'keychain'] },
       {
         id: 'manage-hooks', name: 'Activity from each program', section: 'Activity from each program',
-        words: ['hooks', 'add or remove hooks', 'add or take away hooks', 'signs', 'settings.json', 'hooks.json', 'approve', 'terminal', 'busy', ...programWords],
+        words: ['hooks', 'activity updates', 'enable activity updates', 'remove activity updates', 'add or remove hooks', 'add or take away hooks', 'signs', 'settings.json', 'hooks.json', 'approve', 'terminal', 'busy', ...programWords],
       },
     ],
   },
@@ -205,7 +205,7 @@ export const settingsPages = {
     words: ['your own models', 'llama.cpp', 'splash', 'ollama', 'lm studio', 'local', 'memory', 'on this mac'],
     settings: [
       { id: 'add-model', name: 'Add a model', words: ['gguf', 'file', 'llama-server'] },
-      { id: 'models-at-once', name: 'Most models running at once', words: ['models at once', 'simultaneous', 'limit'] },
+      { id: 'models-at-once', name: 'Maximum models running at once', words: ['most models running at once', 'models at once', 'simultaneous', 'limit'] },
     ],
   },
   // Behind General: its own window is filled, compared and thrown away from here.
@@ -238,7 +238,7 @@ export const outside: readonly OutsideEntry[] = [
   { id: 'add-agent', name: 'Add an agent', screen: '/crew', section: 'Crew', words: ['new agent', 'create agent', 'sign on', 'hire', 'good at', 'strengths', 'runs on', 'may work in', 'resume draft', 'go on writing'] },
   { id: 'retired', name: 'Retired', screen: '/crew', section: 'Crew', words: ['bring back', 'reactivate', 'inactive', 'former'], ifMissing: 'No retired agents.' },
   { id: 'talk', name: 'Talk between agents', screen: '/crew', section: 'Crew', words: ['rooms', 'messages', 'resting', 'plan', 'allowance'] },
-  { id: 'worktrees', name: 'Worktrees', screen: '/worktrees', words: ['git', 'branches', 'finished worktrees', 'repositories', 'can go', 'stays', 'can be removed'] },
+  { id: 'worktrees', name: 'Worktrees', screen: '/worktrees', words: ['git', 'branches', 'finished worktrees', 'repositories', 'can go', 'stays', 'can be removed', 'keep', 'couldn’t verify', 'can’t tell'] },
 ]
 
 /** The page of Settings that a setting stands on. */
@@ -288,7 +288,7 @@ export const teamSettingsPages = {
     settings: [
       { id: 'team-name', name: 'Name', words: ['rename', 'team name'] },
       { id: 'team-prefix', name: 'Issue ID prefix', words: ['letters', 'id'] },
-      { id: 'team-links', name: 'Issue links', words: ['mentions', 'treat issue mentions as links', 'related'] },
+      { id: 'team-links', name: 'Treat issue mentions as links', words: ['issue links', 'mentions', 'related'] },
       { id: 'team-trash', name: 'Trash', words: ['delete', 'remove', 'move team to trash'] },
     ],
   },
@@ -296,8 +296,8 @@ export const teamSettingsPages = {
     name: 'Planning',
     words: ['triage', 'estimates', 'cycles'],
     settings: [
-      { id: 'team-triage', name: 'Use Triage', section: 'Triage', words: ['incoming', 'inbox', 'what agents find waits there first', 'who sorts it', 'who may sort triage'] },
-      { id: 'team-triage-needs', name: 'Required before moving to To do', section: 'Triage', words: ['required fields', 'ready', 'proof'] },
+      { id: 'team-triage', name: 'Use Triage', section: 'Triage', words: ['incoming', 'inbox', 'what agents find waits there first', 'who sorts it', 'who may sort triage', 'who can review incoming issues'] },
+      { id: 'team-triage-needs', name: 'Required fields for To do', section: 'Triage', words: ['required before moving to to do', 'required fields', 'ready', 'proof'] },
       { id: 'team-estimates', name: 'Scale', section: 'Estimates', words: ['points', 'size', 'fibonacci', 't-shirt', 'split'] },
       { id: 'team-cycles', name: 'Plan work in cycles', section: 'Cycles', words: ['sprint', 'weeks', 'start day', 'plan ahead'] },
     ],
@@ -326,8 +326,8 @@ export const teamSettingsPages = {
     name: 'GitHub',
     words: ['repositories', 'pull requests', 'git'],
     settings: [
-      { id: 'team-merging', name: 'Merging', words: ['who may merge', 'squash', 'merge commit', 'how does the work go in', 'checks'], ifMissing: 'Merging appears once GitHub answers on this Mac.' },
-      { id: 'team-repositories', name: 'Add a repository', words: ['link', 'repo'], ifMissing: 'Repositories appear once GitHub answers on this Mac.' },
+      { id: 'team-merging', name: 'Merging', words: ['who may merge', 'squash', 'merge commit', 'how does the work go in', 'checks'], ifMissing: 'Merging settings appear when GitHub responds on this Mac.' },
+      { id: 'team-repositories', name: 'Add a repository', words: ['link', 'repo'], ifMissing: 'Repositories appear when GitHub responds on this Mac.' },
     ],
   },
   automations: { name: 'Automations', words: ['triage rules', 'rules', 'schedules', 'recurring issues'], settings: [] },
@@ -365,9 +365,9 @@ export const projectSettings: readonly SettingEntry[] = [
   { id: 'project-color', name: 'Color', folded: true },
   { id: 'project-priority', name: 'Priority', folded: true },
   { id: 'project-labels', name: 'Labels', folded: true },
-  { id: 'project-lead-name', name: 'Name in this project', folded: true, ifMissing: 'Only a lead that gives out the work of this project has a name here.' },
+  { id: 'project-lead-name', name: 'Lead’s name in this project', folded: true, ifMissing: 'You can set a project-specific name only for a lead who assigns work on this project.' },
   { id: 'project-permissions', name: 'Permissions' },
   { id: 'project-chats', name: 'Chats and memory' },
   { id: 'project-reviews', name: 'Reviews' },
-  { id: 'project-trash', name: 'Move this project to Trash' },
+  { id: 'project-trash', name: 'Move project to Trash' },
 ]

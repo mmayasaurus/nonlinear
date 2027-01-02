@@ -195,7 +195,8 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
     <div className="prefs">
       <PreferencesHead on="permissions" saving={saving} written={written} />
       <PreferencesColumn label="Settings, Permissions" place="permissions">
-        <div className="permissions" ref={panel}>
+        {/* Until the AIs are known, nobody can say that "By AI" isn't there. */}
+        <div className="permissions" ref={panel} aria-busy={off === 'Loading…' || undefined}>
           <div className="context-setting">
             <h2>What agents can do without asking</h2>
             <Button off={off ?? apply.off ?? loading ?? (count === 0 ? 'There are no exceptions to replace.' : undefined)}
@@ -372,7 +373,7 @@ function useChatPermission(row: ChatRow) {
 export function ChatPermissionDialog({ row, close }: { row: ChatRow; close: () => void }) {
   const { key, raw, name, parent, blocked } = useChatPermission(row)
   if (blocked) return <Dialog title="Permissions" isOpen close="Close" onClose={close} width={448}>
-    <p>{names.ask} ({blocked}). {blocked === 'retired agent' ? 'In chat settings, choose another agent under “Use this agent’s settings”.' : 'Restore the project to change permissions.'}</p>
+    <p>{names.ask} ({blocked}). {blocked === 'retired agent' ? 'In chat settings, choose another agent under “Use this agent’s settings.”' : 'Restore the project to change permissions.'}</p>
   </Dialog>
   return <PermissionChoice scope={key} title={name ? `Permissions for ${name}` : 'Permissions'} raw={raw} parent={parent} chat close={close} />
 }

@@ -123,7 +123,7 @@ export function FolderAsk(props: FolderAskProps) {
           ? `You can ${can} while this question is under “Closed”.`
           : isOpen
             ? 'You can change your answer at any time in Settings > Permissions > Folders that name an agent.'
-            : `You can ${can} here at any time. All folders and past answers are in Settings > Permissions > Folders that name an agent.`}
+            : `You can ${can} here while this question is under “Closed”. You can always find folders and past answers in Settings > Permissions > Folders that name an agent.`}
       </p>
     </Opened>
   )

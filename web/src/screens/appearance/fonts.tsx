@@ -167,7 +167,7 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
           {add('Add a font file…', 'plus')}
         </Drop>
       )}
-      {bad && <p className="looks-quiet looks-small">Only add fonts you may use.{!adding.someWent && ' Nothing has changed.'}</p>}
+      {bad && <p className="looks-quiet looks-small">Only add fonts you have permission to use.{!adding.someWent && ' Nothing has changed.'}</p>}
       {own.length > 0 && onName && onTrash && <Mine own={own} onName={onName} onTrash={onTrash} off={off} />}
       <Popup label={`Font for ${forJob[job]}`} anchor={button} isOpen={isOpen} onOpenChange={setOpen} side="bottom end" width={300} returnTo={() => button.current}>
         {(close) => listFor(job, close)}
@@ -353,7 +353,7 @@ function Drop({ isDisabled, onFiles, children }: { isDisabled: boolean; onFiles:
       <strong>Drop a font file here</strong>
       <span className="looks-quiet">TTF or OTF. Kept with your other files.</span>
       {children}
-      <span className="looks-quiet looks-small">Only add fonts you may use.</span>
+      <span className="looks-quiet looks-small">Only add fonts you have permission to use.</span>
     </DropZone>
   )
 }

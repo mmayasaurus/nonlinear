@@ -178,5 +178,5 @@ export function stillThere({ unfinished, files_that_stay: stay, files_may_stay_l
     meanwhile. */
 export function withoutAccount(who: readonly CrewName[]): string | undefined {
   if (who.length === 0) return undefined
-  return `${listed(who.map(({ name }) => name))} ${who.length === 1 ? 'has' : 'have'} no AI account. Choose one under Crew.`
+  return `${listed(who.map(({ name }) => name))} ${who.length === 1 ? 'has' : 'have'} no AI account. Choose one in Crew.`
 }

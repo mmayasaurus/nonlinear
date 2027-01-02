@@ -20,7 +20,6 @@ import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf } from '../panes/store.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { gitSettingsHref, setWorkRepo, useGitChange, useGitWork } from './git-work.ts'
-import { MoreOptions } from './step.tsx'
 import { WaitHours } from './wait-hours.tsx'
 
 export function GitSettings({ team, section }: { team: string; section: string }) {
@@ -69,7 +68,7 @@ export function MergeChoices({ rules, off, refused, choose }: {
       <Choices<MergeRules['how']>
         label="How to merge changes" look="lines" value={rules.how} off={off} onChange={(how) => { choose({ how }) }}
         choices={[
-          { id: 'merge', name: 'Keep every commit (merge commit)', note: 'The history of the branch stays' },
+          { id: 'merge', name: 'Keep every commit (merge commit)', note: 'Preserves the branch’s commit history' },
           { id: 'squash', name: 'Combine changes into one commit (squash)', note: 'One commit for the whole change' },
         ]}
       />
@@ -77,36 +76,32 @@ export function MergeChoices({ rules, off, refused, choose }: {
         label="If a repository has no checks" look="lines" value={rules.no_checks ? 'fine' : 'wait'} off={off}
         onChange={(to) => { choose({ no_checks: to === 'fine' }) }}
         choices={[
-          { id: 'wait', name: 'Wait for a review', note: 'No program has tried the work' },
-          { id: 'fine', name: 'Treat as passed after five minutes', note: 'Checks get that long to start' },
+          { id: 'wait', name: 'Wait for a review', note: 'No automated checks have run' },
+          { id: 'fine', name: 'Treat as passed after five minutes', note: 'Checks have five minutes to start' },
         ]}
       />
-      <MoreOptions count={4} about="When issues move and how long to wait for checks">
-        <div className="git-rules">
-          <strong>How pull requests change issue status</strong>
-          <ul className="settings-list">
-            {(['draft', 'open'] as const).map((stage) => {
-              const label = stage === 'draft' ? 'In draft' : 'Open for review'
-              return (
-                <SettingsLine key={stage} name={label} action={
-                  <Segments<MergeRules['on_pull']['open']> label={label} off={off} value={rules.on_pull[stage]}
-                    choices={[{ id: 'leave', name: 'Leave it' }, { id: 'progress', name: 'In progress' }, { id: 'review', name: 'In review' }]}
-                    onChange={(value) => { choose({ on_pull: { ...rules.on_pull, [stage]: value } }) }} />
-                } />
-              )
-            })}
-            <SettingsLine name="Merged" action={
-              <Segments<MergeRules['on_pull']['merged']> label="Merged" off={off} value={rules.on_pull.merged}
-                choices={[{ id: 'leave', name: 'Leave it' }, { id: 'needs_check', name: 'Needs a check' }, { id: 'done', name: 'Done if requirements are met' }]}
-                onChange={(merged) => { choose({ on_pull: { ...rules.on_pull, merged } }) }} />
-            }>
-              Done still requires the checks and proof your team asks for.
-            </SettingsLine>
-          </ul>
-          <WaitHours hours={rules.wait_hours} off={off}
-            onChoose={(wait_hours, then) => { choose({ wait_hours }, then) }} />
-        </div>
-      </MoreOptions>
+      <strong>How pull requests change issue status</strong>
+      <ul className="settings-list">
+        {(['draft', 'open'] as const).map((stage) => {
+          const label = stage === 'draft' ? 'In draft' : 'Open for review'
+          return (
+            <SettingsLine key={stage} name={label} action={
+              <Segments<MergeRules['on_pull']['open']> label={label} off={off} value={rules.on_pull[stage]}
+                choices={[{ id: 'leave', name: 'Keep current status' }, { id: 'progress', name: 'In progress' }, { id: 'review', name: 'In review' }]}
+                onChange={(value) => { choose({ on_pull: { ...rules.on_pull, [stage]: value } }) }} />
+            } />
+          )
+        })}
+        <SettingsLine name="Merged" action={
+          <Segments<MergeRules['on_pull']['merged']> label="Merged" off={off} value={rules.on_pull.merged}
+            choices={[{ id: 'leave', name: 'Keep current status' }, { id: 'needs_check', name: 'Needs a check' }, { id: 'done', name: 'Done if requirements are met' }]}
+            onChange={(merged) => { choose({ on_pull: { ...rules.on_pull, merged } }) }} />
+        }>
+          Done still requires the checks and proof your team asks for.
+        </SettingsLine>
+      </ul>
+      <WaitHours hours={rules.wait_hours} off={off}
+        onChoose={(wait_hours, then) => { choose({ wait_hours }, then) }} />
       <Problem>{refused}</Problem>
       <p className="settings-foot">
         These rules apply to agents using <code>non merge</code>. They can’t stop someone from merging on GitHub.
@@ -190,7 +185,7 @@ function Folders({ repo }: { repo: WorkRepo }) {
     <div>
       <ul ref={list} className="settings-list">
         <SettingsLine name="Folders on this Mac" action={<Button off={off} onPress={pick}>Add a folder…</Button>}>
-          Nonlinear checks <TextLink href={'/worktrees'}>Worktrees</TextLink> here. If you stop checking a folder, its files stay on this Mac.
+          Nonlinear checks these folders for worktrees. See <TextLink href="/worktrees">Worktrees</TextLink> for results. If you stop checking a folder, its files stay on this Mac.
         </SettingsLine>
         {(repo.folders.length > 0 || repo.suggestions.length > 0) && <li>
           <LongList label="Folders on this Mac" rows={[...repo.folders, ...repo.suggestions]}>
@@ -269,34 +264,33 @@ function IgnoredNames({ repo, team }: { repo: WorkRepo; team: string }) {
     })
   }
   return (
-    <MoreOptions count={lists.length} isBegun={begun} about="Names to ignore">
-      <div className="git-rules">
-        <p>Enter one name per line, without a path.</p>
-        {lists.map(({ name, label, hint, draft, saved }, index) => (
-          <div key={name}>
-            {draft && draft.from !== saved && (
-              <WhileHere role="status" returnTo={(area) => area.querySelector('textarea')}>
-                <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
-                {saved ? <SavedNames saved={saved} from={draft.from} /> : <p>No names are saved.</p>}
-              </WhileHere>
-            )}
-            <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={whileAway(off)}
-              inputRef={index === 0 ? first : undefined} value={draft?.text ?? saved} onChange={(text) => {
-                writing.write(name, text, saved)
-                changed()
-              }} />
-          </div>
-        ))}
-        <div ref={actions}>
-          <Button off={off} isDisabled={!begun} onPress={save}>{conflict ? 'Replace saved names' : 'Save names'}</Button>
-          <Button look="quiet" off={off} isDisabled={!begun} onPress={() => {
-            back()
-            discard(lists.map(({ name }) => name))
-            changed()
-          }}>Discard my draft</Button>
+    <div className="git-rules">
+      <strong>Names to ignore</strong>
+      <p>Enter one name per line, without a path.</p>
+      {lists.map(({ name, label, hint, draft, saved }, index) => (
+        <div key={name}>
+          {draft && draft.from !== saved && (
+            <WhileHere role="status" returnTo={(area) => area.querySelector('textarea')}>
+              <p>The saved names changed while you were writing. Copy any you still need into your draft.</p>
+              {saved ? <SavedNames saved={saved} from={draft.from} /> : <p>No names are saved.</p>}
+            </WhileHere>
+          )}
+          <Field label={label} hint={hint} lines={2} look="medium" spellCheck="false" off={whileAway(off)}
+            inputRef={index === 0 ? first : undefined} value={draft?.text ?? saved} onChange={(text) => {
+              writing.write(name, text, saved)
+              changed()
+            }} />
         </div>
-        <Problem>{refused}</Problem>
+      ))}
+      <div ref={actions}>
+        <Button off={off} isDisabled={!begun} onPress={save}>{conflict ? 'Replace saved names' : 'Save names'}</Button>
+        <Button look="quiet" off={off} isDisabled={!begun} onPress={() => {
+          back()
+          discard(lists.map(({ name }) => name))
+          changed()
+        }}>Discard my draft</Button>
       </div>
-    </MoreOptions>
+      <Problem>{refused}</Problem>
+    </div>
   )
 }

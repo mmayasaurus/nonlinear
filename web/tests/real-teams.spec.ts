@@ -1582,7 +1582,7 @@ test.describe('teams', () => {
   test('how much proof each type needs, and who checks, follow in a second window', async ({ nonlinear, openWindow }) => {
     const path = '/team/TST/settings/reviews'
     const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path })]
-    const kind = (of: Page, name: string) => of.getByRole('radiogroup', { name: `Reviewer for ${name}` })
+    const kind = (of: Page, name: string) => of.getByRole('radiogroup', { name: `Review requirement for ${name}` })
     const bugs = (of: Page) => kind(of, 'Bugs')
     await expect(kind(page, 'Docs').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await bugs(page).getByRole('radio', { name: 'You' }).click()
@@ -1592,7 +1592,7 @@ test.describe('teams', () => {
     await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
     await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
     await expect(whoChecks(other).getByRole('radio', { name: 'Only me' })).toBeChecked()
-    const reviews = (of: Page) => of.getByRole('switch', { name: 'Review before pull requests' })
+    const reviews = (of: Page) => of.getByRole('switch', { name: 'Require a review before opening a pull request' })
     await expect(reviews(page)).not.toBeChecked()
     await reviews(page).press('Space')
     await expect(reviews(other)).toBeChecked()
@@ -1633,7 +1633,7 @@ test.describe('teams', () => {
     await expect(elseList(page)).toContainText('No exceptions yet.')
 
     // A type that an issue of the team has is offered, and the page says what counts there now.
-    await button(page, `Add: ${ELSE}`).click()
+    await button(page, 'Add an exception').click()
     const dialog = page.getByRole('dialog', { name: ELSE })
     await pickIn(page, 'Project', 'Website')
     await expect(dialog.getByRole('status')).toHaveText('Now: Different model if available (set for all of Test).')
@@ -1645,7 +1645,7 @@ test.describe('teams', () => {
     expect(await reads()).toEqual({ who: 'owner', from: 'project', set_for: 'the project Website' })
 
     // The nearest counts: the type in this project, set in the second window.
-    await button(other, `Add: ${ELSE}`).click()
+    await button(other, 'Add an exception').click()
     await pickIn(other, 'Project', 'Website')
     await pickIn(other, 'Type of work', 'Docs')
     await expect(other.getByRole('dialog', { name: ELSE }).getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
@@ -1928,7 +1928,6 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await page.getByRole('link', { name: 'Merging' }).click()
     await page.getByRole('radio', { name: /That agent, after I approve/ }).press('Space')
     await expect.poll(async () => (await settings()).rules.who).toBe('after_yes')
-    await page.getByRole('button', { name: /More options.*When issues move/ }).click()
     await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
     await expect.poll(async () => (await settings()).rules.on_pull.draft).toBe('progress')
     // The choices rest while the one before is being saved.
@@ -1957,7 +1956,6 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await page.getByRole('link', { name: 'Settings for a/b' }).click()
     await page.getByRole('radio', { name: 'Also the title' }).press('Space')
     await expect.poll(async () => (await settings()).repos[0]?.public_title).toBe(true)
-    await page.getByRole('button', { name: /More options.*Names to ignore/ }).click()
     const names = page.getByRole('textbox', { name: 'Files to skip in overlap warnings' })
     await names.fill('one.lock')
     const was = (await settings()).repos[0]
@@ -2072,5 +2070,5 @@ test('Worktrees separates missing information from local work and shows every re
   await expectWellMade(page)
   await page.clock.fastForward(360_000)
   await expect(page.getByRole('list', { name: 'Can be removed' })).toHaveCount(0)
-  await expect(page.getByRole('list', { name: 'Couldn’t verify' })).toContainText('over five minutes old')
+  await expect(page.getByRole('list', { name: 'Couldn’t verify' })).toContainText('more than five minutes old')
 })

@@ -12,8 +12,8 @@ An API key lets you chat with a provider that may charge you for each request.
 
 ## Steps
 
-1. In `screen:/settings/accounts`, under **API keys**, choose `button:Add a key…`. Pick a company and enter a name.
-2. For **Another service**, enter the **Service address (base URL)** and choose the **API message format** and whether the service needs a key. You can enter prices per million tokens.
+1. In `screen:/settings/accounts`, under **API keys and spending**, choose `button:Add a key…`. Pick a company and enter a name.
+2. For **Another service**, enter the **Service address (base URL)**. Choose the **API message format** and specify whether the service needs a key. You can enter prices per million tokens.
 3. For **Daily limit** and **Monthly limit**, choose **Set a limit** and enter a dollar amount, or choose **No limit**. Check **Monthly reset**.
 4. Choose `button:Save and enter key…`. Paste your key in the Mac’s password window. It goes directly to Keychain. If you chose **No key needed**, choose `button:Add service` instead.
 5. In the key’s three-dot menu, choose `button:Models…`. Search or enter a model ID. The star keeps a listed model at the top. Choose `button:Start chat` to begin.

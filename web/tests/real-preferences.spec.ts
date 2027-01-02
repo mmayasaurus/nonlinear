@@ -442,10 +442,9 @@ test.describe('Preferences', () => {
     await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
     await one.getByRole('radio', { name: 'Dark', exact: true }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-dark')
-    await one.getByRole('radio', { name: 'Fonts' }).press('Space')
-    await one.getByRole('option', { name: 'Lexend' }).click()
+    await one.getByRole('button', { name: /^Font for the whole app/ }).press('Enter')
+    await one.getByRole('option', { name: 'Lexend' }).press('Enter')
     await expect(other.locator('html')).toHaveAttribute('data-font', 'lexend')
-    await one.getByRole('radio', { name: 'Icons and rows' }).press('Space')
     await one.getByRole('radio', { name: 'Compact' }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-rows', 'compact')
     await expect.poll(async () => (await lookOn(nonlinear.call)).rows).toBe('compact')
@@ -460,31 +459,21 @@ test.describe('Preferences', () => {
 
   test('which notices the Mac shows is kept, and a no of the Mac leads to its settings', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ window: { set_pref: { key: 'mac_notices.update_drafted', value: true } } })
-    const page = await openWindow({ mayComplain: true, path: '/settings' })
+    const page = await openWindow({ mayComplain: true, path: '/settings/notifications' })
     let says = 'unasked'
     await macSays(page, 'mac_shows', () => says)
     await macSays(page, 'ask_for_notices', () => says)
     await page.reload()
-    const drafts = page.getByRole('switch', { name: 'Project update drafts' })
+    const issues = page.getByRole('region', { name: 'Issues and projects' })
+    const drafts = issues.getByRole('switch', { name: 'Project update drafts' })
+    await expect(drafts).toHaveCount(0)
+    await issues.getByRole('button', { name: /^More options/ }).press('Enter')
     await drafts.press('Space')
     await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
     await expect(drafts).toBeFocused()
     await drafts.press('Tab')
     await expect(page.getByRole('button', { name: 'About Project update drafts' })).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(drafts).toHaveCount(0)
-    const options = page.getByRole('group', { name: 'Mac notifications' }).getByRole('switch')
-    await page.locator('.long-list').filter({ has: options }).getByRole('button', { name: /^Show [0-9]+ more$/ }).click()
-    await expect(drafts).toBeVisible()
-    await drafts.press('Space')
-    await pref(nonlinear, 'mac_notices.update_drafted').toBe(true)
-    await expect(options.nth(5)).toHaveAccessibleName('Project update drafts')
-    await drafts.press('Space')
-    await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
-    await expect(drafts).toBeFocused()
-    await expect(options.nth(5)).toHaveAccessibleName('Project update drafts')
-    await options.first().focus()
-    await expect(options.nth(5)).not.toHaveAccessibleName('Project update drafts')
+    await expect(issues.getByText('Off for this group')).toBeVisible()
     const finished = page.getByRole('switch', { name: 'Issue completed' })
     await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
     await expect(finished).not.toBeChecked()
@@ -494,7 +483,7 @@ test.describe('Preferences', () => {
     await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await pref(nonlinear, 'mac_notices.stuck').toBe(false)
 
-    await expect(page.getByText('Notifications aren’t enabled yet.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Notifications aren’t enabled yet' })).toBeVisible()
     await page.getByRole('button', { name: 'Request permission…' }).click()
     const ask = page.getByRole('dialog', { name: 'Get a notification on this Mac when an agent needs you?' })
     says = 'off'
@@ -502,15 +491,15 @@ test.describe('Preferences', () => {
     const off = page.getByRole('dialog', { name: 'Notifications are off' })
     await expect(off).toBeVisible()
     await expect(ask).toHaveCount(0)
-    await expect(page.getByText('Notifications are off.', { exact: true })).toBeAttached()
+    await expect(page.getByRole('heading', { name: 'Notifications are off', level: 3, includeHidden: true })).toBeAttached()
     // Somebody turns the switch on in the Mac's settings. The app says so.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:notices', { detail: 'allowed' })))
     await expect(off).toHaveCount(0)
     await expect(page.locator('.toast')).toContainText('Notifications are on.')
-    await expect(page.getByText('Notifications are off.', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Notifications are off', level: 3 })).toHaveCount(0)
   })
 
-  test('a missed answer about notices is tried again without leaving Preferences', async ({ openWindow }) => {
+  test('a missed answer about notices is tried again without leaving Settings', async ({ openWindow }) => {
     const page = await openWindow({ path: '/trash', mayComplain: true })
     await macSays(page, 'mac_shows', () => 'off')
     let asked = 0
@@ -519,13 +508,14 @@ test.describe('Preferences', () => {
       return route.fulfill({ ...refusal('The Mac didn’t answer. Try again in a moment.'), status: 502 })
     })
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
-    await expect(page.getByText('Notifications are off.', { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Notifications', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Notifications are off', level: 3 })).toBeVisible()
     expect(asked).toBe(2)
     await expect(page.locator('.toast')).toHaveCount(0)
   })
 
   test('two windows, a notice in each: neither choice takes the other one back', async ({ nonlinear, openWindow }) => {
-    const [one, other] = [await openWindow({ path: '/settings' }), await openWindow({ path: '/settings' })]
+    const [one, other] = [await openWindow({ path: '/settings/notifications' }), await openWindow({ path: '/settings/notifications' })]
     const first = await holdFirst(one, 'set_pref', { reaches: false })
     await one.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await expect.poll(first.asked).toBe(1)
@@ -557,7 +547,7 @@ test.describe('Preferences', () => {
 
   test('starting at login says when it is on its way, and the Mac is asked again after a no and when the window comes back', async ({ openWindow }) => {
     const page = await openWindow({ path: '/settings', mayComplain: true, causes: [/^failed: /, /blocked/] })
-    const login = page.getByRole('switch', { name: 'When you log in to this Mac' })
+    const login = page.getByRole('switch', { name: 'Open at login' })
     let on = false
     await macSays(page, 'at_login', () => on)
     let cut = () => {}
@@ -587,7 +577,7 @@ test.describe('Preferences', () => {
 
   test('whether it starts at login is what the Mac says, and a no leaves the switch as it was', async ({ openWindow }) => {
     const page = await openWindow({ path: '/settings', mayComplain: true })
-    const login = page.getByRole('switch', { name: 'When you log in to this Mac' })
+    const login = page.getByRole('switch', { name: 'Open at login' })
     let [on, isRefusing] = [false, false]
     await page.route('**/v1/call', async (route) => {
       const { op } = route.request().postDataJSON() as Call
@@ -623,7 +613,7 @@ test.describe('Preferences', () => {
   })
 
   test('“Saving…” is said only while something is being saved, and not while Nonlinear doesn’t answer', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/settings', mayComplain: true, causes: [/^failed: /, /blocked/] })
+    const page = await openWindow({ path: '/settings/notifications', mayComplain: true, causes: [/^failed: /, /blocked/] })
     const first = await holdFirst(page, 'set_pref', { reaches: false })
     await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await expect.poll(first.asked).toBe(1)
@@ -720,8 +710,9 @@ test.describe('Preferences', () => {
     const page = await openWindow({ path: '/settings/appearance', mayComplain: true })
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Madder' }).press('Space'))
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')
-    await page.getByRole('link', { name: 'General' }).click()
+    await page.getByRole('link', { name: 'Notifications', exact: true }).click()
     await expectRefusalIsSaid(page, () => page.getByRole('switch', { name: 'Issue completed' }).press('Space'))
+    await page.getByRole('link', { name: 'General' }).click()
     await expectRefusalIsSaid(page, async () => {
       await name(page).fill('Skipper')
       await name(page).press('Enter')
@@ -2245,7 +2236,7 @@ test.describe('the first start', () => {
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
     const general = await openWindow({ path: '/settings' })
-    const left = general.getByRole('region', { name: 'Left for later' })
+    const left = general.getByRole('region', { name: 'Finish setting up' })
     await expect(left.getByRole('link', { name: 'Set up your first team' })).toHaveAttribute('href', '/teams/new')
     await expect(left.getByText('Your AI accounts')).toBeVisible()
     await pref(nonlinear, 'welcome.later.accounts').toBe(true)
@@ -2258,7 +2249,7 @@ test.describe('the first start', () => {
     await expect(left.getByText('Your first team')).toHaveCount(0)
     const again = await openWindow({ path: '/settings' })
     await expect(heading(again, 'General')).toBeVisible()
-    await expect(again.getByRole('region', { name: 'Left for later' }).getByText('Second backup folder')).toHaveCount(0)
+    await expect(again.getByRole('region', { name: 'Finish setting up' }).getByText('Second backup folder')).toHaveCount(0)
   })
 
   test('what was left for later says so, and has no green tick', async ({ nonlinear, openWindow }) => {
@@ -2717,6 +2708,7 @@ test('in a backup that is looked into, everything can be read and nothing change
   await says(page.getByRole('button', { name: 'Empty Trash' }))
   await to('/settings')
   await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveAttribute('aria-describedby', /.+/)
+  await to('/settings/notifications')
   await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
   await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
   await to('/settings/appearance')

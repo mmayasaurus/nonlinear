@@ -431,7 +431,7 @@ const gone = 'Emptying Trash is permanent. You can’t undo it.'
 const fromImport = 'An import can’t be undone. Check the original and make another copy.'
 const account = 'You can’t undo adding an account. Remove it in AI accounts.'
 const removed = 'You can’t undo removing an account. Add it again in AI accounts.'
-const hooks = 'Hooks are stored in another program’s settings. You can’t undo changes here. Open Settings > AI accounts > Activity from each program to add or remove them.'
+const hooks = 'Activity updates use hooks stored in another program’s settings. You can’t undo those changes here. Go to Settings > AI accounts > Activity from each program to add or remove hooks.'
 const folder = 'You can’t undo a folder decision. Change your answer for that folder instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],

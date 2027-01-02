@@ -13,7 +13,7 @@ Add existing `word:label|labels` right on an issue or board, and create new labe
 
 1. To add labels on `screen:/issue/:issue`, press **Labels** in the right-hand column, then tick the labels you want.
 2. To add labels on `screen:/team/:team/issues` or a project’s issues, focus a card or row (or select several) and press `key:label`—or press `button:Label` in the selection bar—then tick the labels you want.
-3. To make a new label, open `screen:/team/:team/settings/issue-fields`. You can reach it from the team name at the top left (under `button:Team settings`, then **Issue fields**) or via the **team settings** link at the bottom of an issue’s **Labels** picker.
+3. To create a label, press the team name at the top left, choose `button:Team settings`, then `screen:/team/:team/settings/issue-fields`. You can also press **team settings** at the bottom of an issue’s **Labels** picker.
 4. Press `button:Add a label` (or `button:Add a group` to start a new group with its first label).
 5. Type a name, pick a color, optionally choose a **Group**, and press `button:Add label`.
 

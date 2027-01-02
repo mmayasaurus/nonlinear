@@ -303,7 +303,7 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   await expect(prefix).toHaveValue('DYE')
   await page.keyboard.press('Enter')
 
-  await expect(page.locator('.toast').filter({ hasText: 'Dye house added.' })).toContainText('Statuses, labels and review rules came along.')
+  await expect(page.locator('.toast').filter({ hasText: 'Dye house added.' })).toContainText('Statuses, labels and review rules were copied.')
   await expect(page).toHaveURL(/\/team\/DYE\/issues/)
 
   const after = await nonlinear.call({ window: 'basics' })

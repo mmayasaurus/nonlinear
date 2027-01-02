@@ -15,11 +15,11 @@ Open `screen:/chats` from the sidebar, `key:chats` or `key:command`. Choose a mo
 ## Good to know
 
 - Nonlinear asks programs to answer without tools. In the trial app, you can choose **Work in a project** and set [Permissions](guide:permissions).
-- Nonlinear reminds you when context is 80% full. In `screen:/settings/chats`, adjust **Remind me** or choose **Do nothing** or **Refresh context automatically**.
+- By default, Nonlinear reminds you when context is 80% full. In `screen:/settings/chats`, change **Remind me at**, or choose **Do nothing** or **Refresh context automatically**.
 - To refresh now, click the percentage or token count below the message box, then **Refresh context…**. The agent writes a handoff without tools. Review or correct it and choose **Refresh context now**. You keep the same chat and permissions. Refreshing never extends **Go ahead**.
 - In `screen:/settings/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
 - `button:Bring in conversations…` copies files or pasted text without changing originals. Choose `button:Go on from here…` to start a draft.
-- Under **Chat history** in `screen:/settings/chats`, choose how long to keep imported chats. Preview what moves to [Trash](guide:trash), optionally including chats started in Nonlinear.
+- Under **Chat history** in `screen:/settings/chats`, choose how long to keep temporary copies of imported chats. You can include chats started in Nonlinear and preview what will move to [Trash](guide:trash).
 - Pick a model on the start screen or choose `button:New chat` or `button:Every model…`. If your program doesn’t support chats, check prices and spending limits before choosing **Connect with an API key**.
 - Click the model name to adjust effort, change instructions or switch models. After a failed reply, try `button:Go on with another model…` if available.
 - Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Continue` or `button:Ask again`.

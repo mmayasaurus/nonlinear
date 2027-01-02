@@ -35,10 +35,12 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
   const { send, stateOf } = useSending()
   const sending = stateOf('finding')
   const off = useNotNow() ?? (sending.isSending ? 'Wait for the last change.' : undefined)
-  const { answer: folders } = useAnswer('folders', { parts: ['pages', 'trash', 'projects'] })
+  const { answer: folders, problem: noFolders } = useAnswer('folders', { parts: ['pages', 'trash', 'projects'] })
   const [enabled, enable] = usePref<boolean>('finding.enabled', true)
   const [when] = usePref<string>('finding.when', 'idle')
   const [meaning, setMeaning] = usePref<boolean>('finding.meaning', false)
+  const [memory] = usePref<number>('finding.memory_mb', 1024)
+  const [outside] = usePref<number>('finding.outside', 2)
   const [engine, choose] = usePref<number | null>('finding.engine', null, (v): v is number | null => v === null || typeof v === 'number')
   const change = (action: FindingAction) => {
     send('finding', () => store.call({ window: { change_finding: action } }).then(() => undefined), () => { askAgain(store, status) })
@@ -48,13 +50,13 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
   const main = answer?.files[0]
   const writing = Object.keys(drafts).some((key) => key.startsWith('finding.'))
   return (
-    <div className="prefs finding" aria-busy={(answer === undefined && problem === undefined) || undefined}>
+    <div className="prefs finding" aria-busy={(answer === undefined && problem === undefined) || (folders === undefined && noFolders === undefined) || undefined}>
       {(answer?.getting || (active && !answer?.trouble && progress?.reading)) && <WhileBusy />}
       <PreferencesHead on="search" saving={sending.isSending ? 'saving' : sending.problem ? 'failed' : saving}
         written={written ?? (writing ? { what: 'A number', wasRefused: false } : undefined)} />
       <PreferencesColumn label="Settings, Search" place="preferences-finding">
         <Section name="Search">
-          <Setting id="finding.enabled" name="Search and briefings" hint="When this is off, you can still search by word. The page map and briefing suggestions are off.">
+          <Setting id="finding.enabled" name="Search and briefings" hint="When this is off, you can still search by words. The page map and briefing suggestions are unavailable.">
             <Switch label="Search and briefings" isSelected={enabled} onChange={enable} off={answer?.getting ? 'Stop the download first.' : off}>{' '}</Switch>
           </Setting>
         </Section>
@@ -62,19 +64,19 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
         {answer && (
           <Section
             ref={model}
-            name="Find by meaning"
+            name="Search by meaning"
             setting="find-by-meaning"
             note="Find results with a similar meaning, even when the words differ."
             {...(active && { end: <Action returnTo={returnTo} look="text" off={off} onPress={() => { change('make_anew') }}>Read all texts again</Action> })}
           >
             {(answer.installed || engine !== null) && (
-              <Setting name="Match similar wording" {...(engine === null && { hint: 'The search runs on this Mac. Your words stay here.' })}>
-                <Switch label="Match similar wording" isSelected={active} onChange={setMeaning} off={!enabled ? 'Turn on Search and briefings first.' : off}>{' '}</Switch>
+              <Setting name="Search by meaning" {...(engine === null && { hint: 'The search runs on this Mac. Your words stay here.' })}>
+                <Switch label="Search by meaning" isSelected={active} onChange={setMeaning} off={!enabled ? 'Turn on Search and briefings first.' : off}>{' '}</Switch>
               </Setting>
             )}
             <Engine name={main?.name} engine={engine} choose={choose} off={answer.getting ? 'Stop the download first.' : off} />
             {engine === null && (!answer.installed || answer.getting || answer.trouble || sending.problem) && (
-              <Setting name="Search files" hint={`${answer.installed ? '' : 'Until then, search goes by words. '}The search runs on this Mac. Your words stay here.`} wide>
+              <Setting name="Search files" hint={`${answer.installed ? '' : 'Until both files download, search matches words only. '}The search runs on this Mac. Your words stay here.`} wide>
                 <ul>
                   {answer.files.map((file) => (
                     <li key={file.name} className="finding-row">
@@ -84,7 +86,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
                   ))}
                 </ul>
                 <div className="finding-row">
-                  {answer.getting && <p role="status">Getting the two files…</p>}
+                  {answer.getting && <p role="status">Downloading both files…</p>}
                   <Action key="download" returnTo={returnTo} look={answer.getting ? 'quiet' : 'primary'}
                     off={off ?? (answer.getting ? undefined : !enabled ? 'Turn on Search and briefings first.' : !answer.supported ? 'Use the Mac app on Apple silicon with your usual data.' : undefined)}
                     onPress={() => { change(answer.getting ? 'stop' : 'get_ready') }}>
@@ -95,7 +97,7 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
               </Setting>
             )}
             {active && (
-              <Setting name="Texts" hint={<span role="status">{progress ? progressOf(progress) : 'Search goes by words until the model answers.'}{progress && progress.failed > 0 && ` ${failures(progress.failed)}`}</span>}>
+              <Setting name="Texts" hint={<span role="status">{progress ? progressOf(progress) : 'Search matches words only until the model responds.'}{progress && progress.failed > 0 && ` ${failures(progress.failed)}`}</span>}>
                 {(when === 'manual' || answer.trouble) && (
                   <Action returnTo={returnTo} off={off} onPress={() => { change('read_new') }}>{answer.trouble ? 'Try again' : 'Read new texts'}</Action>
                 )}
@@ -114,7 +116,8 @@ export function Finding({ saving, written }: { saving: Saving | undefined; writt
           </Section>
         )}
         <Section label="More options for search">
-          <More isBegun={writing} count={OPTIONS.length} about="Reading texts, matching results and results for agents" holds={OPTIONS}>
+          {/* Open too while one of the two limits that protect something is off. */}
+          <More isBegun={writing || memory === 0 || outside === 0} count={OPTIONS.length} about="Reading texts, matching results and results for agents" holds={OPTIONS}>
             <AllOff value={off}><Options /></AllOff>
           </More>
         </Section>
@@ -157,11 +160,11 @@ function Engine({ engine, name, choose, off }: { engine: number | null; name: st
   const { answer, problem } = useModels()
   const models = answer?.models.filter((m) => !m.is_away) ?? []
   const isGone = engine !== null && answer !== undefined && !models.some(({ id }) => id === engine)
-  // The choice lets a program read every text, so it is always in sight, and so is the warning.
+  // The choice lets a program read every text, so it is always in sight, and so is what Nonlinear can’t see, also before somebody chooses.
   return (
     <Setting id="finding.engine" name="Search model" hint={engine === null
-      ? `To use a program you already have, add ${name ?? 'the search model'} to it and start it on this Mac. Choosing it lets it read your texts and searches.`
-      : `${isGone ? 'That model isn’t here any more. Choose another one. ' : ''}${warning}`}>
+      ? `To use an existing program, add ${name ?? 'the search model'} to it and start the program on this Mac. Selecting it gives the program access to your text and searches. Nonlinear can’t tell whether it sends them elsewhere.`
+      : `${isGone ? 'That model is no longer available. Choose another model. ' : ''}${warning}`}>
       <Picker search={models.length >= 12 ? 'Find a model' : undefined} label="Search model" none="Choose a model" look="plain" caret off={off} value={engine ?? 0}
         choices={[{ id: 0, name: 'The two downloads' }, ...models.map((m) => ({ id: m.id, name: `${m.name} · ${m.line}` }))]}
         onChange={(id) => { choose(id === 0 ? null : id) }} />
@@ -183,26 +186,26 @@ function Options() {
           choices={[{ id: 'idle', name: 'When the Mac isn’t busy' }, { id: 'power', name: 'Only on power' }, { id: 'manual', name: 'When I ask' }]} />
       </Setting>
       <Amount field="batch" name="Passages to read at once" usual={32} />
-      <Amount field="memory_mb" name="Memory limit (MB)" usual={1024} zero="As much as it takes" hint="Nonlinear checks its own model as it works and stops it if it uses more." />
-      <Amount field="quiet_minutes" name="Stop after this many idle minutes" usual={2} zero="Keep running" />
-      <Amount field="wait_ms" name="How long a search may take (milliseconds)" usual={300} zero="As long as it takes" />
+      <Amount field="memory_mb" name="Memory limit (MB)" usual={1024} zero="No memory limit" hint="Nonlinear checks its own model as it works and stops it if it uses more." />
+      <Amount field="quiet_minutes" name="Stop after inactivity (minutes)" usual={2} zero="Keep running" />
+      <Amount field="wait_ms" name="Search model timeout (milliseconds)" usual={300} zero="No time limit" />
       <Amount field="words" name="Words per passage" usual={300} hint="Changing this makes the model read the texts again." zero="All" />
       <h3 className="set-group">Matching results</h3>
-      <Amount field="share" name="Share of search words that must match" usual={0.69} zero="Any match" fraction hint="A smaller share can bring more wrong answers." />
-      <Amount field="bar" name="Minimum match by meaning" usual={0.69633} zero="All" fraction hint="A lower number can bring more wrong answers." />
-      <Amount field="depth" name="Results to check from each list" usual={50} zero="All" about="The first results by words and by meaning are joined in one list." />
+      <Amount field="share" name="Share of search words that must match" usual={0.69} zero="Any match" fraction hint="A lower value may return more irrelevant results." />
+      <Amount field="bar" name="Minimum match by meaning" usual={0.69633} zero="All" fraction hint="A lower value may return more irrelevant results." />
+      <Amount field="depth" name="Results to check from each list" usual={50} zero="All" about="Nonlinear combines the top results from word and meaning searches." />
       <Amount field="offset" name="Number added to each rank" usual={60} zero="Nothing" about="A larger number gives more weight to results in both lists." />
-      <Amount field="outside" name="Most results per outside author" usual={2} zero="All" hint="One person could fill an answer with their own words." />
+      <Amount field="outside" name="Maximum results per outside author" usual={2} zero="All" hint="This limit keeps one author from dominating the results." />
       <h3 className="set-group">For agents</h3>
-      <Setting id="finding.map" name="Include a map of the pages"><Switch label="Include a map of the pages" isSelected={map} onChange={setMap}>{' '}</Switch></Setting>
+      <Setting id="finding.map" name="Include the page map"><Switch label="Include the page map" isSelected={map} onChange={setMap}>{' '}</Switch></Setting>
       <Amount field="map_bytes" name="Page map size limit (bytes)" usual={6144} zero="All" />
       <Setting id="finding.brief_pages" name="Pages to include in a brief" hint="Each page takes up space in the brief.">
         <Segments label="Pages to include in a brief" value={pages} onChange={setPages}
           choices={[{ id: 'fit', name: 'Those that fit' }, { id: 'linked', name: 'Only linked' }, { id: 'none', name: 'None' }]} />
       </Setting>
-      <Amount field="brief_count" name="Most pages per brief" usual={5} zero="All" />
+      <Amount field="brief_count" name="Maximum pages per brief" usual={5} zero="All" />
       <Setting id="finding.brief_text" name="Include the matching passage"><Switch label="Include the matching passage" isSelected={passage} onChange={setPassage}>{' '}</Switch></Setting>
-      <Amount field="agent_hits" name="Most results for agents" usual={20} zero="All" />
+      <Amount field="agent_hits" name="Results per agent search" usual={20} zero="All" />
     </>
   )
 }

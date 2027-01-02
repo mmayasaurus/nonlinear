@@ -109,7 +109,7 @@ export function Settings(props: SettingsProps) {
         <Kept {...props} isMore={open === 'more'} onMore={() => { setOpen(open === 'more' ? 'kept' : 'more') }} />
       </Sheet>
       <Sheet title="Disconnect this phone" isOpen={open === 'off'} onClose={close} close={null} foot={<Big onPress={close}>Close</Big>}>
-        <p className="between-text">To remove Nonlinear from this phone, cancel the phone on your Mac in Settings under Phones and other devices.</p>
+        <p className="between-text">To remove Nonlinear from this phone, disconnect it from your Mac.</p>
         <p className="between-text">{UNLOCKED}</p>
         <p className="between-text">{LOST_PHONE}</p>
         <p className="between-text">{AWAY_FROM_YOUR_MAC}</p>

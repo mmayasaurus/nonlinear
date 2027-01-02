@@ -23,5 +23,5 @@ Open `screen:/settings/permissions` to choose what agents can do in a project wi
 - By default, the stricter project or AI setting wins. Check the example under **By AI** when changing this. Your choice also covers memory and rule files.
 - Changing **All chats** leaves exceptions in place. Choose `button:Apply to all…` to review the exceptions before replacing them. Press `key:undo` once to restore them all.
 - Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after **Go ahead** ends. It can also read files outside the folder. Codex always asks for extra access. You’ll still be asked before signing in, closing accounts or granting access to folders on your Mac.
-- The last part is about [folders that name an agent](guide:name-folders).
+- Under [Folders that name an agent](guide:name-folders), choose whether to confirm agent names in new folders.
 - Restoring a backup resets permissions to **Ask me before anything**. Only you can grant access.

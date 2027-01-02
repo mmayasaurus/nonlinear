@@ -124,7 +124,7 @@ export function Labels(props: LabelsProps & { virtual: RefObject<LabelLines | nu
   )
   return (
     <>
-      <Section name="Labels" setting="team-labels" place="team-labels" bare note={<>{labels.length > 10 && `${counted(labels.length, 'label')}. `}Labels sort your issues any way you like. In a group you can allow only one label on each issue.</>}>
+      <Section name="Labels" setting="team-labels" place="team-labels" bare note={<>{labels.length > 10 && `${counted(labels.length, 'label')}. `}Use labels to organize issues. You can limit each issue to one label per group.</>}>
         <div className="team-list">
           {long && labels.length > 0 ? (
             <Windowed ref={virtual} label={`Labels of ${team.name}`} place="labels" className="team-labels" rows={lines} height={47}

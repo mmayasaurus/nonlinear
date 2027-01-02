@@ -24,7 +24,7 @@ for (const { name, ...how } of looks) {
     const details = page.locator('.tools-open')
     await expect(details).toContainText('memo')
     await expect(details).toContainText('Private settings hidden')
-    await button('Show how to set up other accounts: notes').click()
+    await button('Show setup instructions for notes on other accounts').click()
     await expect(details.locator('code')).toHaveText('agy mcp add --help')
     await expect(page.locator('body')).not.toContainText('xylophone')
     await expectWellMade(page)

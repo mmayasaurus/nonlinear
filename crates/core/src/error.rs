@@ -319,8 +319,8 @@ const MISSING_LOG: &str = "Part or all of the log nonlinear.db-wal was missing. 
 /// more. The attached files belong to a backup as much as its database does.
 const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop work now to \
                        prevent further data loss. The owner can restore a backup in Nonlinear: open \
-                       Settings, choose Backups, press \"Preview backup\" beside a backup, and then \
-                       \"Restore this backup…\". If Nonlinear won't start, restore the backup manually: \
+                       Settings > Backups. Choose \"Preview backup\" next to the backup you want, \
+                       then \"Restore this backup…\". If Nonlinear won't start, restore the backup manually: \
                        stop Nonlinear, move every file whose name begins with nonlinear.db out of \
                        its data folder, keep them, and put a copy of nonlinear.db from the newest \
                        backup in their place. If the folder \"files\" is gone from the data folder \
@@ -329,8 +329,8 @@ const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop 
 /// How the owner goes back to a backup in the app, in the words that stand on its screens.
 /// Only for what is read while Nonlinear runs: there is no window with Settings when a
 /// start is refused. `web/src/screens/backups/in-the-app.test.ts` holds it against the screens.
-pub(crate) const IN_THE_APP: &str = "in Nonlinear, open Settings, choose Backups, press \
-                                     \"Preview backup\" beside the backup that you want, and then \
+pub(crate) const IN_THE_APP: &str = "in Nonlinear, open Settings > Backups. Choose \
+                                     \"Preview backup\" next to the backup you want, then \
                                      \"Restore this backup…\". Nonlinear also restores attachments \
                                      and keeps all your current data in a folder next to its data \
                                      folder.";
@@ -339,9 +339,9 @@ pub(crate) const IN_THE_APP: &str = "in Nonlinear, open Settings, choose Backups
 /// but only the right word finds them.
 pub(crate) const WRONG_WORD: &str = "Nonlinear can't find its keys in the Mac's Keychain, because \
      the word for that in the database was changed. No key was read or kept. To put it right, \
-     restore a backup from before that change: open Settings, choose Backups, press \"Preview \
+     restore a backup from before that change: open Settings > Backups. Choose \"Preview \
      backup\" \
-     beside a backup, and then \"Restore this backup…\". If that fails, restore the backup \
+     next to the backup you want, then \"Restore this backup…\". If that fails, restore the backup \
      manually: stop \
      Nonlinear, move every file whose name begins with nonlinear.db out of its data folder, keep \
      them, and put a copy of nonlinear.db from that backup in their place. \

@@ -1,5 +1,5 @@
 ---
-title: "Settings of a team: Planning"
+title: "Team settings > Planning"
 chapter: Issues and the board
 screens: [/team/:team/settings/planning]
 does: [change-a-team]
@@ -10,11 +10,11 @@ gallery: [planning?show=TeamPlanning]
 checked: 2027-01-02 40fee1d64
 tried: not yet
 ---
-**Planning** has what a team does before work starts: look through new issues, say how big they are, and plan them in weeks. Each part works by itself, and all of it is optional.
+In **Planning**, review new issues, estimate their size, and schedule work in weekly cycles. You can use any of these features independently or leave them all off.
 
 ## Good to know
 
-- **Triage** holds new issues until you accept them. You can send the issues agents file there first, let one agent sort them with you, and say what an issue needs before it moves to **To do**. See [Triage](guide:triage).
-- **Estimates** has the scale for the size of an issue. See [Estimates and votes](guide:estimates).
+- **Triage** holds new issues until you accept them. You can send new issues from agents to Triage first, let one agent help review them, and require specific fields before an issue moves to **To do**. See [Triage](guide:triage).
+- In **Estimates**, choose a scale for estimating issue size. See [Estimates and votes](guide:estimates).
 - **Cycles** groups issues into weeks. See [Cycles](guide:cycles).
 - Turning any of these off leaves the issues as they are.

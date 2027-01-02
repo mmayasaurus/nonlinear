@@ -270,7 +270,7 @@ pub(crate) fn for_plan(conn: &Connection, team: i64) -> Result<Status, CoreError
          ORDER BY CASE kind WHEN 'backlog' THEN 1 WHEN 'triage' THEN 2 ELSE 3 END, position, id LIMIT 1",
         [team],
     )?
-    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. Go to Team settings > Issue fields > Statuses and show Backlog, Triage or To do.".into()))
+    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. In Team settings, show Backlog or To do under Issue fields > Statuses, or turn on Triage under Planning.".into()))
 }
 
 pub(crate) fn known_kind(kind: &str) -> Result<(), CoreError> {

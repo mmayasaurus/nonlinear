@@ -10,7 +10,7 @@ gallery: [prefs?show=PreferencesLook]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen controls how Nonlinear looks on your Mac: its color theme, light or dark mode, typeface, and how tall rows are in issue lists. Open **Settings** in the sidebar and choose **Appearance**.
+Choose your theme, light or dark mode, colors, fonts, icons, and issue list row height. Open **Settings** in the sidebar and choose **Appearance**.
 
 ## Good to know
 

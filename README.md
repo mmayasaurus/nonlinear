@@ -48,7 +48,7 @@ suites too.
 
 ## Restore a backup
 
-If Nonlinear opens, go to **Settings → Backups**. Choose **Preview backup**
+If Nonlinear opens, go to **Settings > Backups**. Choose **Preview backup**
 next to the backup you want, then **Restore this backup…**. Nonlinear keeps your
 current data in a folder next to its data folder.
 

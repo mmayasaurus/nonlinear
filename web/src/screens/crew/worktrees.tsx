@@ -60,7 +60,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
   const now = useClock((time) => time)
   const current = answer?.map((row): Shown => {
     if (row.verdict !== 'can_go' || row.valid_until === undefined || now <= row.valid_until) return row
-    return { ...row, verdict: { stays: [{ cant_tell: 'GitHub’s last answer is over five minutes old. Choose Refresh.' }] } }
+    return { ...row, verdict: { stays: [{ cant_tell: 'GitHub’s last response is more than five minutes old. Choose Refresh.' }] } }
   })
   return (
     <CrewScreen
@@ -79,7 +79,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
               <div ref={list}>
                 <div className="worktree-options">
                   <p>{counted(answer.length, 'worktree')}. Checking these folders leaves them all in place.</p>
-                  {children && <><p>Each repository has its own folders and its own quiet time.</p>{children}</>}
+                  {children && <><p>Each repository has its own folders and worktree inactivity period.</p>{children}</>}
                 </div>
                 {groups.map(({ name, icon, color }) => {
                   const rows = (current ?? []).filter((row) => groupOf(row) === name)

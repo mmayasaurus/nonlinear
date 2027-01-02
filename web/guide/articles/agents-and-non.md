@@ -12,7 +12,7 @@ tried: not yet
 ## Connecting your agents
 
 - When you add your first agent, leave **Link non** checked if offered. It puts a link to the app’s `non` command at `~/.local/bin/non`. To add the link later, choose **Nonlinear → Link non…** in the Mac menu bar.
-- When you [add an agent](guide:add-an-agent) on `screen:/crew`, Open **Sign-on instructions**. If you see a `non:run` command, run it in Terminal in your project folder. It removes known paid keys from the program’s environment. Then paste the message into the new `word:session`. If there’s no command, start a new session yourself and paste the message. If the message gives a path to `non` or an `--agent` option, the agent should keep it on every command.
+- When you [add an agent](guide:add-an-agent) in `screen:/crew`, open **Sign-on instructions**. If you see a `non:run` command, run it in Terminal in your project folder. It removes known paid keys from the program’s environment. Then paste the message into the new `word:session`. If there’s no command, start a new session yourself and paste the message. If the message gives a path to `non` or an `--agent` option, the agent should keep it on every command.
 - Enabling [activity updates](guide:let-programs-report) in `screen:/settings/accounts` lets supported programs report automatically whenever an agent starts, finishes a step, stops, or leaves.
 
 ## What happens during an agent’s shift

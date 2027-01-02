@@ -14,7 +14,7 @@ Configure how thoroughly finished work must be checked in a team—by issue type
 1. Open `screen:/team/:team/settings/reviews` (press the team name at the top left, choose `button:Team settings`, then **Reviews**).
 2. Under **What counts as done**, pick a level for each type of work (**Docs**, **Chores**, **Bugs**, **Features**, **Everything else**, and any custom type that already has a rule): `button:Checks`, `button:Another agent`, or `button:You`.
 3. Under **Who checks an agent’s work**, choose the team’s default for issues set to **Another agent**: `button:Different model if available`, `button:Any other agent`, `button:Only me`, or `button:No review`.
-4. To set a different checker for one project, one type of work, or a type inside a project, press `button:Add…` under **Exceptions**.
+4. To choose a different reviewer for a project, a work type, or both, press `button:Add…` under **Exceptions**.
 5. Pick a **Project**, a **Type of work**, or both, choose **Who checks an agent’s work**, and press `button:Add exception` (or `button:Save changes` if that line already exists).
 6. To edit an exception later, open the checker menu on its row and pick a new choice. To remove it, press `button:Remove`.
 

@@ -395,7 +395,7 @@ export function NewTeam({ close }: ScreenProps) {
     if (!like) return
     const text = `${name} added.`
     const note = like.took.length > 0
-      ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} came along.`
+      ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} were copied.`
       : undefined
     const expected = `${name} (${prefix})`
     const found = store.call({ window: { can_go_back: { limit: 50 } } }).then(

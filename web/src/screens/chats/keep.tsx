@@ -63,11 +63,11 @@ export function KeepConversations() {
   }, [trash.refused])
   return <Section name="Chat history" bare
     end={<Button ref={refreshButton} look="text" onPress={refresh} isDisabled={trash.isSaving}>Refresh</Button>}
-    note="Choose how long to keep temporary copies of imported chats. Original files and chats you kept for good stay as they are.">
+    note="Choose how long to keep temporary copies of imported chats. Original files and chats you chose to keep permanently are unaffected.">
     <ul className="settings-list" aria-label="Chat history" aria-busy={(current === undefined && unavailable === undefined) || undefined}>
-      {current && <><SettingsLine name="How long to keep conversations" action={<span data-setting="keep-conversations"><Picker look="field" none="Choose…" label="Keep conversations" value={chosen} choices={times} onChange={(value) => { trash.changed(); setChoice(value) }} off={off} /></span>} />
+      {current && <><SettingsLine name="Keep chats for" action={<span data-setting="keep-conversations"><Picker look="field" none="Choose…" label="Keep chats for" value={chosen} choices={times} onChange={(value) => { trash.changed(); setChoice(value) }} off={off} /></span>} />
       {chosen === 'custom' && <SettingsLine name="Days" action={<Field label="Days" hideLabel value={number} onChange={(value) => { trash.changed(); setCustom(value) }}
-        error={invalid ? 'Enter a whole number of days, at least one.' : undefined} off={off} />} />}
+        error={invalid ? 'Enter a whole number of days from 1 to 4,294,967,295.' : undefined} off={off} />} />}
       <SettingsLine name="Include chats started in Nonlinear" action={<Tick label="Include chats started in Nonlinear" hideLabel isSelected={include} onChange={(value) => { trash.changed(); setAlso(value) }} off={off} />} />
       </>}
     </ul>

@@ -17,7 +17,7 @@ Your agents’ accounts are grouped by company. You sign in to each program in T
 - If the program doesn’t report a plan balance, Usage says so. Check in the program to see what’s left.
 - Each line shows the program’s own reported state—such as signed in with a plan, running on a paid key, not signed in, or not installed—along with portraits of the agents using it and compact plan-limit lines when available.
 - If an account is running on a paid key, every request costs money instead of using your plan. Press `button:Sign in…` to switch to your plan.
-- Press `button:Refresh` at the bottom (or on a line) to ask each AI program for its current sign-in status. The page also checks again automatically when you return while a sign-in is open, or after a minute since the last check.
+- Press `button:Refresh` next to **Your plans** or on an account’s row to check each program’s sign-in status. The page also checks again automatically when you return while a sign-in is open, or after a minute since the last check.
 - For an account signed in with a plan, open its menu to choose `button:Refresh` or `button:Sign in again…`.
 - Open the menu of any account to choose `button:Rename…` (can be undone with `key:undo`) or `button:Remove from Nonlinear…`. If you close the form with `button:Cancel`, the new name is kept, and the menu says `button:Resume renaming…`.
 - Taking an account out moves any active agents on it to another account. Your account at its company and your usage numbers stay as they are.

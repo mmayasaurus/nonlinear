@@ -433,7 +433,7 @@ impl Own {
                 let loaded = engine.is_loaded(&model);
                 if loaded.is_none() && model.engine.listens.is_some() {
                     return Err(TalkError::Says(
-                        "Couldn’t find this model. Open its program and check Local models.".into(),
+                        "Couldn’t find this model. Open the program that runs it, then check Settings > Local models.".into(),
                     ));
                 }
                 loaded == Some(false)

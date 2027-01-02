@@ -594,12 +594,12 @@ test('the owner can cancel a start and put a model away without losing it', asyn
   for (const leave of ['Escape', 'Local models']) {
     // The button comes back under a pointer that rests, and takes no press until that moves.
     await page.mouse.move(3, 3)
-    await button(page, 'Continue editing').click()
+    await button(page, 'Resume draft').click()
     await expect(options).toHaveValue('--gpu-share 80')
     if (leave === 'Escape') await page.keyboard.press('Escape')
     else await button(page, leave).click()
   }
-  await button(page, 'Continue editing').click()
+  await button(page, 'Resume draft').click()
   await button(page, 'Reset to starting values').click()
   await button(page, 'Close').click()
   await more.click()

@@ -6,11 +6,11 @@ If Nonlinear doesn't start, do what it says. If it sends you here, go straight
 to WHAT TO DO.
 
 If Nonlinear starts and you only need to restore a backup, use the app. In
-Nonlinear, open Settings, choose Backups, press "Preview backup" beside the
-backup that you want, and then "Restore this backup…". Nonlinear also restores
-attachments and keeps all your current data in a folder next to its data
-folder. Use the manual steps below if Nonlinear won’t start or your latest
-work is here but missing from every backup.
+Nonlinear, open Settings > Backups. Choose "Preview backup" next to the backup
+you want, then "Restore this backup…". Nonlinear also restores attachments and
+keeps all your current data in a folder next to its data folder. Use the manual
+steps below if Nonlinear won’t start or your latest work is here but missing
+from every backup.
 
 If it starts, first look whether anything is missing in it. If not, leave
 everything as it is. The rest is for when somebody swapped nonlinear.db or

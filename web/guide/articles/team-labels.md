@@ -1,5 +1,5 @@
 ---
-title: "Settings of a team: Labels"
+title: "Team settings > Issue fields > Labels"
 chapter: Issues and the board
 related: [team-settings, team-proof, issues]
 words: [tags, categories, label groups, merge labels, join labels, colors]

@@ -14,7 +14,7 @@ A worktree gives a branch its own folder so agents can work on different changes
 
 ## Good to know
 
-- In the repository’s settings under your team’s **GitHub**, choose how long a worktree must be quiet. **Never** skips the wait, so a folder can count as finished while someone is working in it.
+- In **Team settings > GitHub**, open the repository’s settings and choose the **Worktree inactivity period**. **Never** skips the wait, so a folder can count as finished while someone is working in it.
 - **Can be removed** means Nonlinear found the merge and no work that needs this folder. Press `button:Refresh` for a fresh look.
 - **Keep** shows why a folder is still needed and lists any files that could be lost.
-- **Couldn’t verify** means Nonlinear couldn’t verify the worktree. Keep the folder until you can check it.
+- **Couldn’t verify** means Nonlinear couldn’t determine whether the worktree is safe to remove. Keep the folder until you can check it.

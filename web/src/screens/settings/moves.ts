@@ -50,6 +50,15 @@ const teamPages: Readonly<Record<string, readonly [TeamSettingsPageId, string?]>
 /** The pages from before, for the list of addresses that the server takes. */
 export const oldAddresses: readonly string[] = [...Object.keys(pages), ...Object.keys(teamPages).map((page) => `/team/T/settings/${page}`)]
 
+/** A `%` that stands for nothing would throw. Then the part stays as it is written. */
+function plainPart(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
+}
+
 function movedInTeam(team: string, page: string | undefined, search: string): string | undefined {
   const choices = Object.fromEntries(new URLSearchParams(search))
   const named = settingIn(search)
@@ -72,7 +81,7 @@ export function movedTo(address: string): string | undefined {
   const written = at < 0 ? address : address.slice(0, at)
   const search = at < 0 ? '' : address.slice(at)
   const [, team, teamPage] = /^\/team\/([^/]+)\/settings(?:\/([^/]+))?\/*$/i.exec(written) ?? []
-  if (team !== undefined) return movedInTeam(decodeURIComponent(team), teamPage?.toLowerCase(), search)
+  if (team !== undefined) return movedInTeam(plainPart(team), teamPage?.toLowerCase(), search)
   const path = written.length > 1 ? written.replace(/\/+$/, '').toLowerCase() : written
   const old = Object.hasOwn(pages, path) ? pages[path] : undefined
   const now = old ? old(Object.fromEntries(new URLSearchParams(search))) : address

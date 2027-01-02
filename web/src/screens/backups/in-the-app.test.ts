@@ -34,7 +34,7 @@ test('recovery instructions give the app steps before Finder, and both backup ac
   const readMe = read(`${core}/before_start_read_me.txt`).replace(/\s+/g, ' ')
   // The names stand here once, for the instructions and for the buttons.
   const [look, back] = ['Preview backup', 'Restore this backup…']
-  const way = new RegExp(`open Settings, choose Backups, press "${look}" beside [^"]*, and then "${back}"`)
+  const way = new RegExp(`open Settings > Backups\\. Choose "${look}" next to the backup you want, then "${back}"`)
   for (const text of [...told, readMe]) expect(text).toMatch(way)
   // Before the way by hand.
   expect(readMe.search(way)).toBeLessThan(readMe.indexOf('Take nonlinear.db from the newest backup'))

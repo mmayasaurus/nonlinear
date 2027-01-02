@@ -78,7 +78,7 @@ export function TellMeOff({ isOpen, onClose, onOpenSettings }: TellMeOffProps) {
       width={640}
       isOpen={isOpen}
       onClose={onClose}
-      note="You find this in Settings > Notifications, too."
+      note="You can also change this in Settings > Notifications."
       actions={
         <>
           <Button onPress={onClose}>Leave it off</Button>

@@ -65,7 +65,7 @@ for (const { name, colorScheme, size, ...look } of looks) {
     await expectNothingCutOff(page, name)
     await expectBigEnough(page, 'main')
     // And the small window in which a line is added.
-    await button(page, `Add: ${ELSE}`).click()
+    await button(page, 'Add an exception').click()
     await expect(page.getByRole('dialog', { name: ELSE })).toBeVisible()
     await expectNoBarriers(page)
     await expectNothingCutOff(page, `${name}, adding`)
@@ -80,7 +80,7 @@ test('the page says what the setting is, which lines have another choice, and wh
   await expect(page.getByRole('region', { name: HEAD })).toMatchAriaSnapshot(`
     - region "Who checks an agent’s work":
       - heading "Who checks an agent’s work" [level=3]
-      - paragraph: If no different model is on shift, any other agent can review.
+      - paragraph: With “Different model if available,” any other eligible agent can review if no agent using a different model is on shift.
       - radiogroup "Who checks an agent’s work":
         - radio "Different model if available" [checked]
         - radio "Any other agent"
@@ -90,8 +90,8 @@ test('the page says what the setting is, which lines have another choice, and wh
   await expect(page.getByRole('region', { name: ELSE })).toMatchAriaSnapshot(`
     - region "Exceptions":
       - heading "Exceptions" [level=2]
-      - 'button "Add: Exceptions"': Add…
-      - paragraph: Nonlinear uses the first match in this order. Work type in this project, project, work type in Test, then Test.
+      - button "Add an exception": Add…
+      - paragraph: Nonlinear uses the first matching rule. It checks the work type in the project, then the project, then the work type in Test, then Test.
       - list "Exceptions":
         - listitem:
           - strong: Docs
@@ -160,16 +160,16 @@ test('a line gets another choice, or goes, and the next line has the focus then'
   await expect(rows(page).first()).toBeFocused()
   await button(page, 'Remove: Bugs in Claims and status').click()
   await button(page, 'Remove: Phone app').click()
-  await expect(others(page)).toContainText('No exceptions yet. All projects and types of work use the setting above.')
+  await expect(others(page)).toContainText('No exceptions yet. All projects and work types use the team’s reviewer settings.')
 })
 
 test('adding a line says what counts there now, and waits until it is about something', async ({ page }) => {
   await open(page)
-  await button(page, `Add: ${ELSE}`).click()
+  await button(page, 'Add an exception').click()
   const dialog = page.getByRole('dialog', { name: ELSE })
   const add = dialog.getByRole('button', { name: 'Add exception' })
   await expect(add).toBeDisabled()
-  await expect(dialog.getByRole('status')).toHaveText('Choose a project, a type of work, or both. For all of Test, use the choice at the top of the page.')
+  await expect(dialog.getByRole('status')).toHaveText('Choose a project, a type of work, or both. For all of Test, use “Who may review” on this page.')
   // A project of the team: the page says what counts there now, and by which line.
   await pick(page, 'Project', 'Look and feel')
   await expect(dialog.getByRole('status')).toHaveText('Now: Different model if available (set for all of Test).')
@@ -191,9 +191,9 @@ test('adding a line says what counts there now, and waits until it is about some
 
 test('a place that has a line already is changed, not added twice', async ({ page }) => {
   await open(page)
-  await button(page, `Add: ${ELSE}`).click()
+  await button(page, 'Add an exception').click()
   const dialog = page.getByRole('dialog', { name: ELSE })
-  // A choice alone is about nothing yet: the team's own line is at the top of the page.
+  // A choice alone is about nothing yet: the team's own line is under "Who may review".
   await pick(page, HEAD, 'No review')
   await expect(dialog.getByRole('button', { name: 'Add exception' })).toBeDisabled()
   await pick(page, 'Project', 'Phone app')
@@ -202,7 +202,7 @@ test('a place that has a line already is changed, not added twice', async ({ pag
   await expect(sent(page)).toHaveText([edit(line(2, null, 'owner'), line(2, null, 'nobody'))])
   await expect(rows(page)).toHaveCount(3)
   // Cancel and Esc change nothing.
-  await button(page, `Add: ${ELSE}`).click()
+  await button(page, 'Add an exception').click()
   await pick(page, 'Type of work', 'Chores')
   await page.getByRole('dialog', { name: ELSE }).getByRole('button', { name: 'Cancel' }).click()
   await expect(sent(page)).toHaveCount(1)
@@ -248,12 +248,12 @@ test('while Nonlinear doesn’t answer, nothing is sent and each control says wh
   await open(page, { away: '' })
   await choice(page, 'Only me').click({ force: true })
   await button(page, 'Remove: Docs').click({ force: true })
-  await button(page, `Add: ${ELSE}`).click({ force: true })
+  await button(page, 'Add an exception').click({ force: true })
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(sent(page)).toHaveCount(0)
   await expect(rows(page)).toHaveCount(3)
   // Each of them says why, where it stands.
-  for (const control of [button(page, `Add: ${ELSE}`), button(page, 'Remove: Docs'), picker(page, 'Who checks: Docs'), choice(page, 'Only me')]) {
+  for (const control of [button(page, 'Add an exception'), button(page, 'Remove: Docs'), picker(page, 'Who checks: Docs'), choice(page, 'Only me')]) {
     await control.focus()
     await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
     await expect(control).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')

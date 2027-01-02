@@ -1,5 +1,5 @@
 ---
-title: "Settings of a team: General"
+title: "Team settings > General"
 chapter: Issues and the board
 screens: [/team/:team/settings/general]
 does: [change-a-team, add-a-team]
@@ -14,7 +14,7 @@ Open the team menu in the sidebar and choose `button:Team settings`. Here you ca
 
 ## Good to know
 
-- The list at the left has the other pages: [Planning](guide:team-planning), [Issue fields](guide:team-statuses), [Templates](guide:templates), [Reviews](guide:team-proof), [GitHub](guide:team-github) and [Automations](guide:automations). **Find a setting** above it also knows what things were called before.
+- The list at the left has the other pages: [Planning](guide:team-planning), [Issue fields](guide:team-statuses), [Templates](guide:templates), [Reviews](guide:team-proof), [GitHub](guide:team-github) and [Automations](guide:automations). Use **Find a setting** above the list to search by current or former names.
 - The **Automations** preview checks the last 30 days without applying run limits or changing issues. To [schedule an issue](guide:schedules) from a template, choose `button:New automation` and then `button:Schedule issue…`.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
 - Trashing a team sends its own projects, issues, files, labels, and Shared brain entries to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.

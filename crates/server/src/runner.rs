@@ -1220,7 +1220,7 @@ pub(super) fn show(
         let pane = WorkPane {
             title: "Work in this folder?",
             text: format!(
-                "{}\n\nPermissions · {}{}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
+                "{}\n\nPermissions · {}{}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings location · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
                 work.description(),
                 mode.label(),
                 memory_notice(mode.label(), context),
@@ -1288,12 +1288,14 @@ impl Work {
         } else {
             match context.ask {
                 MemoryAsk::Always => {
-                    "Uses the AI program’s settings. Always ask before saving memories."
+                    "Uses the AI program’s settings. You’ll always be asked before memories are saved."
                 }
                 MemoryAsk::Never => {
                     "Uses the AI program’s settings. Memories are saved without asking."
                 }
-                MemoryAsk::Follow => "Uses the AI program’s settings. Follow chat permissions.",
+                MemoryAsk::Follow => {
+                    "Uses the AI program’s settings. Chat permissions determine when you’re asked."
+                }
             }
         };
         let rules = if context.rules {

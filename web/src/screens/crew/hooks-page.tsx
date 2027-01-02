@@ -29,7 +29,7 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
     <Section
       name="Activity from each program"
       setting="manage-hooks"
-      note="Automatic updates (hooks) let AI programs report when agents are working so their issues stay claimed."
+      note="Activity updates (hooks) let AI programs automatically report when agents are working so their issues stay claimed."
       bare
     >
         <ul className="settings-list" aria-label="Activity from each program">
@@ -39,11 +39,11 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
           </li>
         )}
         {places.map((place) => {
-          const button = (words: string, look: 'quiet' | 'secondary', onPress: (place: HookPlace) => void) => (
-            <Button look={look} off={off} label={`${words} ${place.name}`} onPress={() => { onPress(place) }}>{words}</Button>
+          const button = (words: string, look: 'quiet' | 'secondary', onPress: (place: HookPlace) => void, label = `${words} ${place.name}`) => (
+            <Button look={look} off={off} label={label} onPress={() => { onPress(place) }}>{words}</Button>
           )
           return (
-            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Remove activity updates…', 'quiet', onTakeAway)} add={button('Enable activity updates…', 'secondary', onAdd)} again={button('Refresh', 'secondary', onLookAgain)} />
+            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Remove activity updates…', 'quiet', onTakeAway, `Remove activity updates from ${place.name}`)} add={button('Enable activity updates…', 'secondary', onAdd, `Enable activity updates for ${place.name}`)} again={button('Refresh', 'secondary', onLookAgain)} />
           )
         })}
         {programIds.filter((id) => !programs[id].hooks || programs[id].hooks === 'kimi').map((id) => (
@@ -151,7 +151,7 @@ function WhyNone({ id, file }: Pick<HookPlace, 'id' | 'file'>) {
   if (id === 'claude') {
     return (
       <p className="settings-spare">
-        If <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set in Terminal, the hooks still work, but you won’t see their activity here.
+        If <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set to <code>1</code> or <code>true</code> in Terminal, the hooks still work, but their activity may not appear here.
       </p>
     )
   }

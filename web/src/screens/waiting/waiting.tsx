@@ -654,7 +654,7 @@ function Notice({ ask, helpWith, off, returnTo, onTaken, useSend, useUnsaved }: 
   const sentIt = useSentIt(isGoing)
   const acts = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   return (
-    <Opened face={<OurFace />} who="Nonlinear problem">
+    <Opened face={<OurFace />} who="Problem with Nonlinear">
       <div className="opened-main">
         <h2><Words>{what}</Words></h2>
         {advice && <div className="advice"><Markdown text={advice} /></div>}

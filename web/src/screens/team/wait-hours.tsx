@@ -34,7 +34,7 @@ export function WaitHours({ quiet = false, hours, off, onChoose }: { quiet?: boo
     if (hours === Number(typed)) done()
     else onChoose(Number(typed), done)
   }
-  const label = quiet ? 'How long a worktree must be quiet' : 'How long to wait for late checks'
+  const label = quiet ? 'Worktree inactivity period' : 'How long to wait for late checks'
   const values = [{ id: '24', name: '24 hours' }, { id: '168', name: '7 days' }]
   if (hours !== null && hours !== 24 && hours !== 168) values.push({ id: String(hours), name: counted(hours, 'hour') })
   return (

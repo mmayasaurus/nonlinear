@@ -56,7 +56,7 @@ export function LiveFolders({ waitingHref }: { waitingHref?: string | undefined 
     return (
       <Section name="Folders that name an agent">
         <div className="crew-empty" aria-busy={problem === undefined || undefined}>
-          {problem === undefined ? <p role="status">Loading folders…</p> : <Empty icon="folder" title="The folders can’t be shown now">{problem}</Empty>}
+          {problem === undefined ? <p role="status">Loading folders…</p> : <Empty icon="folder" title="Couldn’t load folders">{problem}</Empty>}
         </div>
       </Section>
     )

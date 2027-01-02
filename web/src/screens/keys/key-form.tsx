@@ -557,7 +557,7 @@ export function KeyFormDialog({
                       off={whileAway(off)}
                     />
                     <Field
-                      label="Try these hosts first (optional)"
+                      label="Preferred host IDs (optional)"
                       look="medium"
                       placeholder="host-a, host-b"
                       hint="Enter the provider’s host IDs, separated by commas."

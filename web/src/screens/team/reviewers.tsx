@@ -56,7 +56,8 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
   const own = rules.find((one) => one.project === project)
   const ofAll = rules.find((one) => one.project === null) ?? first
   const rule = own ?? ofAll
-  const inherited = `Default · ${ofAll.on ? 'On' : 'Off'}, from ${team.name}`
+  const ofTeamNow = `${ofAll.on ? 'On' : 'Off'}, from ${team.name}`
+  const inherited = `Default · ${ofTeamNow}`
   const missing = rules.flatMap(({ project: id }) => id !== null && ofTeam && !ofTeam.some((one) => one.id === id)
     ? [{ id, name: projects.find((one) => one.id === id)?.name ?? `Project ${String(id)}`, note: 'No longer on this team' }] : [])
   const gone = missing.some((one) => one.id === project)
@@ -69,18 +70,19 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
       .catch(() => { failed?.() })
   }
   const heading = 'Review before pull requests'
+  const REQUIRE = 'Require a review before opening a pull request'
   return (
     <Section name={heading} setting="team-review-first" end={
       <Picker label="Review settings for" none="Whole team" caret side="bottom end" value={scope} onChange={choose}
-        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Its own settings' : inherited })), ...missing]} />
+        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : inherited })), ...missing]} />
     }>
-      {!gone && <Setting name="Require a review before opening a pull request" hint="Each review uses the reviewer’s AI plan or API key.">
-        <Switch label={heading} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
+      {!gone && <Setting name={REQUIRE} hint="Each review uses the reviewer’s AI plan or API key.">
+        <Switch label={REQUIRE} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
       </Setting>}
       {project !== null && (own ? <WhileHere className="before-pulls" returnTo={(area) => area.querySelector('button, [role=switch]')}>
-        <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : inherited}</Button>
+        <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : `Use team settings · ${ofTeamNow}`}</Button>
       </WhileHere>
-        : <p className="before-pulls">{inherited}. Change it here to give this project its own settings.</p>)}
+        : <p className="before-pulls">{inherited}. Change this setting to override the team default for this project.</p>)}
       {rule.on && !gone && <div className="before-pulls"><List key={scope} rule={rule} set={set} off={off} /></div>}
     </Section>
   )

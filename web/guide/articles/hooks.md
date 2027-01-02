@@ -8,7 +8,7 @@ gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Hooks are small automatic commands inside an AI program’s settings that tell Nonlinear when an agent starts, finishes a step, stops, or leaves. You find them in **Settings > AI accounts > Activity from each program**. With them turned on, Nonlinear knows an agent is still busy so nobody else is given its issue.
+Hooks are commands an AI program runs automatically to tell Nonlinear when an agent starts, finishes a step, stops, or leaves. You find them in **Settings > AI accounts > Activity from each program**. With them turned on, Nonlinear knows an agent is still busy so nobody else is given its issue.
 
 ## Good to know
 

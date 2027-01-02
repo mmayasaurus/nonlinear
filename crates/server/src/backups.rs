@@ -239,7 +239,7 @@ pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Re
     if !app.finder.stop() || !stopped {
         app.finder.resume(app);
         return Err(Refusal::invalid(
-            "Search is still stopping. Try going back again in a moment.",
+            "Search is still shutting down. Try restoring the backup again in a moment.",
         ));
     }
     let mut ready = app

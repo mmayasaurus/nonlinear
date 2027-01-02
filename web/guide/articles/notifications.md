@@ -10,10 +10,10 @@ gallery: [prefs?show=PreferencesNotices, prefs?show=PreferencesUnasked, prefs?sh
 checked: 2027-01-02 40fee1d64
 tried: not yet
 ---
-Choose what your Mac tells you while Nonlinear is in the background. At the top you see whether your Mac allows it, with the way to change that.
+Choose which notifications you get while Nonlinear is in the background. Under **Mac notifications**, check whether macOS allows notifications and change that setting.
 
 ## Good to know
 
-- Each group shows three notifications. The others are under `button:More options`.
-- These switches only change what your Mac shows. `screen:/inbox` and `screen:/waiting` always have everything. Notifications you turned on for one issue, project or saved view stay as they are.
-- A notification never includes an issue’s description or comments. It says what happened, which agent acted and the issue’s title.
+- Each group shows three notification settings. Choose `button:More options` to see the rest.
+- These switches affect only Mac notifications. You’ll still see all updates in `screen:/inbox` and `screen:/waiting`. Notifications you enabled for individual issues, projects, or saved views stay on.
+- Notifications show what happened and may include the agent’s name, issue ID, and issue title. They never include issue descriptions or comments.

@@ -176,7 +176,7 @@ function Sheet({ page, contextSettings, tuner, model, accounts, companyKeys, mor
         )}
         {others > 0 && (
           <Further icon="display" onPress={onFine}>
-            More model settings… <small>{others} more</small>
+            More model settings… <small>({others})</small>
           </Further>
         )}
         {contextSettings}

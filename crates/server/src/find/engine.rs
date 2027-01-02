@@ -26,9 +26,9 @@ use crate::{App, Secret};
 
 const START: &str = "The search model couldn’t start in isolation. Try again in Settings > Search.";
 pub(super) const CHOOSE: &str =
-    "Start the selected local model or choose another one in Settings > Search.";
+    "Start the selected local model. To choose another, go to Settings > Search.";
 pub(super) const REJECTED: &str = "The model couldn’t read the text. Try fewer words.";
-const WRONG: &str = "The model didn’t return the expected numbers. Check the model in Settings > Search and try again.";
+const WRONG: &str = "The search model returned an unexpected response. Check Search model in Settings > Search and try again.";
 const PATIENCE: Duration = Duration::from_secs(60);
 
 pub struct Engine {

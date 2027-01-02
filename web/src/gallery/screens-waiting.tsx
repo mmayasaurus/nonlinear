@@ -885,7 +885,7 @@ function TeamNewNow() {
             setOpen(false)
             toast({
               text: `${name} (${prefix}) added.`,
-              ...(lastLike.current !== undefined && { note: 'Statuses, labels and review rules came along.' }),
+              ...(lastLike.current !== undefined && { note: 'Statuses, labels and review rules were copied.' }),
             })
           }}
           onClose={() => { setOpen(false) }}

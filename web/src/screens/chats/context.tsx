@@ -32,7 +32,7 @@ const names = {
 const labels = { memory: 'Memory', rules: 'Rule files', ask: 'Ask before saving memories' }
 export type Choice = keyof typeof names
 type Field = keyof typeof labels
-const codex = 'Codex shares memories across projects on this Mac for the same account. You can turn memory off for a project. You can’t give it separate memories.'
+const codex = 'On this Mac, Codex shares memories across projects that use the same account. You can turn memory off for a project, but you can’t give it a separate memory.'
 const claude = 'Claude Code keeps a separate memory for each repository.'
 
 export function useChange(key: string, value: JsonValue, message = 'Chat settings changed.') {
@@ -273,10 +273,10 @@ export function ContextDefaults({ control, ...level }: Level & { control?: Compo
     <div className="chat-context">
       <h3>Project chats</h3>
       <Pair level={level} works control={control} />
-      {level.program === undefined && <p>In project chats, Read only works only with Codex. Other programs turn memory off instead. Only Claude Code can ask before saving memories.</p>}
+      {level.program === undefined && <p>In project chats, only Codex supports read-only memory. If you choose Read only in another program, memory turns off. Only Claude Code can ask before saving memories.</p>}
       {level.project !== undefined && <p>{claude}</p>}
       {(level.project !== undefined || level.program === 'codex') && <SharedMemory />}
-      {level.agent !== undefined && <p>Default uses the choice and source shown here. Choose another value for this agent.</p>}
+      {level.agent !== undefined && <p>Default uses the setting shown here. To override it for this agent, choose another option.</p>}
       {level.project === undefined && (
         <>
           <h3>Chats without a project</h3>

@@ -21,9 +21,9 @@ export interface NotificationsProps {
 
 const macSays: Readonly<Record<MacShows, { name: string; hint: string; go?: string }>> = {
   allowed: { name: 'Allowed on this Mac', hint: 'Your Mac shows these when Nonlinear is in the background.', go: 'Open System Settings…' },
-  off: { name: 'Notifications are off', hint: 'Notifications for Nonlinear are off in macOS System Settings.', go: 'Open System Settings…' },
+  off: { name: 'Notifications are off', hint: 'Turn on Allow notifications in System Settings.', go: 'Open System Settings…' },
   unasked: { name: 'Notifications aren’t enabled yet', hint: 'Your Mac hasn’t asked for permission.', go: 'Request permission…' },
-  unable: { name: 'No notifications in this copy', hint: 'Your Mac only shows them from the Nonlinear you use every day.' },
+  unable: { name: 'No notifications in this copy', hint: 'Your Mac shows notifications only from the Nonlinear you use every day.' },
 }
 
 /** Settings, Notifications: what the Mac says when nobody looks at the window. The Inbox and
