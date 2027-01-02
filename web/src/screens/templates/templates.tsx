@@ -12,6 +12,7 @@ import { useLines } from '../../parts/lines.ts'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { Ask as Confirm } from '../../parts/popup.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -28,7 +29,7 @@ import { useKept, useSaid } from '../team/kept.ts'
 import { TeamStep, type TeamStepProps } from '../team/step.tsx'
 import type { StepWriting } from '../team/written.tsx'
 import { InPlace, WithHoles } from './in-place.tsx'
-import { saveTemplateInTurn } from './in-turn.ts'
+import { overlaps, saveTemplateInTurn } from './in-turn.ts'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
 import { besideName, forWhom, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
@@ -51,7 +52,7 @@ export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromSt
   /** Each of these gives a promise. It is kept once the server has it, and breaks with the
       server's sentence if that says no. `seen` is the template as it was before this change, so
       that nothing is written over that came meanwhile. */
-  onSave: (template: TemplateView, seen: TemplateView) => Promise<unknown>
+  onSave: (template: TemplateView, seen: TemplateView, replace?: readonly TemplateView[]) => Promise<unknown>
   /** Makes an empty one for issues, and gives its number. */
   onNew: (name: string) => Promise<number>
   /** Into the trash, from where it can come back. */
@@ -459,19 +460,26 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   })
   const editingNow = useRef(new Set<string>())
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
-  const save = (place: string, change: Change, then?: (from: TemplateView) => void, seen: Change = (one) => one, isSeen?: () => boolean) => {
+  const save = (place: string, change: Change, then?: (from: TemplateView) => void, seen: Change = (one) => one, isSeen?: () => boolean, old?: readonly TemplateView[]) => {
     if (off !== undefined) return
     setChanges((all) => [...all, change])
     let from = given
     send(place, { no: `“${given.name}” wasn’t changed.`, ...(isSeen && { isSeen }) }, async () => {
       try {
-        from = await saveTemplateInTurn(about, given, change, seen, onSave)
+        from = await saveTemplateInTurn(about, given, change, seen, onSave, old)
       } finally {
         setChanges((all) => all.filter((one) => one !== change))
       }
     }, then && (() => { then(from) }), true)
   }
   const { body, name, used, default_for: who } = template
+  const defaults = useRef<HTMLDivElement>(null)
+  const [replace, ask] = useState<{ to: DefaultFor; old: TemplateView[]; seen: TemplateView }>()
+  const chooseDefault = (to: DefaultFor) => {
+    const old = props.templates.filter((one) => one.id !== given.id && 'issue' in one.body && overlaps(one.default_for, to))
+    if (old.length) ask({ to, old, seen: given })
+    else save('who', (one) => ({ ...one, default_for: to }))
+  }
   const kind = kindOf(template)
   const { [NAME]: newName } = writing.drafts
   const isRenameSeen = useIsNow(isRenaming && newName !== undefined && newName.text.trim() !== '')
@@ -536,7 +544,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       )}
       <Refused what="It wasn’t moved to Trash.">{problem}</Refused>
       {kind === 'issue' && (
-        <div className="template-who">
+        <div className="template-who" ref={defaults}>
           <div>
             <strong>Default for</strong>
             <Segments<DefaultFor>
@@ -545,11 +553,20 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
               off={off}
               choices={[{ id: 'nobody', name: 'Nobody' }, { id: 'owner', name: 'Me' }, { id: 'agents', name: 'My agents' }, { id: 'both', name: 'Both' }]}
               value={who}
-              onChange={(now) => {
-                save('who', (one) => ({ ...one, default_for: now }))
-              }}
+              onChange={chooseDefault}
             />
           </div>
+          {replace && <Confirm anchor={defaults} isOpen title={replace.old.length === 1 ? 'Replace the default template?' : 'Replace both defaults?'}
+            about={replace.old.map((one) => one.name)} onClose={() => { ask(undefined) }}
+            answers={<>
+              <Button look="primary" off={off} onPress={() => {
+                ask(undefined)
+                save('who', (one) => ({ ...one, default_for: replace.to }), undefined, () => replace.seen, undefined, replace.old)
+              }}>Replace</Button>
+              <Button onPress={() => { ask(undefined) }}>Cancel</Button>
+            </>}>
+            Make <Words>{replace.seen.name}</Words> the default for {replace.to === 'owner' ? 'you' : replace.to === 'agents' ? 'your agents' : 'you and your agents'}.
+          </Confirm>}
           <p>{forWhom[who]}</p>
           <Refused what="Not changed.">{stateOf('who').problem}</Refused>
         </div>

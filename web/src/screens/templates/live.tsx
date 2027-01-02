@@ -23,8 +23,9 @@ export function useTemplates(team: string | null) {
 export function useSaveTemplate() {
   const store = useStore()
   const undoing = useUndoing()
-  return (from: IssueTemplate | null, to: IssueTemplate) => {
-    const { answer } = store.send({ owner: { save_template: { from, to } } }, (saved) => {
+  return (from: IssueTemplate | null, to: IssueTemplate, old?: readonly TemplateView[]) => {
+    const replace = old?.length ? old.map(({ id, name, default_for }): [number, string, TemplateView['default_for']] => [id, name, default_for]) : undefined
+    const { answer } = store.send({ owner: { save_template: { from, to, ...(replace && { replace }) } } }, (saved) => {
       if (saved) undoing.changed(from ? 'Template updated.' : 'Template saved.', saved.events, [])
     })
     undoing.sent(answer)
@@ -73,7 +74,7 @@ export function LiveTemplates({ team, tabs, counts }: { counts: Answered<InSetti
   }
   return <Templates key={scope} resumeNew={target === 'new'} shared={scope === 'all'} {...{ team, tabs, open, onOpen, types, templates, known, off, useAllDrafts, useDrafts }} estimates={[]} write={store.write}
     scope={<Segments label="Use templates in" value={scope} choices={[{ id: 'team', name: 'This team' }, { id: 'all', name: 'All teams' }]} onChange={setScope} />}
-    onSave={(to, from) => save(saved(from), saved(to))}
+    onSave={(to, from, replace) => save(saved(from), saved(to), replace)}
     onNew={(name) => save(null, saved({ id: 0, name, default_for: 'nobody', used: 0, body: { issue: emptyShape } })).then(({ id }) => id)}
     onTrash={(id) => {
       const { answer } = store.send({ owner: { trash: [{ kind: 'template', id: String(id) }] } }, (events) => {

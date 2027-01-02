@@ -12,4 +12,4 @@ id: number, health: ProjectHealth, text: string, drafted_by: string, at: number,
 /**
  * The issues that were done since it was written.
  */
-done_since: Array<string>, };
+done_since: Array<string>, number: number, };

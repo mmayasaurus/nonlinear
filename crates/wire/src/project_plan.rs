@@ -105,6 +105,16 @@ pub struct UpdateWords {
     pub text: String,
 }
 
+/// An earlier version of an update that is out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UpdateVersion {
+    // The event that replaced it. `UpdateVersions` goes on from there.
+    pub id: i64,
+    pub health: ProjectHealth,
+    pub text: String,
+}
+
 /// What was counted between two updates, each with its issues by their IDs of today.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -146,6 +156,12 @@ pub struct ProjectUpdate {
     pub drafted_by: String,
     pub published_by: String,
     pub at: Ms,
+    // Event that wrote the words shown now.
+    pub revision: i64,
+    // The newest earlier versions, newest first. `UpdateVersions` gives the others.
+    pub previous: Vec<UpdateVersion>,
+    // All earlier versions.
+    pub versions: u32,
 }
 
 /// Some of those that are out, the newest first.
@@ -169,6 +185,8 @@ pub struct UpdateDraft {
     pub at: Ms,
     /// The issues that were done since it was written.
     pub done_since: Vec<String>,
+    // The same across edits and agent renames.
+    pub number: i64,
 }
 
 /// A project with all that is counted of it.
@@ -203,6 +221,8 @@ pub struct ProjectPlan {
     pub draft: Option<UpdateDraft>,
     /// What was counted since the last one.
     pub since: UpdateFacts,
+    // The owner can review each author's draft separately.
+    pub other_drafts: Vec<UpdateDraft>,
 }
 
 /// How a project stood at the end of a day.
@@ -231,6 +251,8 @@ pub struct ProjectCourse {
     pub begun_known_from: Option<String>,
     /// So many issues were emptied from the trash, and are in no point.
     pub emptied: u32,
+    // Whole active weeks since the first issue, including weeks before the chart.
+    pub whole_weeks: u32,
 }
 
 /// Which of the issues on a day.

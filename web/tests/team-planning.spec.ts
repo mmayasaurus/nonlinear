@@ -96,6 +96,18 @@ for (const { what, is, on, then } of [
   }
 }
 
+test('a longer cycle and a longer plan can be entered beside the presets', async ({ page }) => {
+  await open(page, 'TeamPlanning')
+  await pick(page, /Cycle length$/, 'Other…')
+  await page.getByRole('textbox', { name: 'Weeks' }).fill('13')
+  await page.getByRole('button', { name: 'Save', exact: true }).press('Enter')
+  await pick(page, /Cycles to plan ahead$/, 'Other…')
+  await page.getByRole('textbox', { name: 'Cycles ahead' }).fill('200')
+  await page.keyboard.press('Enter')
+  await expect(part(page, 'Cycles')).toContainText('13 weeks')
+  await expect(part(page, 'Cycles')).toContainText('200 cycles')
+})
+
 test('two choices right after each other are both kept', async ({ page }) => {
   await open(page, 'TeamPlanning', { answers: 'never' })
   await pick(page, /Cycle length$/, '3 weeks')

@@ -67,6 +67,10 @@ test('too early to say: how many weeks it takes, how many there are, and when it
   expect(young(2, { today: '2026-12-20' })).toContain('Check again tomorrow')
 })
 
+test('only older weeks counted: there is nothing recent to go by, and nothing is said of work that grows', () => {
+  expect(said(grows(0, 0, 0))).toBe('There aren’t any recent full weeks of work to base an estimate on.')
+})
+
 test('the day from which on it can be read goes by whole weeks from Monday to Sunday', () => {
   const on = (first: string, weeks: number, needs = 3, now = today) => readOn({ first, needs, today: now }, weeks)
   expect(on('2026-11-30', 2)).toBe('2026-12-21')

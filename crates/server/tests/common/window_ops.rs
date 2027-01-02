@@ -184,6 +184,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             project: 1,
             before: 9,
         },
+        WindowOp::UpdateVersions {
+            update: 1,
+            before: 9,
+        },
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,

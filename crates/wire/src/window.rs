@@ -230,6 +230,11 @@ pub enum WindowOp {
         project: i64,
         before: i64,
     },
+    /// Answers a list of `UpdateVersion`: what an update said before the version with this number, newest first.
+    UpdateVersions {
+        update: i64,
+        before: i64,
+    },
     /// Up to 500 issues that name this one, with tied issues first.
     NamedIn {
         id: String,

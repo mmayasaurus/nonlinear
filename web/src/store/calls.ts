@@ -188,6 +188,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   sign_off: null
   next: NextItem[]
   cycles: import('../wire/Cycle.ts').Cycle[]
+  cycles_page: import('../wire/CyclesPage.ts').CyclesPage
   roadmap: import('../wire/Roadmap.ts').Roadmap
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
@@ -207,6 +208,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   projects: ProjectLine[]
   project_plan: import('../wire/ProjectPlan.ts').ProjectPlan
   draft_update: number
+  edit_update: number
   folders: DocsPlace[]
   folder: DocsRead
   pages: PageLine[]
@@ -436,6 +438,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   project_course: import('../wire/ProjectCourse.ts').ProjectCourse
   project_day: string[]
   project_updates: import('../wire/UpdatesPage.ts').UpdatesPage
+  update_versions: import('../wire/UpdateVersion.ts').UpdateVersion[]
   named_in: NamedIn[]
   history: HistoryLine[]
   crew_talk: CrewTalkView
@@ -652,12 +655,14 @@ const kinds = {
   sign_off: 'changes',
   next: 'looks',
   cycles: 'looks',
+  cycles_page: 'looks',
   roadmap: 'looks',
   automations: 'looks',
   templates: 'looks',
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  edit_update: 'changes',
   reviews: 'looks',
   review: 'changes',
   opinions: 'looks',
@@ -898,6 +903,7 @@ const windowKinds = {
   project_course: 'looks',
   project_day: 'looks',
   project_updates: 'looks',
+  update_versions: 'looks',
   named_in: 'looks',
   history: 'looks',
   crew_talk: 'looks',

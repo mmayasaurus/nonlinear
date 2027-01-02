@@ -5,6 +5,7 @@ import { Ago, dayInWords, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { number } from '../../parts/number.ts'
@@ -14,10 +15,13 @@ import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { useRestsForNewWords } from '../crew/rests.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
-import type { Facts, PlannedProject, ProjectUpdate, UpdateDraft } from '../planning/made-of.ts'
+import type { Facts, PlannedProject, ProjectUpdate, UpdateDraft, UpdateVersion } from '../planning/made-of.ts'
 import { HealthWord, SaidBy, type OnShowIssues } from '../planning/pieces.tsx'
 import { capital, counted, lateSteps, lateWords, range } from '../planning/words.ts'
 import type { WrittenUpdate } from './updates.tsx'
+
+/** Gives the versions of an update that are older than that one, the newest first. */
+export type OnVersions = (update: number, before: number) => Promise<readonly UpdateVersion[]>
 
 interface UpdateProps {
   today: string
@@ -25,17 +29,18 @@ interface UpdateProps {
   update: ProjectUpdate | null
   crew: readonly CrewView[]
   onShowIssues: OnShowIssues
+  onVersions?: OnVersions | undefined
   onWrite: () => void
   off: string | undefined
 }
 
 /** The three parts never mix: what somebody said about it, the words, and what was counted. */
-export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWrite, off }: UpdateProps & { ref?: Ref<HTMLElement> }) {
+export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onVersions, onWrite, off }: UpdateProps & { ref?: Ref<HTMLElement> }) {
   return (
     <section ref={ref} tabIndex={-1} aria-label="Latest update" className="update">
       <div className="update-head"><h2>Latest update</h2>{update && <span className="plan-quiet"><When at={update.at} form="day" /></span>}</div>
       {update
-        ? <Said update={update} {...{ today, crew, onShowIssues }} />
+        ? <Said update={update} {...{ today, crew, onShowIssues, onVersions }} />
         : <p className="plan-quiet">No updates yet. {isPlanned ? 'Describe what you plan to do.' : 'Describe how the project is going.'} Nonlinear adds the issue counts.</p>}
       {/* One button for both, so that it keeps the focus. */}
       <WhileHere returnTo={(section) => section}>
@@ -46,14 +51,15 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
 }
 
 /** One that is out, with all that belongs to it. */
-export function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'update' | 'isPlanned' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
+export function Said({ today, update, crew, onShowIssues, onVersions }: Omit<UpdateProps, 'update' | 'isPlanned' | 'onWrite' | 'off'> & { update: ProjectUpdate }) {
   const { health, text, facts, late_steps: late = [], drafted_by, published_by } = update
   const isOwn = drafted_by === published_by
   const who = isOwn ? `Written by ${inside(drafted_by)}` : `Written by ${inside(drafted_by)}, published by ${inside(published_by)}`
   const days = range(dayAt(facts.from), dayAt(facts.to), today)
   return (
     <>
-      <p><HealthWord health={health} size={17} /></p>
+      <p><HealthWord health={health} size={17} />{Boolean(update.previous?.length) && ' · Edited'}</p>
+      {update.previous?.length ? <EarlierVersions key={update.revision} update={update} first={update.previous} onVersions={onVersions} /> : null}
       {health === 'on_track' && late.map((step) => (
         <p key={step.id} className="update-late">
           <Icon name="calendar" size={17} color="prog" />
@@ -67,6 +73,49 @@ export function Said({ today, update, crew, onShowIssues }: Omit<UpdateProps, 'u
       </p>
       <Counts facts={facts} days={days} onShowIssues={onShowIssues} />
     </>
+  )
+}
+
+/** Nothing of them is drawn while they are folded. */
+function EarlierVersions({ update: { id, versions }, first, onVersions }: { update: ProjectUpdate; first: readonly UpdateVersion[]; onVersions: OnVersions | undefined }) {
+  const [isOpen, setOpen] = useState(false)
+  const [rows, setRows] = useState(first)
+  const [isLoading, setLoading] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const total = onVersions ? versions ?? first.length : first.length
+  const load = async (count: number) => {
+    if (!onVersions || isLoading) return
+    setLoading(true)
+    setProblem(undefined)
+    const all = [...rows]
+    try {
+      while (all.length < Math.min(count, total)) {
+        const last = all.at(-1)
+        const more = last ? await onVersions(id, last.id) : []
+        if (more.length === 0) break
+        all.push(...more)
+      }
+    } catch (why) {
+      setProblem(why instanceof Error && why.message ? why.message : 'Couldn’t load earlier versions. Try again.')
+    }
+    setRows(all)
+    setLoading(false)
+  }
+  return (
+    <details onToggle={({ currentTarget }) => { setOpen(currentTarget.open) }}>
+      <summary>Earlier versions</summary>
+      {isOpen && (
+        <LongList label="Earlier versions" rows={rows} step={20} total={total} isLoading={isLoading} problem={problem}
+          onMore={total > rows.length ? (count) => { load(count).catch(() => { /* The list says what went wrong. */ }) } : undefined}>
+          {(shown) => shown.map((old) => (
+            <div key={old.id} data-key={old.id} className="update-text">
+              <HealthWord health={old.health} />
+              <Markdown text={old.text} />
+            </div>
+          ))}
+        </LongList>
+      )}
+    </details>
   )
 }
 

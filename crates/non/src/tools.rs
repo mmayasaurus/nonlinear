@@ -91,7 +91,7 @@ const NOT_GIVEN: [(&str, &str); 11] = [
 
 /// Every agent reads each input at each start. These work, and an answer or the guide of
 /// `canvas look` names them where they help.
-const UNSAID: [(&str, &str); 8] = [
+const UNSAID: [(&str, &str); 9] = [
     ("canvas", "at"),
     ("canvas shot", "plain"),
     ("canvas shot", "selected"),
@@ -100,6 +100,7 @@ const UNSAID: [(&str, &str); 8] = [
     ("canvas shot", "width"),
     ("canvas check", "after"),
     ("canvas check", "seen"),
+    ("cycles", "after"),
 ];
 
 /// A command as a tool.
@@ -314,8 +315,8 @@ impl Tool {
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")
-                        | ("projects", "name")
-                        | ("update", "text")
+                        | ("projects", "name" | "before")
+                        | ("update", "text" | "health" | "over" | "correct")
                         | (
                             "page",
                             "page"

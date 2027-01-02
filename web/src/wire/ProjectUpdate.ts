@@ -2,8 +2,9 @@
 import type { LateMilestone } from "./LateMilestone.ts";
 import type { ProjectHealth } from "./ProjectHealth.ts";
 import type { UpdateFacts } from "./UpdateFacts.ts";
+import type { UpdateVersion } from "./UpdateVersion.ts";
 
 /**
  * An update that is out.
  */
-export type ProjectUpdate = { id: number, health: ProjectHealth, text: string, facts: UpdateFacts, late: Array<LateMilestone>, drafted_by: string, published_by: string, at: number, };
+export type ProjectUpdate = { id: number, health: ProjectHealth, text: string, facts: UpdateFacts, late: Array<LateMilestone>, drafted_by: string, published_by: string, at: number, revision: number, previous: Array<UpdateVersion>, versions: number, };

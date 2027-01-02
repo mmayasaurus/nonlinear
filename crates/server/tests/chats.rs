@@ -774,10 +774,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AttachToPage { .. }
             | Op::AttachText { .. }
             | Op::Cycles { .. }
+            | Op::CyclesPage { .. }
             | Op::Roadmap
             | Op::Projects
             | Op::ProjectPlan { .. }
             | Op::DraftUpdate { .. }
+            | Op::EditUpdate { .. }
             | Op::Repo { .. }
             | Op::ToMerge { .. }
             | Op::Started { .. }
@@ -936,6 +938,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::ProjectCourse { .. }
                 | WindowOp::ProjectDay { .. }
                 | WindowOp::ProjectUpdates { .. }
+                | WindowOp::UpdateVersions { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }

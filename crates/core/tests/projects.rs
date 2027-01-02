@@ -11,7 +11,7 @@ use common::edits::{
 use common::{DAY, create, new_issue, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    CoreError, Edit, Field, InboxFilter, InboxKind, NewIssue, NewProject, TrashKind, What,
+    CoreError, Ctx, Edit, Field, InboxFilter, InboxKind, NewIssue, NewProject, TrashKind, What,
 };
 use nonlinear_wire::{CourseWhich, MilestoneForm, ProjectHealth, UpdateWords};
 use serde_json::{Value, json};
@@ -510,7 +510,8 @@ fn an_agent_drafts_an_update_and_the_owner_publishes_it() {
     };
     let (read, draft) = (stops("The import runs."), stops("The import stops."));
     // The owner never publishes a draft that they haven't seen, nor saves over one.
-    for over in [None, Some(read)] {
+    {
+        let over = Some(read);
         let fine = ProjectHealth::OnTrack;
         let publish = b
             .store
@@ -725,6 +726,21 @@ fn an_earlier_day_is_as_it_was_then() {
     let went: Vec<_> = course.points.iter().map(|point| point.went.len()).collect();
     assert_eq!((went.iter().sum::<usize>(), went.last()), (1, Some(&1)));
     assert_eq!(course.emptied, 1);
+    // The weeks before the project began don't count. Active weeks keep
+    // counting even when they no longer fit on the chart.
+    assert_eq!(course.whole_weeks, 0);
+    change_it(
+        &b,
+        What::Project(shop),
+        Field::State,
+        json!("planned"),
+        json!("started"),
+    )
+    .unwrap();
+    b.clock.advance(27 * 7 * DAY);
+    let course = b.store.project_course(shop).unwrap();
+    assert!(course.whole_weeks >= 26);
+    assert!(course.points.len() <= 27);
     // The clock is put back to before all of that. It still stands as it does now.
     b.clock.set(1_600_000_000_000);
     let course = b.store.project_course(shop).unwrap();
@@ -937,4 +953,166 @@ fn a_draft_goes_by_the_project_setting() {
             assert_eq!(lines[0].reason.as_deref(), Some("In One"));
         }
     }
+}
+
+#[test]
+fn each_author_keeps_a_draft_and_only_the_author_or_owner_can_correct_a_publication() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let other = b.agent("agent-b", "two");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("One"))
+        .unwrap();
+    let fine = ProjectHealth::OnTrack;
+    let at_risk = ProjectHealth::AtRisk;
+    let write = |by: &Ctx, over, words| b.store.draft_update(by, "One", over, fine, words);
+    let first = write(&a.ctx(), None, "First").unwrap();
+    let second = write(&other.ctx(), None, "Second").unwrap();
+    let mine = write(&owner_ctx(), None, "Mine").unwrap();
+    let plan = |by: &Ctx| b.store.project_plan(by, "One").unwrap();
+    let view = plan(&owner_ctx());
+    assert_eq!(view.draft.unwrap().id, mine);
+    assert_eq!(view.other_drafts.len(), 2);
+    let view = plan(&a.ctx());
+    assert_eq!(view.draft.unwrap().id, first);
+    assert!(view.other_drafts.is_empty());
+    assert!(write(&a.ctx(), Some(second), "Wrong").is_err());
+    // Another session of the same agent has to read the draft before it writes over it.
+    let later = Ctx {
+        session: Some("another".into()),
+        request_id: None,
+        ..a.ctx()
+    };
+    assert!(write(&later, None, "Unread").is_err());
+    let first = write(&later, Some(first), "First").unwrap();
+    let publish = |draft, text| {
+        b.store
+            .publish_update(&owner_ctx(), project, Some(draft), fine, text)
+            .unwrap()
+    };
+    let older = publish(second, "Second");
+    let newest = publish(first, "First");
+    let current = || plan(&owner_ctx()).updates.updates.remove(0);
+    let out = current();
+    assert_eq!(out.id, newest);
+    assert_eq!(
+        b.store.project_updates(project, newest).unwrap().updates[0].id,
+        older
+    );
+    let correct =
+        |by: &Ctx, version, words| b.store.edit_update(by, "One", version, at_risk, words);
+    assert!(matches!(
+        correct(&other.ctx(), out.revision, "Wrong"),
+        Err(CoreError::Forbidden(_))
+    ));
+    let revision = correct(&a.ctx(), out.revision, "Corrected").unwrap();
+    assert!(correct(&owner_ctx(), out.revision, "Stale").is_err());
+    let changed = current();
+    let [was] = &changed.previous[..] else {
+        panic!("{:?}", changed.previous);
+    };
+    assert_eq!(
+        (was.health, &*was.text, changed.versions),
+        (fine, "First", 1)
+    );
+    // The owner hears of it, and the notice names the update that was corrected.
+    let told = || {
+        let lines = b.store.inbox(InboxFilter::Happened, None, 9).unwrap().lines;
+        lines
+            .into_iter()
+            .filter(|line| line.update.is_some())
+            .collect::<Vec<_>>()
+    };
+    let lines = told();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        (
+            lines[0].kind,
+            lines[0].project,
+            lines[0].update,
+            &lines[0].by,
+            &lines[0].text
+        ),
+        (
+            InboxKind::UpdateDrafted,
+            Some(project),
+            Some(out.id),
+            &Some("agent-a".into()),
+            &Some("Corrected".into())
+        )
+    );
+    assert_eq!(changed.at, out.at);
+    assert_eq!(changed.facts, out.facts);
+    assert_eq!(plan(&owner_ctx()).planned.said.unwrap().health, at_risk);
+    let edit = correct(&owner_ctx(), revision, "Reviewed").unwrap();
+    b.store.undo(&owner_ctx(), edit, None).unwrap();
+    let again = current();
+    assert_eq!(again.text, "Corrected");
+    assert_eq!((again.previous.len(), again.versions), (3, 3));
+    for words in ["Four", "Five", "Six", "Seven"] {
+        correct(&owner_ctx(), current().revision, words).unwrap();
+    }
+    // The first few come along, and the others when somebody asks for them.
+    let many = current();
+    assert_eq!((many.previous.len(), many.versions), (5, 7));
+    let older = b
+        .store
+        .update_versions(many.id, many.previous[4].id)
+        .unwrap();
+    let older: Vec<&str> = older.iter().map(|one| &*one.text).collect();
+    assert_eq!(older, ["Corrected", "First"]);
+    // What the owner corrects makes no notice.
+    assert_eq!(told().len(), 1);
+    assert_eq!(plan(&owner_ctx()).draft.unwrap().id, mine);
+}
+
+#[test]
+fn each_change_to_an_update_goes_back_one_after_the_other() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("One"))
+        .unwrap();
+    let fine = ProjectHealth::OnTrack;
+    let plan = || b.store.project_plan(&owner_ctx(), "One").unwrap();
+    let undo = |event| b.store.undo(&owner_ctx(), event, None).unwrap().events;
+    let save = |over, text| {
+        b.store
+            .draft_update(&owner_ctx(), "One", over, fine, text)
+            .unwrap()
+    };
+    let text = || plan().draft.map(|draft| draft.text);
+    let first = save(None, "First");
+    let second = save(Some(first), "Second");
+    let back = undo(second);
+    assert_eq!(text().as_deref(), Some("First"));
+    let gone = undo(first);
+    assert_eq!(text(), None);
+    // And there again, in the same order.
+    undo(gone[0]);
+    undo(back[0]);
+    assert_eq!(text().as_deref(), Some("Second"));
+    let draft = plan().draft.unwrap().id;
+    // Words that came since are never written over.
+    let newer = save(Some(draft), "Newer");
+    assert!(b.store.undo(&owner_ctx(), second, None).is_err());
+    // Nor is a choice of the same words again.
+    let newer = save(Some(newer), "Second");
+    assert!(b.store.undo(&owner_ctx(), second, None).is_err());
+    assert_eq!(plan().draft.unwrap().id, newer);
+
+    b.store
+        .publish_update(&owner_ctx(), project, Some(newer), fine, "One")
+        .unwrap();
+    let out = || plan().updates.updates.remove(0);
+    let correct = |text| {
+        b.store
+            .edit_update(&owner_ctx(), "One", out().revision, fine, text)
+            .unwrap()
+    };
+    let (two, three) = (correct("Two"), correct("Three"));
+    undo(three);
+    undo(two);
+    assert_eq!(out().text, "One");
 }

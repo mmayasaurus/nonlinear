@@ -2599,6 +2599,24 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .publish_update(&owner(), shop, Some(draft.get()), fine, "The door opens.")
             .unwrap();
     });
+    let revision = b
+        .store
+        .project_plan(&owner(), &shop.to_string())
+        .unwrap()
+        .updates
+        .updates[0]
+        .revision;
+    record(&|| {
+        b.store
+            .edit_update(
+                &owner(),
+                &shop.to_string(),
+                revision,
+                fine,
+                "The door opened.",
+            )
+            .unwrap();
+    });
     let next = b
         .store
         .draft_update(&owner(), &shop.to_string(), None, fine, "Next")

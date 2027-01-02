@@ -136,6 +136,7 @@ pub(crate) async fn answer(
                 | WindowOp::ProjectCourse { .. }
                 | WindowOp::ProjectDay { .. }
                 | WindowOp::ProjectUpdates { .. }
+                | WindowOp::UpdateVersions { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageSince { .. }
@@ -543,6 +544,12 @@ pub(crate) async fn answer(
         WindowOp::ProjectUpdates { project, before } => {
             at_the_store(app, move |app| {
                 value(app.store.project_updates(project, before))
+            })
+            .await
+        }
+        WindowOp::UpdateVersions { update, before } => {
+            at_the_store(app, move |app| {
+                value(app.store.update_versions(update, before))
             })
             .await
         }

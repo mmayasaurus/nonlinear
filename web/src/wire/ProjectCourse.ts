@@ -12,4 +12,4 @@ points: Array<CoursePoint>, begun_known_from: string | null,
 /**
  * So many issues were emptied from the trash, and are in no point.
  */
-emptied: number, };
+emptied: number, whole_weeks: number, };
