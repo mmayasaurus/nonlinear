@@ -21,8 +21,6 @@ export interface SettingEntry {
   folded?: true
   /** What else people may type to find it, also what it was called before. */
   words?: readonly string[] | undefined
-  /** What the focus goes to, if that is called something else. */
-  focusLabel?: string | undefined
   /** What to say if it isn't there today. */
   ifMissing?: string | undefined
 }
@@ -178,7 +176,7 @@ export const settingsPages = {
     words: ['instructions', 'custom instructions', 'system prompt', 'guidelines', 'what agents have to follow', 'claude.md', 'agents.md'],
     keeps: ['for'],
     settings: [
-      { id: 'new-rule', name: 'Add a rule', words: ['new rule', 'write a rule', 'custom instructions', 'what should be different', 'every agent'], focusLabel: 'What should be different?' },
+      { id: 'new-rule', name: 'Add a rule', words: ['new rule', 'write a rule', 'custom instructions', 'what should be different', 'every agent'] },
       { id: 'some-agents', name: 'For some agents', words: ['rules for some agents', 'one agent', 'one model', 'one project', 'one team', 'what an agent gets', 'what an agent really gets'] },
     ],
   },
