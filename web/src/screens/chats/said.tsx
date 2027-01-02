@@ -45,7 +45,7 @@ interface SaidProps {
   noBranch?: string | undefined
   noQuote?: string | undefined
   onMoreFiles?: ChatDoes['onMoreFiles']
-  onTurnFile?: ((said: number, path: string) => void) | undefined
+  onTurnFile?: ((said: number, ...paths: readonly string[]) => void) | undefined
   chapter?: string | undefined
   off?: string | undefined
 }
@@ -105,7 +105,7 @@ export const Said = memo(function Said({ one, onHandoff, onRestore, free, outsid
     <li {...here} {...row} className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       {outside ? <Markdown text={words} outside /> : <Answer text={words} isComing={state === 'coming'} />}
-      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((path) => { onTurnFile(one.id, path) })} onMore={onMoreFiles && ((from) => onMoreFiles(one.id, from))} />}
+      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((...paths) => { onTurnFile(one.id, ...paths) })} onMore={onMoreFiles && ((from) => onMoreFiles(one.id, from))} />}
       <div className="said-meta">
         <Duration one={one} ended={ended} />
         {time}
