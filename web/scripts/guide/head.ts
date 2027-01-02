@@ -1,6 +1,6 @@
 import { basename } from 'node:path'
 import { load } from 'js-yaml'
-import type { Article, Head } from '../../src/guide/articles.ts'
+import type { Article, ArticleTip, Head } from '../../src/guide/articles.ts'
 import { chapters } from '../../src/guide/chapters.ts'
 import { isDay } from '../../src/parts/ago.tsx'
 import { bodyOf } from './shape.ts'
@@ -12,8 +12,10 @@ export interface Fault {
 }
 
 const keys = [
-  'title', 'chapter', 'checked', 'tried', 'walk', 'screens', 'does', 'related', 'words', 'files', 'gallery', 'keys', 'phone', 'was',
+  'title', 'chapter', 'checked', 'tried', 'walk', 'screens', 'does', 'related', 'words', 'files', 'gallery', 'keys', 'phone', 'was', 'tip',
 ] as const
+const tipKeys = new Set(['rule', 'says', 'setting', 'screen', 'action'])
+const tipTargets = ['setting', 'screen', 'action'] as const
 const required = ['title', 'chapter', 'words', 'files', 'gallery', 'checked', 'tried']
 const words = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
 
@@ -52,6 +54,33 @@ export function readHead(file: string, source: string): Article | Fault[] {
       if (!words(value)) say(`Give “${key}” a value on this line.`)
       else if (key === 'chapter' && !chapters.includes(value)) say('Choose a chapter from src/guide/chapters.ts.')
       else head[key] = value
+    } else if (key === 'tip') {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        say('Write “tip” as { rule: …, says: …, setting|screen|action: … }.')
+        continue
+      }
+      const raw = value as Record<string, unknown>
+      const unknown = Object.keys(raw).filter((name) => !tipKeys.has(name))
+      if (unknown.length > 0) {
+        say(`There is no “${unknown[0] ?? ''}” in “tip”. Use rule, says, and one of setting, screen or action.`)
+        continue
+      }
+      const targets = tipTargets.filter((name) => raw[name] !== undefined)
+      if (!words(raw['rule']) || !words(raw['says'])) {
+        say('Give “tip” both “rule” and “says”.')
+      } else if (targets.length !== 1 || !words(raw[targets[0] ?? ''])) {
+        say('Give “tip” exactly one of “setting”, “screen” or “action”.')
+      } else {
+        const target = targets[0]
+        const tip: ArticleTip = {
+          rule: raw['rule'].trim(),
+          says: raw['says'].trim(),
+          ...(target === 'setting' && { setting: (raw['setting'] as string).trim() }),
+          ...(target === 'screen' && { screen: (raw['screen'] as string).trim() }),
+          ...(target === 'action' && { action: (raw['action'] as string).trim() }),
+        }
+        head.tip = tip
+      }
     } else if (key === 'tried' || key === 'checked') {
       if (key === 'tried' && value === 'not yet') continue
       const [day = '', what = '', extra] = words(value) ? value.split(/\s+/) : []

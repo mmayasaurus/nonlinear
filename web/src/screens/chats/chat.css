@@ -276,6 +276,26 @@
       min-width: 0;
     }
   }
+  .around-tip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    width: 100%;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .around-tip-says {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  .around-tip-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
   .around-settings {
     margin-top: 26px;
     font-size: 13px;

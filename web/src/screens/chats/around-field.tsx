@@ -7,7 +7,20 @@ import { Words } from '../../parts/long-words.tsx'
 import { inNumbers } from '../../parts/number.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import { changedFiles, holds, type AboveId, type AroundSet, type BelowId, type Piece } from './around.ts'
+import { Goes } from './keeps-focus.tsx'
 import type { OwnSuggestion, Suggestion } from './suggestions.ts'
+import { TipAnnouncement, TipBar, type ShownTip } from './tip.tsx'
+
+export interface AroundTip {
+  shown: ShownTip | undefined
+  onSent: (sent: { text: string; pasted: readonly string[]; hasFiles: boolean; quiet: boolean }) => void
+  onAction: (openMessageMenu: () => void) => void
+  onLearnMore: (() => void) | undefined
+  onClose: () => void
+  onHideHere: () => void
+  onTurnOff: () => void
+  dialog?: ReactNode
+}
 
 /** What the window knows of the pieces around the field of one chat. */
 export interface Around {
@@ -23,6 +36,8 @@ export interface Around {
   settingsHref: string | undefined
   /** The same settings, for this chat alone. */
   settings: ReactNode
+  /** Quiet tip line above the field, when a built-in feature can help with what was just sent. */
+  tip?: AroundTip | undefined
 }
 
 /** The last thing that showed stays until the next turn, and as long as somebody writes. */
@@ -42,14 +57,25 @@ interface AboveProps {
   onSuggest: (one: Suggestion) => void
   onRunning: (() => void) | undefined
   onChanged: (said: number) => void
+  onMessageMenu?: (() => void) | undefined
+  returnTo?: (() => HTMLElement | null | undefined) | undefined
 }
 
 /** Above the line to write in: one line for what fits now, and one for what goes on. */
-export function Above({ around, suggestions, isTyping, page, off, onSuggest, onRunning, onChanged }: AboveProps) {
+export function Above({ around, suggestions, isTyping, page, off, onSuggest, onRunning, onChanged, onMessageMenu, returnTo }: AboveProps) {
   const runs = useHeld(String(around.running > 0), isTyping, around.running > 0)
   const files = changedFiles(page)
   const latest = page.said.findLast((one) => one.turn_use?.changed)?.id
   const { changed, last } = useHeld(`${String(latest)} ${String(files.count)} ${String(files.atLeast)}`, isTyping, { changed: files, last: latest })
+  const rawTip = around.tip?.shown
+  const [heldTip, setHeldTip] = useState<ShownTip | undefined>(rawTip)
+  // Explicit dismissal/use or turning tips off clears at once; a new tip never appears while writing.
+  const shownTip = rawTip === undefined
+    ? undefined
+    : isTyping && heldTip?.stamp !== rawTip.stamp
+      ? heldTip
+      : rawTip
+  if (shownTip !== heldTip) setHeldTip(shownTip)
   const shown = suggestions.filter(({ id }) => !around.hidden.includes(id))
   const its: Record<AboveId, ReactNode> = {
     suggestions: shown.length > 0 && (
@@ -77,10 +103,30 @@ export function Above({ around, suggestions, isTyping, page, off, onSuggest, onR
         {`${changed.atLeast ? 'At least ' : ''}${changed.count === 1 ? '1 file' : `${inNumbers(changed.count)} files`} changed in this chat`}
       </Button>
     ),
+    tips: shownTip && around.tip && (
+      <Goes key="tips" returnTo={returnTo ?? (() => null)}>
+        <TipBar
+          shown={shownTip}
+          off={off}
+          settingsHref={around.settingsHref}
+          onAction={() => { around.tip?.onAction(onMessageMenu ?? (() => undefined)) }}
+          onLearnMore={around.tip.onLearnMore}
+          onClose={around.tip.onClose}
+          onHideHere={around.tip.onHideHere}
+          onTurnOff={around.tip.onTurnOff}
+        />
+      </Goes>
+    ),
   }
   const on = around.set.above.filter((one) => one.on && its[one.id] !== false && its[one.id] !== undefined)
-  if (on.length === 0) return null
-  return <div className="around-above">{on.map(({ id }) => its[id])}</div>
+  const announced = on.some((one) => one.id === 'tips') ? shownTip : undefined
+  if (on.length === 0) return <TipAnnouncement shown={undefined} />
+  return (
+    <>
+      <TipAnnouncement shown={announced} />
+      <div className="around-above">{on.map(({ id }) => its[id])}</div>
+    </>
+  )
 }
 
 interface FootProps {
@@ -118,6 +164,7 @@ export function Foot({ below, work, projectName, permission, onReview, context }
 export function AroundExample({ set }: { set: AroundSet }) {
   const words: Record<AboveId | BelowId, string> = {
     suggestions: 'Run the tests', running: '3 commands running', changed: '7 files changed in this chat',
+    tips: 'Tip when a feature can help',
     project: 'Your project', branch: 'work · Branch main', permissions: 'Ask me before anything', context: '62% context used',
   }
   const on = <K extends AboveId | BelowId>(all: readonly Piece<K>[]) => all.filter((one) => one.on).map(({ id }) => <span key={id}>{words[id]}</span>)

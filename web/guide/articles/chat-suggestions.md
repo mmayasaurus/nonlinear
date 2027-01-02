@@ -26,4 +26,5 @@ Choose what appears above and below the message box and in what order.
 - Suggestions change after a reply, never while you’re writing.
 - Right-click a suggestion to hide it in this chat or everywhere. Bring it back in the settings.
 - Commands that keep running show in chats that work in a project. Choose the line to see them and stop one.
+- **Tips** show a quiet line after you send a message when a built-in feature can help, using rules on this Mac. Close a tip to hide it everywhere, or choose **Show closed tips again** in the settings.
 - **Go ahead** always shows, even if you turn off **Permissions**.

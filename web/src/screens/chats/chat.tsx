@@ -43,6 +43,7 @@ import { BeganAt, ChapterName, messageHref, useStableActs, WentOn } from './at-m
 import { Chapters } from './chapters.tsx'
 import { suggestWords } from './around.ts'
 import { Above, useHeld } from './around-field.tsx'
+import { rememberChatReplies, rememberCopiedReply } from './live-around.tsx'
 import { suggestionsFor, type Suggestion } from './suggestions.ts'
 import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
@@ -50,7 +51,7 @@ import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { accountOf, chatName, FREE, whereItRuns, isBusy, isGoneFrom, issueFrom, madeFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
+import { accountOf, chatName, FREE, whereItRuns, isBusy, isGoneFrom, issueFrom, LITTLE, madeFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
 import { useHandoff } from './handoff.tsx'
 import { ContextUsed } from './fill.tsx'
@@ -106,7 +107,10 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
   const drop = useThrowAway(writing)
   const handoff = useHandoff({ page, does, saving, writing, drop, off: modelOff, box, reveal: tools.reveal, returnTo: field })
   const line = useRef<HTMLTextAreaElement>(null)
+  const pastedRef = useRef<string[]>([])
+  if (words === '' && pastedRef.current.length > 0) pastedRef.current = []
   useEffect(() => { line.current = section.current?.querySelector('.chat-write textarea') ?? null })
+  useEffect(() => { if (!copy) rememberChatReplies(chat.id, said) }, [copy, chat.id, said])
   const [chaptering, setNamingOf] = useState<number>()
   const chapterOf = (id: number) => page.chapters?.find((one) => one.said === id)?.name
   const unchapter = (id: number) => { does.onChapter?.(id, chapterOf(id) ?? '', '', () => undefined) }
@@ -121,7 +125,10 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
   }
   const made = (one: ChatSaid) => madeFrom(page, one, messageHref(chat.id, one.id))
   const acts = useStableActs({
-    copy: (one) => { copyText(one.words) },
+    copy: (one) => {
+      if (one.by === 'model') rememberCopiedReply(chat.id, one.id, one.words)
+      copyText(one.words)
+    },
     quote: (one) => { quote(one.words) },
     branch: (one) => { does.onBranch?.(one.id) },
     chapter: (one) => { setNamingOf(one.id) },
@@ -148,6 +155,29 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
   const isSending = saving.say?.isSaving ?? false
   const sendGuard = useSendGuard(isSending)
   const notNow = sendOff ?? whyNoSending(page, about, companyKeys)
+  const minLeft = limits.length ? Math.min(...limits) : undefined
+  const tipQuiet = copy || chat.has_open_ask || chat.work?.asking === true || page.refresh != null ||
+    (minLeft !== undefined && minLeft <= LITTLE) || notNow !== undefined
+  const writeDoes = {
+    ...does,
+    onSay: (sentText: string, then: () => void) => {
+      const pasted = [...pastedRef.current]
+      const hasFiles = files.length > 0
+      return does.onSay(sentText, () => {
+        then()
+        pastedRef.current = []
+        around?.tip?.onSent({ text: sentText, pasted, hasFiles, quiet: tipQuiet })
+      })
+    },
+  }
+  const openLastReplyMenu = () => {
+    const target = said.findLast((one) => one.by === 'model' && one.words !== '')
+    if (!target) return
+    const el = box.current?.querySelector<HTMLElement>(`[data-said="${String(target.id)}"]`)
+    if (!el) return
+    tools.reveal(el)
+    el.querySelector<HTMLElement>('[data-action-button]')?.click()
+  }
   const suggest = ({ does: what }: Suggestion) => {
     if (what === 'refresh') handoff.now()
     else if (what === 'other_model') setOpens('goes_on')
@@ -384,12 +414,13 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
       </div>
 
       {around && <Above {...{ around, page, isTyping }} suggestions={suggested} off={modelOff ?? (isSending && around.sendsAtOnce ? 'Sending your last message…' : undefined)} onSuggest={suggest}
-        onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} />}
+        onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} onMessageMenu={openLastReplyMenu} returnTo={field} />}
 
       <AllOff value={modelOff}>
         <Write said={said}
           to={chat.model}
-          {...{ writing, files, saving, does }}
+          {...{ writing, files, saving }}
+          does={writeDoes}
           isBusy={isBusy(chat)}
           notNow={notNow}
           guard={sendGuard}
@@ -397,6 +428,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
           textOnly={textOnly}
           onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
           onOpenQuote={handleOpenQuote}
+          onPasteText={(text) => { pastedRef.current = [...pastedRef.current.slice(-19), text] }}
           tune={
             <Tune
               off={modelOff}
@@ -521,6 +553,8 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
           {around.settings}
         </Dialog>
       )}
+
+      {around?.tip?.dialog}
 
       <SecretQuoteDialog
         filePath={pendingSecret?.path ?? null}

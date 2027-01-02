@@ -7,6 +7,7 @@ related: [canvases, pages, chats]
 words: [design, sketch, mockup, screen, note, drawing, touch up, send, export, PNG, SVG, duplicate a part, delete a part, move note, send text only, add a note to these marks, custom size, request a change for all, undo screen edit, redo screen edit, show original, show changes, resume edits]
 files: [web/src/screens/canvas/, web/src/screens/canvas/picture/editor.tsx]
 gallery: [canvas]
+tip: { rule: canvas, says: "You can design this together on a canvas.", action: canvas }
 checked: 2027-01-01 730bc16534
 tried: not yet
 ---
