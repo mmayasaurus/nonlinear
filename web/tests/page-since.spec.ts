@@ -298,7 +298,7 @@ test('a long change that is cut short is read only once it is shown in full, and
   expect(await unread()).toBe(1)
   await more.press('Enter')
   await expect(more).toHaveCount(0)
-  const passage = window.getByRole('group', { name: 'Change in line 1' })
+  const passage = window.getByRole('group', { name: 'Change on line 1' })
   await expect(passage).toBeFocused()
   // It is higher than its box, and each part of it has to come by.
   const box = window.getByRole('group', { name: 'What changed' })

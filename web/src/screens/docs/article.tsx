@@ -252,7 +252,7 @@ export function Article(props: ArticleProps) {
     const drawn = new Set([...around.current?.querySelectorAll<HTMLElement>('[data-changed]') ?? []].map((one) => one.dataset['changed']))
     if (!changed?.places.every((_, i) => drawn.has(String(i + 1)))) return 'Some changes aren’t highlighted yet. Try again in a moment.'
     if (!around.current?.querySelector('[data-changed][data-cut], [data-changed] [data-cut]')) return undefined
-    return isAsText || !writes ? 'A long change is cut short. Choose “Show full passage” first.' : 'A long change is cut short. Choose Show as text to see all of it first.'
+    return isAsText || !writes ? 'Only part of a long change is visible. Choose “Show full passage” first.' : 'Only part of a long change is visible. Choose “Show as text” to see it all first.'
   }
   const takeBack = async (version: number) => {
     if (!since) return props.onTakeBack(id, version)

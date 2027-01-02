@@ -594,7 +594,7 @@ pub(super) fn without(
     }
     if these.iter().any(|place| place.says.overwritten) {
         return Err(CoreError::Invalid(
-            "You wrote in the same words since, so this change can’t be undone without them. Edit the page, or open Versions to restore an earlier one.".into(),
+            "You’ve edited the same passage since then. Undoing this change would remove your edits too. Edit the page or open Versions to restore an earlier version.".into(),
         ));
     }
     let mut back: Vec<(Range<usize>, &str)> = Vec::new();

@@ -85,7 +85,7 @@ function OnePassage({ line, runs, short, isCut, place, children }: Passage & { p
     setWhole(true)
   }
   return (
-    <div ref={passage} role="group" aria-label={`Change in line ${String(line)}`} tabIndex={-1} className="changed-passage" data-changed={place} data-cut={isCut && !isWhole ? '' : undefined}>
+    <div ref={passage} role="group" aria-label={`Change on line ${String(line)}`} tabIndex={-1} className="changed-passage" data-changed={place} data-cut={isCut && !isWhole ? '' : undefined}>
       <small>Line {line}</small>
       <p>
         <ChangedRuns runs={isWhole ? runs : short} />

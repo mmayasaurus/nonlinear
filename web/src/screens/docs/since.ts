@@ -101,7 +101,7 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
         await change(keysOf(free))
         return marked.flatMap(({ overwritten, marks }) => (overwritten ? marks : [])).length
       },
-      noUndo: marked.length > 0 && free.length === 0 ? 'You wrote in the same words since, and Undo would take yours along.' : undefined,
+      noUndo: marked.length > 0 && free.length === 0 ? 'You’ve edited the same text since then. Undo would remove your edits too.' : undefined,
       onPutBack: () => change(keysOf(out)),
       onLeaveOut: async () => {
         if (!isCurrent) return notYet()

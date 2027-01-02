@@ -152,7 +152,7 @@ test('Undo leaves what the owner wrote over, and says so', async () => {
   expect(both.noUndo).toBeUndefined()
   expect(await both.onTakeBack()).toBe(1)
   expect(calls).toMatchObject([{ take_back_since: { places: ['b'] } }])
-  expect(draw(place('mine', true)).noUndo).toContain('take yours along')
+  expect(draw(place('mine', true)).noUndo).toContain('remove your edits too')
 })
 
 test('a place counts as read once all that changed in it was in sight, and never while some of it is cut', () => {

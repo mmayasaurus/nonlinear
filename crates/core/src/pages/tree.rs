@@ -635,7 +635,7 @@ impl Store {
 /// A window that was behind, or away, can only take access away.
 fn chosen_since() -> CoreError {
     CoreError::Invalid(
-        "Access to this page was changed in another window. Check who has access now, then choose again."
+        "Access to this page changed in another window. Check who has access now, then choose again."
             .into(),
     )
 }
