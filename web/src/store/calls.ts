@@ -432,6 +432,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   project_course: import('../wire/ProjectCourse.ts').ProjectCourse
   project_day: string[]
   project_updates: import('../wire/UpdatesPage.ts').UpdatesPage
+  update_versions: import('../wire/UpdateVersion.ts').UpdateVersion[]
   named_in: NamedIn[]
   history: HistoryLine[]
   crew_talk: CrewTalkView
@@ -891,6 +892,7 @@ const windowKinds = {
   project_course: 'looks',
   project_day: 'looks',
   project_updates: 'looks',
+  update_versions: 'looks',
   named_in: 'looks',
   history: 'looks',
   crew_talk: 'looks',

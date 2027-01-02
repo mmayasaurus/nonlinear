@@ -357,10 +357,11 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
   )
 }
 
-/** The name of the project that an update is about. */
-/** Several agents can each have a draft there. */
-const draftHref = (project: number, by: string | null) => `/project/${String(project)}?way=updates${by === null ? '' : `&draft=${encodeURIComponent(by)}`}`
+/** One that was corrected opens with its earlier versions. Several agents can each have a draft there. */
+const updateHref = (project: number, { update, by }: NewsLine) => `/project/${String(project)}?way=updates${
+  update !== undefined ? `&correction=${String(update)}` : by === null ? '' : `&draft=${encodeURIComponent(by)}`}`
 
+/** The name of the project that an update is about. */
 const projectOf = ({ project }: NewsLine, projects: InboxProps['projects']) => projects?.find(({ id }) => id === project)?.name ?? 'Project unavailable'
 
 function NewsMark({ line: { kind } }: { line: NewsLine }) {
@@ -414,7 +415,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
       about={suggested ? <TextLink href={pageHref(suggested)}><Words>{suggested.name}</Words></TextLink>
         : note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink>
         : view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
-        : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={draftHref(line.project, line.by)}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
+        : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={updateHref(line.project, line)}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {suggested && Suggestions && <Suggestions page={suggested.id} by={line.by} />}
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
@@ -439,7 +440,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
       )}
       {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>{note.suggestion ? 'Open page' : 'Open note'}</Button></div>}
       {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
-      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={draftHref(line.project, line.by)}>Open project</Button></div>}
+      {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={updateHref(line.project, line)}>{line.update === undefined ? 'Open project' : 'Open update'}</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts, messageHref }} />}
       {issue !== null && <div className="opened-acts">

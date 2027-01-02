@@ -27,6 +27,9 @@ test('a day is only named by whole weeks in which the project ran, by the quicke
   const ten = Array.from({ length: 10 }, (): [number, number] => [0, 1])
   expect(paceOf(course(20, 10, ten), 10, today)).toMatchObject({ weeks: 8, early: '2027-02-24' })
   expect(paceOf({ ...course(20, 10, ten), whole_weeks: 26 }, 26, today)).toMatchObject({ weeks: 8, early: '2027-02-24' })
+  // All the weeks that still show were a rest: older ones count for the wait, and give no pace.
+  const rest = Array.from({ length: 8 }, (): [number, number, boolean] => [0, 0, true])
+  expect(paceOf({ ...course(20, 10, rest), whole_weeks: 26 }, 26, today)).toEqual({ more_comes_than_goes: { weeks: 0, added: [], done: [] } })
   expect(paceOf(course(20, 10, ten), 11, today)).toEqual({ too_short: { weeks: 10 } })
   expect(paceOf(course(8, 8, []), 3, today)).toBe('nothing_left')
 })

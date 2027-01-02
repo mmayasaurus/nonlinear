@@ -29,7 +29,7 @@ import { useKept, useSaid } from '../team/kept.ts'
 import { TeamStep, type TeamStepProps } from '../team/step.tsx'
 import type { StepWriting } from '../team/written.tsx'
 import { InPlace, WithHoles } from './in-place.tsx'
-import { saveTemplateInTurn } from './in-turn.ts'
+import { overlaps, saveTemplateInTurn } from './in-turn.ts'
 import type { Ask, DefaultFor, IssueShape, ProjectShape, TemplateView } from './made-of.ts'
 import { besideName, forWhom, linesOf, partsOf, usedSays } from './words.ts'
 import './templates.css'
@@ -466,7 +466,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     let from = given
     send(place, { no: `“${given.name}” wasn’t changed.`, ...(isSeen && { isSeen }) }, async () => {
       try {
-        from = await saveTemplateInTurn(about, given, change, seen, (to, was) => onSave(to, was, old))
+        from = await saveTemplateInTurn(about, given, change, seen, onSave, old)
       } finally {
         setChanges((all) => all.filter((one) => one !== change))
       }
@@ -476,8 +476,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   const defaults = useRef<HTMLDivElement>(null)
   const [replace, ask] = useState<{ to: DefaultFor; old: TemplateView[]; seen: TemplateView }>()
   const chooseDefault = (to: DefaultFor) => {
-    const old = props.templates.filter((one) => one.id !== given.id && 'issue' in one.body &&
-      one.default_for !== 'nobody' && to !== 'nobody' && (to === 'both' || one.default_for === 'both' || one.default_for === to))
+    const old = props.templates.filter((one) => one.id !== given.id && 'issue' in one.body && overlaps(one.default_for, to))
     if (old.length) ask({ to, old, seen: given })
     else save('who', (one) => ({ ...one, default_for: to }))
   }

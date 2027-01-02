@@ -163,3 +163,24 @@ test('when the second of three queued saves is refused, the third still goes on 
   asked[2]?.yes()
   await three
 })
+
+test('a second change of who gets a template by default goes by the defaults that the first one left', async () => {
+  const sent: [string, [number, string][]][] = []
+  const waits: (() => void)[] = []
+  const save = (next: TemplateView, _seen: TemplateView, old: readonly TemplateView[]) => {
+    sent.push([next.default_for, old.map((one) => [one.id, one.default_for])])
+    return new Promise<void>((yes) => { waits.push(yes) })
+  }
+  const start: TemplateView = { ...template(1), default_for: 'nobody' }
+  const both: TemplateView = { ...template(2, {}, 'Old'), default_for: 'both' }
+  const change = (to: TemplateView['default_for']) =>
+    saveTemplateInTurn('template-1-1', start, (one) => ({ ...one, default_for: to }), () => start, save, [both])
+  // All of these were asked while the page still showed the other one as the default for both.
+  const all = [change('owner'), change('both'), change('agents')]
+  for (const i of [0, 1, 2]) {
+    await turn()
+    waits[i]?.()
+    await all[i]
+  }
+  expect(sent).toEqual([['owner', [[2, 'both']]], ['both', [[2, 'agents']]], ['agents', []]])
+})

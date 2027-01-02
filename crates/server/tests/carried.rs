@@ -247,7 +247,8 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::ProjectCourse { .. }
             | WindowOp::ProjectDay { .. }
-            | WindowOp::ProjectUpdates { .. } => what_is_added_to_a_team,
+            | WindowOp::ProjectUpdates { .. }
+            | WindowOp::UpdateVersions { .. } => what_is_added_to_a_team,
             WindowOp::Running(_)
             | WindowOp::RunningCounts
             | WindowOp::RunningText { .. }
@@ -2421,6 +2422,7 @@ async fn what_is_added_to_a_team() {
         Op::Cycles {
             team: "TST".into(),
             show: None,
+            planned: None,
         },
     )
     .await;
@@ -2430,6 +2432,11 @@ async fn what_is_added_to_a_team() {
         from: (next.starts_on.clone(), next.ends_on.clone()),
         starts_on: next.starts_on.clone(),
         ends_on: next.starts_on.clone(),
+        beside: Some(vec![(
+            cycles[0].id,
+            cycles[0].starts_on.clone(),
+            cycles[0].ends_on.clone(),
+        )]),
     };
     let events: Vec<i64> = owner(&s, dates).await;
     take_back(&s, &events).await;
@@ -2501,7 +2508,13 @@ async fn what_is_added_to_a_team() {
         health: ProjectHealth::AtRisk,
         text: "It began yesterday.".into(),
     };
-    let _: i64 = ask(&s, &s.owner(), correction).await;
+    let correction: i64 = ask(&s, &s.owner(), correction).await;
+    let versions = WindowOp::UpdateVersions {
+        update: out.id,
+        before: correction + 1,
+    };
+    let versions: Vec<nonlinear_wire::UpdateVersion> = ask(&s, &window, Op::Window(versions)).await;
+    assert_eq!(versions[0].text, out.text);
     let course = Op::Window(WindowOp::ProjectCourse { project: number });
     let course: ProjectCourse = ask(&s, &window, course).await;
     assert_eq!((course.points.len(), course.emptied), (0, 0));

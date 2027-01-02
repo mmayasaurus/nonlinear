@@ -105,6 +105,16 @@ pub struct UpdateWords {
     pub text: String,
 }
 
+/// An earlier version of an update that is out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct UpdateVersion {
+    // The event that replaced it. `UpdateVersions` goes on from there.
+    pub id: i64,
+    pub health: ProjectHealth,
+    pub text: String,
+}
+
 /// What was counted between two updates, each with its issues by their IDs of today.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -148,8 +158,10 @@ pub struct ProjectUpdate {
     pub at: Ms,
     // Event that wrote the words shown now.
     pub revision: i64,
-    // Earlier versions, newest first.
-    pub previous: Vec<UpdateWords>,
+    // The newest earlier versions, newest first. `UpdateVersions` gives the others.
+    pub previous: Vec<UpdateVersion>,
+    // All earlier versions.
+    pub versions: u32,
 }
 
 /// Some of those that are out, the newest first.

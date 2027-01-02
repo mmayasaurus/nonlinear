@@ -340,6 +340,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ProjectCourse { .. }) => ("project course", Shows),
         Op::Window(WindowOp::ProjectDay { .. }) => ("project day", Shows),
         Op::Window(WindowOp::ProjectUpdates { .. }) => ("project updates", Shows),
+        Op::Window(WindowOp::UpdateVersions { .. }) => ("update versions", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
@@ -1550,7 +1551,11 @@ impl Asked<'_> {
                 *beside = Some(Beside::Next(next.held, next.nearly));
                 value(Ok(next.items))
             }
-            Op::Cycles { team, show } => value(store.cycles_showing(ctx.actor, &team, show)),
+            Op::Cycles {
+                team,
+                show,
+                planned,
+            } => value(store.cycles_planned(ctx.actor, &team, show, planned)),
             Op::Roadmap => value(store.roadmap(ctx.actor)),
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
@@ -2077,7 +2082,15 @@ impl Asked<'_> {
                 starts_on,
                 ends_on,
                 from,
-            } => value(store.cycle_dates(ctx, cycle, &starts_on, &ends_on, &from)),
+                beside,
+            } => value(store.cycle_dates_beside(
+                ctx,
+                cycle,
+                &starts_on,
+                &ends_on,
+                &from,
+                beside.as_deref().unwrap_or_default(),
+            )),
             OwnerOp::SaveAutomation { from, to, before } => {
                 value(store.save_automation(ctx, from.as_ref(), &to, before))
             }

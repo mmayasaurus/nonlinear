@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use nonlinear_wire::{
     HealthSaid, LateMilestone, Milestone, PlannedProject, ProjectHealth, ProjectPlan,
-    ProjectUpdate, UpdateDraft, UpdateFacts, UpdateWords, UpdatesPage, name_key,
+    ProjectUpdate, UpdateDraft, UpdateFacts, UpdateVersion, UpdateWords, UpdatesPage, name_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,12 @@ const FORM: i64 = 1;
 
 /// How many updates come at once. The older ones come when somebody asks for them.
 const SHOWN: usize = 20;
+
+/// How many earlier versions come along with an update.
+const VERSIONS: i64 = 5;
+
+/// How many older ones come at once after that.
+const OLDER_VERSIONS: i64 = 20;
 
 /// What is kept of a count: the numbers of issues and milestones, and no word.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -106,6 +112,15 @@ impl Store {
     /// Those that came out before that one, the newest first.
     pub fn project_updates(&self, project: i64, before: i64) -> Result<UpdatesPage, CoreError> {
         self.read(|conn| updates(conn, Actor::Owner, project, Some(before)))
+    }
+
+    /// What an update said before the version with this number, the newest first.
+    pub fn update_versions(
+        &self,
+        update: i64,
+        before: i64,
+    ) -> Result<Vec<UpdateVersion>, CoreError> {
+        self.read(|conn| versions(conn, update, before, OLDER_VERSIONS))
     }
 
     /// Correct only the words and health. Counts, date and authors stay as published.
@@ -281,7 +296,14 @@ fn correct(
         side(&was, &previous),
         side(&word, text),
     )?;
-    Ok(newest_event(tx.conn)?)
+    let written = newest_event(tx.conn)?;
+    // The owner published these words, and can have changed them before that.
+    inbox::tell(
+        tx,
+        InboxKind::UpdateDrafted,
+        inbox::About::default().project(project),
+    )?;
+    Ok(written)
 }
 
 fn save_draft(
@@ -369,12 +391,12 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
     let project = event.after["project"].as_i64().ok_or_else(newer)?;
     if event.kind == "update.edit" {
         let words: UpdateWords = serde_json::from_value(event.before.clone())?;
-        let stands = still(tx, &event.after, "out")?;
+        let stands = still(tx, event.id, &event.after, "out")?;
         correct(tx, project, stands, words.health, &words.text)?;
         return Ok("Restored the previous version of the update.".into());
     }
     if event.kind == "update.draft" {
-        let stands = still(tx, &event.after, "draft")?;
+        let stands = still(tx, event.id, &event.after, "draft")?;
         if event.before.is_null() {
             discard(tx, project, stands, true)?;
         } else {
@@ -387,7 +409,7 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
     let away = event.before["discarded"] == true;
     if away {
         let written = crate::undo::Event::read(tx.conn, draft)?;
-        draft = still(tx, &written.after, "draft")?;
+        draft = still(tx, written.id, &written.after, "draft")?;
     }
     discard(tx, project, draft, away)?;
     Ok(if away {
@@ -398,10 +420,12 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
     .into())
 }
 
-/// The newest version of an update that still says what one change left there. An undo of a later change writes
-/// these words again under another number, so the words decide.
-fn still(tx: &crate::Tx, left: &Value, state: &str) -> Result<i64, CoreError> {
-    tx.conn
+/// The newest version of an update, if it is the one that `change` left there. An undo of a later change writes the
+/// words of `change` again under another number, and so it still is. Somebody who wrote the same words again made a
+/// choice of their own, and no older undo goes over that.
+fn still(tx: &crate::Tx, change: i64, left: &Value, state: &str) -> Result<i64, CoreError> {
+    let newest: i64 = tx
+        .conn
         .query_row(
             "SELECT iif(state = 'draft', upto, (SELECT max(id) FROM events
                  WHERE kind IN ('update.publish','update.edit') AND json_extract(after,'$.update') = u.id))
@@ -415,7 +439,29 @@ fn still(tx: &crate::Tx, left: &Value, state: &str) -> Result<i64, CoreError> {
             |r| r.get(0),
         )
         .optional()?
-        .ok_or_else(newer)
+        .ok_or_else(newer)?;
+    let mut version = newest;
+    while version > change {
+        // What an undo leaves is the version before the one that it took back.
+        let undone: Option<i64> =
+            tx.conn
+                .query_row("SELECT undoes FROM events WHERE id = ?1", [version], |r| {
+                    r.get(0)
+                })?;
+        let earlier: Option<i64> = tx.conn.query_row(
+            "SELECT max(id) FROM events WHERE id >= ?1 AND id < ?2
+                 AND kind IN ('update.draft','update.publish','update.edit')
+                 AND json_extract(after,'$.update') = ?3",
+            params![change, undone.ok_or_else(newer)?, left["update"].as_i64()],
+            |r| r.get(0),
+        )?;
+        version = earlier.ok_or_else(newer)?;
+    }
+    if version == change {
+        Ok(newest)
+    } else {
+        Err(newer())
+    }
 }
 
 fn newer() -> CoreError {
@@ -468,29 +514,33 @@ fn current_draft(
         )
         .optional()?;
     // An agent that only hears "try again" would be refused again.
-    let changed = || {
+    let changed = |what: &str| {
         if owner {
             return another_draft();
         }
-        CoreError::Invalid(
-            "Your draft was changed or discarded. Run `non projects PROJECT` to check it. If a draft \
-             appears, use `--over VERSION` with the version shown. Otherwise, omit `--over`."
-                .into(),
-        )
+        CoreError::Invalid(format!(
+            "{what} Run `non projects PROJECT` to check it. If a draft appears, use `--over VERSION` with the \
+             version shown. Otherwise, omit `--over`."
+        ))
     };
+    let other = "Your draft was changed or discarded.";
     if over.is_some() && found.is_none() || owner && over.is_none() && found.is_some() {
-        return Err(changed());
+        return Err(changed(other));
     }
     if let Some((_, revision)) = &found
         && over.is_none()
     {
-        let by: String =
-            tx.conn
-                .query_row("SELECT actor FROM events WHERE id=?1", [revision], |r| {
-                    r.get(0)
-                })?;
+        let (by, session): (String, Option<String>) = tx.conn.query_row(
+            "SELECT actor,session_id FROM events WHERE id=?1",
+            [revision],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         if by != author {
-            return Err(changed());
+            return Err(changed(other));
+        }
+        // Two sessions of one agent can write at the same time.
+        if session != tx.ctx.session {
+            return Err(changed("Another session of yours saved a draft."));
         }
     }
     Ok(found.map(|row| row.0))
@@ -807,27 +857,18 @@ fn updates(
                 });
             }
         }
-        let id = r.get(0)?;
-        let mut versions = conn.prepare_cached(
-            "SELECT id,before FROM events WHERE kind IN ('update.publish','update.edit')
-             AND json_extract(after,'$.update')=?1 ORDER BY id DESC",
-        )?;
-        let mut history = versions.query([id])?;
-        let mut previous = Vec::new();
-        let mut revision = None;
-        while let Some(row) = history.next()? {
-            if revision.is_none() {
-                revision = Some(row.get(0)?);
-            }
-            if let Some(words) =
-                serde_json::from_str::<Option<UpdateWords>>(&row.get::<_, String>(1)?)?
-            {
-                previous.push(words);
-            }
-        }
+        let id: i64 = r.get(0)?;
+        // One of these is its publication, and each of the others replaced an earlier version.
+        let (revision, written): (Option<i64>, u32) = conn
+            .prepare_cached(
+                "SELECT max(id),count(*) FROM events WHERE kind IN ('update.publish','update.edit')
+                 AND json_extract(after,'$.update')=?1",
+            )?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let update = ProjectUpdate {
             id,
-            previous,
+            previous: versions(conn, id, i64::MAX, VERSIONS)?,
+            versions: written.saturating_sub(1),
             revision: revision
                 .ok_or_else(|| CoreError::Internal("The publication event is missing.".into()))?,
             health: health_of(r.get(1)?)?,
@@ -854,6 +895,30 @@ fn updates(
         updates: found.into_iter().take(SHOWN).map(with_facts).collect(),
         more,
     })
+}
+
+fn versions(
+    conn: &Connection,
+    update: i64,
+    before: i64,
+    most: i64,
+) -> Result<Vec<UpdateVersion>, CoreError> {
+    // The publication itself replaced nothing.
+    let mut query = conn.prepare_cached(
+        "SELECT id,before FROM events WHERE kind IN ('update.publish','update.edit')
+         AND json_extract(after,'$.update')=?1 AND id<?2 AND before<>'null' ORDER BY id DESC LIMIT ?3",
+    )?;
+    let mut rows = query.query([update, before, most])?;
+    let mut all = Vec::new();
+    while let Some(row) = rows.next()? {
+        let words: UpdateWords = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        all.push(UpdateVersion {
+            id: row.get(0)?,
+            health: words.health,
+            text: words.text,
+        });
+    }
+    Ok(all)
 }
 
 fn drafts(conn: &Connection, actor: Actor, project: i64) -> Result<Vec<UpdateDraft>, CoreError> {

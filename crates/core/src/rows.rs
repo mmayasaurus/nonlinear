@@ -480,12 +480,22 @@ fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
                 let last = crate::cycles::last_planned(conn, id)?;
                 Some(
                     conn.prepare_cached(
-                        "SELECT id,number,end_event IS NOT NULL OR ends_on<?3 FROM cycles
-                     WHERE team_id=?1 AND (number<=?2 OR end_event IS NOT NULL) ORDER BY number",
+                        "SELECT c.id,c.number,c.end_event IS NOT NULL OR c.ends_on<?3 FROM cycles c
+                     WHERE c.team_id=?1 AND (c.number<=?2 OR c.end_event IS NOT NULL)
+                       AND (c.end_event IS NOT NULL
+                         OR c.number<=?4+(SELECT min(number) FROM cycles WHERE team_id=?1 AND end_event IS NULL)
+                         OR EXISTS(SELECT 1 FROM issues WHERE cycle_id=c.id))
+                     ORDER BY c.number",
                     )?
-                    .query_map((id, last, crate::cycles::today(now)?.to_string()), |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-                    })?
+                    .query_map(
+                        (
+                            id,
+                            last,
+                            crate::cycles::today(now)?.to_string(),
+                            crate::cycles::LISTED,
+                        ),
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )?
                     .collect::<Result<_, _>>()?,
                 )
             } else {
