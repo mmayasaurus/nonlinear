@@ -15,6 +15,8 @@ fn invalid() -> CoreError {
 
 /// So many upcoming cycles are listed at first. Those with issues always are.
 const LISTED: u32 = 100;
+/// So many that are over stand before the current one in a list that nobody continued.
+const BEFORE: usize = 10;
 
 pub(crate) fn today(now: Ms) -> Result<Date, CoreError> {
     days::day_of(now, &TimeZone::system()).ok_or_else(invalid)
@@ -712,8 +714,8 @@ impl Store {
         })
     }
 
-    /// The plan for whoever reads it as a list: first those that are over and the next ones, then as
-    /// many again after the number `after`.
+    /// The plan for whoever reads it as a list, in the order of the numbers: those after the number
+    /// `after`, or else the last ones that are over and what runs and comes.
     pub fn cycles_page(
         &self,
         actor: Actor,
@@ -729,21 +731,23 @@ impl Store {
             let day = today(self.now())?;
             let all = plan(conn, team, day, None, u32::MAX)?;
             let total = u32::try_from(all.len()).unwrap_or(u32::MAX);
-            // By its number, because one can end while somebody reads on.
-            let mut left = all
-                .into_iter()
-                .filter(|one| after.is_none_or(|after| one.number > after))
-                .peekable();
-            let mut cycles = Vec::new();
-            while let Some(one) = left.next_if(|one| one.state == CycleState::Over) {
-                cycles.push(one);
-            }
-            cycles.extend(left.by_ref().take(LISTED as usize));
-            let next = left.next().map(|one| one.number - 1);
+            let start = match after {
+                Some(after) => all.partition_point(|one| one.number <= after),
+                None => all
+                    .iter()
+                    .take_while(|one| one.state == CycleState::Over)
+                    .count()
+                    .saturating_sub(BEFORE),
+            };
+            let end = all.len().min(start + LISTED as usize);
+            let is_last = end == all.len();
+            let mut cycles: Vec<_> = all.into_iter().take(end).skip(start).collect();
+            let next = cycles.last().filter(|_| !is_last).map(|one| one.number);
             add_details(conn, &mut cycles, None, day, &allowed)?;
             Ok(CyclesPage {
                 cycles,
                 total,
+                before: u32::try_from(start).unwrap_or(u32::MAX),
                 next,
             })
         })

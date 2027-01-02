@@ -881,18 +881,23 @@ impl Ready {
                 |_, page: nonlinear_wire::CyclesPage| {
                     if page.cycles.is_empty() {
                         return if page.total > 0 {
-                            "No other cycles to show.".into()
+                            format!("No later cycles. From the first: {non} cycles --team {team} --after 0")
                         } else {
                             "No cycles to show. Only cycles on your teams appear here.".into()
                         };
                     }
-                    let more = page.next.map(|next| {
-                        format!(
-                            "\n\nThese are {} of {} cycles. See more with {non} cycles --team {team} --after {next}",
-                            page.cycles.len(),
-                            page.total
-                        )
-                    });
+                    let mut more = String::new();
+                    if let (Some(first), Some(last)) = (page.cycles.first(), page.cycles.last())
+                        && (page.before > 0 || page.next.is_some())
+                    {
+                        more = format!("\n\nCycles {} to {} of {}.", first.number, last.number, page.total);
+                        if let Some(next) = page.next {
+                            more.push_str(&format!(" Later: {non} cycles --team {team} --after {next}."));
+                        }
+                        if page.before > 0 {
+                            more.push_str(&format!(" From the first: {non} cycles --team {team} --after 0."));
+                        }
+                    }
                     page.cycles
                         .into_iter()
                         .map(|c| {
@@ -915,7 +920,7 @@ impl Ready {
                         })
                         .collect::<Vec<_>>()
                         .join("\n")
-                        + &more.unwrap_or_default()
+                        + &more
                 },
             ),
             Command::Roadmap => {

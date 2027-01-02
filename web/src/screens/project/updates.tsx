@@ -118,8 +118,14 @@ function Inside(props: UpdatesProps) {
   // Whoever has words of their own in the field is told about the others below it, and can look at both.
   const anew = draft && before && (writing.drafts[WORDS] === undefined || draft.health !== before.health) ? anewWords(draft, before) : null
 
+  /** Nothing is sent in the moment after a change, and whoever pressed hears why. */
+  const isTooSoon = (how: 'publish' | 'keep' | 'discard') => {
+    if (!isJustNow()) return false
+    setRefused({ how, of: WORDS, why: 'This draft changed just before you pressed. Check it, then try again.' })
+    return true
+  }
   const send = (how: 'publish' | 'keep') => {
-    if (health === null || going !== null || !isReady || isOther || isJustNow()) return
+    if (health === null || going !== null || !isReady || isOther || isTooSoon(how)) return
     setRefused(null)
     setSending(how)
     const finishSent = onSent(how === 'publish' ? null : { health, text })
@@ -141,7 +147,7 @@ function Inside(props: UpdatesProps) {
       })
   }
   const discard = () => {
-    if (!props.onDiscard || !draft || going !== null || isJustNow() || unsure) return
+    if (!props.onDiscard || !draft || going !== null || unsure || isTooSoon('discard')) return
     setSending('discard')
     setRefused(null)
     const finish = onSent(null)

@@ -224,8 +224,12 @@ test('if an agent writes its draft anew, nothing is published in that moment, an
   await enter(page, 'Save draft')
   await enter(page, 'Publish')
   expect(await called(page)).toEqual([])
+  // Whoever pressed hears that nothing was sent, and why.
+  const tooSoon = page.locator('.refused').filter({ hasText: 'This draft changed just before you pressed.' })
+  await expect(tooSoon).toContainText('Not published.')
   await goOn(page, 2)
   await enter(page, 'Publish')
+  await expect(tooSoon).toHaveCount(0)
   expect(await called(page)).toEqual(['onPublish 2 on_track: Nobody has read this.'])
 })
 

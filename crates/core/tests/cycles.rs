@@ -895,3 +895,41 @@ fn a_long_plan_keeps_its_boundaries_and_undo() {
             .eq(after.iter().map(|one| one.id))
     );
 }
+
+#[test]
+fn a_list_of_cycles_has_a_hundred_whatever_state_they_are_in() {
+    let b = Bench::quick();
+    let weekly = json!({"weeks":1,"weekday":1,"ahead":150,"carry":true});
+    let team = What::Team("TST".into());
+    change_it(&b, team, Field::Cycles, Value::Null, weekly).unwrap();
+    b.clock.sleep(130 * 7 * 86_400_000);
+    b.store.tick().unwrap();
+    b.store.tick().unwrap();
+    let all = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let now = all
+        .iter()
+        .position(|one| one.state != nonlinear_wire::CycleState::Over)
+        .unwrap();
+    assert!(now > 110 && all.len() > now + 90, "{now} of {}", all.len());
+    let page = |after| b.store.cycles_page(Actor::Owner, "TST", after).unwrap();
+
+    // The last ten that are over, then what runs and comes.
+    let here = page(None);
+    assert_eq!(here.cycles, all[now - 10..now + 90]);
+    assert_eq!(here.before as usize, now - 10);
+    assert_eq!(here.total as usize, all.len());
+    assert_eq!(here.next, here.cycles.last().map(|one| one.number));
+
+    // From the first one on all of them come, each once.
+    let (mut read, mut next) = (Vec::new(), Some(0));
+    while next.is_some() {
+        let part = page(next);
+        assert_eq!(part.before as usize, read.len());
+        assert!(part.cycles.len() <= 100);
+        read.extend(part.cycles);
+        next = part.next;
+    }
+    assert_eq!(read, all);
+    let after = page(all.last().map(|one| one.number));
+    assert_eq!((after.cycles.len(), after.next), (0, None));
+}
