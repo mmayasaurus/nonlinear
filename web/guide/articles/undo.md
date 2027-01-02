@@ -11,16 +11,16 @@ Undo records a new entry in `screen:/history` and offers `button:Redo` if you ch
 
 ## Ways to undo
 
-- Press `key:undo` when not typing in a text field. It starts with the newest eligible change in this window, then your earlier changes. If Nonlinear can’t tell which came last, it asks you to try again.
+- When you’re not typing in a text field, press `key:undo`. Undo starts with the most recent eligible change in this window, then works backward through your earlier changes. If Nonlinear can’t tell which came last, it asks you to try again.
 - Press `button:Undo` on the message at the bottom that appears after moving, trashing, or filing an issue.
 - Open the [command menu](guide:command-menu) (`key:command`) and choose `button:Undo last change`, which names the exact change it will revert.
-- Open `screen:/issue/:issue/history` or `screen:/history` to undo any eligible change by you or an agent. See [See who changed what and undo changes](guide:see-who-changed-what).
+- Open `screen:/issue/:issue/history` or `screen:/history` to undo any eligible change by you or an agent. Read [See who changed what and undo changes](guide:see-who-changed-what).
 
 ## What can be undone
 
 - Edits to issue fields (title, description, status, priority, owners, labels, due date, project, type, area, **Done means** requirements, files it changes).
 - Moving cards on a board, adding or removing issue links, moving issues to another team, merging labels, changing the limit on new work, and renaming agents or accounts.
-- Resolving or reopening a note before anyone replies or changes it again. You can also undo a skipped scheduled issue before its original date and time, if the schedule hasn’t changed or run since.
+- Resolving or reopening a note before anyone replies or changes it again. You can also undo `button:Skip next issue` before the original date and time, provided the schedule hasn’t changed or run since.
 - Adding a comment, project, team, status, page, file, or web link. Undo moves it to `screen:/trash` if nobody has changed or used it since. For an added file version, open **Versions** to restore an earlier one.
 - Putting something into `screen:/trash` or taking it back out, and a brand-new issue right after you file it (via its `button:Undo` message, which puts it in Trash).
 

@@ -980,7 +980,44 @@ fn a_project_or_a_team_takes_only_the_claims_the_owner_saw() {
         assert_eq!(b.store.view_issue(&id).unwrap().status, "In progress");
         b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
         b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        trash(&b, kind, &it);
+        let back = b.store.put_all_back(&owner_ctx(), &these(&[(kind, &it)]));
+        let back = back.unwrap().events[0];
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        // Nobody saw a claim before this undo, so it says whose it is.
+        let (words, _) = held(b.store.undo(&owner_ctx(), back, None));
+        assert!(words.contains("agent-a has "), "{words}");
     }
+}
+
+/// Else an open window goes on warning of files that nobody else works on any more.
+#[test]
+fn whoever_shared_files_with_a_project_hears_that_it_went() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Win"))
+        .unwrap();
+    let claimed = |agent: &str, project| {
+        let mut new = new_issue(agent);
+        (new.project, new.touches) = (project, vec!["src/a.rs".into()]);
+        let id = create(&b, new);
+        let agent = b.agent(agent, "one");
+        b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+        id
+    };
+    claimed("agent-a", Some(project));
+    let stays = claimed("agent-b", None);
+    let at = newest_event(&b);
+    let one = TrashId {
+        kind: TrashKind::Project,
+        id: project.to_string(),
+    };
+    let seen = common::bin::seen(&b, one);
+    b.store.trash_all(&owner_ctx(), &[seen]).unwrap();
+    let told = b.store.changes_since(at).unwrap();
+    assert!(told.issues.contains(&stays), "{told:?}");
 }
 
 #[test]
@@ -3814,7 +3851,32 @@ fn undo_of_an_addition_follows_the_request_and_protects_later_work() {
             .unwrap_err();
         assert!(error.to_string().contains("changed or used"), "{error}");
     }
-    assert!(trashed(&b).is_empty());
+    // Without its status an automation would turn itself off.
+    let status = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Soon", "todo")
+        .unwrap();
+    let added = newest_event(&b);
+    for (when, then) in [
+        (json!({"becomes":status}), json!([{"comment":"Hello"}])),
+        (
+            json!("filed"),
+            json!([{"set":{"field":"status","to":status}}]),
+        ),
+    ] {
+        let rule = serde_json::from_value(json!({
+            "id":0,"name":"Rule","team":"TST","when":when,"then":then,
+            "only_if":[],"on":true,"minute":null,"hour":null
+        }))
+        .unwrap();
+        let saved = b
+            .store
+            .save_automation(&owner_ctx(), None, &rule, None)
+            .unwrap();
+        assert!(b.store.undo(&owner_ctx(), added, None).is_err());
+        trash(&b, TrashKind::Automation, saved.id);
+    }
+    b.store.undo(&owner_ctx(), added, None).unwrap();
 }
 
 #[test]
@@ -3863,6 +3925,10 @@ fn restore_both_checks_the_rows_shown_and_takes_both_back_at_once() {
     for event in restored {
         let undo = b.store.undo(&owner_ctx(), event, None).unwrap();
         assert_eq!(trashed(&b).len(), 2);
+        b.store.undo(&owner_ctx(), undo.events[0], None).unwrap();
+        // The first line of the history still takes both back after a redo.
+        let undo = b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(trashed(&b).len(), 2);
         again.push(
             b.store
                 .undo(&owner_ctx(), undo.events[0], None)
@@ -3886,4 +3952,11 @@ fn restore_both_checks_the_rows_shown_and_takes_both_back_at_once() {
         assert!(b.store.undo(&owner_ctx(), event, None).is_err());
     }
     assert!(trashed(&b).is_empty());
+    // A move to Trash can be done again after its undo, whatever was done in between.
+    let both = these(&[(TrashKind::Comment, &comment), (TrashKind::Issue, &issue)]);
+    let went = b.store.trash_all(&owner_ctx(), &to_trash(&both)).unwrap();
+    let back = b.store.undo(&owner_ctx(), went[0], None).unwrap();
+    set(&b, &issue, Field::Priority, json!(0), json!(2)).unwrap();
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(trashed(&b).len(), 2);
 }

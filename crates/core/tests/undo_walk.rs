@@ -909,8 +909,10 @@ fn has_the_name(why: &str) -> bool {
 }
 
 /// A filing isn't taken back once something has happened to the issue, whoever did it.
+/// Neither is an issue that came back together with its comment.
 fn has_happened(why: &str) -> bool {
-    why.starts_with("You can’t undo adding ") && why.contains("changed or used it since")
+    why == "Someone changed a restored item. Review it before moving it to Trash."
+        || why.starts_with("You can’t undo adding ") && why.contains("since changed or used it")
         || why.starts_with("You can’t undo creating ")
             && why.ends_with(
                 " Move it to Trash instead. You’ll see what else will move before you confirm.",

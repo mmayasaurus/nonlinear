@@ -2068,6 +2068,10 @@ fn a_notes_previous_state_survives_a_restart_but_a_later_reply_stays() {
     assert_eq!(state(), NoteState::Did);
     undo(&b, back.events[0]).unwrap();
     assert_eq!(state(), NoteState::Settled);
+    // The first line of the history still takes it back after a redo.
+    let back = undo(&b, resolve).unwrap();
+    assert_eq!(state(), NoteState::Did);
+    undo(&b, back.events[0]).unwrap();
     let reopen = event_of(&b, || {
         b.store.settle_note(&owner_ctx(), note, false).unwrap()
     });

@@ -612,7 +612,7 @@ pub(crate) fn set_status(
                 |r| r.get(0),
             )?;
             if occupied {
-                return Err(CoreError::Invalid("An issue still has this status. Move all its issues to another status first, including any in Trash.".into()));
+                return Err(CoreError::Invalid("At least one issue still has this status. Change the status of each one first, including any in Trash.".into()));
             }
             can_leave_kind(tx.conn, team, status)?;
             status.store(tx, "kind", &after)?;
@@ -650,7 +650,7 @@ pub(crate) fn set_status(
 pub(crate) fn can_trash_status(conn: &Connection, id: i64) -> Result<(), CoreError> {
     let status = Thing::find(conn, &What::Status(id))?;
     if status.column(conn, "can_trash")? != json!(1) {
-        return Err(CoreError::Invalid("Only a status you added that no issue has ever used can go to Trash. You can hide this one instead.".into()));
+        return Err(CoreError::Invalid("You can move a status to Trash only if you added it and no issue has ever used it. You can hide this one instead.".into()));
     }
     can_leave_kind(conn, status.team.unwrap_or_default(), &status)
 }
@@ -666,7 +666,8 @@ fn can_leave_kind(conn: &Connection, team: i64, status: &Thing) -> Result<(), Co
     )?;
     if !another {
         return Err(CoreError::Invalid(
-            "Issues moving to this team need a status of this type. Add another one first.".into(),
+            "This team needs a status of this type for incoming issues. Add another one first."
+                .into(),
         ));
     }
     can_be_hidden(conn, team, status)

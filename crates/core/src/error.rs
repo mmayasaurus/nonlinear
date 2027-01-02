@@ -142,7 +142,7 @@ pub enum CoreError {
     /// Removing these things for good would also remove unsent writing.
     #[error("{message}")]
     Unsent { message: String, shown: String },
-    #[error("This link is in Trash. Restore it to put it back on the issue.")]
+    #[error("This link is in Trash. Restore it to add it back to the issue.")]
     LinkInTrash { id: i64, event: i64, title: String },
     /// Somebody works on something that is to go into the trash, or in it.
     #[error("{message}")]

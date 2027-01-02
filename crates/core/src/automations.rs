@@ -339,10 +339,10 @@ fn reverse_skip(tx: &Tx, event: &Event) -> Result<String, CoreError> {
                 "SELECT 1 FROM events WHERE id>?1 AND kind GLOB 'automation.*'
              AND (before ->> 'automation'=?2 OR after ->> 'automation'=?2)",
             )?
-            .exists((event.id, rule))?
+            .exists((crate::undo_rules::last_of(tx.conn, event.id)?, rule))?
     {
         return Err(CoreError::Invalid(
-            "This schedule changed or ran since then. Check the next date in Automations.".into(),
+            "This schedule has since changed or run. Check the next date in Automations.".into(),
         ));
     }
     set_next(tx.conn, rule, Some(to))?;

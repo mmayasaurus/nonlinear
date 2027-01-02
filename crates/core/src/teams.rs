@@ -585,7 +585,7 @@ pub(crate) fn same_type(
     let status = status_numbered(conn, status)?;
     if status.kind != expected {
         return Err(CoreError::Invalid(
-            "That status has changed type. Check the team’s statuses before moving the issue back."
+            "The status type has changed. Check the team’s statuses before moving the issue back."
                 .into(),
         ));
     }

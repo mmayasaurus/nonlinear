@@ -17,6 +17,6 @@ Restore an item to its original location. Restoring a project also restores ever
 
 ## Good to know
 
-- Choose `button:Restore both` to bring back a comment with its issue or a subpage with its parent. One `key:undo` puts both back in Trash.
-- When you add a web link that’s in Trash, choose `button:Restore it` to bring back the original link.
+- Choose `button:Restore both` to bring back a comment with its issue or a subpage with its parent. Press `key:undo` once to move both back to Trash.
+- When you add a web link that’s in Trash, choose `button:Restore link` to bring back the original link.
 - Restoring an issue doesn’t restart a [claim](guide:claims).

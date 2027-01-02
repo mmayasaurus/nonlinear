@@ -759,11 +759,11 @@ impl Verdict {
                         Some(Refusal::Other(END_CLAIM))
                     }
                     Some(("settle_note", _)) if kind == "note.settle" => Some(Refusal::Other(
-                        "This older change didn’t record the previous state. Open the note to resolve or reopen it.",
+                        "The note’s previous status wasn’t recorded. Open the note to resolve or reopen it.",
                     )),
                     Some(("say", _)) if kind == "comment.add" => None,
                     Some(("attach" | "attach_to_page", _)) if kind == "attachment.add" && way != Way::Trash => {
-                        Some(Refusal::Other("This added a file version. Open Versions and restore an earlier version instead."))
+                        Some(Refusal::Other("This added a new version of a file. Open Versions to restore an earlier one."))
                     }
                     Some((_, Err(why))) => Some(Refusal::Other(why)),
                     Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),
@@ -1002,6 +1002,18 @@ fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), Core
         by = if by.is_none() { Some(actor) } else { None };
     }
     Ok((at, by))
+}
+
+/// The last event that belongs to this change: its own, or that of the redo that made it hold
+/// again. What others did to the same thing is later than that.
+pub(crate) fn last_of(conn: &Connection, event: i64) -> Result<i64, CoreError> {
+    let Some(step) = step_of(conn, event)?.flatten() else {
+        return Ok(event);
+    };
+    let latest = undone_by(conn, step)?.0;
+    let sql = "SELECT max(id) FROM events WHERE step = ?1";
+    let last: Option<i64> = conn.query_row(sql, [latest], |r| r.get(0))?;
+    Ok(last.unwrap_or(event).max(event))
 }
 
 pub(crate) fn run_taken_back(conn: &Connection, event: i64) -> Result<bool, CoreError> {

@@ -971,7 +971,7 @@ test.describe('the page of an issue', () => {
     await button(page, 'Add web link').click()
     await field(page, 'Web address').fill(url)
     await button(page, /^Add link$/).press('Enter')
-    await button(page, 'Restore it').click()
+    await button(page, 'Restore link').click()
     await expect(link).toBeVisible()
     await undo(page)
     await expect(link).toHaveCount(0)

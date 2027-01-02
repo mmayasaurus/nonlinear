@@ -1117,7 +1117,7 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
             "SELECT 1 FROM events WHERE id>?1 AND kind GLOB 'note.*' AND kind!='note.seen'
          AND (after ->> 'note'=?2 OR before ->> 'note'=?2)",
         )?
-        .exists((event.id, note))?;
+        .exists((crate::undo_rules::last_of(tx.conn, event.id)?, note))?;
     if followed || decision(tx.conn, &place, note)? != event.after {
         return Err(CoreError::Invalid(
             "Someone replied to or changed this note. Open the thread to review it.".into(),

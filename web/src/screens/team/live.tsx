@@ -180,9 +180,19 @@ function StatusesPage({ team }: { team: TeamView }) {
   const go = useGo()
   const [asking, ask] = useState<number | null>(null)
   const status = team.statuses.find(({ id }) => id === asking)
+  // Else the question would come back by itself when the status does.
+  if (asking !== null && !status) ask(null)
+  const near = useNeighbor()
+  const list = '[data-place="team-statuses"]'
+  const onTrash = (id: number) => {
+    // Its line can be gone before the question has closed.
+    near.note(activeScreen().querySelector(`${list} [data-key="${String(id)}"]`))
+    ask(id)
+  }
   return <>
-    <Statuses unused={counts?.unused_statuses} onTrash={ask} onIssues={({ id }) => { openTeamTable(go, team, { by: 'status', is: true, any: [id] }, store.whichData()) }} {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
-    {status && <PuttingInTrash what={{ kind: 'status', id: String(status.id) }} name={status.name} onClose={() => { ask(null) }} />}
+    <Statuses unused={counts?.unused_statuses} onTrash={onTrash} onIssues={({ id }) => { openTeamTable(go, team, { by: 'status', is: true, any: [id] }, store.whichData()) }} {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
+    {status && <PuttingInTrash what={{ kind: 'status', id: String(status.id) }} name={status.name} onClose={() => { ask(null) }}
+      returnTo={() => near.returnTo() ?? activeScreen().querySelector<HTMLElement>(`${list} .team-list-more button`)} />}
   </>
 }
 

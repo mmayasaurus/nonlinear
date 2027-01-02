@@ -606,6 +606,9 @@ fn waking_files_only_one_and_skipping_survives_another_tick() {
         Some(next)
     );
     assert!(undo(&b, skipped).is_err());
+    undo(&b, restored.events[0]).unwrap();
+    // The first line of the history still takes it back after a redo.
+    let restored = undo(&b, skipped).unwrap();
     let skipped_again = undo(&b, restored.events[0]).unwrap().events[0];
     b.clock.advance(86_400_000);
     b.store.tick().unwrap();

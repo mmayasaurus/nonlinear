@@ -63,7 +63,7 @@ export function WebLinks({ answer, problem, again, writing, onAdd, onRemove }: W
           <Button look="quiet" onPress={close}>Cancel</Button>
           <Button look="primary" off={off} isDisabled={!address || !!error} isPending={isOnItsWay(writing, 'web link')} onPress={() => {
             if (address && !error) onAdd(address, close, restore)
-          }}>{restore ? 'Restore it' : 'Add link'}</Button>
+          }}>{restore ? 'Restore link' : 'Add link'}</Button>
         </>}
       >
         <Field off={off} label="Web address" value={url} error={error} onChange={(text) => { change('web link', text) }} />

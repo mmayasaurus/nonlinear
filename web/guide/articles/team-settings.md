@@ -21,5 +21,5 @@ Open the team menu in the sidebar and choose `button:Team settings`. Here you ca
 - Use the tabs at the top to switch between **General**, **Statuses**, **Labels**, [Custom fields](guide:custom-fields), **Proof**, **GitHub** and [Automations](guide:automations).
 - The **Automations** preview checks the last 30 days without applying run limits or changing issues. To [schedule an issue](guide:schedules) from a template, choose `button:New automation` and then `button:Schedule issue…`.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
-- Trashing a team sends its own projects, issues, files, labels, and Shared brain entries to `screen:/trash` together (any project shared with another active team passes to that team). Review the claims listed before you confirm. They end when you move the team.
+- Moving a team to Trash also moves its projects, issues, files, labels, and Shared brain entries to `screen:/trash`. Projects shared with another active team transfer to that team instead. Review the claims listed before you confirm. They end when you move the team.
 - Switching teams in the sidebar while on a team settings tab opens the same tab for the other team.

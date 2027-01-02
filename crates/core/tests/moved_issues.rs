@@ -328,7 +328,10 @@ fn a_move_cannot_put_an_issue_back_into_a_status_of_another_type() {
     let changed = newest_event(&b);
     let b = common::bin::restart(b);
     let error = b.store.undo(&owner_ctx(), movement, None).unwrap_err();
-    assert!(error.to_string().contains("changed type"), "{error}");
+    assert!(
+        error.to_string().contains("status type has changed"),
+        "{error}"
+    );
     assert_eq!(row(&b, &other).status_kind, "todo");
     b.store.undo(&owner_ctx(), changed, None).unwrap();
     b.store.undo(&owner_ctx(), movement, None).unwrap();

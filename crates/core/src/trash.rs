@@ -25,7 +25,7 @@ use crate::store::newest_event;
 use crate::things::begin;
 use crate::undo::Event;
 use crate::undo_ends::came_in_since;
-use crate::undo_rules::{events_of_step, original_step};
+use crate::undo_rules::{events_of_step, last_of, original_step};
 use crate::{
     Actor, ChangedSince, CoreError, Ctx, HeldIssue, Store, ToTrash, TrashId, TrashKind, Tx, brain,
     given_back, retired,
@@ -125,7 +125,7 @@ impl Store {
                 let one = Binned::find(tx.conn, shown.kind, &shown.id)?.inside()?;
                 if by.get(&(one.kind, one.id)).map_or(0, |(id, _)| *id) != shown.event {
                     return Err(CoreError::Invalid(format!(
-                        "{} went to Trash again. Check the list and try again.",
+                        "{} was moved to Trash again. Check the list and try again.",
                         begin(&one.name)
                     )));
                 }
@@ -638,9 +638,11 @@ pub(crate) fn nobody_works_there(
     }
     let message = match these {
         [one] if one.kind == TrashKind::Crew => retired_words(&one.name, &held),
-        _ if these
-            .iter()
-            .any(|one| matches!(one.kind, TrashKind::Team | TrashKind::Project)) =>
+        // Undo shows nobody's claims first, so it has to name them.
+        _ if !agreed.is_empty()
+            && these
+                .iter()
+                .any(|one| matches!(one.kind, TrashKind::Team | TrashKind::Project)) =>
         {
             "The claims have changed. Review who is working on each issue and try again.".into()
         }
@@ -1228,6 +1230,10 @@ fn unchanged_since_add(
             OR EXISTS(SELECT 1 FROM cycles WHERE team_id=?1)
             OR EXISTS(SELECT 1 FROM later WHERE kind GLOB 'status.*'
                 AND after ->> 'status' IN (SELECT id FROM statuses WHERE team_id=?1))",
+        // Issues are looked at by `can_trash_status`.
+        TrashKind::Status => "EXISTS(SELECT 1 FROM automations a WHERE a.trashed_at IS NULL
+            AND (a.body ->> '$.when.becomes'=?1 OR EXISTS(SELECT 1 FROM json_each(a.body,'$.then') t
+                WHERE t.value ->> '$.set.field'='status' AND t.value ->> '$.set.to'=?1)))",
         _ => "0",
     };
     let sql = format!(
@@ -1243,7 +1249,7 @@ fn unchanged_since_add(
         })?
     {
         return Err(CoreError::Invalid(format!(
-            "You can’t undo adding {}. Someone has changed or used it since. Review it before moving it to Trash.",
+            "You can’t undo adding {} because someone has since changed or used it. Review it before moving it to Trash.",
             one.name
         )));
     }
@@ -1253,27 +1259,43 @@ fn unchanged_since_add(
 /// Check the entire pair before reversing either half. Otherwise putting the
 /// child back in Trash would itself look like later work on the parent.
 pub(crate) fn check_restored(conn: &Connection, step: &[i64]) -> Result<(), CoreError> {
+    let Some(newest) = step.iter().max() else {
+        return Ok(());
+    };
+    // Whoever does a move to Trash again wants it there, as without the undo in between.
+    let first = original_step(conn, *newest)?;
+    let restored: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='put_back')",
+        [first],
+        |r| r.get(0),
+    )?;
+    if !restored {
+        return Ok(());
+    }
+    // Undoing this restore and redoing it isn't later work. Nothing else came in between,
+    // or that undo would have been refused.
+    let since = last_of(conn, *newest)?;
     let changed = match step {
         [one] => conn
             .prepare_cached(
-                "SELECT 1 FROM events e JOIN events newer ON newer.id>e.id
+                "SELECT 1 FROM events e JOIN events newer ON newer.id>?2
              WHERE e.id=?1 AND e.kind='link.put_back' AND newer.kind GLOB 'link.*'
              AND newer.before ->> 'link'=e.before ->> 'link'",
             )?
-            .exists([one])?,
+            .exists([*one, since])?,
         [one, two] => conn
             .prepare_cached(
                 "WITH RECURSIVE pair AS (SELECT * FROM events WHERE id IN (?1,?2)),
              pages_back(id) AS (
                 SELECT before ->> 'page' FROM pair WHERE kind='page.put_back'
                 UNION SELECT p.id FROM pages p JOIN pages_back b ON p.parent_id=b.id)
-             SELECT 1 FROM events WHERE id>max(?1,?2) AND (
+             SELECT 1 FROM events WHERE id>?3 AND (
                (issue_id IN (SELECT issue_id FROM pair WHERE kind='issue.put_back')
                 AND EXISTS(SELECT 1 FROM pair WHERE kind='comment.put_back'))
                OR ((SELECT count(*) FROM pair WHERE kind='page.put_back')=2
                    AND (before ->> 'page' IN pages_back OR after ->> 'page' IN pages_back)))",
             )?
-            .exists([one, two])?,
+            .exists([*one, *two, since])?,
         _ => false,
     };
     if changed {
