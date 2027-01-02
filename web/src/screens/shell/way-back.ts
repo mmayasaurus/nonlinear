@@ -147,6 +147,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat mac_llama': 'passed over',
   'chat say': isGone,
   'chat go_on': isGone,
+  'chat refresh': isGone,
   'chat ask_again': isGone,
   remove_account: isGone,
   empty_trash: isGone,

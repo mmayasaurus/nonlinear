@@ -22,7 +22,7 @@ import { ProjectNew } from './new.tsx'
 import { LivePlan } from './plan.tsx'
 import { ProjectPlace, TrashingProject } from './place.tsx'
 import { ProjectPermission } from '../preferences/permissions.tsx'
-import { ContextDefaults } from '../chats/context.tsx'
+import { ContextDefaults, LongChat } from '../chats/context.tsx'
 import { ProjectSettings } from './settings.tsx'
 
 // A project, with what the store has: its pages, its settings, and making one.
@@ -61,6 +61,7 @@ export function SettingsOfProject({ project }: ScreenProps) {
       <ProjectSettings
         permission={<ProjectPermission project={project} />}
         contextSettings={<ContextDefaults project={project.id} />}
+        longChat={<LongChat level={{ project: project.id }} />}
         {...{ project, crew, today, off, useUnsaved }}
         useField={useNotedField}
         edit={edit}

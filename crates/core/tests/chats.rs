@@ -2066,7 +2066,9 @@ fn expiry_never_uncovers_another_go_ahead() {
     b.clock.advance(20_000);
     b.clock.advance(-6_000);
     assert!(read().expired);
+    assert!(!b.store.permission_clock_ready());
     b.store.housekeeping().unwrap();
+    assert!(b.store.permission_clock_ready());
     choice(&project, Value::Null);
     assert!(read().expired);
     let scopes = [
@@ -3555,18 +3557,23 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_said.at",
             "chat_said.chat_id",
             "chat_said.failed",
+            "chat_said.handoff",
             "chat_said.id",
             "chat_said.model",
             "chat_said.plan_notes",
             "chat_said.plan_question",
             "chat_said.plan_reply",
+            "chat_said.previous",
             "chat_said.said_by",
             "chat_said.state",
+            "chat_said.turn_use",
             "chat_said.words",
             "chats.account",
+            "chats.boundary",
             "chats.copies",
             "chats.created_at",
             "chats.emptied_at",
+            "chats.fill",
             "chats.id",
             "chats.instructions",
             "chats.lead_crew",
@@ -3576,6 +3583,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chats.name",
             "chats.named",
             "chats.program",
+            "chats.refresh",
             "chats.restored_at",
             "chats.their_id",
             "chats.trashed_at",
@@ -3880,4 +3888,369 @@ fn bringing_in_cannot_send_a_line_overwrite_a_copy_or_expire_a_permanent_one() {
     assert!(!seen.due.contains(&lead));
     assert!(!s.kept_chats(Some(30), false).unwrap().due.contains(&plain));
     forbidden(s.keep_conversations(&agent.ctx(), &seen));
+}
+
+#[test]
+fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
+    use nonlinear_core::fill::{Reading, Report};
+    use nonlinear_wire::{Fill, TurnTokens, TurnUse};
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let agent = b.agent("agent-a", "one").id;
+    let project = b
+        .store
+        .add_project(&owner_ctx(), common::edits::new_project("One"))
+        .unwrap();
+    let set = |key: &str, to: Value| {
+        let key = format!("chat-context.{key}");
+        let from = b.store.pref(&key).unwrap().unwrap_or(Value::Null);
+        b.store
+            .set_chat_context(&owner_ctx(), &key, &from, &to)
+            .unwrap()
+    };
+    let answer = |used, total, state: SaidState| {
+        let id = take(&b, say(&b, chat, "Go on"));
+        let report = Report {
+            session: Some("same".into()),
+            resumed: false,
+            skip_refresh: false,
+            thread_total: Some(TurnTokens {
+                total,
+                output: Some(total / 10),
+                reread: Some(total / 2),
+            }),
+            answered_as: None,
+            usage: TurnUse {
+                place: ON_AN_ACCOUNT,
+                project: Some(project),
+                agent: None,
+                requested: "model-a".into(),
+                instructions: 0,
+                project_text: 0,
+                earlier: 0,
+                files: 0,
+                file_text: 0,
+                tokens: None,
+            },
+            readings: vec![
+                Reading::Current(Fill {
+                    used: Some(used),
+                    of: Some(1000),
+                    ..Fill::default()
+                });
+                2
+            ],
+        };
+        let finish = || {
+            b.store
+                .chat_said_with_report(id, state.clone(), "Yes".into(), None, Some(&report))
+                .unwrap()
+        };
+        assert!(finish());
+        assert!(!finish());
+        let page = page(&b.store, chat);
+        let usage = page
+            .said
+            .iter()
+            .find(|one| one.id == id)
+            .unwrap()
+            .turn_use
+            .as_ref()
+            .unwrap();
+        assert_eq!(usage.tokens.unwrap().total, 100);
+        page.said
+            .iter()
+            .filter(|one| one.by == SaidBy::Note)
+            .count()
+    };
+    let read = |used, total| answer(used, total, SaidState::Whole);
+    assert_eq!(read(799, 100), 0);
+    assert_eq!(read(800, 200), 1);
+    assert_eq!(read(870, 300), 1);
+    assert_eq!(read(799, 400), 1);
+    assert_eq!(read(850, 500), 2);
+    set("long.at.all", json!("off"));
+    assert_eq!(read(999, 600), 2);
+    set(&format!("long.at.project.{project}"), json!({"tokens":500}));
+    assert_eq!(read(500, 700), 3);
+    set(&format!("agent.{chat}"), json!(agent));
+    set(&format!("long.at.agent.{agent}"), json!("off"));
+    assert_eq!(read(950, 800), 3);
+    let key = format!("long.at.chat.{chat}");
+    let change = set(&key, json!({"percent":90}))[0];
+    assert_eq!(read(900, 900), 4);
+    assert!(
+        b.store
+            .set_chat_context(
+                &owner_ctx(),
+                &format!("chat-context.{key}"),
+                &Value::Null,
+                &json!("off")
+            )
+            .is_err()
+    );
+    assert!(!b.store.chat_so_far(chat, 2000).unwrap().contains("full"));
+    b.store.undo(&owner_ctx(), change, None).unwrap();
+    assert_eq!(read(999, 1000), 4);
+    let failed = || SaidState::Failed("The connection ended.".into());
+    set(
+        &key,
+        json!({"automatic":{"percent":80},"after":0,"preview":false}),
+    );
+    assert_eq!(answer(900, 1100, failed()), 4);
+    assert!(b.store.refresh_pending(chat).unwrap().is_none());
+    assert_eq!(read(910, 1200), 4);
+    let job = b.store.refresh_pending(chat).unwrap().unwrap();
+    assert_eq!(job.note, page(&b.store, chat).said.last().unwrap().id);
+    b.store
+        .refresh_action(
+            &owner_ctx(),
+            chat,
+            job.note,
+            &nonlinear_wire::RefreshAction::Skip,
+        )
+        .unwrap();
+    assert_eq!(read(920, 1300), 4);
+    assert!(b.store.refresh_pending(chat).unwrap().is_none());
+    set(&key, json!({"percent":80}));
+    assert_eq!(answer(930, 1400, failed()), 4);
+    assert_eq!(read(940, 1500), 5);
+    assert_eq!(read(950, 1600), 5);
+    // A team can supply the reminder, but an AI cannot.
+    set(&key, json!("above"));
+    set(&format!("long.at.agent.{agent}"), json!("above"));
+    set(&format!("long.at.project.{project}"), json!("above"));
+    let team = b
+        .store
+        .basics(nonlinear_core::CopyKind::Test)
+        .unwrap()
+        .teams[0]
+        .id;
+    set(&format!("long.at.team.{team}"), json!({"percent":90}));
+    assert!(
+        b.store
+            .set_chat_context(
+                &owner_ctx(),
+                "chat-context.long.at.ai.ChatGPT",
+                &Value::Null,
+                &json!("off")
+            )
+            .is_err()
+    );
+    assert_eq!(read(950, 1700), 6);
+    take(&b, say(&b, chat, "Go on"));
+    assert_eq!(b.store.chats_were_cut_off().unwrap(), 1);
+    assert_eq!(page(&b.store, chat).fill.unwrap().used, None);
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &ON_AN_ACCOUNT, "model-b")
+        .unwrap();
+    assert!(page(&b.store, chat).fill.is_none());
+}
+
+fn handoff_for(source: i64) -> String {
+    let line = json!({"source":source, "text":"Keep both."});
+    json!({"aim":line,"requests":[line],"decisions":line,"done":line,"open":line,"failed":line,"next":line}).to_string()
+}
+
+#[test]
+fn a_handoff_can_cite_words_from_a_failed_reply() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let first = say(&b, chat, "Keep both.");
+    let reply = take(&b, first);
+    s.chat_said_with_last(
+        reply,
+        SaidState::Failed("Interrupted.".into()),
+        "One saved.".into(),
+        None,
+    )
+    .unwrap();
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        reply,
+        &nonlinear_wire::RefreshAction::Now,
+    )
+    .unwrap();
+    let note = s.refresh_pending(chat).unwrap().unwrap().note;
+    let input = s.refresh_transcript(chat, None, 0).unwrap();
+    let lines: Value = serde_json::from_str(&input.text).unwrap();
+    assert_eq!(lines[1]["state"], "failed");
+    assert_eq!(lines[1]["text"], "One saved.");
+    let mut answer: Value = serde_json::from_str(&handoff_for(first)).unwrap();
+    answer["done"] = json!({"source":reply,"text":"One saved."});
+    s.refresh_written(chat, note, &answer.to_string(), &[], &input)
+        .unwrap();
+}
+
+#[test]
+fn a_refresh_fits_recent_quotes_around_the_checked_handoff() {
+    use nonlinear_core::handoff::{HANDOFF_BYTES, seed};
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let (first, _) = asked(&b, chat, "Keep both.", &"old ".repeat(16_000));
+    let (_, last) = asked(&b, chat, "How?", &"🪴\"\n".repeat(14_000));
+    s.refresh_action(&owner_ctx(), chat, last, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let input = s.refresh_transcript(chat, Some(400_000), 0).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<Value>>(&input.text)
+            .unwrap()
+            .len(),
+        4
+    );
+    s.refresh_written(
+        chat,
+        job().note,
+        &handoff_for(first),
+        &["A fact".into()],
+        &input,
+    )
+    .unwrap();
+    let h = job().handoff.unwrap();
+    assert!(seed(&h).unwrap().len() <= HANDOFF_BYTES);
+    assert_eq!(h.requests[0].text, "Keep both.");
+    assert!(h.added.iter().any(|line| line.text == "A fact"));
+    let newest = &h
+        .added
+        .iter()
+        .find(|l| l.source == last && l.text.starts_with("model: "))
+        .unwrap()
+        .text;
+    assert!(newest.contains("🪴\"\n") && newest.contains("Look up"));
+
+    // The optional copies must not displace a summary even at the exact limit.
+    let note = job().note;
+    s.refresh_action(&owner_ctx(), chat, note, &RefreshAction::Skip)
+        .unwrap();
+    s.refresh_action(&owner_ctx(), chat, note, &RefreshAction::Now)
+        .unwrap();
+    let mut summary: nonlinear_wire::ChatHandoff =
+        serde_json::from_str(&handoff_for(first)).unwrap();
+    let room = HANDOFF_BYTES - seed(&summary).unwrap().len();
+    summary.aim.text.push_str(&"x".repeat(room));
+    s.refresh_written(
+        chat,
+        job().note,
+        &serde_json::to_string(&summary).unwrap(),
+        &[],
+        &input,
+    )
+    .unwrap();
+    assert_eq!(job().handoff.unwrap(), summary);
+}
+
+#[test]
+fn a_refresh_bounds_the_writer_and_five_searches_for_one_question() {
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let (first, _) = asked(&b, chat, "Keep both.", &"large answer ".repeat(3000));
+    let reply = take(&b, say(&b, chat, "Confirm."));
+    s.chat_said_with_last(reply, SaidState::Stopped, "Partial reply".into(), None)
+        .unwrap();
+    s.refresh_action(&owner_ctx(), chat, reply, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let note = job().note;
+    let input = s.refresh_transcript(chat, Some(1024), 100).unwrap();
+    assert!(input.text.len() + 100 <= 768);
+    let lines: Value = serde_json::from_str(&input.text).unwrap();
+    assert_eq!(lines[0]["source"], first);
+    assert_eq!(lines[1]["text"], "Confirm.");
+    assert_eq!(lines[2]["state"], "stopped");
+    let write = |answer: &str| s.refresh_written(chat, note, answer, &[], &input);
+    let answer = handoff_for(first);
+    assert!(
+        write(&(answer.clone() + &" ".repeat(nonlinear_core::handoff::HANDOFF_BYTES))).is_err()
+    );
+    write(&answer).unwrap();
+    assert!(
+        job()
+            .handoff
+            .unwrap()
+            .added
+            .iter()
+            .any(|l| l.text.contains("left out") && l.text.ends_with('1'))
+    );
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Accept(String::new()),
+    )
+    .unwrap();
+    s.refresh_accept(chat, &job(), Some("new"), None).unwrap();
+    let lookup = |term: &str| format!(r#"{{ "look_up_earlier_messages": "{term}" }}"#);
+    let (_, mut reply) = asked(&b, chat, "What was said?", &lookup("large"));
+    for (index, term) in ["answer", "larg", "ans", "an", "a"].iter().enumerate() {
+        let (next, result) = s.chat_lookup(chat, reply).unwrap().unwrap();
+        assert!(result.len() < 17 * 1024 && result.contains(r#""more":true"#));
+        assert_eq!(result.contains("Go on with what you have"), index == 4);
+        s.chat_said_with_last(next, SaidState::Whole, lookup(term), None)
+            .unwrap();
+        reply = next;
+    }
+    assert!(s.chat_lookup(chat, reply).unwrap().is_none());
+}
+
+#[test]
+fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let (first, reply) = asked(&b, chat, "Keep both.", "Done.");
+    s.refresh_action(&owner_ctx(), chat, reply, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let note = job().note;
+    s.refresh_written(
+        chat,
+        note,
+        &handoff_for(first),
+        &[],
+        &s.refresh_transcript(chat, None, 0).unwrap(),
+    )
+    .unwrap();
+    let key = format!("draft.chat-{chat}.handoff correction");
+    let draft = |text: &str| {
+        s.set_draft(
+            &owner_ctx(),
+            &key,
+            None,
+            json!({"text":text, "from":note.to_string()}),
+            None,
+        )
+        .unwrap()
+    };
+    draft("One");
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Accept("One".into()),
+    )
+    .unwrap();
+    s.refresh_accept(chat, &job(), Some("new"), None).unwrap();
+    assert!(s.pref(&key).unwrap().is_none());
+    draft("One");
+    assert!(s.pref(&key).unwrap().is_none());
+    draft("Three");
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Correct {
+            revision: 1,
+            words: "Two".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(s.pref(&key).unwrap().unwrap()["text"], "Three");
 }

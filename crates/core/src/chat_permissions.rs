@@ -349,6 +349,12 @@ impl Store {
         }
     }
 
+    /// A clock rollback ends all timed grants. Wait for their expiry to commit
+    /// before starting another chat program.
+    pub fn permission_clock_ready(&self) -> bool {
+        self.permission_now() != Ms::MAX
+    }
+
     pub(crate) fn expiry_saved(&self, cutoff: Ms) {
         if cutoff == Ms::MAX {
             *self

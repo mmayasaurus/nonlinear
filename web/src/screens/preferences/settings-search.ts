@@ -5,7 +5,7 @@ import { WORD_COUNT } from '../docs/word-count.ts'
 import { tellings } from './telling.ts'
 
 /** The pages of Preferences, shared by `all.ts`, the settings list, and each page's head. */
-export const preferencesPages = { general: 'General', look: 'Appearance', permissions: 'Permissions', backups: 'Backups', practice: 'Practice', finding: 'Finding', docs: 'Docs' } as const
+export const preferencesPages = { general: 'General', look: 'Appearance', permissions: 'Permissions', chats: 'Chats', backups: 'Backups', practice: 'Practice', finding: 'Finding', docs: 'Docs' } as const
 export type PreferencesPage = keyof typeof preferencesPages
 
 /** Searchable words and settings for each page of Preferences, standing beside its pages so
@@ -69,6 +69,10 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
       { id: 'row-height', name: 'Row height', choices: '?part=icons', words: ['row height', 'roomy', 'compact', 'tight', 'density', 'spacing', 'height of a row'] },
       { id: 'saved-looks', name: 'Your saved looks', words: ['save this look', 'my look', 'custom theme'] },
     ],
+  },
+  chats: {
+    words: ['chats', 'context'],
+    settings: [{ id: 'long-chat', name: 'When a conversation gets long', words: ['remind me', 'tokens', 'context used', 'full', 'refresh context automatically', 'handoff', 'do nothing'] }],
   },
   practice: {
     behindPage: 'general',

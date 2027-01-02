@@ -225,6 +225,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     let good = page_of(&s, &page, chat).await;
     assert_eq!(good["said"][1]["words"], "hello", "{good}");
     let before = s.store.chat_to_run(chat).unwrap().their_id.unwrap();
+    let note = preview_context(&s, &page, chat).await;
     s.app.stop_chats().unwrap();
     let Server {
         router,
@@ -246,11 +247,16 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         settings.places = Some(places);
     });
     let page = Agent { key, ..s.owner() };
+    let interrupted = s.store.chat(chat, None).unwrap();
+    assert!(interrupted.refresh.is_none() && interrupted.boundary.is_none());
+    assert_eq!(interrupted.said.len(), 3);
+    assert_eq!(interrupted.said[2].id, note);
+    assert!(interrupted.said[2].words.contains("continues as before"));
     s.call(&page, say(chat, "continue")).await.ok();
     ended(&s, chat).await;
     assert_eq!(s.store.chat_to_run(chat).unwrap().their_id, Some(before));
     assert_eq!(
-        page_of(&s, &page, chat).await["said"][3]["words"],
+        page_of(&s, &page, chat).await["said"][4]["words"],
         "resumed"
     );
     let accounts = || s.call(&page, json!({"window":"accounts"}));
@@ -262,7 +268,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     assert_eq!(models().await.ok(), json!([]));
     s.call(&page, say(chat, "stay here")).await.ok();
     let waiting = waiting(&s, &page, chat, json!("sign_in")).await;
-    assert_eq!(waiting["said"][4]["state"], "waits");
+    assert_eq!(waiting["said"][5]["state"], "waits");
     assert!(!home.path().join("sent").exists());
     fs::rename(home.path().join("key"), home.path().join("off")).unwrap();
     accounts().await.ok();
@@ -601,6 +607,33 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
         );
         assert!(s.store.chat_to_run(chat).unwrap().their_id.is_none());
     }
+    // The existing command grant survives the refresh. A different tool
+    // still asks. Ending access below must still drop this grant.
+    let key = format!("chat-context.work.permission.chat.{chat}");
+    let deadline = json!(s.store.now() + 60_000);
+    s.store
+        .set_chat_context(&owner_ctx(), &key, &Value::Null, &deadline)
+        .unwrap();
+    let original = page_of(&s, &page, chat).await["chat"]["work"].clone();
+    assert_eq!(original["until"], deadline);
+    refresh_context(&s, &page, chat).await;
+    assert_eq!(page_of(&s, &page, chat).await["chat"]["work"], original);
+    s.store
+        .set_chat_context(&owner_ctx(), &key, &deadline, &Value::Null)
+        .unwrap();
+    s.call(&page, say(chat, "again")).await.ok();
+    ended(&s, chat).await;
+    assert_eq!(
+        s.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .iter()
+            .rfind(|m| m.by == nonlinear_wire::SaidBy::Model)
+            .unwrap()
+            .words,
+        "allowed"
+    );
     s.call(&page, say(chat, "write")).await.ok();
     may_i(&s, &page, chat).await;
     next.lock().unwrap().push_back(WorkChoice::Deny);
@@ -1285,4 +1318,95 @@ async fn check_expiry(program: &str, script: &str) {
     s.call(&page, pane(None)).await.ok();
     ended(&s, chat).await;
     assert!(!tree.join("worked").exists());
+}
+
+#[tokio::test]
+async fn the_model_that_answers_isnt_the_one_that_was_picked() {
+    for (program, script) in [
+        ("codex", include_str!("../stand-ins/codex")),
+        ("claude", include_str!("../stand-ins/claude")),
+    ] {
+        let (s, page, _home) = with_program(program, script, 1);
+        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, "measure")).await.ok();
+        ended(&s, chat).await;
+        let open = page_of(&s, &page, chat).await;
+        assert_eq!(open["fill"]["shortened"], 1, "{open}");
+        assert_eq!(open["fill"]["of"], 1000);
+        let reply = &open["said"][1];
+        let turn = &reply["turn_use"];
+        assert_eq!(turn["requested"], "model-1");
+        if program == "codex" {
+            assert_eq!(reply["model"], "model-2");
+            assert_eq!(open["fill"]["used"], 800);
+            assert_eq!(turn["tokens"]["total"], 5000);
+            assert_eq!(open["said"][3]["words"], "This chat is 80% full.");
+            assert_eq!(open["said"].as_array().unwrap().len(), 4);
+        } else {
+            assert_eq!(open["fill"]["used"], 750);
+            assert_eq!(open["fill"]["cutoff"], 900);
+            assert_eq!(open["fill"]["parts"], json!([["talk", 500]]));
+            assert_eq!(
+                turn["tokens"],
+                json!({"total":160,"output":10,"reread":100})
+            );
+            assert_eq!(open["said"].as_array().unwrap().len(), 3);
+        }
+        // Two windows see one note. Neither reading the page nor asking
+        // the program again without a reading repeats the reminder.
+        assert_eq!(open["said"], page_of(&s, &page, chat).await["said"]);
+        s.call(&page, say(chat, "hello")).await.ok();
+        ended(&s, chat).await;
+        let after = page_of(&s, &page, chat).await;
+        assert!(after["fill"]["used"].is_null());
+        assert_eq!(after["fill"]["shortened"], 1);
+        let previous = s.store.chat_to_run(chat).unwrap().their_id;
+        refresh_context(&s, &page, chat).await;
+        assert_ne!(s.store.chat_to_run(chat).unwrap().their_id, previous);
+        s.call(&page, say(chat, "Continue here")).await.ok();
+        ended(&s, chat).await;
+        let expected = if program == "codex" {
+            "Kept the correction"
+        } else {
+            "resumed"
+        };
+        assert_eq!(
+            s.store.chat(chat, None).unwrap().said.last().unwrap().words,
+            expected
+        );
+    }
+}
+
+async fn preview_context(s: &Server, page: &Agent, chat: i64) -> i64 {
+    let last = s.store.chat(chat, None).unwrap().said.last().unwrap().id;
+    s.call(
+        page,
+        chats(json!({"refresh":{"chat":chat,"last":last,"action":"now"}})),
+    )
+    .await
+    .ok();
+    let current = || s.store.chat(chat, None).unwrap();
+    until(|| {
+        current()
+            .refresh
+            .is_none_or(|r| r.stage == nonlinear_wire::RefreshStage::Review)
+    })
+    .await;
+    current()
+        .refresh
+        .unwrap_or_else(|| panic!("{:?}", current().said.last()))
+        .note
+}
+
+async fn refresh_context(s: &Server, page: &Agent, chat: i64) {
+    let note = preview_context(s, page, chat).await;
+    let current = || s.store.chat(chat, None).unwrap();
+    s.call(
+        page,
+        chats(json!({"refresh":{"chat":chat,"last":note,"action":{"accept":"Keep both files."}}})),
+    )
+    .await
+    .ok();
+    until(|| current().refresh.is_none()).await;
+    assert_eq!(current().boundary, Some(note));
 }

@@ -7,7 +7,7 @@ use std::path::Path;
 use nonlinear_server::Places;
 use nonlinear_wire::{
     AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, InboxFilter, MacChange, MacPick, NewAccount,
-    Newest, Rows, SignInTo, TrashId, TrashKind, Tuning, WhichAccount, WindowOp,
+    Newest, RefreshAction, Rows, SignInTo, TrashId, TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -642,6 +642,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::Offers { chat: 1 }),
+        // Say, its answer, Go on with its note, and Ask again.
+        WindowOp::Chats(ChatOp::Refresh {
+            chat: 1,
+            last: 5,
+            action: RefreshAction::Now,
+        }),
         WindowOp::Chats(ChatOp::TakeOffer {
             id: 1,
             seal: word.into(),

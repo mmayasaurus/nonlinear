@@ -162,9 +162,12 @@ impl Fenced {
         Self::docs(profile, crate::home::number(&info), None)
     }
 
-    /// Rules reported at startup must already exist under the account, without links.
+    /// Rules reported at startup must already exist under the account, without links. The
+    /// account's own folder may be reached through one: people keep their settings elsewhere.
     pub fn profile_file(profile: &Path, relative: &str) -> bool {
-        Self::profile(profile)
+        profile
+            .canonicalize()
+            .and_then(|profile| Self::profile(&profile))
             .and_then(|root| root.file(relative))
             .is_ok()
     }

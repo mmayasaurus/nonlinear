@@ -30,7 +30,7 @@ import './permissions.css'
 
 const base = 'chat-context.work.permission.'
 const names = { ask: 'Ask me before anything', risky: 'Ask me for the risky things', go: 'Go ahead' }
-const choices = [
+export const permissionChoices = [
   { id: 'ask', name: names.ask, note: 'Agents ask before making changes or running commands you haven’t already allowed.' },
   { id: 'risky', name: names.risky, note: 'Agents can read and edit existing files in their own copy of the project. They ask before running commands you haven’t already allowed.' },
   { id: 'go', name: names.go, note: 'Agents can delete files and send data outside this Mac without asking you first.' },
@@ -120,7 +120,7 @@ function PermissionLine({ level, name, off, icon, byAI, exceptions }: { level: L
             else if (next === 'ai') byAI?.()
             else setting.change(next)
           }}
-          choices={[{ id: 'above', name: inherited ?? 'Default' }, ...choices.map(({ id, name }) => ({ id, name })),
+          choices={[{ id: 'above', name: inherited ?? 'Default' }, ...permissionChoices.map(({ id, name }) => ({ id, name })),
             ...byAI ? [{ id: 'ai', name: 'Set permissions by AI…' }] : []]} />
       </>}
       <Refused what="Permissions unchanged.">{setting.refused}</Refused>
@@ -205,7 +205,7 @@ export function Permissions() {
           </div>
           {off && <p role="status">Project permissions · {off}</p>}
           <Refused what="Permissions unchanged.">{apply.refused ?? setting.refused}</Refused>
-          <Choices label="All chats" look="steps" choices={choices} value={mode(raw)} off={off ?? setting.off}
+          <Choices label="All chats" look="steps" choices={permissionChoices} value={mode(raw)} off={off ?? setting.off}
             onChange={(next) => { if (next === 'go') show(true); else setting.change(next, raw) }} />
           <Duration value={raw} open={() => { show(true) }} off={off} />
           {open && <PermissionChoice scope={all} title="What your agents can do" raw={raw} close={() => { show(false) }} />}
@@ -327,7 +327,7 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
       <div className="permissions" inert={setting.isSaving}>
         {chat && <Segments label="Applies to" choices={[{ id: 'here', name: 'This chat' }, { id: 'all', name: 'All chats' }]}
           value={all ? 'all' : 'here'} onChange={(id) => { setAll(id === 'all') }} />}
-        <Choices label="Permissions" hideLabel look="steps" choices={choices.map((one) => one.id === 'go' ? { ...one, note: 'Also called Bypass permissions or Full Access.' } : one)} value={selected} onChange={all ? chooseAll : chooseHere} />
+        <Choices label="Permissions" hideLabel look="steps" choices={permissionChoices.map((one) => one.id === 'go' ? { ...one, note: 'Also called Bypass permissions or Full Access.' } : one)} value={selected} onChange={all ? chooseAll : chooseHere} />
         {selected === 'go' && <>
           <Segments label="Duration" choices={[{ id: 'hour', name: '1 hour' }, { id: 'custom', name: 'Custom…' }, { id: 'always', name: 'Always' }]} value={duration} onChange={setDuration} />
           {duration === 'custom' && <>
@@ -337,7 +337,7 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
               <Picker label="Unit" none="Choose" value={unit} onChange={setUnit} choices={[{ id: 'minutes', name: 'minutes' }, { id: 'hours', name: 'hours' }, { id: 'days', name: 'days' }]} />
             </div> : <OwnTime value={time} onChange={setTime} read={far ? { wrong: tooLate } : at} />}
           </>}
-          <p className="permission-warning">{choices[2].note}</p>
+          <p className="permission-warning">{permissionChoices[2].note}</p>
         </>}
         {chat && <>
           {all ? <p>{own ? `This chat will still use “${names[mode(opened.here)]}”.` : 'This chat follows the default permissions.'}</p>

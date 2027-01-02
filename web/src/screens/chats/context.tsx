@@ -3,13 +3,16 @@ import { useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useAnswer, useBasics, useNotNow, usePreferences, usePrefValue, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useDrafts, useNotNow, usePreferences, usePrefValue, useSend } from '../../store/hooks.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { isLimited } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
+import { programs } from '../crew/words.ts'
+import type { Fill } from '../../wire/Fill.ts'
+import { Reminder } from './fill.tsx'
 import './context.css'
 
 export interface Level {
@@ -85,7 +88,7 @@ export function useAIs() {
   const rule = prefs.get(conflictKey)
   let showByAI = families.size > 1 || rule === 'ai' || rule === 'project'
   for (const [key, value] of prefs) {
-    if (!key.startsWith('chat-context.') || !explicit(value)) continue
+    if (!key.startsWith('chat-context.') || key.startsWith('chat-context.long.') || !explicit(value)) continue
     const ai = key.split('.ai.')[1]
     if (ai) {
       const project = key.split('.project.')[1]
@@ -117,12 +120,12 @@ export function useLayers({ project, agent, chat, team, ai }: Level, base: strin
     return { key, raw, source }
   }
   const all = layer('all', allName)
-  const byAI = ai && layer('ai.' + ai, ai)
+  const byAI = base !== 'chat-context.long.at.' && ai && layer('ai.' + ai, ai)
   const layers = [all]
   const member = crew.find((one) => one.id === agent)
   const place = projects.find((one) => one.id === project)
   if (team !== undefined) layers.push(layer(`team.${String(team)}`, 'this team'))
-  if (permissions && team === undefined && (agent !== undefined || project !== undefined || chat !== undefined)) {
+  if (team === undefined && (agent !== undefined || project !== undefined)) {
     const choices = teams.filter(({ prefix }) => {
       if (prefix === place?.team || place?.partner_teams?.includes(prefix) === true) return true
       if (!member) return false
@@ -131,7 +134,7 @@ export function useLayers({ project, agent, chat, team, ai }: Level, base: strin
       .map((one) => ({ ...layer(`team.${String(one.id)}`, one.name), id: one.id }))
       .filter(({ raw }) => explicit(raw))
       .sort((a, b) => rank(a.raw, now) - rank(b.raw, now) || a.id - b.id)
-    if (member && (isLimited(member) ? !member.teams.length : !teams.length)) {
+    if (permissions && member && (isLimited(member) ? !member.teams.length : !teams.length)) {
       layers.push({ key: '', raw: 'ask', source: 'no available team' })
     } else if (choices[0]) layers.push(choices[0])
   }
@@ -157,6 +160,15 @@ function MemoryByAI() {
   const { ais } = useAIs()
   if (!ais.length) return null
   return <details><summary>By AI</summary>{ais.map((ai) => <details key={ai}><summary>{ai}</summary><ContextDefaults ai={ai} /></details>)}</details>
+}
+
+export function LongChat({ level = {}, fill, program }: { level?: Level; fill?: Fill | undefined; program?: string }) {
+  const { key, raw, parent } = useLayers(level, 'chat-context.long.at.', 'all agents')
+  const { change: save, off, refused } = useChange(key, raw)
+  const about = level.chat !== undefined ? `chat-${String(level.chat)}` : level.agent !== undefined ? `crew-${String(level.agent)}` :
+    level.project !== undefined ? `project-${String(level.project)}` : 'owner'
+  const writing = useDrafts(about)
+  return <Reminder reportsShortening={level.program !== undefined} {...{ raw, parent, save, off, refused, writing, fill, program }} />
 }
 
 function useSetting({ level, works, field }: SettingProps) {
@@ -249,7 +261,7 @@ export function ContextDefaults({ control, ...level }: Level & { control?: Compo
       {level.program === undefined && <p>In project chats, only Codex supports read-only memory. Other programs turn memory off if you choose Read only. Only Claude Code can ask before saving memories.</p>}
       {level.project !== undefined && <p>{claude}</p>}
       {(level.project !== undefined || level.program === 'codex') && <SharedMemory />}
-      {level.agent !== undefined && <p>Default uses the project’s setting, if there is one. Otherwise, it uses the setting for all agents.</p>}
+      {level.agent !== undefined && <p>Default follows the project or team. If neither has a setting, it follows the default for all agents.</p>}
       {level.project === undefined && (
         <>
           <h3>Just talk</h3>
@@ -267,11 +279,12 @@ export function CrewContext({ control }: { control?: ComponentType<SettingProps>
       <h2>Memory and rules for all agents</h2>
       <ContextDefaults control={control} />
       {!control && <MemoryByAI />}
+      {!control && <LongChat />}
     </section>
   )
 }
 
-export function ChatContext({ row }: { row: ChatRow }) {
+export function ChatContext({ row, fill }: { row: ChatRow; fill?: Fill | undefined }) {
   const { crew } = useBasics()
   const key = `chat-context.agent.${String(row.id)}`
   const raw = usePrefValue(key) ?? null
@@ -280,9 +293,10 @@ export function ChatContext({ row }: { row: ChatRow }) {
   const missing = which !== 0 && agent === undefined
   const { change, onOpenChange, off, refused } = useChange(key, raw)
   const program = 'account' in row.place ? row.place.account.program : undefined
-  if (program !== 'claude' && program !== 'codex') return <p>Memory and rule files aren’t available for this model in Nonlinear.</p>
+  const level = { project: row.work?.project ?? row.lead_project, agent, chat: row.id, program }
+  const reminder = <LongChat level={level} fill={fill} program={program ? programs[program].name : row.model} />
   return (
-    <section aria-label="Memory and rules" className="chat-context">
+    <section aria-label="Chat settings" className="chat-context">
       {(crew.length > 0 || missing) && (
         <div className="context-setting">
           <span>Use settings from</span>
@@ -291,6 +305,8 @@ export function ChatContext({ row }: { row: ChatRow }) {
           <Refused what="Not changed.">{refused}</Refused>
         </div>
       )}
+      {!missing && reminder}
+      {program !== 'claude' && program !== 'codex' ? <p>Memory and rule files aren’t available for this model in Nonlinear.</p> : <section className="chat-context" aria-label="Memory and rules">
       {missing ? <p>This agent is no longer available. Memory and rule files are off. Choose another agent or No agent to change these settings.</p> :
         <Pair level={{ project: row.work?.project, agent, ai: row.ai, chat: row.id, program }} works={!!row.work} />}
       {program === 'claude' && <p>{claude}</p>}
@@ -299,6 +315,7 @@ export function ChatContext({ row }: { row: ChatRow }) {
       {row.work && <p>To grant more access, choose Project access…, then Memory and rule files… on your Mac.</p>}
       <h3>What it can do</h3>
       <p>Helpers, skills, MCP servers and hooks · Not in Nonlinear yet</p>
+      </section>}
     </section>
   )
 }

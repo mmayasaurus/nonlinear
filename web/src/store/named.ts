@@ -216,6 +216,7 @@ const calls: Record<string, (id: string) => string> = {
   'chat leave_offer': () => 'Declining a proposal',
   'chat say': () => 'What you said in a chat',
   'chat go_on': () => 'Letting a model go on',
+  'chat refresh': () => 'Refreshing context',
   'chat ask_again': () => 'Asking a model again',
   'chat mac_add': () => 'A new model of your own',
   'chat mac_change': () => 'A change to a model of your own',

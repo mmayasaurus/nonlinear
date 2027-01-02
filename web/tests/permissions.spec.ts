@@ -29,6 +29,7 @@ test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlin
   await expect(picker).toContainText('Ask me for the risky things')
   await page.getByRole('button', { name: 'Apply to all…' }).click()
   await expect(picker).toContainText('default')
+  await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Permissions applied to all chats.')
   await page.keyboard.press('ControlOrMeta+z')
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs[key + 'project.' + String(project)]).toBe('risky')
 

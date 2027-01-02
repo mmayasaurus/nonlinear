@@ -304,6 +304,8 @@ const deeds: Record<string, string> = {
   'room.hide': 'hid an issue from Rooms',
   'room.list': 'added an issue to Rooms',
   'chat.say': 'wrote in a chat',
+  'chat.refresh': 'changed the handoff in a chat',
+  'chat.refreshed': 'refreshed context in a chat',
   'chat.answer': 'kept the answer in a chat',
   'chat.again': 'asked for another answer in a chat',
   'chat.model': 'switched models in a chat',

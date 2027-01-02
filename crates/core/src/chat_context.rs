@@ -28,7 +28,7 @@ pub enum MemoryAsk {
 #[path = "chat_permissions.rs"]
 pub mod permissions;
 
-struct Levels {
+pub(crate) struct Levels {
     chat: i64,
     agent: Option<i64>,
     project: Option<i64>,
@@ -46,15 +46,12 @@ fn rank(value: &Value) -> (u8, i64) {
 }
 
 impl Levels {
-    fn read(
+    pub(crate) fn read(
         conn: &Connection,
         row: &ChatRow,
         project: Option<i64>,
     ) -> Result<Option<Self>, CoreError> {
-        let agent = pref(conn, &format!("chat-context.agent.{}", row.id))?
-            .and_then(|id| id.as_i64())
-            .or(row.lead_crew)
-            .filter(|&id| id != 0);
+        let agent = agent(conn, row)?;
         // Losing a stricter agent must not uncover a wider grant.
         for (scope, id) in [("agent", agent), ("project", project)] {
             if let Some(id) = id
@@ -72,7 +69,7 @@ impl Levels {
         }))
     }
 
-    fn resolve(
+    pub(crate) fn resolve(
         &self,
         conn: &Connection,
         mode: &str,
@@ -81,7 +78,7 @@ impl Levels {
     ) -> Result<(String, Value), CoreError> {
         let at = |scope: String| -> Result<Option<(String, Value)>, CoreError> {
             let value = pref(conn, &format!("chat-context.{mode}.{field}.{scope}"))?;
-            Ok(value.filter(|v| v != "above").map(|v| {
+            Ok(value.filter(|v| !v.is_null() && v != "above").map(|v| {
                 let expired = field == "permission" && v.as_i64().is_some_and(|until| until <= now);
                 (scope, if expired { json!("expired") } else { v })
             }))
@@ -106,7 +103,7 @@ impl Levels {
         } else {
             None
         };
-        if work && local.is_none() {
+        if local.is_none() {
             let mut teams = std::collections::BTreeSet::new();
             if let Some(agent) = self.agent {
                 teams.extend(
@@ -114,7 +111,7 @@ impl Levels {
                         .into_iter()
                         .map(|(id, _)| id),
                 );
-                if teams.is_empty() {
+                if work && teams.is_empty() {
                     return Ok((format!("agent.{agent}"), json!("ask")));
                 }
             }
@@ -138,7 +135,8 @@ impl Levels {
                 }
             }
         }
-        if let Some(ai) = &self.ai
+        if mode != "long"
+            && let Some(ai) = &self.ai
             && let Some(by_ai) = at(format!("ai.{ai}"))?
         {
             let Some(here) = local else { return Ok(by_ai) };
@@ -158,7 +156,15 @@ impl Levels {
         if let Some(here) = local {
             return Ok(here);
         }
-        Ok(at("all".into())?.unwrap_or_else(|| ("all".into(), json!(first(mode, field)))))
+        Ok(at("all".into())?.unwrap_or_else(|| {
+            // Fill owns the default threshold, which is a structured choice.
+            let value = if mode == "long" {
+                Value::Null
+            } else {
+                json!(first(mode, field))
+            };
+            ("all".into(), value)
+        }))
     }
 }
 
@@ -214,6 +220,13 @@ impl ChatContext {
             },
         })
     }
+}
+
+pub(crate) fn agent(conn: &Connection, row: &ChatRow) -> Result<Option<i64>, CoreError> {
+    Ok(pref(conn, &format!("chat-context.agent.{}", row.id))?
+        .and_then(|id| id.as_i64())
+        .or(row.lead_crew)
+        .filter(|&id| id != 0))
 }
 
 fn first(mode: &str, field: &str) -> &'static str {
@@ -279,25 +292,28 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
                 Some(id) => active(conn, "agent", id)?,
                 None => to.is_null(),
             }),
-        ["chat-context", mode @ ("work" | "talk"), field, scope @ ..] => {
-            if !matches!(*field, "memory" | "rules" | "ask" | "permission")
-                || (*field == "permission" && *mode != "work")
-                || (*mode == "talk" && *field == "ask")
-            {
+        [
+            "chat-context",
+            mode @ ("work" | "talk" | "long"),
+            field,
+            scope @ ..,
+        ] => {
+            if !matches!(
+                (*mode, *field),
+                ("long", "at")
+                    | ("work" | "talk", "memory" | "rules")
+                    | ("work", "ask" | "permission")
+            ) {
                 return Ok(false);
             }
             let all = scope == ["all"];
             if !all {
                 let allowed = match scope {
-                    ["ai", ai] => permissions::known(ai),
+                    ["ai", ai] => *mode != "long" && permissions::known(ai),
                     ["project", id, "ai", ai] if *field == "permission" => {
                         permissions::known(ai) && live("project", id)?
                     }
-                    [level, id] => {
-                        (*level != "team" || *field == "permission")
-                            && (*mode != "talk" || *level != "project")
-                            && live(level, id)?
-                    }
+                    [level, id] => (*mode != "talk" || *level != "project") && live(level, id)?,
                     _ => false,
                 };
                 if !allowed {
@@ -308,6 +324,7 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
                 || (!all && to == "above")
                 || match *field {
                     "permission" => permissions::valid(to),
+                    "at" => crate::fill::valid(to),
                     "memory" => to == "off" || to == "read" || (*mode == "work" && to == "app"),
                     "rules" => to == "off" || to == "app",
                     "ask" => {
@@ -417,6 +434,10 @@ pub(crate) fn describe(side: &Value) -> String {
     } else {
         "above"
     };
+    if *mode == "long" {
+        let choice = crate::fill::describe(value, scope == ["all"]);
+        return format!("When a conversation gets long · {who} · {choice}");
+    }
     let choice = match value.as_str().unwrap_or(fallback) {
         "app" => "As in its own app",
         "read" => "Read only",

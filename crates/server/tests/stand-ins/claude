@@ -59,6 +59,10 @@ for line in sys.stdin:
                 files.append(str(home / ".claude" / "CLAUDE.md"))
                 files.extend(str(p) for p in (home / ".claude" / "rules").rglob("*.md"))
             answer = dict(memoryFiles=files,mcpTools=[])
+            if globals().get("text") == "measure":
+                assert q["request"].get("detail") == "summary"
+                answer.update(totalTokens=750,rawMaxTokens=1000,autoCompactThreshold=900,
+                    categories=[dict(name="Messages",kind="used",tokens=500),dict(name="Other",kind="free",tokens=250)])
         else:
             sys.exit(2)
         send(type="control_response",response=dict(request_id=q["request_id"],subtype="success",response=answer))
@@ -70,6 +74,10 @@ for line in sys.stdin:
     if text == "another session": session = str(uuid.uuid4())
     send(type="keep_alive")
     if working:
+        receipt = home / "received"
+        if receipt.exists() and receipt.read_text():
+            assert receipt.read_text() == session and text == "again"
+            receipt.write_text("")
         (home / "working-session").write_text(session + ":" + str(os.getpid()))
         send(type="system", subtype="init", model="model-1", apiKeySource="none",
              permissionMode="auto" if text == "wrong mode" else "default",
@@ -175,9 +183,23 @@ for line in sys.stdin:
     send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
     if "claudeMdExcludes" in settings: reply = "read only"
+    if text.startswith("Write a handoff for this conversation."):
+        messages = json.loads(text.splitlines()[-1])
+        owner = next(m for m in messages if m["by"] == "owner")
+        line = dict(source=owner["source"], text=owner["text"])
+        reply = json.dumps(dict(aim=line, requests=[line], decisions=line, done=line, open=line, failed=line, next=line))
+    if text.startswith("Receive this handoff."):
+        (home / "received").write_text(session)
+        reply = "RECEIVED"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     if text == "broken": print("{"); continue
     if text == "oversized": print(" " * (4 << 20)); continue
+    if text == "measure":
+        for _ in range(2):
+            send(type="system",subtype="compact_boundary",uuid="boundary",compact_metadata=dict(trigger="auto",pre_tokens=900))
+        send(type="result",subtype="success",is_error=False,result=reply,usage=dict(input_tokens=20,
+             cache_read_input_tokens=100,cache_creation_input_tokens=30,output_tokens=10))
+        continue
     send(type="assistant",message=dict(content=[dict(type="text",text=reply)]))
     send(type="result",subtype="success",is_error=False,result=reply)
 ' "$@"
