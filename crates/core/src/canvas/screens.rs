@@ -193,6 +193,18 @@ pub(super) fn has_html(item: &CanvasThing) -> bool {
     html_of(item).is_some()
 }
 
+pub(crate) fn last_version(
+    conn: &Connection,
+    canvas: i64,
+    thing: u32,
+) -> Result<Option<u32>, CoreError> {
+    Ok(conn.query_row(
+        "SELECT max(version) FROM canvas_screens WHERE canvas_id=?1 AND n=?2",
+        params![canvas, thing],
+        |r| r.get(0),
+    )?)
+}
+
 /// The version that the first screen under a note had when the note was written, and the one it has now.
 pub(crate) fn versions(
     conn: &Connection,
@@ -439,12 +451,7 @@ fn put(
         item.body["width"] = json!(w);
         item.body["height"] = json!(h);
     }
-    let last: Option<u32> = tx.conn.query_row(
-        "SELECT max(version) FROM canvas_screens WHERE canvas_id=?1 AND n=?2",
-        params![id, item.n],
-        |r| r.get(0),
-    )?;
-    let version = last
+    let version = last_version(tx.conn, id, item.n)?
         .max(html_of(&item).map(|(_, version)| version))
         .unwrap_or(0)
         + 1;

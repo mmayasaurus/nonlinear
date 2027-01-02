@@ -46,7 +46,7 @@ export function CanvasPage() {
   return (
     <LinksProvider openLink={(address) => { toast({ text: `This would open ${address}`, icon: 'link' }) }} issue={() => undefined}>
       <main tabIndex={-1} style={{ height: '100vh', overflow: 'auto', background: 'var(--panel)' }}>
-        {has === 'all' || has === 'none' || has === 'issue' ? <Lists has={has} /> : <OneCanvas has={has} count={howMany(from.get('things'))} isOff={from.has('off')} />}
+        {has === 'all' || has === 'none' || has === 'issue' ? <Lists has={has} /> : <OneCanvas has={has} count={howMany(from.get('things'))} isOff={from.has('off')} backup={has === 'backup' || from.has('backup')} />}
       </main>
       <Toasts />
     </LinksProvider>
@@ -103,7 +103,7 @@ function begin(has: string | null, count: number) {
   return { server, sync, first, listen: (hear: () => void) => { listeners.add(hear); return () => { listeners.delete(hear) } }, heard: () => heard, overtaken: () => overtaken, seen: () => { overtaken = null; tell() } }
 }
 
-function OneCanvas({ has, count, isOff }: { has: string | null; count: number; isOff: boolean }) {
+function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: number; isOff: boolean; backup: boolean }) {
   const [its] = useState(() => begin(has, count))
   const { server, sync, first } = its
   const heard = useSyncExternalStore(its.listen, its.heard)
@@ -174,7 +174,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}
       off={off}
-      readOnly={has === 'backup' ? 'This is a backup. Nothing can be changed in it.' : undefined}
+      readOnly={backup ? 'This is a backup. Nothing can be changed in it.' : undefined}
     />
   )
 }
