@@ -6,6 +6,7 @@ import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { RunsAt } from '../../screens/chats/not-in-wire.ts'
 import { programs } from '../../screens/crew/words.ts'
+import type { SideTabInput } from './kinds.ts'
 import { SIDEBAR_DEFAULT_WIDTH, useSidebarState } from './state.ts'
 import { useStore } from '../../store/hooks.tsx'
 import { activeRunningCount, useRunningNow } from './running.ts'
@@ -52,7 +53,7 @@ export function useLiveChatSidebar(chatId: number, isActiveSurface: boolean, wor
       show(next)
       if (next && !saved.state.open) saved.toggle(true)
     },
-    open: (...tabs: Parameters<typeof saved.open>) => { show(true); saved.open(...tabs) },
+    open: (...tabs: readonly SideTabInput[]) => { show(true); saved.open(...tabs) },
     reopen: () => { show(true); saved.reopen() },
   } : saved
   return {
