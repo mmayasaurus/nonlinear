@@ -315,7 +315,7 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
     if (el.value !== '') texts.set(el, [{ left, top, right, bottom }])
     else if (el.placeholder && isSeen(el)) unknown.push(el)
   }
-  const styles = look && (look.colors.length || look.fonts.length || look.sizes.length)
+  const styles = look && (look.colors.length || look.fonts.length || look.sizes.length || look.spacing?.length || look.corners.length)
     ? projectStyles(look, dark, parseFloat(styleOf(root).fontSize)) : null
   if (targets) names ??= uniqueNames(doc)
   const occupied: { el: Element; box: Box }[] = []
@@ -337,6 +337,13 @@ export function measure(doc: Document, parts: ReadonlyMap<string, ScreenPart>, v
       if (ground && onPage(box)) {
         saw(el, 'look-background')
         suggest(styles.color('background', ground))
+      }
+      if (onPage(box) && el !== doc.body) {
+        for (const property of ['padding', 'gap', 'margin', 'border-radius']) {
+          if (!(property === 'border-radius' ? look?.corners.length : look?.spacing?.length)) continue
+          saw(el, 'look-' + property)
+          suggest(styles.distance(property, style.getPropertyValue(property), size))
+        }
       }
       if (text && onPage(text)) {
         const ink = inkOf(style.color)

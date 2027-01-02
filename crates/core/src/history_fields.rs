@@ -194,11 +194,26 @@ pub(crate) fn field_words(
             let mut all = Vec::new();
             for color in value["colors"].as_array().into_iter().flatten() {
                 let [name, light, dark] = ["name", "light", "dark"].map(|key| text(color, key));
-                all.push(format!("{name} {light} / {dark}"));
+                all.push(if dark.is_empty() {
+                    format!("{name} {light} (no dark value)")
+                } else {
+                    format!("{name} {light} / {dark}")
+                });
             }
-            for kind in ["fonts", "sizes", "corners"] {
+            for kind in [
+                "fonts", "sizes", "corners", "spacing", "shadows", "logos", "parts",
+            ] {
                 for one in value[kind].as_array().into_iter().flatten() {
-                    all.push(format!("{} {}", text(one, "name"), text(one, "value")));
+                    let name = text(one, "name");
+                    if matches!(kind, "logos" | "parts") {
+                        let label = if kind == "logos" { "Logo" } else { "HTML part" };
+                        all.push(format!("{label}: {name}"));
+                    } else {
+                        let dark = one["dark"]
+                            .as_str()
+                            .map_or_else(String::new, |v| format!(" / {v}"));
+                        all.push(format!("{name} {}{dark}", text(one, "value")));
+                    }
                 }
             }
             (!all.is_empty()).then(|| all.join(", "))

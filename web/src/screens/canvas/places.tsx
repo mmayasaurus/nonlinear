@@ -97,7 +97,8 @@ export function useDestinations(canvas: CanvasRow, typed: string, choosing: bool
       send: async (what) => {
         const { name, sha, words, change, look } = await what.getPicture()
         if (what.isLinked) await what.once('link', () => link({ chat: row.id }, what.part.thing))
-        await what.once('message', () => say({ window: { chats: { say: { chat: row.id, words: [what.text, from(canvas, what), words].filter(Boolean).join('\n\n'), files: [{ name, sha }] } } } }))
+        const styles = look && await store.call({ window: { read_styles: { css: '', html: null, look } } })
+        await what.once('message', () => say({ window: { chats: { say: { chat: row.id, words: [what.text, from(canvas, what), words, styles?.text].filter(Boolean).join('\n\n'), files: [{ name, sha }] } } } }))
         if (what.isLinked) {
           await store.call({ window: { canvas_was_sent: { chat: row.id, canvas: canvas.id, thing: what.part.thing, change, picture: { sha, words, look } } } })
           await store.askAgain({ window: { canvases_of_chat: { chat: row.id } } })

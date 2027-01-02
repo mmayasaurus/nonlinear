@@ -53,7 +53,7 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
 })
 
 test('a cycle assignment and the projects in an initiative survive a reload', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/team/TST/issues', causes: [/^failed: \/v1\/(changes|call)$/] })
+  const page = await openWindow({ path: '/team/TST/issues', causes: [/^failed: \/v1\/(changes|call)$/, /ResizeObserver loop completed with undelivered notifications/] })
   const cycles = page.locator('#sidebar a[href="/team/TST/cycles"]')
   await expect(page.locator('#sidebar')).toBeVisible()
   await expect(cycles).toHaveCount(0)
@@ -62,14 +62,6 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await page.getByRole('menuitem', { name: 'Team settings' }).click()
   await page.locator('#sidebar').getByRole('link', { name: 'Planning', exact: true }).click()
   await page.getByRole('switch', { name: 'Plan work in cycles' }).press('Space')
-  await page.getByRole('button', { name: 'Back to app' }).click()
-  await expect(cycles).toBeVisible()
-  // The link is there before the answer is.
-  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
-  const [current, next, planned] = await nonlinear.call({ cycles: { team: 'TST' } })
-  if (!current) throw new Error('No current cycle.')
-  const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
-  if (!next || !planned) throw new Error('Expected two planned cycles.')
   // A mistyped number is seen before it is saved, and the field opens empty the next time.
   for (const i of [0, 1]) {
     await page.getByRole('button', { name: /Cycles to plan ahead$/ }).press('Enter')
@@ -84,6 +76,14 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
     if (i === 0) await page.getByRole('button', { name: 'Cancel' }).click()
     else await page.keyboard.press('Escape')
   }
+  await page.getByRole('button', { name: 'Back to app' }).click()
+  await expect(cycles).toBeVisible()
+  // The link is there before the answer is.
+  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
+  const [current, next, planned] = await nonlinear.call({ cycles: { team: 'TST' } })
+  if (!current) throw new Error('No current cycle.')
+  const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
+  if (!next || !planned) throw new Error('Expected two planned cycles.')
   await file(nonlinear.call, 'Later work', { cycle: planned.id })
   await cycles.click()
   await page.getByRole('link', { name: /Cycle \d+, next/ }).press('Enter')
@@ -2010,9 +2010,11 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await page.getByRole('link', { name: 'Merging' }).click()
     await page.getByRole('radio', { name: /That agent, after I approve/ }).press('Space')
     await expect.poll(async () => (await settings()).rules.who).toBe('after_yes')
-    await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
-    await expect.poll(async () => (await settings()).rules.on_pull.draft).toBe('progress')
     // The choices rest while the one before is being saved.
+    await expect(async () => {
+      await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
+      await expect.poll(async () => (await settings()).rules.on_pull.draft, { timeout: 2_000 }).toBe('progress')
+    }).toPass()
     await expect(async () => {
       await page.getByRole('radio', { name: 'Until they finish' }).press('Space')
       await expect.poll(async () => (await settings()).rules.wait_hours, { timeout: 1000 }).toBeNull()

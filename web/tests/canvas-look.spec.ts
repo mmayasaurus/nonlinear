@@ -254,3 +254,76 @@ test('a title typed for one picked design isn’t given to the next one', async 
     }
   }).toPass()
 })
+
+test('importing project styles asks before replacing a value and one undo restores the whole look', async ({ nonlinear, openWindow }) => {
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Cards', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const agent = await nonlinear.asAgent('agent-a')
+  const canvas = await agent.call({ canvas_new: { of: { project }, title: 'Layout' } })
+  await agent.call({ canvas_screen: { canvas, name: 'Label', html: '<p style="color:var(--accent)">Sample label</p>', part: null, size: null, seen: null, say: '', note: null } })
+  const before = { colors: [{ name: 'accent', light: '#123', dark: '' }], fonts: [], sizes: [], corners: [] }
+  await nonlinear.call({ edit: [{ what: { project }, changes: [{ field: 'look', from: null, to: before }] }] })
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
+  await page.setViewportSize({ width: 960, height: 640 })
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Colors and fonts…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Project look' })
+  const chooser = page.waitForEvent('filechooser')
+  await dialog.getByRole('button', { name: 'Import CSS…' }).click()
+  const name = 'wide'.repeat(10)
+  await (await chooser).setFiles([
+    { name: 'day.css', mimeType: 'text/css', buffer: Buffer.from('@import "other.css"; :root { --accent: #abc; --space-row: 8px; --photo: url(other.png) }') },
+    { name: 'night.css', mimeType: 'text/css', buffer: Buffer.from('.dark { --accent: #ffe }') },
+    { name: name + '.css', mimeType: 'text/css', buffer: Buffer.from(`:root { --font-${name}: "${name.repeat(3)}" }`) },
+  ])
+  const use = dialog.getByRole('button', { name: 'Use these styles' })
+  await expect(use).toBeDisabled()
+  await dialog.getByText('Skipped or changed (2)').click()
+  await expect(dialog.getByText(/other\.css/)).toBeVisible()
+  await expect(dialog.getByText(/other\.png/)).toBeVisible()
+  await dialog.locator('.canvas-look-options > div').filter({ hasText: '#abc' }).getByRole('button', { name: 'Use this value' }).click()
+  await use.click()
+  const details = dialog.getByRole('button', { name: `Details for ${name}` })
+  await expect(details.locator('svg')).toBeInViewport({ ratio: 1 })
+  await expect(dialog.getByRole('button', { name: `Remove ${name}` })).toBeInViewport({ ratio: 1 })
+  const saved = () => agent.call({ canvas_look: canvas })
+  expect(await saved()).toEqual(before)
+  await dialog.getByRole('button', { name: 'Save styles' }).click()
+  await expect.poll(saved).toMatchObject({
+    colors: [{ name: 'accent', light: '#abc', dark: '#ffe', source: ['day.css', '--accent'], dark_source: ['night.css', '--accent'] }],
+    spacing: [{ name: 'row', value: '8px' }],
+  })
+  const label = page.locator('.canvas-page iframe').first().contentFrame().getByText('Sample label')
+  await expect(label).toHaveCSS('color', 'rgb(170, 187, 204)')
+  // The canvas has an Undo of its own, for what is drawn by hand.
+  await page.getByRole('region', { name: 'Messages' }).getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(saved).toEqual(before)
+  await expect(label).toHaveCSS('color', 'rgb(17, 34, 51)')
+})
+
+test('a dropped HTML file cannot run code, load files or replace a screen of the same name', async ({ nonlinear, openWindow }) => {
+  const issue = await file(nonlinear.call, 'Check the card')
+  const agent = await nonlinear.asAgent('agent-a')
+  const canvas = await agent.call({ canvas_new: { of: { issue }, title: 'Layout' } })
+  await agent.call({ canvas_screen: { canvas, name: 'Card', html: '<p>Original</p>', part: null, size: null, seen: null, say: '', note: null } })
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
+  const asked: string[] = []
+  page.on('request', (request) => { if (request.url().includes('elsewhere')) asked.push(request.url()) })
+  const ground = page.locator('.canvas-ground .excalidraw').first()
+  await ground.evaluate((node) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['<script src="elsewhere.js"></script><img src="elsewhere.png"><p>Imported</p>'], 'Card.html', { type: 'text/html' }))
+    node.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))
+  })
+  const dialog = page.getByRole('dialog', { name: 'HTML import results' })
+  await dialog.getByText('Skipped or changed (2)').click()
+  await expect(dialog.getByText(/elsewhere\.js/)).toBeVisible()
+  await expect(dialog.getByText(/elsewhere\.png/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  const screen = (thing: string) => agent.call({ canvas_html: { canvas, thing, version: null, part: null } })
+  expect((await screen('Card')).html).toContain('Original')
+  const added = await screen('Card 2')
+  expect(added.outside).toBe(true)
+  expect(added.html).toContain('Imported')
+  expect(added.html).not.toContain('elsewhere')
+  expect(asked).toEqual([])
+})
