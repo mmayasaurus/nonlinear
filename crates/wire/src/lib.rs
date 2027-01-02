@@ -3,6 +3,8 @@
 
 mod asked;
 mod automation;
+mod opinions;
+pub use opinions::*;
 mod estimates;
 pub use estimates::*;
 mod planning;

@@ -18,6 +18,9 @@ import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
 import type { NoteAt } from "./NoteAt.ts";
+import type { OpinionIdea } from "./OpinionIdea.ts";
+import type { OpinionOptions } from "./OpinionOptions.ts";
+import type { OpinionPlan } from "./OpinionPlan.ts";
 import type { OwnField } from "./OwnField.ts";
 import type { PageAction } from "./PageAction.ts";
 import type { PauseWhat } from "./PauseWhat.ts";
@@ -48,4 +51,4 @@ blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: str
 /**
  * Grant from a matching pull request. None revokes by account ID alone.
  */
-pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } };
+pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } } | { "build_opinion": OpinionPlan } | { "ask_about_idea": OpinionIdea } | { "request_opinions": { id: string, who: Array<string>, until: number | null, options: OpinionOptions, } } | { "end_opinions": { round: number, } } | { "choose_summary_writer": { round: number, name: string, } };

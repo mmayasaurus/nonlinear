@@ -129,6 +129,15 @@ fn with_page<T>(
     read(rows.next()?.ok_or_else(missing)?)
 }
 
+/// Check the same access as opening a page, without reading or recording its text.
+pub(crate) fn can_read(c: &Connection, actor: Actor, id: i64) -> Result<bool, CoreError> {
+    match with_page(c, actor, id, |_| Ok(())) {
+        Ok(()) => Ok(true),
+        Err(CoreError::NotFound(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) fn for_note(c: &Connection, actor: Actor, id: i64) -> Result<Option<String>, CoreError> {
     with_page(c, actor, id, |row| Ok(row.get(4)?))
 }

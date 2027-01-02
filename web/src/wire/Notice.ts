@@ -34,7 +34,7 @@ notes?: Array<[number, number]>,
  */
 triage?: Array<number>, 
 /**
- * The votes that it asks the agent for.
+ * Positive numbers acknowledge invitations, negative numbers summary requests.
  */
 votes?: Array<number>, 
 /**

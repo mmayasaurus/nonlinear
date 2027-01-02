@@ -117,6 +117,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Opinions { .. } => ("opinions", Looks),
+        Op::Opinion { .. } => ("opinion", Works),
+        Op::Owner(OwnerOp::BuildOpinion(_)) => ("build opinion", Owner),
+        Op::Owner(OwnerOp::AskAboutIdea(_)) => ("ask about idea", Owner),
+        Op::Owner(OwnerOp::RequestOpinions { .. }) => ("request opinions", Owner),
+        Op::Owner(OwnerOp::EndOpinions { .. }) => ("end opinions", Owner),
+        Op::Owner(OwnerOp::ChooseSummaryWriter { .. }) => ("choose summary writer", Owner),
         Op::Votes { .. } => ("votes", Looks),
         Op::Vote { .. } => ("vote", Works),
         Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
@@ -1459,6 +1466,10 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Opinions { id, limit, offset } => {
+                value(store.opinions(ctx.actor, &id, limit, offset))
+            }
+            Op::Opinion { id, round, reply } => value(store.opinion(ctx, &id, round, &reply)),
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))
             }
@@ -1932,6 +1943,18 @@ impl Asked<'_> {
             } => value(store.link_pull(ctx, &issue, &repo, number, kind)),
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
+            }
+            OwnerOp::BuildOpinion(plan) => value(store.build_opinion(ctx, &plan)),
+            OwnerOp::AskAboutIdea(ask) => value(store.ask_about_idea(ctx, &ask)),
+            OwnerOp::RequestOpinions {
+                id,
+                who,
+                until,
+                options,
+            } => value(store.request_opinions(ctx, &id, &who, until, &options)),
+            OwnerOp::EndOpinions { round } => value(store.end_opinions(ctx, round)),
+            OwnerOp::ChooseSummaryWriter { round, name } => {
+                value(store.choose_summary_writer(ctx, round, &name))
             }
             OwnerOp::AskForVote { ids, who, until } => {
                 value(store.ask_for_vote(ctx, &ids, &who, until))
