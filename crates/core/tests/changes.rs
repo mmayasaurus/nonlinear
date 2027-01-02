@@ -1913,6 +1913,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         &[("owner", "page.settle", "", "Plan")],
     );
+    for (why, kind) in [(None, "page.suggest"), (Some("Why"), "page.suggest_why")] {
+        let w = nonlinear_wire::WritePage {
+            page,
+            from: Some(view.sha.clone()),
+            text: "Suggested".into(),
+            suggest: Some(true),
+            why: why.map(Into::into),
+            ..Default::default()
+        };
+        says(
+            &|| drop(b.store.write_page(&owner(), &w).unwrap()),
+            &[("owner", kind, "", "Plan")],
+        );
+    }
+    let of = nonlinear_wire::SuggestionsOf::Page(page);
+    let all = b.store.suggestions(&owner(), &of, 0).unwrap();
+    let declines = nonlinear_wire::AnswerSuggestions {
+        ids: vec![all.waiting[0].id],
+        answer: nonlinear_wire::SuggestionAnswer::Decline,
+        why: None,
+        version: Some(all.version),
+        revisions: vec![all.waiting[0].revision],
+    };
+    says(
+        &|| drop(b.store.answer_suggestions(&owner(), &declines).unwrap()),
+        &[("owner", "page.suggest_answer", "", "Plan")],
+    );
     says(
         &|| b.store.page_wrong(&owner(), page, "Check dates").unwrap(),
         &[("owner", "page.wrong", "", "Plan")],

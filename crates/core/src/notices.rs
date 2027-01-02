@@ -602,9 +602,11 @@ fn notice(
     }
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
+    parts.extend(suggested(&notes));
     for one in &notes {
         let note = one.note;
         parts.push(match &one.on {
+            crate::notes::On::Suggestion(..) => continue,
             crate::notes::On::Page(page) => format!("New note or reply on page {page}. Run `non notes --page {page}` and look for note {note}. If it isn’t listed, follow the command at the end to see older notes."),
             crate::notes::On::Canvas(canvas) => format!("New note or reply on canvas {canvas}. Run `non notes --canvas {canvas}` to read note {note}."),
             // The name of a file is somebody's words too, so it has a line of its own.
@@ -638,6 +640,43 @@ fn notice(
         moves: moves.into_iter().map(|one| one.about).collect(),
         news: claims.into_iter().map(|one| one.about).collect(),
     }))
+}
+
+/// What became of an agent's suggestions, all in one line, with the reasons below it.
+fn suggested(notes: &[crate::notes::Due]) -> Option<String> {
+    let (mut line, mut whys) = (Vec::new(), Vec::new());
+    for one in notes {
+        let crate::notes::On::Suggestion(page, step) = &one.on else {
+            continue;
+        };
+        let note = one.note;
+        let Some(step) = step else {
+            line.push(format!(
+                "New reply to your suggestion {note} on page {page}. Run `non suggestion {note}`."
+            ));
+            continue;
+        };
+        // A name stands in no sentence of ours.
+        let by = if step.by.is_some() {
+            " by another agent"
+        } else {
+            " by the owner"
+        };
+        line.push(format!(
+            "Your suggestion {note} on page {page} was {}{by}.",
+            step.what
+        ));
+        // After an edit it is what the suggestion said before, and its author knows that.
+        if !step.why.is_empty() && step.what != "edited" {
+            let why = crate::search::cut(&step.why, 400);
+            whys.push(format!(
+                "Why, for suggestion {note}:\n{}",
+                nonlinear_wire::quoted_by(&why, false, step.by.as_deref())
+            ));
+        }
+    }
+    let line = (!line.is_empty()).then(|| line.join(" "))?;
+    Some([vec![line], whys].concat().join("\n"))
 }
 
 /// Something about a claim that its agent hasn't heard, and the words for it.

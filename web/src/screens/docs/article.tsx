@@ -119,6 +119,9 @@ export function Article(props: ArticleProps) {
   }
   /** Somebody said that the marks are in the way. That holds for what comes later, too. */
   const [isHidden, setHidden] = useState(false)
+  /** Whether suggestions show in the text. Until somebody chooses they do, but never
+      while somebody writes or comes from the search, which marks what it found in the text itself. */
+  const [reviews, setReviews] = useState<boolean>()
   /** "Not now", until somebody comes back to the page. */
   const [isLater, setLater] = useState(false)
   const [isSharing, setSharing] = useState(false)
@@ -188,6 +191,10 @@ export function Article(props: ArticleProps) {
   const saveState = text.state?.state === 'only_here' ? text.state.says
     : textOff === AWAY && text.isWritten ? ONLY_HERE
       : note && !note.readOnly ? says : isSaving ? 'Saving…' : text.isWritten ? 'Not saved yet' : 'Saved'
+  const Review = props.suggestions?.panel
+  const waiting = props.suggestions?.waiting ?? 0
+  if (waiting > 0 && reviews === undefined && edit.session) setReviews(false)
+  const isReviewed = Review !== undefined && canMark && (reviews ?? (waiting > 0 && !edit.session && !page.found))
   const write = (next: string) => {
     edit.typed(next)
     text.onChange(next)
@@ -263,7 +270,7 @@ export function Article(props: ArticleProps) {
   }, [value, box])
   // A read-only selection needn't have keyboard focus. Only take N if
   // both ends are in this text and nobody is typing elsewhere.
-  const readOnly = !isAsText && (!writes || isMarked)
+  const readOnly = !isAsText && (!writes || isMarked || isReviewed)
   const active = usePaneActive()
   const readNote = useEffectEvent((event: KeyboardEvent) => {
     if (!active) return
@@ -338,6 +345,7 @@ export function Article(props: ArticleProps) {
                   {...props}
                   off={textOff}
                   isAsText={isAsText}
+                  onSuggestions={Review && canMark ? () => { setReviews(true) } : undefined}
                   onBegin={() => {
                     early.current = null
                   }}
@@ -436,6 +444,9 @@ export function Article(props: ArticleProps) {
               setPassage({ version: props.notes.version, from, to: from + quote.trimEnd().split('\n').length - 1 })
               onAbout(true)
             }}>
+              {Review && (
+                <Review page={id} waiting={waiting} isShown={isReviewed} off={canMark ? undefined : isAsText ? 'Choose Show as a page first.' : 'Wait for your text to save.'} onShow={setReviews} pages={pages} returnTo={toName} />
+              )}
               {/* In words that the server doesn't have, nobody knows where a question belongs. */}
               {!canMark && !writes && inText.map((one) => <div key={one.key} className="markdown-slot">{one.show}</div>)}
               {isAsText ? (
@@ -468,7 +479,7 @@ export function Article(props: ArticleProps) {
                   />
                 </StillWrites>
                 </>
-              ) : isMarked ? (
+              ) : isReviewed ? null : isMarked ? (
                 <ChangedText name={page.name} text={cut(page.text)} places={changed.places.map((place) => ({ ...place, line: place.line - above }))} {...placed} />
               ) : (
                 <PageText
@@ -484,7 +495,7 @@ export function Article(props: ArticleProps) {
                 />
               )}
             </div>
-            {writes && !isMarked && text.value.trim() === '' && (
+            {writes && !isMarked && !isReviewed && text.value.trim() === '' && (
               <div className="docs-patterns" role="group" aria-label="Begin with">
                 <span>Begin with</span>
                 {patterns.map(({ name: its, text: words }) => (
@@ -530,7 +541,8 @@ export function Article(props: ArticleProps) {
           onCheck={props.onCheck}
         />
       )}
-      <Share {...sharing} project={props.project} isOpen={isSharing} onClose={() => { setSharing(false) }} />
+      <Share {...sharing} project={props.project} isOpen={isSharing} onClose={() => { setSharing(false) }}
+        crew={crew} deciders={page.deciders ?? []} onDeciders={props.onDeciders && ((agents) => props.onDeciders?.(id, agents) ?? Promise.resolve())} />
     </>
   )
 }
@@ -583,6 +595,8 @@ function PutInside({ words, icon, off, onPut }: { words: string; icon: 'docs' | 
 
 interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'onTrash' | 'onExport' | 'onDuplicate' | 'onInside' | 'onPrivateInside' | 'onVersions' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
+  /** Also once none waits, for those that were decided. */
+  onSuggestions?: (() => void) | undefined
   /** "Show as text" was pressed, and the menu closes. */
   onBegin: () => void
   /** Shows it as text, or as a page again. */
@@ -591,7 +605,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'places' | 'o
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, onVersions, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, onVersions, onExport, onTrash, returnTo, note, off, isAsText, onSuggestions, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -625,6 +639,7 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
         {!note && <MenuItem icon="undo" onAction={onVersions}>Versions</MenuItem>}
+        {onSuggestions && <MenuItem icon="comment" onAction={onSuggestions}>Suggestions</MenuItem>}
         {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
         {onPrivateInside && <MenuItem icon="person" off={off} onAction={onPrivateInside}>Add a private subpage</MenuItem>}
         {onDuplicate && <MenuItem icon="docs" off={off} onAction={() => { onDuplicate(page.id) }}>Duplicate</MenuItem>}

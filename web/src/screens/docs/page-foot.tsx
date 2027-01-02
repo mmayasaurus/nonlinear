@@ -103,8 +103,10 @@ function OtherWriter({ page, root, blockAt }: { page: PageView } & Pick<Edit, 'r
     }
     blockAt.current?.(last.at)?.scrollIntoView({ block: 'center' })
   }
-  return <span className="foot-other">
-    <Button look="quiet" onPress={go}><Words>{`${last.writer} edited ${last.heading ? `“${last.heading}”` : 'this page'}`}</Words></Button>
+  // The text keeps the focus, also for the moment in which the browser would take it: leaving it saves
+  // the page, and what that says can push this button away mid-press.
+  return <span className="foot-other" onMouseDownCapture={(event) => { event.preventDefault() }}>
+    <Button look="quiet" preventFocusOnPress onPress={go}><Words>{`${last.writer} edited ${last.heading ? `“${last.heading}”` : 'this page'}`}</Words></Button>
   </span>
 }
 

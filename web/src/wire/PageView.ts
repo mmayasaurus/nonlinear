@@ -8,4 +8,12 @@ export type PageView = { line: PageLine, at: number, version: number, sha: strin
 /**
  * Its files. The text names the ones it shows as `/file/12`.
  */
-files: Array<FileView>, };
+files: Array<FileView>, 
+/**
+ * So many suggestions wait beside it. None of their words are in `text`.
+ */
+suggestions?: number, 
+/**
+ * The agents that the owner lets decide on suggestions here. Only the owner is told.
+ */
+deciders?: Array<string>, };

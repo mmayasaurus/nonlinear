@@ -209,8 +209,10 @@ fn start(agent: Option<&str>) -> Vec<String> {
 }
 
 fn tool_name(command: &str) -> String {
-    if command == "page write" {
-        return "write_page".into();
+    match command {
+        "page write" => return "write_page".into(),
+        "suggestion" => return "decide_suggestion".into(),
+        _ => {}
     }
     command.replace([' ', '-'], "_")
 }
@@ -311,9 +313,19 @@ impl Tool {
                         | ("update", "text")
                         | (
                             "page",
-                            "page" | "section" | "version" | "live" | "live_list" | "live_offset"
+                            "page"
+                                | "section"
+                                | "version"
+                                | "live"
+                                | "live_list"
+                                | "live_offset"
+                                | "suggestions"
                         )
-                        | ("write_page", "text" | "page" | "section")
+                        | ("write_page", "text" | "page" | "section" | "suggest")
+                        | (
+                            "decide_suggestion",
+                            "id" | "accept" | "decline" | "undo" | "version" | "revision"
+                        )
                         | ("comment" | "resolve", "text")
                         | (
                             "create",
@@ -352,6 +364,10 @@ impl Tool {
     /// Whether it changes nothing. The command itself says so, once it is read from the
     /// least that it can be given.
     pub(crate) fn only_looks(&self) -> bool {
+        // Without an answer it only shows the suggestion. An agent program must still ask before it.
+        if self.name == "decide_suggestion" {
+            return false;
+        }
         let mut least = Map::new();
         for input in self.inputs.iter().filter(|input| input.needed) {
             let value = match input.kind {

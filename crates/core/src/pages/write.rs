@@ -13,6 +13,7 @@ pub(super) struct Version {
     pub sha: String,
     pub text: String,
     pub writers: Vec<String>,
+    pub(super) how: String,
     pub(super) author: String,
     pub(super) at: i64,
     previous: u32,
@@ -24,7 +25,7 @@ pub(super) fn version(
     number: Option<u32>,
 ) -> Result<Version, CoreError> {
     let mut q = c.prepare_cached(
-        "SELECT version,sha,text,writers,author,previous,at FROM page_versions
+        "SELECT version,sha,text,writers,author,previous,at,how FROM page_versions
         JOIN page_texts USING(sha) WHERE page_id=?1 AND version=coalesce(?2,(SELECT current_version FROM pages WHERE id=?1))",
     )?;
     let mut rows = q.query(params![page, number])?;
@@ -39,6 +40,7 @@ pub(super) fn version(
         author: r.get(4)?,
         previous: r.get(5)?,
         at: r.get(6)?,
+        how: r.get(7)?,
     })
 }
 
@@ -162,7 +164,7 @@ impl Store {
     pub fn write_page(&self, ctx: &Ctx, w: &WritePage) -> Result<Wrote, CoreError> {
         self.write(ctx, "write_page", w, |tx| {
             let page = w.page;
-            find(tx.conn, ctx, page, tx.now, true)?;
+            let suggests = super::suggest::suggests(&find(tx.conn, ctx, page, tx.now, false)?, ctx, w)?;
             let owner = ctx.actor == Actor::Owner;
             if w.start.is_some() && (!owner || w.from.is_some()) {
                 return Err(CoreError::Invalid("Only the owner’s window can send the original text without a hash. Read the page and try again.".into()));
@@ -171,6 +173,15 @@ impl Store {
             let source = if w.start.is_none() { starting(tx, w)? } else { None };
             let Some(base) = w.start.as_deref().or_else(|| source.as_ref().map(|v| v.text.as_str())) else { return Ok(Wrote::WhichStart) };
             let mut sent = edit(base, w)?;
+            if suggests {
+                let Some(source) = &source else {
+                    return Err(CoreError::Invalid("Read the page again, then suggest the change.".into()));
+                };
+                if !owner {
+                    sent = keep_spelling(base, &sent);
+                }
+                return super::suggest::add(tx, page, source, &sent, w.why.as_deref());
+            }
             if sent == base {
                 let differs = old.text != w.text;
                 return Ok(Wrote::Done {
@@ -188,10 +199,10 @@ impl Store {
                 let (pieces, of_the_owner, share) = omitted(start, &sent);
                 left = of_the_owner;
                 if !w.take_out && (of_the_owner > 0 || share >= 33) {
-                    save(tx, page, Some(&old), &sent, "not_taken", left)?;
+                    let suggestion = super::suggest::add_refused(tx, page, start, &sent, w.why.as_deref())?;
                     let (pieces, writers): (Vec<_>, Vec<_>) = pieces.into_iter().unzip();
                     let writers = writers.into_iter().map(|by| shown(tx.conn, by)).collect::<Result<_, _>>()?;
-                    return Ok(Wrote::LeavesOut { pieces, writers, of_the_owner, share });
+                    return Ok(Wrote::LeavesOut { pieces, writers, of_the_owner, share, suggestion });
                 }
             }
             let joined = if owner { join(base, &sent, &old.text) } else { join(base, &old.text, &sent) };
@@ -238,6 +249,9 @@ impl Store {
                     beside.push(tx.conn.last_insert_rowid());
                 }
             }
+            if !owner {
+                super::suggest::went_on(tx, page)?;
+            }
             if text == sent && beside.is_empty() {
                 super::tree::remember(tx, ctx, page, number.unwrap_or(old.number))?;
             }
@@ -254,14 +268,14 @@ impl Store {
     }
 }
 
-fn line_at(text: &str, at: usize) -> u32 {
+pub(super) fn line_at(text: &str, at: usize) -> u32 {
     if at == text.len() {
         return count(text.lines().count());
     }
     count(text[..at].bytes().filter(|b| *b == b'\n').count())
 }
 
-fn line_start(text: &str, line: u32) -> usize {
+pub(super) fn line_start(text: &str, line: u32) -> usize {
     if line == 0 {
         return 0;
     }
@@ -271,14 +285,14 @@ fn line_start(text: &str, line: u32) -> usize {
 }
 
 // Follow the next surviving piece when a writer deleted the disputed one.
-fn follows(diff: &Compared, from: usize) -> Option<usize> {
+pub(super) fn follows(diff: &Compared, from: usize) -> Option<usize> {
     diff.fates.iter().skip(from).find_map(|fate| match fate {
         Fate::Same(i) | Fate::Moved(i) => Some(*i),
         Fate::Changed(i) => diff.changes[*i].now.first().copied(),
     })
 }
 
-fn conflicts(text: &str, places: Vec<Place>, second: &str) -> Vec<PageConflict> {
+pub(super) fn conflicts(text: &str, places: Vec<Place>, second: &str) -> Vec<PageConflict> {
     if places.is_empty() {
         return Vec::new();
     }
@@ -322,8 +336,64 @@ pub(super) fn save(
     how: &str,
     left: u32,
 ) -> Result<u32, CoreError> {
-    let c = tx.conn;
     let author = tx.ctx.actor.author()?;
+    let n = record(tx, page, old, text, (how, &author), left)?;
+    if how != "not_taken" {
+        becomes_current(tx, page, n, text, &author)?;
+        // What somebody wrote just now. An older text that comes back opens nothing new.
+        if how != "put_back" {
+            let before = old.map_or("", |v| v.text.as_str());
+            let files = super::files::may_bring(tx, before, text)?;
+            super::files::keep(tx.conn, page, &files)?;
+        }
+    }
+    told(tx, page, old, n, how)?;
+    Ok(n)
+}
+
+pub(super) fn told(
+    tx: &Tx,
+    page: i64,
+    old: Option<&Version>,
+    n: u32,
+    how: &str,
+) -> Result<(), CoreError> {
+    let previous = old.map_or(0, |v| v.number);
+    tx.event(
+        if old.is_none() {
+            "page.new"
+        } else {
+            "page.version"
+        },
+        None,
+        json!({"page":page,"version":previous}),
+        json!({"page":page,"version":n,"how":how}),
+    )
+}
+
+pub(super) fn becomes_current(
+    tx: &Tx,
+    page: i64,
+    n: u32,
+    text: &str,
+    author: &str,
+) -> Result<(), CoreError> {
+    tx.conn.execute("UPDATE pages SET current_version=?2,changed_by=CASE WHEN checked_by<>?3 THEN ?3 ELSE changed_by END WHERE id=?1", params![page, n, author])?;
+    links(tx.conn, page, text)
+}
+
+/// Keeps a text in the history of its page, without making it the page. `author` can be somebody
+/// else than whoever is at it now.
+pub(super) fn record(
+    tx: &Tx,
+    page: i64,
+    old: Option<&Version>,
+    text: &str,
+    (how, author): (&str, &str),
+    left: u32,
+) -> Result<u32, CoreError> {
+    let c = tx.conn;
+    let author = author.to_owned();
     let sha = hex(&Sha256::digest(text.as_bytes()));
     let previous = old.map_or("", |v| v.text.as_str());
     let previous_cut = pieces(previous);
@@ -332,7 +402,7 @@ pub(super) fn save(
     let after = Side::from_pieces(text, &cut);
     let mut names = Names::default();
     let diff = compare(&before, &names.of(&before), &after, &names.of(&after));
-    if how != "not_taken"
+    if !matches!(how, "not_taken" | super::suggest::SUGGESTED)
         && let Some(old) = old
     {
         // Keep the question and its answer on the same passage as the page changes.
@@ -411,26 +481,6 @@ pub(super) fn save(
         "INSERT INTO page_versions(page_id,version,sha,writers,author,at,session_id,how,previous,places,left_out)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         params![page, n, sha, serde_json::to_string(&writers)?, author, tx.now, tx.ctx.session, how, previous, count(changes), left],
-    )?;
-    if how != "not_taken" {
-        c.execute("UPDATE pages SET current_version=?2,changed_by=CASE WHEN checked_by<>?3 THEN ?3 ELSE changed_by END WHERE id=?1", params![page, n, author])?;
-        links(c, page, text)?;
-        // What somebody wrote just now. An older text that comes back opens nothing new.
-        if how != "put_back" {
-            let before = old.map_or("", |v| v.text.as_str());
-            let files = super::files::may_bring(tx, before, text)?;
-            super::files::keep(c, page, &files)?;
-        }
-    }
-    tx.event(
-        if old.is_none() {
-            "page.new"
-        } else {
-            "page.version"
-        },
-        None,
-        json!({"page":page,"version":previous}),
-        json!({"page":page,"version":n,"how":how}),
     )?;
     Ok(n)
 }
@@ -525,6 +575,44 @@ pub(super) fn beside(c: &Connection, page: i64) -> Result<Vec<PageBeside>, CoreE
     Ok(out)
 }
 
+/// The page without what version `n` did. Nothing if somebody wrote there since.
+pub(super) fn taken_back(
+    c: &Connection,
+    page: i64,
+    now: &Version,
+    n: u32,
+) -> Result<Option<String>, CoreError> {
+    let v = version(c, page, Some(n))?;
+    let previous = version(c, page, Some(v.previous))?;
+    let joined = join(&v.text, &now.text, &previous.text);
+    Ok(joined.places.is_empty().then_some(joined.text))
+}
+
+/// Puts `other` in the place of `mine` on this line, or there if nothing of it is left. `false` if
+/// something else stands there.
+pub(super) fn put_in(text: &mut String, line: u32, mine: &str, other: &str) -> bool {
+    let at = line_start(text, line);
+    if mine.is_empty() {
+        if !other.is_empty() {
+            let gap = only_line_end(text).unwrap_or("\n").repeat(2);
+            if at < text.len() {
+                text.insert_str(at, &format!("{other}{gap}"));
+            } else {
+                if !text.is_empty() {
+                    text.push_str(&gap);
+                }
+                text.push_str(other);
+            }
+        }
+        true
+    } else if text[at..].starts_with(mine) {
+        text.replace_range(at..at + mine.len(), other);
+        true
+    } else {
+        false
+    }
+}
+
 pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), CoreError> {
     let old = version(tx.conn, page, None)?;
     let stale =
@@ -534,13 +622,7 @@ pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), Core
             version(tx.conn, page, Some(*n))?.text
         }
         PageAction::TakeBack { version: n } => {
-            let v = version(tx.conn, page, Some(*n))?;
-            let previous = version(tx.conn, page, Some(v.previous))?;
-            let joined = join(&v.text, &old.text, &previous.text);
-            if !joined.places.is_empty() {
-                return Err(stale());
-            }
-            joined.text
+            taken_back(tx.conn, page, &old, *n)?.ok_or_else(stale)?
         }
         PageAction::Settle { id, how, from } if *from == old.sha => {
             let b = beside(tx.conn, page)?
@@ -569,28 +651,16 @@ pub(super) fn change(tx: &Tx, page: i64, action: &PageAction) -> Result<(), Core
             super::files::keep(tx.conn, page, &serde_json::from_str::<Vec<i64>>(&files)?)?;
             let mut text = old.text.clone();
             let mine = b.place.now.unwrap_or_default();
-            let other = b.place.text.unwrap_or_default();
-            let at = line_start(&text, b.place.line);
-            let gap = only_line_end(&text).unwrap_or("\n").repeat(2);
-            if mine.is_empty() {
-                if !other.is_empty() {
-                    if at < text.len() {
-                        text.insert_str(at, &format!("{other}{gap}"));
-                    } else {
-                        if !text.is_empty() {
-                            text.push_str(&gap);
-                        }
-                        text.push_str(&other);
-                    }
-                }
-            } else if text[at..].starts_with(&mine) {
-                let replacement = match how {
-                    Settle::Both if other.is_empty() => mine.clone(),
-                    Settle::Both => format!("{mine}{gap}{other}"),
-                    _ => other,
+            let mut other = b.place.text.unwrap_or_default();
+            if matches!(how, Settle::Both) && !mine.is_empty() {
+                let gap = only_line_end(&text).unwrap_or("\n").repeat(2);
+                other = if other.is_empty() {
+                    mine.clone()
+                } else {
+                    format!("{mine}{gap}{other}")
                 };
-                text.replace_range(at..at + mine.len(), &replacement);
-            } else {
+            }
+            if !put_in(&mut text, b.place.line, &mine, &other) {
                 return Err(stale());
             }
             text

@@ -3,4 +3,4 @@
 /**
  * Which lines to give.
  */
-export type InboxFilter = "happened" | "everything";
+export type InboxFilter = "happened" | "suggested" | "everything";
