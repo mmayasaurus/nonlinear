@@ -166,7 +166,15 @@ pub(crate) async fn list(app: Arc<App>) -> Result<Vec<Worktree>, Refusal> {
     let copies = |app: Arc<App>| {
         blocking(move || {
             app.in_place()?;
-            app.store.work_clones().map_err(Refusal::from)
+            let mut copies = app.store.work_clones()?;
+            // A command of the owner's runs in there as an agent does.
+            if let Some(window) = &app.settings.window {
+                let runs = window.runs.places();
+                copies
+                    .iter_mut()
+                    .for_each(|copy| copy.busy.extend(runs.iter().cloned()));
+            }
+            Ok::<_, Refusal>(copies)
         })
     };
     let copies_before = copies(Arc::clone(&app)).await??;

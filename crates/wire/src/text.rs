@@ -176,13 +176,16 @@ pub fn holds_passwords(path: &str, bytes: &[u8]) -> bool {
                 | ".NPMRC"
                 | ".NETRC"
                 | ".PYPIRC"
+                | ".PGPASS"
+                | ".HTPASSWD"
+                | "HTPASSWD"
                 | ".GIT-CREDENTIALS"
                 | "CREDENTIALS"
                 | "CREDENTIALS.JSON"
         )
         || s.strip_prefix(".ENV.")
             .is_some_and(|of| !matches!(of, "EXAMPLE" | "SAMPLE" | "TEMPLATE"))
-        || ["ID_RSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
+        || ["ID_RSA", "ID_DSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
             .iter()
             .any(|prefix| s.starts_with(prefix))
         || (s.starts_with("SERVICE-ACCOUNT") && s.ends_with(".JSON"))
