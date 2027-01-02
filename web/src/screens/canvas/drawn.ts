@@ -251,9 +251,10 @@ export function restOf(one: Element, parts: ReadonlySet<Element>, view: Window, 
       if (at(its, 'visibility') !== 'hidden') {
         if (child.localName === 'svg') { looks.push(...pictureOf(child, view, looked)); continue }
         if (boxOf(its).some((value) => value !== '')) {
-          const { width, height } = child.getBoundingClientRect()
+          const { x, y, width, height } = child.getBoundingClientRect()
+          const home = one.getBoundingClientRect()
           looks.push('box', ...boxOf(its))
-          places.push(String(Math.round(width)), String(Math.round(height)))
+          places.push(...[x - home.x, y - home.y, width, height].map((value) => String(Math.round(value))))
         }
         addEffects(its, around)
         const words = tidy([...child.childNodes].filter((node) => node.nodeType === 3).map((node) => node.nodeValue ?? '').join(' '))

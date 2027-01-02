@@ -106,7 +106,7 @@ test('what lies on top is a difference only where something lies below it', () =
   const before = [at(1, 1, 0, 'a1'), at(2, 1, 20, 'a2'), at(3, 1, 200, 'a3')]
   const says = (after: CanvasThing[]) => thingDifferences(before, after).map((one) => one.says)
   expect(says([at(1, 2, 0, 'a1V'), at(2, 2, 20, 'a2V'), at(3, 2, 200, 'a0')])).toEqual([])
-  expect(says([at(1, 2, 0, 'a4'), at(2, 1, 20, 'a2'), at(3, 1, 200, 'a3')])).toEqual(['Box Low: brought forward or sent back.'])
+  expect(says([at(1, 2, 0, 'a4'), at(2, 1, 20, 'a2'), at(3, 1, 200, 'a3')])).toEqual(['Box Low: stacking order changed.'])
 })
 
 test('what comes back with an earlier canvas is what the core puts back, also when only a label looks different', () => {

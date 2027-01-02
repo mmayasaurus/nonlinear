@@ -140,7 +140,7 @@ function Card({ canvas, notes, href, people, from, ...fills }: CardProps & { fro
         <p className="canvas-card-says">
           <span>
             {notes > 0 ? <><Dot />{counted(notes, 'open note')}</>
-              : picked ? <><Picked /><Words>{`Picked: ${picked.name}${canvas.picked_now?.changed === true ? ', changed since' : ''}`}</Words></>
+              : picked ? <><Picked /><Words>{`Picked: ${picked.name}${canvas.picked_now?.changed === true ? ' · Changed since you picked it' : ''}`}</Words></>
               : things === 0 ? 'Empty' : counted(things, 'thing')}
           </span>
           <When at={at} />
@@ -220,7 +220,7 @@ function Large({ canvas, notes, href, people, only, linkedFrom, ...of }: CardPro
         {linkedFrom !== undefined && <Line sign={<Icon name="link" size={16} color="mut" />}><Words>{linkedFrom}</Words></Line>}
         {picked && (
           <Line sign={<Picked />}>
-            You picked <strong><Words>{picked.name}</Words></strong>.{canvas.picked_now?.changed === true && ' It has changed since.'}
+            You picked <strong><Words>{picked.name}</Words></strong>.{canvas.picked_now?.changed === true && ' It’s changed since then.'}
             {picked.why !== '' && <span className="canvas-best-why"><Words>{`“${picked.why}”`}</Words></span>}
           </Line>
         )}

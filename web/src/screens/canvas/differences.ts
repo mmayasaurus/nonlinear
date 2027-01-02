@@ -273,7 +273,7 @@ export function thingDifferences(before: readonly CanvasThing[], after: readonly
       ...(isOtherIn(was, is, 'strokeColor') || isOtherIn(was, is, 'backgroundColor') ? ['another color'] : []),
       ...(isOtherIn(was, is, 'fileId') ? ['another picture'] : []),
       ...(typeOf(is) !== 'text' && isOtherIn(was, is, 'points') ? ['another line'] : []),
-      ...(isTurned ? ['brought forward or sent back'] : []),
+      ...(isTurned ? ['stacking order changed'] : []),
     ]
     return row(`${titled(was, inOld.get(was.id))}: ${list.length === 0 ? 'changed' : list.join(', ')}.`)
   })
