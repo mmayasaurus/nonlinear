@@ -5,7 +5,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// Where clouds hand out their own sign-ins to whoever asks from inside. No page is there, so
 /// these stay closed whatever the owner allows. Each has its line in `docs/addresses.txt`.
-const CLOUDS: [&str; 9] = [
+pub const CLOUDS: [&str; 9] = [
     "100.100.100.200",
     "168.63.129.16",
     "169.254.169.254",
@@ -245,10 +245,15 @@ pub(crate) fn is_public(ip: IpAddr) -> bool {
                 || (a == 192 && b == 0 && c == 0)
                 || (a == 198 && (b == 18 || b == 19)))
         }
-        // All that is given out so far, without the ones that carry an address of the older kind.
+        // All that is given out so far, without the ones that carry an address of the older kind, and
+        // without the two ranges that only stand in examples.
         IpAddr::V6(v) => {
             let [a, b, ..] = v.segments();
-            (0x2000..0x4000).contains(&a) && a != 0x2002 && !(a == 0x2001 && b < 0x200)
+            let is_example = (a == 0x2001 && b == 0xdb8) || (a == 0x3fff && b < 0x1000);
+            (0x2000..0x4000).contains(&a)
+                && a != 0x2002
+                && !(a == 0x2001 && b < 0x200)
+                && !is_example
         }
     }
 }

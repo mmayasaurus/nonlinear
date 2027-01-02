@@ -13,8 +13,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use nonlinear_server::web::{
-    Allows, Gate, GateAt, Gates, Host, Lists, Network, NoLists, Ours, Outside, StoreId, TheMac,
-    Through, Times, USER, WhyNot,
+    Allows, CLOUDS, Gate, GateAt, Gates, Host, Lists, Network, NoLists, Ours, Outside, StoreId,
+    TheMac, Through, Times, USER, WhyNot,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -508,6 +508,9 @@ async fn a_public_name_that_leads_home_isnt_followed() {
         "255.255.255.255",
         "240.0.0.1",
         "ff02::1",
+        // Only for examples.
+        "2001:db8::1",
+        "3fff::1",
     ] {
         outside.name("home.example", &[&[home]]);
         assert_eq!(
@@ -750,7 +753,6 @@ async fn with_the_tick_a_websites_own_gate_reaches_the_network() {
     outside.name("nas.example", &[&["2a01:db9:1:2::77"]]);
     outside.name("home.example", &[&["127.0.0.1"]]);
     outside.name("self.local", &[&[SELF]]);
-    outside.name("cloud.example", &[&["169.254.169.254"]]);
     let gate = gate(&outside, Allows::Web { near: true }).await;
     assert_eq!(
         get(gate.at(), "printer.local", 80).await.unwrap(),
@@ -765,14 +767,13 @@ async fn with_the_tick_a_websites_own_gate_reaches_the_network() {
             "{host}"
         );
     }
-    for cloud in [
-        "cloud.example",
-        "169.254.170.2",
-        "100.100.100.200",
-        "[fd00:ec2::254]",
-        "168.63.129.16",
-    ] {
-        assert_eq!(get(gate.at(), cloud, 80).await, Err(REFUSED), "{cloud}");
+    for cloud in CLOUDS {
+        outside.name("cloud.example", &[&[cloud]]);
+        for host in [cloud, "cloud.example"] {
+            assert_eq!(get(gate.at(), host, 80).await, Err(REFUSED), "{cloud}");
+            let why = gate.why(&Host::name(host), 80);
+            assert_eq!(why, Some(WhyNot::Cloud), "{cloud}");
+        }
     }
     assert_eq!(home.seen(), 0);
 }
@@ -1181,7 +1182,147 @@ async fn a_proxy_that_takes_only_names_opens_nothing_until_the_owner_chose_it() 
                 "only-the-proxy-knows.example:443"
             ]
         );
+
+        // One address is refused, and for the other one the proxy can't be reached, in both orders.
+        outside.name("site.example", &[&[SITE, OTHER]]);
+        let (host, port) = ("proxy.example".to_owned(), proxy.port);
+        let way = match socks {
+            true => Through::Socks { host, port },
+            false => Through::Http { host, port },
+        };
+        outside.proxy(move |_| vec![way.clone()]);
+        let (up, down): ([&str; 1], [&str; 1]) = (["127.0.0.1"], ["45.67.89.12"]);
+        for order in [[&up[..], &down, &up], [&down, &up, &up]] {
+            outside.name("proxy.example", &order);
+            assert_eq!(get(chose.at(), "site.example", 443).await.unwrap(), "site");
+            assert_eq!(proxy.asked().last().unwrap(), "site.example:443");
+        }
+        outside.name("site.example", &[&[SITE]]);
     }
+}
+
+/// A proxy that says the same to everybody and hangs up. It keeps what it hears.
+async fn says(words: &'static [u8]) -> (u16, Arc<Mutex<Vec<u8>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let heard: Arc<Mutex<Vec<u8>>> = Arc::default();
+    let notes = Arc::clone(&heard);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut room = [0; 4096];
+            let many = stream.read(&mut room).await.unwrap_or(0);
+            notes.lock().unwrap().extend(&room[..many]);
+            let _ = stream.write_all(words).await;
+        }
+    });
+    (port, heard)
+}
+
+#[tokio::test]
+async fn a_proxy_that_wants_a_sign_in_says_so_and_never_gets_the_name() {
+    let outside = Elsewhere::new();
+    outside.name("site.example", &[&[SITE, OTHER]]);
+    let gate = all(&outside).start(A, WEB, by_name()).await.unwrap();
+    let host = || "127.0.0.1".to_owned();
+    let (http, by_http) = says(b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").await;
+    let (none, by_none) = says(&[5, 255]).await;
+    let (word, by_word) = says(&[5, 2]).await;
+    for (way, heard) in [
+        (
+            Through::Http {
+                host: host(),
+                port: http,
+            },
+            by_http,
+        ),
+        (
+            Through::Socks {
+                host: host(),
+                port: none,
+            },
+            by_none,
+        ),
+        (
+            Through::Socks {
+                host: host(),
+                port: word,
+            },
+            by_word,
+        ),
+    ] {
+        outside.proxy(move |_| vec![way.clone()]);
+        assert!(get(gate.at(), "site.example", 443).await.is_err());
+        let why = gate.why(&Host::name("site.example"), 443);
+        assert_eq!(why, Some(WhyNot::ProxyWantsASignIn));
+        let heard = heard.lock().unwrap();
+        assert!(!heard.is_empty());
+        assert!(!String::from_utf8_lossy(&heard).contains("site.example"));
+    }
+}
+
+#[tokio::test]
+async fn a_proxy_with_a_broken_address_is_asked_at_its_next_one() {
+    let outside = Elsewhere::new();
+    let site = Site::start("site").await;
+    outside.name("site.example", &[&[SITE]]);
+    outside.name("proxy.example", &[&["45.67.89.21", "45.67.89.22"]]);
+    let at = |address, port| {
+        let proxy = SocketAddr::new(ip(address), 3128);
+        outside.at.lock().unwrap().insert(proxy, port);
+    };
+    let gate = gate(&outside, WEB).await;
+    let (host, port) = ("proxy.example".to_owned(), 3128);
+    for socks in [false, true] {
+        let host = host.clone();
+        let way = match socks {
+            true => Through::Socks { host, port },
+            false => Through::Http { host, port },
+        };
+        outside.proxy(move |_| vec![way.clone()]);
+        let good = Proxy::start(socks, false, site.port).await;
+        at("45.67.89.22", good.port);
+        // It hangs up, or speaks another language.
+        for words in [&b""[..], b"SSH-2.0-other\r\n\r\n"] {
+            at("45.67.89.21", says(words).await.0);
+            assert_eq!(get(gate.at(), "site.example", 443).await.unwrap(), "site");
+        }
+        assert_eq!(good.asked().len(), 2);
+        // A clear no is one, whoever else could be asked.
+        at(
+            "45.67.89.21",
+            Proxy::start(socks, true, site.port).await.port,
+        );
+        assert!(get(gate.at(), "site.example", 443).await.is_err());
+        assert_eq!(good.asked().len(), 2);
+    }
+}
+
+/// The proxy would look the name up for itself, and could take the other address.
+#[tokio::test]
+async fn a_name_with_one_refused_address_goes_to_no_proxy() {
+    let outside = Elsewhere::new();
+    let site = Site::start("site").await;
+    let proxy = Proxy::start(false, true, site.port).await;
+    let way = proxy.http();
+    outside.proxy(move |_| vec![way.clone()]);
+    let lists = Arc::new(Refuses {
+        by_name: true,
+        ..Arc::into_inner(refuses(vec![("agent-a", Host::Ip(ip(OTHER)), None)])).unwrap()
+    });
+    let gate = all(&outside).start(A, WEB, lists).await.unwrap();
+    // Also if it stands behind more addresses than the gate would call.
+    for first in [1, 12] {
+        for refused in ["169.254.169.254", PRINTER, "127.0.0.1", OTHER] {
+            let mut both = vec![SITE; first];
+            both.push(refused);
+            outside.name("both.example", &[&both]);
+            let got = get(gate.at(), "both.example", 443).await;
+            assert_eq!(got, Err(REFUSED), "{refused}");
+        }
+    }
+    assert!(proxy.asked().iter().all(|one| is_number(one)));
+    outside.name("both.example", &[&[SITE, "45.67.89.12"]]);
+    assert!(get(gate.at(), "both.example", 443).await.is_ok());
 }
 
 /// Everything that anybody in this program writes with the crate `log`, which libraries use.
@@ -1628,6 +1769,64 @@ async fn an_upload_that_the_website_leaves_unread_ends() {
     let upload = async { while page.write(&body).await.is_ok() {} };
     let ended = timeout(Duration::from_secs(10), upload).await;
     assert!(ended.is_ok(), "it holds its place for good");
+}
+
+/// It spoke before it had its answer, so the end stands behind its words.
+#[tokio::test]
+async fn a_page_that_leaves_while_the_proxy_is_silent_gives_its_place_back() {
+    let outside = Elsewhere::new();
+    let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (host, port) = ("127.0.0.1".into(), proxy.local_addr().unwrap().port());
+    let way = Through::Http { host, port };
+    outside.proxy(move |_| vec![way.clone()]);
+    outside.name("site.example", &[&[SITE]]);
+    let gate = gate(&outside, WEB).await;
+    let mut page = knock(gate.at()).await;
+    show(&mut page, USER, &gate.at().word).await.unwrap();
+    page.write_all(b"\x05\x01\x00\x03\x0csite.example\x00\x50too early")
+        .await
+        .unwrap();
+    let (mut asked, _) = proxy.accept().await.unwrap();
+    asked.read_exact(&mut [0; 8]).await.unwrap();
+    drop(page);
+    let mut rest = Vec::new();
+    let ended = timeout(Duration::from_secs(5), asked.read_to_end(&mut rest)).await;
+    assert!(ended.is_ok(), "the gate still waits for the proxy");
+}
+
+/// The owner says no while the website is being called, and the page has sent something already.
+#[tokio::test]
+async fn a_refusal_while_it_connects_lets_no_byte_through() {
+    let names = Elsewhere::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = SocketAddr::new(ip(SITE), 80);
+    let port = listener.local_addr().unwrap().port();
+    names.at.lock().unwrap().insert(at, port);
+    names.name("site.example", &[&[SITE]]);
+    let outside = Arc::new(FewAnswer {
+        names,
+        after: Duration::from_millis(500),
+        calling: Arc::default(),
+        most: AtomicUsize::new(0),
+    });
+    let gates = Gates::new(Arc::new(Ours::default()), outside.clone());
+    let lists = refuses(Vec::new());
+    let gate = gates.start(A, WEB, lists.clone()).await.unwrap();
+    let mut page = knock(gate.at()).await;
+    show(&mut page, USER, &gate.at().word).await.unwrap();
+    page.write_all(b"\x05\x01\x00\x03\x0csite.example\x00\x50too early")
+        .await
+        .unwrap();
+    while outside.calling.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let rule = ("agent-a", Host::name("site.example"), None);
+    lists.never.lock().unwrap().push(rule);
+    gate.look_again();
+    let (mut far, _) = listener.accept().await.unwrap();
+    let mut got = Vec::new();
+    let _ = timeout(Duration::from_secs(5), far.read_to_end(&mut got)).await;
+    assert_eq!(got, b"");
 }
 
 /// It has said all it wants to say, and then it takes its time. The website isn't silent: its next

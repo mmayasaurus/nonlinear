@@ -13,7 +13,7 @@ mod gate;
 mod socks;
 
 pub(crate) use address::is_public;
-pub use address::{Host, Network};
+pub use address::{CLOUDS, Host, Network};
 pub use gate::{
     Allows, Gate, GateAt, Gates, Held, Lists, NoLists, Ours, Outside, StoreId, TheMac, Through,
     Times, WhyNot,

@@ -108,13 +108,24 @@ pub(super) enum Target<'a> {
     Name(&'a str, u16),
 }
 
-/// Whether a proxy of the kind SOCKS5 leads there. An error if it says anything else than yes or no.
-pub(super) async fn ask_socks(proxy: &mut TcpStream, target: Target<'_>) -> io::Result<bool> {
+/// What a proxy says about a target. Whatever is none of these is an error.
+pub(super) enum Says {
+    Yes,
+    No,
+    /// It goes nowhere for somebody who doesn't show a name and a password.
+    SignIn,
+}
+
+/// Asks a proxy of the kind SOCKS5 to lead there.
+pub(super) async fn ask_socks(proxy: &mut TcpStream, target: Target<'_>) -> io::Result<Says> {
     proxy.write_all(&[FIVE, 1, OPEN]).await?;
     let mut two = [0; 2];
     proxy.read_exact(&mut two).await?;
-    if two != [FIVE, OPEN] {
-        return Ok(false);
+    match two {
+        [FIVE, OPEN] => {}
+        // We offered to come with nothing, and that isn't enough.
+        [FIVE, WORD | NONE] => return Ok(Says::SignIn),
+        _ => return Err(wrong()),
     }
     let mut words = vec![FIVE, 1, 0];
     let port = match target {
@@ -141,8 +152,10 @@ pub(super) async fn ask_socks(proxy: &mut TcpStream, target: Target<'_>) -> io::
     proxy.write_all(&words).await?;
     let mut four = [0; 4];
     proxy.read_exact(&mut four).await?;
-    if four[0] != FIVE || four[1] != WORKED {
-        return Ok(false);
+    match four {
+        [FIVE, WORKED, ..] => {}
+        [FIVE, ..] => return Ok(Says::No),
+        _ => return Err(wrong()),
     }
     // The address that it uses, which comes before the page's own words.
     let rest = match four[3] {
@@ -152,11 +165,11 @@ pub(super) async fn ask_socks(proxy: &mut TcpStream, target: Target<'_>) -> io::
         _ => return Err(wrong()),
     };
     proxy.read_exact(&mut vec![0; rest + 2]).await?;
-    Ok(true)
+    Ok(Says::Yes)
 }
 
 /// The same for a proxy of the kind HTTP, with CONNECT.
-pub(super) async fn ask_http(proxy: &mut TcpStream, target: Target<'_>) -> io::Result<bool> {
+pub(super) async fn ask_http(proxy: &mut TcpStream, target: Target<'_>) -> io::Result<Says> {
     let target = match target {
         Target::Number(at) => at.to_string(),
         Target::Name(name, port) => format!("{name}:{port}"),
@@ -175,5 +188,11 @@ pub(super) async fn ask_http(proxy: &mut TcpStream, target: Target<'_>) -> io::R
     let mut parts = first.split(|one| *one == b' ');
     let speaks = parts.next().is_some_and(|one| one.starts_with(b"HTTP/1."));
     let status = parts.next().unwrap_or_default();
-    Ok(speaks && matches!(status, [b'2', _, _]))
+    match status {
+        _ if !speaks => Err(wrong()),
+        b"407" => Ok(Says::SignIn),
+        [b'2', _, _] => Ok(Says::Yes),
+        [b'1'..=b'5', _, _] => Ok(Says::No),
+        _ => Err(wrong()),
+    }
 }

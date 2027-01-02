@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use nix::ifaddrs::getifaddrs;
 use nonlinear_core::{CoreError, new_key};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, Interest};
 use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
@@ -20,7 +20,7 @@ use tokio::task::{AbortHandle, JoinSet, spawn_blocking};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::address::{Host, Network, Place, is_loopback, place};
-use super::socks::{self, Target};
+use super::socks::{self, Says, Target};
 
 // Every number here protects this Mac: its open files, its threads and its memory, which the
 // database, the window and the agents need, too. None of them says what the owner may open, how much
@@ -184,6 +184,7 @@ impl Outside for TheMac {
                     Some(IpAddr::V4(mask)) => u32::from(mask).leading_ones(),
                     Some(IpAddr::V6(mask)) => u128::from(mask).leading_ones(),
                     // Then it is only known to be this Mac's own.
+                    None if mine.is_ipv4() => 32,
                     None => 128,
                 };
                 let bits = u8::try_from(bits).unwrap_or(128);
@@ -263,6 +264,8 @@ pub enum WhyNot {
     NoSuchNameBehindAProxy,
     /// It may take only names. "Go by the name" would try it.
     ProxyRefused,
+    /// It wants a name and a password, and the gate has none to give yet. Its name wouldn't help.
+    ProxyWantsASignIn,
     NoAnswer,
     /// The Mac didn't say which addresses are its own, or which way leads out.
     CantTell,
@@ -273,7 +276,7 @@ impl WhyNot {
         match self {
             WhyNot::NoSuchName | WhyNot::NoSuchNameBehindAProxy => socks::NO_SUCH_HOST,
             WhyNot::NoAnswer => socks::REFUSED,
-            WhyNot::ProxyRefused | WhyNot::CantTell => socks::FAILED,
+            WhyNot::ProxyRefused | WhyNot::ProxyWantsASignIn | WhyNot::CantTell => socks::FAILED,
             _ => socks::NOT_ALLOWED,
         }
     }
@@ -496,10 +499,15 @@ async fn ended(signs: &mut watch::Receiver<()>) {
 }
 
 /// Waits until whoever asked has hung up. They say nothing before they have their answer, and if
-/// they do all the same, it stays for the website.
+/// they do all the same, it stays for the website. Then the end stands behind their words, where
+/// only the system sees it, so it is asked every now and then.
 async fn hung_up(client: &TcpStream) {
     if let Ok(1..) = client.peek(&mut [0]).await {
-        std::future::pending::<()>().await;
+        while let Ok(now) = client.ready(Interest::READABLE).await
+            && !now.is_read_closed()
+        {
+            sleep(NEXT).await;
+        }
     }
 }
 
@@ -542,17 +550,21 @@ async fn serve(mut client: TcpStream, door: Door, stranger: AtTheDoor) {
     if socks::answer(&mut client, socks::WORKED).await.is_err() {
         return;
     }
-    let refused = async {
-        while again.changed().await.is_ok() {
-            if door.inner.never_now(&host, port, at).await {
-                return;
-            }
-        }
-    };
     // How either of them ends, both have heard it from the other one. There is nobody to tell.
-    tokio::select! {
-        () = carry(&mut client, &mut far, door.times) => {}
-        () = refused => {}
+    let carried = carry(&mut client, &mut far, door.times);
+    tokio::pin!(carried);
+    loop {
+        // A sign comes first, also one from before the answer. While the list is asked, nothing is
+        // carried, so what was refused gets not one more byte.
+        tokio::select! {
+            biased;
+            sign = again.changed() => {
+                if sign.is_err() || door.inner.never_now(&host, port, at).await {
+                    return;
+                }
+            }
+            () = &mut carried => return,
+        }
     }
 }
 
@@ -798,7 +810,7 @@ impl Inner {
             };
         }
         let (mut here, mut good, mut why) = (Vec::new(), Vec::new(), None);
-        for at in first_few(found) {
+        for at in first_few(found.clone()) {
             match self.look_at(host, port, at).await {
                 Ok(Place::ThisMac) => here.push(at),
                 Ok(_) => good.push(at),
@@ -819,7 +831,7 @@ impl Inner {
         for way in &ways {
             let reached = match way {
                 Through::Direct => self.direct(host, port, good.clone()).await,
-                _ => self.by_proxy(way, host, &good).await,
+                _ => self.by_proxy(way, host, &good, &found).await,
             };
             match reached {
                 // Only a way that doesn't answer leads on to the next one.
@@ -897,33 +909,43 @@ impl Inner {
     }
 
     /// Asks one proxy for an address that we looked at. Only if it refuses, and the owner chose that,
-    /// it gets the name.
+    /// it gets the name. Then it can take any address of it, so each has to be a website's.
     async fn by_proxy(
         &self,
         way: &Through,
         host: &Host,
         good: &[SocketAddr],
+        found: &[SocketAddr],
     ) -> Result<Reached, WhyNot> {
-        let mut last = WhyNot::NoAnswer;
+        // Once is enough, whatever becomes of the addresses after that one.
+        let mut has_refused = false;
         for at in good {
             match self.ask_proxy(way, Target::Number(*at)).await {
                 Ok(far) => return Ok((far, Some(*at))),
-                Err(why) => last = why,
+                Err(WhyNot::ProxyRefused) => has_refused = true,
+                Err(WhyNot::NoAnswer) => {}
+                // Anything else is the same for each address, and for the name.
+                Err(why) => return Err(why),
             }
         }
-        let (Host::Name(name), Some(first), true) = (host, good.first(), last != WhyNot::NoAnswer)
-        else {
+        if !has_refused {
+            return Err(WhyNot::NoAnswer);
+        }
+        let last = WhyNot::ProxyRefused;
+        let (Host::Name(name), Some(first)) = (host, good.first()) else {
             return Err(last);
         };
-        // What is in the network was allowed by its address. A name could lead somewhere else there.
-        let networks = self.outside.networks().map_err(|_| WhyNot::CantTell)?;
-        let is_web = place(first.ip(), &networks) == Place::Web;
-        if !is_web || host.is_of_home() || !self.lists.by_name() {
+        if host.is_of_home() || !self.lists.by_name() {
             return Err(last);
         }
-        let far = self
-            .ask_proxy(way, Target::Name(name, first.port()))
-            .await?;
+        let port = first.port();
+        for at in found {
+            // What is in the network was allowed by its address. A name could lead elsewhere there.
+            if self.look_at(host, port, *at).await? != Place::Web {
+                return Err(last);
+            }
+        }
+        let far = self.ask_proxy(way, Target::Name(name, port)).await?;
         Ok((far, None))
     }
 
@@ -965,6 +987,7 @@ impl Inner {
             }
             _ => {}
         }
+        let mut last = WhyNot::NoAnswer;
         for at in at {
             if self.ours.has(*port) && place(at.ip(), &networks) == Place::ThisMac {
                 return Err(WhyNot::Nonlinear);
@@ -976,11 +999,15 @@ impl Inner {
                 Through::Socks { .. } => socks::ask_socks(&mut proxy, target).await,
                 _ => socks::ask_http(&mut proxy, target).await,
             };
-            return match asked {
-                Ok(true) => Ok(proxy),
-                _ => Err(WhyNot::ProxyRefused),
-            };
+            match asked {
+                Ok(Says::Yes) => return Ok(proxy),
+                Ok(Says::No) => return Err(WhyNot::ProxyRefused),
+                Ok(Says::SignIn) => return Err(WhyNot::ProxyWantsASignIn),
+                // It broke off or made no sense, so the same proxy may do better at its next address.
+                // If none does: some hang up on a number instead of saying no.
+                Err(_) => last = WhyNot::ProxyRefused,
+            }
         }
-        Err(WhyNot::NoAnswer)
+        Err(last)
     }
 }
