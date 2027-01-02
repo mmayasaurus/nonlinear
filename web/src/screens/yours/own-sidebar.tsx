@@ -220,11 +220,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     {choices.map(({ key, name, choose }) => <MenuItem key={key} text={name} onAction={choose} off={off}><Words>{name}</Words></MenuItem>)}
     {href && <MenuItem icon="plus" off={off} onAction={() => { edit({ key: '', name: '', source: { href, pin: own?.favorites.find((one) => one.href === href) } }) }}>New section</MenuItem>}
   </>
-  const pinMenu = (line: FavoriteLine) => {
-    const item = line.is === 'favorite' ? line.favorite : undefined
-    const name = line.is === 'folder' ? line.folder.name : line.favorite.name
-    return <Actions name={name} {...(item && { href: item.href, pin: { isOn: true, off, toggle: () => { own?.remove(item.id) } } })}>{menu(line.key, item ? undefined : 'sections', line)}</Actions>
-  }
+  const pinMenu = (line: FavoriteLine) => menu(line.key, line.is === 'folder' ? 'sections' : undefined, line)
   const drag = useSidebarDrag({ own, forGroup, pinByKey, putIn, move, names })
   const picked = picker && pinByKey.get(picker.key)
   const pin = picked?.is === 'favorite' ? picked.favorite : undefined
@@ -257,7 +253,7 @@ export function useOwnSidebar(own: OwnSidebar | undefined, places: Built[], proj
     if (folded && header && !together) return <section className="side-group" aria-labelledby="side-pinned">{header}</section>
     const line = pinByKey.get(key)
     const name = line?.is === 'folder' ? line.folder.name : groupName('pinned')
-    return <Favorites favorites={shownPins} folders={folders} closed={closed} here={currentPin} off={off} onOpen={own.onOpen} onMove={own.move}
+    return <Favorites favorites={shownPins} folders={folders} closed={closed} here={currentPin} off={off} onOpen={own.onOpen} onMove={own.move} onRemove={own.remove}
       {...(!together && { part: { key, name } })} drag={{ ...drag.grid, lines: pinLines }} heading={header} menu={pinMenu} countOf={({ href }) => {
         const line = byAddress.get(href)
         return line && countOf(line)

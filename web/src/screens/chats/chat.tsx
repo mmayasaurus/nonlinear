@@ -219,8 +219,6 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               />
             }
           >
-            <Destinations href={chatHref(chat.id)} />
-            <MenuRule />
             {moves}
             {moves !== undefined && <MenuRule />}
             {!copy && <MenuItem icon="write" off={off} onAction={() => {
@@ -242,6 +240,8 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
             </MenuItem>}
             <MenuRule />
             <MenuItem icon="trash" off={off} onAction={does.onTrash}>Move to Trash</MenuItem>
+            <MenuRule />
+            <Destinations href={chatHref(chat.id)} />
           </Menu>
           {putAway}
         </span>

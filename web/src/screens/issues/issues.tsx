@@ -145,7 +145,7 @@ export function Issues(props: IssuesProps) {
   const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: Sent[] }>(), trashed: new Map<string, number>(), placed: new Map<string, number>() })
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
-  const room = useRoom(place)
+  const [room, measure] = useRoom(place)
   const isNarrow = room !== 'enough'
   /** The view and the columns that were asked for here last. When they come back as they were
       asked for, what shows was changed here, and by nobody else. */
@@ -447,7 +447,7 @@ export function Issues(props: IssuesProps) {
           />
         )}
         <div className="issues-beside">
-          <div className="issues-place" ref={place} {...menu.events}>
+          <div className="issues-place" ref={measure} {...menu.events}>
             {above}
             {instead ? (
               <InPlace className="issues-empty" returnTo={returnTo}>{instead}</InPlace>
@@ -529,18 +529,26 @@ function Another({ show, its }: { show: AnotherWay['show']; its: ShownIssues }) 
   return show(its)
 }
 
-function useRoom(box: RefObject<HTMLElement | null>): Room {
+function useRoom(placeRef: RefObject<HTMLDivElement | null>) {
   const [room, setRoom] = useState<Room>('enough')
-  useEffect(() => {
-    if (!box.current) return
-    // It tells the first time too, before anything is seen.
+  const measure = useCallback((box: HTMLDivElement | null) => {
+    placeRef.current = box
+    if (!box) return
+    const size = (width: number) => width < LEAST ? 'least' : width < NARROW ? 'little' : 'enough'
+    setRoom(size(box.clientWidth))
+    let frame = 0
     const watching = new ResizeObserver(([one]) => {
-      if (one) setRoom(one.contentRect.width < LEAST ? 'least' : one.contentRect.width < NARROW ? 'little' : 'enough')
+      if (!one) return
+      const next = size(one.contentRect.width)
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { setRoom(next) })
     })
-    watching.observe(box.current)
+    watching.observe(box)
     return () => {
+      placeRef.current = null
+      cancelAnimationFrame(frame)
       watching.disconnect()
     }
-  }, [box])
-  return room
+  }, [placeRef])
+  return [room, measure] as const
 }

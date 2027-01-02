@@ -54,10 +54,9 @@ function Register({ add, children, text, icon, href, off, onAction }: ComponentP
 }
 
 /** The command menu opens the same choices from the focused line. */
-export function SubMenu({ onAction, ...props }: ComponentProps<typeof Beside> & { onAction: () => void }) {
-  return use(Collect)
-    ? <MenuItem icon={props.icon} off={props.off} onAction={onAction}>{props.label}</MenuItem>
-    : <Beside {...props} />
+export function SubMenu({ onAction, ...props }: ComponentProps<typeof Beside> & { onAction?: () => void }) {
+  if (!use(Collect)) return <Beside {...props} />
+  return onAction ? <MenuItem icon={props.icon} off={props.off} onAction={onAction}>{props.label}</MenuItem> : props.children
 }
 
 export function MenuRule() {

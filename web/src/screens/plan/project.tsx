@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
@@ -65,7 +66,7 @@ export function ProjectOrchestrator({ project }: { project: ProjectView }) {
           </div>
         </div>
       ) : <ProjectTalk key={answer} project={project} id={answer} controls={controls} />}
-      {choosing && <Assign project={project} chat={answer} close={() => { choose(false) }} returnTo={() => change.current ?? document.querySelector<HTMLElement>('.lead-none-choose button')} />}
+      {choosing && <Assign project={project} chat={answer} close={() => { choose(false) }} returnTo={() => change.current ?? activeScreen().querySelector<HTMLElement>('.lead-none-choose button')} />}
     </>
   )
 }

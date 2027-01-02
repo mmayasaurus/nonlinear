@@ -14,6 +14,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Found } from '../../parts/found.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
@@ -135,6 +136,26 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
   }, [busy, isMore, load, problem, visible])
   const issueResults = results.filter(({ hit }) => hit.kind === 'issue')
   const shown = issueResults.flatMap(({ hit }) => hit.row ?? [])
+  const active = usePaneActive()
+  // A new pane starts hidden until Dockview positions it. React Aria tries
+  // autoFocus just once, which can be before the input can take the keys.
+  const [openedInFront] = useState(active)
+  useLayoutEffect(() => {
+    const input = field.current
+    const layer = input?.closest<HTMLElement>('.dv-render-overlay')
+    if (!openedInFront || !input || !layer || layer.style.visibility !== 'hidden') return
+    const before = document.activeElement
+    const placing = new MutationObserver(() => {
+      if (layer.style.visibility === 'hidden') return
+      placing.disconnect()
+      const has = document.activeElement
+      if (!input.closest('[data-background], [inert]') && (has === before || has === document.body || has === input.closest('main'))) {
+        input.focus({ preventScroll: true })
+      }
+    })
+    placing.observe(layer, { attributes: true, attributeFilter: ['style'] })
+    return () => { placing.disconnect() }
+  }, [openedInFront])
   const returnTo = () => field.current
   const menu = useRowMenu({
     ...issues, shown, returnTo, known: issues?.known ?? nothingKnown,
@@ -172,7 +193,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
       >
         <div className="search-line">
           <Icon name="search" size={19} />
-          <SearchField aria-label="Search everything" autoFocus className="search-input">
+          <SearchField aria-label="Search everything" autoFocus={active} className="search-input">
             <Input
               ref={field}
               placeholder="Search everything"
@@ -276,7 +297,7 @@ export function Search({ words, onWords, found, problem, marked, onMark, crew, o
                         textValue={name}
                         onAction={() => { onOpen(hit) }}
                       >
-                        <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={key === comesBack ? isBack : undefined} lineKey={key} />
+                        <Line hit={hit} words={typed} crew={crew} today={today} isBackRef={active && key === comesBack ? isBack : undefined} lineKey={key} />
                         {issue ? (
                           <span className="row-actions" data-takes-press onPointerDown={(event) => { event.stopPropagation() }} onClick={(event) => { event.stopPropagation() }}>
                             <ActionDots label={`Actions for ${issue}`} open={menu.onMore} />

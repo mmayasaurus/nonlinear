@@ -85,7 +85,7 @@ export function useRowMenu(props: RowMenuProps) {
     if (props.line) {
       const cell = at.closest<HTMLElement>('[role=gridcell][data-key], [role=rowheader][data-key]')
       ;(cell ?? element).focus({ preventScroll: true })
-    }
+    } else props.returnTo()?.focus({ preventScroll: true })
     if (x === undefined) element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const crossOffset = x === undefined ? 0 : x - element.getBoundingClientRect().left
     const { key, tabHref } = element.dataset

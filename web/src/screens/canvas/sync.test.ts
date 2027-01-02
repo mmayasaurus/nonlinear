@@ -113,7 +113,7 @@ test('what is drawn while the server is away, or says no, is saved later, also a
   // Another window can move the canvas to Trash in the middle of a drag.
   one.paper.hand = 'hand'
   one.draw('a', { x: 3 })
-  one.sync.close()
+  one.sync.close(one.paper)
   expect(one.sync.state().unsaved).toBe(2)
   // Somebody comes back to the canvas before it is saved: it is all there.
   const paper = new Paper()
@@ -144,7 +144,7 @@ test('what is drawn while the server is away, or says no, is saved later, also a
   paper.draw('a', { isDeleted: true })
   one.sync.changed()
   await settled()
-  one.sync.close()
+  one.sync.close(paper)
   server.says = null
   server.save('agent-a', server.row.change, '', [{ remove: { thing: 'a' } }])
   const again = new Paper()

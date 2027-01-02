@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -41,7 +42,7 @@ function Inside({ vote: { id, until, asked, mine }, estimates, crew, writing, on
   const [going, setGoing] = useState<'vote' | 'end' | null>(null)
   const sentIt = useSentIt(going !== null)
   // It can end by itself while somebody chooses or writes here. What came of it has the focus then.
-  const box = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('[data-vote-over]') ?? document.querySelector<HTMLElement>('[data-fact=estimate] button'), sentIt.isOwn)
+  const box = useGoesAway<HTMLElement>(() => activeScreen().querySelector<HTMLElement>('[data-vote-over]') ?? activeScreen().querySelector<HTMLElement>('[data-fact=estimate] button'), sentIt.isOwn)
   const [refused, setRefused] = useState<{ how: 'vote' | 'end'; why: string } | null>(null)
   const ends = useClock((now) => until === null ? 'No voting deadline.' : `Voting deadline: ${when(until, now, dayAt(until) === dayAt(now) ? 'time' : 'at')}.`)
   const voted = asked.filter(({ has_voted }) => has_voted).length
