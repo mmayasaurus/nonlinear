@@ -19,6 +19,15 @@
       padding: 8px;
       border-right: 1px solid var(--line);
       border-top: 1px solid var(--line);
+
+      .folder-more {
+        margin: 0;
+      }
+    }
+    .inbox-suggested {
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
     }
     .pane-item {
       padding: 6px 12px;

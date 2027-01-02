@@ -586,6 +586,13 @@ pub enum Op {
     },
     NewPage(crate::NewPage),
     WritePage(crate::WritePage),
+    /// What waits beside a page, and the last `past` that were decided. Answers `PageSuggestions`.
+    Suggestions {
+        of: crate::SuggestionsOf,
+        past: u32,
+    },
+    /// Answers `SuggestionsAnswered`.
+    AnswerSuggestions(crate::AnswerSuggestions),
     CheckPage {
         page: i64,
         until: Option<String>,

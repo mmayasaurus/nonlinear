@@ -68,6 +68,7 @@ const deeds: Record<Extract<PageVersion['how'], string>, (who: string) => string
 }
 /** What made a version, as one line in a list of them. */
 export function versionInWords({ version, how, author, places, left_out, checked_by }: PageVersion): string {
+  if (typeof how === 'object' && 'accepted' in how) return `${whoIs(author)} suggested a change, accepted by ${how.accepted.by === 'owner' ? 'you' : how.accepted.by}`
   if (typeof how === 'object') return `Renamed from “${how.renamed.from}” to “${how.renamed.name}”`
   const who = whoIs(author)
   if (checked_by !== null) return `${whoIs(checked_by)} checked it`

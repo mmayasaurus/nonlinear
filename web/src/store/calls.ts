@@ -106,7 +106,9 @@ import type { PageOnMap } from '../wire/PageOnMap.ts'
 import type { PageFile } from '../wire/PageFile.ts'
 import type { PageLine } from '../wire/PageLine.ts'
 import type { PageView } from '../wire/PageView.ts'
+import type { PageSuggestions } from '../wire/PageSuggestions.ts'
 import type { PageVersion } from '../wire/PageVersion.ts'
+import type { SuggestionsAnswered } from '../wire/SuggestionsAnswered.ts'
 import type { PageCompare } from '../wire/PageCompare.ts'
 import type { PageNamedIn } from '../wire/PageNamedIn.ts'
 import type { ProjectFile } from '../wire/ProjectFile.ts'
@@ -204,6 +206,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   issues_block: IssuesBlock
   new_page: number
   write_page: Wrote
+  suggestions: PageSuggestions
+  answer_suggestions: SuggestionsAnswered
   check_page: null
   page_wrong: null
   mine: IssueView[]
@@ -334,6 +338,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   new: number
   say: ChatSent
   go_on: number | null
+  refresh: null
   ask_again: number | null
   stop: null
   tune: null
@@ -629,6 +634,8 @@ const kinds = {
   issues_block: 'looks',
   new_page: 'changes',
   write_page: 'changes',
+  suggestions: 'looks',
+  answer_suggestions: 'changes',
   check_page: 'changes',
   page_wrong: 'changes',
   mine: 'looks',
@@ -766,6 +773,7 @@ const windowKinds = {
     new: 'changes',
     say: 'changes',
     go_on: 'changes',
+    refresh: 'changes',
     ask_again: 'changes',
     // A second stop could end the next answer.
     stop: 'once',

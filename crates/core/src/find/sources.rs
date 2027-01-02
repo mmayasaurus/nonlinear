@@ -296,6 +296,7 @@ fn notes(
         .filter(|s| s.kind == Kind::Page)
         .map(|s| s.id)
         .collect();
+    // What is only suggested for a page is no note on it, and isn't found.
     // As in notes::place_of, a claim still gives access after a change of teams.
     let mut q = conn.prepare(&format!(
         "SELECT n.id,i.title,n.author,n.at,i.project_id,i.outside,n.body,n.pin ->> '$.lines.path',
@@ -310,7 +311,8 @@ fn notes(
          SELECT n.id,p.name,n.author,n.at,p.project_id,1,n.body,'',cast(p.id AS TEXT),r.id,r.author,r.body,1
          FROM notes n JOIN pages p ON p.id=n.pin_ref
          LEFT JOIN note_replies r ON r.note_id=n.id AND r.trashed_at IS NULL
-         WHERE n.pin_kind='page' AND n.trashed_at IS NULL AND p.id IN (SELECT value FROM json_each(?1))
+         WHERE n.pin_kind='page' AND n.pin ->> '$.suggestion' IS NULL AND n.trashed_at IS NULL
+           AND p.id IN (SELECT value FROM json_each(?1))
          ORDER BY 1,10"
     ))?;
     let mut rows = q.query(params![serde_json::to_string(&pages)?, crew, teams])?;

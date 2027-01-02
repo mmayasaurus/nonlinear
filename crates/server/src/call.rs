@@ -162,6 +162,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::PageVersions { .. } => ("page versions", Looks),
         Op::IssuesBlock { .. } => ("issues block", Looks),
         Op::WritePage(_) => ("write page", Works),
+        Op::Suggestions { .. } => ("suggestions", Looks),
+        Op::AnswerSuggestions(_) => ("answer suggestions", Works),
         Op::NewPage(_) => ("new page", Works),
         Op::CheckPage { .. } => ("check page", Works),
         Op::PageWrong { .. } => ("page wrong", Works),
@@ -262,6 +264,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Chats(chat)) => match chat {
+            ChatOp::Refresh { .. } => ("refresh context", Sets),
             ChatOp::Models => ("chat models", Shows),
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
@@ -1516,6 +1519,8 @@ impl Asked<'_> {
                 }
                 value(store.write_page(ctx, &w))
             }
+            Op::Suggestions { of, past } => value(store.suggestions(ctx, &of, past)),
+            Op::AnswerSuggestions(answer) => value(store.answer_suggestions(ctx, &answer)),
             Op::CheckPage { page, until, how } => {
                 value(store.check_page(ctx, page, until.as_deref(), &how))
             }

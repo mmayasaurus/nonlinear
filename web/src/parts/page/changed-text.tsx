@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AnyWords } from '../any-words.tsx'
 import type { ChangedPlace } from '../changed.ts'
-import { Markdown, type PageHref, type Slot } from '../markdown.tsx'
+import { Markdown, PageLevels, type PageHref, type Slot } from '../markdown.tsx'
 import './page.css'
 
 /** Beside a place: a line as high as it, and its number. */
@@ -66,7 +66,9 @@ export function MarkedText({ text, places, slots, pages, children }: MarkedTextP
   return (
     <div className="page-changed">
       <div ref={box}>
-        <Markdown text={text} places={places} pages={pages} {...(slots && { slots })} />
+        <PageLevels value>
+          <Markdown text={text} places={places} pages={pages} {...(slots && { slots })} />
+        </PageLevels>
       </div>
       {beside.map(({ name: number, top, height }) => (
         <span key={number} className="page-beside" style={{ top, height }}>

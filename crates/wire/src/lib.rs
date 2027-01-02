@@ -91,9 +91,10 @@ pub use call::{
 pub use canvas::*;
 pub use canvas_shot::*;
 pub use chats::{
-    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatPurpose,
-    ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork, ModelView,
-    NewChat, NewChatFile, SaidBy, SaidState, Tuning,
+    BY_ITSELF, ChatFile, ChatFind, ChatHandoff, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace,
+    ChatPurpose, ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork,
+    Fill, FillPart, HandoffLine, ModelView, NewChat, NewChatFile, Refresh, RefreshAction,
+    RefreshStage, SaidBy, SaidState, Tuning, TurnTokens, TurnUse,
 };
 pub use code::{
     Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,
@@ -115,7 +116,7 @@ pub use folders::{
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use inbox::{
     Bell, BellTarget, InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, PageNoteLink,
-    ReadLines, Waiting, WorthNotice,
+    PageSuggestedLink, ReadLines, Waiting, WorthNotice,
 };
 pub use looks::{
     ColorName, FontFile, FontJob, FontRef, Look, LookColors, LookMode, Looks, OwnFont, RowHeight,

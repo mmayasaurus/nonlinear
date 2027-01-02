@@ -1786,6 +1786,38 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             "Chat number 1: the answer stopped before its end",
         )],
     );
+    use nonlinear_wire::RefreshAction;
+    let refresh = |last, action| b.store.refresh_action(&owner(), 1, last, &action).unwrap();
+    says(
+        &|| refresh(again.get(), RefreshAction::Now),
+        &[("owner", "chat.refresh", "", it)],
+    );
+    let pending = || b.store.refresh_pending(1).unwrap().unwrap();
+    let note = pending().note;
+    let line = json!({"source": b.store.chat(1,None).unwrap().said[0].id, "text":"Hello?"});
+    let handoff = json!({"aim":line,"requests":[line],"decisions":line,"done":line,
+        "open":line,"failed":line,"next":line});
+    b.store
+        .refresh_written(
+            1,
+            note,
+            &handoff.to_string(),
+            &[],
+            &b.store.refresh_transcript(1, None, 0).unwrap(),
+        )
+        .unwrap();
+    says(
+        &|| refresh(note, RefreshAction::Accept(String::new())),
+        &[("owner", "chat.refresh", "", it)],
+    );
+    says(
+        &|| {
+            b.store
+                .refresh_accept(1, &pending(), Some("second"), None)
+                .unwrap()
+        },
+        &[("system", "chat.refreshed", "", it)],
+    );
     says(
         &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
         &[("owner", "chat.name", "", it)],
@@ -1912,6 +1944,33 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             })
         },
         &[("owner", "page.settle", "", "Plan")],
+    );
+    for (why, kind) in [(None, "page.suggest"), (Some("Why"), "page.suggest_why")] {
+        let w = nonlinear_wire::WritePage {
+            page,
+            from: Some(view.sha.clone()),
+            text: "Suggested".into(),
+            suggest: Some(true),
+            why: why.map(Into::into),
+            ..Default::default()
+        };
+        says(
+            &|| drop(b.store.write_page(&owner(), &w).unwrap()),
+            &[("owner", kind, "", "Plan")],
+        );
+    }
+    let of = nonlinear_wire::SuggestionsOf::Page(page);
+    let all = b.store.suggestions(&owner(), &of, 0).unwrap();
+    let declines = nonlinear_wire::AnswerSuggestions {
+        ids: vec![all.waiting[0].id],
+        answer: nonlinear_wire::SuggestionAnswer::Decline,
+        why: None,
+        version: Some(all.version),
+        revisions: vec![all.waiting[0].revision],
+    };
+    says(
+        &|| drop(b.store.answer_suggestions(&owner(), &declines).unwrap()),
+        &[("owner", "page.suggest_answer", "", "Plan")],
     );
     says(
         &|| b.store.page_wrong(&owner(), page, "Check dates").unwrap(),
