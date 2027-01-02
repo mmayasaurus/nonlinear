@@ -1,10 +1,17 @@
-import { type Page, type Route } from '@playwright/test'
+import { type Locator, type Page, type Route } from '@playwright/test'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, type Asks, type Nonlinear } from './nonlinear.ts'
 
 // What the tests of the real screens have in common.
+
+/** The window starts listening for keys in an effect after the first paint. */
+export async function waitForKeys(first: Locator) {
+  await expect(first).toBeVisible()
+  const page = first.page()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))))
+}
 
 export const plan = 'case "$1" in --version) echo "2.1.0"; exit;; esac\necho \'{"loggedIn": true, "authMethod": "claude.ai"}\''
 export const noPlan = 'case "$1" in --version) echo "2.1.0"; exit;; esac\necho \'{"loggedIn": false, "authMethod": "none"}\'; exit 1'

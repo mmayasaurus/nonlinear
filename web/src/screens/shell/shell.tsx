@@ -1,3 +1,4 @@
+import { OpinionWindows } from '../opinions/ask.tsx'
 import { StoppedLink, useStop, useStopped } from '../crew/live-stop.tsx'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
@@ -85,7 +86,7 @@ export function Shell(props: ShellProps) {
         <Router preview={quick || (typeof copy === 'object' && 'backup' in copy)}>
           {quick ? <LiveQuick /> : (
             <UndoingProvider>
-              <LiveVotes><Window {...props} /></LiveVotes>
+              <LiveVotes><OpinionWindows><Window {...props} /></OpinionWindows></LiveVotes>
               <ForAgents />
             </UndoingProvider>
           )}
