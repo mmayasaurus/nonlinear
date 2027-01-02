@@ -101,7 +101,7 @@ export function CommitReviews({ id }: { id: string }) {
         {!!skipped.length && <LongList label="Unavailable reviewers" rows={skipped.map((line, id) => ({ line, id }))}>
           {(shown) => shown.map((row) => <p key={row.id} data-key={row.id}><Words>{row.line}</Words></p>)}
         </LongList>}
-        {!!history.length && <LongList label="Review history" rows={history} keep={({ round }) => isOpen(round)}>
+        {!!history.length && <LongList label="Review history" rows={history} chosen={({ round }) => isOpen(round)}>
           {(shown) => shown.map((row) => <div key={row.id} data-key={row.id}><Round round={row.round} current={target?.commit} /></div>)}
         </LongList>}
         {retry && <WhileHere isOwn={sent.isOwn} returnTo={(area) => area.querySelector('h3')}>
