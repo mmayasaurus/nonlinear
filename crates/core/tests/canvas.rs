@@ -637,13 +637,15 @@ fn build_this_makes_one_issue_of_what_the_owner_saw() {
         let it = json!({"title":"Build settings","team":"TST","done_means":["It works."]});
         serde_json::from_value::<nonlinear_wire::NewIssue>(it).unwrap()
     };
-    let build = |version, notes: &[i64]| {
+    let build = |version: u32, notes: &[i64]| {
+        let seen = json!({"change":2,"version":version,"size":[390,844]});
+        let seen = serde_json::from_value(seen).unwrap();
         let line = |note: &i64| nonlinear_wire::NoteLine {
             note: *note,
             line: format!("Note {note} is done."),
         };
         let lines: Vec<_> = notes.iter().map(line).collect();
-        s.build_pick(&owner_ctx(), (id, 1, Some(version)), &lines, new(), true)
+        s.build_pick(&owner_ctx(), (id, 1, Some(seen)), &lines, new(), true)
     };
     let made = || {
         let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
