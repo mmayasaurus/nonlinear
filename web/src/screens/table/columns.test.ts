@@ -207,3 +207,11 @@ test('an estimate offers what the team of the issue counts in, and nothing for s
   expect(estimate.off?.([mine, other], its)).toBe('Select issues from one team to change their estimates.')
   expect(estimate.off?.([hidden], its)).toBe('This team doesn’t use estimates. Choose a scale in its settings.')
 })
+
+test('a cell offers every usual type, also if no issue has one yet, and what the rules of the team name', () => {
+  const its = row('TST-9', { type: 'docs' })
+  const teams = known.teams.map((team) => ({ ...team, proof_rules: { '*': 'agent', spike: 'owner' } }))
+  expect(one('type').choices([its], { ...known, teams }, [its]).map(({ name }) => name)).toEqual(['Bug', 'Feature', 'Chore', 'Docs', 'Spike', 'No type'])
+  const [chore] = one('type').choices([its], known, [its]).filter(({ id }) => id === 'chore')
+  expect(chore && changesOf(one('type').edits([its], chore, known))).toEqual([[{ field: 'type', from: 'docs', to: 'chore' }]])
+})

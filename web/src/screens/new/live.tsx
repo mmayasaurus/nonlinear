@@ -9,7 +9,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { GoingFiles } from '../files/files.tsx'
 import { useSending } from '../files/live.ts'
 import { useLook, useSettled } from '../find/look.ts'
-import { typeName } from '../said/said.ts'
+import { typeName, typesOf } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { keepInEntry, readEntry, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
@@ -19,13 +19,28 @@ import { NewFields } from '../yours/new-fields.tsx'
 import { useTemplates } from '../templates/live.tsx'
 import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
 import { intoTeam, isEmpty, withTemplate, type DraftLine, type IssueDraft } from './draft.ts'
-import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
+import { newIssuesOf, type NewIssues, type PagePlace, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
 import { isIssue, isLeftOut, keptThings } from './kept-things.ts'
 import { NewIssue, type ReadListAnswer } from './new-issue.tsx'
 
 export function useNewIssues(): NewIssues {
   return newIssuesOf(useStore())
+}
+
+/** What is begun on this page belongs there, whichever button or key begins it. Nothing: it
+    belongs to no place. */
+export function useNewBelongsTo(place: PagePlace | undefined) {
+  const drafts = useNewIssues()
+  const { team, project, cycle } = place ?? {}
+  useLayoutEffect(() => (team === undefined ? undefined : drafts.showsPage({ team, project, cycle })), [drafts, team, project, cycle])
+}
+
+/** What a button "New issue" on a page does, and the key too. */
+export function useNewHere() {
+  const drafts = useNewIssues()
+  const go = useGo()
+  return () => { go.to(drafts.opensHere()) }
 }
 
 export function useNewAt(teams: readonly TeamView[], team?: string, project: number | null = null, cycle?: number) {
@@ -56,7 +71,6 @@ export function useNewAt(teams: readonly TeamView[], team?: string, project: num
 
 const none: readonly IssueRow[] = []
 const NO_CHOICE = ' none'
-const defaultTypes = ['bug', 'feature', 'chore', 'docs']
 /** Maximum IDs accepted per `rows.these` request (`AT_ONCE` in `crates/core/src/sizes.rs`). */
 const ROWS_AT_ONCE = 1_000
 /** Name under which a sub-issue parent's team and project are kept on the history entry across a reload. */
@@ -176,10 +190,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   }
   const teamRows = useRows({ team: draft.team })
   const teamView = basics.teams.find(({ prefix }) => prefix === draft.team)
-  const types = useMemo(() => {
-    const ruled = Object.keys(teamView?.proof_rules ?? {}).filter((one) => one !== '*')
-    return [...new Set([...defaultTypes, ...ruled, ...teamRows.map(({ type }) => type), draft.kind ?? null])].filter((one): one is string => one !== null)
-  }, [teamView, teamRows, draft.kind])
+  const types = useMemo(() => typesOf(teamView ? [teamView] : [], [...teamRows, { type: draft.kind ?? null }]), [teamView, teamRows, draft.kind])
   const areas = useMemo(
     () => [...new Set([...teamRows.map(({ area }) => area), draft.area ?? null])].filter((one): one is string => one !== null).sort(),
     [teamRows, draft.area],

@@ -1,4 +1,6 @@
 import { type Page, type Route } from '@playwright/test'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, type Asks, type Nonlinear } from './nonlinear.ts'
 
@@ -40,6 +42,25 @@ export const statusNamed = async (nonlinear: Nonlinear, name: string) => {
   const found = teams[0]?.statuses.find((one) => one.name === name)?.id
   if (found === undefined) throw new Error(`There is no status ${name}`)
   return found
+}
+/** Moves an issue to the first status of a kind, as the owner. */
+export async function moveTo(nonlinear: Nonlinear, id: string, kind: string) {
+  const { status, team } = await there(nonlinear, id)
+  const statuses = (await nonlinear.call({ window: 'basics' })).teams.find(({ prefix }) => prefix === team)?.statuses ?? []
+  const [from, to] = [statuses.find(({ name }) => name === status)?.id, statuses.find((one) => one.kind === kind)?.id]
+  if (from === undefined || to === undefined) throw new Error(`There is no way from ${status} to ${kind}`)
+  await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from, to }] }] })
+}
+/** Changes the past, while the server is stopped: no test can wait for days. */
+export async function inThePast(nonlinear: Nonlinear, change: (database: DatabaseSync) => void) {
+  await nonlinear.stop()
+  const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+  try {
+    change(database)
+  } finally {
+    database.close()
+  }
+  await nonlinear.startAgain()
 }
 /** Two issues that somebody can take. */
 export async function two(nonlinear: Nonlinear) {

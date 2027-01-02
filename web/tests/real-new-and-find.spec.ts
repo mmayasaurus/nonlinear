@@ -64,6 +64,35 @@ const isFiling = (route: Route) => (route.request().postData() ?? '').includes('
 const start = { path: '/drafts' } as const
 
 test.describe('New issue', () => {
+  test('on the page of a team it begins in that team, by the button, the sidebar and the key', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    await nonlinear.call({ window: { set_pref: { key: 'new.last', value: { team: 'TST', project: null } } } })
+    const ways = {
+      button: (page: Page) => page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).first().click(),
+      sidebar: (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'New issue', exact: true }).click(),
+      'sidebar by Enter': (page: Page) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'New issue', exact: true }).press('Enter'),
+      key: (page: Page) => page.keyboard.press('c'),
+    }
+    for (const way of Object.values(ways)) {
+      const page = await openWindow({ path: '/team/WEB/issues' })
+      await expect(page.getByText('Nothing here yet')).toBeVisible()
+      // What has just opened rests the keys for a moment.
+      await page.waitForTimeout(500)
+      await way(page)
+      await expect(title(page)).toBeVisible()
+      await expect(dialog(page).getByRole('button', { name: /Website/ })).toBeVisible()
+    }
+    // With a title, from the command menu.
+    const page = await openWindow({ path: '/team/WEB/issues' })
+    await expect(page.getByText('Nothing here yet')).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type('Dye the wool')
+    await pick(page, /New issue called/)
+    await expect(title(page)).toHaveValue('Dye the wool')
+    await expect(dialog(page).getByRole('button', { name: /Website/ })).toBeVisible()
+  })
+
   test('all that is written, picked and attached is filed once, and the window closes', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
     const project = await nonlinear.call({ owner: { add_project: { team: 'WEB', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } as never } })

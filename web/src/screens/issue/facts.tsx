@@ -157,7 +157,9 @@ export function Facts({ issue, choices, people, spent, statusTimes, to, writing,
   const touches = useTouches(issue.touches, writing, onEdit)
   const owners: PickerChoice<string>[] = [
     { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
-    ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} plain /> })),
+    // Who has left the crew, or works only in another team, still has the issue until somebody takes that away.
+    ...[...people.crew.map(({ name }) => name), ...issue.owners.filter((name) => name !== 'owner' && !people.crew.some((one) => one.name === name))]
+      .map((name) => ({ id: name, name, icon: <Face of={name} people={people} size={20} plain /> })),
   ]
   const first = (
     <>

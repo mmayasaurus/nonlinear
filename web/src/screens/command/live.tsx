@@ -333,7 +333,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
               store.call({ window: { quick: 'show' } }).catch((why: unknown) => {
                 toast({ text: 'Quick Add didn’t open.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
               })
-            } else if (does.what === 'go') go.to(does.address)
+            } else if (does.what === 'go' && does.address === '/new') press('new')
+            else if (does.what === 'go') go.to(does.address)
             else if (does.what === 'pause') setPausing(true)
             else if (does.what === 'guide') openGuide()
             // The line goes as soon as another change is the last one. It says which one it is.
@@ -350,9 +351,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}
         onNewIssue={makes ? (title) => {
-          newIssues.begin(title)
-          // Not by its key: on a project that begins an issue of its own, without this title.
-          go.to(makes.address)
+          // Not by its key, which has no title.
+          go.to(newIssues.opensHere(title))
         } : undefined}
         onShortcuts={() => { press('shortcuts') }}
         onGuide={openGuide}

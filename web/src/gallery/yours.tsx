@@ -319,6 +319,7 @@ function WithFavorites() {
       teams={known.teams}
       team={known.teams[0]?.prefix}
       onTeam={() => undefined}
+      onNew={() => undefined}
       projects={[...known.projects.slice(0, 2), ...later]}
       projectFold={projectFold}
       rows={madeUp}

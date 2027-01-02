@@ -29,6 +29,7 @@ import { current } from '../tabs/history.ts'
 import { WindowTabs } from '../tabs/tabs.tsx'
 import { splitAddress, useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
+import { newIssuesOf } from '../new/filing.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
 import { LeadPanel, useLeadPanel } from '../plan/panel.tsx'
@@ -487,7 +488,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }
   const to = (address: string) => {
     if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
-    else go.to(address)
+    // The Mac's menu asks for it as the key does.
+    else if (address !== '/new' || isOver || !press('new')) go.to(address)
   }
   useOwnKeys({ ...go, to, tabs, newTab, closeTab, isSettingUp })
   useListKeys(main)
@@ -534,7 +536,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
-    go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
+    // Whoever is writing one already goes on with it.
+    const to = line?.key === 'new' && !isOver ? newIssuesOf(store).opensHere() : leads
+    go.to(does === 'new-template' ? `${to}${to.includes('?') ? '&' : '?'}template=choose` : to)
     return true
   }
   const tools = (
@@ -663,6 +667,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   teams={basics.teams}
                   team={team}
                   onTeam={onTeam}
+                  onNew={() => { press('new') }}
                   projects={teamProjects}
                   own={own}
                   projectFold={projectFold}

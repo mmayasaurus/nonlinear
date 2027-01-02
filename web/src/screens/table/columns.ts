@@ -13,6 +13,7 @@ import type { Known } from '../issues/view.ts'
 import { CountCell, DayCell, DoneCell, EstimateCell, IdCell, LabelsCell, LinkCell, NamesCell, NumberCell, OwnChoicesCell, PriorityCell, ProjectCell, StatusCell, TextCell, TitleCell, WaitedCell, WhenCell, WhoCell } from './cells.tsx'
 import type { Compare, TableChoice } from './order.ts'
 import { ownEdit, ownValue, type OwnField } from './own.ts'
+import { typeName, typesOf } from '../said/said.ts'
 import { isOfTeam } from '../issues/of-team.ts'
 
 // Every column of the table, in one list. What stands in a cell, what can be done there, how
@@ -104,9 +105,16 @@ const by = (of: (row: IssueRow, known: Known) => string | number | null) => (kno
   isEmpty: (row) => of(row, known) === null,
 })
 
+/** A filter needs only what some issue has. Here one can be the first of its type, as on its page. */
+const typeChoices = (rows: readonly IssueRow[], known: Known, all: readonly IssueRow[]): Choice[] => [
+  ...typesOf(known.teams.filter(({ prefix }) => rows.some(({ team }) => team === prefix)), all)
+    .map((type): Choice => ({ id: type, values: [type], name: typeName(type), icon: 'shape' })),
+  ...choicesFor('type', [], known),
+]
+
 const oneOfTexts = (field: 'type' | 'area', none: string): Changes => ({
   as: 'one',
-  choices: (_rows, known, all) => choicesFor(field, all, known).map((choice) => (choice.id === NONE ? { ...choice, name: none } : choice)),
+  choices: (rows, known, all) => (field === 'area' ? choicesFor(field, all, known) : typeChoices(rows, known, all)).map((choice) => (choice.id === NONE ? { ...choice, name: none } : choice)),
   value: (row) => row[field] ?? NONE,
   edits: (rows, { values: [to = null] }) => plainly(field)(rows, to),
 })

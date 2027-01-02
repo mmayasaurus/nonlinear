@@ -3,7 +3,7 @@
 mod common;
 use common::edits::{change_it, drag, row, set, status};
 use nonlinear_core::{
-    Actor, Field, What,
+    Actor, Clock, Field, What,
     testing::{Bench, owner_ctx},
 };
 use serde_json::{Value, json};
@@ -72,9 +72,20 @@ fn two_ends_while_asleep() {
     b.store.tick().unwrap();
     assert_eq!(row(&b, &open).cycle, Some(first[2].id));
     assert_eq!(row(&b, &done).cycle, Some(first[0].id));
+    assert!(
+        b.store.cycles(Actor::Owner, "TST").unwrap()[0]
+            .reopened
+            .is_empty()
+    );
+    let reopened = (done.clone(), b.clock.now());
     drag(&b, &done, status(&b, "TST", "todo"), None).unwrap();
+    // It is begun again a day later. It was reopened when it was reopened.
+    b.clock.sleep(common::DAY);
+    drag(&b, &done, status(&b, "TST", "progress"), None).unwrap();
     let now = b.store.cycles(Actor::Owner, "TST").unwrap();
     assert_eq!(now.len(), 5);
+    assert_eq!(now[0].reopened, [reopened]);
+    assert!(now[1..].iter().all(|cycle| cycle.reopened.is_empty()));
     assert_eq!(now[0].days.last().unwrap().done, 1);
     assert_eq!(now[0].days.iter().find(|day| day.all == 2).unwrap().done, 0);
     assert_eq!(now[0].done, std::slice::from_ref(&done));
