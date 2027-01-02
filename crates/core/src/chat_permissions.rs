@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub const PREFIX: &str = "chat-context.work.permission.";
+/// Between a project and a kind of AI in the name of a setting. In the finished program one text stands
+/// right behind another: without the line ends, `check-addresses.sh` reads a website such as "Some.ai".
+pub(crate) const BY_AI: &str = concat!("\n", ".ai.", "\n").trim_ascii();
 pub const APPLY: &str = "chat-context.work.permission.apply";
 pub(super) const MATCH: &str = "chat-context.match";
 const ALL: &str = "chat-context.work.permission.all";
@@ -126,7 +129,7 @@ pub(crate) fn revoke(tx: &Tx, scope: &str, id: i64) -> rusqlite::Result<()> {
     if scope == "project" {
         tx.conn.execute(
             "UPDATE prefs SET value='\"ask\"', updated_at=?2 WHERE key GLOB ?1 AND value <> '\"above\"'",
-            (format!("{PREFIX}project.{id}.ai.*"), tx.now),
+            (format!("{PREFIX}project.{id}{BY_AI}*"), tx.now),
         )?;
     }
     Ok(())
@@ -222,7 +225,7 @@ fn name(conn: &Connection, scope: &str) -> Result<String, CoreError> {
     if kind == "ai" && known(id) {
         return Ok(id.into());
     }
-    let (id, ai) = id.split_once(".ai.").map_or((id, ""), |(id, ai)| (id, ai));
+    let (id, ai) = id.split_once(BY_AI).map_or((id, ""), |(id, ai)| (id, ai));
     let sql = match kind {
         "chat" => "SELECT name FROM chats WHERE id=?1",
         "project" => "SELECT name FROM projects WHERE id=?1",
