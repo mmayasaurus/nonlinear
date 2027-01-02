@@ -29,7 +29,7 @@ import './runs.css'
 // Run and Test below the files. A command is written and started in the Mac's own question alone:
 // the buttons here only ask for that question. What a program prints is drawn as plain text.
 
-const closePanel = 'Close panel without stopping the app or tests'
+const closePanel = 'Close panel and keep the app or tests running'
 const names: Record<CodeRunKind, string> = { run: 'App', test: 'Tests' }
 
 /** In words, because a color says nothing to some people. */

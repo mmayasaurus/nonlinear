@@ -42,14 +42,14 @@ interface Props extends Place {
 }
 
 const groups = [
-  { id: 'clean', label: 'Ready to merge', icon: 'check', note: 'Nothing is open. It can become part of the project.' },
-  { id: 'blocked', label: 'Needs attention', icon: 'comment', note: 'A check, a comment or a conflict is in the way.' },
-  { id: 'waiting', label: 'Waiting', icon: 'cycle', note: 'Something still runs. This changes by itself.' },
-  { id: 'unknown', label: 'Status unknown', icon: 'help', note: 'There isn’t enough information to tell if it can merge.' },
+  { id: 'clean', label: 'Ready to merge', icon: 'check', note: 'Nothing is in the way of merging.' },
+  { id: 'blocked', label: 'Needs attention', icon: 'comment', note: 'A check, a comment or a conflict prevents merging.' },
+  { id: 'waiting', label: 'Waiting', icon: 'cycle', note: 'Checks are still running, or something else is pending. This updates by itself.' },
+  { id: 'unknown', label: 'Status unknown', icon: 'help', note: 'Nonlinear can’t tell whether these can be merged.' },
   { id: 'draft', label: 'Drafts', icon: 'write', note: 'Work is still in progress.' },
-  { id: 'merged', label: 'Merged', icon: 'pr', note: 'It’s part of the project now.' },
-  { id: 'closed', label: 'Closed', icon: 'close', note: 'It was closed without merging.' },
-  { id: 'unlinked', label: 'No linked issue', icon: 'nobody', note: 'It doesn’t appear on an issue card.' },
+  { id: 'merged', label: 'Merged', icon: 'pr', note: 'These changes are part of the project now.' },
+  { id: 'closed', label: 'Closed', icon: 'close', note: 'These were closed without being merged.' },
+  { id: 'unlinked', label: 'No linked issue', icon: 'nobody', note: 'These don’t appear on any issue.' },
 ] as const
 
 const filters = [
