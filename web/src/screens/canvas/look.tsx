@@ -38,8 +38,8 @@ export function LeftOut({ items }: { items: readonly string[] }) {
   const rows = items.map((text, id) => ({ id, text }))
   return (
     <details className="canvas-look-left">
-      <summary>{`Left out (${String(items.length)})`}</summary>
-      <LongList label="Left out" rows={rows}>{(shown) => shown.map(({ id, text }) => <p key={id} data-key={id}><Words>{shortened(text)}</Words></p>)}</LongList>
+      <summary>{`Skipped or changed (${String(items.length)})`}</summary>
+      <LongList label="Skipped or changed" rows={rows}>{(shown) => shown.map(({ id, text }) => <p key={id} data-key={id}><Words>{shortened(text)}</Words></p>)}</LongList>
     </details>
   )
 }
@@ -56,7 +56,7 @@ function Sample({ one, dark }: { one: Entry; dark: boolean }) {
 }
 
 const sourceOf = (one: Entry, dark: boolean) => dark ? one.dark_source : one.source
-const source = (one: Entry, dark: boolean) => sourceOf(one, dark)?.join(' · ') ?? 'By hand'
+const source = (one: Entry, dark: boolean) => sourceOf(one, dark)?.join(' · ') ?? 'Entered manually'
 const describe = (one: Entry, value: string) => one.kind === 'logos' ? 'Logo' : value
 
 function Conflicts({ choices, picks, onPick }: { choices: Choice[]; picks: ReadonlyMap<string, Entry>; onPick: (id: string, one: Entry) => void }) {
@@ -70,7 +70,7 @@ function Conflicts({ choices, picks, onPick }: { choices: Choice[]; picks: Reado
               <Sample one={one} dark={side === 'dark'} />
               <strong><Words>{side === 'kind' ? groups[one.kind].title + ' · ' + describe(one, one.value) : side === 'usage' ? one.usage ?? '' : describe(one, one[side] ?? '')}</Words></strong>
               <span><Words>{source(one, side === 'dark')}</Words></span>
-              <Button size="small" aria-pressed={picks.get(id) === one} look={picks.get(id) === one ? 'primary' : 'secondary'} onPress={() => { onPick(id, one) }}>{picks.get(id) === one ? 'Chosen' : 'Choose'}</Button>
+              <Button size="small" aria-pressed={picks.get(id) === one} look={picks.get(id) === one ? 'primary' : 'secondary'} onPress={() => { onPick(id, one) }}>{picks.get(id) === one ? 'Selected' : 'Use this value'}</Button>
             </div>
           ))}
         </div>}</LongList>
@@ -128,12 +128,12 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
     const as = picking.current
     send('file', async () => {
       if (written && (rows.some((one) => !one.name.trim() || !one.value.trim()) || new Set(rows.map(token)).size !== rows.length)) {
-        throw new Error('Finish the empty styles and give each a different name before importing.')
+        throw new Error('Before importing, fill in any missing names or values and rename duplicate styles.')
       }
       const incoming = await readFiles(files, read, as, dark)
       const result = review(look || written ? rows : [], incoming)
       setLeft(result.left)
-      if (!incoming.rows.length || !result.rows.length) throw new Error('Nothing was imported. “Left out” says why.')
+      if (!incoming.rows.length || !result.rows.length) throw new Error('Nothing was imported. See “Skipped or changed” for details.')
       setStaged({ ...result, before: basis, picks: new Map() })
       setSources(false)
       setOpen(null)
@@ -186,7 +186,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
         {isBehind && !staged && (
           <div role="alert" className="canvas-look-behind">
             <p>These styles were changed in another window.</p>
-            <Button size="small" onPress={() => { drafting.throwAway('look'); setOpen(null) }}>Use new styles</Button>
+            <Button size="small" onPress={() => { drafting.throwAway('look'); setOpen(null) }}>Keep current</Button>
             <Button size="small" onPress={() => { drafting.throwAway('look'); write(now) }}>Keep mine</Button>
           </div>
         )}
@@ -197,7 +197,7 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
             <Button off={off} isDisabled={isBehind} onPress={() => { choose('styles', '.css') }}>Import CSS…</Button>
             <Menu label="More styles" width={238} button={<Button>More <Icon name="chevron" size={12} /></Button>}>
               <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('styles', '.md') }}>Import DESIGN.md…</MenuItem>
-              <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('colors', '.png,.jpg,.jpeg,.gif,.webp') }}>Colors from a picture…</MenuItem>
+              <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('colors', '.png,.jpg,.jpeg,.gif,.webp') }}>Import colors from a picture…</MenuItem>
               <MenuItem off={off} isDisabled={isBehind} onAction={() => { choose('logo', '.png,.jpg,.jpeg,.gif,.webp') }}>Choose a logo…</MenuItem>
               <MenuItem off={off} onAction={() => { save(true) }}>Save DESIGN.md…</MenuItem>
               <MenuRule />
@@ -205,8 +205,8 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
             </Menu>
           </>}
         </div>
-        {stale && <p role="alert">The project look changed. Cancel this preview and choose the files again.</p>}
-        {!!staged && <p role="status">{remaining ? `Choose which value to keep for ${String(remaining)} more.` : 'Review the styles before adding them to your draft.'}</p>}
+        {stale && <p role="alert">The project’s styles changed. Cancel the preview and choose the files again.</p>}
+        {!!staged && <p role="status">{remaining ? remaining === 1 ? 'Choose a value for 1 more conflict.' : `Choose values for ${String(remaining)} more conflicts.` : 'Review the styles before adding them to your draft.'}</p>}
         <LeftOut items={left} />
         {staged && choices.length > 0 && <Conflicts choices={choices} picks={staged.picks} onPick={(id, one) => { setStaged({ ...staged, picks: new Map(staged.picks).set(id, one) }) }} />}
         <div className="canvas-look-card">
@@ -226,14 +226,14 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
                   {staged || kind === 'logos' || kind === 'parts' ? <span><Words>{value ? shownValue : 'No dark value'}</Words></span> :
                     <Field label={`${name || group.one} in ${mode} mode`} hideLabel look="bare" placeholder={dark ? 'No dark value' : group.one} value={value} onChange={(v) => { replace(editValue(one, dark, v)) }} off={off} />}
                   <Button look="quiet" size="small" label={`Details for ${name || group.one}`} aria-expanded={expanded} onPress={() => { setSources(false); setOpen(expanded ? null : id) }}>
-                    <Words>{dark && !value ? 'Same as light' : from?.[0] ?? 'By hand'}</Words><Icon name="chevron" size={12} />
+                    <Words>{dark && !value ? 'Same as light mode' : from?.[0] ?? 'Entered manually'}</Words><Icon name="chevron" size={12} />
                   </Button>
                   {!staged && <IconButton icon="close" size={26} iconSize={12} label={`Remove ${name || 'this ' + group.one}`} off={off} onPress={() => { write(projectLook(rows.filter((_, i) => i !== id))); setOpen(null) }} />}
                 </div>
                 {expanded && <div className="canvas-look-details">
                   <p><Words>{`${group.title} · ${kind === 'parts' ? name : '--' + token(one)}`}</Words></p>
                   <p><Words>{`Light · ${source(one, false)}`}</Words></p>
-                  <p><Words>{one.dark ? `Dark · ${source(one, true)}` : 'No dark value. Dark mode uses the light value.'}</Words></p>
+                  <p><Words>{one.dark ? `Dark · ${source(one, true)}` : 'No dark value set. Using the light value.'}</Words></p>
                   {kind === 'parts' && <>
                     {staged ? <p><Words>{value}</Words></p> : <Field label={`HTML for ${name}`} lines={3} look="medium" value={value} onChange={(v) => { replace(editValue(one, dark, v)) }} off={off} />}
                     <Button size="small" isDisabled={!value} onPress={() => { send('file', async () => {
@@ -252,10 +252,10 @@ export function LookDialog({ look, project, drafting, onSave, onClose, returnTo,
         </div>
         <div className="canvas-look-top">
           <span><Words>{`From ${project}`}</Words></span>
-          <Button look="text" aria-expanded={sources} onPress={() => { setSources(!sources); setOpen(null) }}>{sources ? 'Hide sources' : 'Review sources…'}</Button>
+          <Button look="text" aria-expanded={sources} onPress={() => { setSources(!sources); setOpen(null) }}>{sources ? 'Hide sources' : 'Show sources'}</Button>
         </div>
-        {sources && <p className="canvas-form-says">Import CSS variables from :root, light and dark themes, or a color scheme media query. For a DESIGN.md example, choose More, then Save DESIGN.md.</p>}
-        {preview.some((one) => one.kind === 'colors' && !one.dark) && <p className="canvas-form-says">Colors without a dark value keep their light color in dark mode.</p>}
+        {sources && <p className="canvas-form-says">You can import CSS variables from <code>:root</code>, light and dark themes, or a <code>prefers-color-scheme</code> media query. To export these styles, choose More → Save DESIGN.md…</p>}
+        {preview.some((one) => one.kind === 'colors' && !one.dark) && <p className="canvas-form-says">Dark mode uses the light value for colors without a dark value.</p>}
         <Problem>{task.problem ?? problem}</Problem>
       </div>
     </Dialog>

@@ -58,7 +58,7 @@ function Who({ askable, people, value, onChange }: { askable: readonly Askable[]
 function Included({ look }: Pick<Asking, 'look'>) {
   if (!look) return <p className="canvas-form-says">This project has no saved styles yet.</p>
   return <details>
-    <summary>Agents get the project’s look</summary>
+    <summary>Styles shared with agents</summary>
     <LongList label="Included styles" rows={entries(look)} keyOf={token}>{(shown) => shown.map((one) => (
       <p key={token(one)} data-key={token(one)}><Words>{[
         one.kind === 'parts' ? one.name + ' · HTML part' : '--' + token(one),
@@ -123,7 +123,7 @@ const views = [
   { id: 'first', name: 'First-time user', asks: 'as someone who sees it for the first time. Is it clear what this screen is for, and what to do first?' },
   { id: 'keys', name: 'Keyboard and VoiceOver', asks: 'as someone who uses only the keyboard or VoiceOver. Can everything be reached, in a sensible order, and does each part say what it is?' },
   { id: 'small', name: 'Small window', asks: 'in a small window. What gets cramped, cut off or pushed out of sight?' },
-  { id: 'styles', name: 'Project look', asks: 'against the project’s look. Which colors, fonts, sizes, corners, spacing, shadows or parts don’t match?' },
+  { id: 'styles', name: 'Project look', asks: 'and compare it with the project’s styles. Which colors, fonts, text sizes, corner radii, spacing, shadows or HTML parts don’t match?' },
   { id: 'words', name: 'Wording', asks: 'for its wording. Is every label short, natural and clear, and does every button say what it does?' },
 ] as const
 
@@ -144,7 +144,7 @@ export function assignments(who: readonly string[], chosen: readonly string[]) {
       id: i,
       who: who[i % who.length] ?? '',
       viewpoint: view?.name ?? '',
-      text: `${LOOK}${view?.asks ?? ''}\n\nLeave notes only. Add a note to each part you would change and say why. Don’t edit the screen or the project. Reply here with a one-sentence summary.`,
+      text: `${LOOK}${view?.asks ?? ''}\n\nLeave notes only. For each part you’d change, add a note explaining why. Don’t edit the screen or the project. Reply here with a one-sentence summary.`,
     }
   })
 }
@@ -158,7 +158,7 @@ export function AskOpinions({ of, onAsk, ...its }: Asking & { of: string; onAsk:
   return (
     <Dialog
       title={`Ask for opinions on ${of}`}
-      sub="This asks for notes only. Agents who can already edit the canvas keep that access."
+      sub="You’re asking agents to leave notes only. Agents who can already edit the canvas still can."
       isOpen
       width={480}
       stays={isSending}
@@ -178,7 +178,7 @@ export function AskOpinions({ of, onAsk, ...its }: Asking & { of: string; onAsk:
           {available.map(({ id, name }) => <Tick key={id} label={name} isSelected={chosen.includes(id)} onChange={(isOn) => { setChosen(isOn ? [...chosen, id] : chosen.filter((one) => one !== id)) }} />)}
         </fieldset>
         {all.length > 0 && <div aria-live="polite">
-          <strong>Who does it</strong>
+          <strong>Who reviews what</strong>
           <LongList label="Assignments" rows={all}>{(shown) => shown.map(({ id, who, viewpoint }) => <p key={id} data-key={id}><Words>{who + ' · ' + viewpoint}</Words></p>)}</LongList>
         </div>}
         <Included look={its.look} />

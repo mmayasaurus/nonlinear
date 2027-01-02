@@ -1325,8 +1325,8 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
         .unwrap()
         .unwrap()
         .for_agent();
-    assert!(styles.contains("day.css: --accent") && styles.contains("no dark value"));
-    assert!(styles.contains("var(--size-text): 18px, in dark 20px"));
+    assert!(styles.contains("Light mode · day.css · --accent") && styles.contains("no dark value"));
+    assert!(styles.contains("var(--size-text): 18px, 20px in dark mode"));
     assert!(styles.contains("var(--space-section)") && styles.contains("At the end."));
     assert_eq!(events.len(), 1);
     let ask = json!({"canvas":id,"spot":{"change":1,"mark":{"box":{"x":0,"y":0,"w":390,"h":844}},
@@ -3046,5 +3046,5 @@ fn style_files_are_data_and_keep_every_choice_in_source_order() {
     assert!(big.for_agent().contains("var(--space-4999)"));
     let short = big.in_short("Ask for them.");
     assert!(short.len() < 13_000 && short.contains("var(--space-0)"));
-    assert!(short.ends_with("more values. Ask for them."), "{short}");
+    assert!(short.ends_with("values omitted. Ask for them."), "{short}");
 }

@@ -5,9 +5,9 @@ export const groups = {
   colors: { title: 'Colors', one: 'color', prefix: '' },
   fonts: { title: 'Fonts', one: 'font', prefix: 'font-' },
   sizes: { title: 'Text sizes', one: 'text size', prefix: 'size-' },
-  spacing: { title: 'Spacing', one: 'distance', prefix: 'space-' },
+  spacing: { title: 'Spacing', one: 'spacing value', prefix: 'space-' },
   shadows: { title: 'Shadows', one: 'shadow', prefix: 'shadow-' },
-  corners: { title: 'Corners', one: 'corner', prefix: 'corner-' },
+  corners: { title: 'Corners', one: 'corner radius', prefix: 'corner-' },
   logos: { title: 'Logos', one: 'logo', prefix: 'logo-' },
   parts: { title: 'HTML parts', one: 'part', prefix: 'part:' },
 } as const
@@ -76,7 +76,7 @@ export function review(current: readonly Entry[], reading: Reading) {
     if (!first) continue
     const key = token(first)
     if (!list.some((one) => one.value)) {
-      for (const one of list) left.push(`${one.dark_source?.join(' · ') ?? key} · No light value`)
+      for (const one of list) left.push(`${one.dark_source?.join(' · ') ?? key} · Missing light mode value`)
       continue
     }
     const row: Entry = { name: first.name, kind: first.kind, value: '' }

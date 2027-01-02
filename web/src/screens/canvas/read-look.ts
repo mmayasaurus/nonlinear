@@ -226,7 +226,7 @@ export async function checkedParts(rows: Entry[], read: ReadStyles, importing = 
       try {
         const { html, left_out: omitted } = await read('', value)
         for (const item of omitted) left.push(`${source} · ${item}`)
-        if (!html?.trim()) throw new Error('No HTML remains. Add a visible part.')
+        if (!html?.trim()) throw new Error('No HTML remains after filtering. Add a visible element.')
         next[side] = html
       } catch (why) {
         const message = `${source} · ${why instanceof Error ? why.message : 'Check the HTML and try again.'}`
@@ -280,7 +280,7 @@ export async function readFiles(files: readonly File[], read: ReadStyles, as: 's
             if (!context) throw new Error('Choose a smaller picture.')
             context.imageSmoothingQuality = 'high'
             context.drawImage(canvas, 0, 0, logo.width, logo.height)
-            out.left.push(`${file.name} · Made smaller, to ${String(logo.width)} × ${String(logo.height)} px`)
+            out.left.push(`${file.name} · Reduced to ${String(logo.width)} × ${String(logo.height)} px`)
           }
           put(out, file.name, 'logo', ['logos', 'main'], logo.toDataURL(), dark)
         } else {

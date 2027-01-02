@@ -223,7 +223,7 @@ impl Store {
                     SendDrawing::Styles => {
                         text.push_str(gap);
                         text.push_str(&format!(
-                            "Project look changed for canvas {}.",
+                            "The project’s styles changed for canvas {}.",
                             drawing.canvas
                         ));
                     }
@@ -240,7 +240,7 @@ impl Store {
                 if let Some(look) = &drawing.look {
                     text.push('\n');
                     text.push_str(&look.in_short(&format!(
-                        "Read all of them with non canvas look {}.",
+                        "To see all values, run `non canvas look {}`.",
                         drawing.canvas
                     )));
                 }

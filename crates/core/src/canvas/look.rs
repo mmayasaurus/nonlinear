@@ -16,7 +16,7 @@ pub fn read_styles(
     let mut out = nonlinear_wire::StylesRead::default();
     if let Some(look) = look {
         check(look)?;
-        let rest = "Read all of them with non canvas look and the number of the canvas.";
+        let rest = "To see all values, run `non canvas look <canvas-number>`.";
         out.text = Some(look.in_short(rest));
     }
     css::variables(css, &mut out)?;
@@ -77,8 +77,8 @@ pub(crate) fn check(look: &ProjectLook) -> Result<(), CoreError> {
     let one = |name: &str, key: String, seen: &mut HashSet<String>| {
         if !is_a_suffix(name) || (key == name && !is_a_name(name)) {
             return wrong(format!(
-                "Use up to 40 lowercase letters, digits or hyphens. Start with a letter, or a \
-                 digit for a scale. Rename this value\n{}",
+                "Rename this value. Use up to 40 lowercase letters, digits or hyphens. \
+                 Start color names with a letter and other names with a letter or digit.\n{}",
                 nonlinear_wire::quoted("", name)
             ));
         }
@@ -103,28 +103,43 @@ pub(crate) fn check(look: &ProjectLook) -> Result<(), CoreError> {
             &look.fonts,
             "font-",
             is_a_font,
-            "a list of fonts, like Inter, sans-serif",
+            "Enter a list of fonts for {name}, such as Inter, sans-serif.",
         ),
-        (&look.sizes, "size-", is_a_length, "a size, like 16px"),
-        (&look.corners, "corner-", is_a_length, "a size, like 12px"),
-        (&look.spacing, "space-", is_a_length, "a distance, like 8px"),
+        (
+            &look.sizes,
+            "size-",
+            is_a_length,
+            "Enter a text size for {name}, such as 16px.",
+        ),
+        (
+            &look.corners,
+            "corner-",
+            is_a_length,
+            "Enter a corner radius for {name}, such as 12px.",
+        ),
+        (
+            &look.spacing,
+            "space-",
+            is_a_length,
+            "Enter a spacing value for {name}, such as 8px.",
+        ),
         (
             &look.shadows,
             "shadow-",
             css::shadow,
-            "a shadow, like 0 4px 12px #0002",
+            "Enter a shadow for {name}, such as 0 4px 12px #0002.",
         ),
         (
             &look.logos,
             "logo-",
             html::is_a_picture,
-            "a PNG, JPEG, GIF or WebP picture",
+            "Choose a PNG, JPEG, GIF or WebP picture for {name}.",
         ),
         (
             &look.parts,
             "part:",
             |value| !value.is_empty() && html::may_be_saved(value).is_ok(),
-            "HTML checked in the preview",
+            "Preview the HTML for {name} and correct any problems.",
         ),
     ];
     for (values, prefix, is_fine, wanted) in lists {
@@ -132,7 +147,7 @@ pub(crate) fn check(look: &ProjectLook) -> Result<(), CoreError> {
             let name = &item.name;
             one(name, format!("{prefix}{name}"), &mut seen)?;
             if !is_fine(&item.value) || item.dark.as_deref().is_some_and(|value| !is_fine(value)) {
-                return wrong(format!("Give {name} {wanted}."));
+                return wrong(wanted.replace("{name}", name));
             }
         }
     }

@@ -294,13 +294,13 @@ impl PickedAs {
             Some(look) => {
                 let (kept, rest) = if is_now {
                     (
-                        format!(" See picked.kept in non canvas {canvas} --json."),
-                        "They’re under picked.kept.",
+                        format!(" Run `non canvas {canvas} --json` and look under `picked.kept`."),
+                        "All values are under `picked.kept`.",
                     )
                 } else {
                     (
                         String::new(),
-                        "If this issue has the file project-look.css, they’re in it.",
+                        "If `project-look.css` is attached to this issue, it contains the CSS values.",
                     )
                 };
                 format!("{kept}\n{}", look.in_short(rest))
@@ -834,10 +834,7 @@ impl ProjectLook {
         let text = told(&lines);
         match all - lines.len() {
             0 => text,
-            more => format!(
-                "{text}\nNot shown here: {}. {rest}",
-                crate::counted(more, "more value")
-            ),
+            more => format!("{text}\n{} omitted. {rest}", crate::counted(more, "value")),
         }
     }
 
@@ -848,7 +845,7 @@ impl ProjectLook {
             let dark = if color.dark.is_empty() {
                 "no dark value".to_owned()
             } else {
-                format!("in dark {}", color.dark)
+                format!("{} in dark mode", color.dark)
             };
             let mut lines = vec![format!("var(--{}): {}, {dark}", color.name, color.light)];
             sources(
@@ -884,7 +881,7 @@ impl ProjectLook {
                 };
                 let mut line = format!("{name}: {}", show(&one.value));
                 if let Some(dark) = &one.dark {
-                    line.push_str(&format!(", in dark {}", show(dark)));
+                    line.push_str(&format!(", {} in dark mode", show(dark)));
                 }
                 let mut lines = vec![line];
                 sources(
@@ -904,7 +901,7 @@ impl ProjectLook {
 /// Never put the contents of a chosen file on an instruction line.
 fn told(lines: &[String]) -> String {
     format!(
-        "Project look. Use the named CSS variables.\n{}",
+        "Use these CSS variables to match the project’s styles.\n{}",
         crate::quoted_from(&lines.join("\n"), true)
     )
 }
@@ -917,14 +914,14 @@ fn sources(
     usage: &Option<String>,
 ) {
     if let Some((file, name)) = light {
-        lines.push(format!("  From {file}: {name}"));
+        lines.push(format!("  Light mode · {file} · {name}"));
     } else {
-        lines.push("  By hand".into());
+        lines.push("  Light mode · Entered manually".into());
     }
     if let Some((file, name)) = dark {
-        lines.push(format!("  Dark from {file}: {name}"));
+        lines.push(format!("  Dark mode · {file} · {name}"));
     } else if has_dark {
-        lines.push("  Dark by hand".into());
+        lines.push("  Dark mode · Entered manually".into());
     }
     if let Some(usage) = usage {
         lines.push(format!("  When to use it: {usage}"));

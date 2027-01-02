@@ -866,7 +866,7 @@ impl Store {
                 let styles = match &place {
                     Place::Canvas(at) if matches!(actor, Actor::Crew(_)) && described.insert(at.row.id) => {
                         canvas::look::of_project(conn, at.project)?
-                            .map(|look| look.in_short(&format!("Read all of them with non canvas look {}.", at.row.id)))
+                            .map(|look| look.in_short(&format!("To see all values, run `non canvas look {}`.", at.row.id)))
                     }
                     _ => None,
                 };

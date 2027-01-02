@@ -2188,7 +2188,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       {taking?.what === 'links' && (
         <Links links={props.links} onTakeOff={props.onTakeOff} onAdd={() => { setTaking({ what: 'send', isLinking: true }) }} onClose={() => { setTaking(null) }} returnTo={backToMore} off={readOnly ?? off} />
       )}
-      {omitted.length > 0 && <Dialog title="Import HTML" isOpen onClose={() => { setOmitted([]) }} actions={<Button look="primary" onPress={() => { setOmitted([]) }}>Done</Button>}>
+      {omitted.length > 0 && <Dialog title="HTML import results" isOpen onClose={() => { setOmitted([]) }} actions={<Button look="primary" onPress={() => { setOmitted([]) }}>Done</Button>}>
         <LeftOut items={omitted} />
       </Dialog>}
       {hasLook && props.project !== undefined && (

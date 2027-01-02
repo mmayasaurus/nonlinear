@@ -69,14 +69,14 @@ const NAMED = 60
 
 /** The styles of a project in the mode that was picked, a line for each kind. */
 export function stylesSaid(look: ProjectLook, dark: boolean): string[] {
-  const line = (title: string, all: readonly (readonly [string, string])[]) => (all.length === 0 ? [] : [`- ${title}: ${all.slice(0, NAMED).map(([name, value]) => `${name} ${value}`).join(', ')}${all.length > NAMED ? `, and ${String(all.length - NAMED)} more` : ''}`])
+  const line = (title: string, all: readonly (readonly [string, string])[]) => (all.length === 0 ? [] : [`- ${title}: ${all.slice(0, NAMED).map(([name, value]) => value ? `${name} ${value}` : name).join(', ')}${all.length > NAMED ? `, and ${String(all.length - NAMED)} more` : ''}`])
   const values = (all: ProjectLook['sizes']) => all.map((one) => [one.name, inDark(one, dark)] as const)
   return [
     ...line('Colors', look.colors.map((one) => [one.name, dark && one.dark ? one.dark : one.light])),
     ...line('Fonts', values(look.fonts)), ...line('Text sizes', values(look.sizes)), ...line('Corners', values(look.corners)),
     ...line('Spacing', values(look.spacing ?? [])), ...line('Shadows', values(look.shadows ?? [])),
     ...line('Logos', (look.logos ?? []).map((one) => [one.name, `var(--logo-${one.name})`])),
-    ...line('HTML parts', (look.parts ?? []).map((one) => [one.name, 'HTML part'])),
+    ...line('HTML parts', (look.parts ?? []).map((one) => [one.name, ''])),
   ]
 }
 

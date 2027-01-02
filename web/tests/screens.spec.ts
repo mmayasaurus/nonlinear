@@ -226,7 +226,7 @@ test('what another window saved of the styles isn’t replaced unseen', async ({
   await page.evaluate(() => { window.canvased.setLook({ colors: [{ name: 'card', light: '#00bb00', dark: '#00bb00' }], fonts: [], sizes: [], corners: [] }) })
   await expect(page.getByText('These styles were changed in another window.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save styles' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Use new styles' }).click()
+  await page.getByRole('button', { name: 'Keep current' }).click()
   await expect(card).toHaveValue('#00bb00')
   await expect(accent).toBeHidden()
   // The one that is removed last leaves the focus in the dialog.
@@ -484,5 +484,5 @@ test('the canvas picker previews and sends a project look opinion for every sele
   await expect(dialog).toBeHidden()
   const added = (await notes(page)).slice(before)
   expect(added.map((note) => note.for_who).sort()).toEqual(['agent-a', 'agent-b'])
-  expect(added.every(({ body }) => body.includes('notes only') && body.includes('project’s look'))).toBe(true)
+  expect(added.every(({ body }) => body.includes('notes only') && body.includes('project’s styles'))).toBe(true)
 })

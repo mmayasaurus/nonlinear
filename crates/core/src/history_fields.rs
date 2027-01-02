@@ -197,7 +197,8 @@ pub(crate) fn field_words(
                 for one in value[kind].as_array().into_iter().flatten() {
                     let name = text(one, "name");
                     if matches!(kind, "logos" | "parts") {
-                        all.push(format!("{kind}: {name}"));
+                        let label = if kind == "logos" { "Logo" } else { "HTML part" };
+                        all.push(format!("{label}: {name}"));
                     } else {
                         let dark = one["dark"]
                             .as_str()
