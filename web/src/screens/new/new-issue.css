@@ -66,6 +66,18 @@
     min-height: 24px;
   }
 
+  .new-github {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-block: 8px 14px;
+
+    .choices {
+      flex-basis: 100%;
+    }
+  }
+
   .new-issue-title {
     padding: 9px 0 11px;
     font-family: var(--font-head);

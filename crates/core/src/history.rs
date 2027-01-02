@@ -471,6 +471,7 @@ fn lines(
             let by_person = actor.starts_with("person:");
             push(HistoryLine {
                 imported: true,
+                review: None,
                 event,
                 step: None,
                 at: row.get(1)?,
@@ -503,6 +504,11 @@ fn lines(
         // One that can't be read must not keep the others from being shown.
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
+        let review = if what == "pull.comments" {
+            after["pull"].as_i64()
+        } else {
+            None
+        };
         let issue_is_outside: bool = row.get(6)?;
         if what == "bell.arrived" || (what == "bell.set" && issue.is_none()) {
             let target = if what == "bell.arrived" {
@@ -600,6 +606,7 @@ fn lines(
         let by_person = actor.starts_with("person:");
         push(HistoryLine {
             imported: false,
+            review,
             event,
             step,
             at: row.get(1)?,
@@ -882,6 +889,22 @@ fn words(
             (Some(why), _) => format!("{status}, stuck: {why}"),
             (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
             (None, None) => status,
+        }),
+        "pull.comments" => {
+            side["count"]
+                .as_u64()
+                .zip(side["number"].as_u64())
+                .map(|(count, number)| {
+                    let s = if count == 1 { "" } else { "s" };
+                    format!("{count} new comment{s} on pull request {number}")
+                })
+        }
+        "pull.alert" => side["number"].as_u64().map(|number| {
+            if side["kind"] == "pull_failed" {
+                format!("A check failed on pull request {number}")
+            } else {
+                format!("New comments on pull request {number}")
+            }
         }),
         "pull.change" | "pull.new" | "pull.verdict" => about_a_pull(conn, side)?,
         "repo.name" => text("name"),

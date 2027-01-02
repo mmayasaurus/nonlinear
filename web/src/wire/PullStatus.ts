@@ -4,4 +4,4 @@ import type { PullVerdict } from "./PullVerdict.ts";
 /**
  * No text from outside goes on the board or into the history.
  */
-export type PullStatus = { verdict: PullVerdict, reasons: Array<string>, passed: number, running: number, failed: number, checks_complete: boolean, total: number, looked_at: number, valid_until: number, };
+export type PullStatus = { verdict: PullVerdict, reasons: Array<string>, passed: number, running: number, failed: number, open_conversations: number, conversations_complete: boolean, checks_complete: boolean, total: number, looked_at: number, valid_until: number, };

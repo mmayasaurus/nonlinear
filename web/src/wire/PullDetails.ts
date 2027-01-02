@@ -5,4 +5,4 @@ import type { PullThread } from "./PullThread.ts";
 /**
  * Check names, paths and reviewer logins are always outside text.
  */
-export type PullDetails = { checks: Array<PullCheck>, threads: Array<PullThread>, requested_by: Array<string>, other_comments: number | null, last_comment_at: number | null, };
+export type PullDetails = { checks: Array<PullCheck>, threads: Array<PullThread>, requested_by: Array<string>, comments?: number, other_comments: number | null, last_comment_at: number | null, };

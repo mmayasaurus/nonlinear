@@ -135,7 +135,7 @@ impl Store {
                     }
                     let fresh = status.as_ref().filter(|_| current.is_some() && state == PullState::Open);
                     let verdict = fresh.map_or(PullVerdict::Unknown, |s| s.verdict);
-                    let threads = current.map_or(0, |one| u32::try_from(one.details.threads.len()).unwrap_or(u32::MAX));
+                    let threads = current.map_or(0, |one| one.status.open_conversations);
                     let conflict = current.is_some_and(|one| one.conflict);
                     let mut include = page.filter.is_none() || page.queue;
                     for (filter, matched) in [

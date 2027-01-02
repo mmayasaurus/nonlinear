@@ -114,6 +114,8 @@ impl PullFacts {
             passed,
             running,
             failed,
+            open_conversations: u32::try_from(open).unwrap_or(u32::MAX),
+            conversations_complete: self.threads_complete,
             checks_complete: complete,
             total,
             looked_at: now,
@@ -241,9 +243,31 @@ pub fn facts(node: &Value, head: &str) -> PullFacts {
         Some("BLOCKED" | "HAS_HOOKS") => facts.held.push(HeldBack::Rule),
         _ => facts.rules_known = false,
     }
+    facts.details.comments = number(&node["totalCommentsCount"]);
     facts.details.other_comments = number(&node["comments"]["totalCount"]);
     facts.details.last_comment_at = time(&node["comments"]["nodes"][0]["updatedAt"]);
     facts
+}
+
+// A check run number need not be its workflow job number. Only take the
+// latter from an Actions link. Never send a request to an integrator's URL.
+fn actions_job(item: &Value) -> Option<(String, String)> {
+    if item["checkSuite"]["app"]["slug"] != "github-actions" {
+        return None;
+    }
+    let url = item["detailsUrl"].as_str()?;
+    let (repo, path) = url
+        .strip_prefix("https://github.com/")?
+        .split_once("/actions/runs/")?;
+    let (run, job) = path.split_once("/job/")?;
+    if !crate::is_repo_name(repo)
+        || ![run, job]
+            .iter()
+            .all(|n| n.parse::<u64>().is_ok_and(|i| i > 0 && i.to_string() == *n))
+    {
+        return None;
+    }
+    Some((job.into(), url.into()))
 }
 
 pub fn check(item: &Value) -> Option<PullCheck> {
@@ -286,6 +310,7 @@ pub fn check(item: &Value) -> Option<PullCheck> {
         .and_then(|(end, start)| end.checked_sub(start))
         .filter(|ms| *ms >= 0);
     Some(PullCheck {
+        job: actions_job(item),
         name,
         result,
         duration,

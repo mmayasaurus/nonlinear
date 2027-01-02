@@ -348,14 +348,15 @@ export class NewIssues {
 
   /** The next one is open: an empty one, or one with this title and optional description.
       `after`: another of its kind. */
-  readonly begin = (title = '', after?: Begins, description = '', page?: number) => {
+  readonly begin = (title = '', after?: Begins, description = '', page?: number, github?: IssueDraft['github']) => {
     const id = this.#newId()
     this.#goTo(id, after ? { team: after.team, project: after.project, priority: after.priority, parent: after.parent, ...(after.cycle && { cycle: after.cycle }) } : this.#last())
     if (title.trim() !== '' || description.trim() !== '') {
       const draft = this.draft(id)
-      if (page !== undefined) {
-        draft.feedback = { page, words: title }
-        // The core counts Unicode characters. Keep the rest of the note in the description.
+      if (page !== undefined || github) {
+        if (github) draft.github = github
+        if (page !== undefined) draft.feedback = { page, words: title }
+        // The core counts Unicode characters. Keep the rest of the words in the description.
         const words = title.trimStart()
         const first = /^[^\r\n\v\f\u0085\u2028\u2029]{0,500}/u.exec(words)?.[0] ?? ''
         title = oneLine(first).replaceAll('\t', ' ').trimEnd()

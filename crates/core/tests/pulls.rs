@@ -13,9 +13,9 @@ use common::edits::{basics, change_it, set};
 use common::{create, new_issue, newest_event, row_id, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    CoreError, Field, Followed, HistoryLine, InboxFilter, InboxKind, Ms, NewHandoff, PullMark,
-    PullState, RepoFacts, RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind, What,
-    is_repo_name,
+    CoreError, Field, Followed, HistoryLine, Home, InboxFilter, InboxKind, Ms, NewHandoff,
+    PullMark, PullState, RepoFacts, RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind,
+    What, is_repo_name,
 };
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
@@ -4493,6 +4493,7 @@ fn a_claim_does_not_give_access_to_an_unlinked_repository() {
     look(&b, slice::from_ref(&one));
     b.store
         .saw_checks(
+            b.store.asked(),
             5,
             &[one],
             [(7, nonlinear_core::PullFacts::default())].into(),
@@ -4546,6 +4547,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
                 name: "Build".into(),
                 result: CheckResult::Passed,
                 duration: None,
+                job: None,
             }],
             ..Default::default()
         },
@@ -4558,7 +4560,12 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     };
     let see = |one: &SeenPull, facts: &nonlinear_core::PullFacts| {
         b.store
-            .saw_checks(5, slice::from_ref(one), [(7, facts.clone())].into())
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(one),
+                [(7, facts.clone())].into(),
+            )
             .unwrap();
     };
     let verdict = || {
@@ -4758,7 +4765,9 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     b.clock.set(at);
     b.store.told(agent.id, &clean).unwrap();
     // A second repository is still answering. The first one keeps its age.
-    b.store.saw_checks(6, &[], Default::default()).unwrap();
+    b.store
+        .saw_checks(b.store.asked(), 6, &[], Default::default())
+        .unwrap();
     assert_eq!(verdict(), PullVerdict::Unknown);
     let expired = b
         .store
@@ -4934,6 +4943,7 @@ fn an_unclaimed_pull_warns_about_real_files_and_a_draft_keeps_the_plan() {
     look(&b, slice::from_ref(&draft));
     b.store
         .saw_checks(
+            b.store.asked(),
             5,
             &[draft],
             [(4, nonlinear_core::PullFacts::default())].into(),
@@ -5208,4 +5218,190 @@ fn two_hundred_pull_requests_with_three_hundred_paths_each() {
         took < std::time::Duration::from_millis(100),
         "Board read took {took:?}"
     );
+}
+
+#[test]
+fn one_agent_pull_tells_both_issues_but_rings_only_once() {
+    use nonlinear_wire::{Bell, BellTarget, CheckResult, PullCheck};
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let mut pr = pull(7, &one, 1);
+    pr.body = format!("Fixes {two}");
+    look(&b, slice::from_ref(&pr));
+    let word = b.store.repo_for_work(&a.ctx(), REPO).unwrap().board_word;
+    pr.body.push_str(&format!("\n\n<!-- nonlinear:{word} -->"));
+    look(&b, slice::from_ref(&pr));
+    let see = |n, result| {
+        let mut facts = nonlinear_core::PullFacts::default();
+        facts.details.comments = Some(n);
+        facts.details.checks.push(PullCheck {
+            name: "Tests".into(),
+            result,
+            job: Some((
+                "42".into(),
+                format!("https://github.com/{REPO}/actions/runs/1/job/42"),
+            )),
+            duration: None,
+        });
+        b.store
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(&pr),
+                [(7, facts)].into(),
+            )
+            .unwrap();
+    };
+    let news = || {
+        b.store
+            .inbox(InboxFilter::Everything, None, 20)
+            .unwrap()
+            .lines
+            .into_iter()
+            .filter(|line| line.review.is_some())
+            .collect::<Vec<_>>()
+    };
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices.pull_comments", json!(true))
+        .unwrap();
+    see(4, CheckResult::Running);
+    assert!(news().is_empty());
+    see(7, CheckResult::Failed);
+    see(7, CheckResult::Failed);
+    assert_eq!(news().len(), 1);
+    let line = &news()[0];
+    assert_eq!(line.kind, InboxKind::PullComments);
+    assert!(line.issue.is_none());
+    let (pull, ids) = line.review.as_ref().unwrap();
+    assert_eq!(ids, &[one.clone(), two.clone()]);
+    for id in ids {
+        let lines = b.store.history(Some(id), None, 20).unwrap();
+        let updates: Vec<_> = lines
+            .iter()
+            .filter(|line| line.review == Some(*pull))
+            .collect();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(
+            updates[0].after.as_deref(),
+            Some("3 new comments on pull request 7")
+        );
+        assert_eq!(b.store.check_job(&a.ctx(), id, "42").unwrap(), REPO);
+        assert!(b.store.check_job(&a.ctx(), id, "43").is_err());
+        b.store
+            .set_bell(
+                &owner_ctx(),
+                &BellTarget::Issue(id.clone()),
+                Bell::Everything,
+            )
+            .unwrap();
+    }
+    see(7, CheckResult::Running);
+    assert!(b.store.check_job(&a.ctx(), &one, "42").is_err());
+    see(7, CheckResult::Failed);
+    assert_eq!(news().len(), 2);
+    assert_eq!(news()[0].kind, InboxKind::PullFailed);
+    // What came right after one was opened is news, though nobody has seen it without that.
+    let mut new = self::pull(8, &one, 2);
+    new.body = pr.body.clone();
+    new.created_at = b.store.now();
+    look(&b, slice::from_ref(&new));
+    let mut facts = nonlinear_core::PullFacts::default();
+    facts.details.comments = Some(1);
+    b.store
+        .saw_checks(
+            b.store.asked(),
+            5,
+            slice::from_ref(&new),
+            [(8, facts)].into(),
+        )
+        .unwrap();
+    assert_eq!(news().len(), 3);
+    link(&b, "TST", &[REPO], &[]);
+    assert!(b.store.check_job(&a.ctx(), &one, "42").is_err());
+
+    // Nonlinear was closed meanwhile.
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    let store = Store::open(Home::open(dir.path()).unwrap(), clock).unwrap();
+    let saw = |asked, facts| {
+        store
+            .saw_checks(asked, 5, slice::from_ref(&pr), [(7, facts)].into())
+            .unwrap();
+    };
+    let see = |facts| saw(store.asked(), facts);
+    let whole = |comments| {
+        let mut facts = nonlinear_core::PullFacts {
+            checks_complete: true,
+            ..Default::default()
+        };
+        facts.details.comments = Some(comments);
+        facts.details.checks.push(PullCheck {
+            name: "Tests".into(),
+            result: CheckResult::Failed,
+            job: None,
+            duration: None,
+        });
+        facts
+    };
+    let told = || {
+        let all = store.inbox(InboxFilter::Everything, None, 20).unwrap();
+        let about = all
+            .lines
+            .into_iter()
+            .filter(|line| line.review.as_ref().is_some_and(|(about, _)| about == pull));
+        about
+            .map(|line| (line.kind, line.count))
+            .collect::<Vec<_>>()
+    };
+    let (comments, failed) = (InboxKind::PullComments, InboxKind::PullFailed);
+    // Half an answer says nothing, and the whole one after it nothing new.
+    see(nonlinear_core::PullFacts::default());
+    see(whole(7));
+    assert_eq!(told(), [(failed, 1), (comments, 1)]);
+    // More within minutes joins the line that is still unread. What the owner sent doesn't.
+    see(whole(9));
+    let sends = || store.sends_a_comment(*pull, pr.updated_at).unwrap();
+    let arrived = |one, how| store.sent_a_comment(one, how).unwrap();
+    // Asked for before the owner's went out, and saved after it arrived.
+    let early = store.asked();
+    arrived(sends(), Some(true));
+    saw(early, whole(9));
+    // This computer of GitHub's is behind. Then there it is.
+    see(whole(9));
+    see(whole(10));
+    // While one is on its way nobody can tell whose the new one is. It was the owner's.
+    let sending = sends();
+    see(whole(11));
+    arrived(sending, Some(true));
+    see(whole(11));
+    // One that GitHub refused takes nothing away from the next.
+    arrived(sends(), Some(false));
+    let count = || {
+        let mut lines = told();
+        lines.sort_by_key(|(kind, _)| kind.name());
+        lines
+    };
+    assert_eq!(count(), [(comments, 2), (failed, 1)]);
+    // Somebody else's came with the owner's. An older look after that brings neither again.
+    let early = store.asked();
+    arrived(sends(), Some(true));
+    see(whole(13));
+    saw(early, whole(11));
+    see(whole(13));
+    assert_eq!(count(), [(comments, 3), (failed, 1)]);
+    // A second check of the same name fails. Half an answer with only one of them lowers nothing.
+    let both = |is_whole| {
+        let mut facts = whole(13);
+        facts.checks_complete = is_whole;
+        if is_whole {
+            let again = facts.details.checks[0].clone();
+            facts.details.checks.push(again);
+        }
+        facts
+    };
+    see(both(true));
+    see(both(false));
+    see(both(true));
+    assert_eq!(count(), [(comments, 3), (failed, 2)]);
 }

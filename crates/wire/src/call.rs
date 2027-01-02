@@ -694,6 +694,10 @@ pub enum Op {
         round: i64,
         reply: crate::OpinionReply,
     },
+    CheckLog {
+        id: String,
+        job: String,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers

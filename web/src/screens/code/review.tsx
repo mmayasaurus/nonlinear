@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
-import { Ago, useClock } from '../../parts/ago.tsx'
+import { Ago } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { TextLink, webAddress } from '../../parts/link.tsx'
 import { LongList } from '../../parts/long-list.tsx'
@@ -26,9 +26,9 @@ import { OpenFile } from './code.tsx'
 import { nameOf } from './files.ts'
 import { ReviewDrafts, ReviewSource } from './review-answer.tsx'
 import { Posts, Threads } from './review-threads.tsx'
+import { useWords } from '../shell/router.tsx'
+import { problemOf, useReview } from './use-review.ts'
 import './review.css'
-
-const problemOf = (why: unknown) => why instanceof Error ? why.message : String(why)
 
 interface ReviewProps {
   issue?: IssueView
@@ -39,35 +39,9 @@ interface ReviewProps {
 /** Changes to the issue tell us when this copy is old. Only opening or refreshing
     the review asks GitHub for another copy. */
 export default function Review({ issue, pull, work }: ReviewProps) {
-  const store = useStore()
   const pane = usePaneSize()
   const off = useNotNow()
-  const [request, ask] = useState({ pull: work.id, head: work.commit })
-  const [snapshot, show] = useState<{ review?: PullReview; problem?: string; loading: boolean }>({ loading: true })
-  const { review, problem, loading } = snapshot
-  const stale = useClock((now) => !!review && (now > review.at + 10 * 60_000 || now < review.at - 10_000))
-  useEffect(() => {
-    let here = true
-    store.call({ window: { pull_review: request } }).then(
-      (answer) => { if (here) show({ review: answer, loading: false }) },
-      (why: unknown) => { if (here) show((last) => ({ ...last, problem: problemOf(why), loading: false })) },
-    )
-    return () => { here = false }
-  }, [store, request])
-  const refresh = () => {
-    show((last) => ({ ...last, loading: true }))
-    ask({ pull: work.id, head: work.commit })
-  }
-  // A file can also be hidden by its contents. Keep its drafts out of the batch
-  // even when another file is selected or this file is shown for this visit.
-  const hide = useCallback((file: ReviewFile) => {
-    show((last) => {
-      const snapshot = last.review
-      if (!snapshot?.files.includes(file)) return last
-      const files = snapshot.files.map((one) => one === file ? { ...file, hidden: true } : one)
-      return { ...last, review: { ...snapshot, files } }
-    })
-  }, [])
+  const { review, problem, loading, stale, refresh, hide } = useReview(work)
   const sendOff = off ?? (loading ? 'Wait for the review to load.' : stale || review?.head !== work.commit || problem
     ? 'Refresh the review before sending.' : undefined)
   return (
@@ -111,8 +85,16 @@ function byFile({ files, threads }: PullReview) {
 function Reader({ review, pull, hide }: { review: PullReview; pull: number; hide: (file: ReviewFile) => void }) {
   const { files } = review
   const { grouped, missing } = useMemo(() => byFile(review), [review])
-  const first = files.find((one) => !one.hidden) ?? files[0]
+  const [conversation] = useWords('conversation')
+  const requested = conversation && files.find((one) => grouped.get(one)?.some(({ id }) => id === conversation))
+  const first = requested || (files.find((one) => !one.hidden) ?? files[0])
   const [selected, choose] = useState(first?.path)
+  // A link to another conversation goes to its file. After that the reader chooses again.
+  const [followed, follow] = useState(conversation)
+  if (followed !== conversation) {
+    follow(conversation)
+    if (requested) choose(requested.path)
+  }
   const file = files.find((one) => one.path === selected) ?? first
   if (file?.path !== selected) choose(file?.path)
   const [viewed, setViewed] = usePref<string[]>(`review.viewed.${String(pull)}`, [])
@@ -145,6 +127,7 @@ function Reader({ review, pull, hide }: { review: PullReview; pull: number; hide
           })}
         </LongList>
         <div className="review-details">
+          {conversation && !review.threads.some((one) => one.id === conversation) && <p role="status">This conversation is no longer available. Check the other comments below.</p>}
           <strong>{counted(outstanding, 'open conversation')}</strong>
           {missing.length > 0 && <>
             <h2>Conversations on other files</h2>
@@ -195,6 +178,7 @@ function ReadFile({ review: { head, base, before, private: privateRepo }, pull, 
   places: readonly ReviewThread[]
   hide: (file: ReviewFile) => void
 }) {
+  const [conversation] = useWords('conversation')
   const { path, was, hidden } = file
   const store = useStore()
   const [side, onSide] = usePref<Side>('code.side', 'one', (it) => it === 'one' || it === 'two')
@@ -221,7 +205,7 @@ function ReadFile({ review: { head, base, before, private: privateRepo }, pull, 
       file={answer} problem={error !== undefined ? <Words>{error}</Words> : undefined}
       isShowing={tries > 0 && !answer && error === undefined}
       onShow={() => { set({}); retry(tries + 1) }}
-      threads={{ places, draw: (threads) => (
+      threads={{ places, conversation, draw: (threads) => (
         <ReviewSource value={{ file, code: answer }}>
           <Threads {...{ threads, privateRepo }} />
         </ReviewSource>

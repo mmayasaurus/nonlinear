@@ -223,7 +223,13 @@ pub(crate) fn delivery(
             matches!(kind, InboxKind::Stuck | InboxKind::NeedsSomebody).then_some(reason)
         }
         Bell::Everything if kind != InboxKind::InView => Some(reason),
-        _ if kind == InboxKind::Activity && !crate::inbox::chosen(conn, kind)? => None,
+        _ if matches!(
+            kind,
+            InboxKind::Activity | InboxKind::PullComments | InboxKind::PullFailed
+        ) && !crate::inbox::chosen(conn, kind)? =>
+        {
+            None
+        }
         _ => Some(Reason {
             view,
             ..Reason::default()

@@ -1104,6 +1104,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Mine, true),
         (Op::Repo { name: "a/b".into() }, true),
         (
+            Op::CheckLog {
+                id: id(),
+                job: "1".into(),
+            },
+            true,
+        ),
+        (
             Op::ToMerge {
                 repo: "a/b".into(),
                 branch: "tst-1".into(),
@@ -1680,7 +1687,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
             (Op::Rooms | Op::Reviews { .. }, _) => assert_eq!(answer.status, 403),
-            (Op::Repo { .. }, _) => assert_eq!(answer.status, 404),
+            (Op::Repo { .. } | Op::CheckLog { .. }, _) => assert_eq!(answer.status, 404),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
             (
@@ -1790,7 +1797,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // No linked repository or issue worktree in this copy.
-            Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            Op::Repo { .. } | Op::CheckLog { .. } | Op::ToMerge { .. } => 404,
             Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
@@ -1835,7 +1842,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         let answer = s.call(&owner, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // What only makes sense for an agent, the core says so.
-            Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            Op::Repo { .. } | Op::CheckLog { .. } | Op::ToMerge { .. } => 404,
             Op::Started { .. }
             | Op::SignOn { .. }
             | Op::SignOff

@@ -634,4 +634,7 @@ pub struct HistoryLine {
     // The title for a comparison, or the project or view named in a notification.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub review: Option<i64>,
 }

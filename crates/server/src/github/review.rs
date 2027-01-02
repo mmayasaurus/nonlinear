@@ -1,7 +1,7 @@
 //! The window asks for one pull request. The regular pass never fetches a conversation
 //! or a blob. Keep only the names and versions needed to open a file from that snapshot.
 use super::{App, GitHub, No, Question, Refusal, blocking, lock, sleep};
-use crate::code;
+use crate::code::{self, runs};
 use crate::gh::ReviewQuery;
 use nonlinear_core::code::{holds_passwords, inside};
 use nonlinear_wire::{CodeFile, CodeKind, PullReview, ReviewFile, ReviewThread, hex, object_id};
@@ -99,6 +99,21 @@ pub(super) async fn target(
     .await?
 }
 
+/// The last lines of a log of GitHub's, as somebody would read them: without the colors, and
+/// without the time that GitHub puts before each line.
+fn end_of_log(log: &str) -> String {
+    let lines = runs::plain(log.trim_end(), 200);
+    let lines = lines.lines().map(|line| {
+        let (first, rest) = line.split_once(' ').unwrap_or((line, ""));
+        if first.len() > 19 && first.parse::<jiff::Timestamp>().is_ok() {
+            rest
+        } else {
+            line
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 impl GitHub {
     // Keep the pages we already paid for while the minute's work budget
     // recovers. An exhausted allowance, on the other hand, needs a notice.
@@ -133,6 +148,37 @@ impl GitHub {
             ),
             _ => refresh(),
         }
+    }
+
+    pub(crate) async fn check_log(
+        &self,
+        app: &App,
+        repo: &str,
+        job: &str,
+    ) -> Result<String, Refusal> {
+        if app.is_only_looked_at() || app.is_practice() {
+            return Err(Refusal::forbidden("Open the check on your working board."));
+        }
+        let question = Question::job_log(repo, job).ok_or_else(refresh)?;
+        let answer = self
+            .read_page(app, question)
+            .await
+            .map_err(|why| match why {
+                No::Answer => self.why_not(app),
+                No::Gone => Refusal::invalid(
+                    "Couldn’t load the log from GitHub. Check your permissions or open the check on GitHub.",
+                ),
+                _ => Refusal::invalid(
+                    "Couldn’t load the log from GitHub. Try again or open the check on GitHub.",
+                ),
+            })?;
+        let tail = end_of_log(&answer.body);
+        if tail.trim().is_empty() {
+            return Err(Refusal::invalid(
+                "GitHub returned an empty log. Open the check on GitHub.",
+            ));
+        }
+        Ok(tail)
     }
 
     pub(crate) async fn review(

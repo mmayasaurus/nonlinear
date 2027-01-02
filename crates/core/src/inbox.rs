@@ -125,17 +125,63 @@ pub(crate) fn tell_about(
 }
 
 fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), CoreError> {
+    let Some(reason) =
+        crate::bells::delivery(tx.conn, kind, about.issue, about.project, about.view)?
+    else {
+        return Ok(());
+    };
+    record(tx, kind, about, event, reason)
+}
+
+// One notification for the pull itself, even if several bells asked for it.
+// Keep no primary issue. The reader resolves all live links at read time.
+pub(crate) fn tell_pull(
+    tx: &Tx,
+    kind: InboxKind,
+    issues: &[i64],
+    pull: i64,
+    number: u32,
+) -> Result<(), CoreError> {
+    let mut deliver = false;
+    let mut chosen = false;
+    for &issue in issues {
+        if let Some(reason) = crate::bells::delivery(tx.conn, kind, Some(issue), None, None)? {
+            deliver = true;
+            chosen |= reason.issue.is_some() || reason.project.is_some();
+        }
+    }
+    if deliver {
+        tx.event(
+            "pull.alert",
+            None,
+            Value::Null,
+            json!({"pull":pull,"number":number,"kind":kind,"chosen":chosen}),
+        )?;
+        record(
+            tx,
+            kind,
+            About::default(),
+            newest_event(tx.conn)?,
+            crate::bells::Reason::default(),
+        )?;
+    }
+    Ok(())
+}
+
+fn record(
+    tx: &Tx,
+    kind: InboxKind,
+    about: About,
+    event: i64,
+    reason: crate::bells::Reason,
+) -> Result<(), CoreError> {
     let About {
         issue,
-        project,
-        view,
         ask,
         comment,
         daily,
+        ..
     } = about;
-    let Some(reason) = crate::bells::delivery(tx.conn, kind, issue, project, view)? else {
-        return Ok(());
-    };
     // Check the issue's bell before grouping ordinary findings for the day.
     let issue = issue.filter(|_| !daily || reason.issue.is_some() || reason.project.is_some());
     if tx.conn.query_row(
@@ -159,10 +205,12 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     };
     let same = if kind == InboxKind::PageSuggested {
         suggestion_line(tx, event)?
+    } else if matches!(kind, InboxKind::PullComments | InboxKind::PullFailed) {
+        pull_line(tx, kind, event, after)?
     } else {
         tx.conn.query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','canvas_note','activity','in_view','opinions_ended') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_comments','pull_failed','pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','canvas_note','activity','in_view','opinions_ended') AND comment_id IS ?6
                AND bell_issue IS ?7 AND bell_project IS ?8 AND bell_view IS ?9
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
@@ -198,6 +246,25 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         ],
     )?;
     Ok(())
+}
+
+/// The young line about the same pull request, which its event names. Comments of one review
+/// come in over several looks, and so do the failures of one push.
+fn pull_line(tx: &Tx, kind: InboxKind, event: i64, after: Ms) -> Result<Option<i64>, CoreError> {
+    Ok(tx
+        .conn
+        .query_row(
+            "SELECT l.id FROM inbox l JOIN events had ON had.id = l.event_id
+             JOIN events new ON new.id = ?1
+             WHERE l.whose = 'owner' AND l.kind = ?2 AND l.count > 0
+               AND l.first_at > ?3 AND l.first_at <= ?4
+               AND l.read_at IS NULL AND l.done_at IS NULL
+               AND had.after ->> 'pull' = new.after ->> 'pull'
+             ORDER BY l.id DESC LIMIT 1",
+            params![event, kind.name(), after, tx.now],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// One line for each page and author, however long ago it began. Once read, it gives way
@@ -554,6 +621,12 @@ fn hidden_notices() -> String {
     UNION SELECT n.event_id FROM room_names n JOIN comments c ON c.id=n.comment_id
         WHERE c.trashed_at IS NOT NULL
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        WHERE l.kind IN ('pull_comments','pull_failed') AND NOT EXISTS (
+            SELECT 1 FROM issue_pulls ip JOIN issues i ON i.id=ip.issue_id
+            JOIN teams t ON t.id=i.team_id WHERE ip.pull_id=e.after ->> 'pull' AND ip.kind<>'not'
+            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM snoozed z WHERE z.whose=l.whose AND z.issue_id=i.id AND z.woke_at IS NULL))
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         JOIN automations a ON a.id=e.after ->> 'automation' JOIN teams t ON t.id=a.team_id
         WHERE l.kind='automation' AND (a.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL)
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
@@ -604,7 +677,7 @@ const LINES: &str = "
         iif(l.kind = 'reported' AND e.kind = 'ask.report' AND json_valid(e.after),
             substr(e.after ->> 'answer', 1, ?1), NULL),
         i.title, coalesce(i.outside, 0),
-        iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
+        iif(l.kind IN ('pull_merged','pull_comments','pull_failed') AND json_valid(e.after), e.after ->> 'number', NULL),
         l.kind = 'finished' AND e.op IS 'check',
         room.id, room.project_id, room.crew_a, room.crew_b,
         iif(l.kind = 'update_drafted' AND json_valid(e.after), e.after ->> 'project', NULL),
@@ -617,9 +690,11 @@ const LINES: &str = "
                      LEFT JOIN projects p ON p.id=v.project_id LEFT JOIN teams t ON t.id=coalesce(p.team_id,v.team_id)
                      WHERE v.id=l.bell_view AND v.trashed_at IS NULL AND p.trashed_at IS NULL AND t.trashed_at IS NULL) || '”'
         END, e.kind, iif(l.kind='in_view', l.bell_view, NULL),
-        l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen,
+        l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL
+            OR iif(e.kind='pull.alert', e.after ->> 'chosen', 0) AS chosen,
         p.id,p.project_id,p.name,n.id,substr(coalesce(reply.body,n.body),1,?1),
         n.pin ->> '$.suggestion' IS NOT NULL,
+        iif(l.kind IN ('pull_comments','pull_failed') AND json_valid(e.after), e.after ->> 'pull', NULL),
         iif(l.kind = 'update_drafted' AND e.kind = 'update.edit' AND json_valid(e.after), e.after ->> 'update', NULL)
     FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
@@ -685,7 +760,9 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         }
         InboxKind::Reaction => (r.get(10)?, false),
         InboxKind::Woke => (r.get(10)?, false),
-        InboxKind::NamedYou
+        InboxKind::PullComments
+        | InboxKind::PullFailed
+        | InboxKind::NamedYou
         | InboxKind::WentInCircles
         | InboxKind::VoteEnded
         | InboxKind::OpinionsEnded
@@ -710,11 +787,15 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         None
     };
     let line = InboxLine {
+        review: match r.get::<_, Option<i64>>(36)? {
+            Some(id) => Some((id, crate::pulls::linked_issues(conn, id)?)),
+            None => None,
+        },
         reason: r.get(26)?,
         view: r.get(28)?,
         room,
         project: r.get(24)?,
-        update: r.get(36)?,
+        update: r.get(37)?,
         page_note: if kind == InboxKind::PageNote {
             Some(nonlinear_wire::PageNoteLink {
                 id: r.get(30)?,

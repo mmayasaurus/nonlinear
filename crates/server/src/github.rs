@@ -20,7 +20,7 @@ use axum::http::StatusCode;
 use futures_util::FutureExt;
 use jiff::fmt::rfc2822;
 use nonlinear_core::{
-    CoreError, Ms, Part, RepoSeen, RepoToAsk, Trouble, WorkClone, WorkPull, is_repo_name,
+    Asked, CoreError, Ms, Part, RepoSeen, RepoToAsk, Trouble, WorkClone, WorkPull, is_repo_name,
 };
 use nonlinear_wire::pull_facts::Time;
 use nonlinear_wire::{CopyKind, GhState, GitHubAllowance, GitHubNow, RepoChoice, RepoNow};
@@ -465,8 +465,10 @@ impl GitHub {
         if lock(&self.limits).until(app.store.now()).is_some() {
             return Err((No::Answer, Some(NotSent::Local(LIMIT))));
         }
+        // A long log takes longer than any other answer.
+        let times = if question.is_log() { 2 } else { 1 };
         let patience = Patience {
-            waits: self.asking.patience,
+            waits: self.asking.patience * times,
             gives_up: self.asking.gives_up,
         };
         let started = Instant::now();
@@ -493,6 +495,7 @@ impl GitHub {
             }
             if !stale
                 && question.is_about_one()
+                && !question.is_log()
                 && matches!(answer.status, 200 | 304)
                 && let Some(date) = date_of(answer)
             {
@@ -1001,7 +1004,12 @@ impl GitHub {
     async fn look(&self, app: &Arc<App>, repo: &RepoToAsk, known: &Known) -> Result<Seen, No> {
         let question = Question::look(&repo.name, known.open.as_deref(), known.closed.as_deref())
             .ok_or(No::Gone)?;
+        let asked = app.store.asked();
         let (answer, asked_at) = self.ask(app, &question).await?;
+        let asked = Asked {
+            answered: app.store.asked().answered,
+            ..asked
+        };
         let answered_at = date_of(&answer);
         let now = app.store.now();
         // Date can be later than the snapshot, and GitHub gives only whole seconds.
@@ -1124,17 +1132,17 @@ impl GitHub {
             }
             match app.store.saw_pulls(&about, &page.pulls) {
                 Ok(_) => {
-                    let refreshed =
-                        app.store
-                            .saw_checks(id, &page.pulls, page.facts)
-                            .map_err(|error| {
-                                app.github.write_down(
-                                    &app,
-                                    "saving the status of a pull request",
-                                    &error,
-                                );
-                                No::Save
-                            })?;
+                    let refreshed = app
+                        .store
+                        .saw_checks(asked, id, &page.pulls, page.facts)
+                        .map_err(|error| {
+                            app.github.write_down(
+                                &app,
+                                "saving the status of a pull request",
+                                &error,
+                            );
+                            No::Save
+                        })?;
                     Ok(Seen {
                         work: page.work,
                         name,

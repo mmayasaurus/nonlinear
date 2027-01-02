@@ -130,7 +130,7 @@ pub use merged::SeenWork;
 mod pull_text;
 mod pulls;
 mod ready;
-pub use ready::{HeldBack, PullFacts};
+pub use ready::{Asked, HeldBack, PullFacts, Sending};
 mod put_back;
 mod reactions;
 mod reads;

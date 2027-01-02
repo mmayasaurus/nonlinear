@@ -95,6 +95,8 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::PageSuggested => format!("{who} suggested changes to a page"),
         InboxKind::CanvasNote => format!("{who} replied on a canvas"),
         InboxKind::Triage => "New in Triage".into(),
+        InboxKind::PullComments => "New comments on a pull request".into(),
+        InboxKind::PullFailed => "A pull request check failed".into(),
         InboxKind::PullMerged => "A pull request was merged".into(),
         // Never told: this version has no words for it.
         InboxKind::Other => "Something happened".into(),
@@ -140,6 +142,8 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::PageSuggested
         | InboxKind::CanvasNote
         | InboxKind::Triage
+        | InboxKind::PullComments
+        | InboxKind::PullFailed
         | InboxKind::PullMerged
         | InboxKind::NamedYou
         | InboxKind::WentInCircles

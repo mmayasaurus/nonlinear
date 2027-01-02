@@ -58,7 +58,22 @@ fn post(node: &Value, review: bool) -> Result<ReviewPost, No> {
             author["__typename"].as_str().ok_or(No::Odd)? == "Bot",
         )
     };
+    // Only reuse a numeric GitHub fragment, never the host or path of a link in outside text.
+    let anchor = node["url"]
+        .as_str()
+        .and_then(|url| url.split_once('#'))
+        .map(|(_, part)| part)
+        .filter(|part| {
+            ["discussion_r", "issuecomment-", "pullrequestreview-"]
+                .iter()
+                .any(|prefix| {
+                    part.strip_prefix(*prefix)
+                        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+                })
+        })
+        .map(str::to_owned);
     Ok(ReviewPost {
+        anchor,
         id: look::text(&node["id"]).ok_or(No::Odd)?,
         author,
         bot,

@@ -69,4 +69,4 @@ outside: boolean,
  * Why the history offers no Undo, or `null` if it does. Just after filing,
  * the owner can still undo from the filing confirmation.
  */
-why_not: string | null, undo_reason?: UndoReason | null, more_text?: boolean, about?: string | null, };
+why_not: string | null, undo_reason?: UndoReason | null, more_text?: boolean, about?: string | null, review?: number, };

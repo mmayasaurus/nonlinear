@@ -1785,6 +1785,11 @@ pub(crate) fn pulls_on(
             counts: row.get(15)?,
         };
         found.push(PullView {
+            linked: if crew.is_none() {
+                Some(linked_issues(conn, work.id)?)
+            } else {
+                None
+            },
             work: row.get::<_, Option<i64>>(5)?.map(|_| work),
             status,
             details: seen.map(|one| one.details.clone()),
@@ -1798,4 +1803,18 @@ pub(crate) fn pulls_on(
         });
     }
     Ok(found)
+}
+
+/// Only for the owner. An agent may not have access to all these teams.
+pub(crate) fn linked_issues(conn: &Connection, pull: i64) -> Result<Vec<String>, CoreError> {
+    let mut query = conn.prepare_cached(
+        "SELECT t.prefix || '-' || i.number FROM issue_pulls ip
+         JOIN issues i ON i.id=ip.issue_id JOIN teams t ON t.id=i.team_id
+         WHERE ip.pull_id=?1 AND ip.kind<>'not'
+           AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+         ORDER BY t.prefix, i.number",
+    )?;
+    Ok(query
+        .query_map([pull], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
 }

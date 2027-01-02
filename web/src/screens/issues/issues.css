@@ -190,13 +190,20 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .issue-waited-head {
+  .issue-talk-head, .issue-waited-head {
     margin-left: auto;
     color: var(--mut);
     font-size: 13px;
     font-weight: 400;
   }
-  .issue-group-sum + .issue-waited-head {
+  .issue-talk-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .issue-group-sum + .issue-talk-head,
+  .issue-group-sum + .issue-waited-head,
+  .issue-talk-head + .issue-waited-head {
     margin-left: 0;
   }
   .issue-waited {
@@ -267,6 +274,11 @@
     min-width: 0;
   }
 
+  .pull-badge > .pull-count {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
   .issue-pull {
     flex-wrap: wrap;
     max-width: 100%;
@@ -278,9 +290,10 @@
     }
   }
 
-  /* Keep the full description for a reader, even in a board column. */
+  /* In a narrow row only the mark says how it stands. A reader still gets the words. A card has
+     room for them on a line of their own. */
   @container issues (width < 800px) {
-    .issue-pull-words {
+    .issue-row .issue-pull .issue-pull-words {
       position: absolute;
       width: 1px;
       height: 1px;

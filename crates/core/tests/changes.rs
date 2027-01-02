@@ -1516,7 +1516,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ..Default::default()
         };
         b.store
-            .saw_checks(5, slice::from_ref(&pull), [(7, facts)].into())
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(&pull),
+                [(7, facts)].into(),
+            )
             .unwrap();
     };
     checks(None);
@@ -1528,6 +1533,42 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             "Pull request 7 of a/b has an unknown merge status",
             "Pull request 7 of a/b needs attention before it can merge",
         )],
+    );
+    // News about an agent's own, which its marker says. The owner wants to hear of comments.
+    let agents = nonlinear_core::SeenPull {
+        body: "<!-- nonlinear:board -->".into(),
+        ..pull.clone()
+    };
+    let comments = |count| {
+        let mut facts = nonlinear_core::PullFacts {
+            conflicts: Some(true),
+            ..Default::default()
+        };
+        facts.details.comments = Some(count);
+        b.store
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(&agents),
+                [(7, facts)].into(),
+            )
+            .unwrap();
+    };
+    b.store
+        .set_pref(&owner(), "mac_notices.pull_comments", json!(true))
+        .unwrap();
+    comments(4);
+    says(
+        &|| comments(7),
+        &[
+            (
+                "system",
+                "pull.comments",
+                "",
+                "3 new comments on pull request 7",
+            ),
+            ("system", "pull.alert", "", "New comments on pull request 7"),
+        ],
     );
     says(
         &|| see(PullState::Merged),

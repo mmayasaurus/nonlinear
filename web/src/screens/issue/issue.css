@@ -914,6 +914,13 @@
       margin-inline-start: auto;
       font-size: 13px;
     }
+    .pull-linked {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      font-size: 13px;
+      color: var(--mut);
+    }
     .pull-open, .pull-reason {
       display: inline-flex;
       align-items: center;
@@ -950,6 +957,90 @@
     .pull-checks li > span:last-child {
       color: var(--mut);
       flex: none;
+    }
+  }
+
+  .pull-summary {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    --ko: var(--card);
+
+    > .pull-checks {
+      padding: 8px 14px;
+    }
+
+    .pull-strip, .pull-comment {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 14px;
+      padding: 4px 14px;
+      min-height: 39px;
+      font-size: 13px;
+      color: var(--mut);
+      border-top: 1px solid var(--line);
+    }
+
+    > .pull-strip:first-child {
+      border-top: none;
+    }
+
+    .pull-failures {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+    }
+
+    [aria-expanded='true'] .pull-chevron {
+      transform: rotate(90deg);
+    }
+    .pull-chevron {
+      display: inline-flex;
+    }
+
+    .pull-log {
+      background: var(--well);
+      --ko: var(--well);
+      padding: 10px 14px;
+      border-top: 1px solid var(--line);
+
+      pre {
+        font-family: var(--font-code);
+        max-block-size: 16rem;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+      }
+
+      .pull-strip {
+        border: none;
+        padding: 0;
+      }
+    }
+
+    .pull-comment {
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr);
+      align-items: start;
+      padding-block: 10px;
+      color: var(--ink);
+
+      header .link {
+        margin-inline-start: auto;
+        font-family: var(--font-code);
+      }
+      p {
+        margin: 4px 0;
+        font-size: 14px;
+      }
+      footer {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
     }
   }
 

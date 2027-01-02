@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 67] = [
+const TOOLS: [&str; 68] = [
     "areas",
     "ask",
     "ask_answered",
@@ -53,6 +53,7 @@ const TOOLS: [&str; 67] = [
     "canvas_shot",
     "canvas_undo",
     "check",
+    "check_log",
     "claim",
     "comment",
     "comments",
@@ -162,6 +163,7 @@ fn it_offers_exactly_these_tools() {
         "search",
         "map",
         "brief",
+        "check_log",
         "fields",
         "ask_list",
         "Hook",
@@ -181,7 +183,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
     let (mut size, mut rooms, mut extra, mut seeing, mut decides) = (0, 0, 0, 0, 0);
-    let (mut review, mut opinions, mut releases) = (0, 0, 0);
+    let (mut review, mut opinions, mut releases, mut logs) = (0, 0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
@@ -192,6 +194,8 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             Some("canvas_shot" | "canvas_check") => seeing += length,
             // Only for the agents that the owner lets decide, and for whoever can only suggest.
             Some("decide_suggestion") => decides += length,
+            // Only once a check on GitHub has failed.
+            Some("check_log") => logs += length,
             // Only for whoever was asked for a screen. It names the request, so a newer one stays.
             Some("canvas_release") => releases += length,
             Some(
@@ -209,6 +213,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(extra <= 1_930, "{extra}");
     assert!(decides <= 400, "{decides}");
     assert!(releases <= 360, "{releases}");
+    assert!(logs <= 360, "{logs}");
 }
 
 /// The list of tools has no `after`, so the answer has to name it.

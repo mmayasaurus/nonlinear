@@ -270,6 +270,8 @@ const deeds: Record<string, string> = {
   'folder.name': 'decided whether to use an agent name from a folder',
   'folders.ask': 'changed whether you are asked about new folders',
   'draft.set': 'changed a draft',
+  'pull.comments': 'saw new pull request comments',
+  'pull.alert': 'reported a pull request update',
   'pull.verdict': 'checked whether a pull request can merge',
   'pull.new': 'saw a new pull request',
   'pull.change': 'saw that a pull request has changed',
@@ -372,6 +374,7 @@ export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'aft
 /** The same, and nothing for a kind of change that nobody here has words for. */
 export function knownInWords({ what, by, before, after, imported }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string | undefined {
   const who = whoDid(by)
+  if (!imported && (what === 'pull.comments' || what === 'pull.alert') && after) return after
   if (imported) {
     if (what.startsWith('check.')) return `The import records a check by ${by === 'owner' ? 'you' : who}`
     if (what === 'assigned') return by === 'system' ? 'Assigned before the import' : `${who} assigned it`

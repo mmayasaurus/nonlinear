@@ -71,6 +71,8 @@ pub enum InboxKind {
     InView,
     /// An agent suggested changes to a page. One line for each page and author, as long as one waits.
     PageSuggested,
+    PullComments,
+    PullFailed,
     /// An agent wrote to the owner in a note on a canvas, or can't make a screen it was asked for.
     CanvasNote,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
@@ -80,7 +82,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 24] = [
+    pub const ALL: [InboxKind; 26] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -104,6 +106,8 @@ impl InboxKind {
         InboxKind::Activity,
         InboxKind::InView,
         InboxKind::PageSuggested,
+        InboxKind::PullComments,
+        InboxKind::PullFailed,
         InboxKind::CanvasNote,
     ];
 
@@ -135,6 +139,8 @@ impl InboxKind {
             InboxKind::PageSuggested => "page_suggested",
             InboxKind::CanvasNote => "canvas_note",
             InboxKind::PullMerged => "pull_merged",
+            InboxKind::PullComments => "pull_comments",
+            InboxKind::PullFailed => "pull_failed",
             InboxKind::Other => "other",
         }
     }
@@ -171,6 +177,8 @@ impl InboxKind {
             | InboxKind::PageSuggested
             | InboxKind::CanvasNote
             | InboxKind::Triage
+            | InboxKind::PullComments
+            | InboxKind::PullFailed
             | InboxKind::PullMerged
             | InboxKind::NamedYou
             | InboxKind::WentInCircles
@@ -203,6 +211,8 @@ impl InboxKind {
             | InboxKind::PageSuggested
             | InboxKind::CanvasNote
             | InboxKind::Triage
+            | InboxKind::PullComments
+            | InboxKind::PullFailed
             | InboxKind::PullMerged
             | InboxKind::NamedYou
             | InboxKind::WentInCircles
@@ -305,6 +315,9 @@ pub struct InboxLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub page_suggested: Option<PageSuggestedLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub review: Option<(i64, Vec<String>)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub canvas_note: Option<CanvasNoteLink>,

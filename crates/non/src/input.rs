@@ -288,6 +288,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Areas { .. }
         | Command::Projects { .. }
         | Command::Mine
+        | Command::CheckLog { .. }
         | Command::View { .. }
         | Command::Fields { .. }
         | Command::Set { .. }

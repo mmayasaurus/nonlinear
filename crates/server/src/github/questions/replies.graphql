@@ -8,7 +8,7 @@ query Replies($id: ID!, $after: String!) {
       comments(first: 100, after: $after) {
         totalCount
         pageInfo { hasNextPage endCursor }
-        nodes { id author { __typename login } viewerDidAuthor createdAt body }
+        nodes { id author { __typename login } viewerDidAuthor createdAt body url }
       }
     }
   }

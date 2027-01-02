@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rustix::process::{Pid, getpgid};
 
-use super::{Answer, NoAnswer, Question, TAKEN_OUT, read, start};
+use super::{Answer, LOG_END, NoAnswer, Question, TAKEN_OUT, read, read_log, start};
 
 #[test]
 fn only_known_questions_leave() {
@@ -156,4 +156,15 @@ fn an_answer_that_is_too_long_is_none() {
     for most in [length, length - 1, length - 3] {
         assert_eq!(read(most), Err(NoAnswer::Half), "{most}");
     }
+    // Of a log the end is enough, from a whole line on.
+    let mut log = tempfile::tempfile().unwrap();
+    log.write_all(b"HTTP/1.1 200 OK\r\nServer: files\r\n\r\nfirst\n")
+        .unwrap();
+    log.write_all("a line\n".repeat(200_000).as_bytes())
+        .unwrap();
+    log.write_all(b"last\n").unwrap();
+    let read = read_log(log).unwrap();
+    assert_eq!((read.status, read.header("server")), (200, Some("files")));
+    assert!(read.body.len() as u64 <= LOG_END);
+    assert!(read.body.starts_with("a line\n") && read.body.ends_with("a line\nlast\n"));
 }

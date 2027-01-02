@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
+import { Icon } from '../../icons/icon.tsx'
+import { useClock } from '../../parts/ago.tsx'
 import { IconButton } from '../../parts/button.tsx'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -52,6 +54,10 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
   const lines = useMemo(() => folding?.lines ?? listLines(groups), [groups, folding?.lines])
   // A cached heading still needs the latest choice, without rebuilding every issue in the list.
   const fold = useRef(folding?.onFold)
+  // What the number beside the speech bubble counts, for as long as a row shows one.
+  const talkUntil = useMemo(() => open.reduce((latest, { rows }) => rows.reduce((until, { pulls: [pull] }) =>
+    pull?.status?.open_conversations && (pull.state === 'open' || pull.state === 'draft') ? Math.max(until, pull.status.valid_until) : until, latest), 0), [open])
+  const talks = useClock((now) => talkUntil >= now)
   useLayoutEffect(() => { fold.current = folding?.onFold })
   const taken = useRef<IssueRow | undefined>(undefined)
   const canMove = onPlace !== undefined && props.off === undefined && chosen.size < 2
@@ -93,7 +99,7 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           <GridList aria-label={label} className="issue-list" data-place="issues"
             data-choosing={chosen.size > 0 || undefined} data-movable={canMove || undefined}
-            items={lines} dependencies={[known, today, snoozing?.of, waiting, folding?.closed, Boolean(onPlace)]} {...list}
+            items={lines} dependencies={[known, today, snoozing?.of, waiting, talks, folding?.closed, Boolean(onPlace)]} {...list}
             {...(onPlace && moving)}
             disabledKeys={heads} disabledBehavior={folding ? 'selection' : 'all'}
             onAction={(key) => {
@@ -111,6 +117,7 @@ export function IssueList({ label, folding, onPlace, ...props }: ListProps) {
                   )}
                   <GroupHead group={line} known={known} />
                   <GroupSum group={line} known={known} />
+                  {talks && line === groups[0] && <span className="issue-talk-head"><Icon name="comment" size={15} />Open conversations</span>}
                   {waiting && line === groups[0] && <span className="issue-waited-head">In this status for</span>}
                 </GridListItem>
               ) : (

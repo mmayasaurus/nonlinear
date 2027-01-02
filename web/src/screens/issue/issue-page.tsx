@@ -284,7 +284,7 @@ function OneIssue(props: IssuePageProps) {
                     {props.git?.where}
                     {props.reviews}
                     {openPulls.length > 0 && <LongList label="Open pull requests" rows={openPulls} keep={needsOwner} active={(pull) => pull.state === 'open'}>
-                      {(shown) => shown.map((pull) => <PullPanel key={pull.url} issue={props.tabs ? issue.id : undefined} pull={pull} actions={props.git?.actions} />)}
+                      {(shown) => shown.map((pull) => <PullPanel key={pull.url} issue={props.tabs ? issue : undefined} pull={pull} actions={props.git?.actions} />)}
                     </LongList>}
                     {waitsForYou && <LastWords issue={issue} />}
                     {props.canvases}

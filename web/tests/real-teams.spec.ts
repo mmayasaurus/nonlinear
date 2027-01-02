@@ -34,7 +34,7 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
   const looked_at = await page.evaluate(() => Date.now())
   const pull: PullView = {
     repo: 'a/b', number: 7, state: 'open', title: '', branch: '', from_outside: false, url: '/pull/7',
-    status: { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] },
+    status: { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, open_conversations: 0, conversations_complete: true, checks_complete: true, passed: 1, total: 1, reasons: [] },
     details: { checks: [{ name: 'Build', result: 'passed', duration: 2_000 }], threads: [], requested_by: [], other_comments: 0, last_comment_at: null },
   }
   await page.route('**/v1/call', async (route) => {
@@ -2060,7 +2060,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
       const answer = await response.json() as { ok: { pulls: PullView[] } }
       const looked_at = Date.now()
       for (const pull of answer.ok.pulls) {
-        pull.status = { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, checks_complete: true, passed: 1, total: 1, reasons: [] }
+        pull.status = { looked_at, valid_until: looked_at + 600_000, verdict: 'clean', running: 0, failed: 0, open_conversations: 0, conversations_complete: true, checks_complete: true, passed: 1, total: 1, reasons: [] }
       }
       await route.fulfill({ response, json: answer })
     })

@@ -14,14 +14,14 @@ const next = 'c'.repeat(40)
 const list = (nodes: unknown[]) => ({ nodes, totalCount: nodes.length, pageInfo: { hasNextPage: false, endCursor: null } })
 
 // The server's usual look links the branch to the issue. Only the review asks for the words and files.
-function answers(nonlinear: Nonlinear, id: string, head: string, blocker?: string) {
+function answers(nonlinear: Nonlinear, id: string, head: string, blocker?: string, also?: string) {
   const at = head === first ? '2026-12-27T01:00:00Z' : '2026-12-27T01:10:00Z'
   const sha = (head === first ? 'd' : 'e').repeat(40)
   const line = head === first ? 'new' : 'changed again'
   const repository = { nameWithOwner: repo, databaseId: 123, isPrivate: true }
-  const pull = { id: 'pull-1', number: 7, headRefOid: head, baseRefOid: base, updatedAt: at, body: '' }
+  const pull = { id: 'pull-1', number: 7, headRefOid: head, baseRefOid: base, updatedAt: at, body: also ? 'Fixes ' + also : '' }
   const post = (id: string, body: string, own = false) => ({
-    id, body, createdAt: at, viewerDidAuthor: own, author: { __typename: 'User', login: own ? 'agent-a' : 'agent-b' },
+    id, body, createdAt: at, viewerDidAuthor: own, url: `https://github.com/${repo}/pull/7#discussion_r${id.slice(-1)}`, author: { __typename: 'User', login: own ? 'agent-a' : 'agent-b' },
   })
   const thread = { path, subjectType: 'LINE', startDiffSide: null, startLine: null, originalStartLine: null }
   const threads = [
@@ -34,13 +34,18 @@ function answers(nonlinear: Nonlinear, id: string, head: string, blocker?: strin
       comments: list([{ ...post('comment-3', 'Leave this out.'), diffHunk: '@@ -4 +3,0 @@\n-removed long ago' }]),
     },
   ]
-  const checks = (conclusion: string) => ({ contexts: list([{ id: 'check-1', __typename: 'CheckRun', name: 'Tests', status: 'COMPLETED', conclusion }]) })
-  const statusCheckRollup = checks('SUCCESS')
+  if (also) threads.push({
+    ...thread, id: 'thread-3', diffSide: 'RIGHT', line: 2, originalLine: 2, isResolved: false, isOutdated: false,
+    comments: list([{ ...post('comment-4', 'Check this case too.'), author: { __typename: 'Bot', login: 'agent-b' }, diffHunk: '@@ -2 +2 @@\n-old\n+new' }]),
+  })
+  const checks = (conclusion: string) => ({ contexts: list([{ id: 'check-1', __typename: 'CheckRun', name: 'Tests', status: 'COMPLETED', conclusion,
+    detailsUrl: `https://github.com/${repo}/actions/runs/1/job/42`, checkSuite: { app: { slug: 'github-actions' } } }]) })
+  const statusCheckRollup = checks(also ? 'FAILURE' : 'SUCCESS')
   const branch = {
     ...pull, state: 'OPEN', title: 'The change to review', createdAt: at, isDraft: false, baseRefName: 'main',
     headRefName: id, headRepository: { nameWithOwner: repo }, isCrossRepository: false, viewerDidAuthor: true,
     author: { __typename: 'User', login: 'agent-a', id: '1' }, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN',
-    isInMergeQueue: false, reviewDecision: null, latestOpinionatedReviews: list([]), comments: list([]),
+    isInMergeQueue: false, reviewDecision: null, totalCommentsCount: also ? 4 : 3, latestOpinionatedReviews: list([]), comments: list([]),
     reviewThreads: list(threads.map(({ path, line, isResolved, isOutdated }) => ({ path, line, isResolved, isOutdated }))),
     files: list([{ path, changeType: 'MODIFIED' }]), commits: { nodes: [{ commit: { oid: head, statusCheckRollup } }] },
   }
@@ -71,7 +76,7 @@ function answers(nonlinear: Nonlinear, id: string, head: string, blocker?: strin
   } } })
 }
 
-async function linked(nonlinear: Nonlinear, blocker?: string) {
+async function linked(nonlinear: Nonlinear, blocker?: string, also?: string) {
   const id = await file(nonlinear.call, 'Review the branch')
   await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'repos', from: [], to: [repo] }] }] })
   await nonlinear.stop()
@@ -80,6 +85,7 @@ async function linked(nonlinear: Nonlinear, blocker?: string) {
     home=\${0%/*}/../..
     case "$7" in
       rate_limit) echo '{}' ;;
+      repos/a/b/actions/jobs/42/logs) echo asked >> "$home/logs"; echo 'Test failed on line 4' ;;
       repos/a/b/compare/*) cat "$home/compare" ;;
       graphql) IFS= read -r query
         case "$query" in
@@ -93,7 +99,7 @@ async function linked(nonlinear: Nonlinear, blocker?: string) {
       *) exit 1 ;;
     esac`)
   const commit = async () => (await there(nonlinear, id)).pulls[0]?.work?.commit
-  answers(nonlinear, id, first, blocker)
+  answers(nonlinear, id, first, blocker, also)
   await nonlinear.startAgain()
   await expect.poll(commit).toBe(first)
   return { id, commit }
@@ -315,4 +321,39 @@ test('the review queue loads the next hundred as the owner scrolls', async ({ no
   await expect(queue.locator('.queue-row')).toHaveCount(100)
   await queue.evaluate((list) => { list.scrollTop = list.scrollHeight })
   await expect(queue.locator('.queue-row')).toHaveCount(107)
+})
+
+test('two issues open the same review, keep bot comments folded and read a failed job only on demand', async ({ nonlinear, openWindow }) => {
+  const other = await file(nonlinear.call, 'Another part of the change')
+  const { id } = await linked(nonlinear, undefined, other)
+  const page = await openWindow({ path: `/issue/${id}` })
+  const panel = page.getByRole('region', { name: 'Pull request 7 in a/b' })
+  await expect(panel.getByRole('link', { name: other })).toBeVisible()
+  await panel.getByRole('link', { name: other }).click()
+  await expect(panel.getByRole('link', { name: id })).toBeVisible()
+  await panel.getByRole('button', { name: '2 open conversations' }).click()
+  await expect(panel.getByText('Why change this?')).toBeVisible()
+  await expect(panel.getByText('Check this case too.')).toHaveCount(0)
+  expect(existsSync(join(nonlinear.home, 'logs'))).toBe(false)
+  await panel.getByRole('button', { name: 'Tests failed' }).click()
+  await expect(panel.getByRole('region', { name: 'Log (last line)' })).toContainText('Test failed on line 4')
+  await panel.getByRole('button', { name: '1 comment from 1 bot' }).click()
+  const bot = panel.locator('.pull-comment').filter({ hasText: 'Check this case too.' })
+  await expect(bot.getByRole('link', { name: /line 2/ })).toHaveAttribute('href', /conversation=thread-3/)
+  await bot.getByRole('button', { name: 'Create issue…' }).click()
+  const draft = page.getByRole('dialog', { name: 'New issue' })
+  await expect(draft.getByRole('textbox', { name: 'Title' })).toHaveValue('Check this case too.')
+  await expect(draft.getByRole('radio', { name: 'No parent issue' })).toBeChecked()
+  await expect(draft.getByRole('radiogroup', { name: 'Sub-issue of' }).getByRole('radio')).toHaveCount(3)
+  await draft.getByRole('button', { name: 'Create issue', exact: true }).click()
+  await expect(draft).toBeHidden()
+  const created = await there(nonlinear, 'TST-3')
+  expect(created.outside).toBe(true)
+  expect(created.description).toContain('#discussion_r4')
+  expect(created.parent).toBeNull()
+  expect((await there(nonlinear, id)).comments).toHaveLength(0)
+  await bot.getByRole('link', { name: 'Reply' }).click()
+  const target = page.locator('article.review-thread').filter({ hasText: 'Check this case too.' })
+  await expect(target.getByRole('textbox', { name: /Reply at/ })).toBeVisible()
+  await expect(page.locator('article.review-thread').filter({ hasText: 'Why change this?' }).getByRole('textbox')).toHaveCount(0)
 })

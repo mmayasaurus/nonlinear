@@ -28,6 +28,10 @@ const PAUSE: Duration = Duration::from_millis(20);
 /// How much of an answer is read. A page of 50 pull requests with long descriptions has a
 /// few megabytes.
 const MOST: u64 = 64 << 20;
+/// How much of the end of a log is read, however long it is, and how much of what comes before
+/// it, where GitHub's headers are.
+const LOG_END: u64 = 1 << 20;
+const LOG_HEAD: u64 = 64 << 10;
 /// What it ends with if nobody is signed in (its manual, `gh help exit-codes`).
 const NOT_SIGNED_IN: i32 = 4;
 /// What the addresses of other pages begin with.
@@ -196,6 +200,27 @@ impl Question {
         })
     }
 
+    pub(crate) fn job_log(repo: &str, job: &str) -> Option<Self> {
+        if !is_repo_name(repo)
+            || !job
+                .parse::<u64>()
+                .is_ok_and(|id| id > 0 && id.to_string() == job)
+        {
+            return None;
+        }
+        Some(Self {
+            address: format!("repos/{repo}/actions/jobs/{job}/logs"),
+            input: None,
+            only: None,
+        })
+    }
+
+    /// GitHub answers this one with a link to where it stores files. `gh` follows that, without
+    /// the sign-in, so the headers are those of another computer.
+    pub(crate) fn is_log(&self) -> bool {
+        self.address.ends_with("/logs")
+    }
+
     pub(crate) fn is_graphql(&self) -> bool {
         self.input.is_some()
     }
@@ -334,13 +359,24 @@ impl Gate {
         };
         let started = task::spawn_blocking(start).await;
         self.0 = Some(started.map_err(|_| NoAnswer::Silent)??);
-        let Some(Some((ended, printed))) = self.ends(patience).await else {
-            return Err(NoAnswer::Silent);
+        let (ended, printed) = match self.ends(patience).await {
+            Some(Some(it)) => it,
+            // A long log that is slow to come says nothing about how GitHub is.
+            None if question.is_log() => return Err(NoAnswer::Half),
+            _ => return Err(NoAnswer::Silent),
         };
         if ended.code() == Some(NOT_SIGNED_IN) {
             return Err(NoAnswer::NotSignedIn);
         }
-        let read = task::spawn_blocking(move || read(printed, MOST)).await;
+        let is_log = question.is_log();
+        let read = task::spawn_blocking(move || {
+            if is_log {
+                read_log(printed)
+            } else {
+                read(printed, MOST)
+            }
+        })
+        .await;
         let answer = match read.map_err(|_| NoAnswer::Silent)? {
             // It failed on the way, and nobody can tell how much is missing.
             // gh exits with an error for GraphQL errors even when HTTP succeeded.
@@ -456,6 +492,29 @@ fn read(mut printed: File, most: u64) -> Result<Answer, NoAnswer> {
         return Err(NoAnswer::Half);
     }
     Answer::read(&all).ok_or(NoAnswer::Silent)
+}
+
+/// Only the end of a log is shown, so no more of it goes into memory. It begins with a whole line.
+fn read_log(mut printed: File) -> Result<Answer, NoAnswer> {
+    let length = printed.metadata().map_err(|_| NoAnswer::Silent)?.len();
+    if length <= LOG_END {
+        return read(printed, MOST);
+    }
+    let mut part = |from: u64, most: u64| {
+        let mut bytes = Vec::new();
+        let begins = printed.seek(SeekFrom::Start(from));
+        let read = begins.and_then(|_| (&mut printed).take(most).read_to_end(&mut bytes));
+        read.map(|_| bytes).map_err(|_| NoAnswer::Silent)
+    };
+    let mut answer = Answer::read(&part(0, LOG_HEAD)?).ok_or(NoAnswer::Silent)?;
+    // With the character before it, which says whether a line begins there.
+    let end = part(length - LOG_END - 1, LOG_END + 1)?;
+    let end = String::from_utf8_lossy(&end);
+    answer.body = end
+        .split_once('\n')
+        .map_or(&*end, |(_, lines)| lines)
+        .to_owned();
+    Ok(answer)
 }
 
 #[cfg(test)]
