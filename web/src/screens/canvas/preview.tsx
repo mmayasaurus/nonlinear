@@ -44,7 +44,7 @@ interface Props {
 
 // As with the guide over a page, Tab and VoiceOver skip what is covered.
 // Menus live outside the shell, so they remain available in full screen.
-function coverOutside(preview: HTMLElement | null) {
+export function coverOutside(preview: HTMLElement | null) {
   const covered: HTMLElement[] = []
   for (let child = preview; child?.parentElement && child.parentElement !== document.body; child = child.parentElement) {
     for (const sibling of child.parentElement.children) {

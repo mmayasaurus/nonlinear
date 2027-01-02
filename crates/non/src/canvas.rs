@@ -43,8 +43,8 @@ fn row(show: &Show, c: &CanvasRow) -> String {
     );
     if let Some(pick) = &c.picked {
         text.push_str(&format!(
-            "\nThe owner picked #{}\n{}",
-            pick.thing,
+            "\nThe owner picked {}\n{}",
+            pick.in_numbers(),
             quoted_from(&pick.name, c.outside)
         ));
         if !pick.why.is_empty() {
@@ -52,6 +52,9 @@ fn row(show: &Show, c: &CanvasRow) -> String {
                 "\n{}",
                 quoted_from(&format!("Why: {}", pick.why), c.outside)
             ));
+        }
+        if let Some(more) = c.moved_on() {
+            text.push_str(&format!("\n{more}"));
         }
     }
     text
@@ -572,6 +575,7 @@ impl Ready {
                     version: *version,
                     part: part.clone(),
                     to_save: to.is_some().then_some(true),
+                    beside: None,
                 };
                 let mut done = self.look(command, op, |show, view: ScreenView| {
                     let by = view.by.as_deref().and_then(|by| show.another(by));

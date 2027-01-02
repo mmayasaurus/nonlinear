@@ -769,7 +769,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     let stood = versions().unwrap();
     assert_eq!(stood.0, stood.1);
     assert!(stood.0 < 4);
-    s.screen_back(&owner_ctx(), id, 3, 1).unwrap();
+    s.screen_back(&owner_ctx(), id, 3, 1, None).unwrap();
     assert!(html("Copy").contains("Yes"));
     assert_eq!(versions().unwrap().0, stood.0);
     let taken = s.draw(
@@ -785,7 +785,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
         &note.to_string(),
     )
     .unwrap();
-    s.screen_back(&owner_ctx(), id, 3, 2).unwrap();
+    s.screen_back(&owner_ctx(), id, 3, 2, None).unwrap();
     assert!(html("Copy").contains("Sure"));
 
     // Each version that is asked for waits for its own agent.
@@ -1215,7 +1215,7 @@ fn hand_edits_are_one_version_of_exactly_the_named_parts() {
     assert_eq!(read(None).html, prior);
     // An agent can duplicate a name before the first hand save. Never guess
     // which one the owner meant, even when the old path still matches.
-    let base = s.screen_back(&owner_ctx(), id, 1, 1).unwrap();
+    let base = s.screen_back(&owner_ctx(), id, 1, 1, None).unwrap();
     let twins = put(
         &page.replace("data-name=\"back\"", "data-name=\"1\""),
         Some(base.change),
@@ -1607,7 +1607,9 @@ fn play_links_follow_only_one_exact_name_and_undo_with_the_screen() {
     )
     .unwrap();
     assert!(read().missing_links.is_none());
-    let back = s.screen_back(&owner_ctx(), id, 1, changed.version).unwrap();
+    let back = s
+        .screen_back(&owner_ctx(), id, 1, changed.version, None)
+        .unwrap();
     assert!(
         put(
             "<button data-name=next data-go=Other>Open</button>",
@@ -1655,4 +1657,219 @@ fn play_links_follow_only_one_exact_name_and_undo_with_the_screen() {
     )
     .unwrap();
     assert_eq!(read().missing_links.unwrap(), ["next"]);
+}
+
+#[test]
+fn a_pick_stays_at_its_version_and_whoever_made_an_idea_hears_of_it() {
+    use nonlinear_wire::{Change, Edit, Field, What};
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "test"), b.agent("agent-b", "test"));
+    let s = &b.store;
+    let issue = common::create(&b, common::new_issue("Sketch"));
+    let of = CanvasOf::Issue(issue.clone());
+    let title = "Lock screen".into();
+    let id = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let put = |ctx: &nonlinear_core::Ctx, name: &str, words: &str, seen: i64| {
+        let new = json!({"canvas":id,"name":name,"html":format!("<p>{words}</p>"),"seen":seen});
+        s.put_screen(ctx, serde_json::from_value(new).unwrap())
+            .unwrap()
+    };
+    put(&a.ctx(), "Big", "one", 0);
+    put(&z.ctx(), "Calm", "other", 1);
+    put(&a.ctx(), "Big", "two", 2);
+    let row = || s.canvas(Actor::Owner, id, None).unwrap().canvas;
+    let pick = |from: Value, to: Value| {
+        let changes = vec![Change {
+            field: Field::Picked,
+            from,
+            to,
+        }];
+        let what = What::Canvas(id);
+        s.edit(&owner_ctx(), &[Edit { what, changes }])
+    };
+    let kept = |version: u32| {
+        json!({"thing":1,"name":"Big","why":"Easy to hit.","instead":[{"thing":2,"name":"Calm"}],
+            "kept":{"change":3,"version":version,"size":[390,844],"dark":false}})
+    };
+    // A version that nobody made can't be picked, nor one that isn't said.
+    assert!(pick(Value::Null, kept(7)).is_err());
+    let mut vague = kept(2);
+    vague["kept"].as_object_mut().unwrap().remove("version");
+    assert!(pick(Value::Null, vague).is_err());
+    // The owner looked at version 1 while version 2 came. That is what they picked.
+    pick(Value::Null, kept(1)).unwrap();
+    let now = row().picked_now.unwrap();
+    assert_eq!((now.changed, now.version), (true, Some(2)));
+    for agent in [&a, &z] {
+        let notice = s.notice_for(agent.id).unwrap().unwrap();
+        assert!(
+            notice
+                .line
+                .contains("the owner picked #1, version 1, instead of #2")
+        );
+        assert!(notice.line.contains("--version 1") && notice.line.contains("Easy to hit."));
+        s.told(agent.id, &notice).unwrap();
+        assert_eq!(s.notice_for(agent.id).unwrap(), None);
+    }
+    let brief = s.brief(&a.ctx(), &issue, None).unwrap();
+    assert!(brief.contains("(#1, version 1, instead of #2)"));
+    assert!(brief.contains("The pick stays at version 1.") && brief.contains("'#1' --version 1"));
+    // Back to version 1, moved and then made bigger: only the last one is a change.
+    let back = s.screen_back(&owner_ctx(), id, 1, 1, Some(1));
+    assert!(back.is_err(), "the preview was of an older version");
+    pick(json!(row().picked), kept(2)).unwrap();
+    assert!(!row().picked_now.unwrap().changed);
+    let frame = || {
+        let view = s.canvas(Actor::Owner, id, None).unwrap();
+        view.things.into_iter().find(|one| one.n == 1).unwrap().body
+    };
+    for (key, to, changed) in [("x", 500, false), ("width", 500, true)] {
+        let mut body = frame();
+        body[key] = json!(to);
+        let steps = json!([{ "whole": body }]);
+        s.draw(&owner_ctx(), drawing(id, row().change, steps))
+            .unwrap();
+        assert_eq!(row().picked_now.unwrap().changed, changed, "{key}");
+    }
+    // What was picked can be read after its screen was deleted, and as big as it was.
+    s.draw(
+        &owner_ctx(),
+        drawing(id, row().change, json!([{"remove":{"thing":"#1"}}])),
+    )
+    .unwrap();
+    assert!(row().picked_now.unwrap().gone);
+    let first = s
+        .screen_view(Actor::Owner, id, "#1", Some(1), None)
+        .unwrap();
+    assert!(first.html.contains("one"));
+    assert_eq!(first.stood.unwrap().size, (390, 844));
+    assert_eq!(first.versions[1].change, 3);
+    // Which part is which, in two versions and in two ideas.
+    let beside = |said: &str, other| {
+        let view = s.screen_beside(Actor::Owner, id, said, Some(1), other);
+        view.unwrap().beside.unwrap()
+    };
+    assert_eq!(beside("#1", (1, 2)), [Some("0".to_owned())]);
+    assert_eq!(beside("#2", (1, 1)), [Some("0".to_owned())]);
+    // Both hear of the newest pick.
+    let notice = s.notice_for(z.id).unwrap().unwrap();
+    assert!(notice.line.contains("removed from the canvas"));
+    s.told(z.id, &notice).unwrap();
+    // Whoever heard of a pick hears that it was taken back.
+    let now = json!(row().picked);
+    pick(now, Value::Null).unwrap();
+    // One of them knows only of the first pick, and would else go on with that.
+    for agent in [&a, &z] {
+        let notice = s.notice_for(agent.id).unwrap().unwrap();
+        assert!(notice.line.contains("picks no design"));
+        s.told(agent.id, &notice).unwrap();
+    }
+}
+
+#[test]
+fn a_pick_of_a_drawing_sees_what_is_drawn_on_it() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let issue = common::create(&b, common::new_issue("Sketch"));
+    let new = NewCanvas {
+        of: CanvasOf::Issue(issue),
+        title: "Plan".into(),
+    };
+    let id = s.add_canvas(&owner_ctx(), new).unwrap();
+    let steps = json!([
+        {"add":{"type":"frame","name":"Idea","x":0,"y":0,"width":300,"height":300}},
+        {"add":{"type":"rectangle","name":"yes","x":20,"y":20,"width":50,"height":50}},
+        {"add":{"type":"rectangle","name":"far","x":900,"y":20,"width":50,"height":50}},
+    ]);
+    s.draw(&owner_ctx(), drawing(id, 0, steps)).unwrap();
+    let pick = json!([{"what":{"canvas":id},"changes":[{"field":"picked","from":null,"to":
+        {"thing":1,"name":"Idea","why":"","kept":{"change":1,"size":[300,300]}}}]}]);
+    s.edit(
+        &owner_ctx(),
+        &serde_json::from_value::<Vec<_>>(pick).unwrap(),
+    )
+    .unwrap();
+    let changed = || {
+        let row = s.canvas(Actor::Owner, id, None).unwrap().canvas;
+        row.picked_now.unwrap().changed
+    };
+    let change = |seen: i64, steps: Value| s.draw(&owner_ctx(), drawing(id, seen, steps)).unwrap();
+    change(1, json!([{"change":{"thing":"far","to":{"x":1200}}}]));
+    assert!(!changed());
+    // All of it goes somewhere else.
+    change(
+        2,
+        json!([{"change":{"thing":"Idea","to":{"x":100}}},{"change":{"thing":"yes","to":{"x":120}}}]),
+    );
+    assert!(!changed());
+    change(
+        3,
+        json!([{"change":{"thing":"yes","to":{"backgroundColor":"#ffc9c9"}}}]),
+    );
+    assert!(changed());
+    let plain = json!([{"change":{"thing":"yes","to":{"backgroundColor":"transparent"}}}]);
+    change(4, plain);
+    assert!(!changed());
+    change(5, json!([{"change":{"thing":"yes","to":{"angle":0.5}}}]));
+    assert!(changed());
+}
+
+#[test]
+fn bringing_back_an_earlier_canvas_takes_nothing_away() {
+    let (b, a, id) = design("<p data-name=\"a\">one</p>");
+    let s = &b.store;
+    // Picked and taken back before its maker heard of it: there is nothing to say.
+    let pick = json!({"thing":1,"name":"Settings","why":"",
+        "kept":{"change":1,"version":1,"size":[390,844]}});
+    for (from, to) in [(Value::Null, pick.clone()), (pick, Value::Null)] {
+        let edit =
+            json!([{"what":{"canvas":id},"changes":[{"field":"picked","from":from,"to":to}]}]);
+        let edit: Vec<nonlinear_wire::Edit> = serde_json::from_value(edit).unwrap();
+        s.edit(&owner_ctx(), &edit).unwrap();
+        assert_eq!(s.notice_for(a.id).unwrap().is_some(), !to.is_null());
+    }
+    let draw = |seen, steps| s.draw(&owner_ctx(), drawing(id, seen, steps)).unwrap();
+    draw(
+        1,
+        json!([{"add":{"type":"text","name":"old","x":0,"y":0,"text":"first"}}]),
+    );
+    send_screen(&b, id, &a.ctx(), "<p data-name=\"a\">two</p>").unwrap();
+    draw(
+        3,
+        json!([{"change":{"thing":"old","to":{"text":"second"}}},{"remove":{"thing":"#1"}}]),
+    );
+    draw(
+        4,
+        json!([{"add":{"type":"text","name":"new","x":0,"y":0,"text":"new"}}]),
+    );
+    assert!(s.canvas_back(&a.ctx(), id, 2, 5).is_err());
+    assert!(
+        s.canvas_back(&owner_ctx(), id, 2, 4).is_err(),
+        "an old preview"
+    );
+    let back = s.canvas_back(&owner_ctx(), id, 2, 5).unwrap();
+    assert_eq!((back.change, back.things.len()), (6, 2));
+    let view = s.canvas(Actor::Owner, id, None).unwrap();
+    let text = |name: &str| {
+        let found = view.things.iter().find(|one| one.name == name);
+        found.map(|one| one.body["text"].clone())
+    };
+    assert_eq!(
+        (text("old"), text("new")),
+        (Some(json!("first")), Some(json!("new")))
+    );
+    let screen = view.things.iter().find(|one| one.n == 1).unwrap();
+    assert_eq!(screen.screen.as_ref().unwrap().version, 1);
+    // The newer version is still there, and one undo takes all of it back.
+    let second = s
+        .screen_view(Actor::Owner, id, "#1", Some(2), None)
+        .unwrap();
+    assert!(second.html.contains("two"));
+    assert!(
+        s.canvas_back(&owner_ctx(), id, 2, 6).is_err(),
+        "it is there already"
+    );
+    s.undo(&owner_ctx(), back.event, None).unwrap();
+    let view = s.canvas(Actor::Owner, id, None).unwrap();
+    assert!(view.things.iter().all(|one| one.n != 1));
 }

@@ -146,7 +146,8 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       onFindPlace={setTyped}
       links={[{ link: { to: { issue: 'TST-9' }, thing: null }, name: 'TST-9 Drag a card between columns', href: '/issue/TST-9' }]}
       onTakeOff={() => Promise.resolve()}
-      getScreen={(thing, { version } = {}) => server.screen(thing, version)}
+      getScreen={(thing, { version, beside } = {}) => server.screen(thing, version, beside)}
+      getCanvas={(at) => Promise.resolve().then(() => server.at(at))}
       look={look}
       project="Phone app"
       onLook={(to, from) => {
@@ -162,6 +163,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       }}
       onPart={(change, _, saved) => server.changePart(change).then(saved)}
       onScreenBack={(thing, version) => server.screenBack(thing, version)}
+      onCanvasBack={(to) => server.bringBack(to)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}
       keepPicture={(file) => server.addFile(file)}

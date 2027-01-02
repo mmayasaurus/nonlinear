@@ -9,7 +9,7 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Problem } from '../panes/sending.tsx'
-import { counts, versionsOf } from './ask.tsx'
+import { counts, alternativesOf } from './ask.tsx'
 import { AskWhom, type Askable } from './talk.tsx'
 import { ScreenSizes, sizes, type ScreenSize } from './tools.tsx'
 
@@ -88,7 +88,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
                   <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('talk', to) }} off={off} />
                   <div className="canvas-start-who">
                     <AskWhom label="Agent" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
-                    <Picker label="Versions" none="Versions" icon="mock" caret choices={counts.map((id) => ({ id, name: versionsOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
+                    <Picker label="Alternatives" none="Alternatives" icon="mock" caret choices={counts.map((id) => ({ id, name: alternativesOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
                     <Picker label="Size" none="Size" caret choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={size} onChange={setSize} />
                   </div>
                   <p className="canvas-start-says">{its ? <Words>{its.says}</Words> : 'Choose who should draw it.'}</p>

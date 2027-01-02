@@ -26,11 +26,13 @@ export function changeSaid(change: CanvasChange, all: readonly CanvasChange[]): 
 }
 
 /** Everything that was done on the canvas, the newest first. Each can be taken back, unless agents went on from it. */
-export function Changes({ changes, people, onTakeBack, onShow, off }: {
+export function Changes({ changes, people, onTakeBack, onShow, onCompare, off }: {
   changes: readonly CanvasChange[]
   people: People
   onTakeBack: (change: CanvasChange) => void
   onShow: (change: CanvasChange) => void
+  /** Before and after it, side by side. From there an earlier canvas can come back. */
+  onCompare: (change: CanvasChange) => void
   off: string | undefined
 }) {
   const gone = new Set(changes.flatMap(({ undoes }) => (undoes === null ? [] : [undoes])))
@@ -50,6 +52,7 @@ export function Changes({ changes, people, onTakeBack, onShow, off }: {
                 <p className="canvas-change-does">
                   {!change.stays && <Button look="text" size="small" label={`${action}: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>{action}</Button>}
                   <Button look="text" size="small" label={`Show: ${said}`} onPress={() => { onShow(change) }}>Show</Button>
+                  <Button look="text" size="small" label={`Compare before and after: ${said}`} onPress={() => { onCompare(change) }}>Compare</Button>
                 </p>
               )}
             </div>

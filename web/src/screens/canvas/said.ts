@@ -121,6 +121,9 @@ export function saidOf(steps: readonly CanvasStep[], thing: (id: string) => Canv
   const [only] = whole
   const its = only?.type === 'image' && whole.length === 1 ? thing(only.id) : undefined
   if (its && bodyOf(its)['fileId'] !== (only as { fileId?: string } | undefined)?.fileId) return 'Touched up a picture'
+  const named = (custom: unknown) => JSON.stringify((custom as { versions?: unknown } | undefined)?.versions)
+  const same = only && whole.length === 1 ? thing(only.id) : undefined
+  if (same && named(bodyOf(same)['customData']) !== named((only as { customData?: unknown } | undefined)?.customData)) return 'Changed the name or star of a version'
   const words = whole.find(({ type }) => type === 'text')
   const before = words && thing(words.id)
   if (words?.text && before && wordsOf(before) !== words.text) return `Changed text to “${cut(words.text)}”`

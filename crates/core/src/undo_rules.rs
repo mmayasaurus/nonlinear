@@ -100,6 +100,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_undo", Ok(())),
     ("canvas_screen", Ok(())),
     ("screen_back", Ok(())),
+    ("canvas_back", Ok(())),
     ("change_part", Ok(())),
     ("canvas_picture", Ok(())),
     (

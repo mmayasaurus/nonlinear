@@ -821,6 +821,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::PlaceNote { .. }
                 | OwnerOp::NoteToIssue { .. }
                 | OwnerOp::ChangePart(_)
+                | OwnerOp::CanvasBack { .. }
                 | OwnerOp::ScreenBack { .. }
                 | OwnerOp::AskScreens(_)
                 | OwnerOp::AskOpinions(_)

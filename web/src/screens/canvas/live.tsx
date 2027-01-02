@@ -34,6 +34,8 @@ import { Sync } from './sync.ts'
 
 /** Also when somebody gets another name, or something goes into the trash or comes back. */
 const drawingBy = ['canvases', 'names', 'trash'] as const
+/** Other styles of the project can change a design that was picked. */
+const canvasBy = [...drawingBy, 'projects'] as const
 const notesBy = ['notes', ...drawingBy] as const
 
 /** What was drawn belongs to the window and not to the page: whoever goes somewhere else before it is
@@ -172,7 +174,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   // After Trash the editor starts again. A delta would leave out everything drawn before it closed.
   const { answer: news, problem: drawingProblem, isGone: drawingGone } = useAnswer(through
     ? { window: { canvas_since: { canvas: id, since: through.change } } }
-    : { canvas: { id, at: null } }, { parts: drawingBy })
+    : { canvas: { id, at: null } }, { parts: canvasBy })
   const { answer: here, problem: notesProblem, isGone: notesGone } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
   const notes = useMemo(() => here?.filter(isOnCanvas), [here])
   const isGone = drawingGone || notesGone || (through === null && !news)
@@ -197,7 +199,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   /** ⌘Z takes it back, as it does with what is drawn. */
   const changeScreen = (op: OwnerOp, words: string) => {
     const answer = say({ owner: op }, (saved: unknown) => {
-      if (saved !== undefined) undoing.noted([(saved as ScreenSaved).event], issue === undefined ? [] : [issue], words)
+      if (saved !== undefined) undoing.noted([(saved as Pick<ScreenSaved, 'event'>).event], issue === undefined ? [] : [issue], words)
     })
     undoing.sent(answer)
     return answer
@@ -249,7 +251,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       sync={kept.sync} position={kept.position()} onLeave={kept.remember}
       people={{ owner: owner ?? 'You', crew }}
       onPoint={useMemo(() => pointsIn(store, id), [store, id])}
-      getScreen={(thing, { version, toSave = false } = {}) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: version ?? null, part: null, to_save: toSave } })}
+      getScreen={(thing, { version, toSave = false, beside } = {}) => store.call({ canvas_html: { canvas: id, thing: `#${String(thing)}`, version: version ?? null, part: null, to_save: toSave, ...(beside && { beside: [beside[0], beside[1]] }) } })}
+      getCanvas={(at) => store.call({ canvas: { id, at } })}
       look={ofProject?.look ?? null}
       project={ofProject?.name}
       onLook={(to, from) => (ofProject ? edit([{ what: { project: ofProject.id }, changes: [{ field: 'look', from, to }] }]) : Promise.resolve())}
@@ -269,7 +272,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         undoing.sent(answer)
         return answer
       }}
-      onScreenBack={(thing, version) => changeScreen({ screen_back: { canvas: id, thing, version } }, 'Restored an earlier version.')}
+      onScreenBack={(thing, version, seen) => changeScreen({ screen_back: { canvas: id, thing, version, seen } }, 'Restored an earlier version.')}
+      onCanvasBack={(to, seen) => changeScreen({ canvas_back: { canvas: id, to, seen } }, 'Brought back an earlier canvas.')}
       getPicture={async (sha) => asPicture((await store.fetchFile(sha)).blob)}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}

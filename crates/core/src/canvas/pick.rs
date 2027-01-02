@@ -2,11 +2,11 @@
 //! any other, so the history, undo and "changed since" are those of an edit.
 use std::collections::BTreeMap;
 
-use nonlinear_wire::{CanvasLink, CanvasPick, CanvasRow, Field, LinkedTo};
-use rusqlite::{Connection, OptionalExtension};
+use nonlinear_wire::{CanvasLink, CanvasPick, CanvasRow, CanvasThing, Field, LinkedTo, PickedNow};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::{links, thing};
+use super::{links, look, screens, thing, undo};
 use crate::edit_forms::{Diff, object};
 use crate::edit_rules::Rule;
 use crate::issues::clean_title;
@@ -98,14 +98,291 @@ pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Resu
                         "That design isn’t on the canvas anymore. Pick another one.".into(),
                     ));
                 }
+                // The same for what is taken back: it says what was decided that day.
+                if tx.call.is_none_or(|call| call.undoes.is_none()) {
+                    is_whole(tx, canvas.id, &pick)?;
+                }
             }
             canvas.store(tx, "picked", to)?;
         }
     }
+    let was = object::<CanvasPick>(&before);
     canvas
         .said()
         .field(*field, before, to.clone())
-        .save(tx, rule.event)
+        .save(tx, rule.event)?;
+    if *field == Field::Picked {
+        tell(tx, canvas.id, was, object::<CanvasPick>(to))?;
+    }
+    Ok(())
+}
+
+/// The window says which version the owner saw when they picked it. An agent can have sent a newer
+/// one in that very moment, and that one wasn't picked.
+fn is_whole(tx: &Tx, canvas: i64, pick: &CanvasPick) -> Result<(), CoreError> {
+    for other in pick.instead.iter().flatten() {
+        at_most(NAME, &other.name, "A name", "Use a shorter name.")?;
+    }
+    let Some(kept) = &pick.kept else {
+        return Ok(());
+    };
+    let now = super::get(tx.conn, tx.ctx.actor, canvas)?.row.change;
+    if !(0..=now).contains(&kept.change) {
+        return Err(super::draw::invalid("Refresh the canvas and try again."));
+    }
+    if let Some(look) = &kept.look {
+        look::check(look)?;
+    }
+    let item = screens::is_there(tx.conn, canvas, &format!("#{}", pick.thing))?;
+    match kept.version {
+        Some(version) => screens::version_of(tx.conn, canvas, &item, Some(version)).map(|_| ()),
+        None if screens::has_html(&item) => Err(super::draw::invalid(
+            "Say which version of the screen you pick.",
+        )),
+        None => Ok(()),
+    }
+}
+
+/// What a drawing says of itself but nobody sees: how often it was saved, and where it is in the
+/// list. A name is what it is called, and the place is compared on its own.
+const UNSEEN: [&str; 16] = [
+    "id",
+    "name",
+    "x",
+    "y",
+    "version",
+    "versionNonce",
+    "updated",
+    "index",
+    "seed",
+    "boundElements",
+    "groupIds",
+    "frameId",
+    "isDeleted",
+    "link",
+    "customData",
+    "status",
+];
+
+fn place(item: &CanvasThing) -> [f64; 4] {
+    ["x", "y", "width", "height"].map(|key| item.body[key].as_f64().unwrap_or_default())
+}
+
+/// Whether somebody who looks at both sees the same. A shape of an agent gets many more fields when
+/// it is first moved by hand. Those only count if they aren't what nobody chose.
+fn looks_the_same(was: &CanvasThing, now: &CanvasThing) -> bool {
+    // Other letters can make a text a hair wider. Everything else is as somebody set it.
+    let close = |key: &str, one: &Value, other: &Value| match (one.as_f64(), other.as_f64()) {
+        (Some(one), Some(other)) => {
+            let hair = if matches!(key, "width" | "height") {
+                1.
+            } else {
+                0.001
+            };
+            (one - other).abs() < hair
+        }
+        _ => one == other,
+    };
+    let fields = was.body.as_object().into_iter().flatten();
+    fields
+        .filter(|(key, _)| !UNSEEN.contains(&key.as_str()))
+        .all(|(key, before)| {
+            now.body
+                .get(key)
+                .is_none_or(|after| close(key, before, after))
+        })
+        && [
+            ("strokeColor", json!("#1e1e1e")),
+            ("backgroundColor", json!("transparent")),
+            ("strokeStyle", json!("solid")),
+            ("angle", json!(0)),
+            ("opacity", json!(100)),
+        ]
+        .iter()
+        .all(|(key, usual)| {
+            was.body.get(key).is_some()
+                || now.body.get(key).is_none_or(|now| close(key, usual, now))
+        })
+}
+
+/// Whether what was picked still stands there as it was. Nothing for a pick that doesn't say
+/// which version it was.
+pub(super) fn since(
+    conn: &Connection,
+    canvas: i64,
+    project: Option<i64>,
+    pick: &CanvasPick,
+) -> Result<Option<PickedNow>, CoreError> {
+    let Some(kept) = &pick.kept else {
+        return Ok(None);
+    };
+    let item = thing(conn, canvas, &format!("#{}", pick.thing))?.filter(|item| !item.gone);
+    let Some(item) = item else {
+        return Ok(Some(PickedNow {
+            changed: true,
+            gone: true,
+            version: None,
+        }));
+    };
+    let version = screens::html_of(&item).map(|(_, version)| version);
+    let changed = if kept.version.is_some() {
+        let stands = screens::stands(&item);
+        version != kept.version
+            || (stands.size, stands.dark) != (kept.size, kept.dark)
+            || look::of_project(conn, project)? != kept.look
+    } else {
+        version.is_some() || is_redrawn(conn, canvas, &item, kept.change)?
+    };
+    Ok(Some(PickedNow {
+        changed,
+        gone: false,
+        version,
+    }))
+}
+
+/// A drawing, with what lies on it and the words in it.
+fn is_redrawn(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+    change: i64,
+) -> Result<bool, CoreError> {
+    let (now, was) = undo::changed_since(conn, canvas, change)?;
+    let before = was.get(&item.n).unwrap_or(item);
+    let lies_on = |one: &CanvasThing, on: &CanvasThing| {
+        let ([x, y, w, h], [left, top, wide, high]) = (place(one), place(on));
+        !one.gone
+            && (one.n == on.n
+                || one.body["frameId"] == on.id.as_str()
+                || one.body["containerId"] == on.id.as_str()
+                || on.body["type"] == "frame"
+                    && x >= left
+                    && y >= top
+                    && x + w <= left + wide
+                    && y + h <= top + high)
+    };
+    Ok(now.iter().any(|(n, one)| {
+        let old = &was[n];
+        match (lies_on(old, before), lies_on(one, item)) {
+            (false, false) => false,
+            (true, true) => {
+                let moved = |at: usize| {
+                    ((place(one)[at] - place(item)[at]) - (place(old)[at] - place(before)[at]))
+                        .abs()
+                        >= 1.
+                };
+                moved(0) || moved(1) || !looks_the_same(old, one)
+            }
+            _ => true,
+        }
+    }))
+}
+
+/// Behind the number of the event, for somebody who heard of an earlier pick on this canvas.
+const KNOWS: &str = " knows";
+
+/// Everybody who made one of the ideas hears of it in their next answer, and so does whoever works
+/// on the issue. Only the event is noted, and the words are read when they hear it.
+fn tell(
+    tx: &Tx,
+    canvas: i64,
+    was: Option<CanvasPick>,
+    now: Option<CanvasPick>,
+) -> Result<(), CoreError> {
+    let mut who = std::collections::BTreeSet::new();
+    for pick in was.iter().chain(&now) {
+        let others = pick.instead.iter().flatten().map(|other| other.thing);
+        for n in others.chain([pick.thing]) {
+            if let Some(item) = thing(tx.conn, canvas, &format!("#{n}"))? {
+                who.insert(screens::made_by(tx.conn, &item)?.unwrap_or(item.by));
+            }
+        }
+    }
+    let mut works = tx.conn.prepare_cached(
+        "SELECT DISTINCT 'crew:' || crew_id FROM claims WHERE kind='work' AND ended_at IS NULL
+         AND issue_id IN (SELECT issue_id FROM canvases WHERE id=?1
+             UNION SELECT to_ref FROM canvas_links WHERE canvas_id=?1 AND to_kind='issue')",
+    )?;
+    for name in works.query_map([canvas], |r| r.get::<_, String>(0))? {
+        who.insert(name?);
+    }
+    let event: i64 = tx.conn.query_row(
+        "SELECT max(id) FROM events WHERE kind='canvas.pick'",
+        [],
+        |r| r.get(0),
+    )?;
+    for name in who.iter().filter(|name| name.starts_with("crew:")) {
+        let key = format!("pick:{name}:{canvas}");
+        let waiting: Option<String> = tx
+            .conn
+            .query_row("SELECT value FROM settings WHERE key=?1", [&key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        // Somebody can know of an earlier pick, and not yet of the last one. Nobody has to hear that
+        // nothing is picked anymore if they never heard that something was.
+        let knows = waiting.map_or(was.is_some(), |value| value.ends_with(KNOWS));
+        tx.conn
+            .execute("DELETE FROM settings WHERE key=?1", [&key])?;
+        if now.is_some() || knows {
+            let value = format!("{event}{}", if knows { KNOWS } else { "" });
+            tx.conn.execute(
+                "INSERT INTO settings(key,value) VALUES(?1,?2)",
+                params![key, value],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// What an agent hears of picks, by the event: what was picked, why, and how to read exactly that.
+pub(crate) fn unheard(
+    conn: &Connection,
+    crew: i64,
+    most: usize,
+) -> Result<Vec<(i64, String)>, CoreError> {
+    let mut query = conn.prepare_cached(
+        "SELECT CAST(k.value AS INTEGER),e.after ->> 'canvas' FROM settings k
+         JOIN events e ON e.id=CAST(k.value AS INTEGER) WHERE k.key GLOB ?1 ORDER BY 1",
+    )?;
+    let mut rows = query.query([format!("pick:crew:{crew}:*")])?;
+    let mut due = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (event, id): (i64, i64) = (row.get(0)?, row.get(1)?);
+        let canvas = match super::get(conn, Actor::Crew(crew), id) {
+            Ok(canvas) => canvas.row,
+            Err(CoreError::NotFound(_)) => continue,
+            Err(error) => return Err(error),
+        };
+        let mut line = match &canvas.picked {
+            None => format!("The owner picks no design on canvas {id} anymore."),
+            Some(pick) => format!("On canvas {id} the owner picked {}.", pick.in_numbers()),
+        };
+        if let Some(pick) = &canvas.picked {
+            if let Some(version) = pick.kept.as_ref().and_then(|kept| kept.version) {
+                line.push_str(&format!(
+                    " Read it with `non canvas html {id} '#{}' --version {version}`.",
+                    pick.thing
+                ));
+            }
+            line.extend(canvas.moved_on().map(|more| format!(" {more}")));
+            let why = match pick.why.as_str() {
+                "" => String::new(),
+                why => format!("\nWhy: {}", crate::search::cut(why, 400)),
+            };
+            line.push('\n');
+            line.push_str(&nonlinear_wire::quoted_by(
+                &format!("{}{why}", pick.name),
+                canvas.outside,
+                None,
+            ));
+        }
+        due.push((event, line));
+        if due.len() == most {
+            break;
+        }
+    }
+    Ok(due)
 }
 
 /// Picks and links have events of their own between drawing changes. Stop
@@ -117,6 +394,7 @@ pub(super) fn as_of(
     end: i64,
 ) -> Result<(), CoreError> {
     row.picked = None;
+    row.picked_now = None;
     let mut links = BTreeMap::new();
     let mut filed = BTreeMap::new();
     let mut query = conn.prepare(

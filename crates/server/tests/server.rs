@@ -594,10 +594,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             )
             .unwrap(),
         ),
+        OwnerOp::CanvasBack {
+            canvas: 1,
+            to: 1,
+            seen: 2,
+        },
         OwnerOp::ScreenBack {
             canvas: 1,
             thing: 2,
             version: 1,
+            seen: None,
         },
         OwnerOp::AskScreens(
             serde_json::from_value(
@@ -903,6 +909,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let notice = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],
@@ -1131,6 +1138,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 version: None,
                 part: None,
                 to_save: None,
+                beside: None,
             },
             true,
         ),
@@ -1776,6 +1784,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
             OwnerOp::PlaceNote { .. } => 400,
+            // The canvas isn't at the change that this preview showed.
+            OwnerOp::CanvasBack { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.

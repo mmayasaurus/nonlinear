@@ -622,21 +622,27 @@ impl About<'_> {
                     "The owner linked {these} on canvas {id} to this issue."
                 ));
             }
-            let Some(pick) = canvas.picked else {
+            let Some(pick) = &canvas.picked else {
                 continue;
             };
-            let label = format!("Design the owner picked on canvas {id} (#{})", pick.thing);
+            let label = format!(
+                "Design the owner picked on canvas {id} ({})",
+                pick.in_numbers()
+            );
             lines.push(field(&label, &pick.name, canvas.outside));
+            lines.extend(canvas.moved_on());
+            let version = pick.kept.as_ref().and_then(|kept| kept.version);
             let is_html: bool = self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
                      AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
                 params![id, pick.thing],
                 |r| r.get(0),
             )?;
-            if is_html {
+            if is_html || version.is_some() {
+                let version = version.map_or_else(String::new, |v| format!(" --version {v}"));
                 lines.push(format!(
-                    "To read its HTML: non canvas html {id} '#{}' --to FILE. The colors and fonts \
-                     it uses: non canvas look {id}",
+                    "To read its HTML: non canvas html {id} '#{}'{version} --to FILE. The colors \
+                     and fonts it uses: non canvas look {id}",
                     pick.thing
                 ));
             }

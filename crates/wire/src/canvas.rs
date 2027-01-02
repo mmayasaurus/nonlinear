@@ -37,6 +37,10 @@ pub struct CanvasRow {
     pub things: u32,
     #[serde(default)]
     pub picked: Option<CanvasPick>,
+    /// What became of the picked design since. Nothing if the pick doesn't say which version it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub picked_now: Option<PickedNow>,
     /// The issue that was made of the picked design.
     #[serde(default)]
     pub picked_issue: Option<String>,
@@ -123,6 +127,97 @@ pub struct CanvasPick {
     pub thing: u32,
     pub name: String,
     pub why: String,
+    /// Exactly what was picked. One from before there was this has none, and nobody guesses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub kept: Option<PickedAs>,
+    /// The ideas that it was picked instead of. They stay on the canvas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub instead: Option<Vec<PickedOver>>,
+}
+
+impl CanvasPick {
+    /// "#3, version 2, instead of #4 and #5".
+    pub fn in_numbers(&self) -> String {
+        let mut text = format!("#{}", self.thing);
+        if let Some(version) = self.kept.as_ref().and_then(|kept| kept.version) {
+            text.push_str(&format!(", version {version}"));
+        }
+        let others: Vec<String> = self
+            .instead
+            .iter()
+            .flatten()
+            .map(|other| format!("#{}", other.thing))
+            .collect();
+        if let Some((last, first)) = others.split_last() {
+            let first = first.join(", ");
+            let and = if first.is_empty() { "" } else { " and " };
+            text.push_str(&format!(", instead of {first}{and}{last}"));
+        }
+        text
+    }
+}
+
+impl CanvasRow {
+    /// What to do about a design that was changed after the owner picked it. Nothing if it wasn't.
+    pub fn moved_on(&self) -> Option<String> {
+        let (pick, now) = (self.picked.as_ref()?, self.picked_now.as_ref()?);
+        if !now.changed {
+            return None;
+        }
+        let picked = pick.kept.as_ref()?.version;
+        Some(match (picked, now.version) {
+            _ if now.gone => "It was removed from the canvas since. The pick still counts.".into(),
+            (Some(picked), Some(now)) if picked != now => {
+                format!("The canvas shows version {now} now. The pick stays at version {picked}.")
+            }
+            _ => format!(
+                "Its size, mode or styles changed since. Those of the pick are under picked in \
+             non canvas {} --json.",
+                self.id
+            ),
+        })
+    }
+}
+
+/// With its HTML, this is all that its picture is made of.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PickedAs {
+    /// The canvas as it was seen then. Whatever was drawn is there as it was at this change.
+    pub change: i64,
+    /// Of a screen that is HTML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub version: Option<u32>,
+    pub size: (u32, u32),
+    #[serde(default)]
+    pub dark: bool,
+    /// The styles of its project then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub look: Option<ProjectLook>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct PickedOver {
+    pub thing: u32,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PickedNow {
+    /// It looks different now. A move alone doesn't count.
+    pub changed: bool,
+    /// It was taken off the canvas. What was picked can still be read.
+    pub gone: bool,
+    /// The version that stands there now.
+    pub version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -332,6 +427,13 @@ pub struct ScreenView {
     pub missing_links: Option<Vec<String>>,
     /// The oldest first.
     pub versions: Vec<ScreenVersion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub stood: Option<StoodAs>,
+    /// For each of `parts`, the path of the same part in the version it was asked to be beside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub beside: Option<Vec<Option<String>>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -345,6 +447,17 @@ pub struct ScreenVersion {
     pub version: u32,
     pub by: String,
     pub at: crate::Ms,
+    /// The change of the canvas that made it.
+    #[serde(default)]
+    pub change: i64,
+}
+
+/// How a version stood on the canvas last, as long as it was the newest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct StoodAs {
+    pub size: (u32, u32),
+    pub dark: bool,
 }
 
 /// One version from all the changes made by hand since the owner began editing.

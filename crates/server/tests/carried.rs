@@ -143,6 +143,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
+            | OwnerOp::CanvasBack { .. }
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
@@ -2056,6 +2057,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],
