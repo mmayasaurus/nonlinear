@@ -828,7 +828,7 @@ fn a_copy_to_paste_has_every_comment_and_no_command() {
     assert!(before.contains("\nThere are older ones too.\n"), "{before}");
     assert!(before.contains("\nThere are 2 more.\n"), "{before}");
 
-    // An issue that has none of that is the same in both, to the letter, but for the number.
+    // An issue that has none of that is the same in both, to the letter, but for the numbers.
     let plain = issue(json!({
         "description": "Words.", "comments": [comment(1), comment(2), comment(3)],
         "asks": [ask(json!({})), answered(2)], "owners": ["agent-b"],
@@ -837,7 +837,13 @@ fn a_copy_to_paste_has_every_comment_and_no_command() {
     let is_number = |line: &&str| line.starts_with("Title and description number: ");
     assert_eq!(printed.lines().filter(is_number).count(), 1, "{printed}");
     let rest: Vec<&str> = printed.lines().filter(|line| !is_number(line)).collect();
-    assert_eq!(for_nobody(&plain, true), rest.join("\n"));
+    // A comment has its number only where somebody can answer or correct it.
+    let mut rest = rest.join("\n");
+    for number in 1..=3 {
+        assert!(rest.contains(&format!("Comment {number} by ")), "{rest}");
+        rest = rest.replace(&format!("Comment {number} by "), "Comment by ");
+    }
+    assert_eq!(for_nobody(&plain, true), rest);
 }
 
 #[test]
