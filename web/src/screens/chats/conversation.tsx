@@ -178,6 +178,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
   const newer = away === undefined ? 0 : said.filter(({ id }) => id > away).length
   return {
     box,
+    reveal,
     last,
     review,
     workQuestion: (
