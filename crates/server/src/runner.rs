@@ -1354,6 +1354,12 @@ pub(crate) fn switch(
         here.larger_copies = was.larger_copies;
         here.rules = was.rules.clone();
         here.memories.clone_from(&was.memories);
+        // The folder is as it was: what this chat changed in it, and what of that is tested.
+        here.own.clone_from(&was.own);
+        here.facts = was.facts;
+        here.untested = was.untested;
+        here.tested = was.tested;
+        here.latest = was.latest;
         if rights.same {
             here.commands.clone_from(&was.commands);
             here.warned = was.warned;
