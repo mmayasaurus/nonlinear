@@ -852,8 +852,8 @@ pub(crate) fn may_be_given_check(
                 "\"{name}\" worked on {id}, so somebody else has to review it. Choose another agent."
             ),
             Some(CantCheck::OwnFamily { better, .. }) => format!(
-                "The model family of \"{name}\" worked on {id}, and an agent of another one is on shift. \
-                 Choose an agent from: {better}."
+                "An agent in the same model family as \"{name}\" worked on {id}. An agent from another family \
+                 is on shift. Choose a reviewer from these families: {better}."
             ),
         },
     ))

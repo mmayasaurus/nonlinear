@@ -139,7 +139,7 @@ export function rowSaid(row: IssueRow, known: Known, today: string, snoozed?: Sn
     snoozed && `snoozed ${untilWords(snoozed.until, new Date(`${today}T12:00`).getTime()).long}`,
     row.priority > 0 ? `${priorityName(row.priority)} priority` : null,
     ...flags.map((kind) => flagSaid(kind, row)),
-    row.next_for && `Next for ${row.next_for.crew}`,
+    row.next_for && `Reserved for ${row.next_for.crew}`,
     row.claim && `${row.claim.kind === 'check' ? 'Being checked by' : 'Claimed by'} ${whoName(row.claim.crew)}`,
     waits && !snoozed && waitedSaid(row, today).replace('In', 'in'),
   ].filter(Boolean).join(', ')

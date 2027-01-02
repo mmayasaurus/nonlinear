@@ -167,16 +167,21 @@ pub(crate) fn set_comment(
             &shown(tx.conn, author.into())?,
             author.starts_with("person:"),
         );
-        return Err(CoreError::Forbidden(crate::things::begin(&format!(
-            "{who} wrote that comment, and nobody else changes its words. Add one of your own."
-        ))));
+        // Somebody who came along with an import never writes here.
+        return Err(CoreError::Forbidden(if author.starts_with("person:") {
+            format!(
+                "{who} wrote this comment, so it can’t be edited here. Add your own comment instead."
+            )
+        } else {
+            format!("Only {who} can edit this comment. Add your own comment instead.")
+        }));
     }
     // A check was decided by these words.
     if matches!(tx.ctx.actor, Actor::Crew(_))
         && comment.column(tx.conn, "kind")?.as_str() != Some("comment")
     {
         return Err(CoreError::Forbidden(
-            "This is proof or a resolution, and a check may have gone by it. Add a comment to \
+            "This is proof or a resolution. A reviewer may have relied on it. Add a comment to \
              correct it."
                 .into(),
         ));

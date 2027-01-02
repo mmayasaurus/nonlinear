@@ -217,7 +217,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, isStopped = false, ..
       <div className="there-head">
         <Icon name="pause" size={16} color="acc" />
         <h2>{`Paused, ${String(all.length)}`}</h2>
-        <p>{isStopped ? 'These pauses stay when you resume work.' : 'Agents can finish claimed issues but can’t claim new ones.'}</p>
+        <p>{isStopped ? 'These pauses remain in effect when you resume work.' : 'Agents can finish claimed issues but can’t claim new ones.'}</p>
       </div>
       <ul className="there-card" ref={lines}>
         {all.map((one) => {

@@ -30,7 +30,7 @@ pub(crate) const OPEN: &str =
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
 
 /// What stands in the place of an answer to a question that isn't needed any more.
-const NOT_NEEDED: &str = "Not needed any more";
+const NOT_NEEDED: &str = "No longer needed";
 
 /// How much of a question a list of them shows, in characters.
 const START_LIMIT: usize = 80;
@@ -359,12 +359,12 @@ impl Store {
             let question = find(tx, ask)?;
             let Some(asker) = question.crew else {
                 return Err(CoreError::Invalid(format!(
-                    "Question {ask} is Nonlinear's own notice. Close it in \"Waiting on you\"."
+                    "Question {ask} is a notice from Nonlinear. Close it in “Waiting on you.”"
                 )));
             };
             if !matches!(ctx.actor, Actor::Owner) && ctx.actor != Actor::Crew(asker) {
                 return Err(CoreError::Forbidden(format!(
-                    "Only the owner and the agent that asked question {ask} can take it back."
+                    "Only the owner or the agent that asked question {ask} can withdraw it."
                 )));
             }
             if !question.open {
@@ -372,7 +372,7 @@ impl Store {
                     return Ok(());
                 }
                 return Err(CoreError::Invalid(format!(
-                    "Question {ask} already has an answer, so it doesn't wait any more."
+                    "Question {ask} has already been answered and is no longer pending."
                 )));
             }
             tx.conn.execute(

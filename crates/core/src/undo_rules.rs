@@ -237,11 +237,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "ask",
-        Err("A question can't be undone. Choose “Not needed any more” on it instead."),
+        Err("You can’t undo asking a question. Choose “Close without answering” instead."),
     ),
     (
         "ask_not_needed",
-        Err("Closing a question can't be undone. Answer the question on its issue instead."),
+        Err("You can’t undo closing a question. You can still answer it on the issue."),
     ),
     (
         "claim",

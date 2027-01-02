@@ -203,7 +203,7 @@ export function sentence(line: HistoryLine): string {
     case 'handoff.add':
       return `${who} left a handoff`
     case 'issue.next_for':
-      return after ? `${who} keeps this issue for ${after}` : `${who} let any agent take this issue`
+      return after ? `${who} reserved this issue for ${after}` : `${who} allowed any agent to claim this issue`
     case 'ask.reopen':
       return `${who} said that this wasn’t ${by === 'owner' ? 'your' : 'the'} answer, so the question is open again`
     default:

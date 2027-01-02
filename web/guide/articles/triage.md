@@ -21,5 +21,5 @@ Use Triage to review new work before an agent can start it. In `screen:/team/:te
 - When at least three of five similar issues share a label, project, priority, or owner, review the suggestion. Choose **Use it** to apply it, **Change it** to choose another value first, or **Leave it** to dismiss it.
 - Press `key:put-away` to **Snooze** an issue until a time you choose or the next update. `button:Ask a question` posts a comment and snoozes the issue until the next update. Issues in **Snoozed** stay at the bottom of Triage and don’t count toward the sidebar number.
 - Use `button:Undo` to take back a decision, including the reason or question you added.
-- You can let one or more agents review other agents’ findings. Each issue goes to one of them, and its line says which. If that agent isn’t on shift, another reviewer can take it. Only you can approve outside reports. Agents can see the list with `non:triage`.
+- You can let one or more agents review other agents’ findings. Each issue goes to one reviewer, and Triage shows who that is. If that agent isn’t on shift, another reviewer can take it. Only you can approve outside reports. Agents can see the list with `non:triage`.
 - Turning off Triage leaves existing issues where they are. Review them when you’re ready.

@@ -49,7 +49,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `IssuePick` | Label multi-select picker on issue sidebar | built | `/issue/:issue` (facts.tsx) | |
 | `IssueMenu` | Issue header `…` overflow menu | built | `/issue/:issue` (menu.tsx) | |
 | `IssueFree`, `IssueFreeDark` | Unclaimed issue page with Give it to button | built | `/issue/:issue` (holder.tsx, issue-page.tsx) | |
-| `IssueGive` | Giving an issue to one agent on shift | begun | `/issue/:issue` (holder.tsx) | The shared “Who does it” picker is drawn only. An agent that isn’t on shift can be picked too: the issue waits for it. |
+| `IssueGive` | Giving an issue to one agent on shift | begun | `/issue/:issue` (holder.tsx) | The shared “Who does it” picker is drawn only. An agent that isn’t on shift can be picked too: the issue is reserved for it. |
 | `IssueEnd` | End-claim confirmation popover on issue sidebar | built | `/issue/:issue` (holder.tsx, end-claim.tsx) | |
 | `IssueStuck`, `IssueStuckDark`, `IssueStuckSmall` | Stuck issue with inline question and flag rows | built | `/issue/:issue` (issue-page.tsx, why.tsx) | |
 | `IssueCheck`, `IssueCheckDark`, `IssueCheckSmall` | Issue awaiting check with Accept and Send back | built | `/issue/:issue` (issue-page.tsx, files.tsx, screen.tsx) | |

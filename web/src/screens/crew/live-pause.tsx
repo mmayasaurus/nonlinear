@@ -25,7 +25,7 @@ export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: {
     saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow()}
     onPause={(what, until) => {
       saving.send({ owner: { pause: { what, until } } }, (events) => {
-        undoing.changed(stopped ? 'Paused. This applies once you resume work.' : 'Paused new claims.', events ?? [], [])
+        undoing.changed(stopped ? 'New claims will be paused when you resume work.' : 'Paused new claims.', events ?? [], [])
         onClose()
       })
     }} />

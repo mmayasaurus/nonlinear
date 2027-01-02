@@ -1393,7 +1393,7 @@ impl Ready {
                 let all: Vec<CommentView> = self.before(command, Op::Comments { id: id.clone() })?;
                 let old = all.into_iter().find(|one| one.id == *number).ok_or_else(|| {
                     Failed::new(format!(
-                        "{id} has no comment {number}. See their numbers with {non} comments {id}"
+                        "{id} has no comment {number}. Run `{non} comments {id}` to see the comment numbers."
                     ))
                 })?;
                 let change = nonlinear_wire::Change {
@@ -1406,7 +1406,7 @@ impl Ready {
                     changes: vec![change],
                 };
                 self.change(command, Op::Edit(vec![edit]), |_, _: Vec<i64>| {
-                    format!("Comment {number} on {id} is changed. The history keeps the earlier words.")
+                    format!("Edited comment {number} on {id}. History keeps the previous text.")
                 })
             }
             Command::Comment { id, text, outside, .. } => {
@@ -1553,7 +1553,7 @@ impl Ready {
                 what: Some(Asks::Withdraw { ask }),
                 ..
             } => self.change(command, Op::AskNotNeeded { ask: *ask }, |_, (): ()| {
-                format!("Question {ask} is taken back. Nobody waits for an answer any more.")
+                format!("Withdrew question {ask}. No one is waiting for an answer.")
             }),
             Command::Ask {
                 what: None,

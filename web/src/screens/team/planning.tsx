@@ -128,7 +128,7 @@ export function TriageLine({ crew, off, unavailable = [], ...of }: LineProps<Tea
               <Segments
                 label="Who sorts it"
                 off={off}
-                choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Agents, too' : 'Agents, too…' }]}
+                choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Me and agents' : 'Me and agents…' }]}
                 value={isShared ? 'agent' : 'me'}
                 onChange={(to) => {
                   setChoosing(to === 'agent')
@@ -139,7 +139,7 @@ export function TriageLine({ crew, off, unavailable = [], ...of }: LineProps<Tea
                 <OnlyWhileOn>{(back) => (
                   <Picker
                     returnTo={back}
-                    label="Which agents"
+                    label="Reviewers"
                     several
                     none="Choose agents"
                     caret
@@ -158,7 +158,7 @@ export function TriageLine({ crew, off, unavailable = [], ...of }: LineProps<Tea
               )}
             </OnlyWhileOn>}
             {isShared && <p className="plan-quiet">{sorters.some((name) => unavailable.includes(name))
-              ? 'A reviewer is unavailable. Remove it if it shouldn’t review again once it returns.'
+              ? 'A reviewer is unavailable. Remove the reviewer to prevent future reviews when they return.'
               : sorters.length > 1
                 ? 'Each issue goes to one of these agents. They may accept an issue you would have declined.'
                 : 'The agent may accept an issue you would have declined.'}</p>}

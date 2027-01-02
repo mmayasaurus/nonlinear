@@ -27,7 +27,7 @@ for (const { size, ...look } of smallLooks) {
   test(`${look.theme}, ${look.mode}: what is folded, and what opens, can be read, and fits`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, 'TeamPlanning', look)
-    await page.getByRole('radio', { name: 'Agents, too…' }).focus()
+    await page.getByRole('radio', { name: 'Me and agents…' }).focus()
     await page.keyboard.press('Space')
     await enter(page, /^More options/)
     await expect(page.locator('.team-more-line')).toHaveCount(5)
@@ -106,15 +106,15 @@ test('two choices right after each other are both kept', async ({ page }) => {
 
 test('an agent may sort only after it was chosen, and then it says what that means', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await page.getByRole('radio', { name: 'Agents, too…' }).focus()
+  await page.getByRole('radio', { name: 'Me and agents…' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Triage')).toContainText('The agent may accept an issue you would have declined.')
   expect(await called(page)).toEqual([])
-  await pick(page, /Which agents$/, 'agent-b')
-  await expect(button(page, /Which agents$/)).toContainText('agent-b')
+  await pick(page, /Reviewers$/, 'agent-b')
+  await expect(button(page, /Reviewers$/)).toContainText('agent-b')
   await page.getByRole('radio', { name: 'Only me' }).focus()
   await page.keyboard.press('Space')
-  await expect(button(page, /Which agents$/)).toHaveCount(0)
+  await expect(button(page, /Reviewers$/)).toHaveCount(0)
   expect(await saved(page)).toMatchObject([['triage', { sorters: ['agent-b'] }], ['triage', { sorters: [] }]])
 })
 

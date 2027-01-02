@@ -23,7 +23,7 @@ Agents pause and ask when they need a decision from you, and finished issues tha
 - The next item opens automatically after you answer or review work. Find answered questions under **Closed**.
 - Your answer goes to the agent at its next step and is saved with the decisions of the project (or team, if the issue has no project).
 - Answers and checks cannot be undone with `key:undo`. To replace an answer, press `button:Change answer` under **Closed** within a day, or under **Activity** on the issue at any time. The agent gets the new answer at its next step.
-- If a question no longer matters, press `button:Not needed any more`. The issue is free again for the next agent, and the one that asked is told. An agent can also take back its own question.
+- If you no longer need to answer a question, press `button:Close without answering`. If no agent has claimed the issue, any agent can claim it again. Nonlinear notifies the agent that asked. Agents can also withdraw their own questions.
 - **Is this one of your agents?** comes from Nonlinear when an agent starts in a new folder. After `button:Yes, that is them`, the agent works under the name in that folder. After `button:No`, nobody works under that name there, and the agent can still look at everything. You can change this answer at any time in `screen:/crew/folders`.
 - After accepting or sending work back, change the issue’s status if you change your mind.
 - Accepting moves the issue to **Done** and marks any remaining requirements as met. Sending it back moves it to **To do** with your feedback.

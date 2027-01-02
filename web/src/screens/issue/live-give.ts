@@ -4,7 +4,7 @@ import type { GiveTo } from './holder.tsx'
 
 /** What happened to an issue that the owner gave an agent. */
 export const givenTo = (to: string, id: string, onShift: boolean) =>
-  onShift ? `${to} has ${id} now.` : `${id} waits for ${to}.`
+  onShift ? `${to} has ${id} now.` : `${id} is reserved for ${to}.`
 
 export function useGive(): GiveTo {
   const { crew } = useBasics()

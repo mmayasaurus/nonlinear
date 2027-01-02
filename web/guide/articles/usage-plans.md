@@ -15,7 +15,7 @@ This screen shows how much room is left on each of your AI plans and, once you t
 ## Good to know
 
 - The top headline summarizes the fullest or most urgent plan first, followed by limit bars, reset times, and agent portraits for each account.
-- By itself Nonlinear checks each eligible account at most once every 10 minutes: while this page is open, while an agent is on shift on it, and when you open `screen:/crew/accounts`. To check at once, press `button:Refresh` at the top.
+- Nonlinear automatically checks each eligible account at most once every 10 minutes while this page is open, while an agent using that account is on shift, or when you open `screen:/crew/accounts`. To check immediately, press `button:Refresh` at the top.
 - If a program ever uses a model to answer a limit check, Nonlinear stops asking that program completely across all of its accounts so it never spends your plan.
 - Token counting starts off. When you turn it on, Nonlinear reads local `word:session` files. Your counts stay on your Mac. Nonlinear keeps no conversation text from these files.
 - Pick a period or choose `button:Custom` and select both dates. The comparison covers the same number of days immediately before it. **All** covers all time, so there’s no earlier period to compare with. Pin the page to keep your choices.

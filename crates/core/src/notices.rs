@@ -834,7 +834,7 @@ fn of_claims(
         let (name, title): (String, String) = (row.get(1)?, row.get(2)?);
         let what = if row.get("checks")? {
             format!(
-                "The owner gave you the review of {name}. Run `non brief {name}`, then check it."
+                "The owner assigned you to review {name}. Run `non brief {name}`, then review the issue."
             )
         } else {
             format!("The owner gave you {name}. Run `non brief {name}`, then work on it.")
@@ -1147,8 +1147,12 @@ fn line(news: &[News]) -> String {
     }
     let withdrawn = names(false, true);
     if !withdrawn.is_empty() {
+        let (questions, were, they) = match news.iter().filter(|one| one.withdrawn).count() {
+            1 => ("question", "was", "it's"),
+            _ => ("questions", "were", "they're"),
+        };
         parts.push(format!(
-            "Your question isn't needed any more: {}. It was closed without an answer.",
+            "Your {questions} about {} {were} closed without an answer because {they} no longer needed.",
             withdrawn.join(", ")
         ));
     }

@@ -409,7 +409,7 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         let words = error.to_string();
         let begins = match field {
             // Only whoever wrote it.
-            Field::Body => "The owner wrote that comment",
+            Field::Body => "Only the owner can edit this comment.",
             Field::Title | Field::Picked | Field::Links => "Only the owner can rename a canvas",
             _ => "Only the owner changes ",
         };
@@ -1501,7 +1501,7 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &theirs));
     assert_eq!(
         error.to_string(),
-        "\"agent-z\" wrote that comment, and nobody else changes its words. Add one of your own."
+        "Only \"agent-z\" can edit this comment. Add your own comment instead."
     );
     // Whoever wrote it does, and it says so. The owner can take that back.
     let own = b.store.edit(&a.ctx(), &theirs).unwrap();

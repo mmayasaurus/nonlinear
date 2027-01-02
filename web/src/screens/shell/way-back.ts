@@ -133,7 +133,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
 
   answer: wentOn('Leave a comment if something else is right.'),
   reject_report: wentOn('Answer its question.'),
-  ask_not_needed: wentOn('Answer the question on its issue instead.'),
+  ask_not_needed: wentOn('You can still answer it on the issue.'),
   check: wentOn('Give the issue another status instead.'),
   mark_done: wentOn('Give the issue another status instead.'),
   end_claim: wentOn('Give the issue to somebody instead.'),

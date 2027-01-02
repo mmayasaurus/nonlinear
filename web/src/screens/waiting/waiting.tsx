@@ -389,7 +389,7 @@ export function ChangeAnswer({ isAgain, setAgain, ...props }: AskingProps & { is
     <>
       <div className="opened-acts">
         <Button look="quiet" size="small" isDisabled={isAgain && isGoing} off={off} onPress={() => { setAgain(!isAgain) }}>
-          {isAgain ? 'Leave it as it is' : begun ? 'Go on writing' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
+          {isAgain ? 'Cancel' : begun ? 'Resume draft' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
         </Button>
       </div>
       {isAgain && <Asking {...props} hideWho was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={close} onTaken={close} />}
@@ -737,7 +737,7 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
           {!isNotice && (
             <div className="passed-on">
               <p className="opened-note">
-                {ask.withdrawn_by === undefined ? 'You answered' : <Words>{`${whoName(ask.withdrawn_by)} closed it because it isn’t needed any more`}</Words>}
+                {ask.withdrawn_by === undefined ? 'You answered' : <Words>{`${whoName(ask.withdrawn_by)} closed the question because it was no longer needed`}</Words>}
                 {ask.answered_at !== null && <> <When at={ask.answered_at} form="at" /></>}
               </p>
               {ask.withdrawn_by === undefined && <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>}
@@ -758,7 +758,7 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
               setAgain(isAgain ? null : askKey(ask))
             }}
           >
-            {isAgain ? 'Leave it as it is' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
+            {isAgain ? 'Cancel' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
           </Button>
         </div>
       )}

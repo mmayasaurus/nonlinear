@@ -15,7 +15,7 @@ Every part of an issue can be edited directly on `screen:/issue/:issue`, with no
 2. To edit the title, click it and press Enter (or click away) to save. If you empty it by mistake, press `button:Restore previous title`.
 3. To edit the description, click it—or press `button:Add a description`, or `button:Edit` beside it. Use `button:Preview` and `button:Write` to check formatting, then click away or press `key:send` to save.
 4. To change a detail in the right-hand column, press **Status** (`key:status`), **Priority** (`key:priority`), **Owner** (`key:owner`), **Labels** (`key:label`), **Due date**, **Type**, **Area**, **Project**, **Checked by**, or **Affected files** (file paths, one per line, saved with `button:Save`).
-5. To leave a comment, scroll to **Activity**, type in **Add comment**, and press `button:Send` (`key:send`). To change or remove a comment, open its menu and choose `button:Edit` (your own) or `button:Move to Trash`. An edited comment says so, and **History** keeps the earlier words. Agents can correct their own comments too.
+5. To leave a comment, scroll to **Activity**, type in **Add comment**, and press `button:Send` (`key:send`). To change or remove a comment, open its menu and choose `button:Edit` (your own) or `button:Move to Trash`. An edited comment shows when it was edited. **History** keeps the previous text. Agents can correct their own comments too.
 6. The top-right menu lets you flag the issue, open `screen:/issue/:issue/history`, move it to another team, copy it as Markdown, copy a branch name, or move the issue to Trash.
 
 ## Good to know

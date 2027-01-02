@@ -1289,7 +1289,7 @@ When you build a screen:
   there, such as a title, the store has `useField`. A draft goes only in the `then` of the
   call that sent it, with the text as it stood in the field then:
   `send(op, () => writing.putAway(name, text))`. It stays if somebody has written on since.
-  "Cancel" keeps a draft, and the button that opens it again says "Go on writing". A field
+  "Cancel" keeps a draft, and the button that opens it again says "Resume draft". A field
   takes letters while something is on its way.
 - **Words whose place has gone:** put `YouWereWriting` once on every page that has drafts,
   with all drafts of what the page is about. It is always there, never behind a condition

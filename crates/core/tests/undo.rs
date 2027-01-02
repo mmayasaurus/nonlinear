@@ -1128,7 +1128,7 @@ fn what_an_agent_acted_on_cant_be_undone() {
         &|| {
             b.store.ask(&a.ctx(), question(&id)).unwrap();
         },
-        "A question can't be undone. Choose “Not needed any more” on it instead.",
+        "You can’t undo asking a question. Choose “Close without answering” instead.",
     );
     let ask = b.store.open_asks().unwrap()[0].id;
     refused(

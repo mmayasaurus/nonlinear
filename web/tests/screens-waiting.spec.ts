@@ -179,13 +179,13 @@ test('a button that is pressed by keyboard never leaves the focus on nothing', a
   await expect(page.locator('.passed-on')).toContainText('You answered')
   // One button that changes its words keeps the focus.
   await enter('Change answer')
-  await expect(button(page, 'Leave it as it is')).toBeFocused()
+  await expect(button(page, 'Cancel')).toBeFocused()
   // What has opened comes next, and not the way out of the page.
   await page.keyboard.press('Tab')
   await expect(page.locator('.question').getByRole('link')).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(field(page, 'Your answer')).toBeFocused()
-  await enter('Leave it as it is')
+  await enter('Cancel')
   await expect(button(page, 'Change answer')).toBeFocused()
 
   await open(page, 'WaitingNotice')
@@ -419,7 +419,7 @@ test('an own answer can be given again, and nothing says that it can’t be undo
   // What is written there has its place, so it doesn't show a second time. Without its field it does.
   await field(page, own).fill('Only for an hour')
   await expect(lost(page)).toHaveCount(0)
-  await button(page, 'Leave it as it is').click()
+  await button(page, 'Cancel').click()
   await expect(lost(page)).toContainText('Only for an hour')
   await button(page, 'Change answer').click()
   await expect(field(page, own)).toHaveValue('Only for an hour')
@@ -438,14 +438,14 @@ test('an own answer can be given again, and nothing says that it can’t be undo
   await expect(lost(page)).toHaveCount(0)
   await option(page, new RegExp(question.slice(0, 20))).click()
   await expect(field(page, own)).toHaveValue('Only for an hour')
-  await expect(button(page, 'Leave it as it is')).toBeDisabled()
+  await expect(button(page, 'Cancel')).toBeDisabled()
   await field(page, own).press('Meta+Enter')
   await expect(sent(page)).toHaveCount(3)
   // The server says no. The field stays as it is, and can send again.
   await meanwhile(page, 'fails')
   await meanwhile(page, 'answers')
   await expect(working(page)).toHaveCount(0)
-  await expect(button(page, 'Leave it as it is')).toBeEnabled()
+  await expect(button(page, 'Cancel')).toBeEnabled()
   await expect(field(page, own)).toHaveValue('Only for an hour')
   await meanwhile(page, 'works')
   await meanwhile(page, 'holds')

@@ -190,7 +190,7 @@ export function Asked({ ask, people }: { ask: AskView; people: People }) {
         <p className="issue-open">Not answered yet</p>
       ) : ask.withdrawn_by !== undefined ? (
         <p className="issue-note">
-          <Words>{`${called(ask.withdrawn_by)} closed it because it isn’t needed any more`}</Words>
+          <Words>{`${called(ask.withdrawn_by)} closed the question because it was no longer needed`}</Words>
           {at !== null && <>, <When at={at} form="near" /></>}
         </p>
       ) : (

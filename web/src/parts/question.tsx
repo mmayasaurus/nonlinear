@@ -320,7 +320,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, onNotNeeded, off, fa
       </p>
       {onNotNeeded && (
         <div>
-          <Button look="text" off={off} isPending={isBusy} onPress={notNeeded}>Not needed any more</Button>
+          <Button look="text" off={off} isPending={isBusy} onPress={notNeeded}>Close without answering</Button>
         </div>
       )}
     </section>

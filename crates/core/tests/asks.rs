@@ -1053,7 +1053,10 @@ fn a_question_that_isnt_needed_frees_its_issue_and_can_still_be_answered() {
     let asked = ask(&b, &a, "TST-1", "Which sound?");
     b.store.ask_not_needed(&owner_ctx(), asked).unwrap();
     let line = hears(&b, &a).unwrap();
-    assert!(line.contains("isn't needed any more: TST-1."), "{line}");
+    assert!(
+        line.contains("Your question about TST-1 was closed without an answer"),
+        "{line}"
+    );
     assert_eq!(open(&b), [0; 0]);
     let one = shown(&b, "TST-1", asked);
     assert_eq!(one.withdrawn_by.as_deref(), Some("owner"));

@@ -142,7 +142,7 @@ export function GiveMenu({ issue, others, onPick, returnTo, button }: GiveMenuPr
       width={330}
       {...(returnTo && { returnTo })}
       button={button}
-      foot={`The agent keeps its current claims and takes ${issue} too. If it isn’t on shift, the issue waits until it signs on.`}
+      foot={`The agent keeps its current claims. If it’s on shift, it also takes ${issue}. Otherwise, ${issue} is reserved until the agent signs on.`}
     >
       <MenuSection title={`Assign claim on ${issue} to`}>
         {others.map((one) => (
@@ -302,7 +302,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   if (next && kind !== 'triage' && (kind !== 'needs_check' || isReview)) {
     return alone(
       <Face of={next.crew} people={people} size={44} />,
-      `Next for ${next.crew}`,
+      `Reserved for ${next.crew}`,
       <>Waiting since <When at={next.since} form="near" /></>,
       `${next.crew} gets this issue when it signs on, or sees it first when it asks for work. No other agent can claim it.`,
       <>
@@ -310,7 +310,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
           <Button size="snug" isPending={isGoing} onPress={() => {
             did('claim', which)
             onLetAnybody()
-          }}>Let any agent take it</Button>
+          }}>Allow any agent to claim</Button>
         )}
         {give}
       </>,

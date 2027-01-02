@@ -69,7 +69,7 @@ pub(crate) fn check(conn: &Connection, crew: i64, issue: &Found) -> Result<(), C
         Some((other, kept)) if other != crew => Err(CoreError::StandDown {
             code: StandDownCode::Claimed,
             message: format!(
-                "The owner is keeping {} for \"{}\". Pick something else.",
+                "The owner reserved {} for \"{}\". Choose another issue.",
                 issue.name, kept.crew
             ),
             detail: json!({ "crew": kept.crew, "since": kept.since }),
@@ -124,7 +124,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let now = of(tx.conn, issue)?.map(|(crew, _)| crew);
     if now != event.after["crew"].as_i64() || holder(tx.conn, issue)?.is_some() {
         return Err(CoreError::Invalid(format!(
-            "Somebody else has {name} by now, or it waits for another agent. Open the issue to change that."
+            "{name} has been claimed, or who it’s reserved for has changed. Open the issue to change the assignment."
         )));
     }
     let before = event.before["crew"].as_i64();
@@ -133,7 +133,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     }
     keep(tx, issue, before)?;
     Ok(match of(tx.conn, issue)? {
-        Some((_, kept)) => format!("{name} waits for \"{}\" again.", kept.crew),
+        Some((_, kept)) => format!("{name} is reserved for \"{}\" again.", kept.crew),
         None => format!("Any agent can take {name}."),
     })
 }

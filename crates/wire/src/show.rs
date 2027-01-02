@@ -451,7 +451,7 @@ impl Show {
         }
         if let (None, false, Some(next)) = (&issue.claim, finished, &issue.next_for) {
             let who = self.who(&next.crew);
-            line.push_str(&format!(" The owner is keeping it for {who}."));
+            line.push_str(&format!(" The owner reserved it for {who}."));
         }
         if issue.claim.is_none() && issue.owners.iter().any(|owner| self.is_me(owner)) {
             line.push_str(" You own it.");
@@ -845,7 +845,7 @@ impl Show {
         if let (Some(by), Some(at)) = (&ask.withdrawn_by, ask.answered_at) {
             let by = self.by(by, at);
             lines.push(format!(
-                "Closed {by}: it isn't needed any more, and has no answer."
+                "Closed {by}, without an answer because the question was no longer needed."
             ));
             return lines.join("\n");
         }

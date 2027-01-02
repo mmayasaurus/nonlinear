@@ -87,7 +87,7 @@ fn set_rule(tx: &Tx, team: i64, from: &TriageRule, to: &TriageRule) -> Result<()
     for crew in to.sorters() {
         if !named.insert(crew) {
             return Err(CoreError::Invalid(
-                "An agent is in this list twice. Choose each one once.".into(),
+                "An agent appears twice. Select each agent only once.".into(),
             ));
         }
         if before.contains(&crew) {

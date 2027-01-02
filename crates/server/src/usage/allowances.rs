@@ -107,7 +107,7 @@ pub(crate) fn ask(
     }
     let busy = || {
         failed(format!(
-            "{name} is refusing more checks right now. Try again in a few minutes."
+            "{name} isn’t accepting more usage checks right now. Try again in a few minutes."
         ))
     };
     if said.code != Some(0) {

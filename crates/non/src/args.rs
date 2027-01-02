@@ -656,7 +656,7 @@ Example:
         /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
-        /// Number of your comment to correct
+        /// Number of your own comment to edit
         #[arg(long, value_name = "NUMBER", conflicts_with = "outside")]
         edit: Option<i64>,
         /// The issue
@@ -1506,7 +1506,7 @@ pub(crate) enum Asks {
         #[arg(value_name = "ANSWER")]
         answer: Vec<String>,
     },
-    /// Take back a question you no longer need answered
+    /// Withdraw a question you no longer need answered
     #[command(after_help = "Example:\n  non ask withdraw 14")]
     Withdraw {
         /// Question number

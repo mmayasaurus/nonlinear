@@ -2874,7 +2874,7 @@ fn an_issue_waits_for_the_agent_that_isnt_there_and_nobody_else_gets_it() {
     };
     assert_eq!(offered(&z), std::slice::from_ref(&free));
     let (_, why, _) = stood_down(b.store.claim(&z.ctx(), &id, true, &[]));
-    assert!(why.contains("keeping"), "{why}");
+    assert!(why.contains("reserved"), "{why}");
 
     // The owner lets anybody have it, takes that back, and it waits again.
     give(None).unwrap();
@@ -2949,5 +2949,9 @@ fn the_owner_gives_a_review_only_to_whoever_may_check_the_work() {
         ("agent-z", "check")
     );
     let notice = b.store.notice_to_send(z.id, None, None).unwrap().unwrap();
-    assert!(notice.line.contains("then check it."), "{}", notice.line);
+    assert!(
+        notice.line.contains("then review the issue."),
+        "{}",
+        notice.line
+    );
 }
