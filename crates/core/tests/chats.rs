@@ -4293,3 +4293,47 @@ fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
     .unwrap();
     assert_eq!(s.pref(&key).unwrap().unwrap()["text"], "Three");
 }
+
+#[test]
+fn a_switch_keeps_a_waiting_message_with_the_next_ai() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    asked(&b, chat, "Keep both.", &"old words ".repeat(8_000));
+    // Its account ran out, so this message was never sent.
+    let waits = say(&b, chat, "And now?");
+    // A question that its agent has in an issue isn't one of this chat.
+    let agent = b.agent("agent-a", "one");
+    let to = json!(agent.id);
+    let key = format!("chat-context.agent.{chat}");
+    s.set_chat_context(&owner_ctx(), &key, &Value::Null, &to)
+        .unwrap();
+    s.ask(
+        &agent.ctx(),
+        nonlinear_core::NewAsk {
+            issue: b.issue("one"),
+            question: "Which one?".into(),
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.switch_off(chat).unwrap(), None);
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::Claude,
+            account: None,
+        },
+        model: "model-b".into(),
+    };
+    let seen = s.switch_rights(chat, 1, &new).unwrap();
+    let job = s.switch_work_model(&owner_ctx(), &seen, &new, "Goes on.", false);
+    assert_eq!(job.unwrap(), None);
+    let reply = take(&b, waits);
+    s.chat_said(reply, SaidState::Failed("Interrupted.".into()))
+        .unwrap();
+    assert!(so_far(&b, chat, 200_000).contains("And now?"));
+    assert!(s.chat_again(&owner_ctx(), chat).unwrap().is_some());
+}

@@ -1472,6 +1472,13 @@ async fn a_working_chat_switches_only_on_the_owners_choice() {
     let first = id("claude", "model-1");
     let second = id("claude", "model-2");
     let other = id("codex", "model-1");
+    let memory = "chat-context.work.memory.all";
+    let remember = |from: Value, to: &str| {
+        s.store
+            .set_chat_context(&owner_ctx(), memory, &from, &json!(to))
+            .unwrap()
+    };
+    remember(Value::Null, "off");
     let chat = s
         .call(&page, chats(json!({"new":{"model":first,"for_work":true}})))
         .await
@@ -1536,6 +1543,9 @@ async fn a_working_chat_switches_only_on_the_owners_choice() {
             .any(|m| m["words"] == "inside"),
         "{after}"
     );
+    // More memory than this chat was given still needs the Mac’s yes, also without the question.
+    remember(json!("off"), "app");
+    let after = page_of(&s, &page, chat).await;
     s.call(&page, switch(&after, first)).await.ok();
     let current = || s.store.chat(chat, None).unwrap();
     until(|| current().refresh.is_none()).await;
@@ -1549,4 +1559,15 @@ async fn a_working_chat_switches_only_on_the_owners_choice() {
                 && line.ends_with(" in work from here.")
         })
     }));
+    s.call(&page, say(chat, "once more")).await.ok();
+    ended(&s, chat).await;
+    let limited = page_of(&s, &page, chat).await;
+    assert!(
+        limited["said"].as_array().unwrap().iter().any(|m| {
+            m["words"]
+                .as_str()
+                .is_some_and(|line| line.starts_with("This chat kept its approved access."))
+        }),
+        "{limited}"
+    );
 }

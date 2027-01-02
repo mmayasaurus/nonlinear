@@ -137,7 +137,7 @@ impl Drop for Taken<'_> {
     }
 }
 
-fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError> {
+pub(crate) fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError> {
     let mut rows = conn
         .prepare("SELECT id FROM chat_said WHERE chat_id = ?1 AND state = 'waits' ORDER BY id")?;
     Ok(rows

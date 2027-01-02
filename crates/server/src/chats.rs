@@ -237,7 +237,12 @@ impl Talks {
         if let Ok(keyed) = keyed {
             offered.extend(keyed);
         }
+        let was = (!book.work.is_empty()).then(|| book.models.clone());
         book.offer(offered);
+        // An open chat that works in a folder says what each new model may do there.
+        if was.is_some_and(|was| was != book.models) {
+            app.live.name(Part::Chats);
+        }
         // A sign-in can finish while a different account is still being asked.
         if !is_whole || book.invalidated.is_some_and(|at| at >= started) {
             book.looked_at = last;
@@ -641,7 +646,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         let different = run.place != new.place || run.model != new.model;
         if different && talks.book().work.contains_key(&chat) {
             return Err(Refusal::invalid(
-                "The chat changed. Open its model picker and choose again.",
+                "This chat works in a folder. Open the chat, click the model name and choose the model there.",
             ));
         }
         Ok(different)

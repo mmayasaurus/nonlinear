@@ -348,7 +348,7 @@ pub(super) struct Review {
     save_as: Option<(String, Option<Decision>, bool)>,
 }
 
-fn cap(wanted: ChatContext, granted: ChatContext) -> ChatContext {
+pub(super) fn cap(wanted: ChatContext, granted: ChatContext) -> ChatContext {
     let memory = wanted.memory && granted.memory;
     ChatContext {
         memory,

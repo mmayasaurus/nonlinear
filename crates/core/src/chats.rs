@@ -223,7 +223,10 @@ impl Store {
             if let Some(why) = permissions::switch_off(tx.conn, chat)? {
                 return Err(CoreError::Invalid(why.into()));
             }
-            let long = handoff::needs_handoff(tx.conn, chat)?;
+            // A handoff would close behind a message that still waits. It could then not be
+            // asked again, and the next AI wouldn’t hear of it. So its AI gets all the words.
+            let long = crate::chat_says::waiting_messages(tx.conn, chat)?.is_empty()
+                && handoff::needs_handoff(tx.conn, chat)?;
             change_model(tx, chat, &new.place, &new.model, None)?;
             crate::chat_says::add_note(tx, chat, line)?;
             if suppress && seen.ask {

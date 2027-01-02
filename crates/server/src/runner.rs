@@ -981,7 +981,11 @@ impl Work {
                 };
                 let rights = match app.store.switch_rights(self.chat, self.project(), &new) {
                     Ok(rights) => rights,
-                    Err(nonlinear_core::CoreError::NotFound(_)) => continue,
+                    // Its project can just have got another orchestrator. The chat stays readable.
+                    Err(
+                        nonlinear_core::CoreError::NotFound(_)
+                        | nonlinear_core::CoreError::Forbidden(_),
+                    ) => continue,
                     Err(error) => return Err(error),
                 };
                 by_account.push((key, rights));
@@ -1103,14 +1107,18 @@ pub(crate) fn switch(
         let mut here = lock(&next.here);
         here.approved = if rights.same {
             was.approved
-        } else {
+        } else if rights.ask {
             rights.context
+        } else {
+            // Nobody saw a question, so memory and rule files stay within the last yes.
+            rule_files::cap(rights.context, was.approved)
         };
         here.larger_copies = was.larger_copies;
         here.rules = was.rules.clone();
         here.memories.clone_from(&was.memories);
         if rights.same {
             here.commands.clone_from(&was.commands);
+            here.warned = was.warned;
         }
         // No program session, earlier refresh session or open question crosses this boundary.
     }

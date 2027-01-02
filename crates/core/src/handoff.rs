@@ -103,14 +103,8 @@ pub(crate) fn supersede(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Only this chat counts. Its agent can have a question open in an issue.
 pub(crate) fn between_replies(conn: &Connection, chat: i64) -> Result<bool, CoreError> {
-    if let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
-        && conn
-            .prepare_cached("SELECT 1 FROM asks WHERE crew_id=?1 AND closed_at IS NULL")?
-            .exists([agent])?
-    {
-        return Ok(false);
-    }
     let sql = format!(
         "SELECT 1 FROM chat_said WHERE chat_id=?1 AND (state='coming' OR ({}))",
         chats::OPEN_ASK
@@ -119,16 +113,18 @@ pub(crate) fn between_replies(conn: &Connection, chat: i64) -> Result<bool, Core
 }
 
 fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreError> {
-    // A switch can follow a failed start. Unsent messages are still held for
-    // Send now, and never go into the handoff. Other refreshes wait as before.
-    if conn
-        .prepare_cached("SELECT 1 FROM chat_said WHERE chat_id=?1 AND state='waits'")?
-        .exists([chat])?
-        && pending(conn, chat)?.is_none_or(|job| job.automatic || job.preview)
+    if let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
+        && conn
+            .prepare_cached("SELECT 1 FROM asks WHERE crew_id=?1 AND closed_at IS NULL")?
+            .exists([agent])?
     {
         return Ok(false);
     }
-    Ok(between_replies(conn, chat)? && !(automatic && conn.prepare_cached(
+    let sql = format!(
+        "SELECT 1 FROM chat_said WHERE chat_id=?1 AND (state IN ('waits','coming') OR ({}))",
+        chats::OPEN_ASK
+    );
+    Ok(!conn.prepare_cached(&sql)?.exists([chat])? && !(automatic && conn.prepare_cached(
         "SELECT 1 FROM prefs WHERE key GLOB 'draft.chat-' || ?1 || '.words*' AND value <> 'null'"
     )?.exists([chat])?))
 }
