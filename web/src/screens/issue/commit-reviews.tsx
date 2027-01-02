@@ -46,7 +46,7 @@ function Round({ round, current }: { round: ReviewRound; current: string | undef
     <div className="commit-round">
       <strong>Review {round.number} · <Words>{round.by}</Words></strong>{open > 0 && <> · {open} still open</>}
       {round.target.commit !== current && <Target target={round.target} />}
-      {rows.length ? <LongList label="Findings" rows={rows} active={(row) => !row.verdict || row.verdict === 'still_there'}>
+      {rows.length ? <LongList label="Findings" rows={rows} keep={(row) => !row.verdict || row.verdict === 'still_there'}>
         {(shown) => shown.map(({ id, finding, answer, verdict }) => (
           <div className="commit-finding" key={id} data-key={id}>
             <strong>{weight[finding.weight]} · <Words>{finding.what}</Words></strong>
