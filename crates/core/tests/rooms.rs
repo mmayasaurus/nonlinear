@@ -433,7 +433,8 @@ fn an_older_message_that_looks_different_is_named_and_a_new_one_is_not() {
             .unwrap();
     });
     assert_eq!(again, Some(vec![filed]));
-    // The one message an hour has been told. What came meanwhile has to wait longer now.
+    // The one message an hour has been told, and the owner's file along with it. What came
+    // meanwhile has to wait longer now.
     let c = b.agent("agent-c", "codex");
     let before = b.store.crew_talk().unwrap().settings;
     let mut one = before;
@@ -447,5 +448,5 @@ fn an_older_message_that_looks_different_is_named_and_a_new_one_is_not() {
     let notice = b.store.notice_for(a.id).unwrap().unwrap();
     let second = ask("Two");
     let full = named(&|| b.store.told(a.id, &notice).unwrap());
-    assert_eq!(full, Some(vec![first, second]));
+    assert_eq!(full, Some(vec![filed, first, second]));
 }
