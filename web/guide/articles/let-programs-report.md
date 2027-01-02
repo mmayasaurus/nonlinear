@@ -7,7 +7,7 @@ gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Adding hooks lets your AI program tell Nonlinear automatically when an agent starts, finishes a step, stops, or leaves a `word:session`. Nonlinear never modifies a program’s settings until you review the exact lines and approve them.
+**Activity from each program** lets your AI program tell Nonlinear automatically when an agent starts, finishes a step, stops, or leaves a `word:session`. Nonlinear never modifies a program’s settings until you review the exact lines and approve them.
 
 ## Steps
 

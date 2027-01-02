@@ -111,7 +111,7 @@ function One({ one, crew, today, onTurn, onMakeNow, onTrash, onChange, off }: Om
   return (
     <>
       <div className="repeat-words">
-        <h3><Words>{name}</Words></h3>
+        <h2><Words>{name}</Words></h2>
         <p>{repeatWords(one.repeat)}</p>
         {isGone ? (
           <p className="repeat-why"><Icon name="trash" size={15} /><span>The template is in Trash. Restore it or choose another.</span></p>

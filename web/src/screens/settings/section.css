@@ -116,6 +116,12 @@
     gap: 6px 10px;
     min-width: 0;
     max-width: 100%;
+
+    /* Its name stands at the left, so it ends where everything else at the right does. */
+    .switch {
+      gap: 0;
+      padding: 0;
+    }
   }
 
   .set-card > * + .set-more {

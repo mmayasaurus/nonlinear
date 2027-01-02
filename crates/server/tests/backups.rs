@@ -651,7 +651,7 @@ fn the_window_of_a_backup_asks_the_nonlinear_of_every_day_to_go_back() {
     let page = Sender::page_of(&copy);
 
     assert_eq!(page.asks(&json!("ask_to_go_back")).ok(), Value::Null);
-    let address = format!("/preferences/backups?go_back={}", snapshot.at);
+    let address = format!("/settings/backups?go_back={}", snapshot.at);
     assert_eq!(
         s.desk.asked().pop(),
         Some(AskedOfMac::NewWindow { address })

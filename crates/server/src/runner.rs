@@ -1228,8 +1228,12 @@ impl Work {
             "Uses the AI program’s settings. Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex."
         } else {
             match context.ask {
-                MemoryAsk::Always => "Uses the AI program’s settings. Always ask before saving memories.",
-                MemoryAsk::Never => "Uses the AI program’s settings. Memories are saved without asking.",
+                MemoryAsk::Always => {
+                    "Uses the AI program’s settings. Always ask before saving memories."
+                }
+                MemoryAsk::Never => {
+                    "Uses the AI program’s settings. Memories are saved without asking."
+                }
                 MemoryAsk::Follow => "Uses the AI program’s settings. Follow chat permissions.",
             }
         };

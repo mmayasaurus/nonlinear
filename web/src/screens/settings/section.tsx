@@ -13,7 +13,7 @@ import './section.css'
 interface SectionProps {
   /** Its heading. Without one the card stands by itself. */
   name?: string
-  /** For VoiceOver, if there is no heading. */
+  /** Its heading for VoiceOver alone, if none is in sight. */
   label?: string
   /** The setting that the whole section is. */
   setting?: string | undefined
@@ -34,7 +34,8 @@ interface SectionProps {
 export function Section({ name, label, setting, about, end, note, bare = false, place, children, ref }: SectionProps) {
   const id = useId()
   return (
-    <section ref={ref} tabIndex={-1} className="set-section" data-place={place} data-setting={setting} {...(name === undefined ? { 'aria-label': label } : { 'aria-labelledby': id })}>
+    <section ref={ref} tabIndex={-1} className="set-section" data-place={place} data-setting={setting} aria-labelledby={name === undefined && label === undefined ? undefined : id}>
+      {name === undefined && label !== undefined && <h2 id={id} className="unseen">{label}</h2>}
       {name !== undefined && (
         <div className="set-heading">
           <h2 id={id}>{name}</h2>

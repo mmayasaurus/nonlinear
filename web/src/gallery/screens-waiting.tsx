@@ -41,7 +41,9 @@ import type { ProjectView } from '../wire/ProjectView.ts'
 import type { TeamView } from '../wire/TeamView.ts'
 import type { NameFolder } from '../wire/NameFolder.ts'
 import type { NameFolders } from '../wire/NameFolders.ts'
-import { NO, WAYS, YES } from '../screens/said/folders.ts'
+import { NO, savedFolders, WAYS, YES } from '../screens/said/folders.ts'
+import { PreferencesColumn, PreferencesHead } from '../screens/preferences/head.tsx'
+import type { UnsavedOp } from '../parts/on-its-way.ts'
 import { asked as askedLook } from './asked.ts'
 import { worktreeSamples } from './crew-samples.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
@@ -377,7 +379,18 @@ const listedFolders: NameFolder[] = [
 
 /** `isClosed`: those without an answer aren't asked about any more, because the owner turned that
     off for a while. */
-function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false, askHref = '#ask-' }: {
+/** The part alone, under the head of its page. */
+function FoldersAlone(given: Parameters<typeof FoldersNow>[0]) {
+  return <FoldersNow {...given} around={(part, unsaved) => (
+    <div className="prefs">
+      <PreferencesHead on="permissions" saving={savedFolders(unsaved)} />
+      <PreferencesColumn label="Settings, Permissions" place="permissions">{part}</PreferencesColumn>
+    </div>
+  )} />
+}
+
+function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false, askHref = '#ask-', around = (part) => part }: {
+  around?: (part: ReactNode, unsaved: readonly UnsavedOp[]) => ReactNode
   from?: NameFolder[]
   asks?: boolean
   isClosed?: boolean
@@ -424,18 +437,18 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
       setOpen((before) => [...before, one.id])
     },
   })
+  const unsaved = store.useUnsaved()
   if (isElsewhere) return elsewhere
-  return (
-    <div className="one-screen-fills"><div className="prefs-scroll"><div className="prefs-column">
-      <FoldersPage
+  return around(
+    <FoldersPage
         {...store}
         off={off}
         now={all}
         crew={crew}
         isOpen={({ id }) => open.includes(id)}
         questionHref={(folder) => `${askHref}${String(folder.ask)}`}
-      />
-    </div></div></div>
+      />,
+    unsaved,
   )
 }
 
@@ -872,7 +885,7 @@ function TeamNewNow() {
             setOpen(false)
             toast({
               text: `${name} (${prefix}) added.`,
-              ...(lastLike.current !== undefined && { note: 'Statuses, labels and proof rules came along.' }),
+              ...(lastLike.current !== undefined && { note: 'Statuses, labels and review rules came along.' }),
             })
           }}
           onClose={() => { setOpen(false) }}
@@ -1034,11 +1047,11 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingFolderOff: () => <WaitingNow from={[aboutFolder(noGit, { answer: 'This no longer applies.', answered_at: now - MIN }), ...asks]} checks={[check]} open="ask-79" />,
   WaitingFolderOdd: () => <WaitingNow from={misleading.map((one) => aboutFolder(one))} open={`ask-${asked.get('ask') ?? '61'}`} />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
-  CrewFolders: () => <FoldersNow />,
-  CrewFoldersNone: () => <FoldersNow from={[]} />,
-  CrewFoldersOff: () => <FoldersNow asks={false} isClosed />,
-  CrewFoldersClosed: () => <FoldersNow isClosed />,
-  CrewFoldersOdd: () => <FoldersNow from={misleading} />,
+  CrewFolders: () => <FoldersAlone />,
+  CrewFoldersNone: () => <FoldersAlone from={[]} />,
+  CrewFoldersOff: () => <FoldersAlone asks={false} isClosed />,
+  CrewFoldersClosed: () => <FoldersAlone isClosed />,
+  CrewFoldersOdd: () => <FoldersAlone from={misleading} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
   InboxCircle: () => <InboxNow from={[...circles, ...happened]} />,
   InboxEmpty: () => <InboxNow from={[]} />,

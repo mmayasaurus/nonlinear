@@ -283,7 +283,7 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
     if (name === 'not_related') return `Removing the link from ${calledNow(to)} to ${calledNow(from)}`
     if (name === 'unrelate') return `Removing the link between ${calledNow(from)} and ${calledNow(to)}`
   }
-  if (name === 'change_hooks') return does === 'add' ? 'Adding hooks' : 'Removing hooks'
+  if (name === 'change_hooks') return does === 'add' ? 'Enabling activity updates' : 'Removing activity updates'
   if (name === 'prove' && typeof number === 'string' && typeof line === 'number') return `Proof for requirement ${String(line)} of ${calledNow(number)}`
   if (name === 'answer' && typeof ask === 'number') return `Your answer to question ${String(ask)}`
   if (name === 'reject_report' && typeof ask === 'number') return `Disputing the relayed answer to question ${String(ask)}`

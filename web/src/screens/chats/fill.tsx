@@ -163,6 +163,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
       <h3>{longLabel}</h3>
       <div ref={options} className="long-options">
       <div className="long-choice">
+        <strong className="long-name">What to do</strong>
         {parent
           ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default · ${summary}, from ${parent.source}` }, ...choices]}
               value={inherited ? 'above' : selection} caret off={finish} onOpenChange={onOpenChange} onChange={pick} none="Default" />
@@ -172,7 +173,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
       {auto && <><p className="long-stays"><StaysHere /></p><p>Writing a handoff takes an extra reply or two. After that, messages usually use fewer tokens.</p></>}
       {((!inherited && current !== 'off') || draft) && (
         <div className="long-at">
-          <strong>At</strong>
+          <strong>{auto ? 'Refresh at' : 'Remind me at'}</strong>
           <Field label="Context used" inputRef={levelField} hideLabel look="medium" width={percent ? 58 : 104} inputMode="numeric" value={text} off={whileAway(off)}
             onChange={(next) => { writing.write(name, next, JSON.stringify(raw)) }}
             onKeyDown={(event) => {

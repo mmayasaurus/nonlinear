@@ -84,7 +84,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-const AWAY: &str = "This model was put away. Bring it back under Local models.";
+const AWAY: &str = "This model is hidden. Show it again in Settings > Local models.";
 
 /// A missing model cannot start. Asking about its size would hide the problem.
 pub(super) fn check_files(model: &MacModel) -> Result<(), String> {
@@ -433,8 +433,7 @@ impl Own {
                 let loaded = engine.is_loaded(&model);
                 if loaded.is_none() && model.engine.listens.is_some() {
                     return Err(TalkError::Says(
-                        "Couldn’t find this model. Open its program and check Local models."
-                            .into(),
+                        "Couldn’t find this model. Open its program and check Local models.".into(),
                     ));
                 }
                 loaded == Some(false)
@@ -902,7 +901,7 @@ impl Answer {
             if counted.is_err() {
                 app.settings
                     .log
-                    .line("Tokens weren't counted for a reply from one of your own models.");
+                    .line("Tokens weren't counted for a reply from one of your local models.");
             }
         }
         match end {

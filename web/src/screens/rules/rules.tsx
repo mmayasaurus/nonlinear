@@ -615,9 +615,9 @@ function Rule({ live, rule, known, timesHref, off, isOn, problem, begun, onAgain
             </span>}
           </MayBeOff>
           <Refused what="Couldn’t update the automation.">{stateOf('trash').problem}</Refused>
-        </> : <><h3>
+        </> : <><h2>
           <MayBeOff off={off} className="rule-name" aria-description="Edit rule" onPress={onChange}><Words>{name}</Words></MayBeOff>
-        </h3>
+        </h2>
         <p>
           {ruleSaid(rule, known).map(({ text, isChosen }, i) => (isChosen ? <strong key={i}><Words>{text}</Words></strong> : text))}
         </p></>}

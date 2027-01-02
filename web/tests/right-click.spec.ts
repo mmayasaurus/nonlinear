@@ -68,8 +68,8 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
   await nonlinear.call({ owner: { save_view: {
     id: 0, revision: 0, team: null, project: null, name: 'Review queue', icon: 'list', view: { v: 2, filter: [], layout: 'table' }, table: {},
   } } })
-  const page = await openWindow({ path: '/team/TST/settings' })
-  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'Cycles', exact: true }).press('Space')
+  const page = await openWindow({ path: '/team/TST/settings/planning' })
+  await page.getByRole('switch', { name: 'Plan work in cycles' }).press('Space')
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
   const go = async (address: string) => {
     await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)

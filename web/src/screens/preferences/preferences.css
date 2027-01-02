@@ -208,7 +208,7 @@
 
   @container prefs (max-width: 800px) {
     .prefs-column {
-      padding: 8px 24px 24px;
+      padding: 16px 24px 24px;
     }
     .prefs-themes {
       grid-template-columns: repeat(2, 1fr);

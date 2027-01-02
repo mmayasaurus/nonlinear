@@ -53,10 +53,16 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
 })
 
 test('a cycle assignment and the projects in an initiative survive a reload', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/team/TST/settings', causes: [/^failed: \/v1\/(changes|call)$/] })
+  const page = await openWindow({ path: '/team/TST/issues', causes: [/^failed: \/v1\/(changes|call)$/] })
   const cycles = page.locator('#sidebar a[href="/team/TST/cycles"]')
+  await expect(page.locator('#sidebar')).toBeVisible()
   await expect(cycles).toHaveCount(0)
-  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'Cycles', exact: true }).press('Space')
+  await page.getByRole('button', { name: 'Test, go to another team' }).click()
+  await away(page)
+  await page.getByRole('menuitem', { name: 'Team settings' }).click()
+  await page.locator('#sidebar').getByRole('link', { name: 'Planning', exact: true }).click()
+  await page.getByRole('switch', { name: 'Plan work in cycles' }).press('Space')
+  await page.getByRole('button', { name: 'Back to app' }).click()
   await expect(cycles).toBeVisible()
   // The link is there before the answer is.
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
@@ -131,9 +137,10 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/triage' })
   await page.getByRole('link', { name: 'Open team settings' }).click()
-  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'Triage', exact: true })
+  const toggle = page.getByRole('switch', { name: 'Use Triage' })
   await toggle.press('Space')
   await expect(toggle).toBeChecked()
+  await page.getByRole('button', { name: 'Back to app' }).click()
   const queue = page.locator('#sidebar a[href="/triage"]')
   await expect(queue).toBeVisible()
   await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.find((one) => one.kind === 'triage')?.hidden).toBe(false)
@@ -537,6 +544,7 @@ test.describe('projects', () => {
     await button(page, 'Save').click()
     await expect.poll(async () => (await projectNow(nonlinear, id))?.goal).toBe('Half a sen')
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Paused' }).click())
+    await button(page, /^More options/).click()
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Plum' }).click())
     expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'planned', color: null })
     // The server is gone for a moment: nothing can be changed, and it goes on by itself.
@@ -864,7 +872,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await toList(page)
     }],
     ['a label', 'A new label was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
-      await inSettings(page, 'Labels')
+      await inSettings(page, 'Issue fields')
       await button(page, 'Add a label').first().click()
       await page.locator('.dialog-frame').getByRole('textbox').first().fill('Wool')
       await page.keyboard.press('Enter')
@@ -872,7 +880,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await toList(page)
     }],
     ['a status', 'A new status was added last. You can’t undo creating it. Hide it instead.', async (page, nonlinear) => {
-      await inSettings(page, 'Statuses')
+      await inSettings(page, 'Issue fields')
       await button(page, 'Add a status').click()
       await field(page, 'Name').fill('Drying')
       await page.locator('.choice-line').filter({ hasText: 'In review' }).click()
@@ -1291,7 +1299,7 @@ test.describe('teams', () => {
     await button(page, 'Test garden, go to another team').click()
     await expect(page.getByRole('menu').getByText('1 open')).toBeVisible()
     await inMenu(page, 'Team settings').click()
-    await expect(heading(page, 'Test garden settings')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Test garden settings' })).toBeVisible()
   })
 
   test('its name is changed, and in the trash it takes all along until one press brings it back', async ({ nonlinear, openWindow }) => {
@@ -1300,7 +1308,7 @@ test.describe('teams', () => {
     const page = await openWindow({ path: '/team/TST/settings', mayComplain: true })
     await field(page, 'Name').fill('Wool')
     await page.keyboard.press('Enter')
-    await expect(heading(page, 'Wool settings')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Wool settings' })).toBeVisible()
     await expect.poll(async () => (await team(nonlinear))?.name).toBe('Wool')
     await button(page, 'Move team to Trash…').click()
     const ask = page.getByRole('dialog', { name: 'Move Wool to Trash?' })
@@ -1538,20 +1546,20 @@ test.describe('teams', () => {
     await field(page, 'Name').fill('Garden')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await team(nonlinear))?.name).toBe('Garden')
-    const tab = (name: string) => page.getByRole('main').getByRole('link', { name, exact: true })
-    await tab('Statuses').click()
+    const open = (name: string) => page.locator('#sidebar').getByRole('link', { name, exact: true })
+    await open('Issue fields').click()
     await line(page, 'In review').locator('.switch').click()
     await expect.poll(async () => (await status('In review'))?.hidden).toBe(true)
-    await tab('Labels').click()
     await button(page, 'Wool, change its name').click()
     await field(page, 'Name of Wool').press(selectAll)
     await page.keyboard.type('Fleece')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Fleece')
-    await tab('Proof').click()
+    await open('Reviews').click()
     await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
     await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
 
+    await button(page, 'Back to app').click()
     await page.getByRole('link', { name: 'All issues' }).first().click()
     await expect(heading(page, 'All issues')).toBeVisible()
     const undo = async () => {

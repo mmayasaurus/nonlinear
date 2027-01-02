@@ -90,7 +90,7 @@ test('the page says what the setting is, which lines have another choice, and wh
   await expect(page.getByRole('region', { name: ELSE })).toMatchAriaSnapshot(`
     - region "Exceptions":
       - heading "Exceptions" [level=2]
-      - button "Add: Exceptions": Add…
+      - 'button "Add: Exceptions"': Add…
       - paragraph: Nonlinear uses the first match in this order. Work type in this project, project, work type in Test, then Test.
       - list "Exceptions":
         - listitem:

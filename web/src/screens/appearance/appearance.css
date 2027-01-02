@@ -81,8 +81,8 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    min-width: 60px;
-    padding: 4px 6px;
+    min-width: 48px;
+    padding: 4px 5px;
     border-radius: 9px;
     color: var(--mut);
     font-size: 13px;
@@ -226,7 +226,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 9px 12px;
+    padding: 2px 0;
     color: var(--done);
     font-weight: 600;
   }
@@ -416,6 +416,14 @@
 
   /* ---- Fonts ---- */
 
+  .set-section + .looks-fonts,
+  .looks-fonts + .set-section {
+    margin-top: 26px;
+
+    @media (max-height: 700px) {
+      margin-top: 16px;
+    }
+  }
   .looks-icon-set {
     display: inline-flex;
     gap: 9px;

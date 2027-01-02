@@ -140,7 +140,7 @@ export function SettingsSideGallery() {
     }
     if (where === '/settings/permissions') return (
       <div className="prefs">
-        <PreferencesHead on="permissions" />
+        <PreferencesHead on="permissions" saving="saved" />
         <PreferencesColumn label="Settings, Permissions" place="permissions">
           <div className="permissions" data-setting="permissions">
             <h2>What agents can do without asking</h2>
@@ -195,7 +195,7 @@ export function SettingsSideGallery() {
     }
     if (where === '/settings/tools') return <ToolsInSettings more={Number(asked.get('more') ?? 0)} />
     const found = groups.flatMap((group) => group.pages).find((page) => page.href === where)
-    const heading = found?.name ?? 'Settings'
+    const heading = found?.name ?? (where.startsWith('/crew') ? 'Crew' : 'Settings')
     return (
       <div className="prefs">
         <PageHead title={heading} />

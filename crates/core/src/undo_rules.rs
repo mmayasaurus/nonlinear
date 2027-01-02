@@ -498,7 +498,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
 
 const CLOSED: &str = "Closing a notice can't be undone.";
 const NEW: &str = "You can't undo creating an item. Move it to Trash instead.";
-const ACCOUNT: &str = "You can’t undo adding an account. Remove it in Settings > AI accounts instead.";
+const ACCOUNT: &str =
+    "You can’t undo adding an account. Remove it in Settings > AI accounts instead.";
 const GONE_ACCOUNT: &str = "Removing an account can't be undone.";
 const HOOKS: &str = "You can't undo changes to another program’s settings here. Change \
                      activity updates in Settings > AI accounts.";
@@ -831,12 +832,12 @@ impl Verdict {
                 }
                 "mac_model.away" => {
                     refused = Some(Refusal::Other(
-                        "This model was put away. Bring it back instead.",
+                        "This model was hidden. Show it again in Settings > Local models.",
                     ));
                 }
                 "mac_model.back" => {
                     refused = Some(Refusal::Other(
-                        "This model was brought back. Put it away instead.",
+                        "This model is shown again. Hide it in Settings > Local models.",
                     ));
                 }
                 // Both lines of the step show the same reason.

@@ -199,7 +199,7 @@ test('the two issues of a tie, the proof line and a change of hooks have names',
   expect(name({ relate: tie })).toBe('Linking TST-1 and TST-2')
   expect(name({ unrelate: tie })).toBe('Removing the link between TST-1 and TST-2')
   expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('Proof for requirement 2 of TST-1')
-  expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Adding hooks')
+  expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Enabling activity updates')
 })
 
 test('an unknown call name inherited from Object.prototype falls back to a plain name', () => {

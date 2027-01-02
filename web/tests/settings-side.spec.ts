@@ -40,7 +40,7 @@ for (const { theme, mode } of looked) {
     for (const [label, params] of [
       ['general', {}],
       ['accounts', { at: '/settings/accounts' }],
-      ['find', { find: 'night' }],
+      ['find', { find: 'refresh' }],
     ] as const) {
       await test.step(label, async () => {
         const said = await openGallery(page, { theme, mode, ...params })
@@ -93,7 +93,7 @@ test('Find a setting looks through every page and updates aria-activedescendant'
   await openGallery(page)
   const search = findBox(page)
   await search.click()
-  await search.fill('night')
+  await search.fill('refresh')
   const results = resultsGroup(page)
   await expect(results).toContainText('3 found')
   const links = results.getByRole('link')
@@ -115,10 +115,10 @@ test('Find a setting looks through every page and updates aria-activedescendant'
   await expect(links.nth(2)).toHaveAttribute('aria-current', 'true')
 
   await search.press('Enter')
-  await expect(heading(page, 'AI accounts')).toBeVisible()
+  await expect(heading(page, 'Chats and memory')).toBeVisible()
 })
 
-test('in the smallest window (960 by 640) the list scrolls by itself and the foot stays', async ({ page }) => {
+test('in the smallest window (960 by 640) all eleven entries and the foot are in sight', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   const said = await openGallery(page, { font: 'lexend' })
   await expectNoBarriers(page)
@@ -128,26 +128,16 @@ test('in the smallest window (960 by 640) the list scrolls by itself and the foo
   const metrics = await page.evaluate(() => {
     const scroll = document.querySelector('.set-side-scroll')
     const foot = document.querySelector('.set-side-foot')
-    const top = document.querySelector('.set-side-top')
     return {
       pageOverflow: document.documentElement.scrollHeight - window.innerHeight,
-      listScrollable: scroll ? scroll.scrollHeight - scroll.clientHeight : 0,
-      topBottom: top ? top.getBoundingClientRect().bottom : 0,
-      footTop: foot ? foot.getBoundingClientRect().top : 0,
+      listHidden: scroll ? scroll.scrollHeight - scroll.clientHeight : -1,
       footBottom: foot ? foot.getBoundingClientRect().bottom : 0,
     }
   })
   expect(metrics.pageOverflow).toBe(0)
-  expect(metrics.listScrollable).toBeGreaterThan(0)
+  expect(metrics.listHidden).toBe(0)
   expect(metrics.footBottom).toBeLessThanOrEqual(640)
 
-  // Scrolling the list keeps the top bar and the foot strip fixed in place.
-  const footBefore = metrics.footTop
-  await page.locator('.set-side-scroll').evaluate((el) => {
-    el.scrollTop = el.scrollHeight
-  })
-  const footAfter = await page.locator('.set-side-foot').evaluate((el) => el.getBoundingClientRect().top)
-  expect(footAfter).toBe(footBefore)
   await expect(page.getByRole('link', { name: 'Local models', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeInViewport({ ratio: 1 })
   expect(said).toEqual([])

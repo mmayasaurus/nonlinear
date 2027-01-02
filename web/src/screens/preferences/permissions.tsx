@@ -24,7 +24,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { conflictKey, useAIs, useChange, useLayers, usePermissionDeadlines, type Level } from '../chats/context.tsx'
 import { useChatList } from '../chats/list.ts'
-import { PreferencesColumn, PreferencesHead } from './head.tsx'
+import { PreferencesColumn, PreferencesHead, type Saving, type Written } from './head.tsx'
 import './permissions.css'
 
 const base = 'chat-context.work.permission.'
@@ -142,7 +142,7 @@ function Group({ name, children, count, unit, setting }: { name: string; childre
 }
 
 /** Settings, Permissions. `folders`: the last part, "Folders that name an agent". */
-export function Permissions({ folders }: { folders?: ReactNode }) {
+export function Permissions({ folders, saving, written }: { folders?: ReactNode; saving?: Saving | undefined; written?: Written | undefined }) {
   const [open, show] = useState(false)
   const { projects, teams, crew } = useBasics()
   const prefs = usePreferences()
@@ -193,7 +193,7 @@ export function Permissions({ folders }: { folders?: ReactNode }) {
   const apply = useChange(base + 'apply', saved, 'Permissions applied to all chats.')
   return (
     <div className="prefs">
-      <PreferencesHead on="permissions" />
+      <PreferencesHead on="permissions" saving={saving} written={written} />
       <PreferencesColumn label="Settings, Permissions" place="permissions">
         <div className="permissions" ref={panel}>
           <div className="context-setting">

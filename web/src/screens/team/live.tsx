@@ -11,6 +11,7 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { MadeLike } from '../../wire/MadeLike.ts'
 import type { RepoChoice } from '../../wire/RepoChoice.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { WhatIsSaved } from '../preferences/head.tsx'
 import { useNeighbor } from '../issue/pieces.tsx'
 import { useStillSays } from '../panes/still-says.ts'
 import { useIsBuilt } from '../shell/around.ts'
@@ -54,11 +55,17 @@ export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
     <div className="screen">
       <div className="screen-inside">
         <Lost team={team} />
-        <PageHead title={teamSettingsPageNames[page] ?? 'General'} />
+        <PageHead title={teamSettingsPageNames[page] ?? 'General'}><SavedNow /></PageHead>
         <Page key={`${team.prefix} ${page}`} team={team} page={page as TeamSettingsPageId} />
       </div>
     </div>
   )
+}
+
+/** Whether everything that was changed has arrived. While something in the window waits, nothing is said. */
+function SavedNow() {
+  const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
+  return <WhatIsSaved saving={unsaved.length === 0 ? 'saved' : unsaved.some(({ needsYou }) => needsYou) ? 'failed' : unsaved.every(({ state }) => state === 'saving') ? 'saving' : undefined} />
 }
 
 /** Names that somebody was writing for something that has gone since: a label in the trash, a

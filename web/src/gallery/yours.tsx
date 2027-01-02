@@ -23,6 +23,7 @@ import { afterMove } from '../screens/yours/favorites.ts'
 import { Favorites, FavoriteStar, OnShiftLine } from '../screens/yours/favorites-list.tsx'
 import { moved } from '../screens/yours/field-values.ts'
 import { saidInTrash } from '../screens/yours/rename.tsx'
+import { TeamPage } from '../screens/team/step.tsx'
 import { TeamFields } from '../screens/yours/team-fields.tsx'
 import type { Filled, OwnField, OwnValue, Reaction, ReactsTo, Snoozed, SnoozeOp, WholeLook } from '../screens/yours/made-of.ts'
 import type { IssueYours } from '../screens/yours/of-issue.ts'
@@ -397,7 +398,7 @@ function FieldsOfTeam() {
   })
   return (
     <Around>
-      <TeamFields
+      <TeamPage place="team-issue-fields"><TeamFields
         team="Nonlinear"
         fields={all}
         off={off}
@@ -418,7 +419,7 @@ function FieldsOfTeam() {
             setAll((now) => [...now, field])
           })
         }}
-      />
+      /></TeamPage>
     </Around>
   )
 }

@@ -264,7 +264,7 @@ test('status time on an issue page fetches lazily and opens the breakdown in tea
   await expect(trigger).toBeFocused()
 })
 
-test('Add a team lets you start Like another team by keyboard and copies its statuses, labels and proof rules', async ({ nonlinear, openWindow }) => {
+test('Add a team lets you start Like another team by keyboard and copies its statuses, labels and review rules', async ({ nonlinear, openWindow }) => {
   await nonlinear.call({ owner: { add_status: { team: 'TST', name: 'Ready', kind: 'todo' } } })
   await nonlinear.call({ owner: { add_label_to_team: { team: 'TST', group: null, name: 'Wool', color: null } } })
 
@@ -303,7 +303,7 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   await expect(prefix).toHaveValue('DYE')
   await page.keyboard.press('Enter')
 
-  await expect(page.locator('.toast').filter({ hasText: 'Dye house added.' })).toContainText('Statuses, labels and proof rules came along.')
+  await expect(page.locator('.toast').filter({ hasText: 'Dye house added.' })).toContainText('Statuses, labels and review rules came along.')
   await expect(page).toHaveURL(/\/team\/DYE\/issues/)
 
   const after = await nonlinear.call({ window: 'basics' })

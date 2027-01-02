@@ -870,7 +870,7 @@ pub(crate) fn end_leftovers(dir: &Path, log: &Log) {
         }
         if end_leftover(&note.path(), Process::find_all, group_has_note).is_err() {
             log.line(
-                "A program for one of your own models may still run from before. If the Mac is \
+                "A program for one of your local models may still run from before. If the Mac is \
                  short of memory, end it in Activity Monitor.",
             );
         }

@@ -125,7 +125,7 @@ test('the name and the folder stand on lines of their own, and there are two ans
     - list:
       - listitem: The agent can look at everything in Nonlinear.
       - listitem: It can’t claim an issue or change anything in Nonlinear.
-    - paragraph: You can change your answer at any time, under Settings > Permissions.
+    - paragraph: You can change your answer at any time in Settings > Permissions > Folders that name an agent.
   `)
   await expect(opened(page).getByRole('textbox')).toHaveCount(0)
   // Whoever copies the folder gets it as it is, although it goes over two lines.
@@ -553,7 +553,7 @@ const choice = (page: Page, folder: string, which: 'Yes' | 'No') => row(page, fo
 
 test('each folder has its answer, and one press is the way to the other one', async ({ page }) => {
   await open(page, 'CrewFolders')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agent names in folders')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Permissions')
   await expect(page.getByRole('status').filter({ hasText: 'Everything is saved' })).toBeVisible()
   const printer = page.getByRole('radiogroup', { name: 'Is that them? agent-c, /Users/somebody/Downloads/label-printer' })
   await expect(printer.getByRole('radio', { name: 'No' })).toBeChecked()
@@ -704,10 +704,10 @@ test('the page goes by keyboard', async ({ page }) => {
     await page.keyboard.press('Tab')
     await expect(to).toBeFocused()
   }
-  await page.getByRole('navigation', { name: 'Previous page' }).getByRole('link', { name: 'Crew' }).focus()
+  await button(page, 'Look at something else').focus()
   await page.keyboard.press('Tab')
   // What scrolls has a stop of its own, if there is more than fits.
-  if (await page.locator('.folders').evaluate((one) => one === document.activeElement)) await page.keyboard.press('Tab')
+  if (await page.getByRole('group', { name: 'Settings, Permissions' }).evaluate((one) => one === document.activeElement)) await page.keyboard.press('Tab')
   await expect(button(page, 'Why you are asked about a new folder')).toBeFocused()
   await Tab(page.getByRole('switch'))
   await page.keyboard.press('Space')

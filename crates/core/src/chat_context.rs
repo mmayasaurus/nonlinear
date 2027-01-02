@@ -475,7 +475,7 @@ pub(crate) fn describe(side: &Value) -> String {
     }
     if side["key"] == permissions::MATCH {
         return format!(
-            "When a project and an AI don’t match · {}",
+            "When project and AI permissions differ · {}",
             permissions::match_label(value)
         );
     }

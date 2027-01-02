@@ -341,7 +341,7 @@ const deeds: Record<string, string> = {
   'brain.checked_by': 'changed who checked an entry of the shared brain',
   'team.related_by_name': 'changed whether issue mentions count as links',
   'team.who_checks': 'changed who checks an agent’s work in a team',
-  'team.proof_rules': 'changed the proof that the work of a team needs',
+  'team.proof_rules': 'changed what counts as done for a team',
 }
 
 /** The settings of the window, as the history calls them. The server gives the key that one is kept

@@ -7,7 +7,7 @@ gallery: [TeamNew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-A team separates projects, statuses, labels, proof rules, and GitHub links that belong together, and gives every issue inside it a short prefix like `APP-1`.
+A team separates projects, statuses, labels, review rules, and GitHub links that belong together, and gives every issue inside it a short prefix like `APP-1`.
 
 ## Steps
 
@@ -21,5 +21,5 @@ A team separates projects, statuses, labels, proof rules, and GitHub links that 
 - Nonlinear opens the new team’s board (`screen:/team/:team/issues`) as soon as it is created.
 - The prefix cannot be changed later because issues, `word:branch|branches`, and `word:pull request|pull requests` carry those letters in their names.
 - Closing the dialog with `button:Cancel` or `key:back` saves your typed name and prefix as a draft in `screen:/drafts`.
-- When you already have another team, pick it under **Copy settings from**. The new team gets its statuses, labels and proof rules, and who checks each type of work. Its projects, repositories, people and rights don’t come along.
+- When you already have another team, pick it under **Copy settings from**. The new team gets its statuses, labels and review rules, and who checks each type of work. Its projects, repositories, people and rights don’t come along.
 - Adding a team from scratch cannot be undone with `key:undo`, while a team started with **Copy settings from** can be taken back right after adding it. To remove any team later, [move it to Trash](guide:change-a-team) from `screen:/team/:team/settings/general`.

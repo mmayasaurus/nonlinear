@@ -114,7 +114,7 @@ export function MadeUpSettings({ page = 'general' }: ScreenProps) {
     )
   }
 
-  if (page === 'permissions') return <Permissions folders={<FoldersInSettings askHref="/waiting?open=ask-" isEmpty={mode === 'empty'} />} />
+  if (page === 'permissions') return <Permissions saving="saved" folders={<FoldersInSettings askHref="/waiting?open=ask-" isEmpty={mode === 'empty'} />} />
   if (page === 'chats') return chatPreferences
   if (page === 'search') return <LiveFinding />
   if (page === 'notifications') return (

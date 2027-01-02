@@ -26,7 +26,7 @@ impl Store {
             }
             let team = crate::teams::team_id(tx.conn, &ask.team)?;
             let status = crate::triage::for_outside(tx.conn, team)?
-                .ok_or_else(|| invalid("Go to Team settings > Statuses and show Triage."))?;
+                .ok_or_else(|| invalid("Go to Team settings > Issue fields > Statuses and show Triage."))?;
             use nonlinear_wire::{ChatPlace, OpinionSource};
             let outside = match &ask.options.source {
                 None => false,
@@ -67,7 +67,7 @@ impl Store {
             let issue = find_issue(tx.conn, &ids[0])?;
             if crate::claims::status_kind(tx.conn, issue.id)? != "triage" {
                 return Err(invalid(
-                    "Couldn’t create the issue in Triage. Check Team settings > Statuses.",
+                    "Couldn’t create the issue in Triage. Check Team settings > Issue fields > Statuses.",
                 ));
             }
             request(tx, &issue, &ask.who, ask.until, &ask.options)?;

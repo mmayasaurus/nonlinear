@@ -19,7 +19,8 @@ pub(crate) use search::brief_pages;
 pub use settings::Finding;
 pub(crate) const ENABLED_PREF: &str = "finding.enabled";
 pub(crate) const MEANING_PREF: &str = "finding.meaning";
-pub const AFTER_BACKUP: &str = "Find by meaning is off since the backup. Turn it on again in Settings > Search.";
+pub const AFTER_BACKUP: &str =
+    "Find by meaning is off since the backup. Turn it on again in Settings > Search.";
 pub(crate) use settings::settings;
 mod passages;
 

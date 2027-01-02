@@ -50,7 +50,7 @@ describe('what happened, in words', () => {
     expect(says('brain.checked_by')).toBe('agent-a changed who checked an entry of the shared brain')
     expect(says('project.agreement')).toBe('agent-a changed the text “How to work here” of a project')
     expect(says('team.who_checks')).toBe('agent-a changed who checks an agent’s work in a team')
-    expect(says('team.proof_rules')).toBe('agent-a changed the proof that the work of a team needs')
+    expect(says('team.proof_rules')).toBe('agent-a changed what counts as done for a team')
   })
 
   test('names what isn’t an issue', () => {

@@ -91,7 +91,7 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
   ['adding an account', 'accounts', (page) => press(page, 'Add an account')],
   ['adding hooks', 'hooks', (page) => press(page, 'Enable activity updates… Codex, in Terminal')],
   ['adding hooks over old ones', 'hooks', (page) => press(page, 'Enable activity updates… Codex, in Terminal'), { old: '1' }],
-  ['taking hooks away', 'hooks', (page) => press(page, 'Remove hooks GLM')],
+  ['taking hooks away', 'hooks', (page) => press(page, 'Remove activity updates… GLM')],
   ['a no of the server', 'accounts', async (page) => {
     await press(page, 'Add an account')
     await press(page, 'Next')
@@ -963,7 +963,7 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(codex).toContainText('No hooks yet')
   await expect(button(page, 'Enable activity updates… Codex, in Terminal')).toBeFocused()
 
-  // Enter twice: "Remove hooks" has the place of "Enable activity updates…" then, and the second Enter isn't for it.
+  // Enter twice: "Remove activity updates…" has the place of "Enable activity updates…" then, and the second Enter isn't for it.
   await press(page, 'Enable activity updates… Codex, in Terminal')
   await button(page, 'Add the four lines').focus()
   await meanwhile(page, async () => {
@@ -981,22 +981,22 @@ test('hooks: the file and the exact lines first, and nothing before a yes', asyn
   await expect(codex.getByRole('listitem').first()).toHaveText('In Codex, type /hooks.')
   await expect(line(page, 'Codex, the app').getByRole('listitem').first()).toHaveText('In the Codex app, open Settings, then Hooks.')
 
-  await press(page, 'Remove hooks Claude, account 1')
+  await press(page, 'Remove activity updates… Claude, account 1')
   await expect(dialog(page)).toContainText('These four lines go out of its settings')
   await expect(dialog(page)).not.toContainText('approve')
   await page.keyboard.press('Escape')
   await expect(line(page, 'Claude, account 1')).toContainText('Working. Last activity')
   // Hooks of others that stand after ours get another place, and Codex wants a yes for each again.
-  await press(page, 'Remove hooks Codex, the app')
+  await press(page, 'Remove activity updates… Codex, the app')
   await expect(dialog(page)).toContainText('Codex has to approve the two hooks after them again: open Settings, then Hooks in the Codex app.')
   await page.keyboard.press('Escape')
   // A sign from three weeks ago doesn't say that it works.
   await expect(line(page, 'Claude, account 2')).toContainText('No activity since')
   await expect(line(page, 'Claude, account 2')).not.toContainText('Works')
-  // A file that can't be read is named, and left alone. "Check again" reads it, and opens nothing.
+  // A file that can't be read is named, and left alone. "Refresh" reads it, and opens nothing.
   await expect(line(page, 'GLM')).toContainText('The file is ~/glm/settings.json. Nonlinear has changed nothing in it.')
-  await expect(line(page, 'GLM').getByRole('button')).toHaveText('Check again')
-  await press(page, 'Check again GLM')
+  await expect(line(page, 'GLM').getByRole('button')).toHaveText('Refresh')
+  await press(page, 'Refresh GLM')
   expect((await did(page)).at(-1)).toEqual(['look again', 'glm'])
   await expect(dialog(page)).toHaveCount(0)
 })
@@ -1009,7 +1009,7 @@ test('hooks of another Nonlinear are never “No hooks yet”, and nothing repla
   await expect(codex).toContainText('They belong to another copy of Nonlinear or point to this app’s old location. Adding the current hooks replaces them.')
   await expect(codex).not.toContainText('No hooks yet')
   // If they can't be written over, the server says so. Then they have to go first.
-  await expect(codex.getByRole('button')).toHaveText(['Remove hooks', 'Enable activity updates…'])
+  await expect(codex.getByRole('button')).toHaveText(['Remove activity updates…', 'Enable activity updates…'])
   await press(page, 'Enable activity updates… Codex, in Terminal')
   await expect(dialog(page)).toContainText('Old hooks are in its settings. They belong to another copy of Nonlinear or point to this app’s old location. Adding these hooks replaces them.')
   await expect(dialog(page)).toContainText('Only the old hooks go. Everything else in it stays')
@@ -1022,8 +1022,8 @@ test('hooks of another Nonlinear are never “No hooks yet”, and nothing repla
   await rested(page)
   const glm = line(page, 'GLM')
   await expect(glm).toContainText('The current hooks are also installed. Remove all Nonlinear hooks, then add them again.')
-  await expect(glm.getByRole('button')).toHaveText(['Remove hooks'])
-  await press(page, 'Remove hooks GLM')
+  await expect(glm.getByRole('button')).toHaveText(['Remove activity updates…'])
+  await press(page, 'Remove activity updates… GLM')
   await expect(dialog(page)).toContainText('This removes the hooks for every copy of Nonlinear, including older copies. You can add the right ones after that.')
   await expect(dialog(page)).not.toContainText('Adding these hooks replaces them')
   // The right ones go too, so what is lost without them has to be said here as well.
@@ -1047,7 +1047,7 @@ test('once the server has said that old hooks can’t be written over, the quest
   // Where only old ones are, they already tell Nonlinear nothing, and nothing more is lost.
   await press(page, 'Not now')
   await rested(page)
-  await press(page, 'Remove hooks Codex, in Terminal')
+  await press(page, 'Remove activity updates… Codex, in Terminal')
   await expect(dialog(page)).toContainText('This removes the hooks for every copy of Nonlinear, including older copies. You can add the right ones after that.')
   await expect(dialog(page)).not.toContainText('another agent may get the issue')
 })
@@ -1074,9 +1074,9 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await expect(dialog(page)).not.toContainText('~/.claude/settings.json')
   await expect(button(page, 'One moment')).toBeDisabled()
   // No answer comes: there is a way on.
-  await press(page, 'Check again')
+  await press(page, 'Refresh')
   await expect(dialog(page)).toContainText('~/.codex/hooks.json')
-  await expect(button(page, 'Check again')).toHaveCount(0)
+  await expect(button(page, 'Refresh')).toHaveCount(0)
 
   // What is shown and agreed to is the file that the answer names, wherever the page thought it
   // was. A yes that was on its way when other lines came doesn't count: nobody has read those.
@@ -1111,13 +1111,13 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await expect(dialog(page)).toBeVisible()
   await answer(page, 'The file has changed since. Look at it again.')
   await expect(dialog(page).getByRole('alert')).toHaveText('The file has changed since. Look at it again.')
-  await expect(button(page, 'Check again')).toBeVisible()
+  await expect(button(page, 'Refresh')).toBeVisible()
   // A no while nothing is shown: no button that says "One moment" for good.
   await tell(page, 'gallery-lines', 'nothing')
   await expect(dialog(page)).toContainText('Couldn’t read the settings. Nothing changed.')
-  await expect(dialog(page).getByRole('button')).toHaveText(['Not now', 'Check again'])
+  await expect(dialog(page).getByRole('button')).toHaveText(['Not now', 'Refresh'])
   await rested(page)
-  await press(page, 'Check again')
+  await press(page, 'Refresh')
   expect((await did(page)).at(-1)).toEqual(['look at the settings again', 'codex'])
   await expect(line(page, 'Codex, in Terminal')).toContainText('No hooks yet')
   // The old no doesn't stand beside the new lines.
@@ -1131,7 +1131,7 @@ test('the question about hooks shows only the lines of the place that it asks ab
   await answer(page)
   await expect(line(page, 'Codex, in Terminal')).toContainText('No activity from Codex yet')
   await rested(page)
-  await press(page, 'Remove hooks Codex, in Terminal')
+  await press(page, 'Remove activity updates… Codex, in Terminal')
   await expect(dialog(page)).toContainText('Reading settings…')
   await tell(page, 'gallery-lines', 'add codex')
   await expect(button(page, 'One moment')).toBeDisabled()

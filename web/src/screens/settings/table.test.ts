@@ -132,6 +132,7 @@ test('More options never hides rights, money or loss', () => {
 
 test('every path in the app and the guide exists', () => {
   const named = new Map(pages.map(([, { name, settings }]) => [name, new Set(settings.flatMap(({ name, section }) => [name, section ?? name]))]))
+  const inTeam = new Map(ofTeam.map(([id, settings]) => [teamSettingsPages[id as keyof typeof teamSettingsPages].name as string, new Set(settings.flatMap(({ name, section }) => [name, section ?? name]))]))
   const wrong: string[] = []
   const root = join(src, '../..')
   const files = [
@@ -149,6 +150,11 @@ test('every path in the app and the guide exists', () => {
       if (/\bCodex\b/.test(text.slice(Math.max(0, at - 400), at)) && page.startsWith('Hooks')) continue
       if (rows === undefined) wrong.push(`${short}: ${path}`)
       else for (const row of rest) if (![...(named.get(rows) ?? [])].some((name) => row === name || row.startsWith(`${name} `))) wrong.push(`${short}: ${path}`)
+    }
+    for (const [path] of text.matchAll(/\bTeam settings (?:>|→|&gt;) [^.,;:"`”)\n]+/gi)) {
+      const [, page = '', ...rest] = path.split(/ (?:>|→|&gt;) /).map((part) => part.trim())
+      const rows = [...inTeam].find(([name]) => page === name || page.startsWith(`${name} `))?.[1]
+      if (!rows || rest.some((row) => ![...rows].some((name) => row === name || row.startsWith(`${name} `)))) wrong.push(`${short}: ${path}`)
     }
     // The names of the two places that are one now.
     for (const [old] of text.matchAll(/\b(?:in|open|under|use|check|choose|from) (?:Crew and accounts|Preferences)\b[^\n]{0,60}/gi)) wrong.push(`${short}: ${old}`)

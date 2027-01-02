@@ -648,9 +648,7 @@ pub(crate) fn failed_for(non: &str, error: ClientError, command: &Command) -> Fa
             (Some(id), _) => format!("{non} view {id}"),
             (None, Command::SignOn { .. } | Command::SignOff) => format!("{non} whoami"),
             (None, Command::Ask { .. }) => format!("{non} ask list"),
-            (_, Command::Pause { .. } | Command::Resume { .. }) => {
-                "Crew in the app".into()
-            }
+            (_, Command::Pause { .. } | Command::Resume { .. }) => "Crew in the app".into(),
             _ => format!("{non} search WORDS, using words from your original request"),
         };
         format!("The outcome is unknown. Before retrying, check the result using {look}")

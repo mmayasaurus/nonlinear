@@ -187,7 +187,9 @@ pub(crate) fn picked(
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))) =>
         {
-            return Err(Refusal::invalid("Choose a downloaded model file (.gguf) for llama.cpp."));
+            return Err(Refusal::invalid(
+                "Choose a downloaded model file (.gguf) for llama.cpp.",
+            ));
         }
         MacPick::File => model(ModelAt::File(path.into())),
         MacPick::Engine

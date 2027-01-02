@@ -130,7 +130,7 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
           <Segments label={HEAD} choices={whoChoices} value={issues} off={off} onChange={(to) => { set(own, to) }} />
         </Setting>
         {isPullsNeeded && <Setting name="Pull requests" hint="This sets who may review. To start reviews automatically, turn on Review before pull requests.">
-          <Picker<WhoChecks | 'same'> label="Who checks pull requests" caret none="Who checks" side="bottom end" choices={pullChoices(issues)}
+          <Picker<WhoChecks | 'same'> label="Who checks pull requests" look="plain" caret none="Who checks" side="bottom end" choices={pullChoices(issues)}
             value={own.pulls ?? 'same'} off={off} onChange={(to) => { set(own, own.issues, to === 'same' ? null : to) }} />
         </Setting>}
       </Section>

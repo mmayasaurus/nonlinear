@@ -100,7 +100,7 @@ impl Store {
             if crate::label_settings::copy_labels(tx, source, team)? > 0 {
                 took.push("Labels".into());
             }
-            took.push("Proof rules".into());
+            took.push("Review rules".into());
             if who_checks {
                 took.push("Who checks, by type of work".into());
             }
@@ -270,7 +270,7 @@ pub(crate) fn for_plan(conn: &Connection, team: i64) -> Result<Status, CoreError
          ORDER BY CASE kind WHEN 'backlog' THEN 1 WHEN 'triage' THEN 2 ELSE 3 END, position, id LIMIT 1",
         [team],
     )?
-    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. Go to Team settings > Statuses and show Backlog, Triage or To do.".into()))
+    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. Go to Team settings > Issue fields > Statuses and show Backlog, Triage or To do.".into()))
 }
 
 pub(crate) fn known_kind(kind: &str) -> Result<(), CoreError> {

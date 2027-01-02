@@ -165,7 +165,7 @@ fn a_label_for_every_team_is_not_copied_or_counted_twice() {
         .add_team_like(&owner_ctx(), "TSU", "Next", "TST")
         .unwrap();
     assert_eq!(basics(&b).labels, before);
-    assert_eq!(made.took, ["Statuses", "Proof rules"]);
+    assert_eq!(made.took, ["Statuses", "Review rules"]);
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn only_a_matching_shared_label_outside_the_trash_stays_behind() {
         .map(|l| (l.group.as_deref(), l.name.as_str()))
         .collect();
     assert_eq!(copied, [(Some("Print"), "Big"), (Some("Size"), "Small")]);
-    assert_eq!(made.took, ["Statuses", "Labels", "Proof rules"]);
+    assert_eq!(made.took, ["Statuses", "Labels", "Review rules"]);
     assert_eq!(made.left, ["Repositories", "People", "Permissions"]);
 }
 
@@ -367,7 +367,7 @@ fn one_request_has_one_answer_and_only_the_owner_gets_it() {
     let ctx = owner_ctx();
     let ask = |ctx: &_| b.store.add_team_like(ctx, "TSU", "Next", "TST");
     let made = ask(&ctx).unwrap();
-    assert_eq!(made.took, ["Statuses", "Proof rules"]);
+    assert_eq!(made.took, ["Statuses", "Review rules"]);
     let mut other = a.ctx();
     other.request_id = ctx.request_id;
     assert!(matches!(

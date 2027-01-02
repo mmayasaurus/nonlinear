@@ -73,13 +73,13 @@ Read these before you change anything. The project owner is "the owner".
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
-  go back to a backup while it runs: Preferences, Backups, "Preview backup", then
+  go back to a backup while it runs: Settings, Backups, "Preview backup", then
   "Restore this backup…". What is read while Nonlinear runs names that way
   first and keeps the way by hand below it, because that is what is left if
   Nonlinear doesn't start: `DAMAGED`, `WRONG_WORD` and `IN_THE_APP` in `error.rs`,
   `damaged` in `backup_notices.rs`, and the text. If a label on those screens
   changes, `web/src/screens/backups/in-the-app.test.ts` says so. What is said when a
-  start is refused stays by hand, since there is no window with Preferences
+  start is refused stays by hand, since there is no window with Settings
   then: `go_on_from` in `error.rs`, and `by_hand` in the app's `reasons.rs`.
 - **Going back to a backup never removes anything, and never leaves less than a
   whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
@@ -1036,7 +1036,7 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
 
 - **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
   is, and the prop for it is optional. It comes by itself once that line has its screen. If the link
-  leads to one page of a screen, name that too: `isBuilt('/preferences/:page?', 'backups')`.
+  leads to one page of a screen, name that too: `isBuilt('/settings/:page?', 'backups')`.
 - **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues, note)`
   says it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
   line of the history, and asks first if it takes back more than that line says.

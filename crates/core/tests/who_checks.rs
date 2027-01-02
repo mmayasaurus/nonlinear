@@ -403,7 +403,7 @@ fn a_team_that_begins_like_another_gets_the_lines_for_types_alone() {
         .unwrap();
     assert_eq!(
         made.took,
-        ["Statuses", "Proof rules", "Who checks, by type of work"]
+        ["Statuses", "Review rules", "Who checks, by type of work"]
     );
     assert_eq!(made.left, ["Repositories", "People", "Permissions"]);
     // Who checks the team's work is the new team's own to say, and it has no projects yet.
@@ -434,7 +434,7 @@ fn a_team_that_begins_like_another_gets_the_lines_for_types_alone() {
         .store
         .add_team_like(&owner_ctx(), "TSV", "Third", "OTH")
         .unwrap();
-    assert_eq!(made.took, ["Statuses", "Proof rules"]);
+    assert_eq!(made.took, ["Statuses", "Review rules"]);
 }
 
 #[test]

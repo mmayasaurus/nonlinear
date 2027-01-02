@@ -20,6 +20,7 @@ import type { RunningVote } from '../wire/RunningVote.ts'
 import type { VoteResult } from '../wire/VoteResult.ts'
 import { ComeBack } from '../screens/repeats/come-back.tsx'
 import { Repeats, type RepeatsProps } from '../screens/repeats/repeats.tsx'
+import { WhatIsSaved } from '../screens/preferences/head.tsx'
 import { TeamPlanning, type TeamPlanningProps } from '../screens/team/planning.tsx'
 import { VoteOver } from '../screens/votes/over.tsx'
 import { VoteRuns } from '../screens/votes/running.tsx'
@@ -446,7 +447,7 @@ function OneTeam(first: Partial<TeamGiven>) {
   }
   return (
     <div className="screen"><div className="screen-inside">
-      <PageHead title="Planning" />
+      <PageHead title="Planning"><WhatIsSaved saving="saved" /></PageHead>
       <TeamPlanning {...given} crew={crew} off={away} onTriage={save('triage')} onEstimates={save('estimates')} onCycles={save('cycles')} />
     </div></div>
   )

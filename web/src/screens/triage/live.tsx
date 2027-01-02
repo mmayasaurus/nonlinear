@@ -18,6 +18,7 @@ import { useChoices, useFound } from '../issue/screen.tsx'
 import { crewOf } from '../new/draft.ts'
 import { useKept, useScreenKeys, useTeamShown } from '../shell/around.ts'
 import { useNotedEdit, useSaidEdit } from '../shell/noted.ts'
+import { teamSettingsHref } from '../settings/table.ts'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { RequiredFields, TriageLine } from '../team/planning.tsx'
@@ -115,7 +116,7 @@ export function LiveTriage() {
   }
   return <Triage {...{ teams, waiting, sent, onSent, known, today, open, onOpen, useDrafts, useAllDrafts, off, onEdit }}
     useKeys={useScreenKeys} row={(id) => store.row(id)} hrefOf={(issue) => addressOf('/issue/:issue', { issue })} write={store.write}
-    settingsHref={teamShown && addressOf('/team/:team/settings/:page?', { team: teamShown })}
+    settingsHref={teamShown && teamSettingsHref(teamShown, 'planning', { setting: 'team-triage' })}
     show={LiveShown}
     onWait={(prefix, waits) => {
       const rule = answer.rules[prefix]

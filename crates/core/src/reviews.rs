@@ -392,7 +392,7 @@ fn assign(
                     record
                         .page
                         .skipped
-                        .push("An account was removed. Check Proof in Team settings.".into());
+                        .push("An account was removed. Check Reviews in Team settings.".into());
                     if rule.take_next {
                         continue;
                     }
@@ -924,7 +924,7 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
             require_writer(tx, &issue)?;
             check_target(tx.conn, tx.ctx, &issue, target)?;
             let choice = record.choice(tx.conn, issue.id)?.ok_or_else(|| {
-                CoreError::Invalid("Reviews are off. Check Proof in Team settings.".into())
+                CoreError::Invalid("Reviews are off. Check Reviews in Team settings.".into())
             })?;
             let current = record.rule.as_ref() == Some(&choice)
                 // A review saved before bases were recorded needs a fresh request.

@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
 import type { FromStore } from '../panes/store.ts'
-import { counted } from './said.ts'
 
 // A folder can have a file that says which agent works there, and the owner is asked once whether
 // that counts. This is what "Waiting on you" and "Folders that name an agent" both need for it.
@@ -72,14 +71,6 @@ export function savedFolders(unsaved: readonly UnsavedOp[]): 'saved' | 'saving' 
     && ('answer_name_folder' in op.window || 'ask_about_folders' in op.window))
   if (about.length === 0) return 'saved'
   return about.some(({ needsYou }) => needsYou) ? 'failed' : 'saving'
-}
-
-/** "Asks once for each new folder · 5 folders, 1 waits for you" */
-export function sayFolders({ ask, folders, waiting }: { ask: boolean; folders: number; waiting: number }): string {
-  const asks = ask ? 'Ask once per new folder' : 'Don’t ask about new folders'
-  if (folders === 0) return `${asks} · No folders yet`
-  const waits = waiting === 0 ? '' : waiting === 1 ? ', 1 waits for you' : `, ${String(waiting)} wait for you`
-  return `${asks} · ${counted(folders, 'folder')}${waits}`
 }
 
 /** The answer to a folder, wherever it is given. */

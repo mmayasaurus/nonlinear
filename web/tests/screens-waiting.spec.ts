@@ -614,6 +614,7 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
   await page.keyboard.press('Tab')
   await expect(page.locator('.project-saved')).toHaveText('Not everything is saved')
   await page.getByRole('radio', { name: 'Paused' }).click({ force: true })
+  await button(page, /^More options/).click()
   await page.getByRole('radio', { name: 'Moss' }).click({ force: true })
   await button(page, 'Move project to Trash…').click({ force: true })
   await expect(page.locator('.toasts')).toHaveText('')
@@ -1138,6 +1139,7 @@ test('each setting of a project is saved at once, a text when its field is left,
   await expect(status).toHaveText('Everything is saved')
   await expect(sent(page)).toHaveCount(1)
 
+  await button(page, /^More options/).click()
   // Two right after each other: the second one goes on from the first, not from what shows.
   await page.getByRole('radio', { name: 'Moss' }).click()
   await page.getByRole('radio', { name: 'Rust' }).click()
@@ -1174,6 +1176,7 @@ test('each setting of a project is saved at once, a text when its field is left,
 
 test('the name that is used only in a project is its own setting, and is there only for who gives out its work', async ({ page }) => {
   await open(page, 'ProjectSettings')
+  await button(page, /^More options/).click()
   await field(page, 'Name in this project').fill('Painter')
   await page.keyboard.press('Enter')
   await expect(sent(page)).toHaveText([edit({ project: 3 }, 'shown_name', '', 'Painter')])
@@ -1199,6 +1202,7 @@ test('the end of a project can be chosen before the server has its beginning', a
 
 test('when the lead goes, its name can still be copied or put away after another visit', async ({ page }) => {
   await open(page, 'ProjectSettings')
+  await button(page, /^More options/).click()
   const name = field(page, 'Name in this project')
   await name.fill('A local name')
   await expect(lost(page)).toHaveCount(0)

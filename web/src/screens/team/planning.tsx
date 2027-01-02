@@ -85,7 +85,7 @@ export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
   const { now, set, no } = useSet(of)
   return (
     <Setting id="team-triage-needs" name="Required before moving to To do" hint={no}>
-      <Picker label="Required before moving to To do" several caret none="No required fields" side="bottom end"
+      <Picker label="Required before moving to To do" look="plain" several caret none="No required fields" side="bottom end"
         choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
     </Setting>
   )
@@ -174,6 +174,7 @@ export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
               <Picker
                 returnTo={back}
                 label="Suggest splitting above"
+                look="plain"
                 none=""
                 caret
                 side="bottom end"
@@ -241,13 +242,13 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
       </Setting>
       {now.on && <>
         <OnlyWhileOn>{(back) => <Setting name="Cycle length">
-          <Picker returnTo={back} label="Cycle length" none="" caret side="bottom end" width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
+          <Picker returnTo={back} label="Cycle length" look="plain" none="" caret side="bottom end" width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
         </Setting>}</OnlyWhileOn>
         <OnlyWhileOn>{(back) => <Setting name="Start day">
-          <Picker returnTo={back} label="Start day" none="" caret side="bottom end" width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+          <Picker returnTo={back} label="Start day" look="plain" none="" caret side="bottom end" width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
         </Setting>}</OnlyWhileOn>
         <OnlyWhileOn>{(back) => <Setting name="Plan ahead">
-          <Picker returnTo={back} label="Cycles to plan ahead" none="" caret side="bottom end" off={off}
+          <Picker returnTo={back} label="Cycles to plan ahead" look="plain" none="" caret side="bottom end" off={off}
             choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}
             value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
         </Setting>}</OnlyWhileOn>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { isSendWith, SEND_WITH_PREF, type SendWith } from '../../keys.ts'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
+import type { Op } from '../../wire/Op.ts'
 import { WordCount } from './docs.tsx'
 import { LiveAppearance } from '../appearance/live.tsx'
 import { LeftForLater } from '../welcome/left.tsx'
@@ -19,6 +20,10 @@ import { tellings, type Telling } from './telling.ts'
 // The pages of Settings that are about the app, with what the store has. ../settings/live.tsx
 // says which page shows which.
 
+/** What is chosen on "Permissions" and "Chats and memory" has operations of its own. */
+const isChoice = (op: Op) => typeof op === 'object' && 'window' in op && typeof op.window === 'object' &&
+  ('set_chat_context' in op.window || 'answer_name_folder' in op.window || 'ask_about_folders' in op.window)
+
 /** Whether all that was changed here has arrived. Nothing is said while something in the window
     waits, because Nonlinear doesn't answer, or because it is of another page: "Everything is
     saved" wouldn't be true, and neither would "Saving…". What waits is said by the window.
@@ -27,7 +32,7 @@ function useSaving({ isSaving, isWaiting }: OwnersName, isAsking = false): Savin
   const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
   const choices = unsaved.filter(({ op }) => {
     const pref = prefOf(op)
-    return pref !== undefined && !isDraftKey(pref.key)
+    return (pref !== undefined && !isDraftKey(pref.key)) || isChoice(op)
   })
   if (choices.some(({ needsYou }) => needsYou)) return 'failed'
   if (choices.some(({ state }) => state !== 'saving') || (isWaiting && !isSaving)) return undefined
@@ -37,6 +42,12 @@ function useSaving({ isSaving, isWaiting }: OwnersName, isAsking = false): Savin
 
 const writtenOf = ({ writing, refused }: OwnersName): Written | undefined =>
   writing.isWritten ? { what: 'Your name', wasRefused: refused?.name === writing.value.trim() } : undefined
+
+/** For the head of a page that only shows choices. */
+export function useWhatIsSaved(): { saving: Saving | undefined; written: Written | undefined } {
+  const name = useOwnersName(false)
+  return { saving: useSaving(name), written: name.isSaving ? undefined : writtenOf(name) }
+}
 
 export function LiveFinding() {
   const name = useOwnersName(false)

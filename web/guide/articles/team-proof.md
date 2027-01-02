@@ -17,5 +17,5 @@ This page sets what counts as done for a team’s issues and who may review an a
 - **What counts as done** has a choice (**Checks**, **Another agent**, or **You**) for **Docs**, **Chores**, **Bugs**, **Features**, **Everything else**, and any custom issue type that already has a rule.
 - **Who may review** has the choice **Who checks an agent’s work**. It controls what **Another agent** means: **Different model if available** (the default), **Any other agent**, **Only me**, or **No review**. Pull requests go by the same choice until you pick another one.
 - **Review before pull requests** is the only part that starts reviews by itself. They use the reviewer’s AI plan or API key.
-- **Exceptions** let you override who checks for a single project, a single issue type, or a type inside a project—the nearest rule wins.
+- **Exceptions** let you override who checks for a single project, a single issue type, or a type inside a project—the first match in this order counts: work type in the project, project, work type in the team, team.
 - Issues with the label **I want to see it** always require your own check, regardless of the rules here. See [What counts as done, and who checks it](guide:proof).

@@ -238,7 +238,7 @@ pub(crate) async fn list(app: Arc<App>) -> Result<Vec<Worktree>, Refusal> {
                 for reason in reasons {
                     if *reason == Stay::NotMerged {
                         *reason = Stay::CantTell(
-                            "GitHub couldn’t confirm the earlier merge. Check again.".into(),
+                            "GitHub couldn’t confirm the earlier merge. Choose Refresh.".into(),
                         );
                     }
                 }

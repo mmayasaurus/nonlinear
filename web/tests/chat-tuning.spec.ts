@@ -1038,7 +1038,7 @@ test('a model on this Mac: while it is being saved nothing is sent twice, and a 
 test('before a big model starts: each no stands beside its own button, and neither waits for the other', async ({ page }) => {
   await open(page, 'big', { wait: '1' })
   const ask = page.getByRole('dialog', { name: 'Start Qwen 80B on this Mac?' })
-  await expect(ask).toContainText('Change this limit under Your own models.')
+  await expect(ask).toContainText('Change this limit under Local models.')
   await expect(ask).toContainText('Models on your other computers never show this question.')
   await press(page, 'Unload')
   await press(page, 'Start it')
