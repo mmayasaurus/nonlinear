@@ -386,10 +386,20 @@ export class NewIssues {
       return '/new'
     }
     const { team, cycle } = place
-    if (cycle !== undefined) this.begin(title, { team, cycle, project: null, priority: 0, parent: null })
+    if (cycle !== undefined) {
+      if (title !== '' || !this.#isWrittenFor(team, cycle)) this.begin(title, { team, cycle, project: null, priority: 0, parent: null })
+    }
     else if (title !== '') this.begin(title, { team, project: this.#projectOf(place), priority: 0, parent: null })
     else this.opens(null, place)
     return cycle === undefined ? '/new' : `/new?cycle=${String(cycle)}`
+  }
+
+  /** Whether somebody has written in the open one, and it is for this cycle. */
+  #isWrittenFor(team: string, cycle: number): boolean {
+    const { open } = this.#now
+    const draft = this.draft(open)
+    return draft.team === team && draft.cycle === cycle && draft.parent === null &&
+      !this.#isAsBegun(null) && !this.#sent.some(({ id }) => id === open)
   }
 
   #projectOf({ team, project }: PagePlace): number | null {

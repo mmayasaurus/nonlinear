@@ -106,11 +106,14 @@ const by = (of: (row: IssueRow, known: Known) => string | number | null) => (kno
 })
 
 /** A filter needs only what some issue has. Here one can be the first of its type, as on its page. */
-const typeChoices = (rows: readonly IssueRow[], known: Known, all: readonly IssueRow[]): Choice[] => [
-  ...typesOf(known.teams.filter(({ prefix }) => rows.some(({ team }) => team === prefix)), all)
-    .map((type): Choice => ({ id: type, values: [type], name: typeName(type), icon: 'shape' })),
-  ...choicesFor('type', [], known),
-]
+const typeChoices = (rows: readonly IssueRow[], known: Known, all: readonly IssueRow[]): Choice[] => {
+  const prefixes = new Set(rows.map(({ team }) => team))
+  return [
+    ...typesOf(known.teams.filter(({ prefix }) => prefixes.has(prefix)), all.filter(({ team }) => prefixes.has(team)))
+      .map((type): Choice => ({ id: type, values: [type], name: typeName(type), icon: 'shape' })),
+    ...choicesFor('type', [], known),
+  ]
+}
 
 const oneOfTexts = (field: 'type' | 'area', none: string): Changes => ({
   as: 'one',

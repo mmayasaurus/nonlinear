@@ -1082,7 +1082,16 @@ test('"New issue" belongs to the page that shows, and to none once that has gone
   expect(press('Card the fleece')).toBe('/new?cycle=5')
   expect(now()).toMatchObject({ team: 'TST', cycle: 5, title: 'Card the fleece' })
   expect(its.draft(written).title).toBe('Dye the wool')
+  // Here, too, they go on with what they wrote for this cycle. Another one begins anew.
+  const ofCycle = its.now().open
+  expect(press()).toBe('/new?cycle=5')
+  expect(its.now().open).toBe(ofCycle)
   end()
+  const next = its.showsPage({ team: 'TST', cycle: 6 })
+  expect(press()).toBe('/new?cycle=6')
+  expect(now()).toMatchObject({ team: 'TST', cycle: 6, title: '' })
+  expect(its.draft(ofCycle).title).toBe('Card the fleece')
+  next()
 })
 
 test('"New issue" belongs to nothing after sub-issues that were filed with "Create another"', async () => {
