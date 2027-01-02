@@ -57,16 +57,30 @@ export async function keepName(save: (name: string) => Promise<unknown>, text: s
     in the list can have been undone by then. */
 export function shownChange(change: CanvasChange, before: CanvasView, after: CanvasView, said: Said | undefined): Comparing {
   const [n] = change.things
-  const at = ({ things }: CanvasView) => things.find((one) => one.n === n)?.screen?.version
+  const at = ({ things }: CanvasView): ScreenSide | undefined => {
+    const its = things.find((one) => one.n === n)
+    if (!its?.screen?.version) return undefined
+    // As the core says it (`stands`): how the frame stood at that change, and not as it stands today.
+    const { width, height, customData } = its.body as { width?: unknown; height?: unknown; customData?: { dark?: unknown } }
+    const stood = typeof width === 'number' && typeof height === 'number' ? { size: [Math.round(width), Math.round(height)] as [number, number], dark: customData?.dark === true } : undefined
+    return { thing: its.n, version: its.screen.version, ...(stood && { stood }) }
+  }
   const [was, is] = [at(before), at(after)]
-  return n !== undefined && change.things.length === 1 && was && is && was !== is
-    ? { what: 'screens', from: { thing: n, version: was }, to: { thing: n, version: is }, said }
+  return change.things.length === 1 && was && is && was.version !== is.version
+    ? { what: 'screens', from: was, to: is, said }
     : { what: 'canvas', from: change.n - 1, to: change.n, only: change.things, said }
 }
 
 /** Beside the version that came back, by the number that the server gave it. */
 export const afterRestoring = (from: ScreenSide, saved: { version: number }): { from: ScreenSide; to: ScreenSide } =>
   ({ from: { thing: from.thing, version: from.version }, to: { thing: from.thing, version: saved.version } })
+
+/** What can be put in the place of the version on the canvas, by the last one that somebody saw there.
+    `show`: nobody has seen that one yet, so it has to stand at the right first. */
+export function canRestore(from: ScreenSide, to: ScreenSide, current: number | undefined): { seen: number } | { show: number } | undefined {
+  if (from.thing !== to.thing || current === undefined || from.version === current) return undefined
+  return to.version === current ? { seen: current } : { show: current }
+}
 
 /** Each answer has the list of its moment, and versions are only ever added. So the longest is the newest. */
 export const newestList = (lists: readonly (readonly ScreenVersion[] | undefined)[]): readonly ScreenVersion[] =>

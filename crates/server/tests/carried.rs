@@ -1031,7 +1031,7 @@ async fn what_is_next() {
         .ok();
     assert_eq!(
         top,
-        json!({"waiting":other.store.open_asks().unwrap().len(), "waits_for_me":null, "held_agents":0})
+        json!({"waiting":other.store.open_asks().unwrap().len(), "teams":[], "waits_for_me":null, "held_agents":0})
     );
 }
 
@@ -3233,6 +3233,10 @@ async fn a_drawing_in_two_places() {
     let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
     assert_eq!((read.version, read.versions.len()), (3, 3));
     assert!(read.html.contains(">Hi</p>") && !read.html.contains("script"));
+    // For a file it is checked once more, whatever else is asked for.
+    let file = json!({"canvas_html":{"canvas":canvas,"thing":name,"to_save":true,"beside":[saved.thing,1]}});
+    let file: nonlinear_wire::ScreenView = ask(&s, &a, op(file)).await;
+    assert_eq!(file.beside, None);
     let look: Option<nonlinear_wire::ProjectLook> =
         ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
     assert_eq!(look, None);

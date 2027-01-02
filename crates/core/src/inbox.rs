@@ -24,6 +24,7 @@ use crate::asks::for_the_owner;
 use crate::claims::{NEEDS_CHECK, quiet_before};
 use crate::issues::{WAITING_PASS, level_of};
 use crate::sizes::{at_once, changed_at_once};
+use crate::snooze::IN_SIGHT;
 use crate::store::newest_event;
 use crate::teams::open_condition;
 use crate::undo_rules::{held_after, step_of};
@@ -810,7 +811,7 @@ fn checks_for(conn: &Connection, waiting_only: bool, owner: bool) -> Result<Vec<
          FROM statuses s
          CROSS JOIN issues i ON i.status_id = s.id
          JOIN teams t ON t.id = i.team_id
-         WHERE s.kind = ?1 AND (NOT ?3 OR NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL)) AND (NOT ?2 OR (
+         WHERE s.kind = ?1 AND (NOT ?3 OR {IN_SIGHT}) AND (NOT ?2 OR (
              i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
                  SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
          ORDER BY i.id",
@@ -844,12 +845,28 @@ pub(crate) fn count_waiting(conn: &Connection, owner: bool) -> Result<u32, CoreE
     let sql = format!(
         "SELECT count(*) FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
-         LEFT JOIN teams t ON t.id = i.team_id WHERE {} AND (NOT ?1 OR NOT EXISTS(SELECT 1 FROM snoozed z WHERE z.whose='owner' AND z.issue_id=i.id AND z.woke_at IS NULL))",
+         LEFT JOIN teams t ON t.id = i.team_id WHERE {} AND (NOT ?1 OR {IN_SIGHT})",
         crate::asks::OPEN
     );
     let questions: u32 = conn.query_row(&sql, [owner], |r| r.get(0))?;
     let checks = u32::try_from(checks_for(conn, true, owner)?.len()).unwrap_or(u32::MAX);
     Ok(questions.saturating_add(checks))
+}
+
+/// The same number for each team in which something waits. A notice and a question about a folder
+/// belong to no team, so these can add up to less.
+pub(crate) fn waiting_by_team(conn: &Connection) -> Result<Vec<(String, u32)>, CoreError> {
+    let checks = json!(to_check(conn, true)?).to_string();
+    let mut statement = conn.prepare(&format!(
+        "SELECT t.prefix, count(*) FROM (
+             SELECT i.team_id AS team FROM asks a JOIN issues i ON i.id = a.issue_id
+             JOIN teams t ON t.id = i.team_id WHERE {} AND {IN_SIGHT}
+             UNION ALL SELECT team_id FROM issues WHERE id IN (SELECT value FROM json_each(?1)))
+         JOIN teams t ON t.id = team GROUP BY t.id ORDER BY t.prefix",
+        crate::asks::OPEN
+    ))?;
+    let teams = statement.query_map([checks], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(teams.collect::<Result<_, _>>()?)
 }
 
 // Count the lines first, then subtract those in the trash or snoozed.

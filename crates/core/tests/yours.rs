@@ -148,11 +148,18 @@ fn a_snooze_hides_the_question_only_for_the_owner_and_never_ends_a_later_claim()
     b.store.ask(&a.ctx(), common::question(&id)).unwrap();
     assert!(b.store.snoozed().unwrap().is_empty());
     assert_eq!(b.store.numbers().unwrap().waiting, 1);
+    // Its team and its agent have the same number, and lose it with the page that they lead to.
+    let others = || {
+        let agent = b.store.work_of(a.id).unwrap().waiting_on_you;
+        (b.store.waiting_on_you().unwrap().teams, agent)
+    };
+    assert_eq!(others(), (vec![("TST".into(), 1)], 1));
     op.end_claim = b.shown(&id);
     op.until = Some(b.store.now() + 2000);
     b.store.snooze(&owner_ctx(), op).unwrap();
     assert!(b.store.waiting().unwrap().asks.is_empty());
     assert_eq!(b.store.numbers().unwrap().waiting, 0);
+    assert_eq!(others(), (vec![], 0));
     assert_eq!(b.store.numbers().unwrap().unread, 0);
     assert!(
         b.store

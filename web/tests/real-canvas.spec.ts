@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './nonlinear.ts'
-import { file } from './real-parts.ts'
+import { file, finishedLongAgo } from './real-parts.ts'
 
 // A canvas on a real server: the owner draws, an agent draws beside it, both stay.
 
@@ -206,4 +206,39 @@ test('a picked design becomes an issue with its files, and each leads to the oth
   await expect(card).toContainText('The canvas now shows version 3.')
   await expect(there.getByText('B version 2.html').first()).toBeVisible()
   await expect(there.getByText('Save both times together.').first()).toBeVisible()
+})
+
+test('a canvas begins from any issue and is sent to any: by words, and by its number if it was finished long ago', async ({ nonlinear, openWindow }) => {
+  const old = await finishedLongAgo(nonlinear, 'Dye the wool')
+  const own = await file(nonlinear.call, 'Card the fleece')
+  const agent = await nonlinear.asAgent('agent-a')
+  const canvas = await agent.call({ canvas_new: { of: { issue: own }, title: 'Colors' } })
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/] })
+  await expect(drawing(page)).toBeVisible()
+  const number = old.replace(/^.*-/, '')
+  const nothing = page.getByText('No open or recently finished issues match. To find an older one, type its number.')
+  await page.getByRole('button', { name: 'Start from an issue…' }).click()
+  const search = page.getByRole('searchbox', { name: 'Find an issue' })
+  await search.fill('fleece card')
+  await expect(page.getByRole('menuitem')).toHaveCount(1)
+  await search.fill('dye the')
+  await expect(nothing).toBeVisible()
+  await search.fill('9999')
+  await expect(page.getByText('There’s no issue with this number.')).toBeVisible()
+  await search.fill(number)
+  await page.getByRole('menuitem', { name: /Dye the wool/ }).click()
+  await expect.poll(async () => JSON.stringify((await agent.call({ canvas: { id: canvas, at: null } })).things)).toContain('Dye the wool')
+  await expect(saved(page)).toHaveText('Saved')
+
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Send to…' }).click()
+  await page.getByRole('button', { name: 'Choose where…' }).click()
+  const place = page.getByRole('searchbox', { name: 'Find an issue, agent, chat, room, or page' })
+  await place.fill('dye the')
+  await expect(nothing).toBeVisible()
+  await place.fill(number)
+  await page.getByRole('menuitem', { name: new RegExp(`${old} Dye the wool`) }).click()
+  await page.getByRole('radio', { name: 'Linked' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect.poll(async () => (await agent.call({ canvas_list: { issue: old } })).map(({ id }) => id)).toEqual([canvas])
 })

@@ -137,7 +137,8 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       askable={crew}
       waiting={has === 'waiting' ? ['agent-a'] : []}
       title={title}
-      issues={[{ id: 'TST-14', title: 'Answer a question from the lock screen' }, { id: 'TST-9', title: 'Drag a card between columns' }]}
+      issues={{ found: [{ id: 'TST-14', title: 'Answer a question from the lock screen' }, { id: 'TST-9', title: 'Drag a card between columns' }] }}
+      onFindIssue={() => undefined}
       issueHref={(id) => `/issue/${id}`}
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
       choices={{
@@ -189,7 +190,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
         return Promise.resolve()
       }}
       onPart={(change, _, saved) => server.changePart(change).then(saved)}
-      onScreenBack={(thing, version) => server.screenBack(thing, version)}
+      onScreenBack={(thing, version, seen) => server.screenBack(thing, version, seen)}
       onCanvasBack={(to) => server.bringBack(to)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}

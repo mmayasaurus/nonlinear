@@ -55,6 +55,22 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
+    /// Settings can use an answer we have, but must not wait for a sign-in check.
+    pub(crate) fn signed_out(&self, program: nonlinear_wire::AiProgram, id: Option<i64>) -> bool {
+        self.last
+            .try_lock()
+            .ok()
+            .as_deref()
+            .and_then(Option::as_ref)
+            .is_some_and(|(_, list)| {
+                list.accounts.iter().any(|one| {
+                    one.program == program
+                        && one.id == id
+                        && one.signed_in == nonlinear_wire::SignedIn::No
+                })
+            })
+    }
+
     /// Has every program that was started end, and starts no more.
     pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);

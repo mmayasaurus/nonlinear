@@ -1,6 +1,6 @@
 import { useTrashCanvas } from '../../parts/actions/canvas.tsx'
 import { Around } from '../shell/around.ts'
-import { use, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
@@ -8,6 +8,7 @@ import { isOnCanvas } from '../../parts/notes/said.ts'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
@@ -30,6 +31,7 @@ import { NO_PROJECT, ownerChoices, projectChoices } from '../new/choices.tsx'
 import { useAlike } from '../new/live.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { asPicture } from './picture/kind.ts'
+import { useIssuesFound } from '../issues/found.ts'
 import { useDestinations } from './places.tsx'
 import { pointsIn } from './pointing.ts'
 import { Sync } from './sync.ts'
@@ -201,8 +203,6 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     : project && { name: project.name, href: addressOf('/project/:project/:page?', { project: project.id, page: 'canvases' }) }
   const { answer: waiting } = useAnswer({ window: { who_waits: { canvas: id } } }, { parts: ['notes', 'names'] })
   // A project can include issues from more than one team.
-  const rows = useRows()
-  const ofIssue = rows.find((row) => row.id === issue)
   const inProject = canvas.project
   const ofProject = projects.find((one) => one.id === inProject)
   /** ⌘Z takes it back, as it does with what is drawn. */
@@ -213,10 +213,13 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     undoing.sent(answer)
     return answer
   }
-  const issues = [...(ofIssue ? [ofIssue] : []), ...rows.filter((row) => row !== ofIssue && inProject !== null && row.project === inProject)]
+  const [beginsWith, setBeginsWith] = useState('')
+  // Its own issue comes first, and then those of its project.
+  const near = useCallback((row: IssueRow) => (row.id === issue ? 0 : inProject !== null && row.project === inProject ? 1 : 2), [issue, inProject])
+  const issues = useIssuesFound(beginsWith, near)
   const edit = useNotedEdit()
   const [typed, setTyped] = useState<string>()
-  const { places, chatFoot, links, takeOff } = useDestinations(canvas, useSettled(typed ?? ''), typed !== undefined)
+  const { places, nothing, foot, links, takeOff } = useDestinations(canvas, useSettled(typed ?? ''), typed !== undefined)
   const title = useNotedField({ canvas: id }, 'title', canvas.title)
   const statuses = teams.find(({ prefix }) => prefix === team)?.statuses.filter(({ hidden }) => !hidden) ?? []
   const choices: IssueChoices = {
@@ -311,7 +314,10 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}
       onSaveFile={(sha, name) => store.call({ window: { save_made: { sha, name } } })}
-      {...{ places, chatFoot, links }}
+      {...{ places, links }}
+      noPlace={nothing}
+      placesFoot={foot}
+      onFindIssue={setBeginsWith}
       onFindPlace={(words, open) => { setTyped(open ? words : undefined) }}
       onTakeOff={takeOff}
       onAskInstead={(thing, request, who) => say({ owner: { ask_instead: { canvas: id, thing, request, who } } })}

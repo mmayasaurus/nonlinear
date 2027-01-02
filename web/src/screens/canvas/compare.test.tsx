@@ -3,9 +3,9 @@ import { expect, test, vi } from 'vitest'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
-import { Compare, notForever, Panel, PATIENCE, type Comparing } from './compare.tsx'
+import { Compare, notForever, Panel, PATIENCE, type Comparing, type ScreenSide } from './compare.tsx'
 import { designSaid, pictureOfPick, whyNoPick } from './picked.ts'
-import { afterRestoring, keepName, newestList, pickedSaid, shownChange } from './versions.ts'
+import { afterRestoring, canRestore, keepName, newestList, pickedSaid, shownChange } from './versions.ts'
 
 const row: CanvasRow = {
   id: 7, of: { issue: 'TST-1' }, title: 'Sign in', change: 4, at: 0, who: [], things: 1, picked_issue: null, project: 1, links: [],
@@ -57,11 +57,22 @@ test('a change is shown beside what stood there right before, and a restored ver
   const change = { n: 4, event: 9, at: 0, by: 'agent-a', say: '', note: null, undoes: null, things: [1], stays: false }
   // Version 2 was undone before version 3 came.
   expect(shownChange(change, view(3, '', 1), view(4, '', 3), undefined)).toMatchObject({ what: 'screens', from: { thing: 1, version: 1 }, to: { thing: 1, version: 3 } })
+  // The frame got wider in a later change. That isn't what this one did.
+  const sized = (now: CanvasView, width: number): CanvasView => ({ ...now, things: now.things.map((one) => ({ ...one, body: { type: 'frame', width, height: 800, customData: { dark: true } } })) })
+  expect(shownChange(change, sized(view(3, '', 1), 390), sized(view(4, '', 3), 400.4), undefined)).toMatchObject({ from: { stood: { size: [390, 800], dark: true } }, to: { stood: { size: [400, 800], dark: true } } })
   expect(shownChange(change, view(3, 'a'), view(4, 'b'), undefined)).toMatchObject({ what: 'canvas', from: 3, to: 4, only: [1] })
   // Another window made version 3 and took it back, so this one is the fourth.
   expect(afterRestoring({ thing: 1, version: 1, asPicked: true }, { version: 4 })).toEqual({ from: { thing: 1, version: 1 }, to: { thing: 1, version: 4 } })
   const list = [1, 2, 3, 4].map((version) => ({ version, by: 'owner', at: 0, change: version }))
   expect(newestList([list.slice(0, 2), undefined, list])).toBe(list)
+})
+
+test('a version that came while two others were compared isn’t replaced before somebody has seen it', () => {
+  const [one, two, three] = [1, 2, 3].map((version) => ({ thing: 1, version })) as [ScreenSide, ScreenSide, ScreenSide]
+  expect(canRestore(one, two, 2)).toEqual({ seen: 2 })
+  expect(canRestore(one, two, 3)).toEqual({ show: 3 })
+  expect(canRestore(one, three, 3)).toEqual({ seen: 3 })
+  expect(canRestore(three, one, 3)).toBeUndefined()
 })
 
 test('whoever gets a pick gets that one, or hears that there is no picture of it', async () => {

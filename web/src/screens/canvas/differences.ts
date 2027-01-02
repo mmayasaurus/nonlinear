@@ -56,6 +56,19 @@ function looks(from: Style, to: Style): string[] {
   return all
 }
 
+const painted = ['fill', 'stroke', 'strokeWidth', 'strokeDasharray', 'opacity', 'display', 'visibility'] as const satisfies readonly (keyof Style)[]
+/** What an SVG draws. The server lists it as one part, so whatever is in it counts here, but not its names,
+    which nobody sees. How big it is and the color that it takes from around it are said on their own. */
+function drawnIn(svg: Element, doc: Document): string {
+  const bare = (html: string) => tidy(html.replace(/ data-(?:name|go)="[^"]*"/gu, ''))
+  const used = [...svg.querySelectorAll('use')].map((one) => doc.getElementById((one.getAttribute('href') ?? one.getAttribute('xlink:href') ?? '').replace(/^#/u, ''))?.innerHTML ?? '')
+  const paint = [svg, ...svg.querySelectorAll('*')].map((one) => {
+    const style = doc.defaultView?.getComputedStyle(one)
+    return style && painted.map((key) => (style[key] === style.color ? 'currentcolor' : style[key]))
+  })
+  return JSON.stringify([bare(svg.innerHTML), used.map(bare), svg.getAttribute('viewBox'), paint])
+}
+
 /** Those that kept their order among each other. Whoever isn't in there has moved. */
 function inOrder(all: readonly number[]): Set<number> {
   const [length, before] = [all.map(() => 1), all.map(() => -1)]
@@ -96,21 +109,32 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
 
   const order = inOrder(pairs.map(({ was }) => before.view.parts.indexOf(was)))
   const moved = new Set(pairs.flatMap(({ part }, i) => (order.has(i) ? [] : [part.path])))
-  const isShown = (page: Page, path: string) => areaOfPart(page.doc, path) !== null
+  /** Where somebody sees it. What is invisible can still take up its room. */
+  const areaSeen = (page: Page, path: string): Area | null => {
+    const visibility = styleOf(page, path)?.visibility
+    if (visibility === 'hidden' || visibility === 'collapse') return null
+    for (let one = elementOf(page.doc, path); one; one = one.parentElement) if (page.doc.defaultView?.getComputedStyle(one).opacity === '0') return null
+    return areaOfPart(page.doc, path)
+  }
+  const isShown = (page: Page, path: string) => areaSeen(page, path) !== null
   const added = new Set(after.view.parts.flatMap(({ path }) => (wasOf.has(path) || !isShown(after, path) ? [] : [path])))
   const gone = new Set(before.view.parts.flatMap(({ path }) => (found.has(path) || !isShown(before, path) ? [] : [path])))
 
   const details = new Map<string, { was: ScreenPart; list: string[]; words: readonly [string, string] | null; sizes: string[] }>()
   const isSameWidth = before.doc.documentElement.clientWidth === after.doc.documentElement.clientWidth
+  /** What shows or is hidden now. What lies in it goes along. */
+  const turned = new Set<string>()
   const pairOf = new Map(pairs.map((pair) => [pair.part.path, pair]))
   for (const { was, part } of pairs) {
     const [from, to] = [elementOf(before.doc, was.path), elementOf(after.doc, part.path)]
     const [style, next] = [styleOf(before, was.path), styleOf(after, part.path)]
     if (!from || !to || !style || !next) continue
-    const [place, there] = [areaOfPart(before.doc, was.path), areaOfPart(after.doc, part.path)]
+    const [place, there] = [areaSeen(before, was.path), areaSeen(after, part.path)]
     if (!place && !there) continue
     if (!place || !there) {
-      details.set(part.path, { was, list: [there ? 'shows now' : 'hidden now'], words: null, sizes: [] })
+      const isSaid = isInside(part.path, turned)
+      turned.add(part.path)
+      if (!isSaid) details.set(part.path, { was, list: [there ? 'now visible' : 'now hidden'], words: null, sizes: [] })
       continue
     }
     const outer = partAround(now, part.path)
@@ -132,6 +156,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
       ...looks(style, next),
       ...inherited.flatMap(([key, say], i) => (style[key] === next[key] || mine[i] === given[i] ? [] : [say(style[key], next[key])])),
       ...(from.getAttribute('src') !== to.getAttribute('src') ? ['a new picture'] : []),
+      ...(from.localName === 'svg' && to.localName === 'svg' && drawnIn(from, before.doc) !== drawnIn(to, after.doc) ? ['changed'] : []),
       ...(from.getAttribute('data-go') !== to.getAttribute('data-go') ? [to.getAttribute('data-go') ? `now links to “${cut(tidy(to.getAttribute('data-go') ?? ''))}”` : 'leads nowhere now'] : []),
     ]
     // Words and their font make it as big as it is, so that is said only of what has neither of its own.
@@ -155,7 +180,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     const list = [...(its.sizes.length > 0 && !holds(part.path) ? its.sizes : []), ...its.list]
     const [was = '', is = ''] = its.words ?? []
     if (its.words && list.length === 0) add(was === '' ? `“${cut(is)}” is new.` : is === '' ? `“${cut(was)}” is gone.` : `“${cut(was)}” became “${cut(is)}”.`, its.was.path, part.path)
-    else if (list.length > 0) add(`${titledPart(its.was)}: ${[...list, ...(its.words ? [is === '' ? 'text removed' : `says “${cut(is)}” now`] : [])].join(', ')}.`, its.was.path, part.path)
+    else if (list.length > 0) add(`${titledPart(its.was)}: ${[...list, ...(its.words ? [is === '' ? 'text removed' : `now reads “${cut(is)}”`] : [])].join(', ')}.`, its.was.path, part.path)
   }
   for (const part of before.view.parts) if (gone.has(part.path) && !isInside(part.path, gone)) add(`Removed: ${lower(titledPart(part))}.`, part.path, null)
   return all
@@ -171,10 +196,28 @@ export interface ThingDifference {
 const fields = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {}) as Record<string, unknown>
 const isOther = (one: CanvasThing, other: CanvasThing, key: string) => JSON.stringify(fields(one)[key]) !== JSON.stringify(fields(other)[key])
 
-/** A thing says itself by which change it stands there, so nothing has to be compared to know that it changed. */
+/** The same whatever the order of the fields. */
+const inOrderOfNames = (one: unknown): unknown => Array.isArray(one) ? one.map(inOrderOfNames)
+  : typeof one === 'object' && one !== null ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, its]) => [name, inOrderOfNames(its)])) : one
+/** As the core compares before it puts something back (`is_same_body`): each save counts two fields up, and nothing else changes by itself. */
+const isSame = (one: CanvasThing, other: CanvasThing): boolean => {
+  const all = (its: CanvasThing) => JSON.stringify(inOrderOfNames({ ...fields(its), version: 0, versionNonce: 0 }))
+  return one.change === other.change || (one.name === other.name && one.screen?.version === other.screen?.version && all(one) === all(other))
+}
+/** The words that are things of their own, by the box that they stand in. */
+const labelsOf = (things: readonly CanvasThing[]) => {
+  const all = new Map<string, CanvasThing[]>()
+  for (const one of things) {
+    const box = boxOf(one)
+    if (box !== undefined) all.set(box, [...(all.get(box) ?? []), one])
+  }
+  return all
+}
+
 export function thingDifferences(before: readonly CanvasThing[], after: readonly CanvasThing[]): ThingDifference[] {
   const [old, now] = [new Map(before.map((one) => [one.n, one])), new Map(after.map((one) => [one.n, one]))]
   const [inOld, inNow] = [insideOf(before), insideOf(after)]
+  const [oldLabels, newLabels] = [labelsOf(before), labelsOf(after)]
   const words = (one: CanvasThing, its: ReadonlyMap<string, string>) => its.get(one.id) ?? wordsOf(one)
   // The words in a box are said with the box.
   const isWords = (one: CanvasThing | undefined, all: ReadonlyMap<string, string>) => { const box = one && boxOf(one); return box !== undefined && all.has(box) }
@@ -186,20 +229,34 @@ export function thingDifferences(before: readonly CanvasThing[], after: readonly
     if (was && !is) return row(`Removed: ${lower(titled(was, inOld.get(was.id)))}.`)
     if (!was || !is) return []
     const [said, says] = [words(was, inOld), words(is, inNow)]
-    if (was.change === is.change && said === says) return []
+    const labels = (oldLabels.get(was.id) ?? []).flatMap((one) => { const next = newLabels.get(is.id)?.find(({ n: its }) => its === one.n); return next && !isSame(one, next) ? [[one, next] as const] : [] })
+    if (isSame(was, is) && said === says && labels.length === 0) return []
     const versions = [was.screen?.version, is.screen?.version]
     const list = [
       ...(isOther(was, is, 'x') || isOther(was, is, 'y') ? ['moved'] : []),
       ...(isOther(was, is, 'width') || isOther(was, is, 'height') ? ['another size'] : []),
       ...(versions[0] !== versions[1] ? [versions[1] ? `version ${String(versions[1])} now` : 'empty now'] : []),
       ...(was.name !== is.name ? [is.name ? `called “${cut(is.name)}” now` : 'no name now'] : []),
-      ...(said !== says ? [`says “${cut(tidy(says))}” now`] : []),
+      ...(said !== says ? [says === '' ? 'text removed' : `now reads “${cut(tidy(says))}”`] : []),
+      ...(labels.some(([one, next]) => isOther(one, next, 'strokeColor')) ? ['label color changed'] : []),
+      ...(labels.some(([one, next]) => isOther(one, next, 'fontSize')) ? ['label font size changed'] : []),
       ...(isOther(was, is, 'strokeColor') || isOther(was, is, 'backgroundColor') ? ['another color'] : []),
       ...(isOther(was, is, 'fileId') ? ['another picture'] : []),
       ...(typeOf(is) !== 'text' && isOther(was, is, 'points') ? ['another line'] : []),
     ]
     return row(`${titled(was, inOld.get(was.id))}: ${list.length === 0 ? 'changed' : list.join(', ')}.`)
   })
+}
+
+/** What comes back with an earlier canvas. What was added since isn't touched, so it isn't among it. */
+export function toRestore(before: readonly CanvasThing[], now: readonly CanvasThing[]): ThingDifference[] {
+  const there = new Map(now.map((one) => [one.n, one]))
+  const back = new Set(before.flatMap((was) => {
+    const is = there.get(was.n)
+    return is && (isSame(was, is) || (is.screen?.html && !was.screen?.html)) ? [] : [was.n]
+  }))
+  const labels = labelsOf(before)
+  return thingDifferences(before, now).filter(({ before: was }) => was && [was, ...(labels.get(was.id) ?? [])].some(({ n }) => back.has(n)))
 }
 
 /** Nobody looked at what comes after the last part in the list. */

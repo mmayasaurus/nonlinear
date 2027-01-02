@@ -55,7 +55,7 @@ import { Links } from './links.tsx'
 import { areaOf, around, dragged, isWhole, liesOn, markAt, markNow, partAt, partOf, pathOf, placeOf, readPlace, storedMark, whereIs, within, type NotePlace, type PartAt } from './marks.ts'
 import { PictureEditor, type Result } from './picture/editor.tsx'
 import { asPicture, pictures } from './picture/kind.ts'
-import { plain, readTouched, type Touched } from './picture/steps.ts'
+import { readTouched, startOf } from './picture/steps.ts'
 import type { LinkRow } from './places.tsx'
 import { usePointing, type Points } from './pointing.ts'
 import { boxOf, nameOf, insideOf, titled, typeOf } from './said.ts'
@@ -75,7 +75,7 @@ import { PreviewLines, ScreenLabels, Screens, screensIn, type GetScreen, type Sh
 import { isDark as isDarkScreen, pictureAtWidth, pictureOfScreen, standalone } from './screen-picture.ts'
 import { Preview } from './preview.tsx'
 import { usePicture } from './sketch.tsx'
-import { Start, type Begins } from './start.tsx'
+import { Start, type Begins, type BeginsWith } from './start.tsx'
 import type { Board, Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { AskWhom, goesOnIn, Talk, type Askable } from './talk.tsx'
@@ -115,8 +115,9 @@ export interface CanvasProps {
   waiting: readonly string[]
   /** The name of the canvas, to write in. */
   title: Writing
-  /** What a new canvas can begin with. */
-  issues: readonly Begins[]
+  /** What a new canvas can begin with, by what was typed last in `onFindIssue`. */
+  issues: BeginsWith
+  onFindIssue: (typed: string) => void
   issueHref: (id: string) => string
   /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why`, `build title 3`, `build text 3 2` (the thing and its version) and
       `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
@@ -148,7 +149,9 @@ export interface CanvasProps {
   onSaveFile: (sha: string, name: string) => Promise<string | null>
   /** Where this can be sent besides the agents, by what was typed last in `onFindPlace`. */
   places: readonly Destination[]
-  chatFoot?: ReactNode
+  /** What to say if no place fits, and what stands below them. */
+  noPlace?: string | undefined
+  placesFoot?: ReactNode
   onFindPlace: (typed: string, open: boolean) => void
   /** Where it is linked. */
   links: readonly LinkRow[]
@@ -185,7 +188,8 @@ type Loaded = typeof import('./excalidraw.ts')
 /** What somebody is about to pick, as they saw it when they pressed the button. */
 interface Picking {
   thing: CanvasThing
-  change: number
+  /** What was drawn a moment ago belongs to it too, and may still have to be saved. */
+  change: Promise<number>
   as: ToPick
 }
 type Side = 'check' | 'talk' | 'notes' | 'changes' | 'things'
@@ -200,13 +204,6 @@ interface View {
 }
 /** A drawing of Excalidraw's, which this can take in and save. */
 const DRAWING = '.excalidraw'
-/** Where touching up a picture begins. One that was cropped by Excalidraw is its whole self, and cropped. */
-function startOf(shape: Shape): Touched {
-  const touched = readTouched(shape['customData'])
-  if (touched) return touched
-  const crop = shape['crop'] as { x: number; y: number; width: number; height: number } | null | undefined
-  return { from: String(shape['fileId']), look: plain, steps: crop ? [{ crop: { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.width), h: Math.round(crop.height) } }] : [] }
-}
 /** Around the spot, on the picture that goes along with a note. */
 const MARGIN = 24
 /** A picture is this wide at most when it comes. All of it is kept, and it can be pulled bigger. */
@@ -1419,11 +1416,13 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const shape = byN.get(thing.n)
     const { w, h } = shape ? placeOf(shape) : { w: 0, h: 0 }
     const version = thing.screen?.html ? thing.screen.version : undefined
-    setPicking({ thing, change: sync.seen(), as: as ?? {
+    const change = sync.savedAs()
+    change.catch(() => undefined) // It is tried again, and said, when somebody confirms.
+    setPicking({ thing, change, as: as ?? {
       ...(version !== undefined && { version }), size: [Math.round(w), Math.round(h)], dark: !!shape && isDarkScreen(shape), ...(version !== undefined && props.look && { look: props.look }),
     } })
   }
-  /** Beside what was picked, if it changed since. Else beside the version before, or another idea. */
+  /** Beside what was picked, if it changed since. Else beside the version before, one that was undone, or another idea. */
   const compareScreen = (thing: CanvasThing) => {
     const { picked, picked_now: now } = canvas
     const version = thing.screen?.version ?? 1
@@ -1432,10 +1431,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       setComparing({ what: 'screens', from: { thing: thing.n, version: picked.kept.version, asPicked: true }, to })
       return
     }
-    const before = shownScreens.get(thing.id)?.view.versions.findLast((one) => one.version < version)
+    const versions = shownScreens.get(thing.id)?.view.versions ?? []
+    const before = versions.findLast((one) => one.version < version) ?? versions.findLast((one) => one.version !== version)
     const other = designs.find((one) => one.n !== thing.n && one.screen?.html)
     if (before) setComparing({ what: 'screens', from: { thing: thing.n, version: before.version }, to })
     else if (other?.screen) setComparing({ what: 'screens', from: to, to: { thing: other.n, version: other.screen.version } })
+    else toast({ text: 'There’s no other version or design to compare with this screen.', wrong: true })
   }
   /** Exactly what one change did, whatever came after it. A new version of a screen shows its parts. */
   const compareChange = (change: CanvasChange, said?: Said) => {
@@ -1508,6 +1509,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       <div className="pane-lost">
         <YouWereWriting {...drafting} gone={(name) => {
           if (name.startsWith('hand ') && name === hand.key && (hand.unreadable || (hand.draft && !things.some((thing) => thing.n === hand.draft?.thing)))) return 'on a screen that couldn’t be opened'
+          // Before each picked design had a title of its own, this didn't say which one it was for.
+          if (name === 'issue pick') return 'in the title of an issue for a picked design'
           // Older drafts only have a path. Never put their words in a part by position.
           return name.startsWith('part ') ? 'in a label on an earlier screen' : null
         }} />
@@ -1676,6 +1679,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
               askable={props.askable}
               who={talksTo}
               issues={props.issues}
+              onFindIssue={props.onFindIssue}
               onDraw={() => { choose('freedraw') }}
               onAsk={(words, who, size) => { askScreens(words.trim(), who, size) }}
               onPicture={() => { chooser.current?.click() }}
@@ -1990,7 +1994,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             key={touching.id}
             id={touching.id}
             name={pictureName}
-            start={startOf(touching)}
+            start={startOf(touching, api?.getFiles()[String(touching['fileId'])]?.mimeType)}
             {...{ getPicture, keepPicture, drafting }}
             onCutOut={props.onCutOut}
             onSave={(result, asCopy) => saveTouched(touching, result, asCopy)}
@@ -2017,10 +2021,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             const why = drafting.drafts['pick why']?.text ?? ''
             const { thing, as } = picking
             const name = nameOf(thing, inside.get(thing.id), false).name
-            // What was drawn a moment ago belongs to it too.
-            const isOwn = sync.state().unsaved > 0
-            if (isOwn) await sync.saved()
-            await onPick({ thing: thing.n, name, why: why.trim(), kept: { change: isOwn ? sync.seen() : picking.change, ...as }, ...(instead.length > 0 && { instead }) })
+            const change = await picking.change.catch(() => sync.savedAs())
+            await onPick({ thing: thing.n, name, why: why.trim(), kept: { change, ...as }, ...(instead.length > 0 && { instead }) })
             drafting.putAway('pick why', why)
           }}
         />
@@ -2092,7 +2094,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           seen={sync.seen}
           look={props.look}
           places={[...agents, ...props.places]}
-          chatFoot={props.chatFoot}
+          nothing={props.noPlace}
+          foot={props.placesFoot}
           onFind={(typed, open) => { setFindPlace(typed); props.onFindPlace(typed, open) }}
           drafting={drafting}
           onSent={(to, { isLinked }) => { toast({ text: isLinked ? `Linked to ${to.name}.` : `Sent to ${to.name}.` }) }}

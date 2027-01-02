@@ -151,7 +151,7 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
     return () => { isOver = true }
   }, [])
   const rows: Row[] = [
-    ...(design && pickedIssue === null ? [{ key: 'issue pick', note: null, title: `Build “${design.name}”`, from: 'From the design you picked' }] : []),
+    ...(design && pickedIssue === null ? [{ key: `issue pick ${String(design.thing)}`, note: null, title: `Build “${design.name}”`, from: 'From the design you picked' }] : []),
     ...(notes ?? []).filter(({ state, issue }) => state !== 'settled' && issue === null).map((note) => ({
       key: `issue ${String(note.id)}`, note, title: titleOf(note.body), from: `From note ${String(note.id)}${note.replies.length === 0 ? '' : `, with ${counted(note.replies.length, 'reply', 'replies')}`}`,
     })),

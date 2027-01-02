@@ -21,9 +21,11 @@ import { isLimited } from './agent-draft.ts'
 import { agentLine } from './crew-page.tsx'
 import './profile.css'
 
-export function Profile({ crew, children, onPause, onSignOn, contextSettings }: {
+export function Profile({ crew, next, children, onPause, onSignOn, contextSettings }: {
   contextSettings: ReactNode
   crew: CrewView
+  /** What changes with its next start. */
+  next?: string | undefined
   children: ReactNode
   onPause: () => void
   onSignOn: () => void
@@ -46,6 +48,7 @@ export function Profile({ crew, children, onPause, onSignOn, contextSettings }: 
             <h2><Words>{name}</Words> <small><Words>{family}</Words></small></h2>
             {strengths && <strong><Words>{strengths}</Words></strong>}
             <p><Words>{account ?? 'No account'}</Words> · <Words>{isLimited(crew) ? teams.join(', ') || 'All teams in Trash' : 'Works in every team'}</Words></p>
+            {next && <p><Words>{next}</Words></p>}
             {rules.answer?.last_model && <p>Last model used · <Words>{rules.answer.last_model}</Words></p>}
             <div className="work-actions">
               {built('/rooms') && <Button look="primary" href={roomHref({ one: id })}><Title lines={1}>{`Message ${name}`}</Title></Button>}

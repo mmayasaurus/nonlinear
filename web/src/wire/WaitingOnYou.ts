@@ -3,7 +3,12 @@
 /**
  * The top of "Waiting on you", across all teams.
  */
-export type WaitingOnYou = { waiting: number, waits_for_me: number | null, 
+export type WaitingOnYou = { waiting: number, 
+/**
+ * How many of them each team has, by its prefix. None that has nothing. What belongs to no
+ * team, such as a notice, is only in `waiting`.
+ */
+teams: Array<[string, number]>, waits_for_me: number | null, 
 /**
  * Agents on shift for whom new work is on hold.
  */

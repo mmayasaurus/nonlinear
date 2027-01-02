@@ -374,7 +374,7 @@ function takeBack(store: Store, setSince: Dispatch<SetStateAction<Asked[]>>, { e
       }
       // A fault says nothing about the change. After a real no ⌘Z goes on to the change before, as
       // after one that can't go back.
-      if (why.status >= 500) isStillThere()
+      if (why.status >= 500 || why.detail === 'permissions_cancelled') isStillThere()
       else setTaken(event, data, false)
       store.unsaved().find((one) => one.key === key && one.needsYou)?.drop()
       waited.delete(key)

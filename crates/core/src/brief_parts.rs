@@ -731,7 +731,8 @@ impl About<'_> {
             params![id, n],
             |r| r.get(0),
         )?;
-        if is_html || version.is_some() {
+        // A drawing that became a screen since has HTML, but not that of what was picked.
+        if version.is_some() || (is_html && pick.kept.is_none()) {
             lines.extend(how_to_read(id, n, version, pick.kept.is_none()));
         }
         if !pick.why.is_empty() {
