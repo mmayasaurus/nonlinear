@@ -18,4 +18,8 @@ port_taken: boolean,
 /**
  * The work folder went away under it.
  */
-folder_gone: boolean, };
+folder_gone: boolean, 
+/**
+ * What it had started, and what couldn’t be ended: the name and the number of each.
+ */
+left: Array<string>, };

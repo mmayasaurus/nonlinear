@@ -87,7 +87,7 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
           {isRunning
             ? <Button size="snug" icon={<StopMark size={10} />} off={off} isPending={run.stopping} onPress={() => { onStop(run) }}>Stop</Button>
             : slot.command !== null && <Button size="snug" icon="play" off={off ?? runs.why_not ?? undefined} isPending={isAsking} onPress={() => { onAsk(false) }}>{run ? 'Run again…' : `${start}…`}</Button>}
-          <IconButton icon="close" label="Close Run and test" size={28} onPress={onClose} />
+          <IconButton icon="close" label="Close the run and test panel" size={28} onPress={onClose} />
         </span>
       </div>
       {problem !== undefined && <p className="code-message" role="alert">{problem}</p>}
@@ -112,10 +112,11 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
             ? <>Started <When at={run.since} form="time" />, {formatDuration(now - run.since)}</>
             : <>Ended <When at={run.ended} form="time" />, after {formatDuration(run.ended - run.since)}</>}</small>
         </p>
-        {run.folder_gone && <p className="code-message">The work folder was removed, so the command was stopped.</p>}
+        {run.folder_gone && <p className="code-message">Nonlinear stopped the command because it could no longer access the original work folder.</p>}
+        {run.left.length > 0 && <p className="code-message" role="alert">Nonlinear couldn’t stop everything this command started. Still running: <AsNamed>{run.left.join(', ')}</AsNamed>. Stop {run.left.length === 1 ? 'it' : 'them'} in Activity Monitor.</p>}
         {run.port_taken && <p className="code-message">{runs.elsewhere.length > 0
-          ? 'The port is already in use, maybe by the command for another work folder. Stop that one, or change the port in this command.'
-          : 'The port is already in use by another program. Stop that program, or change the port in this command.'}</p>}
+          ? 'The port is already in use. A command in another work folder may be using it. Stop that command or choose a different port here.'
+          : 'Another program is using this port. Stop that program or choose a different port in this command.'}</p>}
         {text?.cut && <p className="code-message">Only the newest output is kept.</p>}
         <pre className="run-output" ref={output} role="region" aria-label="Output from the command" tabIndex={0}
           onScroll={({ currentTarget: box }) => { follows.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24 }}>
@@ -123,15 +124,15 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
         </pre>
       </> : (
         <Empty icon={kind === 'test' ? 'proof' : 'play'} title={kind === 'test' ? 'No tests run yet' : 'The app isn’t running'}
-          actions={slot.command === null && <Button look="primary" off={off ?? runs.why_not ?? undefined} isPending={isAsking} onPress={() => { onAsk(true) }}>{kind === 'test' ? 'Set up tests…' : 'Set up Run…'}</Button>}>
+          actions={slot.command === null && <Button look="primary" off={off ?? runs.why_not ?? undefined} isPending={isAsking} onPress={() => { onAsk(true) }}>{kind === 'test' ? 'Set test command…' : 'Set app command…'}</Button>}>
           {slot.command !== null ? <>The command is <code><AsNamed>{slot.command}</AsNamed></code></>
-            : slot.found[0] ? <>This project has <code><AsNamed>{slot.found[0].command}</AsNamed></code> in {slot.found[0].from}. You confirm the command before it runs.</>
-            : 'Enter a command in the next step. You confirm it before it runs.'}
+            : slot.found[0] ? <>Based on {slot.found[0].from}, Nonlinear suggests <code><AsNamed>{slot.found[0].command}</AsNamed></code>. You’ll confirm the command before it runs.</>
+            : 'You’ll enter a command and review it before it runs.'}
         </Empty>
       )}
       <p className="run-foot">
-        <span>A program you start here can do whatever you can. It stops when you close the last window. Agents can’t see its output.</span>
-        {run && <Button size="small" look="plain" off={off} onPress={() => { onSend(run) }}>Send to the issue…</Button>}
+        <span>Programs you run here can do anything you can on this Mac. Nonlinear stops them when you close its last window or quit.</span>
+        {run && <Button size="small" look="plain" off={off} onPress={() => { onSend(run) }}>Send output to issue…</Button>}
       </p>
     </section>
   )
@@ -153,7 +154,9 @@ export function SendOutput({ issue, claimed, shown, say, onSay, off, isSending, 
 }) {
   return (
     <Dialog isOpen stays onClose={onClose} title={`Send output to ${issue}`} width={620}
-      sub={claimed ? <><AsNamed>{claimed}</AsNamed> is working on this issue and will see your comment.</> : 'Nobody is working on this issue now. Whoever claims it can read your comment.'}
+      sub={claimed
+        ? <><AsNamed>{claimed}</AsNamed> has claimed this issue. Anyone with access to the issue can read your comment and the attached output.</>
+        : 'This issue is unclaimed. Anyone with access to it can read your comment and the attached output.'}
       actions={<>
         <Button onPress={onClose}>Cancel</Button>
         <Button look="primary" off={off} isDisabled={!shown || say.trim() === ''} isPending={isSending} onPress={onSend}>Send</Button>
@@ -162,14 +165,14 @@ export function SendOutput({ issue, claimed, shown, say, onSay, off, isSending, 
         <Field label="Comment" lines={2} value={say} onChange={onSay} />
         <h3>Command and last 200 lines</h3>
         <pre className="run-output" role="region" aria-label="What will be sent" tabIndex={0}>{shown?.words ?? 'Reading the output…'}</pre>
-        {shown && <small>Attached as {shown.file}. Check it for passwords before you send it.</small>}
+        {shown && <small>Before sending, check the command and output for passwords. Both will be attached as {shown.file}.</small>}
         {problem !== undefined && <p role="alert">{problem}</p>}
       </div>
     </Dialog>
   )
 }
 
-const ASK = 'Can you look at this and tell me what went wrong?'
+const ASK = 'Can you check the output and tell me what went wrong?'
 /** How often the output is read while something runs, in milliseconds. */
 const EVERY = 1000
 

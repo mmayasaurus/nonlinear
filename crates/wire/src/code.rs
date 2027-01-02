@@ -276,6 +276,8 @@ pub struct CodeRun {
     pub port_taken: bool,
     /// The work folder went away under it.
     pub folder_gone: bool,
+    /// What it had started, and what couldn’t be ended: the name and the number of each.
+    pub left: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

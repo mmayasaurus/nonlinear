@@ -6,18 +6,16 @@
 //! yes to it, so that the next question can show what is different.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{ErrorKind, Read};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use nonlinear_core::RUN_COMMANDS;
-use nonlinear_core::code::{Fenced, holds_passwords, inside};
+use nonlinear_core::code::Fenced;
 use nonlinear_wire::{CodeRunFound, CodeRunKind, hides_in};
 use rustix::fs::{Mode, OFlags, open};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
+use super::leads::{self, Behind, Found, JUST, MAKE, Trail, below, scripts};
 use crate::chats::runner::{visible, visible_lines};
 use crate::door::App;
 use crate::refusal::Refusal;
@@ -26,8 +24,6 @@ const LOCAL: &str =
     "Nonlinear couldn’t read or save your commands. Check the data folder and try again.";
 /// A command is one line that somebody reads whole.
 const LONGEST: usize = 2000;
-/// So much of a file is read to say what a command does.
-const FILE: u64 = 64 * 1024;
 /// So many folders are looked into for a project below the top.
 const FOLDERS: usize = 200;
 /// So many commands are offered.
@@ -42,14 +38,6 @@ pub(crate) struct Kept {
     pub behind: Vec<Behind>,
     /// What it was before the last change, so that nothing typed is lost.
     pub before: Option<String>,
-}
-
-/// What a file of the project says that a command does.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Behind {
-    pub file: String,
-    pub text: String,
 }
 
 /// By the repository, so that all its work folders have the same.
@@ -95,84 +83,54 @@ pub(super) fn keep(
 }
 
 /// What somebody has written in the pane, if it can be a command.
-pub(super) fn checked(written: &str) -> Result<String, &'static str> {
+pub(super) fn checked(written: &str) -> Result<String, String> {
     let command = written.trim();
     if command.is_empty() {
-        return Err("Write a command first.");
+        return Err("Enter a command.".into());
     }
     if command.len() > LONGEST {
-        return Err("This command is too long. Put it into a script in the project, and run that.");
+        return Err("Commands can’t exceed 2,000 bytes. Save this command as a script in your project and run the script instead.".into());
     }
     if command.contains(['\n', '\r']) {
-        return Err(
-            "A command is one line. Put several into a script in the project, and run that.",
-        );
+        return Err("Enter the command on one line. To run several commands, save them as a script in your project and run the script instead.".into());
     }
     if command.chars().any(char::is_control) || hides_in(command).iter().any(|(_, odd)| *odd) {
-        return Err("This command has a character that can’t be seen. Type it again.");
+        return Err("This command contains a hidden character. Retype the command.".into());
     }
-    Ok(command.into())
+    match turned(command) {
+        Some((c, name, instead)) => Err(format!(
+            "This command contains {name} ({c}). Type {instead} instead, or put the character in quotes."
+        )),
+        None => Ok(command.into()),
+    }
+}
+
+/// What a Mac or a page makes of a plain character while somebody types or copies it. The shell
+/// takes it for a letter. In quotes it can be meant.
+fn turned(command: &str) -> Option<(char, &'static str, &'static str)> {
+    let mut quote = None;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(open), c) if open == c => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '–') => return Some((c, "an en dash", "- or --")),
+            (None, '—') => return Some((c, "an em dash", "--")),
+            (None, '“' | '”' | '„') => return Some((c, "a curly quotation mark", "\"")),
+            (None, '‘' | '’' | '‚') => return Some((c, "a curly apostrophe", "'")),
+            (None, '…') => return Some((c, "an ellipsis", "three dots")),
+            _ => {}
+        }
+    }
+    None
 }
 
 // ---- What the project offers ----
-
-/// What stands for a file that wasn't read. It is said each time, because nobody can tell whether it
-/// changed.
-const UNREAD: &str = "Not read by Nonlinear";
-
-/// A file of the work folder as text. Nothing if it isn't there. One that may hold passwords is
-/// never read into here: what stands behind a command is shown, and kept.
-fn read(root: &Fenced, path: &str) -> Option<String> {
-    let unread = || Some(UNREAD.to_owned());
-    let file = match root.file(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return None,
-        // A folder, a link, or one with a second name somewhere else.
-        Err(_) if root.directory(path).is_ok() => return None,
-        Err(_) => return unread(),
-    };
-    if holds_passwords(path, &[]) {
-        return unread();
-    }
-    let mut bytes = Vec::new();
-    if file.take(FILE + 1).read_to_end(&mut bytes).is_err()
-        || bytes.len() as u64 > FILE
-        || holds_passwords(path, &bytes)
-    {
-        return unread();
-    }
-    String::from_utf8(bytes).ok().or_else(unread)
-}
-
-/// The files that nobody can say anything about, for the pane.
-pub(super) fn unread(behind: &[Behind]) -> String {
-    let files = behind.iter().filter(|one| one.text == UNREAD);
-    files
-        .map(|one| {
-            format!(
-                "\n\nNonlinear can’t tell whether {} changed. Look at it yourself if you’re not sure.",
-                visible(&one.file)
-            )
-        })
-        .collect()
-}
-
-fn below(dir: &str, name: &str) -> String {
-    match dir {
-        "" => name.into(),
-        dir => format!("{dir}/{name}"),
-    }
-}
-
-fn scripts(text: &str) -> Option<BTreeMap<String, String>> {
-    let value: Value = serde_json::from_str(text).ok()?;
-    let scripts = value.get("scripts").and_then(Value::as_object);
-    let line = |(name, line): (&String, &Value)| Some((name.clone(), line.as_str()?.to_owned()));
-    Some(scripts.into_iter().flatten().filter_map(line).collect())
-}
-
-const MAKE: [&str; 3] = ["GNUmakefile", "makefile", "Makefile"];
-const JUST: [&str; 3] = ["justfile", "Justfile", ".justfile"];
 
 /// Whether a file for make or just has this at the beginning of a rule.
 fn has_rule(text: &str, name: &str) -> bool {
@@ -216,7 +174,8 @@ fn found_in(root: &Fenced, dir: &str, kind: CodeRunKind, found: &mut Vec<CodeRun
     let is_test = kind == CodeRunKind::Test;
     let go = match dir {
         "" => String::new(),
-        dir => match shlex::try_quote(dir) {
+        // With `./` in front no name is an option, and `CDPATH` doesn't count.
+        dir => match shlex::try_quote(&format!("./{dir}")) {
             Ok(dir) => format!("cd {dir} && "),
             Err(_) => return,
         },
@@ -228,7 +187,10 @@ fn found_in(root: &Fenced, dir: &str, kind: CodeRunKind, found: &mut Vec<CodeRun
         });
     };
     let there = |name: &str| root.file(&below(dir, name)).is_ok();
-    let text = |name: &str| read(root, &below(dir, name));
+    let text = |name: &str| match leads::read(root, &below(dir, name)) {
+        Found::Text(text) => Some(text),
+        _ => None,
+    };
     if let Some(scripts) = text("package.json").as_deref().and_then(scripts) {
         let with = [
             ("pnpm-lock.yaml", "pnpm"),
@@ -279,153 +241,97 @@ fn found_in(root: &Fenced, dir: &str, kind: CodeRunKind, found: &mut Vec<CodeRun
     }
 }
 
-// ---- What stands behind a command ----
+// ---- What is shown of it ----
 
-/// Where one simple command ends and another begins.
-const BETWEEN: [char; 5] = [';', '&', '|', '(', ')'];
-
-fn words(line: &str) -> Vec<String> {
-    line.split(|c: char| c.is_whitespace() || "'\"`".contains(c))
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
-/// What the files of the project say that this command does, so far as anybody can tell from
-/// outside. Rather too much than too little: whatever is in here is asked about again when it
-/// changes. A program that such a line starts can change too, and nobody sees that here.
-pub(super) fn behind(root: &Fenced, command: &str) -> Vec<Behind> {
-    // `cd web`, `--prefix web` and `-C web`: it can be meant in each of them.
-    let mut dirs: Vec<String> = vec![String::new()];
-    for word in words(&command.replace(BETWEEN, " ")) {
-        let word = word.trim_start_matches("./").trim_end_matches('/');
-        if !word.is_empty() && !dirs.iter().any(|dir| dir == word) && root.directory(word).is_ok() {
-            dirs.push(word.into());
+/// Lines for somebody who decides by them. A letter of another alphabet can look like one of ours,
+/// so each that isn't plain is named below.
+pub(super) fn shown(text: &str) -> String {
+    let mut odd: Vec<char> = Vec::new();
+    for c in text.chars().filter(|c| !c.is_ascii()) {
+        if !odd.contains(&c) {
+            odd.push(c);
         }
     }
-    let mut behind: BTreeMap<String, String> = BTreeMap::new();
-    for part in command.split(BETWEEN) {
-        let part = words(part);
-        let is_before = |word: &&String| {
-            word.contains('=') || ["exec", "env", "time", "nohup", "command"].contains(&&***word)
-        };
-        let mut part = part.iter().skip_while(is_before);
-        let Some(first) = part.next() else { continue };
-        let rest: Vec<&str> = part.map(String::as_str).collect();
-        let program = Path::new(first).file_name().and_then(|name| name.to_str());
-        let mut files: Vec<(&str, bool)> = vec![(first, false)];
-        match program.unwrap_or_default() {
-            "npm" | "pnpm" | "yarn" | "bun" => files.push(("package.json", true)),
-            "make" | "gmake" => {
-                files.extend(MAKE.iter().chain(&rest).map(|name| (*name, false)));
-            }
-            "just" => files.extend(JUST.iter().chain(&rest).map(|name| (*name, false))),
-            // It can name another program for a word, or for starting what was built.
-            "cargo" => {
-                files.extend([(".cargo/config.toml", false), (".cargo/config", false)]);
-            }
-            "sh" | "bash" | "zsh" | "node" | "deno" | "python" | "python3" | "ruby" | "perl"
-            | "php" | "tsx" | "source" | "." => {
-                let script = rest.iter().find(|word| !word.starts_with('-'));
-                files.extend(script.map(|word| (*word, false)));
-            }
-            _ => {}
-        }
-        for dir in &dirs {
-            for (file, is_package) in &files {
-                let path = below(dir, file.trim_start_matches("./"));
-                if !inside(&path) {
-                    continue;
-                }
-                let Some(text) = read(root, &path) else {
-                    continue;
-                };
-                let text = match is_package.then(|| scripts(&text)).flatten() {
-                    Some(scripts) => lines_of(&scripts, &rest),
-                    None => text,
-                };
-                if !text.is_empty() {
-                    behind.insert(path, text);
-                }
-            }
-        }
+    let lines = visible_lines(text);
+    if odd.is_empty() {
+        return lines;
     }
-    behind
-        .into_iter()
-        .map(|(file, text)| Behind { file, text })
-        .collect()
-}
-
-/// The lines of these scripts, with those that npm runs before and after them, and those that one
-/// of them names.
-fn lines_of(scripts: &BTreeMap<String, String>, named: &[&str]) -> String {
-    let mut to_see: Vec<String> = named.iter().map(|word| (*word).to_owned()).collect();
-    if named.iter().any(|word| ["t", "tst"].contains(word)) {
-        to_see.push("test".into());
-    }
-    let mut seen = BTreeSet::new();
-    while let Some(name) = to_see.pop() {
-        let Some(line) = scripts.get(&name) else {
-            continue;
-        };
-        if !seen.insert(name.clone()) {
-            continue;
-        }
-        to_see.extend([format!("pre{name}"), format!("post{name}")]);
-        // `run-p lint:*` names them by a pattern.
-        if line.contains('*') {
-            to_see.extend(scripts.keys().cloned());
-        }
-        to_see.extend(words(&line.replace(BETWEEN, " ")));
-    }
-    let lines = seen
-        .iter()
-        .filter_map(|name| Some(format!("{name}: {}", scripts.get(name)?)));
-    lines.collect::<Vec<_>>().join("\n")
+    let alphabet = |c: char| match u32::from(c) {
+        0xaa..=0x24f | 0x1e00..=0x1eff => "Latin ",
+        0x370..=0x3ff | 0x1f00..=0x1fff => "Greek ",
+        0x400..=0x52f | 0x1c80..=0x1c8f | 0x2de0..=0x2dff | 0xa640..=0xa69f => "Cyrillic ",
+        0x530..=0x58f => "Armenian ",
+        0x13a0..=0x13ff | 0xab70..=0xabbf => "Cherokee ",
+        0xff01..=0xff5e => "wide ",
+        _ => "",
+    };
+    let named = odd.iter().take(6).map(|&c| {
+        format!(
+            "{}{} (U+{:04X})",
+            alphabet(c),
+            visible(&c.to_string()),
+            u32::from(c)
+        )
+    });
+    let more = match odd.len().saturating_sub(6) {
+        0 => String::new(),
+        more => format!(", and {more} more"),
+    };
+    format!(
+        "{lines}\n  Contains {}{more}",
+        named.collect::<Vec<_>>().join(", ")
+    )
 }
 
 /// All of it, for somebody who sees it for the first time.
-pub(super) fn whole(behind: &[Behind]) -> String {
-    behind
-        .iter()
-        .filter(|one| one.text != UNREAD)
-        .map(|one| format!("\n\n{}\n{}", visible(&one.file), visible_lines(&one.text)))
+pub(super) fn whole(trail: &Trail) -> String {
+    let files = trail.files.iter();
+    files
+        .map(|one| format!("\n\n{}\n{}", visible(&one.file), shown(&one.text)))
         .collect()
 }
 
 /// What is different, file by file: the lines that were there, and those that are there now.
-pub(super) fn difference(was: &[Behind], now: &[Behind]) -> String {
-    let files: BTreeSet<&str> = was.iter().chain(now).map(|one| &*one.file).collect();
-    let of = |all: &[Behind], file: &str| -> Vec<String> {
-        let text = all
-            .iter()
-            .find(|one| one.file == file)
-            .map(|one| &*one.text);
-        let text = text.unwrap_or_default();
-        text.split('\n').map(str::to_owned).collect()
+pub(super) fn difference(was: &[Behind], now: &Trail) -> String {
+    let files: BTreeSet<&str> = was.iter().chain(&now.files).map(|one| &*one.file).collect();
+    let of = |all: &[Behind], file: &str| -> Option<Vec<String>> {
+        let one = all.iter().find(|one| one.file == file)?;
+        Some(one.text.split('\n').map(str::to_owned).collect())
     };
     let mut said = String::new();
     for file in files {
-        let (was, now) = (of(was, file), of(now, file));
-        if was == now {
+        let (old, new) = (of(was, file), of(&now.files, file));
+        if old == new {
             continue;
         }
-        let same = was.iter().zip(&now).take_while(|(a, b)| a == b).count();
-        let (was, now) = (&was[same..], &now[same..]);
-        let end = was.iter().rev().zip(now.iter().rev());
+        let (was, is) = (
+            old.as_deref().unwrap_or_default(),
+            new.as_deref().unwrap_or_default(),
+        );
+        let same = was.iter().zip(is).take_while(|(a, b)| a == b).count();
+        let (was, is) = (&was[same..], &is[same..]);
+        let end = was.iter().rev().zip(is.iter().rev());
         let end = end.take_while(|(a, b)| a == b).count();
         said.push_str(&format!("\n\n{}", visible(file)));
-        for (title, lines) in [
-            ("Before", &was[..was.len() - end]),
-            ("Now", &now[..now.len() - end]),
-        ] {
-            let lines = if lines.iter().all(String::is_empty) {
-                "  (nothing)".to_owned()
+        let lines = |lines: &[String], none: &str| {
+            if lines.iter().all(String::is_empty) {
+                format!("  ({none})")
             } else {
-                visible_lines(&lines.join("\n"))
-            };
-            said.push_str(&format!("\n{title}\n{lines}"));
-        }
+                shown(&lines.join("\n"))
+            }
+        };
+        // That a file isn't part of it any more is only sure if the whole way is.
+        let gone = match (&new, now.lost.is_empty()) {
+            (Some(_), _) => "nothing",
+            (None, true) => "no longer used",
+            (None, false) => "Nonlinear can’t tell",
+        };
+        let before = if old.is_some() { "nothing" } else { "not used" };
+        said.push_str(&format!(
+            "\nBefore\n{}\nNow\n{}",
+            lines(&was[..was.len() - end], before),
+            lines(&is[..is.len() - end], gone)
+        ));
     }
     said
 }
@@ -435,21 +341,20 @@ pub(super) fn difference(was: &[Behind], now: &[Behind]) -> String {
 mod tests {
     use super::*;
 
-    /// What is asked about again is decided here, and a line that was left out would run unasked.
     #[test]
-    fn a_script_brings_along_what_it_starts() {
-        let all = scripts(
-            r#"{"scripts":{"test":"npm run lint && vitest","pretest":"node make.js",
-                "lint":"eslint .","dev":"vite","all":"run-p lint:*","lint:css":"style"}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            lines_of(&all, &["run", "test"]),
-            "lint: eslint .\npretest: node make.js\ntest: npm run lint && vitest"
-        );
-        assert_eq!(lines_of(&all, &["t"]), lines_of(&all, &["test"]));
-        assert_eq!(lines_of(&all, &["run", "dev"]), "dev: vite");
-        assert!(lines_of(&all, &["all"]).contains("lint:css: style"));
+    fn what_a_mac_makes_of_a_command_is_refused_by_name() {
+        for (command, name) in [
+            ("npm run test –watch", "an en dash (–)"),
+            ("npm —watch", "an em dash (—)"),
+            ("echo “a”", "a curly quotation mark (“)"),
+            ("echo it’s", "a curly apostrophe (’)"),
+            ("go test ./…", "an ellipsis (…)"),
+        ] {
+            assert!(checked(command).unwrap_err().contains(name), "{command}");
+        }
+        assert!(checked("echo '– “a” …' \"it’s\"").is_ok());
+        assert!(shown("npm run t\u{435}st").ends_with("Contains Cyrillic \u{435} (U+0435)"));
+        assert!(!shown("npm run test").contains("Contains"));
         assert!(has_rule("build:\n\ttest: no\ntest: build\n", "test"));
         assert!(!has_rule("test := 1\ntests: a\n", "test"));
     }

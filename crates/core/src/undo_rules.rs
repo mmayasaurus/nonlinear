@@ -316,7 +316,9 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "attach_printed",
-        Err("Move the comment and the file to Trash on the issue instead."),
+        Err(
+            "You can’t undo this. Open the issue and move both the comment and the attached file to Trash.",
+        ),
     ),
     (
         "attach_to_page",

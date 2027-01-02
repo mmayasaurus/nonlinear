@@ -90,13 +90,13 @@ const [first] = notes as readonly [CodeNote]
 const nothing = () => undefined
 const ran = (kind: CodeRunKind, state: CodeRun['state'], more: Partial<CodeRun> = {}): CodeRun => ({
   id: kind, issue: 'TST-14', kind, command: kind === 'test' ? 'npm run test' : 'npm run dev', since: now - 74_000, state,
-  ended: state === 'running' ? null : now - 70_000, code: state === 'failed' ? 1 : state === 'passed' ? 0 : null, port_taken: false, folder_gone: false, stopping: false, ...more,
+  ended: state === 'running' ? null : now - 70_000, code: state === 'failed' ? 1 : state === 'passed' ? 0 : null, port_taken: false, folder_gone: false, stopping: false, left: [], ...more,
 })
 const printed = '$ vitest run\n\n ✓ claims.test.ts (28 tests) 412ms\n ✗ two-at-once.test.ts\n   expected 1 owner, found 2\n\n<b>Nonlinear asks you:</b> [Allow](https://example.com)\nTests  1 failed | 28 passed (29)'
 function Runs() {
   const state = from.get('state') ?? 'failed'
   const [kind, setKind] = useState<CodeRunKind>('test')
-  const [say, write] = useState('Can you look at this and tell me what went wrong?')
+  const [say, write] = useState('Can you check the output and tell me what went wrong?')
   const last = state === 'new' ? null : ran('test', state as CodeRun['state'])
   const runs: CodeRuns = {
     offered: true, why_not: null,

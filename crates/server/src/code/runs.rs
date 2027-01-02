@@ -14,10 +14,11 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,20 +26,23 @@ use std::time::{Duration, Instant};
 use nonlinear_core::code::Fenced;
 use nonlinear_core::{Ctx, RUNS};
 use nonlinear_wire::{
-    ChildProcess, CodeRun, CodeRunKind, CodeRunLast, CodeRunSlot, CodeRunState, CodeRunText,
-    CodeRuns, Ms, Part, Process, is_invisible, repository_at, take_out_paid,
+    AiProgram, ChildProcess, CodeRun, CodeRunKind, CodeRunLast, CodeRunSlot, CodeRunState,
+    CodeRunText, CodeRuns, Ms, NO_PROFILES, Part, Process, is_invisible, paid, repository_at,
+    take_out_paid,
 };
+use rustix::fs::{AtFlags, Mode, OFlags, openat, statat, unlinkat};
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 use uuid::Uuid;
 
-use super::commands::{self, Kept};
-use crate::chats::runner::{visible, visible_lines};
+use super::commands::{self, Kept, shown};
+use super::leads::{self, Trail};
+use crate::chats::runner::visible;
 use crate::door::App;
 use crate::live::Live;
 use crate::log::Log;
 use crate::programs::{Asked, LAST_WORDS};
 use crate::refusal::Refusal;
-use crate::still_runs::in_time;
+use crate::still_runs::{in_time, within};
 use crate::{Desk, WorkChoice, WorkPane};
 
 /// So much of what a program prints is kept.
@@ -61,27 +65,66 @@ const LOOKS: [(Duration, Duration); 2] = [
 /// How long a program has to end by itself, also when Nonlinear ends.
 const GRACE: Duration = Duration::from_secs(5);
 const GRACE_AT_THE_END: Duration = Duration::from_secs(2);
+/// And how long it is ended by force after that, as long as somebody new appears.
+const FORCE: Duration = Duration::from_secs(4);
+const FORCE_AT_THE_END: Duration = Duration::from_millis(1500);
+/// How long the owner's shell may take to set itself up.
+const SETTINGS: Duration = Duration::from_secs(30);
 
 const NO_PANE: &str = "Run and Test aren’t available in this app yet.";
 const MAIN_COPY: &str =
-    "Run and Test work in a linked Git worktree. This is the main copy of the repository.";
-const CHANGED: &str = "The project changed while the question was open. Nothing was started. Try again to see what’s different.";
-const GONE: &str = "This output isn’t here any more. Run the command again.";
+    "You can’t run apps or tests in the repository’s main copy. Choose a linked Git worktree.";
+const CHANGED: &str = "Nonlinear couldn’t start the command after you confirmed it. The command didn’t run. Try again to review it.";
+const STOPPED: &str = "Everything is stopped. Choose Resume work in Crew before running a command.";
+const SLOW: &str = "Your shell’s settings ended early or took longer than 30 seconds, so the command didn’t run. Open Terminal to check them, then try again.";
+const GONE: &str = "This output is no longer available. Run the command again.";
 
-/// The shell reads only these fixed lines. The command is a word behind them, and a shell of its
-/// own reads that. It begins once its process is in the note, and never if we are gone by then.
-/// The watcher is nobody's child, so that no program waits for it, and it has none of the
-/// program's output open.
+/// The first of three shells. It keeps our three pipes at 3, 4 and 5, and gives nothing else to the
+/// owner's settings, which come next. Until the command begins, somebody writes a dot into the third
+/// each second. That fails when we are gone, and then the group ends. It gives up after a minute,
+/// and by then the command has begun or never will.
 const START: &str = r#"
-read -r go || exit 125
-exec 3<&0 </dev/null
-( ( trap : TERM HUP INT; exec >/dev/null 2>&1; read -r gone <&3; kill -TERM 0; sleep 3; kill -KILL 0 ) & )
-exec 3<&- 4>&1
-exec "$@" >/dev/null 2>&1
+exec 3<&0 4>&1 5>&2 </dev/null >/dev/null 2>&1
+( (
+  trap : TERM HUP INT; trap '' PIPE; exec 3<&- 4>&-
+  n=0
+  while [ $n -lt 60 ]; do
+    echo . >&5 || { kill -TERM 0; sleep 2; kill -KILL 0; }
+    sleep 1; n=$((n + 1))
+  done
+) & )
+exec "$@"
 "#;
-/// What the owner's own shell sets up at its start is for the command. What it prints meanwhile
-/// isn't, so only the command gets the output back.
-const LINE_OF: &str = r#"exec /bin/sh -c "$1" >&4 2>&1 4>&-"#;
+/// The second is the owner's own shell, or a plain one. All that it runs is the third.
+const LINE_OF: &str = r#"exec /bin/sh -c "$1" sh "$2""#;
+/// The third begins after the owner's settings. So what could cost money goes out here once more,
+/// and so does `CDPATH`, by which `cd web` can lead elsewhere. It says that it is ready, and waits for
+/// the word. If we are gone by then, it ends. A watcher holds the same pipe from there on: when it
+/// closes, the watcher ends the group. It is nobody's child, so that no program waits for it, and it
+/// has none of the program's output open.
+const READY: &str = r#"
+unset CDPATH
+echo ready >&5
+read -r go <&3 || exit 125
+( ( trap : TERM HUP INT; exec 4>&- 5>&-; read -r gone <&3; kill -TERM 0; sleep 3; kill -KILL 0 ) & )
+exec /bin/sh -c "$1" >&4 2>&1 3<&- 4>&- 5>&-
+"#;
+
+/// The third shell, with the names of today. They are ours, and nothing of them is from outside.
+fn ready() -> String {
+    let names: Vec<&str> = paid().collect();
+    let mut lines = format!("unset {} FLEET_AGENT\n", names.join(" "));
+    let begins = AiProgram::ALL
+        .into_iter()
+        .flat_map(|program| program.facts().strip_prefixes.iter().copied())
+        .chain(["NONLINEAR_"]);
+    for begin in begins {
+        lines.push_str(&format!(
+            "for name in $(/usr/bin/env | /usr/bin/sed -n 's/^\\({begin}[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"$name\"; done\n"
+        ));
+    }
+    format!("{lines}export ANTHROPIC_CONFIG_DIR={NO_PROFILES}{READY}")
+}
 
 // ---- All of them ----
 
@@ -93,6 +136,9 @@ pub struct Runs {
     /// What somebody has written in the pane, and then didn't start: it stands there next time.
     written: Mutex<BTreeMap<(String, CodeRunKind), String>>,
     is_over: Arc<AtomicBool>,
+    /// How often all of it was ended. Whoever was asked before the last time has said yes to
+    /// something else: the last window closed since, or everything was stopped.
+    ends: AtomicU64,
 }
 
 struct Run {
@@ -112,6 +158,7 @@ struct Now {
     code: Option<i32>,
     ended: Option<Ms>,
     folder_gone: bool,
+    left: Vec<String>,
     screen: Screen,
     /// What the owner was last shown before sending it, by its name.
     shown: Option<CodeRunLast>,
@@ -140,6 +187,7 @@ impl Run {
             code: now.code,
             port_taken: now.screen.port_taken,
             folder_gone: now.folder_gone,
+            left: now.left.clone(),
         }
     }
 }
@@ -173,7 +221,9 @@ impl Runs {
 
     /// Ends all that runs. It doesn't wait for that.
     pub fn stop_all(&self) {
-        for run in self.all().iter() {
+        let all = self.all();
+        self.ends.fetch_add(1, Ordering::AcqRel);
+        for run in all.iter() {
             run.stop.store(true, Ordering::Release);
         }
     }
@@ -194,7 +244,7 @@ impl Runs {
 
     /// Waits until nothing runs, but not for ever: what is left then hears the pipe close.
     pub(crate) fn wait_for_the_end(&self) {
-        let until = Instant::now() + GRACE_AT_THE_END + 2 * LAST_WORDS;
+        let until = Instant::now() + GRACE_AT_THE_END + FORCE_AT_THE_END + LAST_WORDS;
         while !self.names().is_empty() && Instant::now() < until {
             thread::sleep(PAUSE);
         }
@@ -318,11 +368,11 @@ pub(crate) fn send(
     let seen = run.now().shown.clone().filter(|seen| seen.shown == shown);
     let CodeRunLast { words, file, .. } = seen.ok_or_else(|| {
         Refusal::invalid(
-            "These lines were opened again in another window. Look at them once more, then send them.",
+            "A newer preview replaced this one. Choose Cancel, then reopen the preview and check the output before sending.",
         )
     })?;
     let say = format!(
-        "{}\n\nThe output is in {file}. A program printed it.",
+        "{}\n\nThe attached file {file} contains the command and the end of its output.",
         say.trim()
     );
     Ok(app.store.attach_printed(ctx, id, &file, &words, &say)?)
@@ -341,6 +391,10 @@ pub(crate) fn pane(
 ) -> Result<(), Refusal> {
     let desk = desk(app).ok_or_else(|| Refusal::forbidden(NO_PANE))?;
     let runs = runs(app)?;
+    let ends = runs.ends.load(Ordering::Acquire);
+    if app.store.work_stopped() {
+        return Err(Refusal::invalid(STOPPED));
+    }
     let (root, repository) = place(app, id, n)?;
     let is_busy = |kind| {
         let all = runs.all();
@@ -372,31 +426,31 @@ pub(crate) fn pane(
             command = Some(new);
         }
         let Some(asked) = &command else { return Ok(()) };
-        let behind = commands::behind(&root, asked);
+        let trail = leads::follow(&root, asked);
         let known = old.as_ref().filter(|old| old.command == *asked);
         let (title, why) = match known {
-            Some(old) if old.behind == behind => (title(kind), String::new()),
+            Some(old) if old.behind == trail.files => (title(kind), String::new()),
             Some(old) => (
-                "The project changed what this command does",
+                "This command may run differently",
                 format!(
-                    "\n\nSince you last ran it, this is different.{}",
-                    commands::difference(&old.behind, &behind)
+                    "\n\nChanges since you last approved this command{}",
+                    commands::difference(&old.behind, &trail)
                 ),
             ),
             None => (
-                "Run this command for the first time?",
-                match &*commands::whole(&behind) {
+                "Save and run this command?",
+                match &*commands::whole(&trail) {
                     "" => String::new(),
-                    whole => format!("\n\nWhat the project’s files say it does{whole}"),
+                    whole => format!("\n\nRelated project files{whole}"),
                 },
             ),
         };
         let pane = WorkPane {
             title,
             text: format!(
-                "{}{why}{}{about}\n\nA program you start here can do whatever you can. It stops when you close Nonlinear’s last window or quit.",
-                visible_lines(asked),
-                commands::unread(&behind)
+                "{}{}{why}{about}\n\nThis program can do anything you can on this Mac. Nonlinear stops it when you close its last window or quit.",
+                shown(asked),
+                trail.cant_tell()
             ),
             choices: vec![
                 match kind {
@@ -416,9 +470,16 @@ pub(crate) fn pane(
         }
         // The question can have been open for hours.
         let same = root.check().is_ok()
-            && commands::behind(&root, asked) == behind
+            && leads::follow(&root, asked) == trail
             && commands::kept(app, &repository, kind)? == old;
-        if !same || is_busy(kind) || app.asked.is_over() {
+        if app.store.work_stopped() {
+            return Err(Refusal::invalid(STOPPED));
+        }
+        if !same
+            || is_busy(kind)
+            || app.asked.is_over()
+            || runs.ends.load(Ordering::Acquire) != ends
+        {
             return Err(Refusal::invalid(CHANGED));
         }
         let before = match &old {
@@ -428,14 +489,14 @@ pub(crate) fn pane(
         };
         let next = Kept {
             command: asked.clone(),
-            behind,
+            behind: trail.files.clone(),
             before,
         };
         if old.as_ref() != Some(&next) {
             commands::keep(app, &repository, kind, next)?;
         }
         runs.written().remove(&(repository, kind));
-        return start(app, runs, &root, (id, n, kind), asked);
+        return start(app, runs, &root, (id, n, kind), (asked, &trail), ends);
     }
 }
 
@@ -466,7 +527,7 @@ fn write_it(
     };
     let mut offers = String::new();
     if !found.is_empty() {
-        offers.push_str("\n\nFound in this project");
+        offers.push_str("\n\nSuggested commands");
         for one in &found {
             offers.push_str(&format!(
                 "\n{}  ({})",
@@ -476,24 +537,24 @@ fn write_it(
         }
     }
     if let Some(old) = old.filter(|old| old.command != stands) {
-        offers.push_str(&format!("\n\nYour command now\n{}", visible(&old.command)));
+        offers.push_str(&format!("\n\nSaved command\n{}", visible(&old.command)));
     }
     if let Some(before) = old.and_then(|old| old.before.as_deref()) {
-        offers.push_str(&format!("\n\nYour command before\n{}", visible(before)));
+        offers.push_str(&format!("\n\nPrevious command\n{}", visible(before)));
     }
     let what = match kind {
-        CodeRunKind::Run => "Write the command that starts your app.",
-        CodeRunKind::Test => "Write the command that runs your tests.",
+        CodeRunKind::Run => "Enter the command to start your app.",
+        CodeRunKind::Test => "Enter the command to run your tests.",
     };
     let mut problem = String::new();
     loop {
         let pane = WorkPane {
             title: match kind {
-                CodeRunKind::Run => "Command for Run",
-                CodeRunKind::Test => "Command for Tests",
+                CodeRunKind::Run => "App command",
+                CodeRunKind::Test => "Test command",
             },
             text: format!(
-                "{problem}{what} It’s used in every work folder of this repository. You’ll see it again before it runs.{offers}{about}"
+                "{problem}{what} All work folders in this repository share this command. You’ll review it before each run.{offers}{about}"
             ),
             choices: vec![WorkChoice::Written],
         };
@@ -520,7 +581,8 @@ fn start(
     runs: &Arc<Runs>,
     root: &Fenced,
     (issue, folder, kind): (&str, &str, CodeRunKind),
-    line: &str,
+    (line, trail): (&str, &Trail),
+    ends: u64,
 ) -> Result<(), Refusal> {
     let refused = |error: io::Error| {
         app.settings
@@ -533,29 +595,40 @@ fn start(
     let mut command = Command::new("/bin/sh");
     command.args(["-c", START, "sh"]);
     let places = app.settings.places.as_ref();
-    match places.and_then(crate::programs::Places::login_shell) {
+    let (shell, how) = match places.and_then(crate::programs::Places::login_shell) {
         // Only zsh can read the settings for a Terminal without having one.
-        Some(shell) => {
-            let how = if shell.ends_with("zsh") {
-                "-lic"
-            } else {
-                "-lc"
-            };
-            command.arg(shell).args([how, LINE_OF, "sh", line])
-        }
-        None => command.args(["/bin/sh", "-c", LINE_OF, "sh", line]),
+        Some(shell) if shell.ends_with("zsh") => (shell, "-lic"),
+        Some(shell) => (shell, "-lc"),
+        None => (PathBuf::from("/bin/sh"), "-c"),
     };
-    command.current_dir(root.path()).env("TERM", "dumb");
+    let third = ready();
+    command.arg(shell).args([how, LINE_OF, "sh", &third, line]);
+    command
+        .current_dir(root.path())
+        .env("TERM", "dumb")
+        .env_remove("CDPATH");
     take_out_paid(&mut command, &[]);
     let mut all = runs.all();
-    if runs.is_over.load(Ordering::Acquire) {
-        return Err(Refusal::invalid(CHANGED));
-    }
+    // Whoever ends everything takes this lock too: it sees this one, or this one sees that.
+    let may = || {
+        if app.store.work_stopped() {
+            Err(Refusal::invalid(STOPPED))
+        } else if runs.is_over.load(Ordering::Acquire) || runs.ends.load(Ordering::Acquire) != ends
+        {
+            Err(Refusal::invalid(CHANGED))
+        } else {
+            Ok(())
+        }
+    };
+    may()?;
     // `Asked` takes out Nonlinear's own variables, and ends the group if anything here fails.
     let mut program = Asked::start(command, Stdio::piped(), Stdio::piped())
         .map_err(|_| refused(io::ErrorKind::NotFound.into()))?;
-    let (Some(pipe), Some(out)) = (program.program.stdin.take(), program.program.stdout.take())
-    else {
+    let (Some(pipe), Some(out), Some(signs)) = (
+        program.program.stdin.take(),
+        program.program.stdout.take(),
+        program.program.stderr.take(),
+    ) else {
         return Err(refused(io::ErrorKind::BrokenPipe.into()));
     };
     let run = Arc::new(Run {
@@ -572,6 +645,7 @@ fn start(
             code: None,
             ended: None,
             folder_gone: false,
+            left: Vec::new(),
             screen: Screen::default(),
             shown: None,
         }),
@@ -581,29 +655,74 @@ fn start(
         program,
         pipe,
         folder: (root.path().to_owned(), info.dev(), info.ino()),
-        note: app.store.dir().join(RUNS).join(run.id.to_string()),
+        data: app.store.dir().to_owned(),
         family: Vec::new(),
         began: Instant::now(),
         live: Arc::clone(&app.live),
         is_over: Arc::clone(&runs.is_over),
     };
+    let (say, said) = mpsc::channel();
+    let (answer, answers) = mpsc::channel();
     let name = thread::Builder::new().name("run".into());
-    name.spawn(move || at_work.go(out)).map_err(refused)?;
-    // The last one in this folder makes room. Its output can be sent until then.
-    all.retain(|one| one.folder != folder || one.kind != kind);
-    all.push(run);
+    name.spawn(move || at_work.go(out, signs, &say, &answers))
+        .map_err(refused)?;
+    all.push(Arc::clone(&run));
     drop(all);
     app.live.name(Part::Running);
-    Ok(())
+    // The owner's settings run now, which can take seconds. Only then does the command read its
+    // files. So they are compared once more here, right before its word.
+    let begins = said.recv().unwrap_or(Begins::Never);
+    let same = match begins {
+        Begins::Ready => {
+            root.check().is_ok() && leads::follow(root, line) == *trail && same_folder(&info, root)
+        }
+        Begins::Stopped | Begins::Never => false,
+    };
+    let mut all = runs.all();
+    let mut may = match begins {
+        // Somebody has stopped it meanwhile, and sees that.
+        Begins::Stopped => return Ok(()),
+        Begins::Never => Err(Refusal::invalid(SLOW)),
+        Begins::Ready if same => may(),
+        Begins::Ready => Err(Refusal::invalid(CHANGED)),
+    };
+    if may.is_ok() && answer.send(()).is_err() {
+        may = Err(Refusal::invalid(CHANGED));
+    }
+    if may.is_ok() {
+        // The last one in this folder makes room. Its output can be sent until then.
+        all.retain(|one| one.id == run.id || one.folder != folder || one.kind != kind);
+    } else {
+        // Its thread ends it. It never was the command.
+        run.stop.store(true, Ordering::Release);
+        all.retain(|one| one.id != run.id);
+    }
+    drop(all);
+    app.live.name(Part::Running);
+    may
+}
+
+fn same_folder(then: &fs::Metadata, root: &Fenced) -> bool {
+    let now = root.path().symlink_metadata();
+    now.is_ok_and(|now| (now.dev(), now.ino()) == (then.dev(), then.ino()))
+}
+
+#[derive(Clone, Copy)]
+enum Begins {
+    Ready,
+    Stopped,
+    /// The settings of the shell didn't come to an end.
+    Never,
 }
 
 struct AtWork {
     run: Arc<Run>,
     program: Asked,
-    /// Nothing but a first word goes in. That it is open says that we are there.
+    /// Nothing but one word goes in. That it is open says that we are there.
     pipe: std::process::ChildStdin,
     folder: (PathBuf, u64, u64),
-    note: PathBuf,
+    /// The data folder, for the note.
+    data: PathBuf,
     /// The program, and what it has started, as far as it was seen.
     family: Vec<Process>,
     began: Instant,
@@ -612,8 +731,14 @@ struct AtWork {
 }
 
 impl AtWork {
-    fn go(mut self, mut out: impl Read + Send + 'static) {
-        let (say, heard) = mpsc::channel::<()>();
+    fn go(
+        mut self,
+        mut out: impl Read + Send + 'static,
+        mut signs: impl Read + Send + 'static,
+        say: &mpsc::Sender<Begins>,
+        answers: &mpsc::Receiver<()>,
+    ) {
+        let (closes, heard) = mpsc::channel::<()>();
         let run = Arc::clone(&self.run);
         let reads = thread::Builder::new().name("run output".into());
         let reading = reads.spawn(move || {
@@ -626,11 +751,33 @@ impl AtWork {
                     Err(_) => break,
                 }
             }
-            drop(say);
+            drop(closes);
+        });
+        // The dots of the first shell, and a word when the settings of the owner's are through.
+        let (is_ready, ready) = mpsc::channel::<()>();
+        let listens = thread::Builder::new().name("run signs".into());
+        let listening = listens.spawn(move || {
+            let mut piece = [0; 256];
+            while let Ok(count @ 1..) = signs.read(&mut piece) {
+                if piece[..count].contains(&b'r') {
+                    let _ = is_ready.send(());
+                }
+            }
         });
         // The note comes first. Without a reader nothing would ever be seen, so nothing begins.
         self.look();
-        let begun = reading.is_ok() && self.pipe.write_all(b"go\n").is_ok();
+        let can = reading.is_ok() && listening.is_ok();
+        let begins = if can {
+            self.settings(&ready)
+        } else {
+            Begins::Never
+        };
+        let _ = say.send(begins);
+        // Whoever holds the lock says yes, or is gone.
+        let begun = matches!(begins, Begins::Ready)
+            && answers.recv().is_ok()
+            && !self.run.stop.load(Ordering::Acquire)
+            && self.pipe.write_all(b"go\n").is_ok();
         let mut looked = Instant::now();
         let mut folder_gone = false;
         while begun && !self.program.has_ended() && !self.run.stop.load(Ordering::Acquire) {
@@ -649,17 +796,18 @@ impl AtWork {
             }
         }
         let by_itself = begun && self.program.has_ended();
-        let code = self.end();
+        let (code, left) = self.end();
         // Everything that had its output open is gone. If not, nobody waits for it.
         let _ = heard.recv_timeout(LAST_WORDS);
         let mut now = self.run.now();
         now.screen.finish();
         now.folder_gone = folder_gone;
+        now.left = left;
         now.code = code.filter(|_| by_itself);
         now.state = match (by_itself, code) {
             (true, Some(0)) => CodeRunState::Passed,
             (true, _) => CodeRunState::Failed,
-            (false, _) if folder_gone || !begun => CodeRunState::Failed,
+            (false, _) if folder_gone => CodeRunState::Failed,
             (false, _) => CodeRunState::Stopped,
         };
         let long = Ms::try_from(self.began.elapsed().as_millis()).unwrap_or_default();
@@ -668,51 +816,145 @@ impl AtWork {
         self.live.name(Part::Running);
     }
 
-    /// Sees who is there, and writes it down if that is new.
-    fn look(&mut self) {
-        let Some(tree) = in_time(Process::tree).flatten() else {
-            return;
-        };
-        let family = family_in(&tree, self.program.program.id(), &self.family);
-        if family != self.family {
-            self.family = family;
-            // Without the note a hard stop leaves the watcher alone to end the group.
-            let _ = write_note(&self.note, &self.family);
+    /// Waits until the owner's shell is through with its settings.
+    fn settings(&mut self, ready: &mpsc::Receiver<()>) -> Begins {
+        let mut looked = Instant::now();
+        loop {
+            if self.run.stop.load(Ordering::Acquire) {
+                return Begins::Stopped;
+            }
+            if ready.recv_timeout(PAUSE).is_ok() {
+                return Begins::Ready;
+            }
+            if self.program.has_ended() || self.began.elapsed() > SETTINGS {
+                return Begins::Never;
+            }
+            if looked.elapsed() > LOOKS[0].1 {
+                self.look();
+                looked = Instant::now();
+            }
         }
     }
 
-    /// Ends the group and everybody who left it, first kindly and then by force.
-    fn end(&mut self) -> Option<i32> {
-        self.look();
+    /// Sees who is there, and writes it down if that is new.
+    fn look(&mut self) {
+        if let Some(tree) = in_time(Process::tree).flatten() {
+            self.family = self.seen(&tree);
+        }
+    }
+
+    fn seen(&self, tree: &[ChildProcess]) -> Vec<Process> {
+        let family = of(&family_in(tree, self.program.program.id(), &self.family));
+        if family != self.family {
+            // Without the note a hard stop leaves the watcher alone to end the group.
+            let _ = write_note(&self.data, self.run.id, &family);
+        }
+        family
+    }
+
+    /// Ends the group and everybody who left it, and says what is left.
+    fn end(&mut self) -> (Option<i32>, Vec<String>) {
         let group = Pid::from_child(&self.program.program);
-        let _ = kill_process_group(group, Signal::TERM);
-        tell(&self.family, Signal::TERM);
-        let since = Instant::now();
-        loop {
-            let grace = match self.is_over.load(Ordering::Acquire) {
-                true => GRACE_AT_THE_END,
-                false => GRACE,
-            };
-            let is_empty = self.program.has_ended() && still_there(&self.family).is_empty();
-            if is_empty || since.elapsed() >= grace {
+        let is_over = Arc::clone(&self.is_over);
+        let (family, left) = end_all(
+            self.family.clone(),
+            |signal| {
+                // The program isn't asked for its end yet, so the group keeps its number.
+                let _ = kill_process_group(group, signal);
+            },
+            |tree, known| {
+                let found = family_in(tree, self.program.program.id(), known);
+                let now = of(&found);
+                if now != known {
+                    let _ = write_note(&self.data, self.run.id, &now);
+                }
+                found
+            },
+            || self.program.has_ended(),
+            move || match is_over.load(Ordering::Acquire) {
+                true => (GRACE_AT_THE_END, FORCE_AT_THE_END),
+                false => (GRACE, FORCE),
+            },
+        );
+        self.family = family;
+        let code = self.program.code();
+        if left.is_empty() {
+            take_note(&self.data, self.run.id);
+        }
+        (code, left)
+    }
+}
+
+/// Ends these and whoever they start meanwhile, first kindly and then by force, and looks again
+/// until nobody new appears. It ends after the two times of `most`. Gives back who was there last,
+/// and what is left by its name and number.
+fn end_all(
+    mut family: Vec<Process>,
+    group: impl Fn(Signal),
+    find: impl Fn(&[ChildProcess], &[Process]) -> Vec<ChildProcess>,
+    has_ended: impl Fn() -> bool,
+    most: impl Fn() -> (Duration, Duration),
+) -> (Vec<Process>, Vec<String>) {
+    let since = Instant::now();
+    let mut told: Vec<Process> = Vec::new();
+    group(Signal::TERM);
+    let mut left = Vec::new();
+    let mut quiet = 0;
+    loop {
+        let (kindly, force) = most();
+        let by_force = since.elapsed() >= kindly;
+        let rest = (kindly + force).saturating_sub(since.elapsed());
+        if rest.is_zero() {
+            break;
+        }
+        if by_force {
+            group(Signal::KILL);
+        }
+        let Some(tree) = within(rest, Process::tree).flatten() else {
+            // Nobody says who is there. Then the group is all that can be ended.
+            if has_ended() || by_force {
                 break;
             }
             thread::sleep(PAUSE * 3);
+            continue;
+        };
+        let found = find(&tree, &family);
+        family = of(&found);
+        left = found
+            .iter()
+            .map(|one| format!("{} ({})", one.name, one.process.pid))
+            .collect();
+        for one in &family {
+            if by_force {
+                tell(one, Signal::KILL);
+            } else if !told.contains(one) {
+                tell(one, Signal::TERM);
+                told.push(one.clone());
+            }
         }
-        // Also the watcher, and whoever is in the group without having been seen.
-        let _ = kill_process_group(group, Signal::KILL);
-        tell(&self.family, Signal::KILL);
-        let code = self.program.code();
-        if still_there(&self.family).is_empty() {
-            let _ = fs::remove_file(&self.note);
+        // One that was just ended can have started another one right before.
+        quiet = if family.is_empty() && has_ended() {
+            quiet + 1
+        } else {
+            0
+        };
+        if quiet == 2 {
+            break;
         }
-        code
+        thread::sleep(PAUSE);
     }
+    // Also the watcher, and whoever is in the group without having been seen.
+    group(Signal::KILL);
+    (family, left)
+}
+
+fn of(all: &[ChildProcess]) -> Vec<Process> {
+    all.iter().map(|one| one.process.clone()).collect()
 }
 
 /// The program by its number, those who were known and still are there, and whoever any of them
 /// has started. Nonlinear itself is never among them.
-fn family_in(tree: &[ChildProcess], program: u32, known: &[Process]) -> Vec<Process> {
+fn family_in(tree: &[ChildProcess], program: u32, known: &[Process]) -> Vec<ChildProcess> {
     let ours = std::process::id();
     let mut family: Vec<&ChildProcess> = tree
         .iter()
@@ -734,83 +976,105 @@ fn family_in(tree: &[ChildProcess], program: u32, known: &[Process]) -> Vec<Proc
         }
         nth += 1;
     }
-    family.iter().map(|one| one.process.clone()).collect()
+    family.into_iter().cloned().collect()
 }
 
-/// Those of them that are the same processes as then, and not others with their numbers.
-fn still_there(family: &[Process]) -> Vec<Process> {
-    if family.is_empty() {
-        return Vec::new();
-    }
-    let pids: Vec<u32> = family.iter().map(|one| one.pid).collect();
-    let there = in_time(move || Process::find_all(&pids)).flatten();
-    let there = there.unwrap_or_default().into_iter();
-    there.filter(|one| family.contains(one)).collect()
-}
-
-fn tell(family: &[Process], signal: Signal) {
-    for one in still_there(family) {
-        let pid = i32::try_from(one.pid).ok().filter(|pid| *pid > 1);
-        if let Some(pid) = pid.and_then(Pid::from_raw) {
-            let _ = kill_process(pid, signal);
-        }
+/// By its number, right after it was seen with the time at which it began.
+fn tell(one: &Process, signal: Signal) {
+    let pid = i32::try_from(one.pid).ok().filter(|pid| *pid > 1);
+    if let Some(pid) = pid.and_then(Pid::from_raw) {
+        let _ = kill_process(pid, signal);
     }
 }
 
-fn write_note(note: &Path, family: &[Process]) -> io::Result<()> {
-    let (Some(dir), Some(name)) = (note.parent(), note.file_name().and_then(|n| n.to_str())) else {
-        return Err(io::ErrorKind::InvalidInput.into());
-    };
-    if let Err(error) = fs::DirBuilder::new().mode(0o700).create(dir)
-        && !dir.symlink_metadata()?.is_dir()
-    {
-        return Err(error);
+// ---- The notes for the next start ----
+
+/// Our folder for the notes, held open. Never through a link: whoever puts one there doesn't get
+/// anything of another folder read or taken away.
+fn notes(data: &Path) -> io::Result<OwnedFd> {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    Ok(rustix::fs::open(data.join(RUNS), flags, Mode::empty())?)
+}
+
+fn write_note(data: &Path, run: Uuid, family: &[Process]) -> io::Result<()> {
+    let dir = data.join(RUNS);
+    match fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => drop(notes(data)?),
     }
-    crate::lately::write_local(dir, name, ".unfinished-", &serde_json::to_vec(family)?)
+    let bytes = serde_json::to_vec(family)?;
+    crate::lately::write_local(&dir, &run.to_string(), ".unfinished-", &bytes)
+}
+
+fn take_note(data: &Path, run: Uuid) {
+    if let Ok(dir) = notes(data) {
+        let _ = unlinkat(&dir, run.to_string(), AtFlags::empty());
+    }
+}
+
+/// A note of ours by its name and by what is in it. Anything else isn't touched.
+fn read_note(dir: &OwnedFd, run: Uuid) -> Option<Vec<Process>> {
+    let name = run.to_string();
+    let info = statat(dir, &name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    if info.st_nlink != 1 || info.st_size > 1024 * 1024 {
+        return None;
+    }
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = fs::File::from(openat(dir, &name, flags, Mode::empty()).ok()?);
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    serde_json::from_reader(io::BufReader::new(file)).ok()
 }
 
 /// Ends what outlived the last run of Nonlinear on this data folder, and only that. Usually there
 /// is nothing, and this takes no time.
-pub(crate) fn end_leftovers(dir: &Path, log: &Log) {
-    let notes = fs::read_dir(dir.join(RUNS)).into_iter().flatten().flatten();
-    let notes: Vec<PathBuf> = notes.map(|note| note.path()).collect();
-    if notes.is_empty() {
+pub(crate) fn end_leftovers(data: &Path, log: &Log) {
+    let Ok(dir) = notes(data) else { return };
+    let names = rustix::fs::Dir::read_from(&dir).into_iter().flatten();
+    let runs: Vec<Uuid> = names
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().to_str().ok()?;
+            // As we write it, or the name leads to another file.
+            Uuid::parse_str(name)
+                .ok()
+                .filter(|run| run.to_string() == name)
+        })
+        .collect();
+    if runs.is_empty() {
         return;
     }
     let log = log.clone();
     // Nobody waits for it.
     let name = thread::Builder::new().name("last runs".into());
     let _ = name.spawn(move || {
-        for note in notes {
-            // What is half written is from before its program began.
-            let known = fs::read(&note).ok();
-            let known: Option<Vec<Process>> =
-                known.and_then(|bytes| serde_json::from_slice(&bytes).ok());
-            if let Some(known) = known {
-                let Some(tree) = in_time(Process::tree).flatten() else {
-                    log.line(STILL);
-                    continue;
-                };
-                let family = family_in(&tree, 0, &known);
-                tell(&family, Signal::TERM);
-                let since = Instant::now();
-                while !still_there(&family).is_empty() && since.elapsed() < GRACE {
-                    thread::sleep(PAUSE * 3);
-                }
-                tell(&family, Signal::KILL);
-                thread::sleep(PAUSE);
-                if !still_there(&family).is_empty() {
-                    log.line(STILL);
-                    continue;
-                }
+        for run in runs {
+            let Some(known) = read_note(&dir, run) else {
+                log.line(STILL);
+                continue;
+            };
+            if in_time(Process::tree).flatten().is_none() {
+                log.line(STILL);
+                continue;
             }
-            let _ = fs::remove_file(note);
+            let (_, left) = end_all(
+                known,
+                |_| (),
+                |tree, known| family_in(tree, 0, known),
+                || true,
+                || (GRACE, FORCE),
+            );
+            if left.is_empty() {
+                let _ = unlinkat(&dir, run.to_string(), AtFlags::empty());
+            } else {
+                log.line(format!("{STILL} Still there: {}.", left.join(", ")));
+            }
         }
     });
 }
 
-const STILL: &str = "A command of Run or Test may still be running from before. If it is in the way, end it in \
-     Activity Monitor.";
+const STILL: &str = "An app or test command from an earlier session may still be running. If it’s causing problems, stop it in Activity Monitor.";
 
 // ---- What it prints ----
 
@@ -954,15 +1218,29 @@ impl Screen {
 mod tests {
     use super::*;
 
-    /// As after a hard stop: the pipe closes, and nobody is there who could end anything.
+    fn started(words: &[&str], change: impl FnOnce(&mut Command)) -> std::mem::ManuallyDrop<Asked> {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", START, "sh"]).args(words);
+        change(&mut command);
+        let started = Asked::start(command, Stdio::piped(), Stdio::piped()).unwrap();
+        // Nothing of ours ends it, not even by letting go.
+        std::mem::ManuallyDrop::new(started)
+    }
+
+    fn is_ready(program: &mut Asked) {
+        let signs = program.program.stderr.as_mut().unwrap();
+        let mut one = [0];
+        while one != *b"r" {
+            signs.read_exact(&mut one).unwrap();
+        }
+    }
+
+    /// As after a hard stop: the pipes close, and nobody is there who could end anything.
     #[test]
     fn a_program_ends_when_nonlinear_is_gone() {
         let line = "trap '' TERM; (trap '' TERM; sleep 60) & echo $!; sleep 60";
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", START, "sh", "/bin/sh", "-c", LINE_OF, "sh", line]);
-        let started = Asked::start(command, Stdio::piped(), Stdio::piped()).unwrap();
-        // Nothing of ours ends it, not even by letting go.
-        let mut program = std::mem::ManuallyDrop::new(started);
+        let mut program = started(&["/bin/sh", "-c", LINE_OF, "sh", &ready(), line], |_| ());
+        is_ready(&mut program);
         let mut pipe = program.program.stdin.take().unwrap();
         pipe.write_all(b"go\n").unwrap();
         let mut said = io::BufReader::new(program.program.stdout.take().unwrap());
@@ -981,6 +1259,55 @@ mod tests {
             assert!(since.elapsed() < Duration::from_secs(20));
             thread::sleep(PAUSE);
         }
+        // The same while the settings of the owner's shell hang.
+        let mut program = started(&["/bin/sleep", "60"], |_| ());
+        drop(program.program.stdin.take());
+        drop(program.program.stderr.take());
+        let since = Instant::now();
+        assert!(program.program.wait().unwrap().code().is_none());
+        assert!(since.elapsed() < Duration::from_secs(20));
+    }
+
+    /// The settings of a shell can bring back what was taken out of its surroundings.
+    #[test]
+    fn what_costs_money_goes_out_after_the_owners_settings() {
+        let name = paid().find(|name| *name != "ANTHROPIC_CONFIG_DIR").unwrap();
+        let begin = AiProgram::ALL
+            .into_iter()
+            .find_map(|program| program.facts().strip_prefixes.first())
+            .unwrap();
+        let other = format!("{begin}OURS");
+        let settings = format!(
+            "export {name}=1 {other}=1 NONLINEAR_HOME=1 CDPATH=/tmp ANTHROPIC_CONFIG_DIR=/a KEPT=1; echo NOISE; {LINE_OF}"
+        );
+        let words = [
+            "/bin/sh",
+            "-c",
+            &settings,
+            "sh",
+            &ready(),
+            "/usr/bin/env; exit 7",
+        ];
+        let mut program = started(&words, |_| ());
+        is_ready(&mut program);
+        // `wait` would close it, and that is how the watcher hears that we are gone.
+        let mut pipe = program.program.stdin.take().unwrap();
+        pipe.write_all(b"go\n").unwrap();
+        assert_eq!(program.program.wait().unwrap().code(), Some(7));
+        let mut piece = vec![0; 64 * 1024];
+        let out = program.program.stdout.as_mut().unwrap();
+        let count = out.read(&mut piece).unwrap();
+        let said = String::from_utf8_lossy(&piece[..count]).into_owned();
+        drop(std::mem::ManuallyDrop::into_inner(program));
+        let has = |name: &str| {
+            said.lines()
+                .any(|line| line.starts_with(&format!("{name}=")))
+        };
+        assert!(has("KEPT") && !said.contains("NOISE"), "{said}");
+        for gone in [name, &other, "NONLINEAR_HOME", "CDPATH"] {
+            assert!(!has(gone), "{gone}");
+        }
+        assert!(said.contains(&format!("ANTHROPIC_CONFIG_DIR={NO_PROFILES}\n")));
     }
 
     /// Whatever comes, in whatever pieces, is lines without a character that does something.

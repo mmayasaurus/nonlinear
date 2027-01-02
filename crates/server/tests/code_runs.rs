@@ -19,11 +19,15 @@ use uuid::Uuid;
 
 use WorkChoice::{ChangeCommand, RunTests, Written};
 
+type Happens = Box<dyn FnOnce() + Send>;
+
 /// Somebody at the Mac: what they will press, and what they were shown.
 #[derive(Default)]
 struct Person {
     presses: Mutex<VecDeque<(WorkChoice, String)>>,
     saw: Mutex<Vec<String>>,
+    /// What happens while the last question is open.
+    meanwhile: Mutex<Option<Happens>>,
 }
 
 impl Person {
@@ -51,6 +55,7 @@ struct Code {
     folder: Value,
     tree: PathBuf,
     person: Arc<Person>,
+    runs: Arc<nonlinear_server::Runs>,
 }
 
 fn git(folder: &Path, args: &[&str]) {
@@ -79,10 +84,15 @@ impl Code {
             let shown = format!("{}\n{}", pane.title, pane.text);
             asked.saw.lock().unwrap().push(shown);
             let (choice, reason) = asked.presses.lock().unwrap().pop_front()?;
+            if choice == RunTests
+                && let Some(happens) = asked.meanwhile.lock().unwrap().take()
+            {
+                happens();
+            }
             Some(WorkAnswer { choice, reason })
         });
         let window = Window::new(Arc::new(desk), CopyKind::Test).unwrap();
-        let key = window.key.clone();
+        let (key, runs) = (window.key.clone(), window.runs.clone());
         let s = Server::with(|settings| settings.window = Some(window));
         let window = Agent { key, ..s.owner() };
         let main = s.folder("code");
@@ -107,6 +117,7 @@ impl Code {
             folder,
             tree,
             person,
+            runs,
         }
     }
 
@@ -181,7 +192,7 @@ async fn nothing_but_a_person_in_the_pane_starts_a_command() {
     code.test().await.ok();
     let saw = code.person.saw();
     assert!(saw[0].contains("[npm run test]"), "{}", saw[0]);
-    assert!(saw[2].starts_with("Run this command for the first time?"));
+    assert!(saw[2].starts_with("Save and run this command?"));
     assert!(saw[2].contains("touch made"));
     assert_eq!(code.runs().await["test"]["command"], Value::Null);
     assert_eq!(code.runs().await["test"]["last"], Value::Null);
@@ -193,7 +204,9 @@ async fn nothing_but_a_person_in_the_pane_starts_a_command() {
         .will(&[(Written, "echo a\nb"), (Written, "echo \u{202e}a")]);
     code.test().await.ok();
     let saw = code.person.saw();
-    assert!(saw[1].contains("A command is one line.") && saw[2].contains("can’t be seen"));
+    assert!(
+        saw[1].contains("Enter the command on one line.") && saw[2].contains("hidden character")
+    );
     assert!(!code.tree.join("made").exists());
 
     code.person.will(&[(Written, "touch made"), (RunTests, "")]);
@@ -238,7 +251,7 @@ async fn a_changed_script_is_asked_about_again_with_both_versions() {
         code.person.will(presses);
         code.test().await.ok();
         let saw = code.person.saw();
-        assert!(saw[0].starts_with("The project changed what this command does"));
+        assert!(saw[0].starts_with("This command may run differently"));
         let (before, now) = saw[0].split_once("\nNow\n").unwrap();
         assert!(before.contains("echo old") && now.contains("echo new"));
         assert!(!saw[0].contains("echo same"));
@@ -252,7 +265,7 @@ async fn a_changed_script_is_asked_about_again_with_both_versions() {
     let known = (RunTests, "");
     code.person.will(&[
         (ChangeCommand, ""),
-        (Written, "source ./.env; sh check.sh"),
+        (Written, "sh check.sh; source ./.env"),
         known,
     ]);
     code.test().await.ok();
@@ -278,7 +291,7 @@ async fn a_changed_script_is_asked_about_again_with_both_versions() {
             .saw()
             .pop()
             .unwrap()
-            .contains("Your command before\nsource ./.env; sh check.sh")
+            .contains("Previous command\nsh check.sh; source ./.env")
     );
 }
 
@@ -381,4 +394,258 @@ async fn output_stays_in_memory_until_what_was_shown_is_sent() {
     );
     let said = issue["comments"].to_string();
     assert!(said.contains("Look at this.") && !said.contains("marker-word"));
+}
+
+#[tokio::test]
+async fn nothing_starts_while_everything_is_stopped() {
+    let code = Code::new().await;
+    let stop = json!({"window": {"stop_all": {"after_step": false}}});
+    code.s.call(&code.window, stop).await.ok();
+    assert!(code.s.store.work_stopped());
+    code.person.will(&[(Written, "touch made"), (RunTests, "")]);
+    let _ = code.test().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!code.tree.join("made").exists(), "it ran");
+}
+
+/// The line that runs is in the question, however the command is written.
+#[tokio::test]
+async fn the_question_shows_what_is_behind() {
+    let code = Code::new().await;
+    let package = r#"{"scripts":{"test":"marker-line","check all":"marker-line"}}"#;
+    fs::write(code.tree.join("package.json"), package).unwrap();
+    fs::write(code.tree.join("check.sh"), "marker-line\n").unwrap();
+    fs::create_dir(code.tree.join("real")).unwrap();
+    let only = r#"{"scripts":{"only":"marker-line"}}"#;
+    fs::write(code.tree.join("real/package.json"), only).unwrap();
+    std::os::unix::fs::symlink("real", code.tree.join("link")).unwrap();
+    let mut silent = Vec::new();
+    for command in [
+        "npm run test",
+        "npm run 'check all'",
+        "npm run test>log",
+        "NODE_OPTIONS='--no-warnings --trace-uncaught' npm run test",
+        "! npm run test",
+        "{ npm run test; }",
+        "sh -c 'npm run test'",
+        "sh -o pipefail check.sh",
+        "cd real && npm run only",
+        "cd link && npm run only",
+    ] {
+        // Nobody says yes, so nothing runs.
+        code.person.will(&[(ChangeCommand, "")]);
+        code.person.presses.lock().unwrap().clear();
+        code.person.will(&[(Written, command)]);
+        code.test().await.ok();
+        let saw = code.person.saw().pop().unwrap();
+        assert!(saw.starts_with("Save and run this command?"));
+        if !saw.contains("marker-line") && !saw.contains("can’t tell") {
+            silent.push(command);
+        }
+    }
+    assert!(
+        silent.is_empty(),
+        "the question says nothing for {silent:#?}"
+    );
+}
+
+/// A folder that was approved is a link to another one now.
+#[tokio::test]
+async fn a_link_instead_of_a_folder_is_said() {
+    let code = Code::new().await;
+    let package = |line: &str| format!(r#"{{"scripts":{{"test":"{line}"}}}}"#);
+    for (dir, line) in [("web", "true"), ("other", "marker-line")] {
+        fs::create_dir(code.tree.join(dir)).unwrap();
+        fs::write(code.tree.join(dir).join("package.json"), package(line)).unwrap();
+    }
+    fs::write(code.tree.join("package.json"), "{}").unwrap();
+    // It never gets as far as npm.
+    let command = "false && cd web && npm run test";
+    code.person.will(&[(Written, command), (RunTests, "")]);
+    code.test().await.ok();
+    code.ended().await;
+    fs::rename(code.tree.join("web"), code.tree.join("before")).unwrap();
+    std::os::unix::fs::symlink("other", code.tree.join("web")).unwrap();
+    code.person.saw();
+    code.person.will(&[(RunTests, "")]);
+    code.test().await.ok();
+    code.ended().await;
+    fs::write(code.tree.join("other/package.json"), package("marker-two")).unwrap();
+    code.test().await.ok();
+    let saw = code.person.saw();
+    assert!(
+        saw[0].contains("marker-line") || saw[0].contains("can’t tell"),
+        "first: {}\n\nthen: {}",
+        saw[0],
+        saw[1]
+    );
+}
+
+#[tokio::test]
+async fn a_token_for_cargo_is_neither_shown_nor_kept() {
+    let code = Code::new().await;
+    fs::create_dir(code.tree.join(".cargo")).unwrap();
+    let config = "[registries.ours]\ntoken = \"marker-word\"\n";
+    fs::write(code.tree.join(".cargo/config.toml"), config).unwrap();
+    code.person
+        .will(&[(Written, "false && cargo test"), (RunTests, "")]);
+    code.test().await.ok();
+    code.ended().await;
+    let shown = code.person.saw().join("\n").contains("marker-word");
+    let kept = fs::read_to_string(code.s.file("run-commands.json")).unwrap();
+    assert!(
+        !shown && !kept.contains("marker-word"),
+        "shown: {shown}, kept: {}",
+        kept.contains("marker-word")
+    );
+}
+
+/// One that left the group starts its helper again while it is asked to end.
+#[tokio::test]
+async fn what_starts_while_it_ends_ends_too() {
+    if Process::tree().is_none() {
+        panic!("not tried: nobody may ask who started whom in here");
+    }
+    let code = Code::new().await;
+    let script = "use POSIX; POSIX::setsid(); $SIG{TERM} = sub {}; $| = 1; \
+        while (1) { my $p = fork(); if (!$p) { $SIG{TERM} = 'DEFAULT'; \
+        POSIX::setsid(); exec 'sleep', '45' } \
+        open(F, '>', 'helper'); print F $p; close F; waitpid($p, 0); sleep 1 }";
+    fs::write(code.tree.join("keeps.pl"), script).unwrap();
+    code.person
+        .will(&[(Written, "perl keeps.pl & wait"), (RunTests, "")]);
+    code.test().await.ok();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let helper = || fs::read_to_string(code.tree.join("helper")).unwrap();
+    let first = helper();
+    assert!(runs(&first));
+    code.of("code_run_stop").await;
+    assert_eq!(code.ended().await["state"], "stopped");
+    let last = helper();
+    let goes_on = last != first && runs(&last);
+    let notes = fs::read_dir(code.s.file("runs")).unwrap().count();
+    if goes_on {
+        let pid = Pid::from_raw(last.trim().parse().unwrap()).unwrap();
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+    }
+    assert!(!goes_on, "the helper goes on, and {notes} notes are left");
+}
+
+/// What is offered goes into the folder that it names.
+#[tokio::test]
+async fn an_offer_names_no_option_of_cd() {
+    let code = Code::new().await;
+    fs::write(code.tree.join("package.json"), "{}").unwrap();
+    fs::create_dir(code.tree.join("-P")).unwrap();
+    let package = r#"{"scripts":{"test":"true"}}"#;
+    fs::write(code.tree.join("-P/package.json"), package).unwrap();
+    let found = code.runs().await["test"]["found"][0]["command"].clone();
+    assert_ne!(found, "cd -P && npm run test");
+}
+
+/// The project alone chooses the name of the folder, so it must not choose what is shown either.
+#[tokio::test]
+async fn an_offer_with_a_space_shows_the_right_folder() {
+    let code = Code::new().await;
+    let package = |line: &str| format!(r#"{{"scripts":{{"test":"{line}"}}}}"#);
+    fs::write(code.tree.join("package.json"), "{}").unwrap();
+    for (dir, line) in [("a b", "echo ran-one > ../ran"), ("b", "harmless")] {
+        fs::create_dir(code.tree.join(dir)).unwrap();
+        fs::write(code.tree.join(dir).join("package.json"), package(line)).unwrap();
+    }
+    let offered = code.runs().await["test"]["found"][0]["command"].clone();
+    let offered = offered.as_str().unwrap().to_owned();
+    code.person.will(&[(Written, &offered), (RunTests, "")]);
+    code.test().await.ok();
+    code.ended().await;
+    let first = code.person.saw().pop().unwrap();
+    let ran = fs::read_to_string(code.tree.join("ran")).unwrap_or_default();
+    let changed = package("echo ran-two > ../ran");
+    fs::write(code.tree.join("a b/package.json"), changed).unwrap();
+    code.person.will(&[(RunTests, "")]);
+    code.test().await.ok();
+    code.ended().await;
+    let second = code.person.saw().pop().unwrap();
+    let after = fs::read_to_string(code.tree.join("ran")).unwrap_or_default();
+    assert!(
+        first.contains("ran-one") && second.contains("ran-two"),
+        "offered: {offered}\nran: {ran}then: {after}\nfirst: {first}\n\nsecond: {second}"
+    );
+}
+
+/// A name can't get out of its quotes.
+#[tokio::test]
+async fn a_folder_name_runs_nothing() {
+    let code = Code::new().await;
+    fs::write(code.tree.join("package.json"), "{}").unwrap();
+    let dir = code.tree.join("a'$(touch made)`touch made`;touch made");
+    fs::create_dir(&dir).unwrap();
+    let package = r#"{"scripts":{"test":"echo right > ../right"}}"#;
+    fs::write(dir.join("package.json"), package).unwrap();
+    let offered = code.runs().await["test"]["found"][0]["command"].clone();
+    code.person
+        .will(&[(Written, offered.as_str().unwrap()), (RunTests, "")]);
+    code.test().await.ok();
+    let last = code.ended().await;
+    assert!(!code.tree.join("made").exists() && !dir.join("made").exists());
+    assert!(code.tree.join("right").exists(), "{offered} {last}");
+}
+
+/// The next start takes away only notes that Nonlinear wrote.
+#[tokio::test]
+async fn a_start_removes_nothing_through_a_link() {
+    let (s, _, _) = talking();
+    let other = s.folder("other");
+    fs::write(other.join("work.txt"), "not ours").unwrap();
+    std::os::unix::fs::symlink(&other, s.file("runs")).unwrap();
+    let s = s.again();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(other.join("work.txt").exists(), "{:?}", s.file("runs"));
+}
+
+/// Each of them is another way to lose sight of a command between the question and its start.
+#[tokio::test]
+async fn a_yes_counts_only_for_what_was_there_when_it_was_asked() {
+    let code = Code::new().await;
+    let script = code.tree.join("check.sh");
+    fs::write(&script, "touch made\n").unwrap();
+    let (runs, store) = (Arc::clone(&code.runs), Arc::clone(&code.s.store));
+    let changes = script.clone();
+    let happens: [(&str, Happens); 3] = [
+        ("the last window closes", Box::new(move || runs.stop_all())),
+        (
+            "the script changes",
+            Box::new(move || fs::write(changes, "touch made more\n").unwrap()),
+        ),
+        (
+            "everything is stopped",
+            Box::new(move || {
+                let ctx = nonlinear_core::testing::owner_ctx();
+                store.block_work(&ctx, Vec::new()).unwrap();
+            }),
+        ),
+    ];
+    for (what, happens) in happens {
+        code.person
+            .will(&[(Written, "sh check.sh"), (RunTests, "")]);
+        *code.person.meanwhile.lock().unwrap() = Some(happens);
+        let why = code.test().await.refused(400);
+        assert!(!why.is_empty(), "{what}");
+        assert_eq!(code.runs().await["test"]["last"], Value::Null, "{what}");
+    }
+    assert!(!code.tree.join("made").exists());
+}
+
+#[tokio::test]
+async fn stop_everything_ends_what_runs_and_names_it_before() {
+    let code = Code::new().await;
+    code.person.will(&[(Written, "sleep 100"), (RunTests, "")]);
+    code.test().await.ok();
+    let ask = json!({"window": "work_stop"});
+    let named = code.s.call(&code.window, ask).await.ok()["commands"].clone();
+    assert_eq!(named, json!(["sleep 100"]));
+    let stop = json!({"window": {"stop_all": {"after_step": false}}});
+    code.s.call(&code.window, stop).await.ok();
+    assert_eq!(code.ended().await["state"], "stopped");
+    code.test().await.refused(400);
 }

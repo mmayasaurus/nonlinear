@@ -260,7 +260,7 @@ impl Store {
     ) -> Result<i64, CoreError> {
         if ctx.actor != crate::Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can send what a program printed.".into(),
+                "Only the owner can send command output to an issue.".into(),
             ));
         }
         let (sha, _) = self.save_for_issue(ctx, printed.as_bytes())?;
