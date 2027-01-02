@@ -12,6 +12,7 @@ import { Diagram } from './page/diagram.tsx'
 import { BlocksAround, DIAGRAM, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
+import { ChangedPassages } from './changed-passages.tsx'
 import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
@@ -108,7 +109,13 @@ export function Markdown({ text: written, comment, outside = false, isCopiedArou
   ) : (
     <>
       {slots.map(({ key, show }) => <Fragment key={key}>{show}</Fragment>)}
-      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long to format or highlight changes.</p>}
+      {places.length > 0 && !isWaiting && (places.some(({ shows }) => shows)
+        // Of two texts side by side, each would say the same again.
+        ? <p className="markdown-more">This text is too long to format or highlight changes.</p>
+        : <>
+          <p className="markdown-more">This text is too long to format. These are the changes in it.</p>
+          <ChangedPassages places={places} />
+        </>)}
       <AsWritten key={text} text={text} line={isWaiting ? undefined : slots.find(({ key }) => key === 'search')?.line} />
     </>
   )

@@ -16,6 +16,8 @@ import { $prose } from '@milkdown/kit/utils'
 import { webAddress } from '../link.tsx'
 import { localLink } from '../markdown.tsx'
 import { carry } from './carry.ts'
+import { marks, placeMarks } from './marks.ts'
+import type { ChangedPlace } from '../changed.ts'
 import { liveBlocks, type LiveBlock, type LiveKinds } from './live-blocks.ts'
 import { indent, isInTable, moveBy, outdent, toggleBox, toggleLook } from './commands.ts'
 import type { FilesHere, Landed } from './files.tsx'
@@ -112,6 +114,8 @@ export interface OpenedPage {
   lookAgain: () => void
   /** `text`: the one in which their lines count. `null`: another one than is shown. */
   place: (all: readonly Placed[], text: string | null) => void
+  /** Marks what others changed. `text` as for `place`: with another one there are none. */
+  mark: (places: readonly ChangedPlace[], text: string | null) => void
   run: (command: Command) => void
   /** The files on their way to the page, and what shows for each. A new one waits at this place, or at
       the end. */
@@ -265,7 +269,7 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
   )
   const far: Shown = new Map()
   const draws = new Set<() => void>()
-  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.live, ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), tells].flat()
+  const parts: MilkdownPlugin[] = [pictures, written, $prose(() => pictureViews(ways.files, far, draws)), $prose(uploads), $prose(() => liveBlocks(ways.live, ways.onBlocks)), clipboard, cursor, $prose(() => signs(ways.known)), $prose(() => folds(() => ways.known.icon('chevron'))), $prose(() => atCursor(ways.hint)), $prose(headings), $prose(slots), $prose(marks), tells].flat()
   for (const one of parts) editor.use(one)
   await editor.create()
   const view = editor.ctx.get(editorViewCtx)
@@ -324,6 +328,17 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
         }
       }
       view.dispatch(placeSlots(view.state, all, source()?.source === counted ? source() : null))
+    },
+    mark(places, counted) {
+      // The marks are drawn into the line with the cursor, and then the editor puts that back where it
+      // last knew it. A key may have moved it a moment ago, and the browser says so only later.
+      const before = view.state
+      view.dom.ownerDocument.dispatchEvent(new Event('selectionchange'))
+      // A letter was still on its way, too. The marks come with the text that has it.
+      if (view.state.doc !== before.doc) return
+      const source = markdownSourceKey.getState(view.state)?.current
+      const tr = placeMarks(view.state, places, counted !== null && source?.source === counted ? source : null)
+      if (tr) view.dispatch(tr)
     },
     says(more) {
       view.setProps({ attributes: { ...attributes, ...more } })

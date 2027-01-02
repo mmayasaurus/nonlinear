@@ -213,6 +213,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: 1,
         },
         WindowOp::PageNamedIn { page: 1 },
+        WindowOp::PageSince {
+            page: 1,
+            read: None,
+        },
+        WindowOp::SawPage {
+            page: 1,
+            version: 1,
+            places: vec![],
+        },
         WindowOp::TextPageLinks {
             source: nonlinear_wire::PageSource::Message(1),
         },

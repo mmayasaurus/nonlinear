@@ -8,9 +8,10 @@ use std::ops::Range;
 use comrak::nodes::{NodeLinkReferenceDefinition, NodeValue};
 use comrak::{Arena, parse_document};
 use nonlinear_wire::{
-    AnswerSuggestions, NoteReply, PageConflict, PageHow, PageLine, PageSuggestions, SuggestedMark,
-    SuggestedPlace, SuggestionAnswer, SuggestionDecided, SuggestionEnd, SuggestionSkipped,
-    SuggestionStays, SuggestionView, SuggestionsAnswered, SuggestionsOf, WritePage, Wrote,
+    AnswerSuggestions, NoteReply, PageAccess, PageConflict, PageHow, PageLine, PageMark,
+    PageSuggestions, SuggestedMark, SuggestedPlace, SuggestionAnswer, SuggestionDecided,
+    SuggestionEnd, SuggestionSkipped, SuggestionStays, SuggestionView, SuggestionsAnswered,
+    SuggestionsOf, WritePage, Wrote,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -126,7 +127,7 @@ fn decide_key(page: i64) -> String {
     format!("page.decide.{page}")
 }
 
-fn setting(c: &Connection, key: &str) -> Result<Option<String>, CoreError> {
+pub(super) fn setting(c: &Connection, key: &str) -> Result<Option<String>, CoreError> {
     Ok(c.prepare_cached("SELECT value FROM settings WHERE key=?1")?
         .query_row([key], |r| r.get(0))
         .optional()?)
@@ -160,11 +161,38 @@ pub(super) fn deciders(c: &Connection, page: i64) -> Result<Vec<i64>, CoreError>
     Ok(serde_json::from_str(&kept)?)
 }
 
+/// Who sees the page, if only some do. The page itself says "none" then.
+pub(super) fn let_only(
+    c: &Connection,
+    page: i64,
+    only: &[(i64, PageAccess)],
+) -> Result<(), CoreError> {
+    let value = serde_json::to_string(&only.iter().copied().collect::<BTreeMap<_, _>>())?;
+    set(
+        c,
+        &format!("page.only.{page}"),
+        (!only.is_empty()).then_some(value.as_str()),
+    )
+}
+
+pub(super) fn only(c: &Connection, page: i64) -> Result<Vec<(i64, PageAccess)>, CoreError> {
+    let Some(kept) = setting(c, &format!("page.only.{page}"))? else {
+        return Ok(Vec::new());
+    };
+    let kept: BTreeMap<i64, PageAccess> = serde_json::from_str(&kept)?;
+    Ok(kept.into_iter().collect())
+}
+
 /// Whoever is retired decides nowhere any more, and back in the crew only once the owner says so.
 pub(crate) fn decides_no_more(c: &Connection, crew: i64) -> Result<(), CoreError> {
     c.execute(
         "UPDATE settings SET value=(SELECT json_group_array(one.value) FROM json_each(settings.value) one WHERE one.value<>?1)
          WHERE key GLOB 'page.decide.*' AND ?1 IN (SELECT one.value FROM json_each(settings.value) one)",
+        [crew],
+    )?;
+    // The page stays one for some, also once nobody of them is left: never for all.
+    c.execute(
+        "UPDATE settings SET value=json_remove(value,'$.\"'||?1||'\"') WHERE key GLOB 'page.only.*'",
         [crew],
     )?;
     Ok(())
@@ -253,14 +281,14 @@ fn no_say(
 
 /// Bytes of the older text, and what stands there in the newer one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Hunk {
-    was: Range<usize>,
-    now: Range<usize>,
+pub(super) struct Hunk {
+    pub was: Range<usize>,
+    pub now: Range<usize>,
 }
 
 /// The passages that differ, each as large as it has to be, and how many pieces of the older text
 /// are in them. All of them put into the older text give the newer one, byte for byte.
-fn hunks(old: &str, new: &str) -> (Vec<Hunk>, usize, usize) {
+pub(super) fn hunks(old: &str, new: &str) -> (Vec<Hunk>, usize, usize) {
     let cuts = [pieces(old), pieces(new)];
     let sides = [
         Side::from_pieces(old, &cuts[0]),
@@ -336,7 +364,10 @@ fn hunks(old: &str, new: &str) -> (Vec<Hunk>, usize, usize) {
 }
 
 /// The older text with these passages changed. They are in order.
-fn with<'t>(old: &str, changes: impl Iterator<Item = (&'t Range<usize>, &'t str)>) -> String {
+pub(super) fn with<'t>(
+    old: &str,
+    changes: impl Iterator<Item = (&'t Range<usize>, &'t str)>,
+) -> String {
     let mut text = String::new();
     let mut from = 0;
     for (was, now) in changes {
@@ -799,6 +830,7 @@ fn accept(tx: &Tx, of: Kept, why: Option<&str>) -> Result<Option<SuggestionSkipp
             (how.as_str(), of.author.as_str()),
             0,
         )?;
+        credit(tx.conn, &of, &now, n)?;
         write::becomes_current(tx, of.page, n, &it.text, &of.author)?;
         files::keep(tx.conn, of.page, &of.pin.files)?;
         write::told(tx, of.page, Some(&now), n, "accepted")?;
@@ -806,6 +838,51 @@ fn accept(tx: &Tx, of: Kept, why: Option<&str>) -> Result<Option<SuggestionSkipp
     }
     end(tx, of, SuggestionEnd::Accepted, why, number)?;
     Ok(None)
+}
+
+/// Whoever gave a suggestion other words wrote those, and not its author.
+fn credit(c: &Connection, of: &Kept, now: &Version, n: u32) -> Result<(), CoreError> {
+    if of.pin.helped.is_empty() {
+        return Ok(());
+    }
+    let suggested = version(c, of.page, Some(of.pin.text))?;
+    let by: BTreeMap<String, String> = (Side::of(&suggested.text).parts.iter())
+        .zip(&suggested.writers)
+        .map(|(part, by)| (part.words.to_owned(), by.clone()))
+        .collect();
+    let there: BTreeSet<String> = (Side::of(&now.text).parts.iter())
+        .map(|part| part.words.to_owned())
+        .collect();
+    let new = version(c, of.page, Some(n))?;
+    let writers: Vec<String> = (Side::of(&new.text).parts.iter().zip(new.writers))
+        .map(|(part, was)| match by.get(part.words) {
+            Some(by) if !there.contains(part.words) => by.clone(),
+            _ => was,
+        })
+        .collect();
+    c.execute(
+        "UPDATE page_versions SET writers=?3 WHERE page_id=?1 AND version=?2",
+        params![of.page, n, serde_json::to_string(&writers)?],
+    )?;
+    Ok(())
+}
+
+/// Everybody who wrote in this suggestion: its author, and whoever gave it other words.
+pub(super) fn writers_of(c: &Connection, id: i64) -> Result<Vec<String>, CoreError> {
+    let sql = format!("{COLUMNS} WHERE id=?1 AND {IS_ONE}");
+    let mut statement = c.prepare_cached(&sql)?;
+    let mut rows = statement.query([id])?;
+    let Some(row) = rows.next()? else {
+        return Ok(Vec::new());
+    };
+    let of = kept(row)?;
+    Ok(std::iter::once(of.author).chain(of.pin.helped).collect())
+}
+
+/// The version with its words as they are now.
+pub(super) fn text_of(c: &Connection, id: i64) -> Result<u32, CoreError> {
+    let sql = format!("SELECT pin ->> '$.suggestion.text' FROM notes WHERE id=?1 AND {IS_ONE}");
+    Ok(c.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
 }
 
 /// Opens it again. What was accepted goes out of the page, if nobody wrote there since.
@@ -838,7 +915,7 @@ fn edit(tx: &Tx, mut of: Kept, texts: &[String]) -> Result<(), CoreError> {
     let other =
         || CoreError::Invalid("This suggestion changed. Open it again, then edit it.".into());
     // What it said before stays in its thread, where everybody can read it.
-    let before = (both(&it, &now.text)
+    let said_before = (both(&it, &now.text)
         .into_iter()
         .filter_map(|place| place.text))
     .collect::<Vec<_>>()
@@ -882,14 +959,16 @@ fn edit(tx: &Tx, mut of: Kept, texts: &[String]) -> Result<(), CoreError> {
             of.pin.files.push(file);
         }
     }
-    of.pin.text = write::record(tx, of.page, Some(&now), &text, (SUGGESTED, &me), 0)?;
+    // Beside its words from before, so that whoever wrote the others still stands at them.
+    let before = version(tx.conn, of.page, Some(of.pin.text))?;
+    of.pin.text = write::record(tx, of.page, Some(&before), &text, (SUGGESTED, &me), 0)?;
     of.pin.base = now.number;
     if me != of.author && !of.pin.helped.contains(&me) {
         of.pin.helped.push(me);
     }
     of.pin.sessions.extend(tx.ctx.session.iter().cloned());
     of.pin.refused = false;
-    becomes(tx, &of, "edited", Some(&before))
+    becomes(tx, &of, "edited", Some(&said_before))
 }
 
 impl Store {
@@ -1173,20 +1252,54 @@ fn preview(page: &str, mut all: Vec<(i64, Range<usize>, String)>) -> (String, Ve
         at += now.len();
         from = was.end;
     }
-    let cuts = [pieces(page), pieces(&text)];
-    let (old, new) = (
-        Side::from_pieces(page, &cuts[0]),
-        Side::from_pieces(&text, &cuts[1]),
-    );
-    let mut names = Names::default();
-    let diff = compare(&old, &names.of(&old), &new, &names.of(&new));
     let of = |at: usize, in_new: bool| {
         let far = |(_, was, now): &&(i64, Range<usize>, Range<usize>)| {
             let range = if in_new { now } else { was };
-            range.start.saturating_sub(at) + at.saturating_sub(range.end)
+            // Where one ends the next one can begin.
+            let is_in = range.contains(&at);
+            (
+                !is_in,
+                range.start.saturating_sub(at) + at.saturating_sub(range.end),
+            )
         };
         spots.iter().min_by_key(far).map(|(id, ..)| *id)
     };
+    let marks = marks_between(page, &text, of)
+        .into_iter()
+        .map(|Marked { of, mark, .. }| SuggestedMark {
+            suggestion: of,
+            line: mark.line,
+            was: mark.was,
+            now: mark.now,
+        })
+        .collect();
+    (text, marks)
+}
+
+/// A piece that differs between two texts.
+pub(super) struct Marked<T> {
+    pub of: T,
+    pub mark: PageMark,
+    /// Which part of the newer text it is, unless it is gone.
+    pub part: Option<usize>,
+    /// It is gone here and stands in another place.
+    pub moved: bool,
+}
+
+/// Each piece that differs between two texts, in the order of the newer one: whose it is, by the byte
+/// at which it stands there, or in the older text if it is gone, and which part of the newer text it is.
+pub(super) fn marks_between<T>(
+    was: &str,
+    text: &str,
+    of: impl Fn(usize, bool) -> Option<T>,
+) -> Vec<Marked<T>> {
+    let cuts = [pieces(was), pieces(text)];
+    let (old, new) = (
+        Side::from_pieces(was, &cuts[0]),
+        Side::from_pieces(text, &cuts[1]),
+    );
+    let mut names = Names::default();
+    let diff = compare(&old, &names.of(&old), &new, &names.of(&new));
     let mut marks = Vec::new();
     let replaced = |n: usize| diff.changes[n].is_one_for_one();
     for (j, origin) in diff.origins.iter().enumerate() {
@@ -1198,11 +1311,16 @@ fn preview(page: &str, mut all: Vec<(i64, Range<usize>, String)>) -> (String, Ve
             _ => None,
         };
         let at = cuts[1][new.parts[j].piece as usize].from;
-        marks.extend(of(at, true).map(|suggestion| SuggestedMark {
-            suggestion,
-            line: line_at(&text, at),
+        let mark = PageMark {
+            line: line_at(text, at),
             was,
             now: Some(new.parts[j].words.to_owned()),
+        };
+        marks.extend(of(at, true).map(|of| Marked {
+            of,
+            mark,
+            part: Some(j),
+            moved: false,
         }));
     }
     for (i, fate) in diff.fates.iter().enumerate() {
@@ -1217,15 +1335,20 @@ fn preview(page: &str, mut all: Vec<(i64, Range<usize>, String)>) -> (String, Ve
         let next =
             follows(&diff, i + 1).map_or(text.len(), |j| cuts[1][new.parts[j].piece as usize].from);
         let at = cuts[0][old.parts[i].piece as usize].from;
-        marks.extend(of(at, false).map(|suggestion| SuggestedMark {
-            suggestion,
-            line: line_at(&text, next),
+        let mark = PageMark {
+            line: line_at(text, next),
             was: Some(old.parts[i].words.to_owned()),
             now: None,
+        };
+        marks.extend(of(at, false).map(|of| Marked {
+            of,
+            mark,
+            part: None,
+            moved: matches!(fate, Fate::Moved(_)),
         }));
     }
-    marks.sort_by_key(|mark| mark.line);
-    (text, marks)
+    marks.sort_by_key(|one| one.mark.line);
+    marks
 }
 
 #[cfg(test)]

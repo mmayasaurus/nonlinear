@@ -595,6 +595,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("brief.rs", "brief_with_meaning"),
         // The last full version a shift read is the base for its next edit.
         ("pages/tree.rs", "page_section"),
+        // What of a page was in front of the owner. Nobody decides it, and it changes nothing of the page.
+        ("pages/since.rs", "saw_page"),
         (
             "runs.rs",
             "is_there program_is_closed report report_after_retirement",

@@ -27,7 +27,8 @@ import type { Named } from './signs.ts'
 import { useGrip } from './grip.ts'
 import { cellWithCursor, TableGrips } from './table-grips.tsx'
 import { besides } from './uploads.ts'
-import type { Writes } from './page-text.tsx'
+import type { ChangedPlace } from '../changed.ts'
+import type { Marks, Writes } from './page-text.tsx'
 
 interface PageEditorProps extends Writes {
   text: string
@@ -36,6 +37,8 @@ interface PageEditorProps extends Writes {
   slots: readonly Slot[]
   /** The lines of the slots count in this very text. */
   areLinesOurs: boolean
+  /** What others changed. `stay`: somebody is writing, and the marks stay at their words. */
+  marks?: Marks | undefined
   pages?: PageHref | undefined
   /** What stands there until the editor is ready. */
   children: ReactNode
@@ -55,7 +58,7 @@ const icons = ['chevron', 'check', 'flag', 'pin', 'proof', 'film', 'docs', 'text
 
 /** The text of a page, written where it is read. */
 export default function PageEditor(props: PageEditorProps) {
-  const { text, name, slots, areLinesOurs, pages, children, pageNames = [], issues = [] } = props
+  const { text, name, slots, areLinesOurs, marks, pages, children, pageNames = [], issues = [] } = props
   const root = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   const drawn = useRef<HTMLDivElement>(null)
@@ -86,7 +89,7 @@ export default function PageEditor(props: PageEditorProps) {
 
   // ---- What the editor asks and tells ----
 
-  const [marked, mark] = useState(0)
+  const [lineAt, markLine] = useState(0)
   const [isMore, showMore] = useState(false)
   /** Where Esc was pressed. There the menu stays shut until its sign is gone. */
   const [shut, setShut] = useState<number>()
@@ -111,12 +114,16 @@ export default function PageEditor(props: PageEditorProps) {
   const matches = asking === undefined || !page ? [] : linesFor(asking, { isMore, pageNames, issues, state: page.view.state, short: !!field })
   const lines = asking?.for === 'block' ? matches : matches.slice(0, MOST_FOUND)
   const isAsking = asking !== undefined && asking.from !== shut && (asking.for !== 'block' || lines.length > 0)
-  const at = Math.min(marked, lines.length - 1)
+  const at = Math.min(lineAt, lines.length - 1)
   const chosen = page?.view.state.selection
   const withBar = page !== undefined && (isHere || isTurning) && !isPointing && !isBarShut && !isAsking && chosen instanceof TextSelection && !chosen.empty && !chosen.$from.parent.type.spec.code
   const picture = page && (isHere || isTurning) && !isBarShut && chosen instanceof NodeSelection && chosen.node.type.name === 'image' ? (chosen.node.attrs as PictureAttrs) : undefined
 
   const choose = (isPicture: boolean) => {
+    if (files?.refuse) {
+      files.refuse()
+      return
+    }
     if (!chooser.current) return
     // Else the same file again would be no change, and nothing would happen.
     chooser.current.value = ''
@@ -131,7 +138,7 @@ export default function PageEditor(props: PageEditorProps) {
     }
     const { view } = page
     const { tr, selection: { from: end } } = view.state
-    mark(0)
+    markLine(0)
     if (asking.for !== 'block') {
       const words = asking.for === 'page' ? `[[${line.words}]]` : line.id
       const isClosed = asking.for === 'page' && view.state.doc.textBetween(end, Math.min(end + 2, view.state.selection.$from.end())) === ']]'
@@ -227,14 +234,14 @@ export default function PageEditor(props: PageEditorProps) {
     if (!isAsking) return onPictureKey(event)
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
     const line = lines[at]
-    if (by !== 0 && line) mark((at + by + lines.length) % lines.length)
+    if (by !== 0 && line) markLine((at + by + lines.length) % lines.length)
     else if ((event.key === 'Enter' || event.key === 'Tab') && line) pick(line)
     else if (event.key === 'Escape') {
       askIssue(undefined)
       setShut(asking.from)
     } else {
       // Whatever is typed on finds other lines.
-      if (event.key.length === 1 || event.key === 'Backspace') mark(0)
+      if (event.key.length === 1 || event.key === 'Backspace') markLine(0)
       return false
     }
     event.preventDefault()
@@ -317,6 +324,11 @@ export default function PageEditor(props: PageEditorProps) {
       return dom ? [{ ...one, dom }] : []
     }), areLinesOurs ? text : null)
   }, [page, places, areLinesOurs, text, hosts])
+
+  const marked = marks === 'stay' ? marks : JSON.stringify(marks ?? [])
+  useLayoutEffect(() => {
+    if (page && marked !== 'stay') page.mark(JSON.parse(marked) as ChangedPlace[], areLinesOurs ? text : null)
+  }, [page, marked, areLinesOurs, text, freed])
 
   // ---- Files on their way ----
 

@@ -191,7 +191,7 @@ function isThere({ line, was, now }: ChangedPlace, text: string, starts: readonl
 
 /** Those of the places that are still in this text. Where somebody has written since then,
     nobody can say any more what of it is whose. */
-export function stillThere(text: string, places: readonly ChangedPlace[]): ChangedPlace[] {
+export function stillThere<P extends ChangedPlace>(text: string, places: readonly P[]): P[] {
   const starts = startsOf(text)
   return places.filter((place) => isThere(place, text, starts))
 }

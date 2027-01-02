@@ -206,6 +206,8 @@ fn seen_by(op: &Op) -> fn() {
         Op::Window(op) => match op {
             WindowOp::PageCompare { .. }
             | WindowOp::PageNamedIn { .. }
+            | WindowOp::PageSince { .. }
+            | WindowOp::SawPage { .. }
             | WindowOp::IssuePageLinks { .. }
             | WindowOp::TextPageLinks { .. }
             | WindowOp::ProjectFiles { .. }
@@ -1285,6 +1287,7 @@ async fn what_is_read() {
                 private: false,
                 only_owner_writes: true,
                 suggests: false,
+                from: None,
             },
         },
     )
