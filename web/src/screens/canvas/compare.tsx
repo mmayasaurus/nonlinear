@@ -315,7 +315,20 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLat
       </div>
       {long > high ? (
         // The page itself takes no press. This lies over it, as long as the page is, and takes it along.
-        <div className="canvas-compare-scroll" tabIndex={0} role="region" aria-label={`Full preview of ${title}`} onScroll={({ currentTarget }) => { doc?.defaultView?.scrollTo({ top: currentTarget.scrollTop / scale, behavior: 'instant' }) }}>
+        <div className="canvas-compare-scroll" tabIndex={0} role="region" aria-label={`Full preview of ${title}`} onScroll={({ currentTarget }) => {
+          const top = currentTarget.scrollTop
+          doc?.defaultView?.scrollTo({ top: top / scale, behavior: 'instant' })
+          // The same place stands beside it. The shorter one waits at its end, and never pulls the longer one back.
+          const isLed = currentTarget.hasAttribute('data-follows')
+          currentTarget.removeAttribute('data-follows')
+          if (isLed) return
+          for (const one of currentTarget.closest('.canvas-compare-stage')?.querySelectorAll('.canvas-compare-scroll') ?? []) {
+            const there = Math.min(top, one.scrollHeight - one.clientHeight)
+            if (one === currentTarget || Math.abs(one.scrollTop - there) < 1) continue
+            one.toggleAttribute('data-follows', true)
+            one.scrollTop = there
+          }
+        }}>
           <div style={{ height: long * scale }}>{children}</div>
         </div>
       ) : children}
