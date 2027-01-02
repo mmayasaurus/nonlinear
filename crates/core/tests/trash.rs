@@ -3914,6 +3914,11 @@ fn undo_of_an_addition_follows_the_request_and_protects_later_work() {
             .save_automation(&owner_ctx(), None, &rule, None)
             .unwrap();
         assert!(b.store.undo(&owner_ctx(), added, None).is_err());
+        let by_hand = b
+            .store
+            .trash(&owner_ctx(), TrashKind::Status, &status.to_string())
+            .unwrap_err();
+        assert!(by_hand.to_string().contains("\"Rule\" uses this status"));
         trash(&b, TrashKind::Automation, saved.id);
     }
     b.store.undo(&owner_ctx(), added, None).unwrap();

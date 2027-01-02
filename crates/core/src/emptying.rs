@@ -2506,7 +2506,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         // they still say which earlier joins have to stay as they are.
         let name = in_events(kind);
         let condition = format!(
-            "kind LIKE '{name}.%' AND kind NOT IN ('label.join', 'label.unjoin')
+            "kind LIKE '{name}.%' AND kind NOT IN ('label.join', 'label.unjoin', 'status.type')
                  AND coalesce(after ->> '{name}', before ->> '{name}')
                  IN (SELECT value FROM json_each(?2))"
         );
