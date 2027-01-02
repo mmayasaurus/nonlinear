@@ -1,6 +1,8 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { ChatPage } from '../../wire/ChatPage.ts'
-import { holds, moved, readAround } from './around.ts'
+import type { TurnFile } from '../../wire/TurnFile.ts'
+import { changedFiles, holds, moved, readAround, suggestWords } from './around.ts'
+import { isGoneFrom } from './conversation.tsx'
 import { suggestionsFor } from './suggestions.ts'
 
 const page = (more: Partial<ChatPage>): ChatPage => ({
@@ -37,4 +39,39 @@ test('a saved order keeps what came later and leaves out what nobody knows', () 
   const { above } = readAround({ above: [['running', false], ['from-later', true], ['running', true]] })
   expect(above).toEqual([{ id: 'running', on: false }, { id: 'suggestions', on: true }, { id: 'changed', on: false }])
   expect(moved(above, 'changed', 'running', 'before').map(({ id }) => id)).toEqual(['changed', 'running', 'suggestions'])
+})
+
+const reply = (id: number, count: number, files: TurnFile[]) => ({
+  id, by: 'model' as const, state: 'whole' as const, model: 'model-a', at: 0, words: 'Done.', files: [],
+  turn_use: {
+    requested: 'model-a', agent: null, project: null, place: { account: { program: 'codex' as const, account: null } },
+    tokens: null, instructions: 0, project_text: 0, earlier: 0, files: 0, file_text: 0,
+    changed: { before: 1, after: 2, count, added: 0, removed: 0, by_command: false, at_least: false, files },
+  },
+})
+const file = (path: string): TurnFile => ({ path, how: 'changed', lines: [1, 1] })
+
+test('a count that isn’t whole says so', () => {
+  const said = [reply(4, 2, [file('a'), file('b')]), reply(5, 1, [file('a')])]
+  expect(changedFiles(page({ said }))).toEqual({ count: 2, atLeast: false })
+  expect(changedFiles(page({ said, more: true })).atLeast).toBe(true)
+  expect(changedFiles(page({ said: [reply(4, 301, [file('a')])] })).atLeast).toBe(true)
+})
+
+test('a suggestion sends nothing while a message is on its way', () => {
+  const say = vi.fn()
+  const write = vi.fn()
+  suggestWords('Commit.', { sends: true, guard: { run: () => false }, say, write })
+  expect(say).not.toHaveBeenCalled()
+  suggestWords('Commit.', { sends: true, guard: { run: (start) => { start(); return true } }, say, write })
+  expect(say).toHaveBeenCalledExactlyOnceWith('Commit.')
+  expect(write).not.toHaveBeenCalled()
+})
+
+test('a message is missing only once everything before it is loaded', () => {
+  const said = [reply(4, 0, []), reply(6, 0, [])]
+  expect(isGoneFrom(page({ said, more: true }), 3)).toBe(false)
+  expect(isGoneFrom(page({ said }), 3)).toBe(true)
+  expect(isGoneFrom(page({ said, more: true }), 5)).toBe(true)
+  expect(isGoneFrom(page({ said }), 6)).toBe(false)
 })

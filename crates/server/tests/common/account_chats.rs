@@ -549,6 +549,33 @@ async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile
     assert_eq!(shown["before"], Value::Null, "{shown}");
     assert_ne!(shown["now"], "later", "{shown}");
     s.call(&page, file("theirs")).await.refused(400);
+
+    // A key shows nothing either, also where the reply took it out of a file with a harmless name.
+    fs::write(
+        folder.join("worked"),
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nxyz\n",
+    )
+    .unwrap();
+    s.call(&page, say(chat, "run it")).await.ok();
+    may_i(&s, &page, chat).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":null}})),
+    )
+    .await
+    .ok();
+    ended(&s, chat).await;
+    let after = page_of(&s, &page, chat).await;
+    let mut said = after["said"].as_array().unwrap().iter();
+    let reply = said.rfind(|one| one["by"] == "model").unwrap();
+    assert_eq!(reply["turn_use"]["changed"]["files"][0]["path"], "worked");
+    let hidden = chats(json!({"turn_file":{"chat":chat,"said":reply["id"],"path":"worked"}}));
+    let hidden = s.call(&page, hidden).await.ok();
+    assert_eq!(hidden["kind"], "hidden", "{hidden}");
+    assert_eq!(
+        (&hidden["before"], &hidden["now"]),
+        (&Value::Null, &Value::Null)
+    );
 }
 
 #[tokio::test]
@@ -1240,6 +1267,9 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         s.call(&page, say(chat, message)).await.ok();
         if !matches!(message, "network" | "sandbox") {
             may_i(&s, &page, chat).await;
+            if message == "command" {
+                fs::write(tree.join("theirs"), "somebody else").unwrap();
+            }
             s.call(&page, pane(None)).await.ok();
         }
         ended(&s, chat).await;
@@ -1253,6 +1283,8 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
         assert_eq!(last["words"], expected, "{opened}");
         assert!(!opened.to_string().contains("+example"));
         if message == "command" {
+            // The command was declined, so it changed nothing.
+            assert_eq!(last["turn_use"]["changed"], Value::Null, "{last}");
             assert_eq!(fs::read_to_string(&shared).unwrap(), "changed here\n");
             assert_eq!(reviews.load(std::sync::atomic::Ordering::SeqCst), 4);
             fs::write(&shared, "fourth").unwrap();

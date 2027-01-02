@@ -841,6 +841,8 @@ impl Workspace<'_> {
             }
             _ => return Err(version()),
         };
+        let command = (tool == "Command").then(|| item["command"].clone());
+        self.work.command_waits(item_id);
         let ended = || stop.load(Ordering::SeqCst) || self.link.closed();
         // Never answer a grouped network request or grant access to a directory,
         // change a rule, or accept for the session in place of a single step.
@@ -870,6 +872,9 @@ impl Workspace<'_> {
         }
         let yes = refusal.is_none();
         self.items.answer(item_id, yes).ok_or_else(version)?;
+        if let Some(command) = command.filter(|_| yes) {
+            self.work.command_began(item_id, &command, now_ms());
+        }
         self.link
             .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))
     }

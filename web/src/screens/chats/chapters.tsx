@@ -2,6 +2,7 @@ import { Actions } from '../../parts/actions/actions.tsx'
 import { MenuItem } from '../../parts/actions/offer.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useNextLine } from '../../parts/lines.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { ChatChapter } from '../../wire/ChatChapter.ts'
 
@@ -19,8 +20,8 @@ export function Chapters({ chapters, off, onOpen, onRename, onRemove }: Chapters
   return (
     <div className="chat-chapters">
       {chapters.length === 0 && <p>No chapters yet. Open the menu beside a message and choose “Mark as chapter…” to name a place in this chat.</p>}
-      <ul ref={list} aria-label="Chapters" tabIndex={-1}>
-        {chapters.map(({ said, name }) => (
+      <LongList label="Chapters" rows={chapters} keyOf={({ said }) => said} first={12}>{(shown) => <ul ref={list} aria-label="Chapters" tabIndex={-1}>
+        {shown.map(({ said, name }) => (
           <li key={said} data-key={said} data-actions>
             <Button look="quiet" icon="flag" onPress={() => { onOpen(said) }}><Words>{name}</Words></Button>
             <Actions name={name}>
@@ -29,7 +30,7 @@ export function Chapters({ chapters, off, onOpen, onRename, onRemove }: Chapters
             </Actions>
           </li>
         ))}
-      </ul>
+      </ul>}</LongList>
     </div>
   )
 }

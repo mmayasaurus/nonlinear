@@ -141,8 +141,8 @@ pub(super) struct Rights {
 struct Turn {
     before: Option<i64>,
     steps: nonlinear_core::TurnSteps,
-    /// By the number that the program gave each command, and whether it runs tests.
-    running: BTreeMap<String, (usize, bool)>,
+    /// By the number that the program gave each command: since when, and whether it runs tests.
+    running: BTreeMap<String, (nonlinear_core::Ms, bool)>,
     tested: bool,
 }
 
@@ -803,17 +803,20 @@ impl Work {
     }
 
     pub(crate) fn command_began(&self, id: &str, command: &Value, now: nonlinear_core::Ms) {
-        let turn = &mut lock(&self.here).turn;
         let tests = command.as_str().is_some_and(runs_tests);
-        turn.running
-            .insert(id.to_owned(), (turn.steps.commands.len(), tests));
-        turn.steps.commands.push((now, None));
+        let turn = &mut lock(&self.here).turn;
+        turn.running.insert(id.to_owned(), (now, tests));
+    }
+
+    /// It has to be allowed first. Until then it does nothing, and a no leaves it at that.
+    pub(crate) fn command_waits(&self, id: &str) {
+        lock(&self.here).turn.running.remove(id);
     }
 
     pub(crate) fn command_ended(&self, id: &str, now: nonlinear_core::Ms) {
         let mut here = lock(&self.here);
-        if let Some((at, tests)) = here.turn.running.remove(id) {
-            here.turn.steps.commands[at].1 = Some(now);
+        if let Some((since, tests)) = here.turn.running.remove(id) {
+            here.turn.steps.commands.push((since, Some(now)));
             // Also if they failed: then the agent knows, and nobody has to ask for them.
             if tests {
                 here.untested = false;
@@ -838,7 +841,10 @@ impl Work {
     fn count(&self, app: &App, said: i64, after: i64) {
         let (before, steps) = {
             let turn = &lock(&self.here).turn;
-            (turn.before, turn.steps.clone())
+            let mut steps = turn.steps.clone();
+            let still = turn.running.values().map(|(since, _)| (*since, None));
+            steps.commands.extend(still);
+            (turn.before, steps)
         };
         let Some(before) = before else { return };
         match app.store.turn_changes(self.path(), before, after, &steps) {

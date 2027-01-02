@@ -4,6 +4,7 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Switch } from '../../parts/tick.tsx'
@@ -113,8 +114,8 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
   return (
     <>
       <h4>Your own suggestions</h4>
-      {own.length > 0 && <ul ref={list} className="team-list" aria-label="Your own suggestions" tabIndex={-1}>
-        {own.map((one) => (
+      {own.length > 0 && <LongList label="Your own suggestions" rows={own}>{(shown) => <ul ref={list} className="team-list" aria-label="Your own suggestions" tabIndex={-1}>
+        {shown.map((one) => (
           <li key={one.id} data-key={one.id} className="team-line around-line">
             <span><Words>{one.words}</Words><small>{whens.find(({ id }) => id === one.when)?.name}</small></span>
             <IconButton icon="close" size={26} label={`Remove “${one.words}”`} off={off} onPress={() => {
@@ -126,7 +127,7 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
             }} />
           </li>
         ))}
-      </ul>}
+      </ul>}</LongList>}
       <div className="around-new">
         <Picker label="When" choices={whens} value={when} none="Choose" caret off={off} onChange={setWhen} />
         <Field label="Suggest these words" value={words} onChange={(text) => { writing.write(TEXT, text) }}
@@ -137,11 +138,13 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
       <p>Otherwise its words go into the text field, and you can add to them first.</p>
       {never.some((id) => nameOf(id) !== undefined) && <>
         <h4>Never suggested</h4>
-        {never.flatMap((id) => nameOf(id) === undefined ? [] : [
-          <div key={id} className="around-never"><Words>{nameOf(id) ?? ''}</Words>
-            <Button size="small" look="text" off={off} onPress={() => { setNever(never.filter((one) => one !== id)) }}>Suggest again</Button>
-          </div>,
-        ])}
+        <LongList label="Never suggested" rows={never.filter((id) => nameOf(id) !== undefined)}>
+          {(shown) => shown.map((id) => (
+            <div key={id} data-key={id} className="around-never"><Words>{nameOf(id) ?? ''}</Words>
+              <Button size="small" look="text" off={off} onPress={() => { setNever(never.filter((one) => one !== id)) }}>Suggest again</Button>
+            </div>
+          ))}
+        </LongList>
       </>}
     </>
   )

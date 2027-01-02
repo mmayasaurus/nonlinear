@@ -1347,3 +1347,40 @@ fn stopping_refuses_both_an_unchanged_scan_and_a_new_copy() {
         "{skipped:?} {copied:?}"
     );
 }
+
+#[test]
+fn what_cant_be_counted_of_a_reply_is_said() {
+    let f = Folder::new();
+    for name in ["known", "lost"] {
+        f.write(name, name);
+    }
+    let before = f.keep().state;
+    for name in ["known", "lost"] {
+        f.write(name, "after");
+    }
+    let after = f.keep().state;
+    let counted = |before, after, names: &[String]| {
+        let steps = nonlinear_core::TurnSteps {
+            named: names.iter().cloned().collect(),
+            commands: Vec::new(),
+        };
+        let all = f.store.turn_changes(&f.path, before, after, &steps);
+        all.unwrap().unwrap()
+    };
+    let two = ["known".to_owned(), "lost".to_owned()];
+    assert!(!counted(before, after, &two).at_least);
+    fs::remove_file(f.store.state_path(&hash(b"lost"), Some(4)).unwrap()).unwrap();
+    let changed = counted(before, after, &two);
+    let lines: Vec<_> = changed.files.iter().map(|file| file.lines).collect();
+    assert_eq!(lines, [Some((1, 1)), None]);
+    assert!(changed.at_least);
+
+    // Each of many is there, also those whose lines nobody counts any more.
+    let many: Vec<_> = (0..301).map(|i| format!("many-{i:03}")).collect();
+    for name in &many {
+        f.write(name, "new");
+    }
+    let changed = counted(after, f.keep().state, &many);
+    assert_eq!((changed.count, changed.files.len()), (301, 301));
+    assert!(changed.at_least);
+}

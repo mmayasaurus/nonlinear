@@ -604,7 +604,7 @@ export function localLink(to: string, picture: boolean) {
   if (to.match(/\d+/g)?.some((digits) => !Number.isSafeInteger(Number(digits)))) return false
   if (/^\/(?:canvas|view|project)\/[1-9]\d*$/.test(to)) return true
   if (/^\/(?:docs|project\/[1-9]\d*\/pages)\?doc=[1-9]\d*$/.test(to)) return true
-  if (/^\/chats\?chat=[1-9]\d*$/.test(to)) return true
+  if (/^\/chats\?chat=[1-9]\d*(?:&said=[1-9]\d*)?$/.test(to)) return true
   const file = /^\/(?:issue\/([^/]+)\/)?file\/[1-9]\d*\?version=[1-9]\d*$/.exec(to)
   if (file) return file[1] === undefined || anId.test(file[1])
   const room = /^\/rooms\?room=([^&]+)(?:&post=([cm])[1-9]\d*)?$/.exec(to)

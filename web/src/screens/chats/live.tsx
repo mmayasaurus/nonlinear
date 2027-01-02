@@ -7,6 +7,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { OUTSIDE } from '../../parts/markdown.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { messageHref } from './at-message.tsx'
 import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
 import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
@@ -976,6 +977,14 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
             .catch((why: unknown) => { toast({ text: 'The chapter wasn’t brought back.', note: why instanceof Error ? why.message : String(why), wrong: true }) })
         } } })
       })
+    },
+    onMoreFiles: (said, from) => store.call({ window: { chats: { turn_files: { chat, said, from } } } }),
+    onMissing: (said) => {
+      const gone = { text: 'This message isn’t in this chat any more.', wrong: true }
+      store.call({ window: { chats: { said_at: { said } } } }).then((at) => {
+        if (store.whichData() !== data || at?.chat === chat) return
+        toast(at ? { text: 'This message is in another chat now.', action: { name: 'Open it there', onPress: () => { go.to(messageHref(at.chat, said)) } } } : gone)
+      }, (why: unknown) => { toast({ ...gone, note: why instanceof Error ? why.message : String(why) }) })
     },
     onMakePage: ({ name, text }) => {
       // A chat is the owner's alone, so the page begins that way too.

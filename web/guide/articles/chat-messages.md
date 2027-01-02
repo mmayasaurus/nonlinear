@@ -21,9 +21,9 @@ Each message in a chat has its own menu. Use it to try another direction without
 
 ## Good to know
 
-- A new chat starts with the same model and settings. Claude can copy its own conversation if you start from its last reply. Otherwise the model gets Nonlinear’s copy of what was said, and the chat says so.
+- A new chat starts with the same model, account and settings. The account is next to the chat’s name, and you can choose another one before you send anything. Claude can copy its own conversation if you start from its last reply and keep the account. Otherwise the model gets Nonlinear’s copy of what was said, and the chat says so.
 - The new chat can’t open files or run commands until you choose a project folder for it.
 - A chat you brought in is a copy. Choose `button:Go on from here…` below it instead. A project’s conversation stays in one place.
 - In a chat that works in a project, a reply shows how many files it changed. Open the list and choose a file to see it beside the chat, as it was right after that reply.
-- Changes by other people or agents aren’t counted. If something else changed while the chat was running a command, Nonlinear can’t always tell. The list says when that’s possible.
+- Changes by other people or agents aren’t counted. If something else changed while the chat was running a command, Nonlinear can’t always tell. The list says when that’s possible. It also says when some lines couldn’t be counted.
 - Files that may hold passwords are listed by name only.

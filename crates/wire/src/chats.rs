@@ -624,6 +624,16 @@ pub enum ChatOp {
         said: i64,
         path: String,
     },
+    /// More files of a reply that changed many, after the first `from`. Answers 300 at most.
+    TurnFiles {
+        chat: i64,
+        said: i64,
+        from: u32,
+    },
+    /// The chat that has this message now, as a `ChatFrom`. Nothing if it is gone or in the trash.
+    SaidAt {
+        said: i64,
+    },
     /// An empty name takes the chapter away. `was` is the name that the window showed.
     Chapter {
         chat: i64,
@@ -790,7 +800,10 @@ pub struct TurnChanged {
     pub removed: u32,
     /// Some of them changed while a command of this turn ran, and no step named them.
     pub by_command: bool,
-    /// At most 300 of them.
+    /// The lines of some files couldn't be counted, so there are more than `added` and `removed`.
+    #[serde(default)]
+    pub at_least: bool,
+    /// With a message only the first 300 come. `TurnFiles` answers the others.
     pub files: Vec<TurnFile>,
 }
 
@@ -799,7 +812,7 @@ pub struct TurnChanged {
 pub struct TurnFile {
     pub path: String,
     pub how: crate::CodeHow,
-    /// How many lines came and went. Nothing for a file that isn't text, is very large or may
-    /// hold passwords.
+    /// How many lines came and went. Nothing for a file that isn't text, is very large, may hold
+    /// passwords or couldn't be read, and after the first 300.
     pub lines: Option<(u32, u32)>,
 }

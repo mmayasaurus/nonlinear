@@ -6,7 +6,7 @@ import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { inNumbers } from '../../parts/number.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
-import { holds, type AboveId, type AroundSet, type BelowId, type Piece } from './around.ts'
+import { changedFiles, holds, type AboveId, type AroundSet, type BelowId, type Piece } from './around.ts'
 import type { OwnSuggestion, Suggestion } from './suggestions.ts'
 import { workMode } from './words.ts'
 
@@ -48,7 +48,7 @@ interface AboveProps {
 /** Above the line to write in: one line for what fits now, and one for what goes on. */
 export function Above({ around, suggestions, isTyping, page, off, onSuggest, onRunning, onChanged }: AboveProps) {
   const runs = useHeld(String(around.running > 0), isTyping, around.running > 0)
-  const changed = new Set(page.said.flatMap((one) => one.turn_use?.changed?.files.map(({ path }) => path) ?? []))
+  const changed = changedFiles(page)
   const last = page.said.findLast((one) => one.turn_use?.changed)
   const shown = suggestions.filter(({ id }) => !around.hidden.includes(id))
   const its: Record<AboveId, ReactNode> = {
@@ -72,9 +72,9 @@ export function Above({ around, suggestions, isTyping, page, off, onSuggest, onR
         {around.running === 0 ? 'Commands finished' : around.running === 1 ? '1 command running' : `${inNumbers(around.running)} commands running`}
       </Button>
     ),
-    changed: last && changed.size > 0 && (
+    changed: last && changed.count > 0 && (
       <Button key="changed" again look="quiet" size="snug" icon="file" onPress={() => { onChanged(last.id) }}>
-        {changed.size === 1 ? '1 file changed in this chat' : `${inNumbers(changed.size)} files changed in this chat`}
+        {`${changed.atLeast ? 'At least ' : ''}${changed.count === 1 ? '1 file' : `${inNumbers(changed.count)} files`} changed in this chat`}
       </Button>
     ),
   }

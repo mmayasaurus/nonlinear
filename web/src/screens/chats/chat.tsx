@@ -2,6 +2,7 @@ import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
+import { useSendGuard } from '../../parts/send-with.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -40,7 +41,7 @@ import { appendQuote } from '../issue/quote.ts'
 import { QuoteInComment } from '../issue/quote-button.tsx'
 import { BeganAt, ChapterName, messageHref, useStableActs, WentOn } from './at-message.tsx'
 import { Chapters } from './chapters.tsx'
-import { readAround } from './around.ts'
+import { readAround, suggestWords } from './around.ts'
 import { Above, Foot, useHeld } from './around-field.tsx'
 import { suggestionsFor, type Suggestion } from './suggestions.ts'
 import { Goes } from './keeps-focus.tsx'
@@ -128,6 +129,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
     noChapter: (one) => { unchapter(one.id) },
     issue: (one) => { const { title, text } = made(one); does.onMakeIssue({ title, description: text }) },
     page: (one) => { const { title, text } = made(one); does.onMakePage?.({ name: title, text }) },
+    files: (one, from) => does.onMoreFiles?.(one.id, from) ?? Promise.resolve([]),
   })
   const openTab = sidebar?.controller.open
   const onTurnFile = openTab && ((id: number, path: string) => { openTab({ kind: 'turn', said: id, path }) })
@@ -145,15 +147,24 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
     page, left: limits.length ? Math.min(...limits) : undefined, own: around.own, hidden: around.hidden,
     cannot: [...(!does.onRefresh || handoff.off !== undefined ? ['refresh' as const] : []), ...(chat.work ? ['other_model' as const] : [])],
   }))
+  const isSending = saving.say?.isSaving ?? false
+  const sendGuard = useSendGuard(isSending)
+  const notNow = sendOff ?? whyNoSending(page, about, companyKeys)
   const suggest = ({ does: what }: Suggestion) => {
     if (what === 'refresh') handoff.now()
     else if (what === 'other_model') setOpens('goes_on')
-    else if (around?.sendsAtOnce && !isTyping && files.length === 0) does.onSay(what.words, () => undefined)
     else {
-      writing.write(WORDS, words.trim() === '' ? what.words : `${words.trimEnd()}\n${what.words}`)
-      const at = line.current
-      at?.focus()
-      requestAnimationFrame(() => { at?.setSelectionRange(at.value.length, at.value.length) })
+      suggestWords(what.words, {
+        sends: (around?.sendsAtOnce ?? false) && !isTyping && files.length === 0 && notNow === undefined,
+        guard: sendGuard,
+        say: (text) => does.onSay(text, () => undefined),
+        write: (text) => {
+          writing.write(WORDS, words.trim() === '' ? text : `${words.trimEnd()}\n${text}`)
+          const at = line.current
+          at?.focus()
+          requestAnimationFrame(() => { at?.setSelectionRange(at.value.length, at.value.length) })
+        },
+      })
     }
   }
   /** Another model that the server doesn't have yet. */
@@ -372,7 +383,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
-      {around && <Above {...{ around, page, isTyping }} suggestions={suggested} off={modelOff} onSuggest={suggest}
+      {around && <Above {...{ around, page, isTyping }} suggestions={suggested} off={modelOff ?? (isSending && around.sendsAtOnce ? 'Your last message is on its way' : undefined)} onSuggest={suggest}
         onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} />}
 
       <AllOff value={modelOff}>
@@ -380,7 +391,8 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}
-          notNow={sendOff ?? whyNoSending(page, about, companyKeys)}
+          notNow={notNow}
+          guard={sendGuard}
           noPictures={about?.pictures === false}
           textOnly={textOnly}
           onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
@@ -498,10 +510,10 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
         <ChapterName
           key={chaptering}
           said={chaptering}
-          was={chapterOf(chaptering) ?? ''}
+          now={chapterOf(chaptering) ?? ''}
           saving={saving.chapter}
           {...{ writing, off }}
-          onSave={(to, then) => { does.onChapter?.(chaptering, chapterOf(chaptering) ?? '', to, then) }}
+          onSave={(was, to, then) => { does.onChapter?.(chaptering, was, to, then) }}
           onClose={() => { setNamingOf(undefined) }}
           returnTo={() => box.current?.querySelector<HTMLElement>(`[data-said="${String(chaptering)}"] [data-action-button]`) ?? field()}
         />

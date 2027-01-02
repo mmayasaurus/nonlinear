@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefO
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Dialog } from '../../parts/dialog.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { isGoneFrom } from './conversation.tsx'
 import { Goes } from './keeps-focus.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -82,6 +83,7 @@ export function useHandoff({ page, does, saving, writing, drop, off, box, reveal
       one.focus({ preventScroll: true })
       queueMicrotask(() => { follow(undefined) })
     } else if (!page.more || saving?.older?.refused) {
+      if (target !== undefined && isGoneFrom(page, target)) does.onMissing?.(target)
       queueMicrotask(() => { follow(undefined) })
     } else if (!saving?.older?.isSaving && !off) does.onOlder()
   })

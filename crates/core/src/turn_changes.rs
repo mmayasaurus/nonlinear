@@ -14,8 +14,8 @@ use crate::code::holds_passwords;
 use crate::file_states::{Entry, Kept, List};
 use crate::{CoreError, Ms, Store};
 
-/// So many are listed by name. All of them are counted.
-const LISTED: usize = 300;
+/// So many come with a message, and of so many the lines are counted. All of them are kept.
+pub(crate) const LISTED: usize = 300;
 /// A bigger file is listed without its lines.
 const READ: u64 = 2 * 1024 * 1024;
 
@@ -164,21 +164,26 @@ impl Store {
             added: 0,
             removed: 0,
             by_command: all.iter().any(|(_, _, by)| *by),
+            at_least: false,
             files: Vec::new(),
         };
-        for (path, how, _) in all.into_iter().take(LISTED) {
+        for (i, (path, how, _)) in all.into_iter().enumerate() {
             let sides = [old.paths.get(&path), new.paths.get(&path)];
             let small = sides
                 .iter()
                 .flatten()
                 .all(|e| !matches!(e.kept, Kept::File { size, .. } if size > READ));
-            let counted = if small && !holds_passwords(&path, &[]) {
-                // A copy that can't be read takes away its numbers, never the whole list.
-                let [was, now] = sides.map(|side| self.bytes_of(side, READ).ok().flatten());
-                lines(&was.unwrap_or_default(), &now.unwrap_or_default())
+            // A copy that can't be read takes away its numbers, never the whole list. It isn't
+            // the same as a file that wasn't there.
+            let texts = if i < LISTED && small && !holds_passwords(&path, &[]) {
+                let [was, now] = sides.map(|side| self.bytes_of(side, READ));
+                was.ok().zip(now.ok())
             } else {
                 None
             };
+            turn.at_least |= texts.is_none();
+            let counted = texts
+                .and_then(|(was, now)| lines(&was.unwrap_or_default(), &now.unwrap_or_default()));
             if let Some((added, removed)) = counted {
                 turn.added += added;
                 turn.removed += removed;
@@ -209,6 +214,14 @@ impl Store {
                 .and_then(|u| u.changed)
                 .ok_or_else(|| CoreError::NotFound("No files were changed by this reply.".into()))
         })
+    }
+}
+
+impl Store {
+    /// The next files of a long list, of which a message brings only the first.
+    pub fn turn_files(&self, chat: i64, said: i64, from: u32) -> Result<Vec<TurnFile>, CoreError> {
+        let all = self.turn_changed(chat, said)?.files;
+        Ok(all.into_iter().skip(from as usize).take(LISTED).collect())
     }
 }
 

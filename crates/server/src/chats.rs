@@ -497,6 +497,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::TurnFile { chat, said, path } => {
             return Ok(json!(crate::code::of_turn(store, *chat, *said, path)?));
         }
+        ChatOp::TurnFiles { chat, said, from } => {
+            return Ok(json!(store.turn_files(*chat, *said, *from)?));
+        }
+        ChatOp::SaidAt { said } => return Ok(json!(store.said_at(ctx, *said)?)),
         ChatOp::Chapter {
             chat,
             said,

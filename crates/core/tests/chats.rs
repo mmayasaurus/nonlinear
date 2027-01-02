@@ -3973,3 +3973,88 @@ fn a_new_chat_from_here_has_nothing_that_came_after() {
     trash(&b, TrashKind::Chat, new);
     assert_eq!(page(&b.store, chat).branches.len(), 1);
 }
+
+#[test]
+fn a_new_chat_from_here_and_chapters_follow_a_refresh_and_the_way_back() {
+    use nonlinear_wire::RefreshAction;
+    let b = Bench::quick();
+    let s = &b.store;
+    let claude = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: None,
+    };
+    let chat = chat_with(&b, claude, "model-a");
+    let (first, one) = asked(&b, chat, "Keep both.", "Done.");
+    s.chat_their_id(chat, Some("old")).unwrap();
+    let early = s.chat_branch(&owner_ctx(), chat, one).unwrap();
+    assert_eq!(s.chat_branch_of(early).unwrap().as_deref(), Some("old"));
+    // With another account it begins with the copied words.
+    let other = s.chat_branch(&owner_ctx(), chat, one).unwrap();
+    let second = nonlinear_wire::NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    let second = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: s.add_account(&owner_ctx(), &second, "second").unwrap(),
+    };
+    s.chat_set_model(&owner_ctx(), other, &second, "model-a")
+        .unwrap();
+    assert_eq!(s.chat_branch_of(other).unwrap(), None);
+
+    s.refresh_action(&owner_ctx(), chat, one, &RefreshAction::Now)
+        .unwrap();
+    let job = || s.refresh_pending(chat).unwrap().unwrap();
+    let note = job().note;
+    let input = s.refresh_transcript(chat, None, 0).unwrap();
+    s.refresh_written(chat, note, &handoff_for(first), &[], &input)
+        .unwrap();
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        note,
+        &RefreshAction::Accept(String::new()),
+    )
+    .unwrap();
+    s.refresh_accept(chat, &job(), Some("new"), None).unwrap();
+    // The new session was told of the handoff, which came after the message.
+    assert_eq!(s.chat_branch_of(early).unwrap(), None);
+
+    let (_, two) = asked(&b, chat, "And then?", "Later.");
+    let name = |said, name| s.chat_chapter(&owner_ctx(), chat, said, "", name).unwrap();
+    name(one, "Before");
+    name(two, "After");
+    let late = s.chat_branch(&owner_ctx(), chat, two).unwrap();
+    let now = page(s, late);
+    let copied = now.said.iter().find(|line| line.handoff.is_some()).unwrap();
+    assert_eq!(now.boundary, Some(copied.id));
+
+    let last = page(s, chat).said.last().unwrap().id;
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        last,
+        &RefreshAction::GoBack { boundary: note },
+    )
+    .unwrap();
+    let moved = s.said_at(&owner_ctx(), two).unwrap().unwrap().chat;
+    assert_ne!(moved, chat);
+    let names = |chat| -> Vec<_> {
+        let all = page(s, chat).chapters;
+        all.into_iter().map(|one| (one.said, one.name)).collect()
+    };
+    name(first, "Start");
+    assert_eq!(
+        names(chat),
+        [(first, "Start".into()), (one, "Before".into())]
+    );
+    assert_eq!(names(moved), [(two, "After".into())]);
+    assert_eq!(page(s, late).from.unwrap().chat, moved);
+
+    // The owner went back, so a new chat doesn't begin with that handoff either.
+    let (_, three) = asked(&b, chat, "Again?", "Yes.");
+    let again = s.chat_branch(&owner_ctx(), chat, three).unwrap();
+    assert_eq!(page(s, again).boundary, None);
+}

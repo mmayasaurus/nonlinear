@@ -102,7 +102,7 @@ export const Said = memo(function Said({ one, onHandoff, onRestore, free, outsid
     <li {...here} {...row} className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       {outside ? <Markdown text={words} outside /> : <Answer text={words} isComing={state === 'coming'} />}
-      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((path) => { onTurnFile(one.id, path) })} />}
+      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((path) => { onTurnFile(one.id, path) })} onMore={acts && ((from) => acts.files(one, from))} />}
       <div className="said-meta">
         <Duration one={one} ended={ended} />
         {time}

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chat_search::{name_row, said_row};
 use crate::chats::{Kept, next_chat, owner_only, read_only, said_of, there};
+use crate::handoff::boundary;
 use crate::issues::one_line;
 use crate::prefs::{pref, save_pref};
 use crate::search::cut;
@@ -133,6 +134,25 @@ fn keep_chapters(tx: &Tx, chat: i64, all: &[ChatChapter]) -> Result<(), CoreErro
         serde_json::to_string(all)?
     };
     Ok(save_pref(tx.conn, tx.now, &chapters_key(chat), &text)?)
+}
+
+/// The messages after a note go to another chat, and keep their numbers. Their chapters go with
+/// them, and a chat that began at one of them leads there. Before the messages themselves move.
+pub(crate) fn move_later(tx: &Tx, chat: i64, note: i64, to: i64) -> Result<(), CoreError> {
+    let (later, stay): (Vec<_>, Vec<_>) = chapters(tx.conn, chat)?
+        .into_iter()
+        .partition(|one| one.said > note);
+    if !later.is_empty() {
+        keep_chapters(tx, chat, &stay)?;
+        keep_chapters(tx, to, &later)?;
+    }
+    tx.conn.execute(
+        "UPDATE prefs SET value=json_set(value,'$.chat',?1)
+         WHERE key >= 'chat-from.' AND key < 'chat-from/'
+           AND json_extract(value,'$.chat')=?2 AND json_extract(value,'$.said')>?3",
+        (to, chat, note),
+    )?;
+    Ok(())
 }
 
 /// The message goes by its turn: a question that was sent before an answer came, and stands
@@ -273,12 +293,21 @@ impl Store {
             let here = *ids.get(&said).ok_or_else(|| {
                 CoreError::NotFound("This message isn’t in the chat any more. Open the chat again.".into())
             })?;
-            // A long chat was shortened before this message: the handoff comes along.
-            c.execute(
-                "UPDATE chats SET boundary=(SELECT max(id) FROM chat_said
-                     WHERE chat_id=?1 AND handoff IS NOT NULL) WHERE id=?1",
-                [to],
-            )?;
+            // A long chat was shortened before this message: the handoff comes along. One that the
+            // owner took back is only a line in the chat, and one from later has no copy here.
+            let mut start = boundary(c, chat)?;
+            while let Some(note) = start.filter(|note| !ids.contains_key(note)) {
+                start = c
+                    .prepare_cached(
+                        "SELECT json_extract(previous,'$.boundary') FROM chat_said WHERE id=?1",
+                    )?
+                    .query_row([note], |r| r.get::<_, Option<i64>>(0))
+                    .optional()?
+                    .flatten()
+                    .filter(|earlier| *earlier < note);
+            }
+            let start = start.and_then(|note| ids.get(&note));
+            c.execute("UPDATE chats SET boundary=?1 WHERE id=?2", (start, to))?;
             let marks: Vec<_> = chapters(c, chat)?
                 .into_iter()
                 .filter_map(|one| {
@@ -324,6 +353,8 @@ impl Store {
                 [was.chat],
                 |r| r.get(0),
             )?;
+            // After a refresh the program has another conversation, and it knows the handoff.
+            let refreshed = boundary(c, was.chat)?.is_some_and(|note| note > was.said);
             let whole = c
                 .prepare_cached(
                     "SELECT 1 FROM chat_said WHERE id=?1 AND said_by='model' AND state='whole'",
@@ -334,12 +365,28 @@ impl Store {
                 || new.row.place != old.row.place
                 || new.instructions != old.instructions
                 || !whole
+                || refreshed
                 || newest != Some(was.said)
                 || last(chat)? != Some(was.here)
             {
                 return Ok(None);
             }
             Ok(old.their_id)
+        })
+    }
+
+    /// Where a message is now: going back to an earlier context moves it to another chat, and it
+    /// keeps its number. Nothing if nobody can open it there. Owner only.
+    pub fn said_at(&self, ctx: &Ctx, said: i64) -> Result<Option<ChatFrom>, CoreError> {
+        owner_only(ctx)?;
+        self.read(|c| {
+            let chat: Option<i64> = c
+                .query_row("SELECT chat_id FROM chat_said WHERE id=?1", [said], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            let found = chat.map(|chat| link(c, chat, said, chat)).transpose()?;
+            Ok(found.filter(|one| one.name.is_some()))
         })
     }
 

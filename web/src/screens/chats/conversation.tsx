@@ -34,6 +34,12 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
   return undefined
 }
 
+/** Whether a message isn't in this chat, once everything that could hold it is loaded. */
+export function isGoneFrom({ said, more }: Pick<ChatProps['page'], 'said' | 'more'>, id: number) {
+  const first = said[0]?.id
+  return !said.some((one) => one.id === id) && !(more && (first === undefined || first > id))
+}
+
 /** Shared by the page, a separate window and the project panel. */
 export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff'>,
   open: (what: 'goes_on' | 'tune') => void, free = false) {
@@ -82,6 +88,10 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
   useEffect(() => {
     if (earlier && !saving?.older?.isSaving && saving?.older?.refused === undefined) older()
   }, [earlier, first, saving?.older?.isSaving, saving?.older?.refused])
+  // Nobody is left at the end of a chat without a word. The server knows where the message is now.
+  const gone = target !== undefined && isGoneFrom(page, target) ? target : undefined
+  const missing = useEffectEvent((id: number) => { does.onMissing?.(id) })
+  useEffect(() => { if (gone !== undefined) missing(gone) }, [gone, found])
   const opener = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLElement>(null)
   const term = typed?.trim() ?? ''

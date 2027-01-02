@@ -3,7 +3,7 @@ import type { CodeHow } from "./CodeHow.ts";
 
 export type TurnFile = { path: string, how: CodeHow, 
 /**
- * How many lines came and went. Nothing for a file that isn't text, is very large or may
- * hold passwords.
+ * How many lines came and went. Nothing for a file that isn't text, is very large, may hold
+ * passwords or couldn't be read, and after the first 300.
  */
 lines: [number, number] | null, };

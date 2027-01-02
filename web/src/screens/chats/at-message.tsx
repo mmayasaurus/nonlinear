@@ -6,11 +6,13 @@ import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import type { ChatFrom } from '../../wire/ChatFrom.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import type { TurnFile } from '../../wire/TurnFile.ts'
 import { copyLater } from '../copying.ts'
 import { addressOf } from '../shell/screen.ts'
 
@@ -25,6 +27,8 @@ export interface MessageActs {
   noChapter: (one: ChatSaid) => void
   issue: (one: ChatSaid) => void
   page: (one: ChatSaid) => void
+  /** The next files that a reply changed, after the first `from`. */
+  files: (one: ChatSaid, from: number) => Promise<TurnFile[]>
 }
 
 export function useStableActs(now: MessageActs): MessageActs {
@@ -38,6 +42,7 @@ export function useStableActs(now: MessageActs): MessageActs {
     noChapter: (one) => { latest.current.noChapter(one) },
     issue: (one) => { latest.current.issue(one) },
     page: (one) => { latest.current.page(one) },
+    files: (one, from) => latest.current.files(one, from),
   }), [])
 }
 
@@ -102,38 +107,54 @@ export function BeganAt({ from }: { from: ChatFrom }) {
 export function WentOn({ chats }: { chats: readonly ChatFrom[] }) {
   return (
     <li className="chat-went">
-      {chats.map(({ chat, name }) => (
-        <Button key={chat} look="text" size="small" icon="pr" href={`${addressOf('/chats')}?chat=${String(chat)}`}>
-          <span>Went on in “<Words>{name === null || name === '' ? `Chat ${String(chat)}` : name}</Words>”</span>
-        </Button>
-      ))}
+      <LongList label="Chats that went on from here" rows={chats} keyOf={({ chat }) => chat} first={3}>
+        {(shown) => shown.map(({ chat, name }) => (
+          <div key={chat} data-key={chat}>
+            <Button look="text" size="small" icon="pr" href={`${addressOf('/chats')}?chat=${String(chat)}`}>
+              <span>Went on in “<Words>{name === null || name === '' ? `Chat ${String(chat)}` : name}</Words>”</span>
+            </Button>
+          </div>
+        ))}
+      </LongList>
     </li>
   )
 }
 
 export const chapterDraft = (said: number) => `chapter ${String(said)}`
 
+/** The name that somebody began to change. Another window can give another one meanwhile: then the
+    first try is refused, and only once its name was seen does the next one take its place. */
+export function useFirstName(now: string, kept: string | undefined, isRefused: boolean) {
+  const [first, setFirst] = useState(kept ?? now)
+  const other = isRefused && now !== first ? now : undefined
+  return { was: other ?? first, other, seen: () => { if (other !== undefined) setFirst(other) } }
+}
+
 interface ChapterNameProps {
   said: number
-  was: string
+  /** What the chapter is called now, and nothing if there is none. */
+  now: string
   writing: Drafting
   saving: Sending | undefined
   off: string | undefined
-  onSave: (name: string, then: () => void) => void
+  onSave: (was: string, name: string, then: () => void) => void
   onClose: () => void
   returnTo: () => HTMLElement | null | undefined
 }
 
 /** The name of a chapter. What was typed stays a draft until the server has it. */
-export function ChapterName({ said, was, writing, saving, off, onSave, onClose, returnTo }: ChapterNameProps) {
+export function ChapterName({ said, now, writing, saving, off, onSave, onClose, returnTo }: ChapterNameProps) {
   const draft = chapterDraft(said)
-  const name = textOf(writing, draft, was)
   const [isSent, setSent] = useState(false)
+  const refused = isSent ? saving?.refused : undefined
+  const { was, other, seen } = useFirstName(now, writing.drafts[draft]?.from, refused !== undefined)
+  const name = textOf(writing, draft, was)
   const empty = name.trim() === '' ? 'Write a name first' : undefined
   const save = () => {
     if (empty !== undefined || off !== undefined || saving?.isSaving) return
     setSent(true)
-    onSave(name.trim(), () => { writing.putAway(draft, name); onClose() })
+    seen()
+    onSave(was, name.trim(), () => { writing.putAway(draft, name); onClose() })
   }
   return (
     <Dialog
@@ -148,10 +169,11 @@ export function ChapterName({ said, was, writing, saving, off, onSave, onClose, 
         label="Name"
         autoFocus
         value={name}
-        onChange={(text) => { setSent(false); writing.write(draft, text) }}
+        onChange={(text) => { seen(); setSent(false); writing.write(draft, text, was) }}
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); save() } }}
       />
-      <Refused what="Not saved." isKept>{isSent ? saving?.refused : undefined}</Refused>
+      <Refused what="Not saved." isKept>{refused}</Refused>
+      {other !== undefined && <p>{other === '' ? 'This chapter is gone now. Save again to bring it back with your name.' : <>It’s called “<Words>{other}</Words>” now. Save again to use your name instead.</>}</p>}
     </Dialog>
   )
 }

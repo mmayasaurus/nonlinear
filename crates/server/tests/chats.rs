@@ -1115,7 +1115,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::LeaveOffer { .. }
                     | ChatOp::Branch { .. }
                     | ChatOp::Chapter { .. }
-                    | ChatOp::TurnFile { .. } => "nothing",
+                    | ChatOp::TurnFile { .. }
+                    | ChatOp::TurnFiles { .. }
+                    | ChatOp::SaidAt { .. } => "nothing",
                 },
             },
         }

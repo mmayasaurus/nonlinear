@@ -9,6 +9,7 @@ import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
+import type { TurnFile } from '../../wire/TurnFile.ts'
 import type { Writing } from '../issue/props.ts'
 import type { KeyModelPrices } from '../keys/chat-keys.ts'
 import type { MoreOfChat, MoreOfModels } from './not-in-wire.ts'
@@ -71,6 +72,10 @@ export interface ChatDoes {
   onAskAgain: () => void
   /** Older messages are asked for. */
   onOlder: () => void
+  /** A link led to a message that isn't in this chat. */
+  onMissing?: (said: number) => void
+  /** The next files that a reply changed, after the first `from`. */
+  onMoreFiles?: (said: number, from: number) => Promise<TurnFile[]>
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void

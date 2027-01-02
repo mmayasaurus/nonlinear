@@ -14,6 +14,10 @@ before: number, after: number, count: number, added: number, removed: number,
  */
 by_command: boolean, 
 /**
- * At most 300 of them.
+ * The lines of some files couldn't be counted, so there are more than `added` and `removed`.
+ */
+at_least: boolean, 
+/**
+ * With a message only the first 300 come. `TurnFiles` answers the others.
  */
 files: Array<TurnFile>, };

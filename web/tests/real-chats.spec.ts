@@ -689,6 +689,7 @@ test('from a message: a new chat, a quote, a chapter and a suggestion, and the o
   const fresh = page.locator(`.chat[data-chat]:not([data-chat="${old ?? ''}"])`)
   await expect(fresh.getByText('First piece one.')).toBeVisible()
   await expect(fresh.getByText('Second question')).toHaveCount(0)
+  const other = await fresh.locator('[data-said]').first().getAttribute('data-said')
   await expect(fresh.getByRole('link', { name: /^From “First question”/ })).toBeVisible()
   await fresh.getByRole('list', { name: 'Suggestions' }).getByRole('button', { name: 'Sum it up', exact: true }).click()
   await expect(fresh.getByRole('textbox', { name: /^Write to/ })).toHaveValue('Sum it up')
@@ -698,4 +699,11 @@ test('from a message: a new chat, a quote, a chapter and a suggestion, and the o
   await expect(first.getByText('Second question')).toBeVisible()
   await expect(first.getByRole('link', { name: /^Went on in/ })).toBeVisible()
   await expect(first.getByRole('textbox', { name: /^Write to/ })).toHaveValue(/^I wonder/)
+
+  // A link to a message that isn't in this chat says so, and leads to where it is.
+  await page.goto(nonlinear.withKey(`/chats?chat=${old ?? ''}&said=${other ?? ''}`))
+  await page.locator('.toast').getByRole('button', { name: 'Open it there' }).click()
+  await expect(fresh.locator(`[data-said="${other ?? ''}"]`)).toBeVisible()
+  await page.goto(nonlinear.withKey(`/chats?chat=${old ?? ''}&said=999999`))
+  await expect(page.locator('.toast')).toContainText('This message isn’t in this chat any more.')
 })

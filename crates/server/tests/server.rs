@@ -4052,7 +4052,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::Branch { .. },
             ) => 400,
             // No reply changed a file.
-            WindowOp::Chats(ChatOp::TurnFile { .. }) => 404,
+            WindowOp::Chats(ChatOp::TurnFile { .. } | ChatOp::TurnFiles { .. }) => 404,
             // A window key alone cannot give a test server a native permission pane.
             WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
             // A window still needs this project’s current orchestrator.
@@ -4088,6 +4088,8 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
             | ChatOp::TurnFile { .. }
+            | ChatOp::TurnFiles { .. }
+            | ChatOp::SaidAt { .. }
             | ChatOp::MacKey { .. } => false,
             ChatOp::Refresh { .. }
             | ChatOp::Lead { .. }
@@ -4541,7 +4543,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
-                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. } | ChatOp::TurnFile { .. },
+                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. } | ChatOp::TurnFile { .. } | ChatOp::TurnFiles { .. },
             ) => 404,
             _ => 200,
         };
