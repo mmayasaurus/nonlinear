@@ -121,7 +121,7 @@ test('a phone that was canceled says so, and how it comes back', async ({ page }
     - main:
       - heading "This phone was disconnected on your Mac" [level=1]
       - paragraph: Nonlinear cleared its data from this phone. Your Mac still has everything it received. Unsent changes are lost.
-      - paragraph: "To pair this phone again, open Preferences on your Mac, choose Phones, then Add a phone."
+      - paragraph: To pair this phone again, choose Add a phone on your Mac.
       - link "Pair again"
   `)
 })

@@ -44,14 +44,16 @@ export function TeamStep({ name, width, said, kept, children }: { name: string; 
 }
 
 /** What hardly anybody needs, folded. `count`: how many things there are to set in it. `isBegun`:
-    something in it isn't saved, so it is open at first. */
-export function MoreOptions({ count, about, isBegun = false, children }: { count: number; about: string; isBegun?: boolean; children: ReactNode }) {
+    something in it isn't saved, so it is open at first. `stays`: why it can't be closed, as in `More`. */
+export function MoreOptions({ count, about, isBegun = false, stays, children }: { count: number; about: string; isBegun?: boolean; stays?: string | undefined; children: ReactNode }) {
   const [isOpen, setOpen] = useState(isBegun)
+  if (stays !== undefined && !isOpen) setOpen(true)
   return (
     <div className="more-options">
       <MayBeOff
         ref={useGoesAway<HTMLButtonElement>()}
         again
+        off={stays}
         className="more-options-button"
         aria-expanded={isOpen}
         onPress={() => {

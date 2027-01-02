@@ -12,7 +12,7 @@ Choose who reviews each commit before a pull request opens or changes. Writers c
 
 ## Steps
 
-1. Open `screen:/team/:team/settings/reviews`. Choose **Whole team** or a project. Turn on `button:Require a review before opening a pull request`.
+1. Open `screen:/team/:team/settings/reviews`. Choose **Whole team** or a project. Turn on `button:Require a review before opening a pull request`. Choose `button:Use team settings` to undo a project’s own settings.
 2. Set **Number of reviews**. Nonlinear assigns reviews from the top of the list. Each reviewer’s role appears beside their name, such as **1st review** or **Only if an earlier reviewer is unavailable**.
 3. Choose `button:Add reviewer…`. Pick an agent, a model or **Any agent on shift**. Check the price. Each paid reviewer can charge once per list entry per commit. Checking an explanation can cost extra once per entry. Click `button:Add reviewer`.
 4. Drag to reorder reviewers. You can add a model twice. Each model review starts fresh and includes fixes from the previous review. An agent on the same shift may remember the first review. To adjust a model’s reasoning effort, choose **Effort** beside its name.

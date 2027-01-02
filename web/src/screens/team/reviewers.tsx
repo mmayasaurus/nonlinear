@@ -5,6 +5,7 @@ import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
+import { TextLink } from '../../parts/link.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -27,6 +28,7 @@ import { PriceHeading, PriceNote } from '../keys/model-price.tsx'
 import { formatLimit, formatMoney } from '../keys/money.ts'
 import { shortOrdinal } from '../planning/words.ts'
 import { Section, Setting } from '../settings/section.tsx'
+import { teamSettingsHref } from '../settings/table.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { placeAfterDrop } from './kinds.ts'
 import type { ProofProps } from './proof.tsx'
@@ -59,9 +61,10 @@ const ON_SHIFT = ' · Needs an agent on shift'
 const USUAL = ''
 const first: ReviewRule = { project: null, on: false, count: 1, order: [], take_next: true }
 
-/** `at`: the project whose reviews somebody wants to see. */
-export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofProps, 'team' | 'ofTeam' | 'off' | 'edit'> & { at?: number | undefined }) {
-  const { projects } = useBasics()
+/** `at`: the project whose reviews somebody wants to see. An old link can name one that this team no
+    longer has. `problem`: why nobody knows which projects it has. */
+export function ReviewSettings({ team, ofTeam, problem, off, edit, at = 0 }: Pick<ProofProps, 'team' | 'ofTeam' | 'off' | 'edit'> & { at?: number | undefined; problem?: string | undefined }) {
+  const { projects, teams } = useBasics()
   const [scope, choose] = useState(at)
   const project = scope || null
   const rules = team.reviewers?.rules ?? []
@@ -75,7 +78,14 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
   const inherited = `Default · ${ofTeamNow}`
   const missing = rules.flatMap(({ project: id }) => id !== null && ofTeam && !ofTeam.some((one) => one.id === id)
     ? [{ id, name: projects.find((one) => one.id === id)?.name ?? `Project ${String(id)}`, note: 'No longer on this team' }] : [])
-  const gone = missing.some((one) => one.id === project)
+  const named = projects.find((one) => one.id === project)
+  /** Whether the team has this project. Nothing until the list of its projects is here: the basics name only the lead team. */
+  const isOurs = project === null || named?.team === team.prefix || (named ? ofTeam?.some((one) => one.id === project) : false)
+  const gone = isOurs === false && own !== undefined
+  const listed = [...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : numberAt(team, { project: id, type: null }) !== undefined ? 'Set in Exceptions' : inherited })), ...missing]
+  // What is shown has its name here, too, or the button would say "Whole team".
+  if (project !== null && !listed.some(({ id }) => id === project)) listed.push({ id: project, name: named?.name ?? 'Missing project', note: isOurs === false ? `Not on ${team.name}` : inherited })
+  const its = named && teams.find(({ prefix }) => prefix === named.team)
   const set = (patch: Partial<ReviewRule> | null, saved?: () => void, failed?: () => void) => {
     if (off !== undefined) return
     const other = rules.filter((one) => one.project !== project)
@@ -91,16 +101,23 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
   return (
     <Section name={heading} setting="team-review-first" end={
       <Picker label="Review settings for" none="Whole team" caret side="bottom end" value={scope} onChange={choose}
-        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : numberAt(team, { project: id, type: null }) !== undefined ? 'Set in Exceptions' : inherited })), ...missing]} />
+        choices={[{ id: 0, name: 'Whole team' }, ...listed]} />
     }>
-      {!gone && <Setting name={REQUIRE} hint="Each review uses the reviewer’s AI plan or API key.">
+      {isOurs === true && <Setting name={REQUIRE} hint="Each review uses the reviewer’s AI plan or API key.">
         <Switch label={REQUIRE} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
       </Setting>}
-      {project !== null && (own ? <WhileHere className="before-pulls" returnTo={(area) => area.querySelector('button, [role=switch]')}>
-        <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : `Use team settings · ${ofTeamNow}`}</Button>
+      {isOurs === undefined && <p className="before-pulls" role="status">{problem ?? 'Checking which teams this project belongs to…'}</p>}
+      {isOurs === false && !own && (
+        <p className="before-pulls"><span>
+          {named ? <><Words>{named.name}</Words> doesn’t belong to <Words>{team.name}</Words>. You can’t change its review settings here. </> : 'This project was moved to Trash or removed. Choose another project or “Whole team.”'}
+          {named && its && <TextLink href={teamSettingsHref(its.prefix, 'reviews', { project: String(named.id), setting: 'team-review-first' })}>Open review settings for <Words>{its.name}</Words></TextLink>}
+        </span></p>
+      )}
+      {project !== null && isOurs !== undefined && (own ? <WhileHere className="before-pulls" returnTo={(area) => area.querySelector('button, [role=switch]')}>
+        <Button look="quiet" off={off} onPress={() => { set(null) }}>{gone ? 'Remove project settings' : `Use team settings · ${ofTeamNow}`}</Button>
       </WhileHere>
-        : <p className="before-pulls">{alone === undefined ? inherited : `${reviewsName(alone)}, set in Exceptions. All other settings come from ${team.name}`}. Change this setting to override the team default for this project.</p>)}
-      {rule.on && !gone && <div className="before-pulls"><List key={scope} rule={rule} set={set} off={off} /></div>}
+        : isOurs && <p className="before-pulls">{alone === undefined ? inherited : `${reviewsName(alone)}, set in Exceptions. All other settings come from ${team.name}`}. Change this setting to override the team default for this project.</p>)}
+      {rule.on && isOurs === true && <div className="before-pulls"><List key={scope} rule={rule} set={set} off={off} /></div>}
     </Section>
   )
 }

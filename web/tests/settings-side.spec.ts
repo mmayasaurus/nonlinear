@@ -27,6 +27,11 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const findBox = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' })
 const resultsGroup = (page: Page) => page.getByRole('group', { name: 'Search results' })
 
+/** Whether the focus is on the row of a setting, or on what is in it. */
+const isOn = (page: Page, id: string) => page.evaluate((one) => {
+  const at = document.activeElement?.closest(`[data-setting="${one}"]`)
+  return at !== null && at !== undefined
+}, id)
 const entries = ['General', 'Appearance', 'Notifications', 'Search', 'Backups', 'Permissions', 'Chats and memory', 'Rules', 'Tools and skills', 'AI accounts', 'Local models']
 
 const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
@@ -40,6 +45,7 @@ for (const { theme, mode } of looked) {
     for (const [label, params] of [
       ['general', {}],
       ['accounts', { at: '/settings/accounts' }],
+      ['chats', { at: '/settings/chats' }],
       ['find', { find: 'refresh' }],
     ] as const) {
       await test.step(label, async () => {
@@ -290,7 +296,7 @@ test('in the real Shell: Tab + Enter (80 ms), pointer click, everyday words, dim
   // Pointer click on a hit ("colour" finds "Theme") empties search and focuses the setting.
   await search.click()
   await search.fill('colour')
-  await results.getByRole('link', { name: /Theme/ }).click()
+  await results.getByRole('link', { name: /^Theme/ }).click()
   await expect(search).toHaveValue('')
   await expect(page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { checked: true })).toBeFocused()
 
@@ -343,6 +349,7 @@ test('in the real Shell: ⌘-click on a setting opens its own tab with the part 
   expect(new URL(page.url()).search).toBe('?setting=font')
   const tabs = page.getByRole('tablist', { name: 'Window tabs' }).getByRole('tab')
   await expect(tabs).toHaveCount(2)
+  await expect.poll(() => isOn(page, 'font')).toBe(true)
   await tabs.first().click()
   await expect(heading(page, 'General')).toBeVisible()
   await nav(page, 'Settings').getByRole('link', { name: 'Appearance', exact: true }).click()
@@ -444,45 +451,62 @@ test('in the real Shell: renamed buttons keep focus via data-setting and missing
   await expect(page.getByRole('button', { name: 'Resume account setup' })).toBeFocused()
 
   await search.click()
-  await search.fill('Refresh')
+  await search.fill('sign-in status')
   await search.press('Enter')
   await expect(messages).toContainText('No accounts to refresh yet.')
 })
 
-test('the list and both searches work by keyboard: every setting is found, its fold opens, and it has the focus', async ({ openWindow }) => {
+test('every setting is found by its name with the keyboard, its fold opens, and it has the focus or the window says why it isn’t there', async ({ openWindow }) => {
   test.slow()
-  const page = await openWindow({ ...shell, path: '/settings' })
+  const page = await openWindow({ path: '/settings', mayComplain: true })
   await expect(heading(page, 'General')).toBeVisible()
   const search = findBox(page)
+  const messages = page.getByRole('region', { name: 'Messages' })
   const landed = () => page.evaluate(() => {
     const content = document.getElementById('content')
     const active = document.activeElement
     return content !== null && active !== null && active !== content && content.contains(active)
   })
+  /** What isn't there although nothing in the table says that it can be missing. All of it at once. */
+  const missing: string[] = []
   for (const [id, { name, behind, settings }] of Object.entries(settingsPages as Readonly<Record<SettingsPageId, SettingsPage>>)) {
     // Practice stands behind a row of General, and has no entry of its own.
     if (behind !== undefined) continue
     await test.step(name, async () => {
       for (const setting of settings) {
+        const why = setting.ifMissing ?? `${setting.name} isn’t on this page right now.`
         await search.focus()
         await search.fill(setting.name)
         const hit = resultsGroup(page).locator(`a[href="${settingsHref(id as SettingsPageId, { setting: setting.id })}"]`)
         await hit.focus()
         await page.keyboard.press('Enter')
         await expect(heading(page, name)).toBeVisible()
-        await expect.poll(landed, `${name} > ${setting.name}`).toBe(true)
-        if (setting.folded) await expect(page.locator(`[data-setting="${setting.id}"]`)).toBeVisible()
+        const isThere = async () => await landed() ? 'there' : (await messages.textContent())?.includes(why) ? 'missing' : 'looked for'
+        await expect.poll(isThere, `${name} > ${setting.name}`).not.toBe('looked for')
+        if (!(await landed())) {
+          if (setting.ifMissing === undefined) missing.push(`${name} > ${setting.name}`)
+        } else if (setting.folded) await expect(page.locator(`[data-setting="${setting.id}"]`)).toBeVisible()
       }
     })
   }
+  expect(missing).toEqual([])
+})
 
-  // The command menu finds the same, by the old names too, and a folded row is open there.
-  for (const [words, name, id] of [['words in a passage', 'Words per passage', 'finding.words'], ['the non command', 'Terminal tool (non)', 'the-command-non'], ['agent names in folders', 'Folders', 'folders']] as const) {
+test('the command menu finds a setting by its old name, too, and opens the fold that it is in', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/settings' })
+  await expect(heading(page, 'General')).toBeVisible()
+  const menu = page.getByRole('dialog', { name: 'Command menu' })
+  for (const [words, name, id] of [
+    ['words in a passage', 'Words per passage', 'finding.words'],
+    ['the non command', 'Terminal tool (non)', 'the-command-non'],
+    ['agent names in folders', 'Ask before trusting an agent name in a new folder', 'ask-about-folders'],
+  ] as const) {
     await page.keyboard.press('Meta+k')
-    await page.getByRole('combobox').fill(words)
-    await page.getByRole('option', { name }).first().waitFor()
+    await menu.getByRole('searchbox').fill(words)
+    await expect(menu.getByRole('menuitem', { name }).first()).toBeVisible()
     await page.keyboard.press('Enter')
-    await expect(page.locator(`[data-setting="${id}"]`)).toBeVisible()
+    await expect(menu).toHaveCount(0)
+    await expect.poll(() => isOn(page, id)).toBe(true)
   }
 })
 
@@ -495,15 +519,19 @@ for (const size of ['usual', 'least'] as const) {
       ['/preferences?setting=tell-me.stuck', 'Notifications', 'tell-me.stuck'],
       ['/preferences/permissions?group=ai', 'Permissions', 'by-ai'],
       ['/crew/accounts?setting=api-keys', 'AI accounts', 'api-keys'],
+      // Today's address, with a row that is folded.
+      ['/settings/search?setting=finding.words', 'Search', 'finding.words'],
     ] as const) {
       await test.step(old, async () => {
-        const page = await openWindow({ ...shell, path: old, size })
+        const page = await openWindow({ path: old, size })
         await expect(heading(page, name)).toBeVisible()
         await expect(nav(page).locator('a[data-setting-nav]')).toHaveText(entries)
         await expect(nav(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')
-        // The focus is on the row itself or on what is in it.
-        await expect.poll(() => page.evaluate((one) => document.activeElement?.closest(`[data-setting="${one}"]`) !== null && document.activeElement?.id !== 'content', id)).toBe(true)
+        await expect.poll(() => isOn(page, id)).toBe(true)
         await expectWellMade(page)
+        await page.reload()
+        await expect.poll(() => isOn(page, id)).toBe(true)
+        await expect(page.locator(`[data-setting="${id}"]`).first()).toBeInViewport()
         await page.close()
       })
     }
@@ -523,6 +551,10 @@ test('in the real Shell: late-loading pages focus the found setting without fals
   await expect(slowMessages).not.toContainText('No retired agents.')
   await expect(slow.getByRole('button', { name: /^Reactivate / }).first()).toBeFocused({ timeout: 5_000 })
   await expect(slowMessages).not.toContainText('No retired agents.')
+
+  // Crew stands in the app. The settings are one step back.
+  await slow.keyboard.press('Meta+[')
+  await expect(heading(slow, 'General')).toBeVisible()
 
   // User starts typing in "Find a setting" before the delayed page arrives: focus is not stolen.
   await slowSearch.click()

@@ -10,6 +10,8 @@ export interface Place {
   scrolled: Map<string, { top: number; left: number; rest: number }>
   /** What had the focus: the `data-key` of a line, and the `data-place` that it was in. */
   focus?: { place: string | undefined; key: string } | undefined
+  /** This window has shown it already. After a reload, and in a new tab, it hasn't. */
+  isSeen?: boolean
   /** What a screen keeps by itself, by name. */
   own: Map<string, unknown>
   /** The window is bringing the lists back to where they were. A list that is still too short is

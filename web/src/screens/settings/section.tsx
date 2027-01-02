@@ -82,6 +82,8 @@ interface MoreProps {
   about?: string
   /** Something in it isn't saved yet, so it is open at first. */
   isBegun?: boolean
+  /** Why it can't be closed: a protection in it is off, and nobody may overlook that. */
+  stays?: string | undefined
   /** The settings in it. It opens for whoever looks for one of them. */
   holds: readonly string[]
   children: ReactNode
@@ -89,7 +91,7 @@ interface MoreProps {
 
 /** What hardly anybody needs, folded. Never put in it what grants a right, costs money, can lose
     something or weakens a protection, and nothing that is wrong right now. */
-export function More({ count, about, isBegun = false, holds, children }: MoreProps) {
+export function More({ count, about, isBegun = false, stays, holds, children }: MoreProps) {
   const around = use(Around)
   const asked = settingIn(around?.choices ?? '')
   const turn = asked !== undefined && holds.includes(asked) ? around?.entry : undefined
@@ -99,9 +101,11 @@ export function More({ count, about, isBegun = false, holds, children }: MorePro
     setSeen(turn)
     if (turn !== undefined) setOpen(true)
   }
+  // Afterwards it stays open until somebody closes it, or it would go from under whoever set the limit again.
+  if (stays !== undefined && !isOpen) setOpen(true)
   return (
     <div className="set-more">
-      <MayBeOff again className="set-more-button" aria-expanded={isOpen} onPress={() => { setOpen(!isOpen) }}>
+      <MayBeOff again off={stays} className="set-more-button" aria-expanded={isOpen} onPress={() => { setOpen(!isOpen) }}>
         <span className="set-more-caret"><Icon name="chevron" size={14} color="mut" /></span>
         <strong>More options</strong>
         {count !== undefined && <span>{count}</span>}

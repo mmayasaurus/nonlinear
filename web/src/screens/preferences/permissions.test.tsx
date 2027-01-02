@@ -13,15 +13,16 @@ const basics = {
   teams: [{ id: 1, prefix: 'TST', name: 'First' }, { id: 2, prefix: 'TST2', name: 'Second' }],
   projects: [{ id: 1, team: 'TST', name: 'One' }],
 }
+const asked = { ais: ['Claude', 'ChatGPT'], words: {} as Record<string, string> }
 vi.mock('../../store/hooks.tsx', () => ({
   useBasics: () => basics,
   usePref: () => [true, vi.fn()],
-  useAnswer: () => ({ answer: { ais: ['Claude', 'ChatGPT'], can_work: true } }),
+  useAnswer: () => ({ answer: { ais: asked.ais, can_work: true } }),
   usePrefValue: () => undefined,
   usePreferences: () => prefs,
 }))
 vi.mock('../chats/list.ts', () => ({ useChatList: () => ({ pending: [] }) }))
-vi.mock('../shell/router.tsx', () => ({ useWords: () => [''] }))
+vi.mock('../shell/router.tsx', () => ({ useWords: (name: string) => [asked.words[name] ?? ''] }))
 vi.mock('./head.tsx', () => ({ PreferencesHead: () => null, PreferencesColumn: ({ children }: { children: ReactNode }) => children }))
 vi.mock('../../parts/long-list.tsx', () => ({ LongList: () => null }))
 vi.mock('../../parts/picker.tsx', () => ({ Picker: () => null }))
@@ -81,4 +82,16 @@ test('the By AI example names the team supplying the project setting', () => {
   const example = html.match(/<p class="permission-example">(.*?)<\/p>/)?.[1]
   expect(example).toContain('First')
   expect(example).toContain('ChatGPT will ask first')
+})
+
+test('an old link to By AI says why there is nothing to choose, and nobody else sees that', () => {
+  prefs.clear()
+  const why = 'add accounts for at least two AIs'
+  asked.words = { setting: 'by-ai' }
+  expect(renderToStaticMarkup(<Permissions />)).not.toContain(why)
+  asked.ais = ['Claude']
+  expect(renderToStaticMarkup(<Permissions />)).toMatch(new RegExp(`data-setting="by-ai".*<h3>By AI</h3>.*${why}`))
+  asked.words = {}
+  expect(renderToStaticMarkup(<Permissions />)).not.toContain('By AI')
+  asked.ais = ['Claude', 'ChatGPT']
 })

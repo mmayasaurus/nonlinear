@@ -38,6 +38,8 @@
   }
 
   .practice-scroll {
+    /* As in `.settings`: for what only VoiceOver reads. */
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;

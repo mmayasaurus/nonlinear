@@ -772,14 +772,26 @@ test.describe('Search', () => {
     await expect(download).toBeDisabled()
     await expect(panel.getByText(/huggingface.*Apache 2[.]0/)).toBeVisible()
     await expect(panel.getByText(/github.*MIT/)).toBeVisible()
-    await expect(page.getByText(/Nonlinear can’t tell whether it sends them elsewhere/)).toBeVisible()
-    await page.getByRole('button', { name: /^More options/ }).click()
+    await expect(page.getByText(/Nonlinear can’t tell whether the program sends them elsewhere/)).toBeVisible()
+    const more = page.getByRole('button', { name: /^More options/ })
+    await more.click()
     const map = page.getByRole('switch', { name: 'Include the page map' })
     await expect(map).toBeChecked()
     await map.press('Space')
     await expect(map).not.toBeChecked()
     await expectNoBarriers(page)
     await expectNothingCutOff(page)
+    // A limit that another window turns off comes out of the fold, and can't be folded away.
+    await more.press('Enter')
+    await expect(map).toHaveCount(0)
+    await nonlinear.call({ window: { set_pref: { key: 'finding.memory_mb', value: 0 } } })
+    await expect(map).toBeVisible()
+    await more.press('Enter')
+    await expect(map).toBeVisible()
+    await nonlinear.call({ window: { set_pref: { key: 'finding.memory_mb', value: 1024 } } })
+    await expect(more).not.toHaveAttribute('aria-disabled', 'true')
+    await more.press('Enter')
+    await expect(map).toHaveCount(0)
     const toggle = page.getByRole('switch', { name: 'Search and briefings', exact: true })
     await toggle.press('Space')
     await expect(toggle).not.toBeChecked()
@@ -1638,6 +1650,12 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await expect(guide).toBeVisible()
       await pressGuide()
       await expect(guide).toHaveCount(0)
+    },
+    'Settings': async () => {
+      await page.keyboard.press('Meta+,')
+      await expect(heading(page, 'General')).toBeVisible()
+      await page.getByRole('button', { name: 'Back to app' }).click()
+      await expect(heading(page, 'Drafts')).toBeVisible()
     },
   }
   // Those of other screens come with them, and are tried there.
