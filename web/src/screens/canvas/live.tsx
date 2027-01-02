@@ -1,5 +1,6 @@
 import { useTrashCanvas } from '../../parts/actions/canvas.tsx'
-import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Around } from '../shell/around.ts'
+import { use, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
@@ -51,10 +52,12 @@ interface Kept {
 }
 const all = new WeakMap<Store, Map<string, Kept>>()
 
-function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typeof useUndoing>, issue: string | undefined): Kept {
+function keptFor(store: Store, id: number, data: number, pane: number, undoing: ReturnType<typeof useUndoing>, issue: string | undefined): Kept {
   const its = all.get(store) ?? new Map<string, Kept>()
   all.set(store, its)
-  const name = `${String(data)} ${String(id)}`
+  // Two panes can mount before either board has loaded. Reserve a separate
+  // queue for each tab, including while it is folded or waiting for a save.
+  const name = `${String(data)} ${String(id)} ${String(pane)}`
   const there = its.get(name)
   if (there) return there
   const beside = store.keepsBeside()
@@ -181,7 +184,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const canvas = news?.canvas ?? through ?? first.canvas
   const { of } = canvas
   const issue = typeof of === 'object' && 'issue' in of ? of.issue : undefined
-  const kept = useMemo(() => keptFor(store, id, data, undoing, issue), [store, id, data, undoing, issue])
+  const pane = use(Around)?.pane ?? 0
+  const kept = useMemo(() => keptFor(store, id, data, pane, undoing, issue), [store, id, data, pane, undoing, issue])
   const overtaken = useSyncExternalStore(kept.subscribe, kept.overtaken)
   useLayoutEffect(() => store.showsItself(({ key }) => key === kept.key), [store, kept])
   const project = typeof of === 'object' && 'project' in of ? projects.find((one) => one.id === of.project) : undefined

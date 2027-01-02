@@ -1,3 +1,5 @@
+import { activeScreen } from '../../parts/panes/active.ts'
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { textOf } from '../../parts/drafts.ts'
 import { AllOff } from '../../parts/off.tsx'
@@ -112,7 +114,9 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const sameRoom = useSameIssue(key)
   const { page, isLoading, problem, onEarlier } = usePage(room, sameRoom)
   const off = useNotNow()
-  const isSmall = useMedia('(max-width: 1000px), (max-height: 680px)')
+  const pane = usePaneSize()
+  const smallWindow = useMedia('(max-width: 1000px), (max-height: 680px)')
+  const isSmall = pane ? pane.width <= 1000 || pane.height <= 680 : smallWindow
   const id = typeof room === 'object' && 'issue' in room ? room.issue : undefined
   const oneAgentId = typeof room === 'object' && 'one' in room ? room.one : undefined
   const oneMember = oneAgentId !== undefined ? members.find((m) => m.crew.id === oneAgentId) : undefined
@@ -270,7 +274,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     <Become kind="decision" said={making} face={'by' in making ? all.find((agent) => agent.name === making.by)?.portrait : undefined}
       owner={owner_name ?? 'You'} project={project?.id ?? row?.project ?? null}
       projects={projects} decisions={[]} writing={writing} saving={saving} off={off}
-      returnTo={() => document.querySelector<HTMLElement>('.room-write textarea')}
+      returnTo={() => activeScreen().querySelector<HTMLElement>('.room-write textarea')}
       onClose={() => { decide(undefined); if (resume) setResume(''); saving.forget() }}
       onSave={(what, then) => {
         if ('decision' in what) {

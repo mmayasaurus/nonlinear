@@ -1,3 +1,5 @@
+import { activeScreen } from '../../parts/panes/active.ts'
+import { layoutKey } from '../tabs/layouts.ts'
 import type { FavoriteAction } from '../shell/around.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -16,7 +18,7 @@ import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
-import { MenuItem } from '../../parts/actions/offer.tsx'
+import { MenuItem, MenuRule } from '../../parts/actions/offer.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -109,7 +111,7 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
   }) : all
   if (renaming !== null && !lines.some(({ key }) => key === renaming)) setRenaming(null)
   const [says, setSays] = useState('')
-  const list = useGoesAway<HTMLDivElement>(() => document.querySelector('.favorite-star'))
+  const list = useGoesAway<HTMLDivElement>(() => activeScreen().querySelector('.favorite-star'))
   const named = lines.map(({ key }) => key).join('\n')
   const shown = useMemo(() => [{ id: 'favorites', keys: named === '' ? [] : named.split('\n') }], [named])
   /** What was folded or moved here, until `useLines` has seen the lines after it. */
@@ -227,6 +229,7 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
           return (
             <Line
               menu={menu?.(line)}
+              onOpen={onOpen}
               badge={line.is === 'favorite' && countOf?.(line.favorite)}
               folderMenu={onRename && line.is === 'folder' && (
                 <Actions name={line.folder.name} label={`More about ${line.folder.name}`} menuName={line.folder.name} returnTo={() => list.current}>
@@ -260,6 +263,7 @@ export function Favorites({ heading, part, drag, menu, countOf, favorites, folde
 }
 
 interface LineProps {
+  onOpen: FavoritesProps['onOpen']
   menu: ReactNode
   badge: ReactNode
   editor: ReactNode
@@ -273,8 +277,9 @@ interface LineProps {
   portraitOf: FavoritesProps['portraitOf']
 }
 
-function Line({ menu, badge, id, line, unpin, editor, folderMenu, isHere, canMove, portraitOf }: LineProps) {
+function Line({ menu, onOpen, badge, id, line, unpin, editor, folderMenu, isHere, canMove, portraitOf }: LineProps) {
   const name = line.is === 'folder' ? line.folder.name : line.favorite.name
+  const layout = line.is === 'favorite' && layoutKey(line.favorite.href)
   const count = line.is === 'favorite' ? line.favorite.count : undefined
   const said =
     line.is === 'folder'
@@ -287,7 +292,7 @@ function Line({ menu, badge, id, line, unpin, editor, folderMenu, isHere, canMov
       className="favorite"
       data-actions
       data-side-key={line.key}
-      data-tab-href={line.is === 'favorite' ? line.favorite.href : undefined}
+      data-tab-href={line.is === 'favorite' && !layout ? line.favorite.href : undefined}
       data-inside={(line.is === 'favorite' && line.inside !== null) || undefined}
       data-here={isHere || undefined}
       data-folder={line.is === 'folder' || undefined}
@@ -305,8 +310,16 @@ function Line({ menu, badge, id, line, unpin, editor, folderMenu, isHere, canMov
           {line.is === 'folder' && <span className="favorite-fold" data-open={line.isOpen || undefined}><Icon name="chevron" size={13} color="mut" /></span>}
           {count !== undefined && <span className="side-count">{count}</span>}
           {badge}
-          {menu ?? (canMove && folderMenu)}
-          {!menu && line.is === 'favorite' && <Actions name={name} href={line.favorite.href} pin={unpin} />}
+          {line.is === 'folder'
+            ? (menu ? <Actions name={name}>{menu}</Actions> : canMove && folderMenu)
+            : layout ? (
+              <Actions name={name}>
+                <MenuItem icon="beside" onAction={() => { onOpen(line.favorite.href) }}>Open layout</MenuItem>
+                {unpin && <MenuItem icon="pin" off={unpin.off} onAction={unpin.toggle}>Unpin from sidebar</MenuItem>}
+                {menu && <MenuRule />}
+                {menu}
+              </Actions>
+            ) : <Actions name={name} href={line.favorite.href} pin={unpin}>{menu}</Actions>}
           {isDropTarget && <span className="favorite-into" aria-hidden="true">Into “<Words>{name}</Words>”</span>}
         </>
       )}

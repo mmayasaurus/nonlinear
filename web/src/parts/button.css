@@ -143,6 +143,26 @@
     font-weight: 600;
   }
 
+  .button-caption {
+    display: contents;
+  }
+  .button-compact {
+    display: none;
+  }
+
+  @container pane (width < 480px) {
+    .button:has(> .button-caption) {
+      padding-inline: 7px;
+
+      > .button-caption {
+        display: none;
+      }
+      > .button-compact {
+        display: flex;
+      }
+    }
+  }
+
   .button-keys {
     padding-left: 3px;
     font-size: 13px;

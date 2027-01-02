@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { StartModel } from './big-start.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -56,7 +57,7 @@ import { sizeInWords } from '../said/said.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from './many.tsx'
 import type { MoreOfChat, MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { OwnWindow } from './own-window.tsx'
-import { readPage } from './layout.ts'
+import { readPage } from '../../parts/panes/layout.ts'
 import { messageAfter } from './message.tsx'
 import { BY_CHATS, LIST_OP, WORDS, type ChatDoes, type ChatProps, type ChatSaving, type ChatWriting, type GoingAlong } from './props.ts'
 import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
@@ -143,6 +144,7 @@ export function useKeyModels(companyKeys: CompanyKeys | undefined) {
 }
 
 export function useSharedChatsData() {
+  const active = usePaneActive()
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -154,8 +156,8 @@ export function useSharedChatsData() {
   const { answer: companyKeys } = useCompanyKeys()
   // Follow the same checks as AI accounts, including the return from Terminal.
   useEffect(() => {
-    if (signingIn.length > 0) askAgain(store, MODELS_OP)
-  }, [store, signingIn])
+    if (active && signingIn.length > 0) askAgain(store, MODELS_OP)
+  }, [store, signingIn, active])
 
   // Read cached model prices (local only, no network) for saved keys so the picker shows prices.
   const [keyPrices, setKeyPrices] = useState<KeyModelPrices>(() => new Map())
@@ -164,7 +166,9 @@ export function useSharedChatsData() {
     [companyKeys],
   )
   const savedKeyStamp = JSON.stringify(savedKeys.map(({ id, models_at }) => [id, models_at]))
+  const loaded = useRef<string>(undefined)
   useEffect(() => {
+    if (!active || loaded.current === savedKeyStamp) return
     let cancelled = false
     Promise.all(
       savedKeys.map(({ id }) =>
@@ -180,6 +184,7 @@ export function useSharedChatsData() {
         for (const { id, models: list, as_of } of results) {
           for (const one of list) next.set(priceLookupKey(id, one.name), { ...one, as_of })
         }
+        loaded.current = savedKeyStamp
         setKeyPrices(next)
       })
       .catch(() => undefined)
@@ -187,7 +192,7 @@ export function useSharedChatsData() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, savedKeyStamp])
+  }, [store, savedKeyStamp, active])
 
   const models = modelsAnswer ?? EMPTY_MODELS
   const accounts = useMemo<ChatAccount[]>(() => {
@@ -417,7 +422,7 @@ function useLiveChatPage(chat: number, created: ChatRow | undefined, models: rea
     store.askAgain(openOp).catch(() => undefined)
   }, [store, openOp])
 
-  const working = !!serverPage?.chat.work
+  const working = usePaneActive() && !!serverPage?.chat.work
   useEffect(() => {
     if (!working) return
     window.addEventListener('focus', askOpen)
@@ -651,7 +656,8 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
   const newIssues = useNewIssues()
-  const sidebar = useLiveChatSidebar(chat, !children && (standing?.isActiveSurface ?? true))
+  const paneActive = usePaneActive()
+  const sidebar = useLiveChatSidebar(chat, paneActive && !children && (standing?.isActiveSurface ?? true))
   const { projects } = useBasics()
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
 
@@ -805,7 +811,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     },
     onChatsKey: (action) => {
       const address = `${addressOf('/chats')}?chat=${action}`
-      if (children) go.to(address)
+      if (children !== undefined || standing === undefined) go.to(address)
       else store.call({ window: { new_window: { address } } }).catch(() => { toast({ text: 'Couldn’t open Chats. Try again.', wrong: true }) })
     },
     onSay: (words, then) => {
@@ -1007,7 +1013,19 @@ function UnlistedChat({ row, changed }: { row: ChatRow; changed: (chat: ChatRow)
   return null
 }
 
+/** A link to one conversation belongs to this visit. Opening it in two panes must
+    not move either conversation in the saved Chats layout. */
 export function ChatsScreen() {
+  const [linked] = useWords('chat')
+  const [said] = useWords('said')
+  const [words] = useWords('words')
+  const found = useMemo(() => /^[1-9]\d*$/.test(said) && Number.isSafeInteger(Number(said))
+    ? { id: Number(said), words } : undefined, [said, words])
+  if (linked && linked !== 'new' && linked !== 'next') return <OneChat raw={linked} found={found} inTab />
+  return <AllChats />
+}
+
+function AllChats() {
   const store = useStore()
   const off = useNotNow()
   const data = useWhichData()
@@ -1020,22 +1038,6 @@ export function ChatsScreen() {
   const { browseKeyModels, keyDialog } = useKeyModels(companyKeys)
 
   const [linked, setLinked] = useWords('chat')
-  const [said] = useWords('said')
-  const [words] = useWords('words')
-  const go = useGo()
-  const id = Number(linked)
-  const valid = /^[1-9]\d*$/.test(linked) && Number.isSafeInteger(id)
-  const standing = useStanding()
-  // LiveChat watches this same answer once the pane opens.
-  const { answer: target, isGone, problem: trouble } = useAnswer(valid ? openChat(id) : undefined, BY_LIST)
-
-  // Keep the passage while the link is replaced. Reveal it once the pane is open.
-  const passage = useMemo(() => valid ? {
-    chat: id,
-    found: /^[1-9]\d*$/.test(said) && Number.isSafeInteger(Number(said)) ? { id: Number(said), words } : undefined,
-  } : undefined, [valid, id, said, words])
-  const arrival = useLast(target ? passage : undefined, String(data))
-
   // The list can be a step behind a new chat or too short to include an older one.
   const [unlisted, setUnlisted] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
     data,
@@ -1044,9 +1046,7 @@ export function ChatsScreen() {
   const listed = useMemo(() => new Set(listAnswer?.chats.map(({ id }) => id)), [listAnswer])
   const extra = useMemo(() => Object.values(unlisted.rows).filter(({ id }) => !listed.has(id)), [listed, unlisted.rows])
   if (unlisted.data !== data) setUnlisted({ data, rows: {} })
-  else if (target && !listed.has(id) && unlisted.rows[id] !== target.chat) {
-    setUnlisted({ data, rows: { ...unlisted.rows, [id]: target.chat } })
-  } else if (extra.length !== Object.keys(unlisted.rows).length) {
+  else if (extra.length !== Object.keys(unlisted.rows).length) {
     // Once listed, it must be able to disappear again, including into Trash in another window.
     setUnlisted({ data, rows: Object.fromEntries(extra.map((row) => [row.id, row])) })
   }
@@ -1108,28 +1108,20 @@ export function ChatsScreen() {
     store.askAgain(LIST_OP).catch(() => undefined)
   }
   useEffect(() => {
-    if (!linked || !many.current) return
-    if (linked === 'next') {
-      if (!listAnswer) return
-      many.current.next()
-    } else if (linked === 'new') return
-    else if (!valid) toast({ text: 'Check the chat number in the link.', wrong: true })
-    else if (isGone || target === null) toast({ text: 'This chat is unavailable. Check Trash.', wrong: true })
-    else if (target) many.current.open(id)
-    else if (trouble) toast({ text: 'Couldn’t open this chat. Try again.', note: trouble, wrong: true })
-    else if (standing.is === 'away' || standing.is === 'over') toast({ text: 'Try the chat link again when Nonlinear reconnects.', wrong: true })
-    else return
-    if (said) go.to('/chats', { instead: true })
-    else setLinked('')
-  }, [linked, said, go, valid, id, isGone, target, trouble, standing.is, setLinked, listAnswer])
+    if (linked !== 'next' || !listAnswer || !many.current) return
+    many.current.next()
+    setLinked('')
+  }, [linked, setLinked, listAnswer])
 
+  const paneActive = usePaneActive()
   useEffect(() => {
+    if (!paneActive) return
     const read = () => many.current?.commands()
     activeCommands = read
     return () => {
       if (activeCommands === read) activeCommands = undefined
     }
-  }, [])
+  }, [paneActive])
 
   useScreenKeys(() => 'chat', () => false)
 
@@ -1185,7 +1177,6 @@ export function ChatsScreen() {
           {...{ isLoading, modelProblem }}
           key={chat}
           chat={chat}
-          found={!linked && arrival?.chat === chat ? arrival.found : undefined}
           takeProject={takeProject}
           fallback={unlisted.rows[chat]}
           onCopy={(id, model) => { remember(id, model, Date.now()); many.current?.openNew(id) }}
@@ -1221,14 +1212,18 @@ export function ChatsScreen() {
 // ---------------------------------------------------------------- Own window (`/chat/:chat`)
 
 export function OwnChatScreen({ words }: ScreenProps) {
+  return <OneChat raw={words['chat'] ?? ''} />
+}
+
+function OneChat({ raw, found, inTab = false }: { raw: string; found?: ChatProps['found']; inTab?: boolean }) {
+  useScreenKeys(() => 'chat', () => false)
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
   const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, modelProblem, onSignIn, onManageKeys } = useSharedChatsData()
   const { browseKeyModels, keyDialog } = useKeyModels(companyKeys)
   const [addingKey, setAddingKey] = useState<string>()
-  const raw = words['chat'] ?? ''
-  const valid = /^[1-9]\d{0,15}$/.test(raw)
+  const valid = /^[1-9]\d{0,15}$/.test(raw) && Number.isSafeInteger(Number(raw))
   const chat = valid ? Number(raw) : 0
 
   if (!valid) {
@@ -1248,31 +1243,33 @@ export function OwnChatScreen({ words }: ScreenProps) {
     )
   }
 
+  const conversation = (panes?: ReactNode) => (
+    <LiveChat
+      key={chat}
+      {...{ isLoading, modelProblem }}
+      chat={chat}
+      found={found}
+      models={models}
+      accounts={accounts}
+      companyKeys={companyKeys}
+      keyPrices={keyPrices}
+      accountsHref={accountsHref}
+      onBrowseKeyModels={browseKeyModels}
+      onManageKeys={onManageKeys}
+      onAddKey={setAddingKey}
+      more={more}
+      startTookByModel={startTookByModel}
+      off={off}
+      onSignIn={onSignIn}
+      standing={inTab ? undefined : { panes, isNow: false }}
+    />
+  )
   return (
     <>
       <h1 className="unseen">Chat</h1>
-      <OwnWindow chat={chat} kept={kept} off={off}>
-        {(panes) => (
-          <LiveChat
-            key={chat}
-            {...{ isLoading, modelProblem }}
-            chat={chat}
-            models={models}
-            accounts={accounts}
-            companyKeys={companyKeys}
-            keyPrices={keyPrices}
-            accountsHref={accountsHref}
-            onBrowseKeyModels={browseKeyModels}
-            onManageKeys={onManageKeys}
-            onAddKey={setAddingKey}
-            more={more}
-            startTookByModel={startTookByModel}
-            off={off}
-            onSignIn={onSignIn}
-            standing={{ panes, isNow: false }}
-          />
-        )}
-      </OwnWindow>
+      {inTab
+        ? <div className="chat-own">{conversation()}</div>
+        : <OwnWindow chat={chat} kept={kept} off={off}>{conversation}</OwnWindow>}
       {addingKey && <LiveAddKeyDialog data={companyKeys} company={addingKey} onClose={() => { setAddingKey(undefined) }} />}
       {keyDialog}
     </>

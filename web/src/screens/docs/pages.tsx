@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -66,7 +67,7 @@ const NEW = 'New page'
 
 /** The name of the page that is open, or its place, which hands the focus on once that is here. */
 const placeOfPage = () => {
-  const place = document.querySelector<HTMLElement>('.docs-open')
+  const place = activeScreen().querySelector<HTMLElement>('.docs-open')
   return place?.querySelector<HTMLElement>('.docs-name-words') ?? place
 }
 
@@ -363,7 +364,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
 /** No page yet: what pages are for, and how to start one. */
 function None({ actions }: { actions: ReactNode }) {
   // If somebody else makes the first page, the button goes. The list has one like it.
-  const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>('.docs-list-foot button'))
+  const box = useGoesAway<HTMLDivElement>(() => activeScreen().querySelector<HTMLElement>('.docs-list-foot button'))
   return (
     <div ref={box} className="docs-none">
       <Quiet>

@@ -1,3 +1,4 @@
+import { activeMain, usePaneActive, usePaneSize } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -153,7 +154,9 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
     since.current = performance.now()
     restPresses()
   }, [rev, chosen])
+  const paneActive = usePaneActive()
   const onEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (!paneActive) return
     if (event.key !== 'Escape' || event.defaultPrevented || isBusy) return
     onNo()
   })
@@ -174,7 +177,7 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
     const it = box.current
     return () => {
       queueMicrotask(() => {
-        if (it?.isConnected === false && document.activeElement === document.body) (toTheTop() ?? document.querySelector('main'))?.focus()
+        if (it?.isConnected === false && document.activeElement === document.body) (toTheTop() ?? activeMain())?.focus()
       })
     }
   }, [box])
@@ -335,7 +338,9 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
       <dd>{picker}</dd>
     </div>
   )
-  const isSmall = useSyncExternalStore(onSmall, () => small.matches, () => false)
+  const pane = usePaneSize()
+  const smallWindow = useSyncExternalStore(onSmall, () => small.matches, () => false)
+  const isSmall = pane ? pane.width <= 1000 : smallWindow
   const usual = { look: 'plain', caret: true, none: 'Nothing', side: 'bottom end', off, isDisabled } as const
   return (
     <dl>

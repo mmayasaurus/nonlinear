@@ -1,3 +1,4 @@
+import { usePaneActive, usePaneSize } from '../../parts/panes/active.ts'
 import { memo, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type WheelEvent } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -70,7 +71,7 @@ import { pictureAtWidth } from './screen-picture.ts'
 import { Preview } from './preview.tsx'
 import { usePicture } from './sketch.tsx'
 import { Start, type Begins, type BeginsWith } from './start.tsx'
-import type { Shape, Sync } from './sync.ts'
+import type { Board, Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { goesOnIn, Talk, type Askable } from './talk.tsx'
 import { Things } from './things.tsx'
@@ -245,7 +246,10 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [isMarking, setIsMarking] = useState(false)
   const [marking, setMarking] = useState<Marking>('spot')
   const [side, setSide] = useState<Side>('notes')
-  const [hasSide, setHasSide] = useState(() => window.innerWidth >= 1100)
+  const pane = usePaneSize()
+  const [chosenSide, setHasSide] = useState<boolean>()
+  const compact = pane && pane.width < 620
+  const hasSide = chosenSide ?? (pane?.width ?? window.innerWidth) >= 1100
   const [preview, setPreview] = useState<{ start: number; trail: number[] | null; fromMore: boolean; locate?: { width: number; path: string | undefined; html: number } } | null>(null)
   const [movingNote, moveNote] = useState<CanvasNote | null>(null)
   const [openNote, setOpenNote] = useState<number | null>(null)
@@ -341,12 +345,14 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     }
   })
 
+  const board = useRef<Board | null>(null)
   const begin = useEffectEvent(async (all: Loaded, to: Api, isOver: () => boolean) => {
     await all.begun(to)
     all.quietFrames(to)
     await all.lettersFor(first.things)
     if (isOver()) return
-    sync.open(all.boardOf(to), first.things, first.canvas.change)
+    board.current = all.boardOf(to)
+    sync.open(board.current, first.things, first.canvas.change)
     const position = props.position
     if (position && !props.showScreen && !props.resumeNote && (!position.screen || first.things.some(({ id, gone }) => !gone && id === position.screen))) {
       const { screen, ...scroll } = position
@@ -1067,7 +1073,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       window.removeEventListener('nonlinear:leaving', sync.flush, true)
       keepPosition()
       for (const close of active.keys()) close()
-      sync.close()
+      if (board.current) sync.close(board.current)
+      board.current = null
       keepCopy()
     }
   }, [sync])
@@ -1243,7 +1250,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   }
   /** Excalidraw takes something only while its drawing has the focus and lies right below the pointer. On an empty
       canvas the cards lie there, and ⌘V would do nothing, without a word. */
+  const paneActive = usePaneActive()
   const lets = useEffectEvent(() => {
+    if (!paneActive) return
     const [on, active] = [ground.current, document.activeElement]
     if (!on || !canDraw || !isThere || (active !== document.body && !on.contains(active)) || active?.matches('input, textarea, [contenteditable]') === true) return
     focusDrawing()
@@ -1396,7 +1405,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           return name.startsWith('part ') ? 'in a label on an earlier screen' : null
         }} />
       </div>
-      <PageHead actions title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(props.parent && { behind: props.parent })}>
+      <PageHead actions title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(!compact && props.parent && { behind: props.parent })}>
         {paused && canDraw && draftPlace && <Button size="small" onPress={resumeNote}>Resume note</Button>}
         {canDraw && !hand.draft && hand.others.length > 0 && <Menu label="Screen drafts" button={<Button>Resume edits…</Button>}>
           {hand.others.map((one, i) => <MenuItem key={one.key} id={one.key} onAction={() => { setChosen(null); hand.resume(one.key); showArea([byN.get(one.thing)]) }}>{`Draft ${String(i + 1)} · Screen #${String(one.thing)}, version ${String(one.version)}`}</MenuItem>)}
@@ -1416,9 +1425,11 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         {/* A picture that is touched up covers all that these are about. */}
         {touching === null && (
           <>
-            <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>
+            {!compact && <span ref={maker} className="canvas-into-button"><Button icon="mine" off={readOnly ?? off} onPress={() => { setIsMaking(true) }}>Turn into issues…</Button></span>}
             <span ref={more} className="canvas-into-button">
               <Menu label="More about this canvas" width={250} button={<IconButton data-action-button icon="more" label="More" />}>
+                {compact && props.parent && <MenuItem href={props.parent.href}>{props.parent.name}</MenuItem>}
+                {compact && <MenuItem icon="mine" off={readOnly ?? off} onAction={() => { setIsMaking(true) }}>Turn into issues…</MenuItem>}
                 {lastScreen && <PreviewLines onCheck={openCheck} canvas={canvas.id} thing={lastScreen} previewOff={previewOff} onPreview={openPreview} fromMore />}
                 {designs.length > 1 && <MenuItem icon="beside" off={readOnly ?? off ?? previewOff} onAction={() => {
                   if (api && its) { its.tidy(api, new Set(designs.map(({ id }) => id))); its.show(api) }
@@ -1998,7 +2009,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             return props.onIssue({ ...wanted, picture })
           }}
           onClose={() => { setIsMaking(false) }}
-          returnTo={() => maker.current?.querySelector('button')}
+          returnTo={() => (maker.current ?? more.current)?.querySelector('button')}
           off={readOnly ?? off}
         />
       )}

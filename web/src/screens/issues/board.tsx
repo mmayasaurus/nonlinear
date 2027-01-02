@@ -1,5 +1,5 @@
 import { NewHere } from '../../parts/actions/actions.tsx'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -104,8 +104,8 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, em
     ? (opened.find(({ of }) => of.by === 'status' && of.kind === 'todo') ?? opened[0])?.id
     : undefined
   const { around, list } = useRows({ ...props, groups: opened }, true)
-  const carrying = useCarrying({ hand, whyNoMove, props, focusOn, isInSight: (id) => opened.some(({ rows }) => rows.some((row) => row.id === id)) })
   const board = useRef<HTMLDivElement>(null)
+  const carrying = useCarrying({ board, hand, whyNoMove, props, focusOn, isInSight: (id) => opened.some(({ rows }) => rows.some((row) => row.id === id)) })
   const { isNear, watch, scrolled } = useNear(groups.filter((group) => isColumnOpen(group, open, room, only)).map(({ id }) => id))
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
@@ -372,6 +372,7 @@ const HOME = 40
 const FOLLOWED = 12
 
 interface CarryingProps {
+  board: RefObject<HTMLDivElement | null>
   hand: Hand | undefined
   whyNoMove: string | undefined
   props: RowsProps
@@ -387,7 +388,7 @@ type Carrying = ReturnType<typeof useCarrying>
     is put down when that is let go. So a way over three columns is one change and not three, and
     whoever passes a column on the way isn't asked about it. Nothing is changed before the card is
     put down, and it is asked first if that ends a claim. */
-function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingProps) {
+function useCarrying({ board, hand, whyNoMove, props, focusOn, isInSight }: CarryingProps) {
   const { known, chosen, off, onEdit } = props
   const ask = useAsked()
   const [said, setSaid] = useState('')
@@ -408,7 +409,7 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
     if (!asking) return
     let left = HOME
     let frame = requestAnimationFrame(function look() {
-      const all = [...document.querySelectorAll(`[data-column] [data-issue="${CSS.escape(asking.id)}"]`)]
+      const all = [...(board.current?.querySelectorAll(`[data-column] [data-issue="${CSS.escape(asking.id)}"]`) ?? [])]
       const isHome = all.length === 1 && all[0]?.closest<HTMLElement>('[data-column]')?.dataset['column'] === asking.home
       if (!isHome && --left > 0) {
         frame = requestAnimationFrame(look)
@@ -420,7 +421,7 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
     return () => {
       cancelAnimationFrame(frame)
     }
-  }, [asking])
+  }, [asking, board])
   /** Where a card was dropped a moment ago. React Aria chooses what was dropped, so that one sees
       where it is, and it asks again until that is so. It leaves it at the focus if nothing can be
       chosen in the list, and that is all we want. */
@@ -460,7 +461,7 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
     const column = hand.groups.find(({ id }) => id === to)
     const on = {
       get current() {
-        return document.querySelector(`[data-issue="${CSS.escape(row.id)}"]`)
+        return board.current?.querySelector(`[data-issue="${CSS.escape(row.id)}"]`) ?? null
       },
     }
     const all = hand.groups.flatMap(({ rows }) => rows)

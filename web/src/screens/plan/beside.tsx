@@ -47,13 +47,14 @@ export function AskAbout({ isOpen, panelId, onPress, ref }: AskAboutProps) {
     <span className="lead-ask">
       <Button
         icon="comment"
+        compactIcon
         label="Ask about this"
         aria-expanded={isOpen}
         {...(isOpen && panelId !== undefined && { 'aria-controls': panelId })}
         onPress={onPress}
         {...(ref && { ref })}
       >
-        <span>Ask about this</span>
+        Ask about this
       </Button>
     </span>
   )

@@ -231,15 +231,19 @@ function Cut({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const around = box.current
     if (!around) return
-    const measure = () => {
-      setCut(around.scrollHeight > around.clientHeight + 1)
-    }
-    measure()
+    const measure = () => around.scrollHeight > around.clientHeight + 1
+    setCut(measure())
     // A long text gets its format a moment later.
-    const sizes = new ResizeObserver(measure)
+    let frame = 0
+    const sizes = new ResizeObserver(() => {
+      const cut = measure()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { setCut(cut) })
+    })
     sizes.observe(around)
     if (around.firstElementChild) sizes.observe(around.firstElementChild)
     return () => {
+      cancelAnimationFrame(frame)
       sizes.disconnect()
     }
   }, [])

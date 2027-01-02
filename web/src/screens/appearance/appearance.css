@@ -919,7 +919,7 @@
   }
 
   /* As the smallest window has it: one column, and the picker hangs on its color. */
-  @media (max-width: 1100px), (max-height: 700px) {
+  @container pane (max-width: 1100px) or (max-height: 700px) {
     .looks-bar {
       padding: 12px 18px 0;
     }
@@ -946,6 +946,23 @@
       span {
         height: 28px;
       }
+    }
+  }
+
+  @container pane (width < 600px) {
+    .looks .prefs-themes, .looks-sets {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .looks-parts > li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+    .looks-bar, .looks-bar .segments, .looks-fonts {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    .looks-fonts-side {
+      max-width: 100%;
     }
   }
 }

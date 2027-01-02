@@ -44,10 +44,17 @@
     color: var(--mut);
   }
   .long-controls {
+    /* Above the list, which would otherwise cover the top edge of these buttons. */
+    position: relative;
     align-items: center;
     flex: none;
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
+
+    .button-text {
+      min-height: 28px;
+      margin-block: -2px;
+    }
   }
 }

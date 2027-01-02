@@ -17,6 +17,11 @@
   .plan-ways {
     flex: none;
     padding: 10px 18px;
+
+    .segments {
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
   }
 
   .plan-bar {

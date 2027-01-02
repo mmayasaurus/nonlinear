@@ -78,7 +78,7 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
           onClose()
         }
       }}>
-      <PageHead title={trail ? `Play · ${canvas.title}` : name} {...(parent && { behind: parent })}>
+      <PageHead standalone actions={false} title={trail ? `Play · ${canvas.title}` : name} {...(parent && { behind: parent })}>
         {trail ? <>
           <Button isDisabled={trail.length <= 1 || writing} onPress={() => { onTravel(trail.slice(0, -1)) }}>Back</Button>
           <Button isDisabled={writing} onPress={() => { restart(again + 1); onTravel(trail.slice(0, 1)) }}>Start over</Button>

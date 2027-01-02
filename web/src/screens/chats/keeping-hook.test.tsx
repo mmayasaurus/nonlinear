@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useKeptPage } from './keeping.ts'
-import { asTab, beside, bringUp, closeTab, readPage, saves } from './layout.ts'
+import { asTab, beside, bringUp, closeTab, readPage, saves } from '../../parts/panes/layout.ts'
 
 // Hold effects back so a change can arrive before the first `useEffect` flushes.
 const effects: EffectCallback[] = []

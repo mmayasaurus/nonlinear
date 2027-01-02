@@ -114,3 +114,15 @@
     font-weight: 600;
   }
 }
+
+@layer screens {
+  @container pane (width < 540px) {
+    .team-general .settings-words {
+      display: block;
+    }
+    .team-ways {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+  }
+}

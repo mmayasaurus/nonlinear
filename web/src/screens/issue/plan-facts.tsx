@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useState, type ReactNode } from 'react'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
@@ -41,7 +42,7 @@ export function PlanFacts({ estimate, estimateSaid, step, cycle, off }: PlanFact
 
 /** No step and no cycle has this number. */
 const NONE = 0
-const status = () => document.querySelector<HTMLElement>('[data-fact=status] button')
+const status = () => activeScreen().querySelector<HTMLElement>('[data-fact=status] button')
 
 function Chosen({ name, value, choices, onChange, off }: OneOf & { name: string; off: string | undefined }) {
   const { now, sent } = useGoesOn(value)
