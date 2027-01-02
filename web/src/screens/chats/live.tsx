@@ -951,7 +951,9 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
       usualSend.send({ window: { chats: { usual: { model: currentModel.id, tuning } } } }, () => { then() })
     },
     onOtherModel: (model, then) => {
-      modelQueued.send({ window: { chats: { model: { chat, model: model.id } } } }, then)
+      const work = page.switches?.[model.id]?.[0]
+      if (page.chat.work && !work) return
+      modelQueued.send({ window: { chats: { model: { chat, model: model.id, ...(work && { work }) } } } }, then)
     },
     onMakeIssue: ({ title, description }) => {
       newIssues.begin(title, undefined, description)

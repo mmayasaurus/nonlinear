@@ -1121,6 +1121,9 @@ function chatName(op: Op): Name<ChatOp> | undefined {
 }
 
 export function kindOf(op: Op): Kind {
+  const choice = chatOf(op)
+  if (typeof choice === 'object' && 'model' in choice && choice.model.work !== undefined) return 'once'
+
   const chat = chatName(op)
   if (chat !== undefined) return windowKinds.chats[chat]
   const name = callName(op)
@@ -1153,6 +1156,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)
   const name = chats === undefined ? callName(op) : nameOf(chats)
   if (typeof chats === 'object') {
+    if ('model' in chats && chats.model.work !== undefined) return 'maybe'
     if ('bring_look' in chats) {
       if (chats.bring_look.more !== undefined) return undefined
       if (chats.bring_look.words !== null) return undefined

@@ -643,6 +643,16 @@ pub fn work_pane(
     let alert = NSAlert::new(main);
     alert.setMessageText(&NSString::from_str(pane.title));
     alert.setInformativeText(&NSString::from_str("Nonlinear asks you · Test copy"));
+    let suppress = if pane.choices == [WorkChoice::Switch] {
+        alert.setShowsSuppressionButton(true);
+        let button = alert.suppressionButton().ok_or(CANNOT_OPEN)?;
+        button.setTitle(&NSString::from_str(
+            "Don’t ask again when I switch AIs or accounts",
+        ));
+        Some(button)
+    } else {
+        None
+    };
     let deny = pane.choices.contains(&WorkChoice::Deny);
     let frame = |y, height| NSRect::new(NSPoint::new(0., y), NSSize::new(460., height));
     let view = NSView::initWithFrame(NSView::alloc(main), frame(0., 260.));
@@ -724,7 +734,13 @@ pub fn work_pane(
     } else {
         String::new()
     };
-    Ok(Some(WorkAnswer { choice, reason }))
+    let suppress =
+        suppress.is_some_and(|button| button.state() == objc2_app_kit::NSControlStateValueOn);
+    Ok(Some(WorkAnswer {
+        choice,
+        reason,
+        suppress,
+    }))
 }
 
 // Stop the loop ourselves so the field can be cleared before the window goes away.

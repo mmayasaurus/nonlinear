@@ -13,6 +13,9 @@
     > .segments { flex-wrap: wrap; }
     h2 { font-size: 17px; }
 
+    .switch-field { flex: 0 1 auto; min-width: 0; }
+    .switch { white-space: normal; }
+
     p, summary span { font-size: 13px; color: var(--mut); }
     summary { font-weight: 600; cursor: pointer; padding-block: 10px; }
     summary span { margin-left: 8px; font-weight: 400; }

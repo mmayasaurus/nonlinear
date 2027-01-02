@@ -165,6 +165,7 @@ async fn a_permission_pane_can_wait_but_cannot_save_after_the_window_leaves() {
         show.send(yes).unwrap();
         wait.recv_timeout(Duration::from_secs(10)).unwrap();
         Some(WorkAnswer {
+            suppress: false,
             choice: WorkChoice::Confirm,
             reason: String::new(),
         })
@@ -181,6 +182,7 @@ async fn a_permission_pane_can_wait_but_cannot_save_after_the_window_leaves() {
     let app = Arc::new(app);
     for op in [
         json!({"window":{"set_chat_context":{"key":key, "from":"ask", "to":"go"}}}),
+        json!({"window":{"set_chat_context":{"key":nonlinear_core::permissions::ASK_SWITCH, "from":null, "to":false}}}),
         json!({"owner":{"undo":{"event":event,"anyway":null}}}),
     ] {
         let link = Link::default();
@@ -207,6 +209,12 @@ async fn a_permission_pane_can_wait_but_cannot_save_after_the_window_leaves() {
         );
         assert!(result.is_err());
         assert_eq!(app.store.pref(key).unwrap(), Some(json!("ask")));
+        assert_eq!(
+            app.store
+                .pref(nonlinear_core::permissions::ASK_SWITCH)
+                .unwrap(),
+            None
+        );
     }
 }
 

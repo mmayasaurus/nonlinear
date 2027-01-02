@@ -5964,6 +5964,7 @@ async fn what_is_said_in_a_chat() {
         &s,
         &window,
         chats(ChatOp::Model {
+            work: None,
             chat,
             model: models[0].id,
         }),
