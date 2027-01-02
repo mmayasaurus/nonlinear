@@ -1,3 +1,11 @@
+export interface ArticleTip {
+  rule: string
+  says: string
+  setting?: string
+  screen?: string
+  action?: string
+}
+
 export interface Head {
   id: string
   title: string
@@ -14,6 +22,7 @@ export interface Head {
   walk?: string
   phone?: string[]
   was?: string[]
+  tip?: ArticleTip
 }
 
 export interface Article extends Head {

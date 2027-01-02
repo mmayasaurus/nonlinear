@@ -94,6 +94,12 @@ function asChoice(value: JsonValue): Choice | undefined {
   return undefined
 }
 
+/** Whether the effective long-chat setting refreshes context automatically. */
+export function isAutomaticLongChat(raw: JsonValue, parent?: JsonValue): boolean {
+  const current = asChoice(raw) ?? asChoice(parent ?? null) ?? first
+  return current !== 'off' && 'automatic' in current
+}
+
 function inWords(choice: Choice): string {
   if (choice === 'off') return 'Do nothing'
   const auto = 'automatic' in choice

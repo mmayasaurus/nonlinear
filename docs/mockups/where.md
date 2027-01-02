@@ -1134,3 +1134,11 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `AutomationWay` | A schedule that starts a way, off until approved | not built | automation_ways.py | |
 | `AutomationRun` | Run issue, progress, results and usage by step | not built | automation_ways.py | |
 | `AutomationStarters` | Four examples with agents and limits, all off | not built | automation_ways.py | |
+
+## Tips in chats · January 2
+
+| Drawing | What it shows | State | File | Notes |
+|---|---|---|---|---|
+| `ChatTip`, `ChatTipDark`, `ChatTipSmall` | One quiet tip line above the chat message box with Show setting, Learn more and Close | built | chat_tips.py | Light, dark and 960 × 640 window. No colored box, no blinking icon, no exclamation mark. |
+| `ChatTipSuggestions` | The tip line alongside suggestions above the message box | built | chat_tips.py | Shown in `.around-above` without moving the message box while writing. |
+| `ChatTipsSettings` | Tips switch and Show closed tips again in Settings > Chats and memory > Around the message box | built | chat_tips.py | Fourth piece under Above the message box, on at first. |

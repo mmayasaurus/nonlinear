@@ -678,7 +678,6 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   )
 
   const sidebar = useLiveChatSidebar(chat, paneActive && !children && (standing?.isActiveSurface ?? true), page?.chat.work !== undefined)
-  const around = useLiveAround(chat, sidebar.runningCount ?? 0)
   const draftAbout = `chat-${String(chat)}`
   const rawDrafts = useDrafts(draftAbout)
   const writing: ChatWriting = useMemo(
@@ -698,6 +697,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const uploads = uploadsOf(store, data)
   const uploading = useSyncExternalStore(uploads.subscribe, uploads.read)
   const { answer: linked } = useAnswer(page && !('brought' in page.chat.place) && !isGone ? { window: { canvases_of_chat: { chat } } } : undefined, { parts: ['canvases', 'chats', 'trash', 'projects'], anyIssue: true })
+  const around = useLiveAround(chat, sidebar.runningCount ?? 0, page, (linked?.length ?? 0) > 0)
   const [leftOut, setLeftOut] = useState<readonly string[]>([])
   const pictures = useMemo(() => (linked ?? []).flatMap(({ canvas, pending, thing, look, sent }) => {
     if (pending === null) return []

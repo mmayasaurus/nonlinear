@@ -40,8 +40,8 @@ test('a saved order keeps what came later and leaves out what nobody knows', () 
   expect(visible(null)).toBe(false)
   expect(visible({ below: [['permissions', true]] })).toBe(true)
   const { above } = readAround({ above: [['running', false], ['from-later', true], ['running', true]] })
-  expect(above).toEqual([{ id: 'running', on: false }, { id: 'suggestions', on: true }, { id: 'changed', on: false }])
-  expect(moved(above, 'changed', 'running', 'before').map(({ id }) => id)).toEqual(['changed', 'running', 'suggestions'])
+  expect(above).toEqual([{ id: 'running', on: false }, { id: 'suggestions', on: true }, { id: 'changed', on: false }, { id: 'tips', on: true }])
+  expect(moved(above, 'changed', 'running', 'before').map(({ id }) => id)).toEqual(['changed', 'running', 'suggestions', 'tips'])
 })
 
 const reply = (id: number, count: number, files: TurnFile[]) => ({

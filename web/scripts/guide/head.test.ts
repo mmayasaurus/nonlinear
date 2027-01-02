@@ -26,6 +26,10 @@ test('the build points to the line to mend, including a missing or incomplete re
     checked: { day: '2026-12-30', commit: '915a9784f6' }, tried: { day: '2026-12-30', version: '0.1.0' },
   })
   expect(read('2026-12-30 0.1.0', 'not yet')).toMatchObject({ tried: null })
+  expect(read('tried: 2026-12-30 0.1.0', 'tried: 2026-12-30 0.1.0\ntip: { rule: long-chat, says: "Nonlinear can write the handoff.", setting: long-chat }')).toMatchObject({
+    tip: { rule: 'long-chat', says: 'Nonlinear can write the handoff.', setting: 'long-chat' },
+  })
+  expect(read('tried: 2026-12-30 0.1.0', 'tried: 2026-12-30 0.1.0\ntip: { rule: long-chat, says: "Hi", setting: a, action: b }')).toContainEqual(expect.objectContaining({ file, line: 9 }))
   for (const [from, to, line] of [
     ['chapter:', 'chapters:', 3],
     ['bin]', 'recover]', 4],

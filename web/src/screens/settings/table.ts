@@ -165,7 +165,7 @@ export const settingsPages = {
     words: ['chats', 'context', 'conversations'],
     settings: [
       { id: 'long-chat', name: 'When a conversation gets long', section: 'When a conversation gets long', words: ['remind me', 'tokens', 'context used', 'full', 'refresh context automatically', 'handoff', 'do nothing'] },
-      { id: 'around', name: 'Around the message box', section: 'Around the message box', words: ['text field', 'suggestions', 'commands running', 'in the background', 'changed files', 'branch', 'permissions', 'context used', 'above', 'below', 'order'] },
+      { id: 'around', name: 'Around the message box', section: 'Around the message box', words: ['text field', 'suggestions', 'tips', 'show closed tips again', 'commands running', 'in the background', 'changed files', 'branch', 'permissions', 'context used', 'above', 'below', 'order'] },
       { id: 'chat-context', name: 'Memory and rule files', section: 'Memory and rule files', words: ['memory and rules', 'memory and rules for all agents', 'memory', 'rule files', 'read only', 'ask before saving memories', 'follow chat permissions'] },
       { id: 'keep-conversations', name: 'Keep chats for', section: 'Chat history', words: ['how long to keep conversations', 'keep conversations', 'old chats', 'history', 'time limit', 'copies', 'how long', 'trash', 'days', 'for good'] },
     ],

@@ -43,6 +43,7 @@ interface WriteProps {
   /** Another chat with a model that sees pictures. */
   onAskOther?: (() => void) | undefined
   onOpenQuote?: ((quote: CodeQuote) => void) | undefined
+  onPasteText?: ((text: string) => void) | undefined
   does: Pick<ChatDoes, 'onSay' | 'onStop' | 'onAddFiles' | 'onLeaveOut'>
 }
 
@@ -55,7 +56,7 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
 export const TEXT_ONLY = 'This chat only accepts text. Paste the part you want to discuss.'
 
 /** The line to write in, with what goes along above it. */
-export function Write({ said = [], to, writing, files, saving, isBusy, notNow, guard: shared, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, does }: WriteProps) {
+export function Write({ said = [], to, writing, files, saving, isBusy, notNow, guard: shared, noPictures, textOnly, tune, foot, onAskOther, onOpenQuote, onPasteText, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const message = useMessage(writing, field, said)
   const around = use(AllOff)
@@ -97,7 +98,12 @@ export function Write({ said = [], to, writing, files, saving, isBusy, notNow, g
       onPaste={(event) => {
         // The settings hang on a button in here, and what is pasted there isn't for the message.
         if (inSmallWindow(event.target)) return
-        if (isTextPaste(event.target, event.clipboardData)) { message.paste(event); return }
+        if (isTextPaste(event.target, event.clipboardData)) {
+          const pastedText = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+          if (pastedText.length > 0) onPasteText?.(pastedText)
+          message.paste(event)
+          return
+        }
         const { files: pasted, folders } = taken(event.clipboardData)
         if (pasted.length === 0 && folders === 0) return
         event.preventDefault()

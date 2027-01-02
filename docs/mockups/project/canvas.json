@@ -14114,6 +14114,55 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "ChatTip.dc.html": {
+   "x": 0,
+   "y": 322380,
+   "w": 1440,
+   "h": 900,
+   "title": "Tip above the message box",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTipDark.dc.html": {
+   "x": 1520,
+   "y": 322380,
+   "w": 1440,
+   "h": 900,
+   "title": "Tip above the message box, dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "ChatTipSmall.dc.html": {
+   "x": 3040,
+   "y": 322380,
+   "w": 960,
+   "h": 640,
+   "title": "Tip above the message box, smallest window",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTipSuggestions.dc.html": {
+   "x": 4080,
+   "y": 322380,
+   "w": 1440,
+   "h": 900,
+   "title": "Tip with suggestions above the message box",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ChatTipsSettings.dc.html": {
+   "x": 5600,
+   "y": 322380,
+   "w": 1440,
+   "h": 900,
+   "title": "Tips in Settings > Chats and memory > Around the message box",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -16354,6 +16403,11 @@
   "GitHubCommentToIssue.dc.html",
   "GitHubOnIssueDark.dc.html",
   "GitHubOnIssueSmall.dc.html",
+  "ChatTip.dc.html",
+  "ChatTipDark.dc.html",
+  "ChatTipSmall.dc.html",
+  "ChatTipSuggestions.dc.html",
+  "ChatTipsSettings.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",

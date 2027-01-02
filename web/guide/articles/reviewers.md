@@ -5,6 +5,7 @@ related: [team-proof, proof, team-github]
 words: [reviewers, commit, skip once, findings, out of plan, binary files, GitHub]
 files: [web/src/screens/team/reviewers.tsx, web/src/screens/team/proof.tsx, web/src/screens/issue/commit-reviews.tsx, web/src/screens/issue/git.tsx, crates/core/src/reviews.rs, crates/wire/src/reviews.rs, web/tests/real-teams.spec.ts]
 gallery: []
+tip: { rule: reviewers, says: "Nonlinear can have other models review each pull request first.", setting: team-review-first }
 checked: 2027-01-02 8f53095ee9
 tried: not yet
 ---

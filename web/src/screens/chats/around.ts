@@ -10,11 +10,19 @@ export const NEVER_PREF = 'chats.hide'
 export const hiddenIn = (chat: number) => `chats.hide.${String(chat)}`
 export const OWN_PREF = 'chats.suggestions'
 export const AT_ONCE_PREF = 'chats.suggestions.send'
+export const TIPS_CLOSED_PREF = 'chats.tips.closed'
+/** What the owner already does without a tip. Nobody closed those, so they never come back. */
+export const TIPS_USED_PREF = 'chats.tips.used'
+/** "Hide tips in this chat" stands with the suggestions that are hidden there. */
+export const TIPS_HIDDEN = 'tips'
+export const TIPS_STARTS_PREF = 'chats.tips.starts'
+export const tipIn = (chat: number) => `chats.tip.${String(chat)}`
 
 export const above = [
   { id: 'suggestions', name: 'Suggestions', note: 'Nonlinear uses rules on this Mac to suggest up to three actions.' },
   { id: 'running', name: 'In the background', note: 'Show running commands in chats with project access.' },
   { id: 'changed', name: 'Changed files', note: 'Count the changed files listed in the messages shown.', off: true },
+  { id: 'tips', name: 'Tips', note: 'Show a quiet line when a built-in feature can help with what you just asked.' },
 ] as const
 export const below = [
   { id: 'project', name: 'Project' },

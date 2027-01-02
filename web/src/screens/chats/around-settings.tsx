@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { textOf } from '../../parts/drafts.ts'
@@ -14,7 +14,7 @@ import { useDrafts, useNotNow, usePref, usePrefValue, useSend, useStore } from '
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import {
-  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS, type Piece,
+  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS, TIPS_CLOSED_PREF, TIPS_HIDDEN, type Piece,
 } from './around.ts'
 import { AroundExample } from './around-field.tsx'
 import { names, ownSuggestions, whens, type When } from './suggestions.ts'
@@ -31,10 +31,12 @@ interface PiecesProps<K extends string> {
   onChange: (set: Piece<K>[]) => void
   /** Its heading, one below that of the section. */
   Part: 'h3' | 'h4'
+  /** Optional control beside a row's switch. */
+  beside?: (id: K) => ReactNode
 }
 
 /** The pieces of one side. Each can be off, and they stand in the order of this list. */
-function Pieces<K extends string>({ Part, label, all, set, off, onChange }: PiecesProps<K>) {
+function Pieces<K extends string>({ Part, label, all, set, off, onChange, beside }: PiecesProps<K>) {
   const head = useId()
   const nameOf = (id: string) => all.find((one) => one.id === id)?.name ?? ''
   const moving = useMoving({
@@ -47,11 +49,12 @@ function Pieces<K extends string>({ Part, label, all, set, off, onChange }: Piec
     <>
       <Part className="around-part" id={head}>{label}</Part>
       <div className="team-list">
-        <GridList {...moving} aria-labelledby={head} items={set.map((one) => ({ ...one }))} dependencies={[off, set]}>
+        <GridList {...moving} aria-labelledby={head} items={set.map((one) => ({ ...one }))} dependencies={[off, set, beside]}>
           {({ id, on }) => (
             <GridListItem id={id} textValue={nameOf(id)} className="team-line around-line" data-key={id}>
               <MoveGrip name={nameOf(id)} className="team-grip" />
               <span>{nameOf(id)}{all.find((one) => one.id === id)?.note !== undefined && <small>{all.find((one) => one.id === id)?.note}</small>}</span>
+              {beside?.(id)}
               <Switch label={nameOf(id)} isSelected={on} off={off} onChange={(now) => { onChange(set.map((one) => one.id === id ? { ...one, on: now } : one)) }}>{' '}</Switch>
             </GridListItem>
           )}
@@ -67,12 +70,18 @@ export function AroundSettings({ chat }: { chat?: number }) {
   const off = useNotNow()
   const all = readAround(usePrefValue(AROUND_PREF) ?? null, usePrefValue(SHOW_PERMISSIONS) !== false)
   const here = usePrefValue(chat === undefined ? AROUND_PREF : aroundOf(chat)) ?? null
+  const [closedTips, setClosedTips] = usePref<string[]>(TIPS_CLOSED_PREF, [], isList)
   const isOwn = chat === undefined || here !== null
   const set = isOwn && chat !== undefined ? readAround(here) : all
   const key = chat === undefined ? AROUND_PREF : aroundOf(chat)
   const save = (to: JsonValue) => { store.setPref(key, to) }
   // For all chats it is a section of its page. In a chat it stands under the chat's own heading.
   const [Heading, Part] = chat === undefined ? ['h2', 'h3'] as const : ['h3', 'h4'] as const
+  const resetTips = chat === undefined && closedTips.length > 0
+    ? (id: (typeof above)[number]['id']) => id === 'tips' ? (
+      <Button size="small" look="text" off={off} onPress={() => { setClosedTips([]) }}>Show closed tips again</Button>
+    ) : null
+    : undefined
   return (
     <section className="around-settings">
       <Heading className="around-head" data-setting="around">{aroundLabel}</Heading>
@@ -83,7 +92,7 @@ export function AroundSettings({ chat }: { chat?: number }) {
       )}
       <AroundExample set={set} />
       {isOwn && <>
-        <Pieces Part={Part} label="Above the message box" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} />
+        <Pieces Part={Part} label="Above the message box" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} beside={resetTips} />
         <Pieces Part={Part} label="Below the message box" all={below} set={set.below} off={off} onChange={(to) => { save(keepAround({ ...set, below: to })) }} />
       </>}
       {chat === undefined ? <OwnSuggestions off={off} /> : <HiddenHere chat={chat} off={off} />}
@@ -93,7 +102,9 @@ export function AroundSettings({ chat }: { chat?: number }) {
 
 function HiddenHere({ chat, off }: { chat: number; off: string | undefined }) {
   const [hidden, setHidden] = usePref<string[]>(hiddenIn(chat), [], isList)
-  return hidden.length > 0 && <Button size="small" off={off} onPress={() => { setHidden([]) }}>Show hidden suggestions again</Button>
+  const tips = hidden.includes(TIPS_HIDDEN)
+  const what = !tips ? 'hidden suggestions' : hidden.length === 1 ? 'tips' : 'tips and hidden suggestions'
+  return hidden.length > 0 && <Button size="small" off={off} onPress={() => { setHidden([]) }}>Show {what} again</Button>
 }
 
 const ABOUT = 'owner'

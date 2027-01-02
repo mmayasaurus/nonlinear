@@ -37,9 +37,10 @@ export function shapeFaults(article: Article, source?: string): Fault[] {
   const pieces = markdown(article.text)
   const lines = source?.split('\n')
   const start = lines ? lines.length - article.text.split('\n').length : 0
-  const say = (node: RootContent | 'title' | undefined, says: string) => {
+  const say = (node: RootContent | 'title' | 'tip' | undefined, says: string) => {
     const line = node === 'title' ? (lines?.findIndex((one) => one.startsWith('title:')) ?? 0) + 1
-      : start + (node?.position?.start.line ?? 1)
+      : node === 'tip' ? (lines?.findIndex((one) => one.startsWith('tip:')) ?? 0) + 1
+        : start + (node?.position?.start.line ?? 1)
     faults.push({ file: article.id + '.md', line, says })
   }
   const first = pieces[0]
@@ -73,14 +74,15 @@ export function shapeFaults(article: Article, source?: string): Fault[] {
     }
     node.children.forEach(read)
   }
-  function check(node: RootContent | 'title') {
-    const text = node === 'title' ? article.title : words(node, true)
+  function check(node: RootContent | 'title' | 'tip') {
+    const text = node === 'title' ? article.title : node === 'tip' ? (article.tip?.says ?? '') : words(node, true)
     for (const [word] of text.matchAll(/\b(?:simply|just|easy|obviously)\b|!/gi)) {
       say(node, `Leave out “${word}”. Say what to do next.`)
     }
     if (/[⌘⌥⇧⌃]|\b[Pp]ress\s+[A-Z]\b/u.test(text)) say(node, 'Write the shortcut as `key:…` so it stays up to date.')
   }
   check('title')
+  if (article.tip) check('tip')
   let count = 0
   for (const piece of pieces) {
     read(piece)

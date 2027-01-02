@@ -47,6 +47,7 @@ pub(crate) fn take_out(conn: &Connection, chat: i64) -> rusqlite::Result<()> {
         chapters_key(chat),
         format!("chats.around.{chat}"),
         format!("chats.hide.{chat}"),
+        format!("chats.tip.{chat}"),
     ] {
         conn.execute("DELETE FROM prefs WHERE key=?1", [key])?;
     }

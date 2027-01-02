@@ -6,6 +6,7 @@ related: [triage, estimates, undo]
 keys: []
 files: [web/src/screens/opinions/, web/src/parts/actions/issue.tsx, web/src/screens/command/live.tsx, web/src/screens/docs/article.tsx, web/src/screens/chats/said.tsx, web/src/screens/rooms/talk.tsx, crates/core/src/votes/opinions.rs, crates/non/src/args.rs]
 gallery: []
+tip: { rule: opinions, says: "Nonlinear can ask several models at once and compare what they say.", action: opinions }
 checked: 2027-01-01 7bf42bd305
 tried: not yet
 ---

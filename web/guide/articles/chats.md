@@ -8,6 +8,7 @@ words: [context used, handoff, reminder, conversation, models, bring in, keep co
 files: [web/src/screens/chats/fill.tsx, crates/core/src/fill.rs, web/src/screens/chats/live.tsx, web/src/screens/crew/own-models.tsx, web/src/screens/chats/bring-in.tsx, web/src/screens/chats/keep.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
 gallery: [chats, chats?show=overview, chats?show=changes, chats?show=file, chats?show=tasks, chats?show=many, chats?show=empty]
 keys: [chat]
+tip: { rule: long-chat, says: "Nonlinear can write the handoff and continue in this chat when it gets long.", setting: long-chat }
 checked: 2027-01-01 1d008ce68
 tried: not yet
 ---

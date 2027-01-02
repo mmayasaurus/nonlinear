@@ -5,6 +5,7 @@ related: [chats, chat-suggestions, drafts]
 words: [fork, branch, new chat from here, quote, chapter, bookmark, jump, copy link, message to issue, message to page, files changed, diff]
 files: [web/src/screens/chats/at-message.tsx, web/src/screens/chats/chapters.tsx, web/src/screens/chats/turn-files.tsx, web/src/screens/chats/chat.tsx, crates/core/src/chat_points.rs, crates/core/src/turn_changes.rs, crates/server/src/chats.rs]
 gallery: []
+tip: { rule: message-to-issue, says: "Any message can become an issue.", action: issue }
 checked: 2027-01-01 d35944037
 tried: not yet
 ---
