@@ -24,8 +24,9 @@
       }
     }
 
-    /* Dockview positions visible overlays on the next frame. A single pane
-       can follow the grid immediately, even on a large jump in sidebar width. */
+    /* Dockview measures its views and overlays anew on the next frame. A single pane
+       can follow the window immediately, even on a large jump in sidebar width. */
+    &:not([data-split]) :is(.dv-grid-view, .dv-view, .dv-floating-overlay-host),
     &:not([data-split]) .dv-render-overlay:has(> * > .window-pane) {
       max-width: 100%;
       max-height: 100%;
