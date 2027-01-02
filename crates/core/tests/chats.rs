@@ -201,6 +201,10 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     b.store
         .set_chat_context(&owner_ctx(), key, &Value::Null, &json!("read"))
         .unwrap();
+    let ask = nonlinear_core::permissions::ASK_SWITCH;
+    b.store
+        .set_chat_context(&owner_ctx(), ask, &Value::Null, &json!(false))
+        .unwrap();
     let grant = "chat-context.work.permission.chat.1";
     b.store
         .set_chat_context(&owner_ctx(), grant, &Value::Null, &json!("go"))
@@ -232,6 +236,7 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     let store = open(restored.path());
     assert!(!store.chat_to_run(1).unwrap().context.memory);
     assert_eq!(store.pref(grant).unwrap(), Some(json!("ask")));
+    assert_eq!(store.pref(ask).unwrap(), Some(json!(true)));
     assert_eq!(
         store.pref("chat-context.work.ask.all").unwrap(),
         Some(json!("always"))
@@ -4124,6 +4129,38 @@ fn a_handoff_can_cite_words_from_a_failed_reply() {
 }
 
 #[test]
+fn a_handoff_reads_how_a_message_that_is_too_long_begins_and_ends() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let log = "a line of a log\n".repeat(8_000);
+    let (first, last) = asked(&b, chat, "How?", &format!("Keep both.\n{log}Only there."));
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        last,
+        &nonlinear_wire::RefreshAction::Now,
+    )
+    .unwrap();
+    let note = s.refresh_pending(chat).unwrap().unwrap().note;
+    let input = s.refresh_transcript(chat, None, 0).unwrap();
+    let lines: Value = serde_json::from_str(&input.text).unwrap();
+    let text = lines[1]["text"].as_str().unwrap();
+    assert!(text.starts_with("Keep both.\n") && text.ends_with("\nOnly there."));
+    assert!(text.contains(" characters of this message are left out here]\na line of a log\n"));
+    assert!(input.text.len() < 16 * 1024);
+    let answer = handoff_for(first).replace("Keep both.", "How?");
+    s.refresh_written(chat, note, &answer, &[], &input).unwrap();
+    let added = s.refresh_pending(chat).unwrap().unwrap().handoff.unwrap();
+    assert!(
+        added
+            .added
+            .iter()
+            .any(|l| l.text.ends_with("shortened in the handoff request · 1"))
+    );
+}
+
+#[test]
 fn a_refresh_fits_recent_quotes_around_the_checked_handoff() {
     use nonlinear_core::handoff::{HANDOFF_BYTES, seed};
     use nonlinear_wire::RefreshAction;
@@ -4292,6 +4329,62 @@ fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
     )
     .unwrap();
     assert_eq!(s.pref(&key).unwrap().unwrap()["text"], "Three");
+}
+
+#[test]
+fn a_switch_keeps_a_waiting_message_with_the_next_ai() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    asked(&b, chat, "Keep both.", &"old words ".repeat(8_000));
+    // Its account ran out, so this message was never sent.
+    let waits = say(&b, chat, "And now?");
+    // A question that its agent has in an issue isn't one of this chat.
+    let agent = b.agent("agent-a", "one");
+    let to = json!(agent.id);
+    let key = format!("chat-context.agent.{chat}");
+    s.set_chat_context(&owner_ctx(), &key, &Value::Null, &to)
+        .unwrap();
+    s.ask(
+        &agent.ctx(),
+        nonlinear_core::NewAsk {
+            issue: b.issue("one"),
+            question: "Which one?".into(),
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.switch_off(chat).unwrap(), None);
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::Claude,
+            account: None,
+        },
+        model: "model-b".into(),
+    };
+    let seen = s.switch_rights(chat, 1, &new).unwrap();
+    let job = s.switch_work_model(&owner_ctx(), &seen, &new, "Goes on.", false);
+    assert_eq!(job.unwrap(), None);
+    let reply = take(&b, waits);
+    s.chat_said(reply, SaidState::Failed("Interrupted.".into()))
+        .unwrap();
+    assert!(so_far(&b, chat, 200_000).contains("And now?"));
+    let again = s.chat_again(&owner_ctx(), chat).unwrap().unwrap();
+    s.chat_said(again, SaidState::Stopped).unwrap();
+    // Nothing waits now, so the next switch takes a handoff. The agent's question is still open
+    // in its issue, and holds up neither that nor one more switch.
+    let back = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let seen = s.switch_rights(chat, 1, &back).unwrap();
+    let job = s.switch_work_model(&owner_ctx(), &seen, &back, "Goes on.", false);
+    assert!(job.unwrap().is_some());
+    assert!(s.refresh_safe(chat, Some(1), false).unwrap());
+    assert_eq!(s.switch_off(chat).unwrap(), None);
 }
 
 #[test]

@@ -16,6 +16,9 @@
     h2 { font-size: 17px; }
 
     p { font-size: 13px; color: var(--mut); }
+
+    .switch-field { flex: 0 1 auto; min-width: 0; }
+    .switch { white-space: normal; }
   }
 
   .permission-group {

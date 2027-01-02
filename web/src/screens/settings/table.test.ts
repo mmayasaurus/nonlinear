@@ -61,6 +61,12 @@ test('every old address opens its setting', () => {
     '/preferences/look?part=icons': '/settings/appearance?setting=icons',
     '/preferences/look?look=built-in': '/settings/appearance?look=built-in',
     '/preferences/docs': '/settings?setting=word-count',
+    '/preferences/docs?from=mail': '/settings?setting=word-count&from=mail',
+    // A setting that the address names wins, and nothing else behind the "?" gets lost.
+    '/preferences/look?part=colors&setting=icons': '/settings/appearance?setting=icons',
+    '/preferences/permissions?group=ai&from=mail': '/settings/permissions?setting=by-ai&from=mail',
+    '/preferences?setting=tell-me&from=mail': '/settings/notifications?setting=tell-me&from=mail',
+    '/preferences/practice?setting=practice': '/settings?setting=practice',
     '/preferences/practice': '/settings?setting=practice',
     '/preferences/practice?away=1': '/settings/practice?away=1',
     '/preferences/finding': '/settings/search',

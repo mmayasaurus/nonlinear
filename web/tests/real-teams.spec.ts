@@ -1671,6 +1671,18 @@ test.describe('teams', () => {
     const said = history.filter(({ what }) => what === 'team.who_checks').map(({ before, after }) => [before, after])
     expect(said).toEqual([[`docs in Website: No review`, null], ['Website: Only me', null], [null, 'docs in Website: No review'], [null, 'Website: Only me']])
 
+    // From the project one comes to its own reviews. A setting that is found on that page stays with the project.
+    await page.goto(`${nonlinear.address}${path}?project=${String(project)}&setting=team-review-first`)
+    const first = page.getByRole('region', { name: 'Review before pull requests' })
+    const requires = first.getByRole('switch', { name: 'Require a review before opening a pull request' })
+    await expect(first).toContainText('override the team default for this project')
+    const search = page.getByRole('searchbox', { name: 'Find a setting' })
+    await search.fill('What counts as done')
+    await search.press('Enter')
+    await expect.poll(() => new URL(page.url()).search).toBe(`?setting=team-done&project=${String(project)}`)
+    await requires.press('Space')
+    await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules.map((one) => [one.project, one.on])).toEqual([[project, true]])
+
     // An import took the team off the project. Its old line can still be found and removed.
     const from = { project, type: null, issues: null, pulls: null }
     await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from, to: { ...from, issues: 'owner' } }] }] })
@@ -1684,6 +1696,12 @@ test.describe('teams', () => {
     await expect(button(page, /Who checks: Website$/)).toBeDisabled()
     await button(page, 'Remove: Website').click()
     await expect.poll(lines).toEqual([own])
+    // Its link offers nothing that would be refused, or would count for the whole team.
+    await expect(requires).toHaveCount(0)
+    await button(page, 'Remove project settings').click()
+    await expect(first).toContainText('Website isn’t on Test')
+    await expect(requires).toHaveCount(0)
+    await expect(first.getByRole('link', { name: 'Open review settings for Second' })).toHaveAttribute('href', new RegExp(`^/team/TST2/settings/reviews\\?project=${String(project)}`))
   })
 
   test('who checks an agent’s work: a change that crosses one of another window is asked about, and nothing is written over', async ({ nonlinear, openWindow }) => {
@@ -1835,7 +1853,7 @@ test.describe('how they look', () => {
 
     test(`the settings of a team: ${name}`, async ({ nonlinear, openWindow }) => {
       await file(nonlinear.call, 'Dye the wool', { labels: ['I want to see it', 'Size › Big'] })
-      for (const [path, sees] of [['', 'Issue ID prefix'], ['/statuses', 'Always shown'], ['/labels', '1 issue'], ['/proof', 'Another agent'], ['/github', 'GitHub is unavailable in this copy']] as const) {
+      for (const [path, sees] of [['', 'Issue ID prefix'], ['/planning', 'Use Triage'], ['/issue-fields', '1 issue'], ['/reviews', 'Another agent'], ['/github', 'GitHub is unavailable in this copy']] as const) {
         const page = await openWindow({ path: `/team/TST/settings${path}`, ...look })
         await expect(page.getByText(sees).first()).toBeVisible()
         await expectNoBarriers(page)

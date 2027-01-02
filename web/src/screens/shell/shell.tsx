@@ -60,7 +60,7 @@ import { ChoicesBelow, InTab, useEntryNow, find, isAt, keepInEntry, readEntry, R
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { movedTo } from '../settings/moves.ts'
 import { settingIn } from '../settings/table.ts'
-import { afterNavigation, bringSetting, buildOutside, buildSettingsGroups, buildTeamGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, targetOf, type ReturnPlace, type SettingHit } from './settings-find.ts'
+import { addressIn, afterNavigation, bringSetting, buildOutside, buildSettingsGroups, buildTeamGroups, isSettingsScreen, looksForSetting, onShiftFrom, readReturnPlace, settingsTarget, targetOf, type ReturnPlace, type SettingHit } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
@@ -334,18 +334,21 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     // An address that was put in the place of another is the same entry under a new name.
     if (was.tab === tab.id && address.came === 'instead') moveOn(was.entry, address.entry)
     if (isOver) return
+    const place = placeOf(below.entry)
+    const isSeen = place.isSeen === true
+    place.isSeen = true
     // A press in an already visible pane leaves the caret exactly where it was pressed.
     // The tabs of the chats stand above the panes, and only Chats itself leaves the focus there.
     if (was.tab !== tab.id && (frame.contains(document.activeElement) || (below.path === '/chats' && document.activeElement?.closest('.window-chats')))) return
     // A setting on the page that is open is looked for as on a new page. Another choice there,
     // while the address still names one, doesn't take the focus again.
-    const isAsked = named !== undefined && address.came !== 'back' &&
-      (isFirst || wantsSetting.current || was.below.path !== below.path || settingIn(was.below.choices) !== named)
+    const isAsked = looksForSetting(named, { came: address.came, path: below.path, isSeen, mayFocus: focusPage },
+      { path: was.below.path, named: settingIn(was.below.choices) }, isFirst || wantsSetting.current)
     wantsSetting.current = false
     if (staysHere(was.below, below, address.came) && !isAsked) return
     cancelSetting.current?.()
     cancelSetting.current = undefined
-    const target = isAsked ? targetOf(named) : undefined
+    const target = isAsked && named !== undefined ? targetOf(named) : undefined
     if (target) {
       const stop = bringSetting(frame, target, (text) => {
         toast({ text })
@@ -373,7 +376,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     wantsSetting.current = hit.settingId !== undefined
     // A hit for this page leaves with the search results before its link can navigate.
-    if (!fromLink || isHere) go.to(hit.href + (hit.choices ?? ''), { instead: isHere })
+    if (!fromLink || isHere) go.to(addressIn(hit, below), { instead: isHere })
   }
 
   // ---- The sidebar ----
@@ -657,6 +660,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   team={team}
                   of={shown.to === 'screen' ? shown.at.team : undefined}
                   current={shownPath}
+                  choices={below.choices}
                   onBack={leaveSettings}
                   onChoose={chooseSetting}
                   width={chosen ?? usual}
@@ -958,6 +962,8 @@ interface LiveSettingsSideProps {
   /** The team whose settings are open. Without one it is Settings itself. */
   of: TeamView | undefined
   current: string
+  /** What stands behind the "?" of the page that is open. */
+  choices: string
   onBack: () => void
   onChoose: (hit: SettingHit, fromLink: boolean) => void
   width: number
@@ -991,7 +997,7 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 }
 
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
-function LiveSettingsSide({ offered, team, of, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
+function LiveSettingsSide({ offered, team, of, shiftFold, current, choices, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const stopped = useStopped()
   const groups = useMemo(() => of ? buildTeamGroups(of) : buildSettingsGroups(offered), [offered, of])
@@ -1005,6 +1011,7 @@ function LiveSettingsSide({ offered, team, of, shiftFold, current, onBack, onCho
       groups={groups}
       outside={outside}
       current={current}
+      choices={choices}
       onBack={onBack}
       onChoose={onChoose}
       waiting={waitingHref !== undefined ? { href: waitingHref, useCount: waitingLine?.useCount } : undefined}

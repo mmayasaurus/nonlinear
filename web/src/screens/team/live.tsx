@@ -16,7 +16,7 @@ import { useNeighbor } from '../issue/pieces.tsx'
 import { useStillSays } from '../panes/still-says.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { isAt, useChoice, useGo } from '../shell/router.tsx'
+import { isAt, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
@@ -141,15 +141,16 @@ function ProofPage({ team }: { team: TeamView }) {
   // A type that an issue has can get a choice of its own, also if no rule names it yet.
   const types = useMemo(() => [...new Set(rows.flatMap(({ type }) => type ?? []))].sort(), [rows])
   // The basics name only the lead team. A shared project is listed once for each team.
-  const { answer: listed } = useAnswer('projects', { parts: ['projects', 'teams'] })
+  const { answer: listed, problem } = useAnswer('projects', { parts: ['projects', 'teams'] })
   const ofTeam = useMemo(() => {
     if (!listed) return null
     const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
   // From a project's settings one comes to the reviews of that project.
-  const [at] = useChoice('project', '0', projects.map(({ id }) => String(id)))
-  return <Proof reviewers={<ReviewSettings key={at} at={Number(at)} {...{ team, ofTeam, off, edit }} />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
+  // One that has gone is no reason to show what holds for the whole team.
+  const [at] = useWords('project')
+  return <Proof reviewers={<ReviewSettings key={at} at={/^[1-9]\d*$/.test(at) ? Number(at) : 0} {...{ team, ofTeam, problem, off, edit }} />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {

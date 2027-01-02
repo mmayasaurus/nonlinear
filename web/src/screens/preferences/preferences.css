@@ -25,6 +25,8 @@
   }
 
   .prefs-scroll {
+    /* What only VoiceOver reads is placed by this, and would hang out of the page without it. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;

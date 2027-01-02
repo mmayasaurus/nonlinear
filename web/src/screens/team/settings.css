@@ -141,6 +141,10 @@
       width: 100px;
       color: var(--ink);
     }
+    /* "On" and "Off" are short, and have to be big enough to press. */
+    .link {
+      min-width: 24px;
+    }
   }
   .team-group {
     min-height: 38px;

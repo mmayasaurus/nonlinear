@@ -1,5 +1,7 @@
 @layer screens {
   .worktrees {
+    /* As in `.settings`: for what only VoiceOver reads. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;

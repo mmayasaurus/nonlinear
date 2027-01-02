@@ -454,9 +454,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const { picked, picked_now: now } = canvas
   const frame = picked && byN.get(picked.thing)
   const stood = frame && standsAs(frame as object)
-  const acknowledged = !!(reviewed && now?.changed && now.version !== null && !now.gone && stood
-    && reviewed.pick === JSON.stringify(picked)
-    && sameDesign(reviewed.seen, { ...stood, version: now.version, ...(props.look && { look: props.look }) }))
+  const isShown = (seen: ToPick) => !!(now?.changed && now.version !== null && !now.gone && stood
+    && sameDesign(seen, { ...stood, version: now.version, ...(props.look && { look: props.look }) }))
+  const acknowledged = !!reviewed && reviewed.pick === JSON.stringify(picked) && isShown(reviewed.seen)
   if (reviewed && isThere && !acknowledged) remember(undefined)
   const targets = useMemo(() => targetsOf(designs), [designs])
   const { reports, checks, status: checkStatus, again: retryCheck, tries } = useChecks(places, shownScreens, targets, props.look, hand.shown, broken)
@@ -2151,7 +2151,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       getScreen={props.getScreen} getCanvas={props.getCanvas} customOf={(n) => byN.get(n)?.['customData']}
       onCompare={setComparing}
       acknowledged={acknowledged}
-      onKeep={(seen) => { remember({ pick: JSON.stringify(canvas.picked), seen }) }}
+      onKeep={(seen) => { if (isShown(seen)) remember({ pick: JSON.stringify(canvas.picked), seen }) }}
       onPick={(n, as, made) => { const thing = things.find((one) => one.n === n); if (thing) startPick(thing, as, made) }}
       onRestore={props.onScreenBack} onBringBack={props.onCanvasBack}
       onMark={async (n, version, mark) => {

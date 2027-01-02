@@ -11,7 +11,7 @@ import type { ChatRow } from '../../wire/ChatRow.ts'
 import { OwnTime, readOwnTime } from '../crew/own-time.tsx'
 import { focusSetting } from '../shell/settings-find.ts'
 import { useWords } from '../shell/router.tsx'
-import { settingsHref } from '../settings/table.ts'
+import { settingById, settingsHref } from '../settings/table.ts'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -19,6 +19,7 @@ import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { Switch } from '../../parts/tick.tsx'
 import { useBasics, usePreferences, usePrefValue } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
@@ -28,6 +29,7 @@ import { PreferencesColumn, PreferencesHead, type Saving, type Written } from '.
 import './permissions.css'
 
 const base = 'chat-context.work.permission.'
+const askSwitch = 'chat-context.ask-switch'
 const names = { ask: 'Ask me before anything', risky: 'Ask me for the risky things', go: 'Go ahead' }
 export const permissionChoices = [
   { id: 'ask', name: names.ask, note: 'Agents ask before making changes or running commands you haven’t already allowed.' },
@@ -146,6 +148,8 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
   const [open, show] = useState(false)
   const { projects, teams, crew } = useBasics()
   const prefs = usePreferences()
+  const asking = prefs.get(askSwitch) ?? null
+  const switching = useChange(askSwitch, asking, message)
   const requested = [...prefs].flatMap(([key, value]) => key.startsWith(base + 'chat.') && value != null && value !== 'above' ? [Number(key.slice((base + 'chat.').length))] : [])
   const { answer, pending, problem, more } = useChatList('', requested)
   const live = {
@@ -157,6 +161,7 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
   const overrides = requested.filter((id) => live.chat.has(id))
   const { ais, showByAI, off } = useAIs()
   const [group] = useWords('group')
+  const [named] = useWords('setting')
   const panel = useRef<HTMLDivElement>(null)
   const focused = useRef('')
   useEffect(() => {
@@ -210,7 +215,15 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
           {open && <PermissionChoice scope={all} title="Permissions for all chats" raw={raw} close={() => { show(false) }} />}
           <p>Some AI programs call Go ahead “Bypass permissions” or “Full Access.”</p>
           <p>Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after Go ahead ends. It can also read files outside the folder. It always asks for extra access.</p>
-          {showByAI && <ByAI ais={ais} off={off} />}
+          <div className="context-setting" data-setting="chat-context.ask-switch">
+            <Switch label="Ask before switching AIs or accounts in project chats" isSelected={asking !== false} off={off ?? switching.off}
+              onChange={(next) => { switching.change(next, asking) }} />
+            <Refused what="Permissions unchanged.">{switching.refused}</Refused>
+          </div>
+          {/* Without a second AI there is nothing to choose. Whoever comes for it reads why. */}
+          {showByAI ? <ByAI ais={ais} off={off} /> : named === 'by-ai' && off !== 'Loading…' && (
+            <section className="permission-group" data-setting="by-ai" tabIndex={-1}><header><h3>By AI</h3></header><p>{settingById('by-ai')?.ifMissing}</p></section>
+          )}
           {projects.length > 0 && <Group name="Projects" setting="permission-projects" count={exceptions.project.size} unit="project">
             <LongList label="Projects" rows={projects} {...list('project')}>{(shown) => shown.map((project) => (
               <ProjectChoices key={project.id} project={project} ais={ais} off={off} mark />

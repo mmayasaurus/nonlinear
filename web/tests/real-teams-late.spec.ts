@@ -778,15 +778,16 @@ test.describe('words whose place has gone', () => {
 test('“Change anyway” at the proof keeps what somebody chose for another type', async ({ nonlinear, openWindow }) => {
   const [one, other] = [await openWindow({ path: '/team/TST/settings/reviews' }), await openWindow({ path: '/team/TST/settings/reviews', mayComplain: true })]
   const rules = async () => (await basics(nonlinear)).teams[0]?.proof_rules
+  const kind = (of: Page, name: string) => of.getByRole('radiogroup', { name: `Review requirement for ${name}` })
   const held = await hold(other, 'proof_rules')
-  await line(other, 'Chores').getByRole('radio', { name: 'You' }).click()
+  await kind(other, 'Chores').getByRole('radio', { name: 'You' }).click()
   await held.isHeld()
-  await line(one, 'Bugs').getByRole('radio', { name: 'Checks' }).click()
+  await kind(one, 'Bugs').getByRole('radio', { name: 'Checks' }).click()
   await expect.poll(rules).toMatchObject({ bug: 'checks' })
   held.go('on')
   await other.getByRole('alertdialog').getByRole('button', { name: 'Change anyway' }).click()
   await expect.poll(rules).toMatchObject({ bug: 'checks', chore: 'owner' })
-  await expect(line(other, 'Bugs').getByRole('radio', { name: 'Checks' })).toBeChecked()
+  await expect(kind(other, 'Bugs').getByRole('radio', { name: 'Checks' })).toBeChecked()
 })
 
 test.describe('whoever works by keys goes on from where they were', () => {
@@ -856,7 +857,8 @@ test('what was begun is named by the button that opens it again, and another cho
   await of.keyboard.press('Escape')
   await expect(button(of, 'Resume draft: add a status')).toBeVisible()
 
-  await of.getByRole('link', { name: 'Labels' }).click()
+  // The labels stand on the same page.
+  await away(of)
   await button(of, 'Add a label').click()
   await field(of, 'Name').fill('Wool')
   await of.keyboard.press('Escape')

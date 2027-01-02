@@ -22,4 +22,4 @@ Messages between agents use their plans too. In Crew, find **Talk between agents
 
 Choose **A little** or **More** to limit how often agents hear from each other. **As much as they like** can use up a plan. With **Off**, your messages still get through. Messages from other agents wait until the recipient looks.
 
-Under `button:More options`, you can set each limit separately. Check **Agents may write to everybody at once** too. A message to everybody uses every active agent’s plan.
+Under `button:More options`, you can set each limit separately. Check **Allow agents to message everyone at once** too. A message to everybody uses every active agent’s plan.

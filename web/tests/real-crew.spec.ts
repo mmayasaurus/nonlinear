@@ -37,9 +37,10 @@ async function expectWindowWellMade(page: Page) {
 }
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
-/** Crew stands in the app, its accounts in Settings. One step in the history, as the Mac's menu asks for a page. */
+/** Crew stands in the app, its accounts in Settings. One step in the history, as the Mac's menu asks for a page. A window
+    that has just been drawn doesn't listen yet, and one that has taken it says so. */
 const go = (page: Page, address: string) =>
-  page.evaluate((detail) => { window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })) }, address)
+  expect.poll(() => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)).toBe(false)
 const dialog = (page: Page) => page.locator('.dialog-frame').getByRole('dialog')
 const row = (page: Page, name: string) => page.locator('.crew-row').filter({ has: page.getByText(name, { exact: true }) })
 const strip = (page: Page, name: string) => page.getByRole('complementary', { name: `What ${name} is working on` })
@@ -51,7 +52,11 @@ async function expectStrengths(page: Page, name: string, expected: string) {
   await page.goBack()
   await expect(row(page, name)).toBeVisible()
 }
-const line = (page: Page, name: string) => page.locator('.settings-line').filter({ has: page.getByRole('heading', { name, exact: true }) })
+/** A program stands twice on "AI accounts": with its account, and with the activity it reports. */
+const lineIn = (page: Page, list: string, name: string) =>
+  page.getByRole('list', { name: list, exact: true }).locator('.settings-line').filter({ has: page.getByRole('heading', { name, exact: true }) })
+const line = (page: Page, name: string) => lineIn(page, 'AI accounts', name)
+const activity = (page: Page, name: string) => lineIn(page, 'Activity from each program', name)
 const menu = async (page: Page, agent: string | RegExp, item: string | RegExp) => {
   // One that is just closing would be closed by the press, and a hand moves between two presses.
   await page.mouse.move(5, 5)
@@ -155,9 +160,9 @@ test.describe('the crew', () => {
   test('memory settings show where Default comes from and keep both choices when windows disagree', async ({ nonlinear, openWindow }) => {
     await nonlinear.asAgent('agent-a')
     const id = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'One', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
-    const all = await openWindow({ path: '/crew', mayComplain: true })
-    const other = await openWindow({ path: '/crew' })
-    const ask = (page: Page) => button(page, /Ask before saving memories, Work in a project$/)
+    const all = await openWindow({ path: '/settings/chats', mayComplain: true })
+    const other = await openWindow({ path: '/settings/chats' })
+    const ask = (page: Page) => button(page, /Ask before saving memories, Project chats$/)
     await ask(all).click()
     await ask(other).click()
     await other.getByRole('option', { name: 'Always', exact: true }).click()
@@ -172,19 +177,21 @@ test.describe('the crew', () => {
     await expect(ask(project)).toContainText('Follow chat permissions')
     await button(project, 'Undo').click()
     await expect(ask(project)).toContainText('Default · Always, from all agents')
+    await go(all, '/crew')
     await menu(all, 'agent-a', 'Memory and rule files…')
     await expect(all.getByRole('heading', { name: 'Memory and rule files', exact: true })).toBeVisible()
     await expect(ask(all)).toContainText('Default · Always, from all agents')
-    await button(all, / Memory, Work in a project$/).click()
+    await button(all, / Memory, Project chats$/).click()
     await all.getByRole('option', { name: 'Off', exact: true }).click()
     await expect(ask(all)).toContainText('Default · Always, from all agents')
     await ask(all).click()
     await all.getByRole('option', { name: 'Never', exact: true }).click()
     await expect(ask(all)).toContainText('Never')
-    await expect(button(all, / Memory, Work in a project$/)).toContainText('Off')
+    await expect(button(all, / Memory, Project chats$/)).toContainText('Off')
 
     await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'codex', own_key: true, usual: false } } })
     await nonlinear.call({ owner: { add_crew: { name: 'agent-c', family: 'GLM', portrait: null, strengths: '', account_label: 'GLM', teams: [] } } })
+    await go(other, '/crew')
     await menu(other, 'agent-c', 'Memory and rule files…')
     await expect(other.getByText('Codex shares one memory across all projects.')).toBeVisible()
     await expect(ask(other)).toHaveCount(0)
@@ -347,6 +354,8 @@ test.describe('the crew', () => {
     await page.getByRole('list', { name: 'Agents on shift' }).getByRole('link', { name: /agent-a/ }).click()
     await expect(page.getByRole('heading', { name: 'agent-a', level: 1 })).toBeVisible()
     await expect(work).toContainText('Dye the wool')
+    // Crew stands in the app. The search of the settings still leads there.
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     const search = page.getByRole('searchbox', { name: 'Find a setting' })
     await search.fill('Add an agent')
     await search.press('Enter')
@@ -649,7 +658,6 @@ test.describe('the crew', () => {
     }
     // What says nothing is taken back from a list.
     const takeBackInTheList = async () => {
-      await button(page, 'Back to app').click()
       await page.getByRole('link', { name: 'All issues' }).click()
       await expect(page.locator(`[data-issue="${id}"]`)).toBeVisible()
       // Another window is the last one that changed something. That one stays.
@@ -662,7 +670,7 @@ test.describe('the crew', () => {
     await retire()
     await takeBackInTheList()
     await expect.poll(() => agentNamed(nonlinear, 'agent-b')).toBeDefined()
-    await page.getByRole('link', { name: 'Crew' }).click()
+    await page.getByRole('link', { name: 'Crew', exact: true }).click()
     await retire()
     await button(page, 'Reactivate agent-b').click()
     await expect(row(page, 'agent-b')).toBeVisible()
@@ -695,7 +703,7 @@ test.describe('the crew', () => {
       await escape(page)
       // This window changed nothing else. What another one changed stays.
       await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye the wool blue' }] }] })
-      await button(page, 'Back to app').click()
+      if (what === 'account') await button(page, 'Back to app').click()
       await page.getByRole('link', { name: 'All issues' }).click()
       await expect(page.locator(`[data-issue="${id}"]`)).toContainText('Dye the wool blue')
       await rested(page)
@@ -1602,7 +1610,7 @@ test.describe('hooks', () => {
   test('the lines are shown before they are written, and out again they leave the same bytes', async ({ nonlinear, openWindow }) => {
     const it = settings(nonlinear)
     const page = await openWindow({ path: '/settings/accounts' })
-    await expect(line(page, 'Claude')).toContainText('No hooks yet')
+    await expect(activity(page, 'Claude')).toContainText('No hooks yet')
     await button(page, 'Enable activity updates for Claude').click()
     const question = page.getByRole('dialog', { name: 'Enable activity updates for Claude?' })
     await expect(question).toContainText('~/.claude/settings.json')
@@ -1617,8 +1625,8 @@ test.describe('hooks', () => {
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
     await expect(question).toHaveCount(0)
-    await expect(line(page, 'Claude')).toContainText('No activity from Claude yet')
-    await expect(line(page, 'Claude')).toContainText('Claude reads new hooks when a session starts')
+    await expect(activity(page, 'Claude')).toContainText('No activity from Claude yet')
+    await expect(activity(page, 'Claude')).toContainText('Claude reads new hooks when a session starts')
     expect(sent.count('change_hooks')).toBe(1)
     for (const one of shown) expect(it.text()).toContain(one.replace(/^\+/, ''))
     // The file as it was lies beside it.
@@ -1627,7 +1635,7 @@ test.describe('hooks', () => {
     await page.mouse.move(5, 5)
     await button(page, 'Remove activity updates from Claude').click()
     await page.getByRole('dialog').getByRole('button', { name: /^Remove the / }).click()
-    await expect(line(page, 'Claude')).toContainText('No hooks yet')
+    await expect(activity(page, 'Claude')).toContainText('No hooks yet')
     expect(it.text()).toBe(mine)
   })
 
@@ -1652,7 +1660,7 @@ test.describe('hooks', () => {
     await yes.click()
     await expect(question).toHaveCount(0)
     expect(it.text()).toContain('"model": "y"')
-    await expect(line(page, 'Claude')).toContainText('No activity from Claude yet')
+    await expect(activity(page, 'Claude')).toContainText('No activity from Claude yet')
   })
 
   test('an answer about one place is never shown for another, and each question looks anew', async ({ nonlinear, openWindow }) => {
@@ -1724,10 +1732,10 @@ test.describe('hooks', () => {
   test('a file that can’t be read is left alone, and looked at again', async ({ nonlinear, openWindow }) => {
     const it = settings(nonlinear, '{ "model": ')
     const page = await openWindow({ path: '/settings/accounts' })
-    await expect(line(page, 'Claude')).toContainText('Its settings can’t be read')
+    await expect(activity(page, 'Claude')).toContainText('Its settings can’t be read')
     writeFileSync(it.path, mine)
     await button(page, 'Refresh Claude').click()
-    await expect(line(page, 'Claude')).toContainText('No hooks yet')
+    await expect(activity(page, 'Claude')).toContainText('No hooks yet')
     expect(existsSync(it.path)).toBe(true)
   })
 })
@@ -1798,9 +1806,9 @@ test.describe('in the list of the settings', () => {
     await crew.waits.endAll()
     await expect(messages(crew.page)).toContainText('No retired agents.')
 
-    const accounts = await open('accounts', 'Refresh')
+    const accounts = await open('accounts', 'sign-in status')
     await expect(title(accounts.page, 'AI accounts')).toBeVisible()
-    await expect(accounts.page.getByText('Checking your AI programs')).toBeVisible()
+    await expect(accounts.page.getByText('Checking your AI programs', { exact: true })).toBeVisible()
     await rested(accounts.page)
     expect(await said(accounts.page)).toBe('')
     await accounts.waits.endAll()
@@ -1861,7 +1869,8 @@ for (const { name: look, ...how } of looks) {
     await expect(line(page, 'GLM')).toBeVisible()
     await shot('accounts')
     await expectWellMade(page)
-    await expect(line(page, 'Claude')).toBeVisible()
+    await expect(activity(page, 'Claude')).toBeVisible()
+    await activity(page, 'Claude').scrollIntoViewIfNeeded()
     await shot('hooks')
     await expectWellMade(page)
     await button(page, 'Enable activity updates for Claude').click()
