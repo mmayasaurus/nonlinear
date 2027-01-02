@@ -773,7 +773,7 @@ impl Ready {
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
-            Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
+            Command::Canvas { what, id, at } => self.drawing(command, what.as_ref(), (*id, *at)),
             Command::Notes { canvas, issue, page, before, limit } => {
                 let of = match (canvas, issue, page) {
                     (Some(canvas), _, _) => NotesOf::Canvas(*canvas),

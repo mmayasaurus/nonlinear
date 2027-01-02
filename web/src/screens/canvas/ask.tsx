@@ -10,7 +10,7 @@ import { Problem } from '../panes/sending.tsx'
 import type { Askable } from './talk.tsx'
 import { sizes, type ScreenSize } from './tools.tsx'
 
-// Asking agents for something on a canvas: for versions of a screen, each in a frame that waits for it, and for
+// Asking agents for something on a canvas: for alternatives to a screen, each in a frame that waits for it, and for
 // what they think of one.
 
 interface Asking {
@@ -27,9 +27,10 @@ interface Asking {
 
 export const counts = [1, 2, 3, 4, 5, 6] as const
 type Count = (typeof counts)[number]
-export const versionsOf = (n: number) => (n === 1 ? '1 version' : `${String(n)} versions`)
+/** Another idea is an alternative. A version is the same screen later. */
+export const alternativesOf = (n: number) => (n === 1 ? '1 screen' : `${String(n)} alternatives`)
 
-/** Each takes its turn, so that four versions of two agents are two of each. */
+/** Each takes its turn, so that four alternatives by two agents are two of each. */
 export const inTurn = (who: readonly string[], count: number): string[] =>
   who.length === 0 ? [] : Array.from({ length: count }, (_, i) => who[i % who.length] ?? '').sort((one, other) => who.indexOf(one) - who.indexOf(other))
 
@@ -50,9 +51,9 @@ function Who({ askable, people, value, onChange }: { askable: readonly Askable[]
 }
 
 export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
-  /** What they are versions of: "Two big buttons", "button “Keep them”". Nothing for something new. */
+  /** What they are alternatives to: "Two big buttons", "button “Keep them”". Nothing for something new. */
   of: string | null
-  /** As big as what they are versions of. */
+  /** As big as what they are alternatives to. */
   size: ScreenSize | null
   drafting: Drafting
   onAsk: (text: string, who: string[], size: ScreenSize) => void
@@ -69,8 +70,8 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
   const least = Math.max(count, who.length)
   return (
     <Dialog
-      title={of === null ? 'Ask for a screen' : `Ask for versions of ${of}`}
-      sub="Each version starts as a blank screen. The design appears when the agent finishes."
+      title={of === null ? 'Ask for a screen' : `Ask for alternatives to ${of}`}
+      sub="Each alternative starts as a blank screen. The design appears when the agent finishes."
       isOpen
       width={520}
       stays={isSending}
@@ -79,7 +80,7 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
       actions={
         <>
           <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
-          <Button look="primary" isPending={isSending} isDisabled={text.trim() === '' || who.length === 0 || !wanted || least > counts.length} off={off} onPress={() => { if (wanted) onAsk(text.trim(), inTurn(who, least), wanted) }}>{`Ask for ${versionsOf(least)}`}</Button>
+          <Button look="primary" isPending={isSending} isDisabled={text.trim() === '' || who.length === 0 || !wanted || least > counts.length} off={off} onPress={() => { if (wanted) onAsk(text.trim(), inTurn(who, least), wanted) }}>{`Ask for ${alternativesOf(least)}`}</Button>
         </>
       }
     >
@@ -87,7 +88,7 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
         <Field label={of === null ? 'What would you like to see?' : 'What should be different?'} lines={3} look="medium" autoFocus value={text} onChange={(to) => { drafting.write(key, to) }} off={off} />
         {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
         <div className="canvas-form-row">
-          <Picker label="Versions" showLabel look="field" size="medium" none="Versions" choices={counts.map((id) => ({ id, name: versionsOf(id) }))} value={count} onChange={setCount} />
+          <Picker label="Alternatives" showLabel look="field" size="medium" none="Alternatives" choices={counts.map((id) => ({ id, name: alternativesOf(id) }))} value={count} onChange={setCount} />
           {size === null && <Picker label="Size" showLabel look="field" size="medium" none="Size" choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={chosen} onChange={setChosen} />}
         </div>
         <p className="canvas-form-says">{who.length > 1 ? 'The agents split the work. ' : ''}Agents use their usual accounts.</p>
